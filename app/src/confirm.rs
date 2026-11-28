@@ -948,6 +948,67 @@ mod tests {
         );
         assert!(confirm.broker.current().is_none());
     }
+    #[tokio::test]
+    async fn s172_profile_questions_name_the_installed_client() {
+        let (_home, host) = preview();
+        fixtures(&host).await;
+        let parties = Parties::new();
+        let base = |consent| watane_host::ConsentRequest {
+            origin: LocalName::parse("reading-list").unwrap(),
+            via: LocalName::parse("reading-list").unwrap(),
+            consent,
+            profile: None,
+            functions: vec![],
+        };
+        let manager = agent_view(
+            &host,
+            &base(watane_host::Consent::ProfileManager {
+                code: "ABC234".into(),
+            }),
+            &parties,
+        )
+        .unwrap();
+        let consent::Request::Agent { what, origin } = manager else {
+            panic!("not an agent request")
+        };
+        assert!(
+            words::agent_consent(&what, &origin)
+                .1
+                .contains("code ABC234")
+        );
+        let client = host
+            .get(&LocalName::parse("recommendations").unwrap())
+            .unwrap();
+        let access = agent_view(
+            &host,
+            &base(watane_host::Consent::ProfileAccess {
+                client: client.identity.clone(),
+                profile: "writer".into(),
+                reach: "Read notes".into(),
+            }),
+            &parties,
+        )
+        .unwrap();
+        let consent::Request::Agent { what, origin } = access else {
+            panic!("not an agent request")
+        };
+        assert_eq!(
+            words::agent_consent(&what, &origin).1,
+            "Let Recommendations (local) start agents with Reading list (local)'s profile \"writer\"? It can: Read notes"
+        );
+        assert!(
+            agent_view(
+                &host,
+                &base(watane_host::Consent::ProfileAccess {
+                    client: "unknown/client".into(),
+                    profile: "writer".into(),
+                    reach: "Read notes".into(),
+                }),
+                &parties
+            )
+            .is_none()
+        );
+    }
     #[test]
     fn ac3_manage_outcomes() {
         assert_eq!(
