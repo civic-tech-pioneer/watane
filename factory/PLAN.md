@@ -19,7 +19,7 @@ names the same interface in its sketch and fakes it until this one merges.
 
 ### S172: stage F, watane's half: a client mod asks for a profile (F-P2, main line)
 
-Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex).
+Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d on GPT-6 Sol, 19:55 UTC).
 
 Story: a client mod asks to use one of Alice's agent profiles; watane asks Alice in its own consent window, with the app's words for each of the three kinds, and she allows or denies; the manager's lease shows "End". This is agentic-harness TECHNICAL 17 row F-P2, the accepted S151-H contract of its section 15: `agent-access`, `caller.connection`, the three kinds of `Confirm::consent`, the app's words and the lease's "End", dev's fake answers.
 
