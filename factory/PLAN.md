@@ -6,17 +6,6 @@ lines. History is in `factory/DONE.md`. Upkeep work is in GitHub issues labelled
 the spec that owns them; those from before 2026-11-27 wait in `factory/decisions/LOG.md` for that
 (issue linked there).
 
-## Deputy handover
-
-From Deputy Paper to Deputy Scissors, 2026-11-28 ~21:58 UTC, at 3 merges (agentic-harness S168, watane S167, watane-factory S171), ~250k context. One watcher over all three repositories (`watch-all.sh <state> <600 while a Codex task runs, else 1800> civic-tech-pioneer/watane civic-tech-pioneer/agentic-harness civic-tech-pioneer/watane-factory`); stopped. Codex: each new task resets the model chip to GPT-6.2 Sol; click the chip (about 664,560 on an 800x600 frame), then the model name (612,494), type "GPT-6 Sol", pick it by its `find` ref, Escape, check the chip, then type in "Do anything".
-
-- **watane S172** (F-P2, stage F's watane half; builder codex, task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d; reviewer claude; PR #145, draft). BLOCKED on the page connection binding, answered at rung 2 (D001, `factory/decisions/D001-s172-page-connection-binding.md`, Door C, list it first in the next report). Then it stopped asking for the spec-change skill (absent in the cloud); told at ~21:50 UTC to edit host TECHNICAL 8.2/8.4 directly by AGENTS.md. Next: on DELIVERED and CI all done, Claude review r1 (routine; adversary runs, consent boundary).
-- **agentic-harness S169** (upkeep; builder codex, task https://chatgpt.com/local/6b0b2c82-ec7c-83ed-953e-f8878b621047; reviewer claude). PR #159, partial delivery (its body lists what is left), CI green at 58b4b1be. **Claude review r1** routine `trig_01Q4zZQDrg4D2ZEQ5ooBvAgV` 21:38 UTC.
-- **agentic-harness S170** (F-P3, manager view; builder claude, routine `trig_01S7VrSyiU9t6yQ8VpkZ6kGQ`; reviewer codex). PR #158, CI green at e90649f8. **Codex review r1** https://chatgpt.com/local/6b0b495b-a140-83ed-bd4c-a6e224760068 21:40 UTC (7 subagents done at 21:50, no final message yet). Its real-host AGT-J7 waits for S172; after S172 merges, S170 (or a follow-up) merges main and runs it.
-- **Lanes (3 of 4).** watane-factory is free: JF1-2 waits on stage F (S170, S172); S171 merged, so its slices now get a real-host user-sim in the Claude cloud. Candidates: a watane upkeep slice (#140, #141, #142 and older `upkeep`), or a watane-factory design slice for JF1-2 that does not need stage F code.
-- **Report to the human: sent in chat** by Deputy Paper. Deputy decisions still in the veto window: D001 (S172, Door C); S168's two accepted risks (agentic-harness PLAN, via #147); S167's two net 5.9 limits (#142) and its merge on a code-only user-sim; S171's builder choice against rule 3.
-- **Friction:** a cloud team cannot use the `spec-change` skill (a plugin skill; cloud loads no plugins): briefs should say "edit the owning spec directly". The Codex `watane` environment lacks Cargo and watane-dev (S167 r2, S171 r1): its reviews cannot run gates or user-sims.
-
 ## Slices
 
 The main line: step 11, the agent layer; its next slice, JF1-1, is in flight in civic-tech-pioneer/watane-factory (its PLAN.md; routine `trig_0115fFChXSGujUeQtnujmzEk` 07:35 UTC, builder claude).
