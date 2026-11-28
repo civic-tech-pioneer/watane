@@ -152,25 +152,10 @@ async fn run_channel(
     }
     let mut events = host
         .bus
-        .response_with_connection(
-            local.clone(),
-            shutdown.clone(),
-            std::time::Duration::from_secs(15),
-            conn,
-        )
-        .into_body()
-        .into_data_stream();
-    let mut event_bytes = Vec::<u8>::new();
-    let mut ready_events = std::collections::VecDeque::<String>::new();
+        .channel_with_connection(local.clone(), shutdown.clone(), conn);
     let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(32);
     let slots = Arc::new(tokio::sync::Semaphore::new(32));
     loop {
-        if let Some(message) = ready_events.pop_front() {
-            if socket.send(Message::Text(message.into())).await.is_err() {
-                break;
-            }
-            continue;
-        }
         tokio::select! {
             _ = shutdown.changed() => break,
             next = socket.recv() => {
@@ -200,21 +185,9 @@ async fn run_channel(
                 });
             }
             next = events.next() => {
-                let Some(Ok(bytes)) = next else { break; };
-                event_bytes.extend_from_slice(&bytes);
-                while let Some(end) = event_bytes.windows(2).position(|w| w == b"\n\n") {
-                    let frame: Vec<u8> = event_bytes.drain(..end + 2).collect();
-                    if let Ok(frame) = std::str::from_utf8(&frame) {
-                        for line in frame.lines() {
-                            if let Some(data) = line.strip_prefix("data: ")
-                                && !data.starts_with("{\"type\":\"connection\"")
-                            {
-                                ready_events.push_back(data.to_owned());
-                            }
-                        }
-                    }
-                }
-                if event_bytes.len() > (16 << 20) { break; }
+                let Some(message) = next else { break; };
+                if message.starts_with("{\"type\":\"connection\"") { continue; }
+                if socket.send(Message::Text(message.into())).await.is_err() { break; }
             }
             Some(message) = rx.recv() => {
                 if socket.send(Message::Text(message.into())).await.is_err() { break; }
