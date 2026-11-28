@@ -259,29 +259,6 @@ pub(crate) fn consent_line(
                 functions: functions.clone(),
             },
         ),
-        Consent::ProfileManager { code } => (
-            "profile-manager",
-            AgentWhat::ProfileManager { code: code.clone() },
-        ),
-        Consent::ProfileAccess {
-            client,
-            profile,
-            reach,
-        } => (
-            "profile-access",
-            AgentWhat::ProfileAccess {
-                client: client.to_string(),
-                profile: profile.clone(),
-                reach: reach.clone(),
-            },
-        ),
-        Consent::ProfileChange { profile, text } => (
-            "profile-change",
-            AgentWhat::ProfileChange {
-                profile: profile.clone(),
-                text: text.clone(),
-            },
-        ),
     };
     ConsentLine {
         key: consent.to_string(),
@@ -312,36 +289,6 @@ fn agent_words(what: &AgentWhat, origin: &str) -> (String, String) {
         AgentWhat::Toolset { functions, .. } => (
             "Tools for agents".into(),
             format!("Let {origin}'s agents call: {}?", functions.join(", ")),
-        ),
-        AgentWhat::ProfileManager { code } => (
-            "Profile manager".into(),
-            format!(
-                "Open {origin}'s profile manager with the code {code}? Grant it only if your manager window shows {code}. It shows your agent profiles and which mods may use them. Each change asks you here."
-            ),
-        ),
-        AgentWhat::ProfileAccess {
-            client,
-            profile,
-            reach,
-        } => (
-            "Agent profile access".into(),
-            format!(
-                "Let {client} start agents with {origin}'s profile \"{profile}\"? It can: {reach}"
-            ),
-        ),
-        AgentWhat::ProfileChange {
-            profile,
-            text: Some(text),
-        } => (
-            "Change an agent profile".into(),
-            format!("Save {origin}'s profile \"{profile}\"? It can: {text}"),
-        ),
-        AgentWhat::ProfileChange {
-            profile,
-            text: None,
-        } => (
-            "Delete an agent profile".into(),
-            format!("Delete {origin}'s profile \"{profile}\"?"),
         ),
     }
 }
@@ -752,58 +699,6 @@ mod tests {
             );
             assert!(!text.contains("more"));
         }
-    }
-    #[test]
-    fn s172_profile_consent_words_are_plain_and_complete() {
-        let kernel = Asker {
-            local: "agent".into(),
-            name: "Agents".into(),
-            publisher: None,
-        };
-        assert_eq!(
-            agent_consent(
-                &AgentWhat::ProfileManager {
-                    code: "ABC234".into()
-                },
-                &kernel
-            )
-            .1,
-            "Open Agents (local)'s profile manager with the code ABC234? Grant it only if your manager window shows ABC234. It shows your agent profiles and which mods may use them. Each change asks you here."
-        );
-        assert_eq!(
-            agent_consent(
-                &AgentWhat::ProfileAccess {
-                    client: "Notes (local)".into(),
-                    profile: "writer".into(),
-                    reach: "Read notes and write drafts".into()
-                },
-                &kernel
-            )
-            .1,
-            "Let Notes (local) start agents with Agents (local)'s profile \"writer\"? It can: Read notes and write drafts"
-        );
-        assert_eq!(
-            agent_consent(
-                &AgentWhat::ProfileChange {
-                    profile: "writer".into(),
-                    text: Some("Read notes. Changed: model".into())
-                },
-                &kernel
-            )
-            .1,
-            "Save Agents (local)'s profile \"writer\"? It can: Read notes. Changed: model"
-        );
-        assert_eq!(
-            agent_consent(
-                &AgentWhat::ProfileChange {
-                    profile: "writer".into(),
-                    text: None
-                },
-                &kernel
-            )
-            .1,
-            "Delete Agents (local)'s profile \"writer\"?"
-        );
     }
     #[test]
     fn ac4_consent_lines_use_the_mods_own_name_and_key() {

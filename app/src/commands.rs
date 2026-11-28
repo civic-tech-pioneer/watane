@@ -252,21 +252,6 @@ pub(crate) fn consent_get(webview: tauri::Webview, state: tauri::State<'_, AppSt
         .unwrap_or(Value::Null)
 }
 #[tauri::command]
-pub(crate) fn profile_manager_leases(
-    state: tauri::State<'_, AppState>,
-) -> Result<Vec<(String, String)>, CmdError> {
-    Ok(core(&state)?.host.profile_manager_leases())
-}
-
-#[tauri::command]
-pub(crate) fn profile_manager_end(
-    state: tauri::State<'_, AppState>,
-    connection: String,
-) -> Result<(), CmdError> {
-    core(&state)?.host.end_profile_manager(&connection);
-    Ok(())
-}
-#[tauri::command]
 pub(crate) fn consent_answer(
     webview: tauri::Webview,
     state: tauri::State<'_, AppState>,

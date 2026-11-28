@@ -345,9 +345,7 @@ pub fn run(config: Config) -> Result<(), AppError> {
             commands::own_hints,
             commands::identity_confirm_hint,
             commands::consent_get,
-            commands::consent_answer,
-            commands::profile_manager_leases,
-            commands::profile_manager_end
+            commands::consent_answer
         ])
         .setup(move |app| {
             #[cfg(all(feature = "driver", target_os = "macos"))]

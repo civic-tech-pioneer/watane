@@ -95,18 +95,6 @@ pub enum AgentWhat {
         name: String,
         functions: Vec<String>,
     },
-    ProfileManager {
-        code: String,
-    },
-    ProfileAccess {
-        client: String,
-        profile: String,
-        reach: String,
-    },
-    ProfileChange {
-        profile: String,
-        text: Option<String>,
-    },
 }
 /// One consent a mod holds, for the details (19.2): `key` is the host's `what` text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

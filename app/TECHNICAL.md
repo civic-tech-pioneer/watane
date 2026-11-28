@@ -2603,27 +2603,6 @@ command returns it, no `Status` field holds it, and `status.chatgpt` is
 
 ### 19.2 Consent words and where consents live
 
-S172 adds the ephemeral profile questions of agentic-harness TECHNICAL 2.1,
-8 and 15 to the same consent window. `AgentWhat` gains
-`ProfileManager { code }`, `ProfileAccess { client, profile, reach }` and
-`ProfileChange { profile, text: Option<String> }`; `None` is removal.
-The host supplies the code from the bound page connection, resolves the
-installed client, and supplies the profile and plain text. The app names the
-kernel and client from the installed mods (`page` is "the agent console") and
-sets all question text through `textContent`. Their questions are:
-
-| Kind | Question |
-|---|---|
-| Manager | `Open {kernel}'s profile manager with the code {code}? Grant it only if your manager window shows {code}. It shows your agent profiles and which mods may use them. Each change asks you here.` |
-| Access | `Let {client} start agents with {kernel}'s profile "{profile}"? It can: {reach}` |
-| Store | `Save {kernel}'s profile "{profile}"? It can: {text}` |
-| Remove | `Delete {kernel}'s profile "{profile}"?` |
-
-The host keeps no profile consent in `installed.json`. A granted manager
-question leaves a lease open until the participant chooses **End**, the page
-connection closes, or 30 minutes pass. The app's End action asks the host to
-close that lease, never writes a profile or a permission itself.
-
 The three consents of agentic-harness 8 are asked by the host and kept by the
 host, with the grants of the origin client (host 19.7, `Consent`,
 `installed.json`, host 3.3). The app owns their words and the consent view, nothing else: it
