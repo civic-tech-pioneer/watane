@@ -53,22 +53,10 @@ fn folder(dir: &Path, env: &Env, slug: &str) -> PathBuf {
         .join(format!("{slug}-{}", &hash[..8]))
 }
 /// The arguments of the preview host: `--fake-claude` after `--preview` when the fake was linked.
-fn spawn_args(
-    home: &Path,
-    fake_claude: Option<&Path>,
-    answers: &[Option<String>; 3],
-) -> Vec<std::ffi::OsString> {
+fn spawn_args(home: &Path, fake_claude: Option<&Path>) -> Vec<std::ffi::OsString> {
     let mut args = vec!["--preview".into(), home.into()];
     if let Some(fake) = fake_claude {
         args.extend(["--fake-claude".into(), fake.into()]);
-    }
-    for (kind, answer) in ["manager", "access", "change"].into_iter().zip(answers) {
-        if let Some(answer) = answer {
-            args.extend([
-                format!("--fake-profile-{kind}-answer").into(),
-                answer.into(),
-            ]);
-        }
     }
     args
 }
@@ -103,7 +91,6 @@ fn start(
     folder: &Path,
     log: &Path,
     fake_claude: Option<&Path>,
-    answers: &[Option<String>; 3],
     setting: Option<(&OpenAi, Option<Refusal>)>,
     cause: Option<&str>,
 ) -> Result<Ready, StartFailure> {
@@ -132,7 +119,7 @@ fn start(
         .fix(format!("Read {}", log.display()))
     };
     let mut command = Command::new(binary);
-    command.args(spawn_args(home, fake_claude, answers));
+    command.args(spawn_args(home, fake_claude));
     let openai = setting.and_then(|(openai, refusal)| refusal.is_none().then_some(openai));
     let _snapshot = match openai {
         Some(openai) => openai.configure(&mut command, folder)?,
@@ -266,7 +253,6 @@ pub(crate) fn serve_with_script(
     env: &Env,
     rerun: &str,
     script: Option<ScriptInput>,
-    answers: [Option<String>; 3],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
     let (m, _) = check::check(dir)?;
@@ -279,16 +265,14 @@ pub(crate) fn serve_with_script(
         let openai = OpenAi::select(dir, &m, &folders, script, warnings)?;
         let (running, cached) = running_preview(&folder)?;
         let cached = cached.filter(|ready| {
-            answers.iter().all(Option::is_none) && {
-                if let Some(reason) = openai
-                    .as_ref()
-                    .and_then(|setting| setting.fallback(&folder, ready.port))
-                {
-                    warnings.push(reason.warning_with(OpenAi::cause(&folder).as_deref()));
-                    true
-                } else {
-                    OpenAi::matches(openai.as_ref(), &folder, ready.port)
-                }
+            if let Some(reason) = openai
+                .as_ref()
+                .and_then(|setting| setting.fallback(&folder, ready.port))
+            {
+                warnings.push(reason.warning_with(OpenAi::cause(&folder).as_deref()));
+                true
+            } else {
+                OpenAi::matches(openai.as_ref(), &folder, ready.port)
             }
         });
         let fake_claude = match find_fake_claude() {
@@ -307,7 +291,6 @@ pub(crate) fn serve_with_script(
                 &folder,
                 &log,
                 fake_claude.as_deref(),
-                &answers,
                 openai.as_ref().map(|setting| (setting, None)),
                 None,
             ) {
@@ -329,7 +312,6 @@ pub(crate) fn serve_with_script(
                         &folder,
                         &log,
                         fake_claude.as_deref(),
-                        &answers,
                         Some((setting, Some(reason))),
                         Some(&cause),
                     )
@@ -879,42 +861,14 @@ mod tests {
     #[test]
     fn ac7_spawn_arguments_with_and_without_the_fake() {
         let home = Path::new("/p/home");
+        assert_eq!(spawn_args(home, None), ["--preview", "/p/home"]);
         assert_eq!(
-            spawn_args(home, None, &[None, None, None]),
-            ["--preview", "/p/home"]
-        );
-        assert_eq!(
-            spawn_args(
-                home,
-                Some(Path::new("/p/claude/fake-claude")),
-                &[None, None, None]
-            ),
+            spawn_args(home, Some(Path::new("/p/claude/fake-claude"))),
             [
                 "--preview",
                 "/p/home",
                 "--fake-claude",
                 "/p/claude/fake-claude"
-            ]
-        );
-        assert_eq!(
-            spawn_args(
-                home,
-                None,
-                &[
-                    Some("allow".into()),
-                    Some("deny".into()),
-                    Some("allow".into())
-                ]
-            ),
-            [
-                "--preview",
-                "/p/home",
-                "--fake-profile-manager-answer",
-                "allow",
-                "--fake-profile-access-answer",
-                "deny",
-                "--fake-profile-change-answer",
-                "allow"
             ]
         );
     }

@@ -2749,14 +2749,6 @@ Each has a proposed answer, which this specification uses.
 
 ## 18. The agent layer fakes (step 11)
 
-For stage F profile questions, `watane-dev serve` accepts
-`--profile-manager-answer`, `--profile-access-answer`, and
-`--profile-change-answer`, each `allow` or `deny`. They become preview-only
-host answers to `agent-access.ask` for the corresponding consent kind. With no
-flag, that kind refuses immediately. A configured run restarts an existing
-preview so its answer cannot be inherited from an earlier run. These answers
-are for local previews; a home host always uses its app's consent window.
-
 What a maker's preview and the tests of the agent layer use in place of the
 real `claude`, the real OpenAI endpoint and a real judge. The fakes follow
 the rules of host 19, which owns the real behaviour (agentic-harness
