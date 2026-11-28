@@ -100,6 +100,12 @@ pub enum Command {
             help = "Script for the preview's OpenAI responses"
         )]
         script: Option<PathBuf>,
+        #[arg(long, value_parser = ["allow", "deny"], help = "Fake the profile manager consent in a preview")]
+        profile_manager_answer: Option<String>,
+        #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile access consent in a preview")]
+        profile_access_answer: Option<String>,
+        #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile change consent in a preview")]
+        profile_change_answer: Option<String>,
         #[arg(long, help = "Home of the running watane app")]
         home: Option<PathBuf>,
     },
@@ -262,13 +268,25 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
         Command::Check => format!("watane-dev check --json{dir}"),
         Command::Doctor => format!("{DOCTOR_RERUN}{dir}"),
         Command::Test { home } => format!("watane-dev test --json{dir}{}", home_of(home)),
-        Command::Serve { stop, home, script } => format!(
+        Command::Serve {
+            stop,
+            home,
+            script,
+            profile_manager_answer,
+            profile_access_answer,
+            profile_change_answer,
+        } => format!(
             "watane-dev serve{} --json{dir}{}{}",
             if *stop { " --stop" } else { "" },
             home_of(home),
             script
                 .as_deref()
                 .map_or_else(String::new, |script| serve_script_arg(cwd, script))
+                + &profile_answer_args([
+                    profile_manager_answer,
+                    profile_access_answer,
+                    profile_change_answer
+                ])
         ),
         Command::Add {
             provider,
@@ -421,6 +439,19 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
     {
         args.push_str(&serve_script_arg(Some(&cwd), script));
     }
+    if let Command::Serve {
+        profile_manager_answer,
+        profile_access_answer,
+        profile_change_answer,
+        ..
+    } = &cli.command
+    {
+        args.push_str(&profile_answer_args([
+            profile_manager_answer,
+            profile_access_answer,
+            profile_change_answer,
+        ]));
+    }
     let mut outcome = Outcome::new(name, Some(dir.clone()));
     let result = match cli.command {
         Command::Search { .. } => unreachable!("search needs no mod folder"),
@@ -489,7 +520,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                 outcome.dir = dir.canonicalize().ok();
                 outcome.next = Some(format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir))));
             }),
-        Command::Serve { stop, script, .. } => dir
+        Command::Serve { stop, script, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
             .canonicalize()
             .or_else(|e| match e.kind() {
                 // A missing folder has no mod.toml: check reports usage.not_a_mod.
@@ -528,7 +559,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                     if let Err(warning) = preview::find_fake_claude() {
                         outcome.warnings.push(warning);
                     }
-                    preview::serve_with_script(&dir, &env, &format!("watane-dev serve --json{args}"), script, &mut outcome.warnings)
+                    preview::serve_with_script(&dir, &env, &format!("watane-dev serve --json{args}"), script, [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
                 }
             }),
     };
@@ -572,6 +603,18 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
             outcome.fail(e)
         }
     }
+}
+
+fn profile_answer_args(answers: [&Option<String>; 3]) -> String {
+    ["manager", "access", "change"]
+        .into_iter()
+        .zip(answers)
+        .filter_map(|(kind, answer)| {
+            answer
+                .as_deref()
+                .map(|answer| format!(" --profile-{kind}-answer {answer}"))
+        })
+        .collect()
 }
 
 fn serve_script_arg(cwd: Option<&Path>, script: &Path) -> String {
@@ -1823,6 +1866,9 @@ mod tests {
                     stop: false,
                     home: None,
                     script: None,
+                    profile_manager_answer: None,
+                    profile_access_answer: None,
+                    profile_change_answer: None,
                 },
                 format!("watane-dev serve --json --dir {d}"),
             ),
