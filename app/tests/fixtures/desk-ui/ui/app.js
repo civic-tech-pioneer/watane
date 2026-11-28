@@ -24,6 +24,7 @@ for (const button of document.querySelectorAll('button')) {
         if (fn === 'request-remove') args['delete-data'] = field('delete-data').checked;
       }
       const value = await watane.call('api.' + fn, args);
+      if (window.holdResponse) await window.holdResponse(fn, value);
       show(value);
       if (fn.startsWith('request-') && value.ok) {
         request = value.ok;

@@ -586,19 +586,16 @@ fn ac1_manage_calls_settle_across_grant_notification() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     f.install(&app);
-    // Pause the real host response until the grant has changed in this document.
+    // Pause display of the real host answer until the grant changes in this document.
     app.eval(
         DESK,
         r#"window.grantChanges = 0;
         window.addEventListener('watane:grant-changed', () => window.grantChanges++);
-        const originalFetch = window.fetch;
-        window.fetch = async (...args) => {
-          const response = await originalFetch(...args);
-          if (JSON.parse(args[1]?.body || '{}').fn === 'api.request-remove') {
-            window.responseValue = await response.clone().json();
+        window.holdResponse = async (fn, value) => {
+          if (fn === 'request-remove') {
+            window.responseValue = {value};
             await new Promise(resolve => { window.releaseResponse = resolve; });
           }
-          return response;
         };
         null"#,
     );
@@ -640,7 +637,7 @@ fn ac1_manage_calls_settle_across_grant_notification() {
         DESK,
         "document.querySelector('#mods-result').textContent.includes('recommendations')",
     );
-    app.eval(DESK, "window.fetch = originalFetch; null");
+    app.eval(DESK, "delete window.holdResponse; null");
     click(&app, "request", json!({"request-id":cancelled}));
     outcome(&app, "denied");
     // The cancelled request was ended by host on revoke: no pending request
