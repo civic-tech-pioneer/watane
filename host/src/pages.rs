@@ -5,10 +5,8 @@
 use crate::{Caller, Host, LocalName, api};
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{
-    FromRequestParts,
-    ws::{Message, WebSocket, WebSocketUpgrade},
-};
+use axum::extract::FromRequestParts;
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{Method, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
