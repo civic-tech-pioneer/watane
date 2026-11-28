@@ -2,6 +2,7 @@
 //! call, the effects that a chain applies after its durable commit (19.6) and the
 //! application of those effects.
 
+pub(crate) mod access;
 pub(crate) mod accounts;
 pub(crate) mod claude;
 pub(crate) mod consent;
@@ -108,6 +109,13 @@ pub(crate) enum Effect {
         origin_gen: Option<u64>,
         request: Arc<https_stream::Request>,
     },
+    AccessStart {
+        id: String,
+        owner: ModRef,
+        owner_gen: Option<u64>,
+        connection: String,
+        question: access::Question,
+    },
     /// `claude-session.say`, `interrupt` or `compact` (19.3).
     ClaudeWrite {
         id: String,
@@ -157,6 +165,7 @@ impl Effect {
             Self::ClaudeStart { consumer, .. } | Self::HttpsStart { consumer, .. } => {
                 Consumer::Mod(consumer.clone()).key()
             }
+            Self::AccessStart { owner, .. } => Consumer::Mod(owner.clone()).key(),
             _ => None,
         }
     }
@@ -540,6 +549,7 @@ pub(crate) fn call(
         ("https-stream", "start") => https_stream::start(inv, args),
         ("claude-session", _) => claude::session_call(inv, function, args),
         ("agent-tools", _) => tools::call(inv, function, args),
+        ("agent-access", "ask") => access::ask(inv, who, args),
         ("streams", "open") => {
             let Some(consumer) = inv.open_consumer(who) else {
                 return Ok(err(StreamError::NotYours));
@@ -1109,6 +1119,20 @@ impl Host {
                         valid,
                     ));
                     drop(catalog);
+                }
+                Effect::AccessStart {
+                    id,
+                    owner,
+                    owner_gen,
+                    connection,
+                    question,
+                } => {
+                    let valid = {
+                        let catalog = self.catalog.lock().expect("catalog lock");
+                        live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
+                            && self.hub.conn_live(&connection, &owner.local)
+                    };
+                    self.access_start(id, owner, owner_gen, connection, question, valid);
                 }
                 Effect::ClaudeWrite { id, what, by } => self.claude_write(&id, what, &by),
                 Effect::AgentOpen {

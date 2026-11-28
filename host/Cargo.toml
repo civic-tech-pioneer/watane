@@ -18,7 +18,7 @@ path = "src/bin/watane.rs"
 [dependencies]
 watane-pkg = { path = "../pkg" }
 watane-log = { path = "../log" }
-axum = "0.8.9"
+axum = { version = "0.8.9", features = ["ws"] }
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
 tokio-stream = { version = "0.1", default-features = false, features = ["sync"] }
 serde = { version = "1", features = ["derive"] }
@@ -29,6 +29,7 @@ wasmtime = "=48.0.10"
 wasmtime-wasi = "=48.0.10"
 redb = "4.5"
 blake3 = "1.8"
+sha2 = "0.10"
 unicode-normalization = "0.1.26"
 rustix = { version = "1", features = ["event", "fs", "process"] }
 wit-parser = "=0.254.2"
@@ -57,6 +58,8 @@ watane-log-windows-fs = { path = "../log/windows-fs" }
 watane-host = { path = ".", features = ["test-streams", "test-net"] }
 rcgen = "0.14"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
+tokio-tungstenite = "0.29"
+futures-util = "0.3"
 tempfile = "3"
 
 [lints]

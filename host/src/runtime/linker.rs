@@ -12,7 +12,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Mod;
 
 /// The imports of step 11 (19.1) that a mod may hold, besides `streams` and `timers`.
-pub(super) const AGENT_IMPORTS: [&str; 9] = [
+pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/streams@0.1.0",
     "watane:host/timers@0.1.0",
     "watane:host/claude-types@0.1.0",
@@ -22,6 +22,7 @@ pub(super) const AGENT_IMPORTS: [&str; 9] = [
     "watane:host/https-stream@0.1.0",
     "watane:host/agent-tools@0.1.0",
     "watane:host/host-info@0.1.0",
+    "watane:host/agent-access@0.1.0",
 ];
 impl WasiView for Ctx {
     fn ctx(&mut self) -> WasiCtxView<'_> {
@@ -70,6 +71,21 @@ pub(super) fn linker(
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
         "identity",
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((ctx.data().identity.clone(),)),
+    )?;
+    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
+        "connection",
+        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            Ok((
+                if matches!(
+                    ctx.data().who,
+                    super::call::Who::Caller(crate::Caller::Page)
+                ) {
+                    ctx.data().invocation.chain.connection.clone()
+                } else {
+                    None
+                },
+            ))
+        },
     )?;
     let ty = component.component_type();
     link_agent(&mut linker, engine, component)?;
@@ -300,7 +316,8 @@ fn link_agent(
             interface.func_new(function, move |ctx, ty, values, results| {
                 let invocation = ctx.data().invocation.clone();
                 let value = match short.as_str() {
-                    "streams" | "timers" | "claude-session" | "agent-tools" | "https-stream" => {
+                    "streams" | "timers" | "claude-session" | "agent-tools" | "https-stream"
+                    | "agent-access" => {
                         let who = ctx.data().who.clone();
                         crate::agent::call(&invocation, &who, &short, &function_name, values)?
                     }

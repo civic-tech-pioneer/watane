@@ -96,7 +96,7 @@ async fn ac13_a_preview_with_fake_claude_runs_it_for_a_claude_code_start() {
     preview.stop();
 }
 
-/// Runs `src/watane.js` under node with a stand-in `EventSource`, and prints what a handler saw.
+/// Runs `src/watane.js` under node with a stand-in bidirectional page channel.
 /// Skipped, with a note, where node is not installed.
 #[test]
 fn ac14_the_second_connection_message_reaches_handlers_with_previous_the_first_does_not() {
@@ -107,20 +107,36 @@ fn ac14_the_second_connection_message_reaches_handlers_with_previous_the_first_d
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/watane.js");
     let script = r#"
 const fs = require('fs');
-let sources = [];
+let sockets = [];
 globalThis.window = globalThis;
-globalThis.location = { reload() {} };
-globalThis.EventSource = class { constructor(url) { this.url = url; sources.push(this); } };
+globalThis.location = { href: 'http://demo.localhost:47341/', reload() {} };
+globalThis.WebSocket = class {
+  static OPEN = 1;
+  constructor(url) {
+    this.url = url;
+    this.readyState = 0;
+    sockets.push(this);
+    queueMicrotask(() => {
+      this.readyState = 1;
+      this.onopen();
+      this.onmessage({ data: JSON.stringify({ type: 'connection', id: 'c' + sockets.length }) });
+    });
+  }
+  send(body) {
+    const call = JSON.parse(body);
+    calls.push(call);
+    queueMicrotask(() => this.onmessage({ data: JSON.stringify({ id: call.id, value: 1 }) }));
+  }
+  close() { this.readyState = 3; this.onclose(); }
+};
 const calls = [];
-globalThis.fetch = async (url, init) => { calls.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ value: 1 }) }; };
+globalThis.fetch = async () => { throw new Error('unexpected HTTP fallback'); };
 (0, eval)(fs.readFileSync(process.argv[1], 'utf8'));
 const seen = [];
-window.watane.on((m) => { seen.push(m); if (m.type === 'connection') calls.push('handler'); });
-const send = (m) => sources[0].onmessage({ data: JSON.stringify(m) });
+window.watane.on((m) => { if (m.type === 'connection') { seen.push(m); calls.push('handler'); } });
 (async () => {
-  send({ type: 'connection', id: 'c1' });
   await window.watane.call('f', null);
-  send({ type: 'connection', id: 'c2' });
+  sockets[0].close();
   await window.watane.call('f', null);
   console.log(JSON.stringify({ seen, calls }));
 })();
@@ -144,9 +160,9 @@ const send = (m) => sources[0].onmessage({ data: JSON.stringify(m) });
     assert_eq!(
         out["calls"],
         json!([
-            {"fn":"f","args":null,"connection":"c1"},
+            {"id":"1","fn":"f","args":null},
             "handler",
-            {"fn":"f","args":null,"connection":"c2"}
+            {"id":"2","fn":"f","args":null}
         ])
     );
 }

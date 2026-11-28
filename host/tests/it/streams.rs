@@ -2,15 +2,20 @@
 //! Stage A1 streams (TECHNICAL 19.2, 19.9; FUNCTIONAL S48 to S52): `relay`, `latch` and the
 //! test streams, with a `reqwest` reader for a page consumer.
 
+use futures_util::{SinkExt, StreamExt};
 use reqwest::Client;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tempfile::TempDir;
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{Message, client::IntoClientRequest},
+};
 use watane_host::{
-    Caller, DeliveryAnswer, Host, Limits, LocalName, Mode, StreamError, TestClock, TestConsumer,
-    TestStream,
+    Answer, Caller, Confirm, ConsentAnswer, ConsentRequest, DeliveryAnswer, Host, InstallRequest,
+    Limits, LocalName, Mode, Requester, Source, StreamError, TestClock, TestConsumer, TestStream,
 };
 
 pub(crate) fn fixture(name: &str) -> PathBuf {
@@ -441,6 +446,67 @@ pub(crate) async fn serve_relay() -> Served {
         origin,
     }
 }
+async fn serve_agent() -> Served {
+    let env = Env::new(&["latch", "relay", "agent"]);
+    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
+    let client = Client::builder()
+        .no_proxy()
+        .resolve("agent.localhost", ([127, 0, 0, 1], served.port).into())
+        .build()
+        .unwrap();
+    let origin = format!("http://agent.localhost:{}", served.port);
+    Served {
+        _env: env,
+        served,
+        client,
+        origin,
+    }
+}
+struct PendingConsent;
+impl Confirm for PendingConsent {
+    fn install(&self, _: InstallRequest) -> std::pin::Pin<Box<dyn Future<Output = Answer> + Send>> {
+        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    }
+    fn consent(
+        &self,
+        _: ConsentRequest,
+    ) -> std::pin::Pin<Box<dyn Future<Output = ConsentAnswer> + Send>> {
+        Box::pin(std::future::pending())
+    }
+}
+async fn serve_pending_agent() -> Served {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(
+        dir.path(),
+        Mode::Home {
+            app: Some(Arc::new(PendingConsent)),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["latch", "relay", "agent"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let served = host.serve(0, axum::Router::new()).await.unwrap();
+    let client = Client::builder()
+        .no_proxy()
+        .resolve("agent.localhost", ([127, 0, 0, 1], served.port).into())
+        .build()
+        .unwrap();
+    let origin = format!("http://agent.localhost:{}", served.port);
+    Served {
+        _env: Env { dir, host },
+        served,
+        client,
+        origin,
+    }
+}
 impl Served {
     pub async fn call(&self, function: &str, args: Value, connection: Option<&str>) -> Value {
         let mut body = json!({"fn": function, "args": args});
@@ -462,11 +528,225 @@ impl Served {
     }
 }
 
+struct Channel {
+    socket: tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >,
+    id: String,
+}
+impl Channel {
+    async fn open(w: &Served) -> Self {
+        let url = format!("ws://127.0.0.1:{}/channel", w.served.port);
+        let mut request = url.into_client_request().unwrap();
+        request.headers_mut().insert(
+            "Host",
+            w.origin.trim_start_matches("http://").parse().unwrap(),
+        );
+        request
+            .headers_mut()
+            .insert("Origin", w.origin.parse().unwrap());
+        let (mut socket, _) = connect_async(request).await.unwrap();
+        let first = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        let first: Value = serde_json::from_str(&first).unwrap();
+        assert_eq!(first["type"], "connection");
+        Self {
+            socket,
+            id: first["id"].as_str().unwrap().into(),
+        }
+    }
+    async fn next(&mut self) -> Value {
+        loop {
+            let item = self
+                .socket
+                .next()
+                .await
+                .unwrap()
+                .unwrap()
+                .into_text()
+                .unwrap();
+            let value: Value = serde_json::from_str(&item).unwrap();
+            if value["type"] != "changed" {
+                return value;
+            }
+        }
+    }
+    async fn call(&mut self, function: &str, args: Value) -> Value {
+        self.socket
+            .send(Message::Text(
+                json!({"id":"1","fn":function,"args":args})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        loop {
+            let value = self.next().await;
+            if value["id"] == "1" {
+                return value;
+            }
+        }
+    }
+}
+
+async fn agent_result(w: &Served, stream: &str) -> String {
+    for _ in 0..200 {
+        let value = w.call("api.read-result", json!({"sid":stream}), None).await;
+        if let Some(text) = value["value"].as_str() {
+            return text.to_owned();
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("agent access stream had no result");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_access_questions_are_bound_to_the_page_channel_and_ephemeral() {
+    let w = serve_agent().await;
+    let mut page = Channel::open(&w).await;
+    assert_eq!(
+        page.call("api.connection", Value::Null).await["value"],
+        page.id
+    );
+    assert_eq!(
+        w.call("api.connection", Value::Null, None).await["value"],
+        Value::Null
+    );
+    assert_eq!(
+        w.call("api.manage", Value::Null, None).await["value"],
+        json!({"err":"not-page"})
+    );
+    assert_eq!(
+        call_as(
+            w.host(),
+            Caller::Mod(local("agent")),
+            "agent",
+            "api.manage",
+            Value::Null
+        )
+        .unwrap(),
+        json!({"err":"not-page"})
+    );
+    page.call("api.after", Value::Null).await;
+    assert_eq!(agent_result(&w, "timer-result").await, "not-page");
+    let unknown = page
+        .call(
+            "api.allow",
+            json!({"client":"local/missing","profile":"p","reach":"read"}),
+        )
+        .await;
+    assert_eq!(unknown["value"], json!({"err":"no-mod"}));
+    assert_eq!(
+        page.call(
+            "api.allow",
+            json!({"client":"local/agent","profile":"p","reach":"read"})
+        )
+        .await["value"],
+        json!({"err":"no-mod"})
+    );
+    assert_eq!(
+        page.call("api.store", json!({"profile":"p","text":"x".repeat(4097)}))
+            .await["value"],
+        json!({"err":"too-large"})
+    );
+    let refused = page.call("api.manage", Value::Null).await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        agent_result(&w, &format!("ended/{refused}")).await,
+        "consent-refused:manage"
+    );
+    w.host()
+        .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
+    w.host()
+        .set_fake_agent_access("profile-access", watane_host::ConsentAnswer::Granted);
+    w.host()
+        .set_fake_agent_access("profile-change", watane_host::ConsentAnswer::Refused);
+    let manager = page.call("api.manage", Value::Null).await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(agent_result(&w, &manager).await, r#"{"type":"granted"}"#);
+    assert_eq!(w.host().profile_manager_leases().len(), 1);
+    let access = page
+        .call(
+            "api.allow",
+            json!({"client":"local/relay","profile":"p","reach":"read"}),
+        )
+        .await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(agent_result(&w, &access).await, r#"{"type":"granted"}"#);
+    let store = page
+        .call("api.store", json!({"profile":"p","text":"read"}))
+        .await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        agent_result(&w, &format!("ended/{store}")).await,
+        "consent-refused:store:p"
+    );
+    w.host().end_profile_manager(&page.id);
+    assert_eq!(
+        agent_result(&w, &format!("ended/{manager}")).await,
+        "closed"
+    );
+    let manager2 = page.call("api.manage", Value::Null).await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(agent_result(&w, &manager2).await, r#"{"type":"granted"}"#);
+    drop(page);
+    assert_eq!(
+        agent_result(&w, &format!("ended/{manager2}")).await,
+        "closed"
+    );
+    let installed = std::fs::read_to_string(w._env.dir.path().join("installed.json")).unwrap();
+    assert!(
+        !installed.contains("profilemanager")
+            && !installed.contains("profileaccess")
+            && !installed.contains("profilechange")
+    );
+    w.served.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_pending_questions_end_when_client_install_or_page_channel_ends() {
+    let w = serve_pending_agent().await;
+    let mut page = Channel::open(&w).await;
+    let access = page
+        .call(
+            "api.allow",
+            json!({"client":"local/relay","profile":"p","reach":"read"}),
+        )
+        .await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.host().remove(&local("relay"), false).unwrap();
+    assert_eq!(
+        agent_result(&w, &format!("ended/{access}")).await,
+        "consent-refused:profile:local/relay:p"
+    );
+    let manager = page.call("api.manage", Value::Null).await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    drop(page);
+    assert_eq!(
+        agent_result(&w, &format!("ended/{manager}")).await,
+        "consent-refused:manage"
+    );
+    w.served.shutdown().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id() {
     let w = serve_relay().await;
-    let mut page = Page::open(&w.client, &w.origin).await;
-    let opened = w.call("api.open", json!(null), Some(&page.id)).await;
+    let mut page = Channel::open(&w).await;
+    let opened = page.call("api.open", json!(null)).await;
     let s = opened["value"]["ok"].as_str().unwrap().to_owned();
     assert_eq!(s.len(), 32);
     let pushed = w.call("api.push", json!({"s": s, "text": "x"}), None).await;
@@ -483,9 +763,15 @@ async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id() {
     // No id: the stream is not the page's.
     let no_id = w.call("api.open", json!(null), None).await;
     assert_eq!(no_id, json!({"value": {"err": "not-yours"}}));
-    // An id that names no live connection is ignored.
+    // An ordinary call cannot claim even a live connection id.
+    let claimed = w.call("api.open", json!(null), Some(&page.id)).await;
+    assert_eq!(claimed["error"]["code"], "bad_request");
+    // Another connection cannot be selected by naming its id in an ordinary call.
+    let other = Channel::open(&w).await;
+    let claimed = w.call("api.open", json!(null), Some(&other.id)).await;
+    assert_eq!(claimed["error"]["code"], "bad_request");
     let wrong = w.call("api.open", json!(null), Some(&"0".repeat(32))).await;
-    assert_eq!(wrong, json!({"value": {"err": "not-yours"}}));
+    assert_eq!(wrong["error"]["code"], "bad_request");
     // A field `caller` is still refused.
     let response = w
         .client
@@ -509,7 +795,7 @@ async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id() {
         assert_eq!(response.status(), 400, "{bad}");
     }
     // A closed connection ends its streams `gone`.
-    let opened = w.call("api.open", json!(null), Some(&page.id)).await;
+    let opened = page.call("api.open", json!(null)).await;
     let s2 = opened["value"]["ok"].as_str().unwrap().to_owned();
     drop(page);
     let host = Arc::clone(w.host());
@@ -534,8 +820,8 @@ async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging() {
     let w = serve_relay().await;
     let clock = TestClock::new();
     w.host().set_test_clock(clock.clone());
-    let mut page = Page::open(&w.client, &w.origin).await;
-    let opened = w.call("api.open", json!(null), Some(&page.id)).await;
+    let mut page = Channel::open(&w).await;
+    let opened = page.call("api.open", json!(null)).await;
     let s = opened["value"]["ok"].as_str().unwrap().to_owned();
     let body = "x".repeat(64 << 10);
     let host = Arc::clone(w.host());
@@ -587,10 +873,10 @@ async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac4_s51_a_page_connection_past_16_mib_ends_and_its_streams_end_lagging() {
     let w = serve_relay().await;
-    let page = Page::open(&w.client, &w.origin).await;
+    let mut page = Channel::open(&w).await;
     let mut ids = vec![];
     for _ in 0..8 {
-        let opened = w.call("api.open", json!(null), Some(&page.id)).await;
+        let opened = page.call("api.open", json!(null)).await;
         ids.push(opened["value"]["ok"].as_str().unwrap().to_owned());
     }
     let host = Arc::clone(w.host());
@@ -1053,10 +1339,10 @@ fn ac10_a_pushed_item_is_dropped_with_its_chain_when_the_front_mod_fails() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac5_disabling_the_pages_mod_writes_stream_end_gone_before_the_connection_closes() {
     let w = serve_relay().await;
-    let mut page = Page::open(&w.client, &w.origin).await;
+    let mut page = Channel::open(&w).await;
     let mut ids = vec![];
     for _ in 0..2 {
-        let opened = w.call("api.open", json!(null), Some(&page.id)).await;
+        let opened = page.call("api.open", json!(null)).await;
         ids.push(opened["value"]["ok"].as_str().unwrap().to_owned());
     }
     let host = Arc::clone(w.host());
@@ -1074,10 +1360,12 @@ async fn ac5_disabling_the_pages_mod_writes_stream_end_gone_before_the_connectio
     ids.sort();
     assert_eq!(ended, ids);
     // Then the connection ends.
-    let rest = tokio::time::timeout(Duration::from_secs(5), page.response.chunk())
+    let rest = tokio::time::timeout(Duration::from_secs(5), page.socket.next())
         .await
-        .unwrap()
         .unwrap();
-    assert!(rest.is_none() || rest.unwrap().is_empty());
+    assert!(matches!(
+        rest,
+        None | Some(Err(_)) | Some(Ok(Message::Close(_)))
+    ));
     w.served.shutdown().await;
 }

@@ -47,8 +47,24 @@ async fn ac7_call_distinguishes_missing_origin_from_wrong_origin() {
 }
 
 pub(super) fn headers(response: &reqwest::Response) {
+    let page_csp = response
+        .url()
+        .host_str()
+        .and_then(|host| host.strip_suffix(".localhost"))
+        .map(|local| {
+            CSP.replace(
+                "connect-src 'self'",
+                &format!(
+                    "connect-src 'self' ws://{local}.localhost:{}",
+                    response.url().port().unwrap()
+                ),
+            )
+        });
     for (name, value) in [
-        ("content-security-policy", CSP),
+        (
+            "content-security-policy",
+            page_csp.as_deref().unwrap_or(CSP),
+        ),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("cross-origin-opener-policy", "same-origin"),
@@ -337,7 +353,14 @@ async fn ac4_page_bytes_headers_paths_and_both_loopbacks() {
             "{path}: {response}"
         );
         assert!(response.contains(&format!("content-type: {content_type}\r\n")));
-        assert!(response.contains(&format!("content-security-policy: {CSP}\r\n")));
+        let policy = CSP.replace(
+            "connect-src 'self'",
+            &format!(
+                "connect-src 'self' ws://hello.localhost:{}",
+                preview.ready.port
+            ),
+        );
+        assert!(response.contains(&format!("content-security-policy: {policy}\r\n")));
     }
     let response = preview
         .client("absent.localhost", "127.0.0.1")

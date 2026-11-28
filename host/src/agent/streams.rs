@@ -266,6 +266,7 @@ struct Inner {
     origin_bytes: HashMap<String, usize>,
     host_bytes: usize,
     conns: HashMap<String, Conn>,
+    used_conn_ids: HashSet<String>,
     tasks: BTreeMap<LocalName, VecDeque<Task>>,
     busy: HashSet<LocalName>,
     waiting: BTreeSet<String>,
@@ -521,6 +522,7 @@ impl Hub {
             | Effect::TimerCancel { .. }
             | Effect::ClaudeStart { .. }
             | Effect::HttpsStart { .. }
+            | Effect::AccessStart { .. }
             | Effect::ClaudeWrite { .. }
             | Effect::AgentOpen { .. }
             | Effect::AgentCall { .. }
@@ -580,8 +582,14 @@ impl Hub {
     // ---- page connections (8.4, 9.3) ----------------------------------------------------
 
     pub fn open_conn(self: &Arc<Self>, local: &LocalName) -> ConnGuard {
-        let id = random_id();
-        self.lock().conns.insert(
+        let mut inner = self.lock();
+        let id = loop {
+            let candidate = random_id();
+            if inner.used_conn_ids.insert(candidate.clone()) {
+                break candidate;
+            }
+        };
+        inner.conns.insert(
             id.clone(),
             Conn {
                 local: local.clone(),
@@ -593,6 +601,7 @@ impl Hub {
                 turn: 0,
             },
         );
+        drop(inner);
         ConnGuard {
             hub: Arc::clone(self),
             id,

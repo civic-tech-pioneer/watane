@@ -1,0 +1,19 @@
+package mods:agent@0.1.0;
+interface api {
+  manage: func() -> result<string, string>;
+  allow: func(client: string, profile: string, reach: string) -> result<string, string>;
+  store: func(profile: string, text: string) -> result<string, string>;
+  remove: func(profile: string) -> result<string, string>;
+  connection: func() -> option<string>;
+  after: func();
+  read-result: func(sid: string) -> option<string>;
+}
+world agent {
+  import watane:host/caller@0.1.0;
+  import watane:host/state@0.1.0;
+  import watane:host/agent-access@0.1.0;
+  import watane:host/timers@0.1.0;
+  export api;
+  export watane:host/stream-sink@0.1.0;
+  export watane:host/timer-sink@0.1.0;
+}

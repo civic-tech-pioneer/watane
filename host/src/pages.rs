@@ -1,10 +1,14 @@
 //! A mod's page host (TECHNICAL 8.2 to 8.4): files with their security headers,
-//! `POST /call` and `GET /events`. The caller comes from the entry point, never
+//! `POST /call`, `GET /channel` and `GET /events`. The caller comes from the entry point, never
 //! from a request field.
 
 use crate::{Caller, Host, LocalName, api};
 use axum::Json;
 use axum::body::Body;
+use axum::extract::{
+    FromRequestParts,
+    ws::{Message, WebSocket, WebSocketUpgrade},
+};
 use axum::http::{Method, Request, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
@@ -12,6 +16,7 @@ use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
+use tokio_stream::StreamExt;
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'";
 
@@ -42,13 +47,31 @@ fn secure(mut response: Response) -> Response {
     }
     response
 }
+fn secure_page(response: Response, local: &LocalName, port: u16) -> Response {
+    let mut response = secure(response);
+    let policy = CSP.replace(
+        "connect-src 'self'",
+        &format!("connect-src 'self' ws://{local}.localhost:{port}"),
+    );
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        policy.parse().expect("valid CSP"),
+    );
+    response
+}
 
-pub(crate) fn respond(host: &Host, local: &LocalName, method: &Method, encoded: &str) -> Response {
+pub(crate) fn respond(
+    host: &Host,
+    local: &LocalName,
+    port: u16,
+    method: &Method,
+    encoded: &str,
+) -> Response {
     let mut response = file(host, local, method, encoded);
     if method == Method::HEAD {
         *response.body_mut() = Body::empty();
     }
-    secure(response)
+    secure_page(response, local, port)
 }
 
 pub(crate) async fn call(
@@ -60,7 +83,145 @@ pub(crate) async fn call(
     if host.get(&local).is_none() {
         return not_found();
     }
-    secure(call_response(host, local, port, request).await)
+    secure_page(
+        call_response(host, local.clone(), port, request).await,
+        &local,
+        port,
+    )
+}
+
+/// One page transport owns both calls and the events they cause (8.2, 8.4).
+pub(crate) async fn channel(
+    host: &Arc<Host>,
+    local: LocalName,
+    port: u16,
+    request: Request<Body>,
+    shutdown: tokio::sync::watch::Receiver<bool>,
+) -> Response {
+    if !available(host, &local) {
+        return not_found();
+    }
+    let origin = format!("http://{local}.localhost:{port}");
+    let mut origins = request.headers().get_all(header::ORIGIN).iter();
+    if origins.next().and_then(|v| v.to_str().ok()) != Some(origin.as_str())
+        || origins.next().is_some()
+    {
+        return secure_page(
+            api::error(403, "forbidden", "Origin must match the mod origin"),
+            &local,
+            port,
+        );
+    }
+    let (mut parts, _) = request.into_parts();
+    let Ok(upgrade) = WebSocketUpgrade::from_request_parts(&mut parts, &()).await else {
+        return secure_page(
+            api::error(400, "bad_request", "use WebSocket"),
+            &local,
+            port,
+        );
+    };
+    let host = Arc::clone(host);
+    let page = local.clone();
+    secure_page(
+        upgrade
+            .max_message_size(1 << 20)
+            .on_upgrade(move |socket| run_channel(host, local, socket, shutdown)),
+        &page,
+        port,
+    )
+}
+
+async fn run_channel(
+    host: Arc<Host>,
+    local: LocalName,
+    mut socket: WebSocket,
+    mut shutdown: tokio::sync::watch::Receiver<bool>,
+) {
+    let conn = host.hub.open_conn(&local);
+    let connection = conn.id().to_owned();
+    if socket
+        .send(Message::Text(
+            json!({"type":"connection","id":connection.clone()})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .is_err()
+    {
+        return;
+    }
+    let mut events = host
+        .bus
+        .response_with_connection(
+            local.clone(),
+            shutdown.clone(),
+            std::time::Duration::from_secs(15),
+            conn,
+        )
+        .into_body()
+        .into_data_stream();
+    let mut event_bytes = Vec::<u8>::new();
+    let mut ready_events = std::collections::VecDeque::<String>::new();
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(32);
+    let slots = Arc::new(tokio::sync::Semaphore::new(32));
+    loop {
+        if let Some(message) = ready_events.pop_front() {
+            if socket.send(Message::Text(message.into())).await.is_err() {
+                break;
+            }
+            continue;
+        }
+        tokio::select! {
+            _ = shutdown.changed() => break,
+            next = socket.recv() => {
+                let Some(Ok(Message::Text(text))) = next else { break; };
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Call { id: String, #[serde(rename="fn")] function: String, args: Value }
+                let Ok(call) = serde_json::from_str::<Call>(&text) else { continue; };
+                if !matches!(call.args, Value::Object(_) | Value::Array(_) | Value::Null) { continue; }
+                if call.id.len() > 128 { continue; }
+                let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
+                    if socket.send(Message::Text(json!({"id":call.id,"error":{"code":"full","message":"too many page calls"}}).to_string().into())).await.is_err() { break; }
+                    continue;
+                };
+                let host = Arc::clone(&host);
+                let local = local.clone();
+                let connection = connection.clone();
+                let tx = tx.clone();
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    let result = host.call_connection(Caller::Page, local, call.function, call.args, Some(connection)).await;
+                    let message = match result {
+                        Ok(value) => json!({"id":call.id,"value":value}),
+                        Err(error) => json!({"id":call.id,"error":error}),
+                    };
+                    let _ = tx.send(message.to_string()).await;
+                });
+            }
+            next = events.next() => {
+                let Some(Ok(bytes)) = next else { break; };
+                event_bytes.extend_from_slice(&bytes);
+                while let Some(end) = event_bytes.windows(2).position(|w| w == b"\n\n") {
+                    let frame: Vec<u8> = event_bytes.drain(..end + 2).collect();
+                    if let Ok(frame) = std::str::from_utf8(&frame) {
+                        for line in frame.lines() {
+                            if let Some(data) = line.strip_prefix("data: ")
+                                && !data.starts_with("{\"type\":\"connection\"")
+                            {
+                                ready_events.push_back(data.to_owned());
+                            }
+                        }
+                    }
+                }
+                if event_bytes.len() > (16 << 20) { break; }
+            }
+            Some(message) = rx.recv() => {
+                if socket.send(Message::Text(message.into())).await.is_err() { break; }
+            }
+        }
+    }
+    host.close_access_connection(&connection);
 }
 
 async fn call_response(
@@ -127,14 +288,11 @@ async fn call_response(
     {
         return api::error(400, "bad_request", "connection must be 32 hex characters");
     }
+    if call.connection.is_some() {
+        return api::error(400, "bad_request", "page connection belongs to its channel");
+    }
     match host
-        .call_connection(
-            Caller::Page,
-            local,
-            call.function,
-            call.args,
-            call.connection,
-        )
+        .call_connection(Caller::Page, local, call.function, call.args, None)
         .await
     {
         Ok(value) => Json(json!({"value":value})).into_response(),
@@ -183,14 +341,14 @@ pub(crate) fn events(
         } else {
             let connection = host.hub.open_conn(&local);
             host.bus.response_with_connection(
-                local,
+                local.clone(),
                 shutdown,
                 std::time::Duration::from_secs(15),
                 connection,
             )
         }
     };
-    secure(response)
+    secure_page(response, &local, port)
 }
 
 fn file(host: &Host, local: &LocalName, method: &Method, encoded: &str) -> Response {

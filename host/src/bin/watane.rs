@@ -10,9 +10,9 @@ use watane_host::{DEFAULT_PORT, Host, Mode, default_home};
 mod scripted_openai;
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--scripted-openai <program> [--openai-script <file>]], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--scripted-openai <program> [--openai-script <file>]], or --version";
 #[cfg(not(all(unix, watane_dev_profile, debug_assertions)))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny], or --version";
 
 struct Args {
     home: Option<PathBuf>,
@@ -20,6 +20,7 @@ struct Args {
     port: u16,
     folders: Vec<PathBuf>,
     fake_claude: Option<PathBuf>,
+    fake_access: Vec<(&'static str, watane_host::ConsentAnswer)>,
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     scripted_openai: scripted_openai::Options,
 }
@@ -35,6 +36,7 @@ fn arguments() -> Result<Option<Args>, &'static str> {
     let mut port = None;
     let mut folders = Vec::new();
     let mut fake_claude = None;
+    let mut fake_access = Vec::new();
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     let mut scripted_openai = scripted_openai::Options::default();
     while let Some(arg) = args.next() {
@@ -77,6 +79,26 @@ fn arguments() -> Result<Option<Args>, &'static str> {
                 }
                 fake_claude = Some(PathBuf::from(path));
             }
+            Some(
+                option @ ("--fake-profile-manager-answer"
+                | "--fake-profile-access-answer"
+                | "--fake-profile-change-answer"),
+            ) => {
+                let answer = args
+                    .next()
+                    .ok_or("fake profile answer needs allow or deny")?;
+                let answer = match answer.to_str() {
+                    Some("allow") => watane_host::ConsentAnswer::Granted,
+                    Some("deny") => watane_host::ConsentAnswer::Refused,
+                    _ => return Err("fake profile answer needs allow or deny"),
+                };
+                let kind = match option {
+                    "--fake-profile-manager-answer" => "profile-manager",
+                    "--fake-profile-access-answer" => "profile-access",
+                    _ => "profile-change",
+                };
+                fake_access.push((kind, answer));
+            }
             #[cfg(all(unix, watane_dev_profile, debug_assertions))]
             Some(option @ ("--scripted-openai" | "--openai-script")) => {
                 scripted_openai.parse(option, args.next())?;
@@ -90,6 +112,9 @@ fn arguments() -> Result<Option<Args>, &'static str> {
     if matches!(mode, Mode::Home { .. }) && fake_claude.is_some() {
         return Err("--fake-claude requires --preview");
     }
+    if matches!(mode, Mode::Home { .. }) && !fake_access.is_empty() {
+        return Err("fake profile answers require --preview");
+    }
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     scripted_openai.validate(&mode)?;
     Ok(Some(Args {
@@ -102,6 +127,7 @@ fn arguments() -> Result<Option<Args>, &'static str> {
         }),
         folders,
         fake_claude,
+        fake_access,
         #[cfg(all(unix, watane_dev_profile, debug_assertions))]
         scripted_openai,
     }))
@@ -151,6 +177,9 @@ async fn run(args: Args) -> Result<(), watane_host::HostError> {
         None => default_home()?,
     };
     let host = Host::open(&home, args.mode, watane_host::Limits::default())?;
+    for (kind, answer) in args.fake_access {
+        host.set_fake_agent_access(kind, answer);
+    }
     if let Some(program) = &args.fake_claude {
         host.set_fake_claude(program)?;
     }
