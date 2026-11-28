@@ -62,6 +62,8 @@
     "allow-relay-remove",
     "allow-dht-set",
     "allow-own-hints",
-    "allow-identity-confirm-hint"
+    "allow-identity-confirm-hint",
+    "allow-profile-manager-leases",
+    "allow-profile-manager-end"
   ]
 }
