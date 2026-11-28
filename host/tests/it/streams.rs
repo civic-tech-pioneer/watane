@@ -376,54 +376,6 @@ fn ac4_s51_the_hosts_512_mib_refuses_a_push() {
 
 // ---- a page as the consumer ------------------------------------------------------------
 
-pub(crate) struct Page {
-    pub response: reqwest::Response,
-    buffered: Vec<u8>,
-    pub id: String,
-}
-impl Page {
-    pub async fn open(client: &Client, origin: &str) -> Self {
-        let response = client.get(format!("{origin}/events")).send().await.unwrap();
-        assert_eq!(response.status(), 200);
-        let mut page = Self {
-            response,
-            buffered: vec![],
-            id: String::new(),
-        };
-        let first = page.message().await;
-        assert_eq!(first["type"], "connection");
-        page.id = first["id"].as_str().unwrap().to_owned();
-        assert!(page.id.len() == 32 && page.id.bytes().all(|b| b.is_ascii_hexdigit()));
-        page
-    }
-    pub async fn message(&mut self) -> Value {
-        tokio::time::timeout(Duration::from_secs(30), async {
-            loop {
-                if let Some(end) = self.buffered.windows(2).position(|w| w == b"\n\n") {
-                    let frame =
-                        String::from_utf8(self.buffered.drain(..end + 2).collect()).unwrap();
-                    if let Some(data) = frame.strip_prefix("data: ") {
-                        return serde_json::from_str(data.trim_end()).unwrap();
-                    }
-                    continue;
-                }
-                self.buffered
-                    .extend(self.response.chunk().await.unwrap().expect("stream ended"));
-            }
-        })
-        .await
-        .expect("no message")
-    }
-    /// The next message that is not `changed`.
-    pub async fn next(&mut self) -> Value {
-        loop {
-            let m = self.message().await;
-            if m["type"] != "changed" {
-                return m;
-            }
-        }
-    }
-}
 pub(crate) struct Served {
     pub _env: Env,
     pub served: watane_host::Served,
