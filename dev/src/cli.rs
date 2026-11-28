@@ -600,6 +600,9 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                     end_prose_in_rerun(&mut e, &mut outcome.next, &rerun);
                 }
             }
+            if name == "serve" && outcome.next.is_none() {
+                outcome.next = e.first().and_then(|problem| problem.fix.clone());
+            }
             outcome.fail(e)
         }
     }
@@ -1892,7 +1895,7 @@ mod tests {
             }
             let fix = outcome.errors[0].fix.clone().unwrap();
             assert!(fix.ends_with(&format!(", then run: {rerun}")), "{fix}");
-            assert_eq!(outcome.next, Some(fix));
+            assert_eq!(outcome.next, Some(fix), "{outcome:?}");
         }
     }
 
