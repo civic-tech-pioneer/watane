@@ -528,14 +528,14 @@ impl Served {
     }
 }
 
-struct Channel {
+pub(crate) struct Channel {
     socket: tokio_tungstenite::WebSocketStream<
         tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
     >,
     id: String,
 }
 impl Channel {
-    async fn open(w: &Served) -> Self {
+    pub(crate) async fn open(w: &Served) -> Self {
         let url = format!("ws://127.0.0.1:{}/channel", w.served.port);
         let mut request = url.into_client_request().unwrap();
         request.headers_mut().insert(
@@ -554,7 +554,7 @@ impl Channel {
             id: first["id"].as_str().unwrap().into(),
         }
     }
-    async fn next(&mut self) -> Value {
+    pub(crate) async fn next(&mut self) -> Value {
         loop {
             let item = self
                 .socket
@@ -570,7 +570,7 @@ impl Channel {
             }
         }
     }
-    async fn call(&mut self, function: &str, args: Value) -> Value {
+    pub(crate) async fn send_call(&mut self, function: &str, args: Value) {
         self.socket
             .send(Message::Text(
                 json!({"id":"1","fn":function,"args":args})
@@ -579,6 +579,9 @@ impl Channel {
             ))
             .await
             .unwrap();
+    }
+    pub(crate) async fn call(&mut self, function: &str, args: Value) -> Value {
+        self.send_call(function, args).await;
         loop {
             let value = self.next().await;
             if value["id"] == "1" {
