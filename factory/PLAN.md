@@ -17,15 +17,15 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S167: watane flakes and core upkeep (upkeep lane)
+### S172: stage F, watane's half: a client mod asks for a profile (F-P2, main line)
 
-Sketched 2026-11-28 by Deputy Rock. Builder claude by rule 3 (last two handed out: agentic-harness S166 codex, watane S164 codex); reviewer codex. In flight (cloud, builder claude): routine `trig_014Hxykx2EqoDYRbUm71r57F` 11:40 UTC. r1 2/1 (Codex review https://chatgpt.com/local/6b0ae11b-4f30-83ed-be58-0c8753d86072), answers 6bcece05 15:23 UTC, CI green; r2 Codex review https://chatgpt.com/local/6b0b2aa8-e328-83eb-81c4-85207f206070 19:24 UTC.
+Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex).
 
-Issues, flakes first: #105 (`machines::ac6_s33...`, macOS), #106 (`manage::ac3_s82...`, macOS); then core: #115 (a dependency folder that vanishes after listing is refused with the CHANGED words, not copied empty), #114 (a `wit/deps` entry swapped for a file mid-read: the CHANGED words), #93 (an invalid-WIT provider is named; the s91 race test leaves the default run); then polish where cheap: #129, #116. The build team closes an issue already fixed on `main` with its commit; the PR body says `Fixes #n` for each other one.
+Story: a client mod asks to use one of Alice's agent profiles; watane asks Alice in its own consent window, with the app's words for each of the three kinds, and she allows or denies; the manager's lease shows "End". This is agentic-harness TECHNICAL 17 row F-P2, the accepted S151-H contract of its section 15: `agent-access`, `caller.connection`, the three kinds of `Confirm::consent`, the app's words and the lease's "End", dev's fake answers.
 
-Outcomes: each issue's check (its test, red before the fix where Linux can show it); for #105 and #106 the cause named in the PR body with file:line, and the test passing in CI's macOS job on the fix (no Mac in the cloud: a cause shown only by reading the code and the CI log is fine, a retry or a longer timeout without a cause is not); `factory/check.sh` and CI green.
+Outcomes: agentic-harness case 85 (the refusal with no access set) on the real host; Alice sees each of the three questions in the app and her answer reaches the caller; `watane-dev` answers the questions with fakes for a mod's tests; a mod that did not import `agent-access` cannot ask; `factory/check.sh` and CI green.
 
-Touches: `app/tests/it/`, `app/ui/app.js` (#129 only), `pkg/`, `dev/src/deps.rs`, `log/`. Constraints: no interface or format change; leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (#87 and #85 wait: another session has uncommitted work there on the Mac). Protects: *core* (flakes, #115, #114, #93), *polish* (#129, #116). Upkeep is exempt from the size rule. spec-check not run: no spec lines change.
+Touches: `host/`, `app/`, `dev/`, `pkg/`, their `TECHNICAL.md`. Interfaces: `agent-access` and `caller.connection` exactly as agentic-harness TECHNICAL 15 writes them (agentic-harness S170 builds against them beside this slice); a change goes back to the deputy as `BLOCKED`. Constraints: leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (another session has uncommitted work there on the Mac). Boundary: consent, so the adversary runs. spec-check not run: S151's reviewed design and the human's S151-H answer.
 
 ## Suite time
 
@@ -104,4 +104,4 @@ that subsystem's next slice a test-cost slice.
 
 ## Friction
 
-- (2026-11-28, S162 r2 on GPT-6 Sol) the Codex `watane` environment had no Cargo in that task, so the review's gate ran only its structural checks; r1 on GPT-6.2 Sol ran both gates. CI covered the build and tests. Watch the next Codex review; if Cargo is missing again, the environment's setup needs it.
+- (2026-11-28, S162 r2 on GPT-6 Sol) the Codex `watane` environment had no Cargo in that task (seen again in S167 r2, 2026-11-28: its gate and user-sim could not run), so the review's gate ran only its structural checks; r1 on GPT-6.2 Sol ran both gates. CI covered the build and tests. Watch the next Codex review; if Cargo is missing again, the environment's setup needs it.
