@@ -358,7 +358,13 @@ launcher.addEventListener('keydown', event => {
 });
 let lastTools = '', lastSets = '', lastTokens = '';
 async function agentsView() {
-  const [tools, sets, tokens] = await Promise.all([call('tools_list'), call('toolsets_list'), call('tokens_list')]);
+  const [tools, sets, tokens, leases] = await Promise.all([call('tools_list'), call('toolsets_list'), call('tokens_list'), call('profile_manager_leases')]);
+  const leaseList = $('#profile-manager-leases');
+  leaseList.replaceChildren();
+  for (const [connection, code] of leases) {
+    const row = element('p', `Profile manager open · ${code} `, leaseList);
+    button(row, 'End', 'end', () => action('profile_manager_end', {connection}));
+  }
   if (JSON.stringify(tools) !== lastTools) {
     lastTools = JSON.stringify(tools); $('#tools').replaceChildren();
     for (const tool of tools) {

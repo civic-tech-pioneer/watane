@@ -169,6 +169,32 @@ fn agent_view(
             name: toolset.clone(),
             functions: request.functions.clone(),
         },
+        watane_host::Consent::ProfileManager { code } => {
+            consent::AgentWhat::ProfileManager { code: code.clone() }
+        }
+        watane_host::Consent::ProfileAccess {
+            client,
+            profile,
+            reach,
+        } => {
+            let client = if client == "page" {
+                "the agent console".to_string()
+            } else {
+                let installed = host.mods().into_iter().find(|m| m.identity == *client)?;
+                words::asker_label(&asker(&installed, parties))
+            };
+            consent::AgentWhat::ProfileAccess {
+                client,
+                profile: profile.clone(),
+                reach: reach.clone(),
+            }
+        }
+        watane_host::Consent::ProfileChange { profile, text } => {
+            consent::AgentWhat::ProfileChange {
+                profile: profile.clone(),
+                text: text.clone(),
+            }
+        }
     };
     Some(consent::Request::Agent { what, origin })
 }
