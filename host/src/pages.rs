@@ -81,7 +81,7 @@ pub(crate) async fn call(
     request: Request<Body>,
 ) -> Response {
     if host.get(&local).is_none() {
-        return not_found();
+        return secure_page(not_found(), &local, port);
     }
     secure_page(
         call_response(host, local.clone(), port, request).await,
@@ -99,7 +99,7 @@ pub(crate) async fn channel(
     shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> Response {
     if !available(host, &local) {
-        return not_found();
+        return secure_page(not_found(), &local, port);
     }
     let origin = format!("http://{local}.localhost:{port}");
     let mut origins = request.headers().get_all(header::ORIGIN).iter();
@@ -321,7 +321,7 @@ pub(crate) fn events(
     shutdown: tokio::sync::watch::Receiver<bool>,
 ) -> Response {
     if !available(host, &local) {
-        return not_found();
+        return secure_page(not_found(), &local, port);
     }
     let response = if request.method() != Method::GET {
         let mut response = api::error(405, "bad_request", "use GET");
