@@ -242,7 +242,6 @@ rule `wit`. Type items are allowed and ignored.
 | import | `watane:host/agent-tools@0.1.0` (step 11) | open, describe, call and close toolsets (host 19.5) | none |
 | import | `watane:host/timers@0.1.0` (step 11) | per-mod timers (host 19.6) | none |
 | import | `watane:host/host-info@0.1.0` (step 11) | the host's start number (host 19.1) | none |
-| import | `watane:host/agent-access@0.1.0` (S172) | ask the participant about the kernel's profiles (host 19.1); only `mods:agent` may import it, all other slugs get rule `import` | none |
 | import | other `watane:*` | — | rule `import` |
 | import | `wasi:{cli,clocks,filesystem,io,random,sockets}/*@0.2.x` | base WASI, linked to nothing | none |
 | import | `wasi:http/outgoing-handler@0.2.x` | network | one `Http { host }` for each host of `[http] hosts` |
