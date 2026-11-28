@@ -19,7 +19,7 @@ names the same interface in its sketch and fakes it until this one merges.
 
 ### S172: stage F, watane's half: a client mod asks for a profile (F-P2, main line)
 
-Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d on GPT-6 Sol, 19:55 UTC). BLOCKED 19:57 UTC (page connection binding), answered 21:35 UTC at rung 2 (D001) as a follow-up on the same task.
+Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d on GPT-6 Sol, 19:55 UTC). BLOCKED 19:57 UTC (page connection binding), answered 21:35 UTC at rung 2 (D001) as a follow-up on the same task. DELIVERED 30c4b622 (PR #145 out of draft); CI red on test (macos-26) only: app `manage::ac1_manage_calls_settle_across_grant_notification` times out waiting for the mod-manager page (the builder could not run the app suite); sent to the same Codex task as F0.ci 23:20 UTC. Review r1 (Claude) after its green push.
 
 Story: a client mod asks to use one of Alice's agent profiles; watane asks Alice in its own consent window, with the app's words for each of the three kinds, and she allows or denies; the manager's lease shows "End". This is agentic-harness TECHNICAL 17 row F-P2, the accepted S151-H contract of its section 15: `agent-access`, `caller.connection`, the three kinds of `Confirm::consent`, the app's words and the lease's "End", dev's fake answers.
 
