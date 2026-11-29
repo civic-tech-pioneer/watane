@@ -731,9 +731,12 @@ installed`). A signal before the commit leaves no folder the run created (3.6 st
 IN-47). Ctrl-C before the commit prints
 `watane setup was interrupted. Run the same command to try again.` on a
 new line. While the shell is still reading the script, its initial INT
-trap records the signal. An INT before that trap line has been read (the first five lines of the script, before anything ran) kills the shell with no text: an accepted limit, since nothing was written. When the input pipe closes, the early EXIT trap
-uses that flag to print the hint and exit 130, including after a parse error
-from an incomplete function. The shell may print its own parse error first.
+trap records the signal. An INT before the shell has run that trap (the
+script's first commands, which only set the flag and the early EXIT trap)
+kills the shell with no text: an accepted limit, since nothing was written.
+When the input pipe closes, the early EXIT trap uses that flag to print
+the hint and exit 130, including after a parse error from an incomplete
+function. The shell may print its own parse error first.
 These lines are printed once, by the exit trap, whichever way the
 signal reached it (IN-45). At the uninstall home question it instead prints
 the uninstall outcome (8.4) and that the watane home was kept.
