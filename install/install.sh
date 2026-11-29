@@ -1000,10 +1000,12 @@ verify_archive() {
   elif [ "$va_count" != 1 ]; then
     die 4 "SHA256SUMS has more than one line for $ARCHIVE" "$NS_MSG"
   fi
+  # The tool's stderr goes to a file, shown when it fails. The outer 2>/dev/null takes dash's own
+  # "Terminated" line for a substitution killed by TERM, which the inner redirect does not (3.8).
   if command -v shasum >/dev/null 2>&1; then
-    va_got=$(shasum -a 256 "$TMP/$ARCHIVE" 2>/dev/null) || { check_signal "$?"; va_got=""; }
+    va_got=$(shasum -a 256 "$TMP/$ARCHIVE" 2>"$TMP/sum.err") 2>/dev/null || { check_signal "$?"; cat "$TMP/sum.err" >&2 || { check_signal "$?"; }; va_got=""; }
   else
-    va_got=$(sha256sum "$TMP/$ARCHIVE" 2>/dev/null) || { check_signal "$?"; va_got=""; }
+    va_got=$(sha256sum "$TMP/$ARCHIVE" 2>"$TMP/sum.err") 2>/dev/null || { check_signal "$?"; cat "$TMP/sum.err" >&2 || { check_signal "$?"; }; va_got=""; }
   fi
   check_signal
   va_got=${va_got%% *}

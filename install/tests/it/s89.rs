@@ -810,3 +810,45 @@ fn s177_ac1_term_during_unpack_prints_no_shell_terminated_line() {
     assert_eq!(out.code, 143, "{out:?}");
     assert!(!out.stderr.contains("Terminated"), "{out:?}");
 }
+
+/// TECHNICAL 3.8 (S177-3, #97 point 3): a TERM that kills the checksum program prints no shell
+/// line such as `Terminated`.
+#[test]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what the shell prints"]
+fn s177_ac1_term_during_the_checksum_prints_no_shell_terminated_line() {
+    let fx = Fx::new();
+    fake_tool(
+        &fx,
+        "shasum",
+        "echo up > \"$FAKE_STATE/sum_sleeping\"\nexec \"$FAKE_REAL/sleep\" 600",
+    );
+    let child = spawn(&mut fx.cmd(&["--no-toolchain"]));
+    fx.wait_state("sum_sleeping");
+    signal_group(child.id(), "TERM");
+    let out = finish(child);
+    assert_eq!(out.code, 143, "{out:?}");
+    assert!(!out.stderr.contains("Terminated"), "{out:?}");
+}
+
+/// TECHNICAL 3.9 (S177-3): a failing unpack or checksum program still shows its own error text,
+/// and the run keeps its exit code.
+#[test]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
+fn s177_a_failing_tar_or_checksum_program_still_shows_its_error() {
+    let fx = Fx::new();
+    fake_tool(&fx, "shasum", "echo 'shasum: cannot read' >&2\nexit 1");
+    let out = fx.run(&["--no-toolchain"]);
+    assert_eq!(out.code, 4, "{out:?}");
+    assert!(out.stderr.contains("shasum: cannot read"), "{out:?}");
+
+    let fx = Fx::new();
+    fake_tool(
+        &fx,
+        "tar",
+        "case \"$*\" in *-xzf*) echo 'tar: broken member' >&2; exit 2 ;; esac\nPATH=/usr/bin:/bin exec tar \"$@\"",
+    );
+    let out = fx.run(&["--no-toolchain"]);
+    assert_eq!(out.code, 5, "{out:?}");
+    assert!(out.stderr.contains("tar: broken member"), "{out:?}");
+    assert!(out.stderr.contains("could not be unpacked"), "{out:?}");
+}
