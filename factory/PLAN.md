@@ -20,7 +20,7 @@ names the same interface in its sketch and fakes it until this one merges.
 
 ### S181: watane upkeep, dev and net test pins (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 4 (rule 3 says Codex, but the Codex environment has no cargo: Waiting on the human); reviewer codex. In flight (cloud, builder claude). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out: S178 showed their cause needs a macOS failure log, and `host/src/agent/claude/` has the human's uncommitted work.
+Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 4 (rule 3 says Codex, but the Codex environment has no cargo: Waiting on the human); reviewer codex. In flight (cloud, builder claude, routine `trig_0178Pi3FrG2JEz8u2nUukPZG`, 06:08 UTC). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out: S178 showed their cause needs a macOS failure log, and `host/src/agent/claude/` has the human's uncommitted work.
 
 Issues: #63, #66, #67, #68, #69, #70, #79, #80, #81, #141 (dev), #140 (net). Check each on main first; close what already holds with the commit or line that holds it. Outcomes: each item fixed with its check (a red test first where it is behaviour, the line where it is wording), or recorded as a known limit with why; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
 
