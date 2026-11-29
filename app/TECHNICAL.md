@@ -208,9 +208,14 @@ no interface, host or provider.
   because the participant decides on the exact words (APP-F-77). A Call
   line in the consent window reads `Use the {interface} functions of
   {target}` (the interface word as above, the target with its binding
-  labels) and the window shows it as `Allow: <short> (exact grant:
-  <text>)`, the exact words after the sentence; the manage request's
-  paragraph is `<short> (exact grant: <text>)`. A line with no short form
+  labels) and the window shows it as two elements: the sentence
+  `Allow: <short>` (plus ` · new` or ` · data kept from before`), then a
+  block element of class `exact` whose text is `Exact grant: <text>`; the
+  manage request's paragraph is `<short>` followed by a `p.exact` with the
+  same `Exact grant: <text>`. A party name inside `<short>` is untrusted
+  text (a publisher's own claim, dist 4.1 allows `(` and `:`), so the
+  window's marker never follows it on one line: it starts its own element,
+  before any untrusted text. A line with no short form
   reads `Allow: <text>`. The manager's `grant_short` keeps `Call {interface} of
   {provider}`. If a Call short form repeats anywhere in
   the same view, those lines show the exact wording alone. `GrantLine.short` is
