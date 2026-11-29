@@ -437,6 +437,11 @@ fn stop_home(home: &Path) -> Result<bool, Problem> {
     }
     let deadline = Instant::now() + Duration::from_secs(10);
     while home.join("run.json").exists() {
+        // An exited child may remain a zombie until its parent reaps it, so
+        // kill -0 alone cannot tell us whether the preview has stopped.
+        if Client::for_home(home)?.is_none() {
+            break;
+        }
         let alive = Command::new("/bin/kill")
             .arg("-0")
             .arg(run.pid.to_string())
