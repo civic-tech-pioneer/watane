@@ -19,15 +19,21 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
 
 - 2026-11-24 (S111 r1) accepted: R2 api.openai.com response headers (openai-organization, openai-project, set-cookie) reach the mod: account identifiers, not credentials, and a mod cannot send Authorization or Cookie (one sentence in 19.4; the fix, if ever: drop them in `head_item`); R3 extra request headers on POST /v1/responses (the host sends only the checked route; the fix, if ever: an allow list); R5 the request body can start OpenAI work that outlives the stream (plan usage, section 6 Not protected); R6 underscore header names (no proxy in the host's client).
 
-- 2026-11-24 (S112 r1) accepted: R1.1 a log folder swapped after its owner check (root over a home under another user's folder plus an active race; openat later, Leftovers); R1.2 embedded IPv4 forms needing a translator or tunnel on the participant's network; R1.3 the participant's own proxy variables (spec 6). P1.6: no compatibility owed before 1.0, a package with a device-name path no longer decodes.
-
 - 2026-11-24 (S103 r2) borrowed authority (a tool running as its handle's origin client) may only do work that ends with the call: `agent-tools.open`, timers and streams are refused under it (host 19.5). Clause: W39 (a mod in the middle gains no authority), HOST-F-68. Rulings narrow: no binding of deferred work to consents. Undo: lift the refusal once deferred work is bound to its source consent. Accepted: F2.3, a mod update racing a queued tool dispatch gives a generic error instead of `unknown-tool` / -32602 (still refused).
+
+- 2026-11-24 (S110 r2) accepted: the workspace's `unsafe_code` is `deny`, not `forbid`, so that `watane-log-windows-fs` can allow it; that it stays the one such crate (spec/TECHNICAL 2) is kept by review, not by the build. Undo: back to `forbid`, with windows-fs listing its lints itself.
 
 - 2026-11-24 (S103 r1) accepted: a picked path changed by another same-user program after the last canonical check while a consent waits (host 14, Not protected); the pre-initialize Stop gap (an interrupt during a consent wait leaves the question open) goes to agentic-harness's console (its Upkeep: Stop maps to cancel before `initialized`).
 
 - 2026-11-24 (S103) host 18 Q49 (a) and Q50 (a) accepted: each was open with (a) recommended, the stricter option, cheap to undo (deny lines; one table and one check); S103's foreman built them. Q38 stays the human's (Waiting on the human); S103 built (b), which keeps (a) open. Undo: as host 18 states for each.
 
 - 2026-11-23 (S100, ninth adversary pass) Not accepted: `clean_runs` killing a recorded pgid at open without checking it is still this home's run, and `probe()` killing its group after the reap. Same class as the stop() pgid reuse the human vetoed; added to S100's last answer round as item 5.
+- 2026-11-23 (the human's answers, through the monitor) S100-CAP: "One more round": one answer round for F5.1 and F5.2,
+  then a sixth Codex review limited to them and their tests. S105-CHURN: "(a) Fail closed", built in S105's r2 answers.
+  S100 risks: two vetoed and folded into S100's last answer round, off host 14 'Not protected': stop() killing a process
+  that reused the pgid (clear the group at reap), and kept ask input counted by JSON length while held parsed (count what
+  is held, or keep the raw bytes). Accepted and dropped from reports: the detached grandchild holding stdout, the symlink
+  swap before claude's open, one stream filling its client's budget.
 - 2026-11-23 (the human's answer, S101 accepted risk: root adding `::1` after bind, host 8.1 and 14 'Not protected'): "Let's park this one as a non-security risk, not something that I want to regularly revisit, so no need for it to be confronting me with this every report. I will revisit it myself at some point; it's good to keep in general certain decisions in logs that are known limitations or risks." Stays logged where it is; not in reports or status lists. The same holds for every accepted risk or limit: log it once where it belongs, never re-surface it in reports.
 - 2026-11-23 (S100, H2 wire form, cross-project): a file-tool `ask`/`check` item carries a top-level `"path"` with the absolute path, symlinks resolved; `input` stays as `claude` sent it; absent when unresolvable or refused. This is the form agentic-harness TECHNICAL 9.6 left to stage B's first slice; the kernel (agentic-harness S36) reads it. A `can_use_tool`/`hook_callback` before `system/init` passed is denied at once, pushing nothing. Approved by the human 2026-11-23: "Sounds good. Approved." No longer a pending veto.
 - S96 (2026-11-22): Q46 confirmed: a mod stream depends on the consumer's `Call` grant and the link `open`
@@ -49,6 +55,9 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
   clone gets the `http.lowSpeed` limits; `publish.fork_unavailable` names `<uo>/<un>`; a rerun
   after a declined first push reports `created: false, forked: false`, because `mod.toml` already
   names the fork.
+- S48: dist `NothingToUnfollow { channel }` (unfollow only); DD-34: a provider base ends the reads
+  only when its stored view then holds the wanted release; host messages show `<fp>/<slug>` (the
+  JSON `missing` keeps the full key); candidates sort by natural order.
 - S45: `HostError::AmbiguousProvider { consumer, provider, candidates }`; `DistError::NotFollowed
   { channel, local_only }`; dist DD-31 to 33 (hint bases in trust order, stop at the first Current
   or Behind; the no-record cache-hit link is the first base in trust order).
@@ -74,21 +83,33 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
 - S33: the 30 s publish was the cold Rust build and test pipeline, not dev (a warm one takes 4 to 6
   s). `search` accepts `--dir`, ignores it, and hides it from its help. Generic app-error fix: "The
   watane app could not complete this command; ask the person to check the watane app".
-- S29: dist `IndexView.skipped` is a list of `{channel, cause}` (own channel, local address, over the
-  listing limit); the app shows `IndexRow.skipped: [{party, cause}]`. dist error texts name a channel
-  by fingerprint (fields keep the key). `/api/search` answers 400 only for a bad query, else 500
-  `unavailable`. The own index row counts live `list` listings. Consent titles: "List in your
-  index", "Include in your index", "End a listing". `hit.link` keeps the record's front base.
+- S31: pkg owns two fixed messages, the pkg/dev interface: `deps.json lists mods:<slug> but
+  wit/world.wit imports none of its interfaces` and `deps.json lists this mod itself as
+  mods:<slug>` (own wins, one violation); dev's WIT reader is gone. `fake-watane` answers
+  `/api/search` with fake.json `"search"`, default `{"indexes":0,"results":[]}`.
 - S30: `publish.version_exists` keeps its code and exit 1; the release and link go into `result`
   (2.3 allows a result on a failure). `local_dependency` does not query the app (DEV-S-30: the host
   receives no request). `link: none yet` applies to publish's link only; the global `null ->
   missing` rule stays.
+- S27: a busy port shows "Port P is in use, maybe by another watane app. Start this one with
+  --port <n> or WATANE_PORT=<n> ..." in the window and once on stderr; the app does not fall back to
+  another port itself. A decline is recognised by host's `refused` code, kept in memory only;
+  `ModView.offerGrants` lists the offered release's grants that the installed mod lacks. dist's
+  BadReason maps to `bad_input` with app words. `app/ui/words.js` holds UI text helpers.
+- S24: new route `GET /api/releases` (`{"releases":[{slug,version,release,seq,link|null}]}`); a
+  duplicate publish answers 409 `version_exists` (was `publish_refused`); both additive (app
+  TECHNICAL 8.1.1, dev TECHNICAL 14). dev checks the release list after the status check and before
+  the build (`publish.version_exists`, class 1, with the existing link). A late approval is handled
+  by the rerun reporting the release; host is untouched. Builder progress is one `building <slug>`
+  line; text mode prints object lists with indexed keys (`pages.0.slug`).
 - S1: the host installs a folder by copy with a temporary package digest until pkg `pack` lands
   (host §15, Q12); only throwaway preview homes store it.
 - S1: host recovery restores a committed `.old` mod before deleting leftovers (Q13); the home lock
   is held before the marker is created (Q14).
+- S1: `run.json` means "listening"; only the ready line means "initial mods installed".
 - S1: `serve --stop` finds the preview by the mod path's hash alone, so it works on a broken or
   deleted mod folder.
+- S2: `Host::open(home, Limits)` until home mode; `Caller` is only `Page`; no depth or hop limits yet.
 - S2: event imports are linked as no-ops until S3; the storage grant check inside state waits for
   `revoke`.
 - S2: install copies `logic.wasm` with the folder, then `check_component` and compile; mods with
@@ -125,6 +146,9 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
 - S6: doctor's `next` is `watane-dev new <slug> --json` with no gaps, else `watane-dev doctor --json`;
   a missing vendor folder's fix is `<abs dev>/scripts/vendor.sh` in doctor, `test` and `serve`.
 - S6: a refused `serve` warns `preview.previous` when a preview of that folder still answers.
+- S10: `Info.plist` has an ATS exception for `localhost` and its subdomains (insecure HTTP only, no
+  arbitrary loads); without it macOS loads no mod page. host Q10 verified for WKWebView (`::1`
+  works); WebKitGTK still open (stage F).
 - S11: host fixture `list` renamed `shelf` (`list` is a WIT keyword, refused as a slug).
 - S11: host links, missing providers, cycles and order are built on the preview `install_folders`
   path only; `Host::plan`, `Source` and confirmation stay with app stage B (S12).

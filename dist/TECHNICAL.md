@@ -1130,9 +1130,11 @@ For `list`, the channel must be stored with a release of that slug that is
 not withdrawn. If the channel is absent from the log, read the link's base
 using the listed address, redirect and entry limits, without making a follow
 record. Return `NoRelease` when the release is absent.
-For `include`, the channel must be readable the same way. All of this
-happens before `confirm`. Then lock, `sign_and_append("list" | "include",
-body)`.
+For `include`, the channel must be readable the same way. The own lock is
+held from the `AlreadyListed` check through the validation read and the
+append (2026-11-12, S28). A compromised channel is refused. After the
+validation read, call `confirm`, then `sign_and_append("list" | "include",
+body)` while still holding the lock.
 
 **`unlist(entry)`**: the own view has a live listing with that entry id
 (`NotListed`); lock; `sign_and_append("unlist", body)`.
@@ -1435,6 +1437,10 @@ an index still lists the channel (2026-11-24, S107). A later derived re-follow
 can read that base as unlisted again. This requires the participant to have
 given that same base and creates no new address for another party. Clearing
 `explicit_given` on unfollow would close this known limit.
+
+An embedded IPv4 form that only a translator or tunnel on the participant's
+network interprets as a local address is not protected by dist's local-address
+check (2026-11-24, S112 r1 R1.2).
 
 ## 7. Test plan
 

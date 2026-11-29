@@ -342,6 +342,10 @@ stream budget or the byte budget is answered `over_budget`. Bytes are the
 connection's UDP payload bytes in and out from `Connection::stats()`,
 polled while the connection lives (5.4).
 
+Known test limit (2026-11-25, S124): the byte-budget test can miss the
+exhausted state if its bucket refills before each of five probes. A test
+clock would remove that timing race.
+
 ### 4.3 Signed objects
 
 Signed with the node key: Ed25519 of RFC 8032 5.1.6 (pure), verified with
@@ -458,9 +462,11 @@ store to close its redb database and release the exclusive lock. After a
 timeout, a rebuild or a subsequent `Net::open` still attempts to open the
 store and reports any error from that open.
 
-Known test limit (2026-11-25, S117): the 200 ms `STORE_WAIT` applies to all net unit tests. A slow Windows runner can leave the store open long enough for `no_default_services` or `ac2_the_book_decides_the_switches` to report `Database already open`. Limit the short wait to the forced test if this recurs.
-
-Known test limit (2026-11-25, S124): the byte-budget test can miss the exhausted state if its bucket refills before each of five probes. A test clock would remove that timing race.
+Known test limit (2026-11-25, S117): the 200 ms `STORE_WAIT` applies to all
+net unit tests. A slow Windows runner can leave the store open long enough
+for `no_default_services` or `ac2_the_book_decides_the_switches` to report
+`Database already open`. Limit the short wait to the forced test if this
+recurs.
 
 ### 5.2 Connect and hello
 
