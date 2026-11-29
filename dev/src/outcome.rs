@@ -372,6 +372,21 @@ mod tests {
     }
 
     #[test]
+    fn adv_s185_text_fix_keeps_json_in_quoted_path() {
+        let mut out = Outcome::new("check", None);
+        out.errors.push(
+            Problem::new(Code::ModInvalid, "broken")
+                .fix("Fix it, then run: watane-dev check --json --dir '/tmp/mod --json folder'"),
+        );
+        assert!(
+            out.to_text()
+                .contains("fix: Fix it, then run: watane-dev check --dir '/tmp/mod --json folder'"),
+            "{}",
+            out.to_text()
+        );
+    }
+
+    #[test]
     fn ac7_fork_warning_codes_do_not_fail_the_command() {
         for (code, text) in [
             (Code::NewForkUnavailable, "new.fork_unavailable"),
