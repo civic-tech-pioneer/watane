@@ -67,6 +67,7 @@ impl Folder {
             child,
             stdin: Some(stdin),
             rx,
+            log_path: self.path().join("fake-claude.log"),
         }
     }
 }
@@ -89,6 +90,7 @@ struct Session {
     child: Child,
     stdin: Option<ChildStdin>,
     rx: Receiver<Vec<u8>>,
+    log_path: PathBuf,
 }
 impl Session {
     fn send(&mut self, line: &Value) {
@@ -99,7 +101,13 @@ impl Session {
     fn bytes(&self) -> Vec<u8> {
         self.rx
             .recv_timeout(Duration::from_secs(10))
-            .expect("a line from fake-claude")
+            .unwrap_or_else(|error| {
+                panic!(
+                    "a line from fake-claude: {error}; log: {}",
+                    fs::read_to_string(&self.log_path)
+                        .unwrap_or_else(|e| format!("unreadable: {e}"))
+                )
+            })
     }
     fn line(&self) -> Value {
         serde_json::from_slice(&self.bytes()).unwrap()
