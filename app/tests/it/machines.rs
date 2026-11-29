@@ -545,12 +545,13 @@ fn ac6_s33_corrupt_full_machine_and_no_path_name_causes() {
     // light has good bytes again the command waits on the install consent (see the
     // cause above); a miss prints whether the light has a consent window, and both
     // machines' problems.
-    let end = Instant::now() + TIMEOUT;
+    let started = Instant::now();
+    let end = started + TIMEOUT;
     while !light.is_true("main", "window.__stageC !== null") {
         assert!(
             Instant::now() < end,
-            "install_release did not answer in {TIMEOUT:?}; window.__stageC: {}; light has a consent window open: {}; light problems: {}; full problems: {}",
-            light.eval_raw("main", "window.__stageC"),
+            "install_release did not answer in {TIMEOUT:?} (waited {:?}); light has a consent window open: {}; light problems: {}; full problems: {}",
+            started.elapsed(),
             light.windows().iter().any(|w| w["label"] == "consent"),
             machines(&light)["problems"],
             machines(&full)["problems"],
