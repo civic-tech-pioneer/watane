@@ -2815,7 +2815,9 @@ N10).
   provider needs <missing permissions>.` It lists only the permissions
   missing from the mod's current grants, among `permission to use Claude
   Code` and `permission to connect to a judge`. `ModView.judge` holds
-  `kept`, `origin` and `hosts`. Commands and views keep the key private.
+  `kept`, `origin` and `hosts`. When both permissions are held but `hosts`
+  is empty, it shows `No judge address is available for this provider.`
+  Commands and views keep the key private.
 - **Removing.** `judge_remove({local})` deletes the file, then tells the host
   that the account changed with `Host::account_changed(&Account::Judge {
   provider })` (host 19.4). The host ends the provider's live judge streams.

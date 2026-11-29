@@ -1148,6 +1148,23 @@ mod tests {
             }),
             "{errors:?}"
         );
+        assert!(!errors.iter().any(|error| error.code == Code::ModSymlink));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn s185_hidden_wit_link_names_are_still_refused() {
+        for link in ["wit/.link", "wit/deps/watane-host/.link"] {
+            let root = tempfile::tempdir().unwrap();
+            let mod_dir = root.path().join("counter");
+            crate::template::new_mod(&mod_dir, "counter").unwrap();
+            std::os::unix::fs::symlink("missing", mod_dir.join(link)).unwrap();
+            let errors = check(&mod_dir).unwrap_err();
+            assert!(
+                errors.iter().any(|error| error.code == Code::ModInvalid),
+                "{link}: {errors:?}"
+            );
+        }
     }
 
     #[test]

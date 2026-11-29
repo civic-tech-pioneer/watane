@@ -313,14 +313,12 @@ fn text_rerun(value: &str) -> String {
     let mut quote = None;
     while index < value.len() {
         let remaining = &value[index..];
-        if remaining.starts_with("watane-dev ")
-            && (index == 0
-                || value[..index].ends_with(": ")
-                || value[..index].ends_with("&& ")
-                || value[..index].ends_with("; "))
+        let previous = value[..index].chars().next_back();
+        if quote.is_none()
+            && remaining.starts_with("watane-dev ")
+            && previous.is_none_or(|ch| !ch.is_alphanumeric() && ch != '_' && ch != '-')
         {
             command = true;
-            quote = None;
         }
         if command && quote.is_none() && remaining.starts_with(" --json") {
             let after = &remaining[7..];
@@ -342,7 +340,14 @@ fn text_rerun(value: &str) -> String {
             }
             continue;
         }
-        if ch == '\'' || ch == '"' {
+        let apostrophe_in_word = ch == '\''
+            && quote.is_none()
+            && previous.is_some_and(char::is_alphanumeric)
+            && remaining[ch.len_utf8()..]
+                .chars()
+                .next()
+                .is_some_and(char::is_alphanumeric);
+        if (ch == '\'' || ch == '"') && !apostrophe_in_word {
             if quote == Some(ch) {
                 quote = None;
             } else if quote.is_none() {
@@ -434,6 +439,39 @@ mod tests {
                 .contains("fix: Fix it, then run: watane-dev check --dir '/tmp/mod --json folder'"),
             "{}",
             out.to_text()
+        );
+    }
+
+    #[test]
+    fn regress_s185_text_fix_drops_json_after_run_prose() {
+        let mut out = Outcome::new("publish", None);
+        out.errors.push(Problem::new(Code::ModInvalid, "local provider").fix(
+            "Run watane-dev publish --json --dir /p to publish the provider or find its existing release, then replace <release> and run: watane-dev add --release <release> --json --dir /m",
+        ));
+        out.next = Some("watane-dev publish --json --dir /p".into());
+        let text = out.to_text();
+        assert!(!text.contains("--json"), "{text}");
+    }
+
+    #[test]
+    fn adv_s185_quoted_path_naming_a_rerun_keeps_json() {
+        let mut out = Outcome::new("check", None);
+        out.next = Some("watane-dev check --json --dir '/tmp/x: watane-dev y --json z'".into());
+        assert_eq!(
+            out.to_text(),
+            "check: ok\nnext: watane-dev check --dir '/tmp/x: watane-dev y --json z'\n"
+        );
+    }
+
+    #[test]
+    fn s185_text_rerun_keeps_flag_like_text_and_handles_apostrophe() {
+        assert_eq!(
+            text_rerun("Run each error's fix, then run: watane-dev doctor --json --dir '/a b'"),
+            "Run each error's fix, then run: watane-dev doctor --dir '/a b'"
+        );
+        assert_eq!(
+            text_rerun("watane-dev check --jsonl --json=x --dir /a\\ --json --json"),
+            "watane-dev check --jsonl --json=x --dir /a\\ --json"
         );
     }
 
