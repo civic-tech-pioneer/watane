@@ -302,3 +302,19 @@ fn ac1_check_reports_pkg_hidden_rule_and_dev_link_scan_together() {
         "{v}"
     );
 }
+
+/// S181 (#69): a failing `check --dir X` ends its `next` in the rerun with `--dir X`.
+#[test]
+fn s181_69_check_next_carries_the_given_dir() {
+    let t = tempfile::tempdir().unwrap();
+    assert_eq!(run(t.path(), &["new", "hello", "--json"]).0, 0);
+    let dir = t.path().join("hello").canonicalize().unwrap();
+    fs::write(dir.join("mod.toml"), "name = \"Hello\"\n").unwrap();
+    let (c, v) = run(t.path(), &["--dir", "hello", "check", "--json"]);
+    assert_eq!(c, 1, "{v}");
+    let rerun = format!(
+        "watane-dev check --json --dir {}",
+        crate::support::shell_path(&dir)
+    );
+    assert_eq!(v["next"], format!("Fix the errors, then run: {rerun}"));
+}
