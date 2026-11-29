@@ -1573,13 +1573,8 @@ mod tests {
                 let signing = Arc::clone(&dist);
                 let first = package("reading-list");
                 let pending = std::thread::spawn(move || signing.publish(first));
-                let (id, _) = next_request();
-                consent::Broker::answer(
-                    &broker,
-                    &id,
-                    consent::Answer::Approve { withheld: vec![] },
-                )
-                .unwrap();
+                next_request();
+                broker.answer_head(true);
                 pending.join().unwrap().unwrap();
             }
             let signing = Arc::clone(&dist);
