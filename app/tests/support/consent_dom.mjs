@@ -85,6 +85,7 @@ if (process.argv[2] === 's82') {
     for (const text of ['Weather','1.2.3','local',...(data ? [data] : []),...(users.length ? ['Used by: Notes'] : [])]) assert.ok(main.textContent.includes(text),text);
     assert.equal(main.textContent.includes('Used by:'),!!users.length);
     if (action === 'grant') assert.ok(main.textContent.includes('Keep its own data on this device'));
+    assert.equal(all(main).some(n => n.className === 'exact'),false);
     assert.equal(all(main).filter(n => n.type === 'checkbox').length,0);
     expire(); await nodes['#approve'].click();
     assert.deepEqual(calls[0].args,{id:'request-id',approve:true,choice:null,withheld:[]});
