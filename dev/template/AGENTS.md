@@ -121,7 +121,7 @@ file, 1-based step, call, expected and got. `fails: true` expects any call
 error; `fails: "text"` matches part of "<code>: <message>". Omitted args
 defaults to {}. An emits list must match exactly, including order.
 `fakes` maps `mods:<slug>/<iface>` without version → function → JSON answer; a call with no fake fails "no fake".
-A `deliver` step invokes a subscription as `<provider iface>.<fn>`, with `args` by parameter name. Use the function names declared in the provider's WIT interface: A misspelled name cannot deliver an event.
+A `deliver` step invokes a subscription as `<provider iface>.<fn>`, with `args` by parameter name. Use the function names declared in the provider's WIT interface. A misspelled name cannot deliver an event.
 
 ```json
 {"fakes": {"mods:reading-list/books": {"all": ["Dune"]}},

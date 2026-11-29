@@ -1862,7 +1862,10 @@ fn ac8_no_release_build_holds_the_feature_test_net() {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(text.contains("watane-host v0.1.1"), "{text}");
+    assert!(
+        text.contains(&format!("watane-host v{}", env!("CARGO_PKG_VERSION"))),
+        "{text}"
+    );
     for feature in ["test-net", "test-streams"] {
         assert!(
             !text.contains(feature),

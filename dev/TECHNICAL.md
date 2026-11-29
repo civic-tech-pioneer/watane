@@ -1924,7 +1924,7 @@ Result (2.4 `publish` plus `push`):
 `next` on success: with a link, `Give the person this link to share:
 <link>`; without a link and with `raw`, `Ask the person to set the site
 URL in the watane app to <raw> (or to <pages> if GitHub Pages serves this
-repository), then copy the published release link from the watane app` (the parenthesis only when `pages` is not null);
+repository), then look up the published release link with: <rerun>` (the parenthesis only when `pages` is not null);
 without either, the 2.4 text. With `publish.push_failed`, the commands of
 each `push_failed` fix, joined with ` && `. The raw URL can serve an older
 file for a few minutes after a push; the link stays valid because each
