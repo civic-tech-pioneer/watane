@@ -208,9 +208,10 @@ fn ac2_invalid_provider_mod_toml_keeps_pkg_error() {
     let e = &v["errors"][0];
     assert_eq!(e["code"], "mod.invalid", "{v}");
     assert_eq!(e["file"], "mod.toml", "{v}");
-    assert!(e["line"].is_number() || e["line"].is_null(), "{v}");
-    assert!(
-        e["fix"].as_str().unwrap().contains("../a"),
+    // pkg gives no line for a missing mod.toml field.
+    assert_eq!(e["line"], Value::Null, "{v}");
+    assert_eq!(
+        e["fix"], "Correct mod.toml according to the reported rule (in the provider folder ../a)",
         "the fix names the provider's folder: {v}"
     );
 }
@@ -225,5 +226,4 @@ fn ac2_provider_mod_toml_symlink_keeps_pkg_error() {
     assert_eq!(code, 1, "{v}");
     assert_eq!(v["errors"][0]["code"], "mod.invalid", "{v}");
     assert_eq!(v["errors"][0]["file"], "mod.toml", "{v}");
-    assert_ne!(v["errors"][0]["code"], "usage.provider", "{v}");
 }
