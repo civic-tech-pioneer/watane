@@ -121,3 +121,21 @@ fn ac3_curl_failure_reason_has_no_escape_byte() {
     assert_clean(&u.err);
     assert!(u.err.contains("bad") && u.err.contains("text"), "{u:?}");
 }
+
+/// 3.8: a raw 8-bit 0x9B byte in a tool's stderr becomes `?`; read as bytes, not lossily.
+#[test]
+fn ac2_raw_c1_byte_is_replaced_in_show_err() {
+    let fx = Fx::new();
+    let fake = "{ printf 'bad\\233[2Jtext\\n' >&2; return 2; }";
+    let units = fx.units(
+        "check_home; set_entries",
+        &[],
+        &[("cp", &format!("cp() {fake}\nrun_tool cp a b"))],
+    );
+    let u = crate::support::unit::case(&units, "cp");
+    assert_ne!(u.code, 0, "{u:?}");
+    assert!(
+        u.err.contains("bad?[2Jtext") && !u.err.contains('\u{FFFD}'),
+        "{u:?}"
+    );
+}
