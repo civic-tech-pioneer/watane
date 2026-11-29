@@ -253,7 +253,7 @@ async fn ac4_protocol_methods_and_versions() {
     ] {
         assert_eq!(
             rpc(&client, &url, token.as_str(), "initialize", params).await,
-            json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":v,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"watane","version":"0.1.0"}}})
+            json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":v,"capabilities":{"tools":{"listChanged":false}},"serverInfo":{"name":"watane","version":env!("CARGO_PKG_VERSION")}}})
         );
     }
     assert_eq!(

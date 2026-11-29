@@ -310,7 +310,7 @@ fn ac6_program_arguments_lock_and_sigterm() {
         .output()
         .unwrap();
     assert_eq!(version.status.code(), Some(0));
-    assert_eq!(version.stdout, b"watane 0.1.0\n");
+    assert_eq!(version.stdout, format!("watane {}\n", env!("CARGO_PKG_VERSION")).as_bytes());
     for args in [
         vec!["--bad"],
         vec!["--preview"],
