@@ -410,7 +410,9 @@ while the final directory handle is held for each key call. That handle is relea
 when the call returns; the Windows `Anchor` kept by `Log` holds no handle.
 `channels.db` is then created by path, and SQLite opens it by path, without a
 held directory handle or a same-file check. A same-user program can redirect
-these paths by changing a junction or symbolic link in a parent. The shared
+key, lock and temporary-file paths by changing a junction or symbolic link in
+a parent. For `channels.db`, its `-wal` and `-shm` files, a plain rename and
+replacement of the log directory or a parent also suffices. The shared
 Windows file helpers do not offer operations relative to the checked directory
 handle; closing this limit needs new FFI and a checked handle-relative API.
 
@@ -740,7 +742,9 @@ web host that withholds new entries.
 Also not protected, because SQLite opens by path and `watane-log` has no VFS (section 4.8): whoever
 can write a parent of the log directory can swap it and swap it back inside the window between the
 anchor check and SQLite's open, or redirect the `-wal` and `-shm` names, which SQLite derives from the
-path. The inode check of 4.8 sees neither. Consequences: SQLite can work on a database that is not
+path. On Unix, the inode check of 4.8 does not see a swap restored before the check;
+on Windows there is no inode check, so it does not detect even a lasting swap.
+Consequences: SQLite can work on a database that is not
 the one on the anchor, so the own head can come from a database the attacker owns (a second entry at an
 already published seq forks the own channel) and `drop_identity`'s `IdentityInUse` check can be
 bypassed; stored data can be changed through the `-wal` file, and the read check (section 4.8) sees
