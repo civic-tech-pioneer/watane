@@ -26,6 +26,14 @@ Issue: #62. `factory/decisions/LOG.md` holds the deputy decisions from before 20
 
 Touches: `spec/`, each subsystem's `TECHNICAL.md` and `FUNCTIONAL.md` except `host/` and `dev/`, `factory/decisions/LOG.md`. Constraints: no edit to `host/` or `dev/` (the human's work on local branch `wip/claude-agent-local-setting-sources`): their lines stay in LOG.md; no code; no VISION edit (a line that would need one goes in the PR body); no new rule beyond what a line says. Protects: *core* (the specs are the contract).
 
+### S185: watane upkeep, host and dev leftovers (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: S183 codex, S182 claude; S184 was the human's own change). Reviewer claude. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers and sentences reviews already asked for. Unblocked by S184 (host/ and dev/ are open again).
+
+Issues, guards and flakes first: #85 (fake-Claude deny fixture flake), #87 (host s100_fix12_ac1 queued-line flake): name each cause in its issue and fix it there; if the cause needs a macOS failure log, add the diagnostics that would show it (as S178 did) and leave the issue open. Then #92, #91, #90, #89, #88, #86 (host), #66, #80, #81 (dev: the parts that need a dev TECHNICAL sentence or the WIT parser). Check each on main first; close what already holds with the commit or line that holds it. Outcomes: each item fixed with its check (a red test first where it is behaviour, the line where it is wording), or recorded as a known limit with why; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
+
+Touches: `host/`, `dev/`. Constraints: no file S183 edits (`factory/decisions/LOG.md`, `spec/`, `dist/TECHNICAL.md`, `net/TECHNICAL.md`); no WIT change beyond a doc comment (#88); no interface or error-code change (#89 names a code only if one exists; else propose it in the PR body); no weaker check; #84 (Door C) and #64, #65 (interface or format) stay out. Protects: *guard* (the flakes), *polish* (the rest).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
