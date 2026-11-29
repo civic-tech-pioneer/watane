@@ -1532,12 +1532,6 @@ mod tests {
     }
     #[test]
     fn ac5_s81_first_publish_warns_join_is_lost() {
-        struct Approve;
-        impl watane_dist::Confirm for Approve {
-            fn confirm(&self, _: &watane_dist::SignRequest) -> watane_dist::Decision {
-                watane_dist::Decision::Approve
-            }
-        }
         let package = |fixture: &str| {
             watane_host::watane_pkg::pack(
                 &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1550,12 +1544,6 @@ mod tests {
         };
         for signed in [false, true] {
             let home = tempfile::tempdir().unwrap();
-            if signed {
-                watane_dist::Dist::open(home.path(), Arc::new(Approve), Default::default())
-                    .unwrap()
-                    .publish(package("reading-list"))
-                    .unwrap();
-            }
             let broker = consent::Broker::new();
             let confirm = Arc::new(DistConfirm {
                 broker: Arc::clone(&broker),
@@ -1571,17 +1559,33 @@ mod tests {
                 .unwrap(),
             );
             confirm.dist.set(Arc::downgrade(&dist)).unwrap();
+            let next_request = || {
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                loop {
+                    if let Some(current) = broker.current() {
+                        break current;
+                    }
+                    assert!(std::time::Instant::now() < deadline);
+                    std::thread::yield_now();
+                }
+            };
+            if signed {
+                let signing = Arc::clone(&dist);
+                let first = package("reading-list");
+                let pending = std::thread::spawn(move || signing.publish(first));
+                let (id, _) = next_request();
+                consent::Broker::answer(
+                    &broker,
+                    &id,
+                    consent::Answer::Approve { withheld: vec![] },
+                )
+                .unwrap();
+                pending.join().unwrap().unwrap();
+            }
             let signing = Arc::clone(&dist);
             let hostile = package("hostile");
             let pending = std::thread::spawn(move || signing.publish(hostile));
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            let request = loop {
-                if let Some((_, current)) = broker.current() {
-                    break current;
-                }
-                assert!(std::time::Instant::now() < deadline);
-                std::thread::yield_now();
-            };
+            let (_, request) = next_request();
             broker.deny_all();
             pending.join().unwrap().unwrap_err();
             let consent::Request::Sign { details, .. } = request else {
