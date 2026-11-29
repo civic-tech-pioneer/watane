@@ -879,6 +879,19 @@ fn regress_s197_publisher_name_cannot_spoof_exact_grant() {
     );
 }
 
+/// A publisher name (dist 4.1 text rules) can hold `U+2028` and the words `Exact grant:`, so
+/// the window still shows a forged exact grant before its own `.exact` element.
+#[test]
+fn adv_s197_name_carries_exact_grant_marker() {
+    assert!(
+        std::process::Command::new("node")
+            .args(["tests/support/consent_dom.mjs", "adv_s197_marker_in_name"])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
 #[test]
 fn ac5_s37_page_dom_pick_and_focus_gate() {
     assert!(

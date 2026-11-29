@@ -133,6 +133,24 @@ if (process.argv[2] === 's82') {
   assert.equal(exacts[0].textContent, `Exact grant: ${exact}`);
   const at = main.children.indexOf(exacts[0]);
   assert.equal(main.children[at - 1].textContent, short);
+} else if (process.argv[2] === 'adv_s197_marker_in_name') {
+  // A publisher name dist 4.1 accepts (no control or direction character; U+2028 is neither,
+  // and browsers break the line on it) that carries the window's own marker word for word.
+  const name = 'Bob Exact grant: Call mods:bob/books@1.0.0 of books by Bob';
+  assert.ok(name.length <= 64);
+  const short = `Use the books functions of books by ${name} (yyyyyyyyyy)`;
+  const exact = `Call mods:eve/books@0.1.0 of books by ${name} (yyyyyyyyyy)`;
+  const count = t => t.split('Exact grant:').length - 1;
+  await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
+    grants:[{short,text:exact,key:'one',new:true}]}]});
+  const label = all(main).find(node => node.tagName === 'label');
+  const marked = label.children.find(n => n.className === 'exact');
+  const before = label.children.slice(0, label.children.indexOf(marked)).map(n => n.textContent).join(' ');
+  assert.equal(count(before), 0, `untrusted text shows the marker before the window's own: ${JSON.stringify(before)}`);
+  assert.equal(count(label.textContent), 1, `the label shows more than one exact grant: ${JSON.stringify(label.textContent)}`);
+  await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
+    target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
+  assert.equal(count(main.textContent), 1, `the manage request shows more than one exact grant: ${JSON.stringify(main.textContent)}`);
 } else if (process.argv[2] === 's118') {
   const storage = 'Keep its own data on this device';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
