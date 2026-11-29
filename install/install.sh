@@ -1038,11 +1038,7 @@ extract_archive() {
   check_signal "$?"
   # stderr goes to a file: the shell's own "Terminated" line for a child killed by TERM would
   # otherwise reach the person (3.8)
-  tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x" 2>"$TMP/tar.err" || {
-    check_signal "$?"
-    cat "$TMP/tar.err" >&2 || { check_signal "$?"; }
-    die 5 "$ARCHIVE could not be unpacked" "$NS_MSG"
-  }
+  tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x" 2>"$TMP/tar.err" || { ea_rc=$?; check_signal "$ea_rc"; cat "$TMP/tar.err" >&2 || { check_signal "$?"; }; die 5 "$ARCHIVE could not be unpacked" "$NS_MSG"; }
   check_signal
   TOP=$TMP/x/watane-$RELEASE-$TARGET
   ea_v=""
