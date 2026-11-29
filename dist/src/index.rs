@@ -546,16 +546,6 @@ impl Dist {
                 record.bases.clear();
             }
         }
-        let forgotten: Vec<_> = records
-            .keys()
-            .filter(|key| !next.contains_key(key))
-            .copied()
-            .collect();
-        for key in forgotten {
-            self.log
-                .forget(&key)
-                .map_err(|cause| Box::new((key, cause.into())))?;
-        }
         self.save_follows(&mut records, next)
             .map_err(|cause| Box::new((channel, cause)))
     }

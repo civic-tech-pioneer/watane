@@ -582,22 +582,6 @@ fn ac4_index_unlist() {
         } else {
             assert!(a.is_null());
         }
-        let stored = watane_log::Log::open(&carol.dir.path().join("log")).unwrap();
-        if followed {
-            assert!(
-                stored
-                    .head(&alice.dist.identity().unwrap())
-                    .unwrap()
-                    .is_some()
-            );
-        } else {
-            assert!(
-                stored
-                    .head(&alice.dist.identity().unwrap())
-                    .unwrap()
-                    .is_none()
-            );
-        }
         assert!(
             carol
                 .dist
