@@ -193,7 +193,9 @@ pub fn add_local(dir: &Path, provider: &Path) -> Result<AddReport, Vec<Problem>>
                 .fix("Pass the folder of another mod to add"),
         ]);
     }
-    if !provider.join("mod.toml").is_file() {
+    if fs::symlink_metadata(provider.join("mod.toml"))
+        .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+    {
         return Err(usage(Some(&provider)));
     }
     // Include the consumer on the active path before traversing the proposed edge.
@@ -215,8 +217,20 @@ pub fn add_local(dir: &Path, provider: &Path) -> Result<AddReport, Vec<Problem>>
         };
         vec![e]
     })?;
-    let m = Mod::read(&provider).map_err(crate::check::mod_problems)?;
     let path = relative(&dir, &provider);
+    let m = Mod::read(&provider).map_err(|e| {
+        // pkg's files are relative to the provider: say whose folder that is.
+        crate::check::mod_problems(e)
+            .into_iter()
+            .map(|p| {
+                let fix = match p.fix.as_deref() {
+                    Some(fix) => format!("{fix} (in the provider folder {path})"),
+                    None => format!("Fix it in the provider folder {path}"),
+                };
+                p.fix(fix)
+            })
+            .collect::<Vec<_>>()
+    })?;
     let mut local = read_local(&dir).map_err(|e| vec![e])?;
     local.insert(m.slug().to_string(), path.clone());
     let mut config = read_config(&dir).map_err(|e| vec![e])?;
@@ -312,11 +326,18 @@ mod tests {
                 Some("wit/world.wit"),
                 Some(1),
                 Some(1),
-                Some("Correct wit/world.wit according to the reported rule"),
+                Some(
+                    "Correct wit/world.wit according to the reported rule (in the provider folder ../b)"
+                ),
             )],
             "{errors:?}"
         );
-        assert!(errors[0].message.contains("world.wit"), "{errors:?}");
+        assert!(
+            errors[0]
+                .message
+                .contains("expected `world`, `interface` or `use`, found an identifier"),
+            "{errors:?}"
+        );
     }
 
     #[test]

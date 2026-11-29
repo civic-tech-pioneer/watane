@@ -198,3 +198,32 @@ fn ac4_add_dot_from_provider_with_relative_and_absolute_consumer() {
         assert_eq!(snapshot(&provider.join(&consumer)), before);
     }
 }
+#[test]
+fn ac2_invalid_provider_mod_toml_keeps_pkg_error() {
+    let t = mods();
+    let b = t.path().join("b");
+    fs::write(t.path().join("a/mod.toml"), "name = \"A\"\n").unwrap();
+    let (code, v) = run(&b, &["add", "../a", "--json"]);
+    assert_eq!(code, 1, "{v}");
+    let e = &v["errors"][0];
+    assert_eq!(e["code"], "mod.invalid", "{v}");
+    assert_eq!(e["file"], "mod.toml", "{v}");
+    assert!(e["line"].is_number() || e["line"].is_null(), "{v}");
+    assert!(
+        e["fix"].as_str().unwrap().contains("../a"),
+        "the fix names the provider's folder: {v}"
+    );
+}
+#[cfg(unix)] // Uses a POSIX symlink fixture.
+#[test]
+fn ac2_provider_mod_toml_symlink_keeps_pkg_error() {
+    let t = mods();
+    let b = t.path().join("b");
+    fs::remove_file(t.path().join("a/mod.toml")).unwrap();
+    std::os::unix::fs::symlink("missing", t.path().join("a/mod.toml")).unwrap();
+    let (code, v) = run(&b, &["add", "../a", "--json"]);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(v["errors"][0]["code"], "mod.invalid", "{v}");
+    assert_eq!(v["errors"][0]["file"], "mod.toml", "{v}");
+    assert_ne!(v["errors"][0]["code"], "usage.provider", "{v}");
+}

@@ -268,3 +268,33 @@ fn ac1_wit_syntax_error_has_file_line_and_column() {
     assert_eq!(v["errors"][0]["line"], 5, "{v}");
     assert_eq!(v["errors"][0]["column"], 1, "{v}");
 }
+#[cfg(unix)] // Uses a POSIX symlink fixture.
+#[test]
+fn ac1_check_reports_pkg_hidden_rule_and_dev_link_scan_together() {
+    let t = tempfile::tempdir().unwrap();
+    assert_eq!(run(t.path(), &["new", "hello", "--json"]).0, 0);
+    let dir = t.path().join("hello");
+    // A hidden folder under ui/ holding a link: pkg's Mod::read refuses it at the hidden folder.
+    fs::create_dir(dir.join("ui/.cache")).unwrap();
+    std::os::unix::fs::symlink("missing", dir.join("ui/.cache/link")).unwrap();
+    let (c, v) = run(&dir, &["check", "--json"]);
+    assert_eq!(c, 1, "{v}");
+    let errors = v["errors"].as_array().unwrap();
+    // dev's link scan names the link itself ...
+    assert!(
+        errors
+            .iter()
+            .any(|e| e["code"] == "mod.symlink" && e["file"] == "ui/.cache/link"),
+        "{v}"
+    );
+    // ... and pkg's rule is reported as pkg gives it, at the hidden path.
+    assert!(
+        errors.iter().any(|e| e["code"] == "mod.invalid"
+            && e["file"] == "ui/.cache"
+            && e["message"]
+                .as_str()
+                .unwrap()
+                .contains("a hidden directory contains a symbolic link")),
+        "{v}"
+    );
+}
