@@ -760,3 +760,36 @@ pub(crate) fn add_legacy_created_lines(fx: &Fx) {
     }
     write_file(&fx.receipt(), &receipt);
 }
+
+/// TECHNICAL 3.7 (S177-3, #98 point 4): an end of file at the toolchain question ends the prompt's line
+/// before `toolchain: not installed`.
+#[test]
+#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+fn s177_ac1_end_of_file_at_the_toolchain_question_finishes_its_line() {
+    let fx = Fx::new();
+    let url = fx.rustup_installer();
+    let out = fx.run_pty(&[], &[("WATANE_RUSTUP_URL", &url)], &[("[y/N] ", "\x04")]);
+    assert_eq!(out.code, 0, "{out:?}");
+    assert!(out.has_line("toolchain: not installed"), "{out:?}");
+    assert!(!out.stdout.contains("[y/N] toolchain"), "{out:?}");
+}
+
+/// TECHNICAL 3.8 (S177-3, #97 point 3): a TERM that kills the child the run waits on prints no
+/// shell line such as `Terminated`.
+#[test]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what the shell prints"]
+fn s177_ac1_term_prints_no_shell_terminated_line() {
+    let fx = Fx::new();
+    fake_tool(
+        &fx,
+        "xattr",
+        "echo up > \"$FAKE_STATE/xattr_sleeping\"\nexec \"$FAKE_REAL/sleep\" 600",
+    );
+    let child = spawn(&mut fx.cmd(&["--no-toolchain"]));
+    fx.wait_state("xattr_sleeping");
+    signal_group(child.id(), "TERM");
+    let out = finish(child);
+    assert_eq!(out.code, 143, "{out:?}");
+    assert!(!out.stderr.contains("Terminated"), "{out:?}");
+    assert_eq!(lines(&out.stderr), [HINT[0], HINT[1]], "{out:?}");
+}
