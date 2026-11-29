@@ -135,6 +135,7 @@ fn ac6_build_counter_component() {
     assert!(!f.dir.join("logic/target").exists());
 }
 
+#[cfg(target_os = "macos")]
 #[test]
 #[ignore = "slow: cold offline build; sandbox-exec sandbox_apply is denied in this environment"]
 fn ac6_build_with_network_denied() {
