@@ -18,6 +18,14 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
+### S183: deputy decisions into the specs that own them (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: S182 claude, S181 claude); reviewer claude. Exempt from size (upkeep). spec-check not run: every line is a decision already taken and past its veto window; the slice writes, it does not decide.
+
+Issue: #62. `factory/decisions/LOG.md` holds the deputy decisions from before 2026-11-27. For each line: check whether the spec that owns its fact already holds it (many lines name the section); if so, delete the line; else write it there with the spec-change skill (an accepted risk under that spec's "Not protected" or known limits, a rule in its section) and delete the line. A process rule (about the factory, not the product) is not written into a spec: list it in the PR body as a proposal for the deputy skill and delete the line. A line that contradicts a spec as it stands now: leave it, and list it in the PR body with both quotes. Outcomes: LOG.md keeps only the lines this slice may not touch (below) and the contradictions; each spec edit cites the decision's date; `factory/check.sh` and CI green; the PR body says `Fixes #62` only if LOG.md is gone, else `Part of #62`.
+
+Touches: `spec/`, each subsystem's `TECHNICAL.md` and `FUNCTIONAL.md` except `host/` and `dev/`, `factory/decisions/LOG.md`. Constraints: no edit to `host/` or `dev/` (the human's work on local branch `wip/claude-agent-local-setting-sources`): their lines stay in LOG.md; no code; no VISION edit (a line that would need one goes in the PR body); no new rule beyond what a line says. Protects: *core* (the specs are the contract).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
