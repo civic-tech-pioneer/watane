@@ -3,6 +3,39 @@
 use super::*;
 use std::io::Write;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_channel_requires_the_exact_page_origin() {
+    use tokio_tungstenite::connect_async;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let home = tempfile::tempdir().unwrap();
+    let preview = Preview::start(home.path());
+    assert_eq!(preview.install(&fixture("counter")).await.status(), 200);
+    let port = preview.ready.port;
+    for origin in [
+        None,
+        Some("http://foreign.example".to_owned()),
+        Some(format!("http://counter.localhost:{}", port + 1)),
+    ] {
+        let mut request = format!("ws://127.0.0.1:{port}/channel")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("Host", format!("counter.localhost:{port}").parse().unwrap());
+        if let Some(origin) = origin {
+            request
+                .headers_mut()
+                .insert("Origin", origin.parse().unwrap());
+        }
+        let error = connect_async(request).await.unwrap_err();
+        let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
+            panic!("expected an HTTP refusal: {error}");
+        };
+        assert_eq!(response.status(), 403);
+    }
+}
+
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

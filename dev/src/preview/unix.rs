@@ -52,6 +52,12 @@ fn folder(dir: &Path, env: &Env, slug: &str) -> PathBuf {
         .join("previews")
         .join(format!("{slug}-{}", &hash[..8]))
 }
+fn answers_match(folder: &Path, answers: &[Option<String>; 3]) -> bool {
+    fs::read(folder.join("profile-answers.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<[Option<String>; 3]>(&bytes).ok())
+        .is_some_and(|saved| saved == *answers)
+}
 /// The arguments of the preview host: `--fake-claude` after `--preview` when the fake was linked.
 fn spawn_args(
     home: &Path,
@@ -279,7 +285,7 @@ pub(crate) fn serve_with_script(
         let openai = OpenAi::select(dir, &m, &folders, script, warnings)?;
         let (running, cached) = running_preview(&folder)?;
         let cached = cached.filter(|ready| {
-            answers.iter().all(Option::is_none) && {
+            answers_match(&folder, &answers) && {
                 if let Some(reason) = openai
                     .as_ref()
                     .and_then(|setting| setting.fallback(&folder, ready.port))
@@ -302,7 +308,7 @@ pub(crate) fn serve_with_script(
             if running.is_some() {
                 stop_home(&home)?;
             }
-            match start(
+            let ready = match start(
                 &home,
                 &folder,
                 &log,
@@ -335,7 +341,13 @@ pub(crate) fn serve_with_script(
                     )
                     .map_err(|error| error.problem)?
                 }
-            }
+            };
+            fs::write(
+                folder.join("profile-answers.json"),
+                serde_json::to_vec(&answers).map_err(Problem::internal)?,
+            )
+            .map_err(Problem::internal)?;
+            ready
         };
         let client = Client::for_home(&home)?
             .ok_or_else(|| {
@@ -660,6 +672,7 @@ mod tests {
         )
         .unwrap();
         fs::write(preview.join("ready.json"), json!({"watane":1,"mode":"preview","home":home,"port":port,"api":"untrusted","mcp":null,"token":null,"mods":[]}).to_string()).unwrap();
+        fs::write(preview.join("profile-answers.json"), "[null,null,null]").unwrap();
         let expected = json!({"folders":[root.join("a"),root.join("b"),root.join("c")]});
         let server = std::thread::spawn(move || {
             for request in 0..3 {

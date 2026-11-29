@@ -521,6 +521,9 @@ impl Channel {
             }
         }
     }
+    pub(crate) async fn send_raw(&mut self, text: &str) {
+        self.socket.send(Message::Text(text.into())).await.unwrap();
+    }
     pub(crate) async fn send_call(&mut self, function: &str, args: Value) {
         self.socket
             .send(Message::Text(
@@ -540,6 +543,54 @@ impl Channel {
             }
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids() {
+    let served = serve_pending_agent().await;
+    let mut first = Channel::open(&served).await;
+    let second = Channel::open(&served).await;
+    first
+        .send_raw(r#"{"id":"x","fn":"api.connection","args":5}"#)
+        .await;
+    let x = tokio::time::timeout(Duration::from_secs(2), first.next())
+        .await
+        .expect("bad argument call must settle");
+    assert_eq!(x["id"], "x");
+    assert_eq!(x["error"]["code"], "bad_request");
+    first
+        .send_raw(
+            &json!({"id":"y","fn":"api.connection","args":null,"connection":second.id}).to_string(),
+        )
+        .await;
+    let y = tokio::time::timeout(Duration::from_secs(2), first.next())
+        .await
+        .expect("foreign connection field must settle");
+    assert_eq!(y["id"], "y");
+    assert_eq!(y["error"]["code"], "bad_request");
+    for (id, extra) in [("z".to_owned(), true), ("q".repeat(129), false)] {
+        let mut call = json!({"id":id,"fn":"api.connection","args":null});
+        if extra {
+            call["unexpected"] = json!(true);
+        }
+        first.send_raw(&call.to_string()).await;
+        let reply = tokio::time::timeout(Duration::from_secs(2), first.next())
+            .await
+            .expect("unknown field call must settle");
+        assert_eq!(reply["id"], id);
+        assert_eq!(reply["error"]["code"], "bad_request");
+    }
+    first.send_raw("{").await;
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            match first.socket.next().await {
+                None | Some(Ok(Message::Close(_))) | Some(Err(_)) => break,
+                Some(Ok(_)) => continue,
+            }
+        }
+    })
+    .await
+    .expect("a call without a readable id must close the channel");
 }
 
 async fn agent_result(w: &Served, stream: &str) -> String {

@@ -157,13 +157,25 @@ async fn run_channel(
         tokio::select! {
             _ = shutdown.changed() => break,
             next = socket.recv() => {
-                let Some(Ok(Message::Text(text))) = next else { break; };
+                let text = match next {
+                    Some(Ok(Message::Text(text))) => text,
+                    Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_))) => continue,
+                    _ => break,
+                };
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
                 struct Call { id: String, #[serde(rename="fn")] function: String, args: Value }
-                let Ok(call) = serde_json::from_str::<Call>(&text) else { continue; };
-                if !matches!(call.args, Value::Object(_) | Value::Array(_) | Value::Null) { continue; }
-                if call.id.len() > 128 { continue; }
+                let parsed = serde_json::from_str::<Call>(&text);
+                let id = serde_json::from_str::<Value>(&text).ok()
+                    .and_then(|value| value.get("id")?.as_str().map(str::to_owned));
+                let call = match parsed {
+                    Ok(call) if call.id.len() <= 128 && matches!(call.args, Value::Object(_) | Value::Array(_) | Value::Null) => call,
+                    _ => {
+                        let Some(id) = id else { break; };
+                        if socket.send(Message::Text(json!({"id":id,"error":{"code":"bad_request","message":"invalid page call"}}).to_string().into())).await.is_err() { break; }
+                        continue;
+                    }
+                };
                 let Ok(permit) = Arc::clone(&slots).try_acquire_owned() else {
                     if socket.send(Message::Text(json!({"id":call.id,"error":{"code":"full","message":"too many page calls"}}).to_string().into())).await.is_err() { break; }
                     continue;

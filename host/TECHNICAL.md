@@ -1400,6 +1400,11 @@ a reconnect gets a new id. The event messages below are sent as JSON text
 frames on this same socket. `watane.call` and `watane.on` keep their public
 signatures. Incoming messages are limited to 1 MiB and 32 calls in flight
 per channel; more in-flight calls receive `full`.
+For a malformed call with a readable string `id` (including unknown fields,
+invalid `args`, or an overlong `id`), the host replies with that `id` and
+`bad_request`. If no string `id` can be read, it closes the channel so
+pending `watane.call` promises reject. Ping, Pong and binary frames do not
+end the channel.
 
 The legacy `GET /events` is read-only and cannot confer a connection id on
 any call. It remains available for event consumers that do not need a page
@@ -1993,7 +1998,8 @@ mod sandbox; S100's adversary pass 17, accepted by the deputy); a
 compromised OS; a fault in Wasmtime; a privileged network change that adds
 `::1` after a host started without it (8.1): `[::1]:<port>` is then free for
 another program until the host restarts. Step 11 (agentic-harness TECHNICAL
-14): `claude` itself within its limits; a prompt injection within what a
+14): the kernel is known by its slug; the host does not pin its publisher;
+`claude` itself within its limits; a prompt injection within what a
 launch allows; an allowed command word that the list of 19.3 misses, or a
 package-runner word that runs the project's own scripts, inside the shell
 grant's sandbox only (whether that sandbox blocks loopback is not yet
@@ -4026,6 +4032,8 @@ disabled or self client is `no-mod`. A call other than a direct top-level
 call from the calling mod's own page is `not-page`. The question is bound to
 the host-owned channel connection (8.4). `profile` matches
 `[A-Za-z0-9._-]{1,64}`. `reach` and `text` are at most 4 KiB of plain text;
+plain text admits newlines and bidirectional controls, which can affect the
+layout of a consent question;
 invalid names or text give `too-large`. Four open questions per calling mod
 include granted `manage` leases; a fifth is `too-many`.
 
