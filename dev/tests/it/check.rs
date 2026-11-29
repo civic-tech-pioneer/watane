@@ -318,3 +318,82 @@ fn s181_69_check_next_carries_the_given_dir() {
     );
     assert_eq!(v["next"], format!("Fix the errors, then run: {rerun}"));
 }
+
+/// A mod from `new` with `wit/deps/books/` made ready for a replaced `world.wit`.
+#[cfg(unix)]
+fn mod_with_deps_folder(root: &Path) -> std::path::PathBuf {
+    assert_eq!(run(root, &["new", "hello", "--json"]).0, 0);
+    let dir = root.join("hello");
+    fs::create_dir_all(dir.join("wit/deps/books")).unwrap();
+    dir
+}
+
+#[cfg(unix)] // Uses a POSIX symlink fixture.
+#[test]
+fn ac1_check_reports_deps_world_wit_link_without_reading_it() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = mod_with_deps_folder(t.path());
+    let outside = t.path().join("outside.wit");
+    fs::write(&outside, "package mods:leakedpackage@1.0.0;\nworld w {}\n").unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("wit/deps/books/world.wit")).unwrap();
+    let (c, v) = run(&dir, &["check", "--json"]);
+    assert_eq!(c, 1, "{v}");
+    assert!(
+        v["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| { e["code"] == "mod.symlink" && e["file"] == "wit/deps/books/world.wit" }),
+        "{v}"
+    );
+    assert!(!v.to_string().contains("leakedpackage"), "{v}");
+}
+
+/// Runs `check` on a thread; on a miss unblocks the FIFO so the thread can end.
+#[cfg(unix)]
+fn check_returns_with_error(dir: &Path, fifo: &Path) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let d = dir.to_path_buf();
+    let worker = std::thread::spawn(move || tx.send(run(&d, &["check", "--json"])).unwrap());
+    let returned = rx.recv_timeout(std::time::Duration::from_secs(20));
+    if returned.is_err() {
+        drop(fs::OpenOptions::new().write(true).open(fifo).unwrap());
+    }
+    worker.join().unwrap();
+    let (c, v) = returned.expect("check blocked on a FIFO under wit/deps");
+    assert_ne!(c, 0, "{v}");
+    assert_eq!(v["ok"], false, "{v}");
+}
+
+#[cfg(unix)] // Uses a POSIX FIFO fixture.
+#[test]
+fn ac2_check_returns_on_plain_fifo_deps_world_wit() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = mod_with_deps_folder(t.path());
+    let fifo = dir.join("wit/deps/books/world.wit");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    check_returns_with_error(&dir, &fifo);
+}
+
+#[cfg(unix)] // Uses POSIX FIFO and symlink fixtures.
+#[test]
+fn ac2_check_returns_on_link_to_fifo_deps_world_wit() {
+    let t = tempfile::tempdir().unwrap();
+    let dir = mod_with_deps_folder(t.path());
+    let fifo = t.path().join("pipe");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    std::os::unix::fs::symlink(&fifo, dir.join("wit/deps/books/world.wit")).unwrap();
+    check_returns_with_error(&dir, &fifo);
+}
