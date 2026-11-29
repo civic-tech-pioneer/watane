@@ -20,13 +20,12 @@ names the same interface in its sketch and fakes it until this one merges.
 
 ### S182: watane upkeep, installer, dist and app polish (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Rock. In flight (cloud, builder claude). Builder claude by rule 4, on a false claim: the Codex environment has cargo under /workspace/.cargo once a task runs `source /workspace/.onboarding/env.sh` (S164, S172, S175 did). Rule 3 applies again, and every Codex brief says to source it before any cargo or gate. Reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out (their cause needs a macOS failure log); #84, #77 (Door C / core spec) and #78 (a release, the human's) stay out.
+Sketched 2026-11-29 by Deputy Rock. Builder claude by rule 4, on a false claim: the Codex environment has cargo under /workspace/.cargo once a task runs `source /workspace/.onboarding/env.sh` (S164, S172, S175 did). Rule 3 applies again, and every Codex brief says to source it before any cargo or gate. Reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out (their cause needs a macOS failure log); #84, #77 (Door C / core spec) and #78 (a release, the human's) stay out.
 
 Issues: #178 (install), #83 (dist/app), #129 (app/dist), #182 (dev check tests). Check each on main first; close what already holds with the commit or line that holds it. Outcomes: each item fixed with its check (a red test first where it is behaviour), or recorded as a known limit with why; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
 
 Touches: `install/`, `dist/`, `app/`, `dev/tests/it/` (not `dev/tests/it/fake_claude.rs`). Constraints: no edit to `host/`, `dev/src/`, `dev/TECHNICAL.md`, `demo/` (the human's work on local branch `wip/claude-agent-local-setting-sources`, 1b286f07, not pushed; `demo/` untracked); no interface change; no weaker check; no release. Protects: *polish*.
 
-Build routine `trig_01AKp1zVDWWigUZSM2a8XxPP` 09:05 UTC. Delivered aba4a31 as PR #186 (user-sim ACCEPTED, adversary BREACHED 1 then fixed, HELD). Review r1 to Codex (GPT-6 Sol) ~10:45 UTC: https://chatgpt.com/local/6b0bfe07-8cb4-83ed-bc6b-33403c5f4051
 
 
 ## Suite time
