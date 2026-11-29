@@ -108,6 +108,7 @@ thread_local! {
     /// Test seam: the next `n` directory syncs of `follows.json` on this thread fail with EIO.
     pub(crate) static TEST_FAIL_DIR_SYNC: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
     static TEST_FAIL_TEMP_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TEST_FAIL_TEMP_SYNC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 #[cfg(test)]
 fn test_dir_sync_fails() -> bool {
@@ -141,26 +142,30 @@ pub(crate) fn replace_equal(
     let mut tmp = tempfile::Builder::new()
         .make_in(parent, watane_log_windows_fs::create_file)
         .map_err(|e| io(parent, bare_io(e)))?;
-    #[cfg(test)]
-    let fail_write = TEST_FAIL_TEMP_WRITE.with(|fail| fail.replace(false));
-    #[cfg(not(test))]
-    let fail_write = false;
-    let written = if fail_write {
-        Err(std::io::Error::from_raw_os_error(5))
-    } else {
-        tmp.as_file_mut().write_all(bytes)
-    };
-    if let Err(error) = written {
+    let prepared = (|| {
+        #[cfg(test)]
+        if TEST_FAIL_TEMP_WRITE.with(|fail| fail.replace(false)) {
+            return Err(std::io::Error::from_raw_os_error(5));
+        }
+        tmp.as_file_mut().write_all(bytes)?;
+        #[cfg(unix)]
+        tmp.as_file()
+            .set_permissions(fs::Permissions::from_mode(mode))?;
+        #[cfg(test)]
+        if TEST_FAIL_TEMP_SYNC.with(|fail| fail.replace(false)) {
+            return Err(std::io::Error::from_raw_os_error(5));
+        }
+        tmp.as_file().sync_all()
+    })();
+    if let Err(error) = prepared {
         let temp_path = tmp.path().to_owned();
-        drop(tmp); // Close the handle before removing the file on Windows.
+        drop(tmp); // Close the handle first: Windows cannot delete an open file.
+        // On unix the drop already unlinked the file; removing by name again could
+        // delete a file another writer has since created under that name.
+        #[cfg(windows)]
         let _ = fs::remove_file(&temp_path);
         return Err(io(&temp_path, error));
     }
-    #[cfg(unix)]
-    tmp.as_file()
-        .set_permissions(fs::Permissions::from_mode(mode))
-        .map_err(|e| io(tmp.path(), e))?;
-    tmp.as_file().sync_all().map_err(|e| io(tmp.path(), e))?;
     #[cfg(unix)]
     {
         tmp.persist(path).map_err(|e| io(path, e.error))?;
@@ -375,14 +380,15 @@ mod tests {
         assert!(!source.to_string().contains(" at path "), "{text}");
     }
     #[test]
-    fn s164_temp_write_failure_cleans_up_and_names_temp_once() {
+    fn ac1_temp_write_failure_cleans_up_and_names_temp_once() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("file");
         TEST_FAIL_TEMP_WRITE.with(|fail| fail.set(true));
         let error = replace_equal(&target, b"new", 0o600).unwrap_err();
-        let DistError::Io { path, .. } = &error else {
+        let DistError::Io { path, source } = &error else {
             panic!("{error:?}");
         };
+        assert_eq!(source.raw_os_error(), Some(5));
         assert_eq!(path.parent(), Some(dir.path()));
         assert_ne!(path, &target);
         assert!(!path.exists(), "temporary file survived failed write");
@@ -390,5 +396,30 @@ mod tests {
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
         let named = path.display().to_string().escape_debug().to_string();
         assert_eq!(error.to_string().matches(&*named).count(), 1, "{error}");
+    }
+    /// A failed `sync_all` leaves the old target and no temporary file (s182-2 AC1).
+    #[test]
+    fn ac2_temp_sync_failure_cleans_up_and_names_temp_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("file");
+        std::fs::write(&target, b"old").unwrap();
+        TEST_FAIL_TEMP_SYNC.with(|fail| fail.set(true));
+        let error = write_equal(&target, b"new", 0o600).unwrap_err();
+        let DistError::Io { path, source } = &error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(source.raw_os_error(), Some(5));
+        assert_ne!(path, &target);
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        let mut text = error.to_string();
+        let mut cause = std::error::Error::source(&error);
+        while let Some(next) = cause {
+            text.push_str(": ");
+            text.push_str(&next.to_string());
+            cause = next.source();
+        }
+        let named = path.display().to_string().escape_debug().to_string();
+        assert_eq!(text.matches(&*named).count(), 1, "{text}");
     }
 }
