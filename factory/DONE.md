@@ -2762,3 +2762,9 @@ Issues: #178 (install), #83 (dist/app), #129 (app/dist), #182 (dev check tests).
 Touches: `install/`, `dist/`, `app/`, `dev/tests/it/` (not `dev/tests/it/fake_claude.rs`). Constraints: no edit to `host/`, `dev/src/`, `dev/TECHNICAL.md`, `demo/` (the human's work on local branch `wip/claude-agent-local-setting-sources`, 1b286f07, not pushed; `demo/` untracked); no interface change; no weaker check; no release. Protects: *polish*.
 
   Merged 2026-11-29 11:44 UTC by Deputy Rock (PR #186, rebase). Digest: Alice's installer shows tool and SHA256SUMS error text only as printable text and refuses a non-hex checksum field; a failed release install in the app names its real cause; dist leaves no temp file on any failed write, Windows included; dev check's handling of links and FIFOs under wit/deps is pinned by tests. Fixes #178, #83, #129, #182. Builder claude (rule 4 on a false no-cargo claim), reviewer codex (GPT-6 Sol), 2 rounds (1/2, 0/0). User-sim ACCEPTED, adversary BREACHED 1 (C1 controls) then HELD. In flight 2.7 h.
+
+### S184: claude sessions read no user settings; web-fetch is a built-in agent (the human's change)
+
+The human's own commit 1b286f07 (local branch `wip/claude-agent-local-setting-sources`), cherry-picked unchanged onto main as e0562913; the human chose 2026-11-29 to have it opened as a PR and reviewed by Codex. No sketch or task briefs.
+
+  Merged 2026-11-29 13:12 UTC by Deputy Rock (PR #193, rebase). Digest: a mod's Claude session launches with an empty `--setting-sources=`, so Alice's own plugins, agents, hooks and allow rules never reach it, and the init check accepts Claude Code's built-in `web-fetch` agent while a plugin agent still fails closed. Builder the human; reviewer codex (GPT-6 Sol), 1 round (0/0). User-sim ACCEPTED (live settings isolation unverified: no real claude in the cloud), adversary HELD. host/ and dev/ are open to slices again.
