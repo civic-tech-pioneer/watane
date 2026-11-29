@@ -636,7 +636,7 @@ fn ac5_refused_serve_prints_previous_preview_warning() {
         "{text}"
     );
     assert!(
-        text.contains("  fix: Fix the errors, then run: watane-dev serve --json"),
+        text.contains("  fix: Fix the errors, then run: watane-dev serve"),
         "{text}"
     );
 }
