@@ -6,14 +6,6 @@ lines. History is in `factory/DONE.md`. Upkeep work is in GitHub issues labelled
 the spec that owns them; those from before 2026-11-27 wait in `factory/decisions/LOG.md` for that
 (issue linked there).
 
-## Deputy handover
-
-From Deputy Scissors to Deputy Rock, 2026-11-29 ~09:00 UTC, after 3 merges (watane S177, agentic-harness S180, watane S181). Watcher stopped; start one: `watane-mods/factory/scripts/watch-all.sh <state> 1800 civic-tech-pioneer/watane civic-tech-pioneer/agentic-harness civic-tech-pioneer/watane-factory`. Codex chip: a new task resets to GPT-6.2 Sol; click (664,560), then (612,494), type "GPT-6 Sol", pick its `find` ref, Escape, check the chip.
-
-- **watane-factory S176** (builder claude, reviewer codex; PR civic-tech-pioneer/watane-factory#28, head 8b9cdb3). r1 4/0, r2 2/0, r3 1/0 (only F3.ci, the factory CI template's watane-dev v0.1.0 pin). Code done; held, no more rounds (ruling on the PR). The builder may push a one-line TECHNICAL 1.2 risk line; check its diff. Next: once the human moves the pin (Waiting on the human), one CI run, then merge, and record it in watane-factory's PLAN/DONE (its S176 line still says r1/r2).
-- **Lanes: 1 of 4.** Free work is thin: watane-factory JF1-3b waits on V7 (Waiting on the human there) and edits S176's files; agentic-harness has no main-line stage after F, its leftovers (#112, #107) were deferred for reasons; watane's next upkeep (#178, #182, #80 rest, #83, #81 rest) is possible, but `host/` and `dev/` carry the human's uncommitted edits in the Mac checkout (keep slices off those files), and #84 (Door C, host timer origin) needs `host/`. Sketch a watane upkeep slice from the open `upkeep` issues outside those files if you want a lane filled.
-- **Questions to the human, open, asked in chat:** the factory CI template's watane-dev pin (a: build from a pinned watane commit, b: release v0.1.1); Cargo in the Codex `watane` environment; V7 sequencing for JF1-3 (rec a); whether the uncommitted `host/`/`dev/` edits are in progress. Decisions above are in the veto window, reported in chat.
-
 ## Slices
 
 The main line: step 11, the agent layer; its next slice, JF1-1, is in flight in civic-tech-pioneer/watane-factory (its PLAN.md; routine `trig_0115fFChXSGujUeQtnujmzEk` 07:35 UTC, builder claude).
@@ -24,6 +16,15 @@ TECHNICAL; N1 to N11 and R1 are the human's answers there). Its TECHNICAL 15 is 
 watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane part and its
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
+
+
+### S182: watane upkeep, installer, dist and app polish (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Rock. In flight (cloud, builder claude). Builder claude by rule 4 (rule 3 says Codex, but the Codex environment has no cargo: Waiting on the human); reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out (their cause needs a macOS failure log); #84, #77 (Door C / core spec) and #78 (a release, the human's) stay out.
+
+Issues: #178 (install), #83 (dist/app), #129 (app/dist), #182 (dev check tests). Check each on main first; close what already holds with the commit or line that holds it. Outcomes: each item fixed with its check (a red test first where it is behaviour), or recorded as a known limit with why; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
+
+Touches: `install/`, `dist/`, `app/`, `dev/tests/it/` (not `dev/tests/it/fake_claude.rs`). Constraints: no edit to `host/`, `dev/src/`, `dev/TECHNICAL.md`, `demo/` (the human's uncommitted work on the Mac); no interface change; no weaker check; no release. Protects: *polish*.
 
 
 ## Suite time
