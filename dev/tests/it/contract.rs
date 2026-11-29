@@ -293,6 +293,25 @@ fn ac2_s11_deliver_compares_emitted_events() {
 }
 
 #[test]
+fn ac4_misspelled_deliver_lists_the_real_function_names() {
+    let f = prebuilt_recommendations();
+    fs::write(
+        f.dir.join("tests/books.json"),
+        json!({"steps":[{"deliver":"events.addd"}]}).to_string(),
+    )
+    .unwrap();
+    let m = watane_pkg::Mod::read(&f.dir).unwrap();
+    let (_, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(
+        problems[0]
+            .message
+            .contains("the subscription functions: events.added"),
+        "{problems:?}"
+    );
+}
+
+#[test]
 fn ac2_s11_deliver_rejects_non_subscription() {
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");

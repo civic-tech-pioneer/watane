@@ -41,3 +41,11 @@ fixtures with their committed `logic.wasm` (`item` renamed from `item-a` in `mod
 `fake_claude::ac9_...`: a mod that starts Claude Code, says what the page
 tells it, and keeps what its stream delivers. The test writes it into a new mod
 named `hello` (the word `probe` becomes the slug).
+
+# Reproducible builds (S181)
+
+The builder maps the cache, vendor and toolchain paths (`--remap-path-prefix`), sets
+`codegen-units=1` and no debug info, so one source gives the same `logic.wasm` in any folder.
+The slow test `builder::ac3_s181_two_builds_of_one_source_give_the_same_logic_wasm` builds the
+template twice in two caches and compares the bytes. A committed fixture `logic.wasm` is rebuilt
+only when its source changes.

@@ -6,7 +6,7 @@ use crate::outcome::{Code, Problem};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug)]
 pub struct ContractFile {
@@ -319,7 +319,7 @@ fn step_lines(text: &str) -> Vec<u32> {
 fn imported_functions(dir: &Path) -> std::collections::BTreeMap<String, Vec<String>> {
     use wasmtime::component::Component;
     use wasmtime::component::types::ComponentItem;
-    let mut found = std::collections::BTreeMap::new();
+    let mut found = wit_functions(dir);
     let engine = wasmtime::Engine::default();
     let Ok(component) = Component::from_file(&engine, dir.join("logic.wasm")) else {
         return found;
@@ -336,6 +336,125 @@ fn imported_functions(dir: &Path) -> std::collections::BTreeMap<String, Vec<Stri
         }
     }
     found
+}
+
+/// The functions of each interface the mod's own `wit/` folder declares, keyed `<package>/<interface>`
+/// without version. A word scan, not a parse: `pkg` already checked the files. The component lacks
+/// an interface the mod imports but never calls, so a fake of one is checked against its WIT.
+fn wit_functions(dir: &Path) -> std::collections::BTreeMap<String, Vec<String>> {
+    fn files(dir: &Path, out: &mut Vec<PathBuf>) {
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            if kind.is_dir() {
+                files(&entry.path(), out);
+            } else if kind.is_file() && entry.path().extension().is_some_and(|e| e == "wit") {
+                out.push(entry.path());
+            }
+        }
+    }
+    let mut paths = Vec::new();
+    files(&dir.join("wit"), &mut paths);
+    let mut found = std::collections::BTreeMap::new();
+    for path in paths {
+        let Ok(text) = fs::read_to_string(path) else {
+            continue;
+        };
+        let text: String = text
+            .lines()
+            .map(|line| line.split("//").next().unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n");
+        let mut tokens = Vec::new();
+        let mut word = String::new();
+        let chars: Vec<char> = text.chars().chain(Some(' ')).collect();
+        for (i, &c) in chars.iter().enumerate() {
+            // A `:` inside `mods:name` joins the word; one after `name` (`name: func`) does not.
+            let joins = c == ':' && chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
+            if c.is_alphanumeric() || "-_%@.".contains(c) || joins {
+                word.push(c);
+                continue;
+            }
+            if !word.is_empty() {
+                tokens.push(std::mem::take(&mut word));
+            }
+            if !c.is_whitespace() {
+                tokens.push(c.to_string());
+            }
+        }
+        let mut package = String::new();
+        let (mut depth, mut interface) = (0, None::<String>);
+        for (at, token) in tokens.iter().enumerate() {
+            match token.as_str() {
+                "{" => depth += 1,
+                "}" => depth -= 1,
+                "package" if depth == 0 => {
+                    package = tokens
+                        .get(at + 1)
+                        .and_then(|t| t.split('@').next())
+                        .unwrap_or_default()
+                        .to_string();
+                }
+                "interface" if depth == 0 && tokens.get(at + 2).is_some_and(|t| t == "{") => {
+                    interface = tokens.get(at + 1).map(|name| format!("{package}/{name}"));
+                    if let Some(name) = &interface {
+                        found.entry(name.clone()).or_insert_with(Vec::new);
+                    }
+                }
+                ":" if depth == 1
+                    && tokens
+                        .get(at + 1)
+                        .is_some_and(|t| t == "func" || t == "async") =>
+                {
+                    if let (Some(interface), Some(name)) =
+                        (&interface, at.checked_sub(1).map(|i| &tokens[i]))
+                    {
+                        found
+                            .entry(interface.clone())
+                            .or_insert_with(Vec::new)
+                            .push(name.trim_start_matches('%').to_string());
+                    }
+                }
+                _ => {}
+            }
+            if depth == 0 && token == "}" {
+                interface = None;
+            }
+        }
+    }
+    found
+}
+
+/// The `<interface>.<function>` names a `deliver` step may use: the functions of the interfaces
+/// the built component exports from another mod's package (the subscriptions). Empty when there is
+/// no readable logic.wasm.
+fn subscription_names(dir: &Path, slug: &str) -> Vec<String> {
+    use wasmtime::component::Component;
+    use wasmtime::component::types::ComponentItem;
+    let engine = wasmtime::Engine::default();
+    let Ok(component) = Component::from_file(&engine, dir.join("logic.wasm")) else {
+        return Vec::new();
+    };
+    let own = format!("mods:{slug}/");
+    let mut names = Vec::new();
+    for (interface, item) in component.component_type().exports(&engine) {
+        let interface = interface.split('@').next().unwrap_or(interface);
+        if let ComponentItem::ComponentInstance(instance) = item.ty
+            && !interface.starts_with(&own)
+        {
+            let short = interface.rsplit('/').next().unwrap_or(interface);
+            for (function, item) in instance.exports(&engine) {
+                if matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                    names.push(format!("{short}.{function}"));
+                }
+            }
+        }
+    }
+    names
 }
 
 /// The first fake of a function that its (imported) interface does not have.
@@ -424,7 +543,23 @@ pub fn contract_tests(
                     slug.as_str(),
                     &mut |target, args| match target {
                         Target::Call(name) => harness.call(name, args),
-                        Target::Deliver(name) => harness.deliver(name, args),
+                        Target::Deliver(name) => {
+                            harness.deliver(name, args).map_err(|mut error| {
+                                if matches!(error.code, watane_host::CallCode::NoFunction) {
+                                    let names = subscription_names(dir, slug.as_str());
+                                    error.message = format!(
+                                        "{}; the subscription functions: {}",
+                                        error.message,
+                                        if names.is_empty() {
+                                            "none".into()
+                                        } else {
+                                            names.join(", ")
+                                        }
+                                    );
+                                }
+                                error
+                            })
+                        }
                     },
                 );
                 report.passed += passed;
@@ -799,6 +934,29 @@ mod tests {
                 assert!(failures[0].got.as_ref().unwrap().is_array());
             }
         }
+    }
+
+    #[test]
+    fn ac4_fake_of_an_uncalled_import_is_checked_against_its_wit() {
+        let temp = tempfile::tempdir().unwrap();
+        let deps = temp.path().join("wit/deps/reading-list");
+        fs::create_dir_all(&deps).unwrap();
+        fs::write(
+            deps.join("world.wit"),
+            "package mods:reading-list@0.1.0;\ninterface books {\n  /// all: func() -> u8;\n  all: func() -> list<string>;\n  %list: func() -> list<string>;\n  record r { a: func-ish }\n}\nworld w { import books; }\n",
+        )
+        .unwrap();
+        // No logic.wasm: the component adds nothing, the WIT is enough.
+        let interfaces = imported_functions(temp.path());
+        assert_eq!(interfaces["mods:reading-list/books"], ["all", "list"]);
+        let bad =
+            parse(r#"{"fakes":{"mods:reading-list/books":{"al":["x"]}},"steps":[{"call":"a.b"}]}"#)
+                .unwrap()
+                .fakes;
+        assert_eq!(
+            unknown_fake("tests/x.json", &bad, &interfaces).unwrap(),
+            "tests/x.json: fakes mods:reading-list/books has no function al; its functions: all, list"
+        );
     }
 
     #[test]

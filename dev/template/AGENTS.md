@@ -30,7 +30,7 @@ to the person.
 ## The world
 
 Keep `package mods:{{slug}}@<version>;`; the package version is the mod version.
-If an interface of the mod is named like the slug, rename the world (`world {{slug}}-mod`).
+If an interface of the mod is named like the slug, rename the world (`world {{slug}}-mod`), then change `generate!(world: ...)` in logic/src/lib.rs to the new name.
 Import only what the mod calls: each import asks for a grant that the participant approves.
 An import of an interface of your own package sends events. The `export` lines that `add` reports
 (result.subscriptions) are how the mod answers a provider's events and collects.
