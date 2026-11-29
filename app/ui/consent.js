@@ -38,8 +38,8 @@ function text(parent, tag, value) {
   return node;
 }
 // A party name inside `short` is untrusted, so the window's own marker starts its own element.
-function exactLine(parent, grant) {
-  const node = text(parent, 'div', `Exact grant: ${grant.text}`);
+function exactLine(parent, tag, grant) {
+  const node = text(parent, tag, `Exact grant: ${grant.text}`);
   node.className = 'exact';
 }
 function party(p) {
@@ -89,10 +89,7 @@ try {
       text(main, 'p', target.publisher ? `by ${party(target.publisher)}` : 'local');
       if (request.action === 'grant' && request.grant) {
         text(main, 'p', request.grant.short || request.grant.text);
-        if (request.grant.short) {
-          const line = text(main, 'p', `Exact grant: ${request.grant.text}`);
-          line.className = 'exact';
-        }
+        if (request.grant.short) exactLine(main, 'p', request.grant);
       }
       if (request.action === 'remove' || request.action === 'remove_data') {
         text(main, 'p', request.action === 'remove' ? 'Its data is kept. Installing it again brings it back.' : 'Its data is deleted. This cannot be undone.');
@@ -118,7 +115,7 @@ try {
           input.checked = true;
           label.append(input);
           text(label, 'span', `Allow: ${grant.short || grant.text}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
-          if (grant.short) exactLine(label, grant);
+          if (grant.short) exactLine(label, 'div', grant);
           section.append(label);
           grants.push({input, local: mod.local, key: grant.key});
         }
