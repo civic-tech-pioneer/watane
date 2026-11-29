@@ -361,7 +361,10 @@ pub(crate) fn consent_grant_line(
     {
         let interface = interface.to_string();
         let target = provider_bound(provider, binds, parties);
-        line.short = format!("Call {} of {target}", interface_word(&interface));
+        line.short = format!(
+            "Use the {} functions of {target}",
+            interface_word(&interface)
+        );
     }
     line
 }
@@ -600,7 +603,7 @@ mod tests {
         let line = consent_grant_line(&grant, &binds, &parties, true, false);
         assert_eq!(
             line.short,
-            "Call books of other (local) (in place of ratings (local))"
+            "Use the books functions of other (local) (in place of ratings (local))"
         );
         assert_eq!(
             line.text,

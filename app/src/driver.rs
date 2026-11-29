@@ -105,17 +105,29 @@ fn field<'a>(v: &'a Value, name: &str) -> Result<&'a str, String> {
 fn eval_failure(
     label: &str,
     error: std::sync::mpsc::RecvTimeoutError,
-    webview_reachable: bool,
+    probe: Result<String, String>,
     page_loaded: bool,
+    registered: bool,
 ) -> String {
-    let reading = match (error, webview_reachable, page_loaded) {
-        (std::sync::mpsc::RecvTimeoutError::Timeout, _, _) => "eval timed out",
-        (_, false, _) => "webview unreachable (possible close race)",
-        (_, true, false) => "webview reachable; page not marked loaded",
-        (_, true, true) => "webview reachable after page load",
+    if matches!(error, std::sync::mpsc::RecvTimeoutError::Timeout) {
+        return format!("eval on {label} timed out");
+    }
+    // The window's event loop answers "failed to receive message" for a window
+    // that went away mid-call; any other error is not a close race.
+    let reading = match (&probe, page_loaded) {
+        (Err(e), _) if e.contains("failed to receive message") => {
+            "webview gone (possible close race)"
+        }
+        (Err(_), _) => "webview unreachable; not a close race",
+        (Ok(_), false) => "webview reachable; page not marked loaded",
+        (Ok(_), true) => "webview reachable after page load",
+    };
+    let probe = match probe {
+        Ok(url) => format!("url {url}"),
+        Err(e) => format!("probe error: {e}"),
     };
     format!(
-        "eval on {label} gave no result: {error}; {reading}; webview reachable: {webview_reachable}; page loaded: {page_loaded}"
+        "eval on {label} gave no result: {error}; {reading}; {probe}; page loaded: {page_loaded}; label registered: {registered}"
     )
 }
 // Tauri exposes a policy setter but no getter. Read AppKit's actual policy on
@@ -345,14 +357,22 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
             rx.recv_timeout(Duration::from_secs(30))
                 .map(Value::String)
                 .map_err(|e| {
-                    let reachable = w.url().is_ok();
+                    // Only a lost callback probes; a timeout calls no getter, which
+                    // could itself hang.
+                    let probe = match e {
+                        std::sync::mpsc::RecvTimeoutError::Timeout => Err(String::new()),
+                        std::sync::mpsc::RecvTimeoutError::Disconnected => {
+                            w.url().map(|u| u.to_string()).map_err(|e| e.to_string())
+                        }
+                    };
+                    let registered = app.get_webview_window(label).is_some();
                     let loaded = state
                         .driver
                         .pages
                         .lock()
                         .expect("driver pages lock")
                         .contains(label);
-                    eval_failure(label, e, reachable, loaded)
+                    eval_failure(label, e, probe, loaded, registered)
                 })
         }
         "screen" => Ok(json!({"mode":state.screen, "accessory": accessory(app)?})),
@@ -427,19 +447,22 @@ mod screen_tests {
     #[test]
     fn s193_eval_failure_distinguishes_close_load_and_timeout() {
         use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
-        let closed = eval_failure("consent", Disconnected, false, true);
-        assert!(
-            closed.contains("webview unreachable (possible close race)"),
-            "{closed}"
-        );
-        let early = eval_failure("main", Disconnected, true, false);
+        let send = "runtime error: failed to send message to the webview".to_string();
+        let recv = "runtime error: failed to receive message from webview".to_string();
+        let other = eval_failure("main", Disconnected, Err(send), false, true);
+        assert!(!other.contains("close race"), "{other}");
+        let closed = eval_failure("consent", Disconnected, Err(recv), true, false);
+        assert!(closed.contains("close race"), "{closed}");
+        assert!(closed.contains("label registered: false"), "{closed}");
+        let early = eval_failure("main", Disconnected, Ok("tauri://x".into()), false, true);
         assert!(
             early.contains("webview reachable; page not marked loaded"),
             "{early}"
         );
-        let live = eval_failure("main", Disconnected, true, true);
+        assert!(early.contains("tauri://x"), "{early}");
+        let live = eval_failure("main", Disconnected, Ok("u".into()), true, true);
         assert!(live.contains("webview reachable after page load"), "{live}");
-        let timeout = eval_failure("main", Timeout, true, true);
-        assert!(timeout.contains("eval timed out"), "{timeout}");
+        let timeout = eval_failure("main", Timeout, Err(String::new()), true, true);
+        assert!(timeout.starts_with("eval on main timed out"), "{timeout}");
     }
 }

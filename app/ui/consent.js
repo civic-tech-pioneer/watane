@@ -38,7 +38,7 @@ function text(parent, tag, value) {
   return node;
 }
 function grantText(grant) {
-  return grant.short ? `${grant.text} · ${grant.short}` : grant.text;
+  return grant.short ? `${grant.short} (exact grant: ${grant.text})` : grant.text;
 }
 function party(p) {
   return partyLabel(p);

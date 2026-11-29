@@ -21,7 +21,7 @@ fn plan(app: &App) {
     assert_eq!(app.eval("consent", "Array.from(document.querySelectorAll('main section'), e => e.textContent.includes('local'))"), json!([true, true]));
     for line in [
         "Keep its own data on this device",
-        "Call books of reading-list (local)",
+        "Use the books functions of reading-list (local)",
         "Call mods:reading-list/books@0.1.0 of reading-list (local)",
         "Receive the mods:reading-list/events@0.1.0 events of reading-list (local)",
         "uses reading-list (local)",
