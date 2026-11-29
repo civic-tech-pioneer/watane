@@ -813,11 +813,16 @@ fn unit_extract_archive_refuses_what_leaves_its_folder() {
     for (name, why) in refused {
         let u = case(&units, name);
         assert_eq!(u.code, 5, "{name}: {u:?}");
-        assert_eq!(
-            u.err,
-            format!("watane install: a.tar.gz {why}\nNothing was installed.\n"),
-            "{name}"
+        // the unpack tool's own text may come first (3.8); the person's message is the end
+        assert!(
+            u.err.ends_with(&format!(
+                "watane install: a.tar.gz {why}\nNothing was installed.\n"
+            )),
+            "{name}: {u:?}"
         );
+        if name != "garbage" {
+            assert!(u.err.starts_with("watane install: "), "{name}: {u:?}");
+        }
     }
     for name in [
         "abs", "rel", "up", "garbage", "symlink", "hardlink", "dirlink",
