@@ -12,6 +12,8 @@ mod adv_s89;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod adv_s94;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
+mod adv_s182;
+#[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod check_signals;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod clean_mac;
