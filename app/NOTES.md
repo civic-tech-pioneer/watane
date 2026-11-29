@@ -1837,3 +1837,7 @@ longer held the response and the journey timed out on macOS.
   result", and a failed op panics with its op, label and script
   (`tests/support/driver.rs`), so the next macOS failure names its window. The
   issues stay open until then.
+
+## S193 — app flake follow-up
+
+The two S178 flakes still have no recurrence with an operation and window in the log. The old CI reply only says that a driver eval callback was dropped, so it cannot identify a test step or establish a cause. The driver now records whether the evaluated window emitted `Destroyed` during that eval and whether its label remains registered at failure. This distinguishes a close race from a callback lost while the window is still registered on the next macOS recurrence. Both issues remain open pending that evidence.

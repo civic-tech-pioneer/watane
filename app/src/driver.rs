@@ -319,6 +319,13 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
         "eval" => {
             let label = field(v, "label")?;
             let w = app.get_webview_window(label).ok_or("window not found")?;
+            let destroyed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let seen_destroyed = destroyed.clone();
+            w.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    seen_destroyed.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+            });
             let (tx, rx) = std::sync::mpsc::channel();
             w.eval_with_callback(field(v, "js")?, move |r| {
                 let _ = tx.send(r);
@@ -328,7 +335,13 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
             // or had not committed its first page (S178). Say which window.
             rx.recv_timeout(Duration::from_secs(30))
                 .map(Value::String)
-                .map_err(|e| format!("eval on {label} gave no result: {e}"))
+                .map_err(|e| {
+                    format!(
+                        "eval on {label} gave no result: {e}; destroyed during eval: {}; label registered now: {}",
+                        destroyed.load(std::sync::atomic::Ordering::Relaxed),
+                        app.get_webview_window(label).is_some()
+                    )
+                })
         }
         "screen" => Ok(json!({"mode":state.screen, "accessory": accessory(app)?})),
         "windows" => {
