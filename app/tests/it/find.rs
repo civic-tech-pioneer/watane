@@ -237,6 +237,35 @@ fn s116_own_release_consent_omits_follow_copy() {
 }
 
 #[test]
+fn ac1_s182_failed_release_install_names_the_cause() {
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    f.allow_local_alice(&app);
+    let packages = f.alice.site_dir().join("packages");
+    let file = std::fs::read_dir(&packages)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let base = f.alice_site.as_ref().unwrap().base.clone();
+    let package = file.file_name().unwrap().to_str().unwrap().to_owned();
+    std::fs::remove_file(&file).unwrap();
+    begin(
+        &app,
+        "install_release",
+        json!({"release":f.release,"link":null}),
+    );
+    let result = finish(&app);
+    let message = result["error"]["message"].as_str().unwrap();
+    // The cause Alice sees: the site she reads from has no such package.
+    assert_eq!(message, format!("not found: {base}packages/{package}"));
+    assert!(!message.contains("is not followed"), "{message}");
+    assert!(app.quit().success());
+}
+
+#[test]
 fn ac1_find_stale_mark() {
     let mut f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
