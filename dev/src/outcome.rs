@@ -313,8 +313,14 @@ fn text_rerun(value: &str) -> String {
     let mut quote = None;
     while index < value.len() {
         let remaining = &value[index..];
-        if quote.is_none() && remaining.starts_with("watane-dev ") {
+        if remaining.starts_with("watane-dev ")
+            && (index == 0
+                || value[..index].ends_with(": ")
+                || value[..index].ends_with("&& ")
+                || value[..index].ends_with("; "))
+        {
             command = true;
+            quote = None;
         }
         if command && quote.is_none() && remaining.starts_with(" --json") {
             let after = &remaining[7..];
