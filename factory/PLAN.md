@@ -29,6 +29,16 @@ Outcomes: each issue's own check; the PR body lists `Fixes #<n>` per fixed issue
 
 Touches: `app/src/`, `app/tests/`, `dist/`, `log/`, `install/`. Constraints: edit neither `app/TECHNICAL.md` nor `app/ui/app.js` (S185 holds them), nothing in `host/` or `dev/`; no interface or format change (a needed one goes back as `BLOCKED`); #192 (dev) stays for the next upkeep after S185. Protects: *guard* (the flakes), *polish* (the rest).
 
+### S190: watane upkeep, host and dev flakes and S185 leftovers (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: S189 claude, S188 codex). Reviewer claude. Exempt from size (upkeep). spec-check not run: no new rule beyond the ruling below. Beside S189 (app, dist, log, install): a second watane upkeep, because no main line has a free slice (watane-factory's JF1 ends with S186; "After JF1" and JF2 wait on the human, watane-factory Waiting on the human). Folders disjoint from S189. Gate scan: unchanged.
+
+Issues, guards and flakes first: #201 (*core*: text output prints mod file names raw, so a newline forges a `next:` line; deputy ruling, rung 1: escape control characters in text-mode output, JSON unchanged, no new refusal in `check`; undo: drop the escape), #192 (dev `publish::ac4` under-five-seconds flake), #85 and #87 (host flakes: name each cause in its issue and fix it; if a cause needs a macOS failure log, add the diagnostics that show it and leave the issue open). Then #199 (one known-limit line in dev TECHNICAL), #200 (S185 r2 polish), and what is left of #66 and #80 that needs no interface change.
+
+Outcomes: each issue's own check; a red test for #201 (a file name with a newline cannot add a line to text output); the PR body lists `Fixes #<n>` per fixed issue; an issue already fixed on main is closed with the commit that fixed it; CI green on all three OSes.
+
+Touches: `host/`, `dev/`. Constraints: edit nothing in `app/`, `dist/`, `log/`, `install/` (S189 holds them); no interface or format change (#64, #65, #86, #89 stay out; a needed one goes back as `BLOCKED`). Protects: *guard* (#201, the flakes), *polish* (the rest). Boundary: #201 is the boundary between mod content and the maker agent, so the adversary runs.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -103,6 +113,9 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+
+- 2026-11-29 (Deputy Scissors, rung 1): S185 merged with R2.1 accepted: a text-mode rerun can keep `--json` when prose before it holds an unbalanced quote; the command still runs correctly (format flag only; S185 protects polish). Recorded as #199. Undo: the red test in PR #195 r2.
+- 2026-11-29 (Deputy Scissors, rung 1): #201, text output escapes control characters in mod-supplied text; JSON unchanged. Clause: dev TECHNICAL text-mode rule; the maker agent reads text output. Undo: drop the escape.
 
 - 2026-11-29 (Deputy Rock, S185, rung 1): #89 keeps `internal` for a removal timeout; a busy-mod error code is a later interface slice (Door C), #89 stays open. S185 may touch `app/ui/app.js` for #90 only. Clause: the sketch's "no interface or error-code change". Undo: the interface slice.
 - 2026-11-29 (Deputy Rock, S182 r1): accepted as out of scope (spec TECHNICAL 6, Not protected, same-user attacker): the installer's checksum "got" line can show control bytes from a locally replaced checksum tool. Undo: filter that line through show_err.
