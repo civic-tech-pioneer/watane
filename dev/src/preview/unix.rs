@@ -143,7 +143,14 @@ fn start(
             .join("\n");
         Problem::new(
             Code::EnvPreviewStart,
-            format!("the preview did not start: {detail}\n{tail}"),
+            format!(
+                "the preview did not start: {detail}{}",
+                if tail.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n{tail}")
+                }
+            ),
         )
         .fix(format!("Read {}", log.display()))
     };

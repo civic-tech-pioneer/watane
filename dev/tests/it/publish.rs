@@ -302,11 +302,17 @@ fn ac2_existing_version_reports_release_and_link_without_post() {
         );
         assert_eq!(
             value["next"],
-            format!(
-                "Raise the version in wit/world.wit, then run: watane-dev publish --json --dir {} --home {}",
-                crate::support::shell_path(&dir),
-                crate::support::shell_path(home.path().canonicalize().unwrap())
-            )
+            if let Some(link) = link.as_str() {
+                format!(
+                    "Put the site folder from the first publish result on your static web host, then give the person this link: {link}"
+                )
+            } else {
+                format!(
+                    "Ask the person to set your site's URL in the watane app, then run: watane-dev publish --json --dir {} --home {}",
+                    crate::support::shell_path(&dir),
+                    crate::support::shell_path(home.path().canonicalize().unwrap())
+                )
+            }
         );
         assert_eq!(
             value["result"],
@@ -380,6 +386,10 @@ fn ac2_missing_link_then_retry_recovers_link() {
     let (code, value) = publish(&dir, home.path(), &[]);
     assert_eq!(code, 1, "{value}");
     assert_eq!(value["errors"][0]["code"], "publish.version_exists");
+    assert_eq!(
+        value["next"],
+        "Put the site folder from the first publish result on your static web host, then give the person this link: https://site.test/#demo"
+    );
     assert_eq!(
         value["errors"][0]["message"],
         format!(
@@ -530,14 +540,32 @@ fn ac4_accepted_fake_publish_completes_under_five_seconds() {
     let _host = start(home.path());
     let dir = page(root.path());
     for args in [&[][..], &["--wait", "30"][..]] {
+        let timing = root.path().join("publish-timing.txt");
+        let _ = fs::remove_file(&timing);
+        let cache = home.path().join("build-cache");
+        let mut all = vec![
+            "publish".as_ref(),
+            "--json".as_ref(),
+            "--home".as_ref(),
+            home.path().as_os_str(),
+        ];
+        all.extend(args.iter().map(std::ffi::OsStr::new));
         let start = std::time::Instant::now();
-        let (code, value) = publish(&dir, home.path(), args);
+        let (code, value) = in_process::dev(
+            &dir,
+            &all,
+            &[
+                ("WATANE_DEV_CACHE", Some(cache.as_os_str())),
+                ("WATANE_DEV_PUBLISH_TIMING", Some(timing.as_os_str())),
+            ],
+        );
         let elapsed = start.elapsed();
-        eprintln!("accepted fake publish {args:?}: {elapsed:?}");
+        let phases = fs::read_to_string(&timing).expect("publish phase timing was not written");
+        eprintln!("accepted fake publish {args:?}: {elapsed:?}; {phases}");
         assert_eq!(code, 0, "{value}");
         assert!(
             elapsed < std::time::Duration::from_secs(5),
-            "publish took {elapsed:?}: {value}"
+            "publish took {elapsed:?}; {phases}: {value}"
         );
     }
 }
@@ -569,10 +597,7 @@ fn ac1_default_home_and_publish_retry_paths_are_canonical() {
             assert_eq!(value["errors"][0]["code"], "publish.version_exists");
             assert_eq!(
                 value["next"],
-                format!(
-                    "Raise the version in wit/world.wit, then run: watane-dev publish --json --dir {}",
-                    crate::support::shell_path(&dir)
-                )
+                "Put the site folder from the first publish result on your static web host, then give the person this link: https://fake.invalid/#demo"
             );
         }
     }
