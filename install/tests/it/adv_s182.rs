@@ -30,7 +30,9 @@ fn adv_s182_c1_controls_survive_show_err() {
         assert_ne!(u.code, 0, "{name}: {u:?}");
         assert!(u.err.contains("bad"), "{name}: {u:?}");
         assert!(
-            !u.err.chars().any(|c| c.is_control() && c != '\n' && c != '\t'),
+            !u.err
+                .chars()
+                .any(|c| c.is_control() && c != '\n' && c != '\t'),
             "{name}: a C1 control reached the terminal: {:?}",
             u.err
         );

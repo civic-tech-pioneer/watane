@@ -2,6 +2,8 @@
 //! so a change links one binary instead of one per file (factory/README.md, test kinds).
 
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
+mod adv_s182;
+#[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod adv_s50b;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod adv_s50b_fix;
@@ -11,8 +13,6 @@ mod adv_s50c;
 mod adv_s89;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod adv_s94;
-#[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
-mod adv_s182;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod check_signals;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
