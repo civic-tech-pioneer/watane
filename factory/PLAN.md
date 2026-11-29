@@ -27,7 +27,7 @@ Touches: `install/`, `log/TECHNICAL.md`. Constraints: no file S172 edits (`host/
 
 ### S178: the app's two flakes on macOS (guard)
 
-Sketched 2026-11-29 by Deputy Rock. Builder claude by rule 4 (the Codex environment has no cargo, Waiting on the human); reviewer codex. Small by reason: it guards main's CI, and no main-line slice is free (JF1-3b waits on S176 in the same repository and on the V7 sequencing question; agentic-harness has no stage after F). spec-check not run: no rule changes.
+Sketched 2026-11-29 by Deputy Rock. Builder claude by rule 4 (the Codex environment has no cargo, Waiting on the human); reviewer codex. In flight (cloud, builder claude, routine `trig_01PbwzbGgUa4FCtVDKnszPv7`, 02:46 UTC). Small by reason: it guards main's CI, and no main-line slice is free (JF1-3b waits on S176 in the same repository and on the V7 sequencing question; agentic-harness has no stage after F). spec-check not run: no rule changes.
 
 Issues: #136 `manage::adv_s113_unchanged_managed_install_refollows_without_install_consent` and #135 `build_on::windows::ac5_s23_provider_first_then_pick_and_deny`, both failed then passed on one macOS commit. Outcomes: each flake's cause named in its issue and fixed at the cause (both are guards: no `#[ignore]`), with a check that fails without the fix where one can (a forced timing, a repeated run); CI green, the macOS job included; the PR body lists `Fixes #136` and `Fixes #135`.
 
