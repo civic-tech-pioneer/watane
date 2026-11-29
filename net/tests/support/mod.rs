@@ -281,6 +281,8 @@ pub struct MemHoldings {
     pub ingests: Mutex<Vec<(PublicKey, usize, Why)>>,
     /// Every `store_blob` call.
     pub stored_blobs: Mutex<Vec<BlobId>>,
+    /// Every `blob` call: a download checks the holder before it fetches.
+    pub blob_calls: AtomicUsize,
     /// The packages this holder holds: id to the file `blob(id)` gives.
     files: Mutex<HashMap<[u8; 32], std::path::PathBuf>>,
     /// The packages a test wants: `wanted_blobs` lists those not yet stored.
@@ -315,6 +317,7 @@ impl MemHoldings {
             anchor,
             ingests: Mutex::new(Vec::new()),
             stored_blobs: Mutex::new(Vec::new()),
+            blob_calls: AtomicUsize::new(0),
             files: Mutex::new(HashMap::new()),
             wanted: Mutex::new(Vec::new()),
             taken: Mutex::new(HashMap::new()),
@@ -467,6 +470,7 @@ impl Holdings for MemHoldings {
             .map(|(_, p)| p.clone())
     }
     fn blob(&self, id: &BlobId) -> Option<std::path::PathBuf> {
+        self.blob_calls.fetch_add(1, Ordering::SeqCst);
         self.files.lock().unwrap().get(&id.0).cloned()
     }
     fn wanted_blobs(&self, _: Role) -> Vec<(BlobId, u64)> {
