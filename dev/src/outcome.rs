@@ -261,9 +261,13 @@ impl Outcome {
         let mut text = String::new();
         for (kind, items) in [("error", &self.errors), ("warning", &self.warnings)] {
             for e in items {
-                text.push_str(&format!("{kind}[{}]: {}\n", e.code.as_str(), e.message));
+                text.push_str(&format!(
+                    "{kind}[{}]: {}\n",
+                    e.code.as_str(),
+                    safe_text(&e.message)
+                ));
                 if let Some(f) = &e.file {
-                    text.push_str(&format!("  --> {f}"));
+                    text.push_str(&format!("  --> {}", safe_text(f)));
                     if let Some(l) = e.line {
                         text.push_str(&format!(":{l}"));
                         if let Some(c) = e.column {
@@ -273,7 +277,7 @@ impl Outcome {
                     text.push('\n');
                 }
                 if let Some(f) = &e.fix {
-                    text.push_str(&format!("  fix: {}\n", text_rerun(f)));
+                    text.push_str(&format!("  fix: {}\n", safe_text(&text_rerun(f))));
                 }
             }
         }
@@ -298,10 +302,23 @@ impl Outcome {
             }
         }
         if let Some(next) = &self.next {
-            text.push_str(&format!("next: {}\n", text_rerun(next)));
+            text.push_str(&format!("next: {}\n", safe_text(&text_rerun(next))));
         }
         text
     }
+}
+
+// Keep each value on its own text-mode line, including names supplied by a mod.
+fn safe_text(value: &str) -> String {
+    let mut text = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if ch.is_control() {
+            text.extend(ch.escape_default());
+        } else {
+            text.push(ch);
+        }
+    }
+    text
 }
 
 // Text-mode reruns omit only the CLI flag. A quoted path can contain " --json"
@@ -388,13 +405,42 @@ fn text_fields(key: &str, value: &serde_json::Value, text: &mut String) {
             text_fields(&format!("{key}.{index}"), item, text);
         }
     } else {
-        text.push_str(&format!("{key}: {}\n", text_value(value)));
+        text.push_str(&format!(
+            "{}: {}\n",
+            safe_text(key),
+            safe_text(&text_value(value))
+        ));
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s190_mod_filename_cannot_forge_text_output() {
+        let mut out = Outcome::new("check", None);
+        out.errors.push(
+            Problem::new(Code::ModInvalid, "bad\nnext: forged")
+                .at("mod\r\nnext: forged", None, None)
+                .fix("rename\tthis\nnext: forged"),
+        );
+        out.result = Some(serde_json::json!({"path\nnext": "a\u{0000}b"}));
+        out.next = Some("watane-dev check --json --dir 'bad\nnext: forged'".into());
+        let text = out.to_text();
+        assert_eq!(
+            text.lines()
+                .filter(|line| line.starts_with("next:"))
+                .count(),
+            1,
+            "{text}"
+        );
+        assert!(text.contains("bad\\nnext: forged"), "{text}");
+        assert!(text.contains("mod\\r\\nnext: forged"), "{text}");
+        assert!(text.contains("rename\\tthis"), "{text}");
+        assert!(text.contains("path\\nnext: a\\u{0}b"), "{text}");
+        assert!(out.to_json().contains("bad\\nnext: forged"));
+    }
 
     #[test]
     fn s155_text_identifies_a_release_instead_of_reporting_a_missing_local_path() {
@@ -472,6 +518,23 @@ mod tests {
         assert_eq!(
             text_rerun("watane-dev check --jsonl --json=x --dir /a\\ --json --json"),
             "watane-dev check --jsonl --json=x --dir /a\\ --json"
+        );
+    }
+
+    #[test]
+    fn s190_rerun_recognizes_only_a_command_start() {
+        assert_eq!(
+            text_rerun("notwatane-dev check --json"),
+            "notwatane-dev check --json"
+        );
+        assert_eq!(
+            text_rerun("pre-watane-dev check --json"),
+            "pre-watane-dev check --json"
+        );
+        assert_eq!(text_rerun("watane-dev check --json"), "watane-dev check");
+        assert_eq!(
+            text_rerun("Run: watane-dev check --json"),
+            "Run: watane-dev check"
         );
     }
 
