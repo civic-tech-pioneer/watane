@@ -10,6 +10,7 @@
 use crate::support;
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 use support::*;
@@ -790,8 +791,23 @@ fn r1_s167_one_download_per_package_and_none_while_held() {
         let first = s.spawn(|| light.net.need_blob(&id, size));
         // The first download is checked and held before its store.
         entered.recv_timeout(Duration::from_secs(30)).unwrap();
-        // The second asks now; it starts before the first is stored, or after.
-        let second = s.spawn(|| light.net.need_blob(&id, size));
+        // The second asks while the first is held. Without single flight it
+        // checks the holder (`blob`) and downloads at once, so hold the first
+        // until the second has made that check (count 2), or, with the guard,
+        // is parked behind the first's flight (it never counts: the bound).
+        let (started_tx, started) = std::sync::mpsc::channel();
+        let (light, id) = (&light, &id);
+        let second = s.spawn(move || {
+            started_tx.send(()).unwrap();
+            light.net.need_blob(id, size)
+        });
+        started.recv_timeout(Duration::from_secs(30)).unwrap();
+        let bound = std::time::Instant::now() + Duration::from_secs(3);
+        while light.holdings.blob_calls.load(Ordering::SeqCst) < 2
+            && std::time::Instant::now() < bound
+        {
+            std::thread::yield_now();
+        }
         // Release the held store, and any other one, until both have answered.
         while !(first.is_finished() && second.is_finished()) {
             let _ = release.send(());
