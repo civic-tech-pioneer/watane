@@ -27,6 +27,16 @@ Outcomes: #209's red test passes and a timeout reply reads "eval on <label> time
 
 Touches: `app/` only. Constraints: no interface or format change; the consent window's wording only, none of its decisions; no edit in `dev/` or `host/` (S196). Protects: *polish*. Boundary: the consent window is one (spec/TECHNICAL.md section 6): the foreman decides on the adversary.
 
+### S198: watane upkeep, dev and host polish (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Paper. Builder codex by rule 3 (last two handed out: S197 claude, S196 codex). Reviewer claude. Exempt from size (upkeep). Runs beside S197 (`app/` only); folders disjoint. spec-check not run: no rule changes, only wording and tests reviews already proposed. Gate scan: no human gate (upkeep). Out: #99, #104, #64, #65, #77 (designs or interfaces); #192, #87, #135, #136 (wait for a recurrence with the new diagnostics); #86 (factory TECHNICAL, next).
+
+Issues: #211 (S196 r2 polish P2.2 to P2.7: the publish timing variable in dev TECHNICAL, stale spec sentences, the version_exists `next` ordering, a unit test for the empty preview tail), #167 (S172 polish: missed dev mutants, dev TECHNICAL restart wording, host TECHNICAL 19.7 wording, r1 leftovers), #66 (the remaining dev fix and error wording, including the cache-sibling `build.reads_outside` path).
+
+Outcomes: each item done as its review or issue says, or closed with why it is not worth doing; each missed mutant named in #167 is caught; the PR body lists `Fixes #<n>` per closed issue; CI green on all three OSes.
+
+Touches: `dev/`, `host/` (tests and spec wording; product code only for error and fix text). Constraints: no interface or format change beyond error and fix text; no edit in `app/` (S197). Protects: *polish*. Boundary: none touched, so no adversary.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
