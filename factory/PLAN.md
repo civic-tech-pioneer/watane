@@ -6,16 +6,6 @@ lines. History is in `factory/DONE.md`. Upkeep work is in GitHub issues labelled
 the spec that owns them; those from before 2026-11-27 wait in `factory/decisions/LOG.md` for that
 (issue linked there).
 
-## Deputy handover
-
-From Deputy Paper to Deputy Scissors, 2026-11-29 ~05:50 UTC, at 284k tokens of context (2 merges: watane S178, cut to diagnostics; agentic-harness S179). One watcher over all three repositories: `watane-mods/factory/scripts/watch-all.sh <state> <600 while a Codex task runs, else 1800> civic-tech-pioneer/watane civic-tech-pioneer/agentic-harness civic-tech-pioneer/watane-factory`; stopped. Codex: a new task resets the model chip to GPT-6.2 Sol; click the chip (664,560 on an 800x600 frame), then the model name (612,494), type "GPT-6 Sol", pick it by its `find` ref, Escape, check the chip, then type the brief (flattened to one line: a newline submits) in "Do anything". Read a result with `javascript_tool`: the text after "ChatGPT said:" past "Where it goes is in the brief". Rust builds go to Claude (the Codex env has no cargo), reviews to Codex.
-
-- **watane S177** (upkeep: install/ and log/; builder claude, reviewer codex; PR #165). r1 1/0 (F1.ci, fixed in 69447830, CI green). Review r2 to Codex 05:41 UTC: https://chatgpt.com/local/6b0bbadb-e9b0-83ed-924d-cc25221e004b. Next: its verdict; approve and green: merge, record in DONE.md.
-- **watane-factory S176** (JF1-2b, main line; builder claude, reviewer codex; PR civic-tech-pioneer/watane-factory#28). r1 4/0, r2 2/0 (F2.1 reload transcript past building; F2.ci the CI pin). The lead called r2 `stalled`; I ruled another answer (count fell 4 to 1, F2.1 is a new mechanism), narrowed to S176-3 AC7, and refused the 3-byte reason overrun as a risk (fix `cut`). Answer r2 routine `trig_012JE4FviRAZB3DmFNfCWd8P` 05:48 UTC. Next: its "S176 r2: answers" head, then review r3 to Codex (check-in line first if r4). It cannot merge while CI `gate` is red on the template's watane-dev v0.1.0 pin (Waiting on the human below).
-- **agentic-harness S180** (upkeep second pass incl. #114, the S40-cut undo; builder claude routine `trig_01RR39Lwnhjvvv1fUFgZWZC1`, reviewer codex; PR civic-tech-pioneer/agentic-harness#177, delivered 05:32 after only 18 min: review #114 hard). CI green. Review r1 to Codex 05:34 UTC: https://chatgpt.com/local/6b0bb930-5798-83ed-962e-5103fc55604f. S180's routine id is not yet on its agentic-harness PLAN line.
-- **Lanes: 3 of 4.** The fourth frees when S176 merges (needs the CI pin) and the human answers V7 (watane-factory PLAN). watane-factory's only upkeep issue (#24) touches `ui/`, which S176 edits.
-- **Questions to the human, sent in chat, unanswered:** the factory CI template's watane-dev pin (Waiting on the human here; asked every report since 03:40), Cargo in the Codex env, V7 sequencing for JF1-3. Deputy decisions in the veto window, reported in chat: S178 cut to diagnostics (#136/#135 open); S179 user-sim taken as not run (environment) for an upkeep slice; accepted risks: S179 storage failure during a granted profile write (#175), S177 user-folder relink race (outside spec 6), S176 1,024-entry session lookup (TECHNICAL 4). Not yet written into specs beyond those issues and lines.
-
 ## Slices
 
 The main line: step 11, the agent layer; its next slice, JF1-1, is in flight in civic-tech-pioneer/watane-factory (its PLAN.md; routine `trig_0115fFChXSGujUeQtnujmzEk` 07:35 UTC, builder claude).
@@ -27,15 +17,14 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S177: watane upkeep, the installer and log polish (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: watane-factory S176 claude, watane S175 codex); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b88c4-9304-83eb-9f6e-84cb80793070 on GPT-6 Sol, 02:12 UTC). BLOCKED 02:20 UTC: the Codex environment has no cargo, so no gate could run. Continued by Claude (routine `trig_018mRCwCNpZsqZA7ZsiNcUJt`, 02:25 UTC) from the branch; builder now claude by rule 4 (Codex side cannot build Rust); reviewer codex (a review needs no cargo; CI runs the suites). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers and known-limit lines. No guard or flake is open outside S172's folders (the host and app flakes #136, #135, #87, #85 wait for S172); #62 waits too (it edits host and app TECHNICAL).
+### S181: watane upkeep, dev and net test pins (upkeep lane)
 
-Issues: #95, #96, #97, #98, #100 (install: user-sim and review leftovers of S50b to S135; check each sub-point on main first, close what already holds with the commit or line that holds it), #161 and #162 (log TECHNICAL 4.7 and 7, S175 r2 polish). Outcomes: each sub-point fixed with its check (a red test first where it is behaviour, the line where it is wording), or recorded as a known limit with why, or closed with evidence; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
+Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 4 (rule 3 says Codex, but the Codex environment has no cargo: Waiting on the human); reviewer codex. In flight (cloud, builder claude). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out: S178 showed their cause needs a macOS failure log, and `host/src/agent/claude/` has the human's uncommitted work.
 
-Touches: `install/`, `log/TECHNICAL.md`. Constraints: no file S172 edits (`host/`, `app/`, `dev/`, `pkg/`); no interface change; no weaker check; nothing that needs a Mac or a VM in the cloud (#101 stays out; a macOS-only behaviour is CI's macOS job); no release (#78 is the human's). Protects: *polish*.
+Issues: #63, #66, #67, #68, #69, #70, #79, #80, #81, #141 (dev), #140 (net). Check each on main first; close what already holds with the commit or line that holds it. Outcomes: each item fixed with its check (a red test first where it is behaviour, the line where it is wording), or recorded as a known limit with why; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
 
-Delivered 04:37 (Fixes #95, #96, #97, #98, #100, #161, #162; adversary HELD). r1 (Codex GPT-6 Sol, https://chatgpt.com/local/6b0bac4a-83ac-83ed-8ea6-c2fbcf305050): 1/0, changes (F1.ci: `run_tool` writes `$TMP/tool.err`, adv_s94 staging test runs without TMP; red on Linux and macOS). Accepted: the user-folder relink race (outside spec 6). Answer r1 routine `trig_01WUyMEQMyf2m5SWw5cmiMbT` 05:14 UTC.
+Touches: `dev/` (not `dev/TECHNICAL.md`, `dev/src/bin/fake-claude.rs`, `dev/tests/it/fake_claude.rs`: uncommitted work on the Mac), `net/tests/`. An item that needs a `dev/TECHNICAL.md` sentence: leave the issue open with the sentence proposed in a comment. Constraints: no interface change; no weaker check; no release. Protects: *polish*.
 
 ## Suite time
 
@@ -113,6 +102,8 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+
+- 2026-11-29 (Deputy Scissors, S177 merge): S177's two adversary RISK notes (raw tool stderr, unchecked SHA256SUMS field) need a checksum-matched release, outside the Install row's attacker: accepted as out of scope, hardening filed as #178. Undo: fix #178.
 
 - 2026-11-29 (Deputy Rock, S172 r2): R2.1 and R2.2 accepted (a dev answers record left stale by a failed write, an interrupt or two concurrent `serve` runs: two unusual events, the maker the only actor); one line in dev TECHNICAL 18.4 or the five-line fix, in #167. Undo: the fix.
 
