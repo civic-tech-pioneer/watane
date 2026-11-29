@@ -402,7 +402,9 @@ mod tests {
     fn ac2_temp_sync_failure_cleans_up_and_names_temp_once() {
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("file");
-        std::fs::write(&target, b"old").unwrap();
+        // Written as dist writes it: on Windows `read_plain` refuses a file without the
+        // owner-only ACL before the injected sync failure is reached.
+        assert!(write_equal(&target, b"old", 0o600).unwrap());
         TEST_FAIL_TEMP_SYNC.with(|fail| fail.set(true));
         let error = write_equal(&target, b"new", 0o600).unwrap_err();
         let DistError::Io { path, source } = &error else {
