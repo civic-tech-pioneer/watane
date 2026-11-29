@@ -118,7 +118,7 @@ fn eval_failure(
         (Err(e), _) if e.contains("failed to receive message") => {
             "webview gone (possible close race)"
         }
-        (Err(_), _) => "webview unreachable; not a close race",
+        (Err(_), _) => "webview unreachable; probe failed",
         (Ok(_), false) => "webview reachable; page not marked loaded",
         (Ok(_), true) => "webview reachable after page load",
     };
