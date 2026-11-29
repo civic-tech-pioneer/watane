@@ -29,7 +29,7 @@ Touches: `host/`, `app/`, `dev/`, `pkg/`, their `TECHNICAL.md`. Interfaces: `age
 
 ### S177: watane upkeep, the installer and log polish (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: watane-factory S176 claude, watane S175 codex); reviewer claude. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers and known-limit lines. No guard or flake is open outside S172's folders (the host and app flakes #136, #135, #87, #85 wait for S172); #62 waits too (it edits host and app TECHNICAL).
+Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: watane-factory S176 claude, watane S175 codex); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b88c4-9304-83eb-9f6e-84cb80793070 on GPT-6 Sol, 02:12 UTC). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers and known-limit lines. No guard or flake is open outside S172's folders (the host and app flakes #136, #135, #87, #85 wait for S172); #62 waits too (it edits host and app TECHNICAL).
 
 Issues: #95, #96, #97, #98, #100 (install: user-sim and review leftovers of S50b to S135; check each sub-point on main first, close what already holds with the commit or line that holds it), #161 and #162 (log TECHNICAL 4.7 and 7, S175 r2 polish). Outcomes: each sub-point fixed with its check (a red test first where it is behaviour, the line where it is wording), or recorded as a known limit with why, or closed with evidence; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
 
