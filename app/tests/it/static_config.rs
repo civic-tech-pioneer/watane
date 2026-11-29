@@ -181,7 +181,8 @@ fn ac8_static_security_configuration() {
             && !["consent.rs", "commands.rs", "views.rs"]
                 .contains(&file.file_name().unwrap().to_str().unwrap())
         {
-            assert!(!std::fs::read_to_string(file).unwrap().contains(".answer("));
+            let source = std::fs::read_to_string(file).unwrap();
+            assert!(!source.contains(".answer(") && !source.contains("::answer("));
         }
     }
     assert!(read("Info.plist").contains("NSAllowsLocalNetworking</key><true/>"));
