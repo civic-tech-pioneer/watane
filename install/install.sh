@@ -1080,8 +1080,13 @@ remove_created() {
 
 # Runs one tool with its stderr in a file under $TMP, shown when it fails. The outer 2>/dev/null
 # takes the shell's own "Terminated" line for a child killed by TERM, which the tool's own
-# redirect does not (3.8).
+# redirect does not (3.8). A step run with no $TMP yet (staging called on its own) makes it
+# here, as the answer reader does, so the cleanup removes it.
 run_tool() {
+  if [ -z "$TMP" ]; then
+    TMP=$(mktemp -d "${TMPDIR:-/tmp}/watane-install.XXXXXX") || { check_signal "$?"; die 1 "cannot make a temporary folder in ${TMPDIR:-/tmp}"; }
+    check_signal "$?"
+  fi
   { "$@" 2>"$TMP/tool.err"; } 2>/dev/null || { rt_rc=$?; cat "$TMP/tool.err" >&2 || { check_signal "$?"; }; return "$rt_rc"; }
 }
 
