@@ -235,6 +235,11 @@ follow a link out, because a link can be put there by another program of the
 same user and the script would then write, as the person, where the person did
 not look.
 
+A folder made a link inside the home after an install (`~/.local/share/watane-dev -> ~/Documents`)
+passes the check above, yet an upgrade writes nothing through it: every install folder holds
+an entry of the old receipt, whose `resolved` line no longer matches, so the run ends with exit 8
+before any download (3.4.2, 8.5 rule 4). A link made during the run is caught by 3.6 step 3.
+
 #### 3.4.2 Files that watane did not install
 
 The paths to install are the entries of 3.6. Step 6 reads the receipt, if
@@ -726,7 +731,7 @@ installed`). A signal before the commit leaves no folder the run created (3.6 st
 IN-47). Ctrl-C before the commit prints
 `watane setup was interrupted. Run the same command to try again.` on a
 new line. While the shell is still reading the script, its initial INT
-trap records the signal. When the input pipe closes, the early EXIT trap
+trap records the signal. An INT before that trap line has been read (the first five lines of the script, before anything ran) kills the shell with no text: an accepted limit, since nothing was written. When the input pipe closes, the early EXIT trap
 uses that flag to print the hint and exit 130, including after a parse error
 from an incomplete function. The shell may print its own parse error first.
 These lines are printed once, by the exit trap, whichever way the
@@ -1317,7 +1322,8 @@ is a feature of `app`, not of `install` (Q11).
    directory, remove the empty `<prefix>/share/watane` or
    `<prefix>/share/watane-dev` with `rmdir`; an empty one that the person
    made herself goes too (an accepted limit: it holds nothing). Keep `~/.local/share`,
-   `~/.local/bin`, `~/.local` and `~/Applications`.
+   `~/.local/bin`, `~/.local` and `~/Applications`, even when empty: the receipt does not record
+   which of them this install made, and other programs of the person use them (IN-49).
 3. Print `uninstalled watane 0.1.0`, or
    `partly uninstalled watane 0.1.0 (some entries were skipped or could not be removed)`
    when any entries or the receipt were skipped or could not be removed.
@@ -2056,6 +2062,7 @@ otherwise.
 | IN-46 | rustup's own output is framed by `--- rustup's own output follows ---` and `--- end of rustup's output ---`. | Its text is not watane's and must not read as such (3.7). |
 | IN-47 | A run that does not commit removes the folders it created, only when empty, deepest first. | An interrupted fresh install must leave the home as it found it (3.6 step 4). |
 | IN-48 | Paths inside the home print as `~/...` even when the home resolves elsewhere; `--status` with a closed reader is quiet. | The person's terms, not `/private/var/...`; no `printf: write error` text (3.9). |
+| IN-49 | An uninstall keeps `~/.local`, `~/.local/bin`, `~/.local/share` and `~/Applications` even when it leaves them empty. | Only a run that does not commit knows which folders it made (IN-47); the receipt format holds no such record, and a folder another program may use is not watane's to remove. A limit, not a bug. |
 | IN-43 | The undo restores `receipt.old.<pid>` only with its `moved` line; step 0 does nothing when the receipt's own path is not allowed. | A `cp -p` cut short must not replace a whole receipt with a part of it; stale names are evidence while a journal may exist. |
 | IN-17 | The home is deleted on uninstall only by the typed word `delete` on a real terminal; no flag, variable or file answers it. | A deliberate act, since an identity cannot be restored without a backup (F-APP-6). It does not stop a same-user program from deleting the home (spec/TECHNICAL 6). |
 | IN-18 | Nothing checks for a new version and nothing runs after the script ends. | VISION; INST-F-23. |
