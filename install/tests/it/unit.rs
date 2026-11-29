@@ -605,6 +605,35 @@ b' /a/.b /a/..b; do if plain_path "$p"; then echo "plain:$p"; else echo "refused
     );
 }
 
+/// TECHNICAL 3.8: `run_tool` shows a failed tool's own stderr and keeps its status; a tool that
+/// succeeds shows nothing on stderr.
+#[test]
+fn unit_run_tool_shows_the_error_of_a_failed_tool_only() {
+    let fx = Fx::new();
+    let units = fx.units_in_home(&[
+        (
+            "fails",
+            r#"TMP=$HOME; run_tool sh -c 'echo out; echo said >&2; exit 7' || echo "rc=$?""#,
+        ),
+        (
+            "succeeds",
+            r#"TMP=$HOME; run_tool sh -c 'echo out; echo quiet >&2' && echo rc=0"#,
+        ),
+    ]);
+    let fails = case(&units, "fails");
+    assert_eq!(
+        (fails.out.as_str(), fails.err.as_str()),
+        ("out\nrc=7\n", "said\n"),
+        "{fails:?}"
+    );
+    let ok = case(&units, "succeeds");
+    assert_eq!(
+        (ok.out.as_str(), ok.err.as_str()),
+        ("out\nrc=0\n", ""),
+        "{ok:?}"
+    );
+}
+
 /// A folder `<root>/<name>` with the archive `a.tar.gz` of these bytes and a `SHA256SUMS` of this text.
 fn release_dir(fx: &Fx, name: &str, archive: &[u8], sums: &str) {
     let d = fx.root.path().join(name);
@@ -813,15 +842,13 @@ fn unit_extract_archive_refuses_what_leaves_its_folder() {
     for (name, why) in refused {
         let u = case(&units, name);
         assert_eq!(u.code, 5, "{name}: {u:?}");
-        // the unpack tool's own text may come first (3.8); the person's message is the end
-        assert!(
-            u.err.ends_with(&format!(
-                "watane install: a.tar.gz {why}\nNothing was installed.\n"
-            )),
-            "{name}: {u:?}"
-        );
-        if name != "garbage" {
-            assert!(u.err.starts_with("watane install: "), "{name}: {u:?}");
+        let msg = format!("watane install: a.tar.gz {why}\nNothing was installed.\n");
+        if name == "garbage" {
+            // the listing tool's own text comes first (3.8); the person's message is the end
+            let tool = u.err.strip_suffix(&msg);
+            assert!(tool.is_some_and(|t| !t.is_empty()), "{name}: {u:?}");
+        } else {
+            assert_eq!(u.err, msg, "{name}");
         }
     }
     for name in [
