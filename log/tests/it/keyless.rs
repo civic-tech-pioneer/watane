@@ -307,34 +307,3 @@ fn s162_restore_identity_sweeps_a_stray_temporary_key() {
     assert_eq!(log.identity(), other.identity());
     assert!(!dir.join(STRAY).exists());
 }
-
-#[test]
-fn s175_forget_removes_one_channel_and_preserves_others() {
-    let dir = oracle::directory();
-    let log = Log::open_keyless(dir.path()).unwrap();
-    let mut authors = Vec::new();
-    for seed in [[1; 32], [2; 32]] {
-        let raw = oracle::chain(seed, 2);
-        let entries: Vec<_> = raw
-            .iter()
-            .map(|bytes| Entry::decode(bytes).unwrap())
-            .collect();
-        let public = *ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(seed)).pk;
-        let author = PublicKey::from_bytes(&public).unwrap();
-        log.ingest(&author, &entries).unwrap();
-        authors.push(author);
-    }
-    log.forget(&authors[0]).unwrap();
-    assert!(log.entries(&authors[0], 0, 10).unwrap().is_empty());
-    assert_eq!(log.entries(&authors[1], 0, 10).unwrap().len(), 2);
-    assert_eq!(log.channels().unwrap(), vec![authors[1]]);
-    log.forget(&authors[0]).unwrap();
-    assert_eq!(log.channels().unwrap(), vec![authors[1]]);
-    let raw = oracle::chain([1; 32], 2);
-    let entries: Vec<_> = raw
-        .iter()
-        .map(|bytes| Entry::decode(bytes).unwrap())
-        .collect();
-    log.ingest(&authors[0], &entries).unwrap();
-    assert_eq!(log.entries(&authors[0], 0, 10).unwrap().len(), 2);
-}

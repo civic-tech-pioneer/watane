@@ -112,7 +112,6 @@ impl Log {
     pub fn identity(&self) -> Option<PublicKey>;                   // None on a keyless Log (step 8)
     pub fn drop_identity(&self) -> Result<(), Error>;              // step 8: delete an identity that signed nothing (5.5)
     pub fn channels(&self) -> Result<Vec<PublicKey>, Error>;       // step 8: every author with a stored entry, key order
-    pub fn forget(&self, author: &PublicKey) -> Result<(), Error>;  // remove a non-own channel
     pub fn append(&self, kind: &str, body: &[u8]) -> Result<Entry, Error>;
     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error>;
     pub fn entries(&self, author: &PublicKey, from_seq: u64, limit: usize) -> Result<Vec<Entry>, Error>;
@@ -642,10 +641,6 @@ is a directory without `identity.key`.
   it with `open_keyless` (`node` 5.6). On Windows an unused identity
   refuses the drop before any transaction commits or key changes because
   no directory flush is available to make the removal durable.
-- `forget(author)`: refuse the own identity with `IdentityInUse`. In one immediate
-  transaction, remove the channel entries and fork proof, then restore the
-  entries deletion trigger; rollback restores both entries and trigger on failure.
-  A missing channel succeeds. The caller removes its last reader record first.
 - `channels()`: `SELECT DISTINCT author FROM entries ORDER BY author`,
   each through `PublicKey::from_bytes`. A wrong length or invalid key is
   `Storage` with "corrupt store: invalid channel author" and the cause:
@@ -880,8 +875,8 @@ confirmation after a restore ties the key to the store.
     `channels` lists the stored authors for `dist`'s holder (`dist`
     5.12). No format changes.
 14. **Forgetting (`PEERS.md` D5).** `Log::forget(key)` removes a channel
-    that no reader needs. S175 uses it when the last listed record is pruned
-    (`dist` Q12).
+    that no reader needs. Not before D5; until then stored channels only
+    grow (`dist` Q12).
 15. **Invalid stored authors (L6).** `channels` cannot report an invalid
     key through `CorruptStore { author: PublicKey, .. }`. It uses `Storage`
     with an explicit corrupt-store diagnostic instead. The public error

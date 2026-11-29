@@ -153,17 +153,6 @@ pub(crate) fn head(db: &Connection, author: &PublicKey) -> Result<Option<Entry>,
     let mut rows = stmt.query([author.as_bytes()])?;
     rows.next()?.map(|r| row(author, r)).transpose()
 }
-pub(crate) fn forget(db: &mut Connection, author: &PublicKey) -> Result<(), Error> {
-    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    // The immutability trigger protects ordinary writes. Forget is the explicit
-    // channel-wide removal operation, serialized with every other store call.
-    tx.execute_batch("DROP TRIGGER entries_no_delete")?;
-    tx.execute("DELETE FROM entries WHERE author=?1", [author.as_bytes()])?;
-    tx.execute("DELETE FROM forks WHERE author=?1", [author.as_bytes()])?;
-    tx.execute_batch("CREATE TRIGGER entries_no_delete BEFORE DELETE ON entries BEGIN SELECT RAISE(ABORT, 'immutable'); END")?;
-    tx.commit()?;
-    Ok(())
-}
 pub(crate) fn channels(db: &Connection) -> Result<Vec<PublicKey>, Error> {
     let mut stmt = db.prepare("SELECT DISTINCT author FROM entries ORDER BY author")?;
     let mut rows = stmt.query([])?;
