@@ -950,19 +950,29 @@ mod tests {
         fs::create_dir_all(&deps).unwrap();
         fs::write(
             deps.join("world.wit"),
-            "package mods:func-list@0.1.0;\ninterface books {\n  /// all: func() -> u8;\n  all: func() -> list<string>;\n  %list: func() -> list<string>;\n  tight:func();\n  record r { a: func-ish }\n}\nworld w { import books; }\n",
+            "package mods:func-list@0.1.0;\ninterface books {\n  /// all: func() -> u8;\n  all: func() -> list<string>;\n  %list: func() -> list<string>;\n  tight:func();\n  record r { a: func-ish }\n  resource shelf { get: func(); }\n  later: async func();\n}\ninterface more { one: func(); }\nworld w { import books; }\n",
+        )
+        .unwrap();
+        // Only `.wit` files are read.
+        fs::write(
+            deps.join("notes.md"),
+            "package mods:func-list@0.1.0;\ninterface books { stray: func(); }\n",
         )
         .unwrap();
         // No logic.wasm: the component adds nothing, the WIT is enough.
         let interfaces = imported_functions(temp.path());
-        assert_eq!(interfaces["mods:func-list/books"], ["all", "list", "tight"]);
+        assert_eq!(
+            interfaces["mods:func-list/books"],
+            ["all", "list", "tight", "later"]
+        );
+        assert_eq!(interfaces["mods:func-list/more"], ["one"]);
         let bad =
             parse(r#"{"fakes":{"mods:func-list/books":{"al":["x"]}},"steps":[{"call":"a.b"}]}"#)
                 .unwrap()
                 .fakes;
         assert_eq!(
             unknown_fake("tests/x.json", &bad, &interfaces).unwrap(),
-            "tests/x.json: fakes mods:func-list/books has no function al; its functions: all, list, tight"
+            "tests/x.json: fakes mods:func-list/books has no function al; its functions: all, list, tight, later"
         );
     }
 
