@@ -2836,3 +2836,15 @@ Outcomes: each flake's cause written in its issue and fixed at the cause (a guar
 Touches: `dev/`, `host/` (tests first; product code only where a cause or wording is). Constraints: no interface or format change beyond error and fix text; no edit in `app/` (S193). Protects: *guard* (flakes), *polish* (wording). Boundary: none touched, so no adversary.
 
   Merged 2026-11-29 ~23:25 UTC by Deputy Paper (PR #208, rebase 568d4f12; builder codex GPT-6 Sol, reviewer claude; r1 2/4, r2 0/7 approve but user-sim rejected the --push lookup handover, r3 0/0 approve; ~2.5 h in flight). Digest: after a `publish --push` lookup, `watane-dev` hands the person the pushed link instead of asking for a version bump; a publish timing env prints each phase for the next #192 recurrence; #87 carries a diagnostic; #85 closed not planned; dev spec wording from #206. #192, #87, #66 stay open. Polish #211.
+
+### S197: watane upkeep, app driver readings and consent wording (second upkeep lane)
+
+Sketched 2026-11-29 by Deputy Paper. Builder claude by rule 4 (Codex's cloud cannot build `app/`; Claude's runs its GUI tests under `xvfb-run -a`). Reviewer codex. Exempt from size (upkeep); a second watane upkeep beside S196 because no main line has a free slice (watane-factory's next work waits on the human) and its folder is disjoint from S196's. spec-check not run: no rule changes. Gate scan: unchanged.
+
+Issues: #209 (S193 r2 polish: the driver's lost-eval probe keeps its error so a nil macOS URL no longer reads "possible close race", probes only on a lost callback, not after a timeout; NOTES lines on reading the replies; red test in PR #204 review r2), civic-tech-pioneer/agentic-harness#115 (the consent window's Call line reads as an interface name, not words: make it words a person reads; close as not planned with why if the line is already words).
+
+Outcomes: #209's red test passes and a timeout reply reads "eval on <label> timed out" again; the consent window's Call line reads as a sentence to Alice (user-sim on the real app under xvfb); the PR body lists `Fixes #209` and `Fixes civic-tech-pioneer/agentic-harness#115`; CI green on all three OSes.
+
+Touches: `app/` only. Constraints: no interface or format change; the consent window's wording only, none of its decisions; no edit in `dev/` or `host/` (S196). Protects: *polish*. Boundary: the consent window is one (spec/TECHNICAL.md section 6): the foreman decides on the adversary.
+
+  Merged 2026-11-29 ~23:50 UTC by Deputy Scissors (PR #213, rebase 8c05dcf7). Digest: a maintainer reading a lost driver eval can tell a close race from a page still loading and from another probe error, and a timeout reads `eval on <label> timed out` again and never hangs. The consent Call-line rewording was breached twice by the adversary and withdrawn; agentic-harness#115 closed as not planned (ruling (c)). Fixed #209. Builder claude, reviewer codex (GPT-6 Sol); r1 0/2 approve; adversary BREACHED twice (both now regress tests, layout restored), user-sim ACCEPTED. Polish #218; gate gap #219. Suite: app driver under xvfb 249 s in the cloud. In flight ~2.5 h.
