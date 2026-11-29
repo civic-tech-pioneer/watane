@@ -33,6 +33,8 @@ Issues: #136 `manage::adv_s113_unchanged_managed_install_refollows_without_insta
 
 Touches: `app/` (tests first; product code only where the cause is there). Constraints: no file S177 edits (`install/`, `log/`); leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (uncommitted work on the Mac); no interface change; no weaker check. Protects: *guard*.
 
+Delivered 04:09 as PR #173 (partial: diagnostics only, #136/#135 stay open; cause needs a Mac failure). Review r1 to Codex (GPT-6 Sol) 04:12 UTC: https://chatgpt.com/local/6b0ba5e2-e620-83ed-9749-7050b7d36054
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
