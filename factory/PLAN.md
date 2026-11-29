@@ -19,25 +19,16 @@ names the same interface in its sketch and fakes it until this one merges.
 
 
 
-### S189: watane upkeep, app flakes and dist, log, install leftovers (second upkeep lane)
-
-Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 3 (last two handed out: S188 codex, S187 codex). Reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. A second watane upkeep beside S185 (rule: one per project), because no main line has a free slice: agentic-harness's order of work is complete (stage F, S170), watane's step 11 runs serially in watane-factory behind S186, and JF2 waits on the human's V7 decision. Folders are disjoint from S185 (host, dev, `app/TECHNICAL.md`, `app/ui/app.js`). Gate scan: no human gate on these issues; the main line's gates stand under watane-factory's Waiting on the human.
-
-Issues, flakes first: #136 and #135 (app driver flakes on macOS: read the window diagnostics S178 added in the CI runs since, name the cause in each issue and fix it; if no failure has shown since, leave the issue open with what was checked), #189 (`app/src/confirm.rs` ac5_s81 flake); then #196 (dist 5.9 wording), #104 (log: drop entries of channels no index lists), #99 (install: stale journal of a moved home; the `--status | head -1` broken pipe), #101 (install: S55 VM consent and `clean_mac` without `target/release`: make the check build what it needs or skip with a reason; the VM part stays a known limit).
-
-Outcomes: each issue's own check; the PR body lists `Fixes #<n>` per fixed issue; an issue already fixed on main is closed with the commit that fixed it; CI green on all three OSes.
-
-Touches: `app/src/`, `app/tests/`, `dist/`, `log/`, `install/`. Constraints: edit neither `app/TECHNICAL.md` nor `app/ui/app.js` (S185 holds them), nothing in `host/` or `dev/`; no interface or format change (a needed one goes back as `BLOCKED`); #192 (dev) stays for the next upkeep after S185. Protects: *guard* (the flakes), *polish* (the rest).
 
 ### S190: watane upkeep, host and dev flakes and S185 leftovers (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: S189 claude, S188 codex). Reviewer claude. Exempt from size (upkeep). spec-check not run: no new rule beyond the ruling below. Beside S189 (app, dist, log, install): a second watane upkeep, because no main line has a free slice (watane-factory's JF1 ends with S186; "After JF1" and JF2 wait on the human, watane-factory Waiting on the human). Folders disjoint from S189. Gate scan: unchanged.
+Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: S189 claude, S188 codex). Reviewer claude. Exempt from size (upkeep). spec-check not run: no new rule beyond the ruling below. The watane upkeep lane (S189 merged), and no main line has a free slice (watane-factory's JF1 ends with S186; "After JF1" and JF2 wait on the human, watane-factory Waiting on the human).  Gate scan: unchanged.
 
 Issues, guards and flakes first: #201 (*core*: text output prints mod file names raw, so a newline forges a `next:` line; deputy ruling, rung 1: escape control characters in text-mode output, JSON unchanged, no new refusal in `check`; undo: drop the escape), #192 (dev `publish::ac4` under-five-seconds flake), #85 and #87 (host flakes: name each cause in its issue and fix it; if a cause needs a macOS failure log, add the diagnostics that show it and leave the issue open). Then #199 (one known-limit line in dev TECHNICAL), #200 (S185 r2 polish), and what is left of #66 and #80 that needs no interface change.
 
 Outcomes: each issue's own check; a red test for #201 (a file name with a newline cannot add a line to text output); the PR body lists `Fixes #<n>` per fixed issue; an issue already fixed on main is closed with the commit that fixed it; CI green on all three OSes.
 
-Touches: `host/`, `dev/`. Constraints: edit nothing in `app/`, `dist/`, `log/`, `install/` (S189 holds them); no interface or format change (#64, #65, #86, #89 stay out; a needed one goes back as `BLOCKED`). Protects: *guard* (#201, the flakes), *polish* (the rest). Boundary: #201 is the boundary between mod content and the maker agent, so the adversary runs.
+Touches: `host/`, `dev/`. Constraints: no interface or format change (#64, #65, #86, #89 stay out; a needed one goes back as `BLOCKED`). Protects: *guard* (#201, the flakes), *polish* (the rest). Boundary: #201 is the boundary between mod content and the maker agent, so the adversary runs.
 
 ## Suite time
 
