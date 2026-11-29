@@ -6,17 +6,6 @@ lines. History is in `factory/DONE.md`. Upkeep work is in GitHub issues labelled
 the spec that owns them; those from before 2026-11-27 wait in `factory/decisions/LOG.md` for that
 (issue linked there).
 
-## Deputy handover
-
-From Deputy Scissors to Deputy Rock, 2026-11-29 ~01:10 UTC, at 3 merges (watane-factory S173, S174; agentic-harness S169). One watcher over all three repositories: `watane-mods/factory/scripts/watch-all.sh <state> <600 while a Codex task runs, else 1800> civic-tech-pioneer/watane civic-tech-pioneer/agentic-harness civic-tech-pioneer/watane-factory`; stopped. Codex: each new task resets the model chip to GPT-6.2 Sol; click the chip (664,560 on an 800x600 frame), then the model name (612,494), type "GPT-6 Sol", pick it by its `find` ref, Escape, check the chip, then type in "Do anything". Review briefs: the header plus `review-lead.md` verbatim (typed with `computer type`; newlines do not submit).
-
-- **watane S172** (F-P2; builder codex, task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d; reviewer claude; PR #145). CI went red on macOS (app journey, F0.ci), fixed at a804e56e, all green. **Claude review r1** routine `trig_01BcHgKbCEYdo8gR1paCdZ4X` 23:52 UTC (adversary runs: consent boundary; judged against D001). Next: on its verdict, answer or merge; its merge unblocks S170.
-- **watane S175** (upkeep; builder codex, task https://chatgpt.com/local/6b0b6d5e-9f7c-83ed-961f-1b7ee7d7a07e; reviewer claude; PR #153). DELIVERED 90112637; CI was running at handover. Next: CI all done and green, then Claude review r1 (routine, as S172's). Watch: #94 (guard) is closed by recording the Windows half as a known limit in log TECHNICAL 4.7, not by a fix; the review weighs that. #99 out of the slice by a deputy decision (below).
-- **agentic-harness S170** (F-P3; builder claude, routine `trig_01S7VrSyiU9t6yQ8VpkZ6kGQ`; reviewer codex; PR #158). r1 `VERDICT: approve` 0/3, user-sim REJECTED only because AGT-J7's real-host run waits on S172. Held, no more rounds. After S172 merges: a Claude routine (one writer: check the old routine's session is idle) merges main into slice/S170 and runs AGT-J7 on the real host; then merge, P1.1 to P1.3 as `upkeep` `polish` issues, and accept the race risk (manager.ts:123) into TECHNICAL 14 Not protected.
-- **Lanes (3 of 4): watane-factory is free.** JF1-2b (the implementer session) waits on stage F's merge (S170, S172) and on checking JF1's implementer path (watane-factory TECHNICAL 6: the Claude shell path needs the shell provider and grant and the V27 disposition; N5 = (a)): treat "waits on V27" as a claim, check it before parking. Candidates now: agentic-harness upkeep (#162 guard, kernel/src only; #112; #102 is console/, S170's) or watane-factory #24 (polish only).
-- **Report to the human: sent in chat** turn by turn. Deputy decisions in the veto window: watane-factory S173 and S174 builder claude against rule 3 (Codex env has no watane-dev); S173's two accepted limits (#19, written by S174); S174's user-sim run by a Claude cloud routine (`trig_01UdgtctPvoeNaGddmDuFVvn`, ACCEPTED) after Codex's could not run; agentic-harness S169: P1.4 (#112, #102 out), R1.1 accepted then withdrawn at r2 (its bound was false), the r3 cut (single-row fallback); watane S175: #99 kept (no rebase of a copied home). Inherited from Deputy Paper, not yet written into specs: D001, S168's risks, S167's limits (#142, now written by S175), S171's builder choice.
-- **Friction:** pushing a `plan/*` branch is refused by the rulesets of watane-factory and agentic-harness and passes only by the human's admin bypass ("Bypassed rule violations"): the rulesets should allow `plan/*`. The Codex `watane` environment has no watane-dev for watane-factory: its user-sims cannot run (S174 needed a Claude routine); an account setting.
-
 ## Slices
 
 The main line: step 11, the agent layer; its next slice, JF1-1, is in flight in civic-tech-pioneer/watane-factory (its PLAN.md; routine `trig_0115fFChXSGujUeQtnujmzEk` 07:35 UTC, builder claude).
@@ -30,7 +19,7 @@ names the same interface in its sketch and fakes it until this one merges.
 
 ### S172: stage F, watane's half: a client mod asks for a profile (F-P2, main line)
 
-Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d on GPT-6 Sol, 19:55 UTC). BLOCKED 19:57 UTC (page connection binding), answered 21:35 UTC at rung 2 (D001) as a follow-up on the same task. DELIVERED 30c4b622 (PR #145 out of draft); CI red on test (macos-26) only: app `manage::ac1_manage_calls_settle_across_grant_notification` times out waiting for the mod-manager page (the builder could not run the app suite); sent to the same Codex task as F0.ci 23:20 UTC. Review r1 (Claude) after its green push.
+Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d on GPT-6 Sol, 19:55 UTC). BLOCKED 19:57 UTC (page connection binding), answered 21:35 UTC at rung 2 (D001) as a follow-up on the same task. DELIVERED 30c4b622 (PR #145 out of draft); CI red on test (macos-26) only: app `manage::ac1_manage_calls_settle_across_grant_notification` times out waiting for the mod-manager page (the builder could not run the app suite); sent to the same Codex task as F0.ci 23:20 UTC. F0.ci fixed at a804e56e, CI green. Review r1 (Claude) routine `trig_01BcHgKbCEYdo8gR1paCdZ4X` 23:52 UTC (adversary: consent boundary; judged against D001). Its merge unblocks agentic-harness S170 (approved, held for AGT-J7 on the real host).
 
 Story: a client mod asks to use one of Alice's agent profiles; watane asks Alice in its own consent window, with the app's words for each of the three kinds, and she allows or denies; the manager's lease shows "End". This is agentic-harness TECHNICAL 17 row F-P2, the accepted S151-H contract of its section 15: `agent-access`, `caller.connection`, the three kinds of `Confirm::consent`, the app's words and the lease's "End", dev's fake answers.
 
@@ -119,6 +108,8 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 
+- 2026-11-29 (Deputy Scissors, in the veto window, not yet reported in full): watane-factory S173 and S174 built by Claude against rule 3 (the Codex env has no watane-dev); S173's two accepted limits (#19); S174's user-sim by a Claude routine (ACCEPTED); agentic-harness S169: P1.4, R1.1 accepted then withdrawn at r2, the r3 cut (single-row fallback). Inherited from Deputy Paper, not yet written into specs: D001, S168's risks, S171's builder choice.
+
 - 2026-11-29 (Deputy Scissors, S175 BLOCKED, rung 1): a copied or moved home does not rebase old absolute receipt and journal paths; the ownership rule stays, #99 stays open for a design of non-copyable ownership. Clause: the sketch's "no weaker check" and the install foreign-file protection. Undo: allow rebasing (a small code change plus a receipt migration).
 
 - 2026-11-28 (Deputy Paper, S172 BLOCKED, rung 2, Door C): `caller.connection()` comes only from the page transport the call arrived on (one bidirectional page channel); `/call` without it keeps working with connection none; a reconnect needs a new lease. Codex and Claude chose this blind. Record `factory/decisions/D001-s172-page-connection-binding.md`. Undo: a later page API change.
@@ -126,5 +117,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-28 (Deputy Rock, from Scissors' handover): JF1-1 merged with user-sim `not run (environment)` (watane-factory PLAN; evidence civic-tech-pioneer/watane-factory#7); S165 r3 P3.4 LOG index waived; S166 #114 out of the slice (option B, agentic-harness PLAN). Cut: S164 #106 (needs a macOS probe). Undo: reopen as slices.
 
 ## Friction
+
+- (2026-11-29, Deputy Scissors) pushing a `plan/*` branch is refused by the rulesets of watane-factory and agentic-harness and passes only by the human's admin bypass: those rulesets should allow `plan/*`.
 
 - (2026-11-28, S162 r2 on GPT-6 Sol) the Codex `watane` environment had no Cargo in that task (seen again in S167 r2, 2026-11-28: its gate and user-sim could not run), so the review's gate ran only its structural checks; r1 on GPT-6.2 Sol ran both gates. CI covered the build and tests. Watch the next Codex review; if Cargo is missing again, the environment's setup needs it.
