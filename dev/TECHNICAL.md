@@ -393,6 +393,9 @@ join with `, `; an empty list prints `none` (for example,
 booleans and numbers use their plain text. No JSON containers or quotes
 are added to these values. For `add --release`, show the release and omit its
 null local `path`. JSON keeps the null field.
+In text output, remove ` --json` from commands in `fix` and `next`, so a
+person following them sees text again. The JSON envelope keeps its exact
+`fix` and `next` values.
 Argument errors print `error[usage.args]: <message>` (clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, the `no command given` text of 2.2) and
 `  fix: watane-dev --help`, then the failure line. Unknown subcommands,
 missing arguments and no arguments all follow this rule.
@@ -999,7 +1002,9 @@ stage with an error.
    and `.git/` are skipped): `mod.symlink`. The files of `logic/`: 5.3.
 4. **pkg**: `watane_pkg::Mod::read(dir)`. Each `Violation` of
    `ModError::Invalid` is one `mod.invalid` with its file; `ModError::Io`
-   is `internal`.
+   is `internal`. For a link inside a hidden WIT folder, keep pkg's finding
+   on the folder (the WIT directory rule) instead of replacing it with a
+   generic `mod.symlink` at the link.
 5. **Cargo manifest**: 5.2, when `logic/` exists.
 6. **Contract tests** (S4-2): when the mod has a logic part, at least one
    regular `tests/*.json` file (not in subfolders), else `mod.no_contract_tests`.
@@ -1201,7 +1206,11 @@ The runs, in order:
    stale sibling's, and dev gives only `build.reads_outside` for that folder
    (a file whose folder is named too counts once, as the folder), not the
    `build.compile` errors. The diagnostic's file points to the maker's
-   `logic/src` directory. Its message names the actual outside path. A stale sibling with another world gives rustc text that names no path, so when the build fails and that text names none, dev also reads the `path:` string literals of `wit_bindgen::generate!` in the copy's `logic/src/**/*.rs`, resolves each against the copy's `logic/` (the copy's canonical path), normalizes it as text (a literal is never touched on disk; an absolute one may name the copy by either path), and gives the same `build.reads_outside` for each one that leaves the copy.
+   `logic/src` directory. Its message names the actual outside path. Known
+   limit: for a stale sibling under `<cache>/build/`, dev cannot name the
+   maker's sibling folder from that path alone; the folder was copied from
+   an arbitrary source before this build. The `file` location still points
+   to the maker's `logic/src`. A stale sibling with another world gives rustc text that names no path, so when the build fails and that text names none, dev also reads the `path:` string literals of `wit_bindgen::generate!` in the copy's `logic/src/**/*.rs`, resolves each against the copy's `logic/` (the copy's canonical path), normalizes it as text (a literal is never touched on disk; an absolute one may name the copy by either path), and gives the same `build.reads_outside` for each one that leaves the copy.
 7. dev copies the `.wasm` to `<mod>/logic.wasm`, then runs
    `watane_pkg::Mod::read(dir)?.check_component()`. Each violation is
    `build.imports`, and dev deletes `<mod>/logic.wasm` again.
@@ -1309,7 +1318,7 @@ Each is one JSON object. Unknown fields are errors.
 | `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
-| `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Step 9: for a collect, its `returns` checks the mod's own answer. |
+| `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
 | `args` | Optional, default `{}`: an object by parameter name or an array in order. |
 | `returns` | The call must succeed with this value. |
 | `fails` | `true`: the call must fail. A string: the call must fail, and `"<code>: <message>"` of the error must contain it (`"not_granted"`, `"trap"`, a word of a panic). |
@@ -1341,6 +1350,13 @@ step with `trap` and `no fake`. Delivery invokes only subscription exports;
 a different export or missing function fails with `no_function`. `emits`
 compares the events of either kind of step. Uncovered-function warnings
 remain deferred until `Harness::functions()` exists.
+
+Fake function names are checked against the interfaces imported by the built
+`logic.wasm`, including functions that the component imports but never calls.
+An interface named in `wit/world.wit` but omitted from the compiled imports
+cannot be checked this way; reading that WIT for diagnostics needs a parser
+change and is left to a later slice. A misspelled `deliver` name includes
+the actual subscription functions from the component in its failure.
 
 An open failure is one file-level
 `test.contract` Problem; no step failure is recorded since no step ran.
@@ -1908,7 +1924,7 @@ Result (2.4 `publish` plus `push`):
 `next` on success: with a link, `Give the person this link to share:
 <link>`; without a link and with `raw`, `Ask the person to set the site
 URL in the watane app to <raw> (or to <pages> if GitHub Pages serves this
-repository), then look up the published release link with: <rerun>` (the parenthesis only when `pages` is not null);
+repository), then copy the published release link from the watane app` (the parenthesis only when `pages` is not null);
 without either, the 2.4 text. With `publish.push_failed`, the commands of
 each `push_failed` fix, joined with ` && `. The raw URL can serve an older
 file for a few minutes after a push; the link stays valid because each

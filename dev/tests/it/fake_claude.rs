@@ -140,6 +140,15 @@ impl Drop for Session {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        if std::thread::panicking() {
+            let log = fs::read_to_string(&self.log_path)
+                .unwrap_or_else(|error| format!("unreadable: {error}"));
+            let unread: Vec<_> = self.rx.try_iter().collect();
+            eprintln!(
+                "fake-claude fixture {} on assertion failure:\nscript log:\n{log}\nunread output: {unread:?}",
+                self.log_path.display()
+            );
+        }
     }
 }
 

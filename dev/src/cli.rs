@@ -1497,11 +1497,7 @@ fn publish(
             if let Some(link) = answer["link"].as_str() {
                 outcome.next = Some(format!("Give the person this link to share: {link}"));
             } else if let Some(raw) = value["push"]["site"]["raw"].as_str() {
-                outcome.next = Some(push_site_next(
-                    raw,
-                    value["push"]["site"]["pages"].as_str(),
-                    &rerun,
-                ));
+                outcome.next = Some(push_site_next(raw, value["push"]["site"]["pages"].as_str()));
             }
         }
         Ok(value)
@@ -1537,12 +1533,12 @@ fn publish(
 }
 
 /// The success `next` of `publish --push` without a link (TECHNICAL 10.4.1).
-fn push_site_next(raw: &str, pages: Option<&str>, rerun: &str) -> String {
+fn push_site_next(raw: &str, pages: Option<&str>) -> String {
     let pages = pages.map_or_else(String::new, |pages| {
         format!(" (or to {pages} if GitHub Pages serves this repository)")
     });
     format!(
-        "Ask the person to set the site URL in the watane app to {raw}{pages}, then look up the published release link with: {rerun}"
+        "Ask the person to set the site URL in the watane app to {raw}{pages}, then copy the published release link from the watane app"
     )
 }
 
@@ -1592,13 +1588,12 @@ mod tests {
             push_site_next(
                 "https://raw.githubusercontent.com/o/r/main/",
                 Some("https://o.github.io/r/"),
-                "watane-dev publish --json --push"
             ),
-            "Ask the person to set the site URL in the watane app to https://raw.githubusercontent.com/o/r/main/ (or to https://o.github.io/r/ if GitHub Pages serves this repository), then look up the published release link with: watane-dev publish --json --push"
+            "Ask the person to set the site URL in the watane app to https://raw.githubusercontent.com/o/r/main/ (or to https://o.github.io/r/ if GitHub Pages serves this repository), then copy the published release link from the watane app"
         );
         assert_eq!(
-            push_site_next("https://raw.githubusercontent.com/o/r/main/", None, "x"),
-            "Ask the person to set the site URL in the watane app to https://raw.githubusercontent.com/o/r/main/, then look up the published release link with: x"
+            push_site_next("https://raw.githubusercontent.com/o/r/main/", None),
+            "Ask the person to set the site URL in the watane app to https://raw.githubusercontent.com/o/r/main/, then copy the published release link from the watane app"
         );
     }
 
