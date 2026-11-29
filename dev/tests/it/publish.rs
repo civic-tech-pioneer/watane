@@ -408,6 +408,31 @@ fn ac2_missing_link_then_retry_recovers_link() {
 }
 
 #[test]
+fn regress_s196_push_lookup_hands_over_the_pushed_link() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let link = "https://raw.githubusercontent.com/alice/watane-channel/main/#demo";
+    fs::write(
+        home.path().join("fake.json"),
+        json!({"releases":[
+            {"slug":"demo","version":"0.2.3","release":"key/demo@0.2.3","seq":1,"link":link}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let _host = start(home.path());
+    let dir = page(root.path());
+    let (code, value) = publish(&dir, home.path(), &["--push"]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "publish.version_exists");
+    assert_eq!(
+        value["next"],
+        format!("Give the person this link to share: {link}"),
+        "{value}"
+    );
+}
+
+#[test]
 fn ac3_local_provider_next_preserves_home_and_quotes_paths() {
     let root = tempfile::tempdir().unwrap();
     let dir = page(root.path());

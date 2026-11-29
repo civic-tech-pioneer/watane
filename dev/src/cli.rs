@@ -1378,6 +1378,7 @@ fn publish(
                 |link| format!("its link is {link}"),
             );
             outcome.next = Some(match release["link"].as_str() {
+                Some(link) if push => format!("Give the person this link to share: {link}"),
                 Some(link) => format!(
                     "Put the site folder from the first publish result on your static web host, then give the person this link: {link}"
                 ),
