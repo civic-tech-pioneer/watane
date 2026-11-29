@@ -265,7 +265,7 @@ Move them aside, then run this again, for example:
   mv ~/Applications/watane.app ~/Applications/watane.app.mine
 ```
 
-One `  <path>` and one `  mv <path> <path>.mine` line for each (INST-S-30).
+One `  <path>` and one `  mv <path> <path>.mine` line for each (INST-S-30). A moved or copied home whose recognised receipt consistently names another home is a known limit (#99): the run names the receipt’s home before this list, and the person moves the files aside. Rebasing a copied receipt could replace a person’s file (INST-S-35); ownership bound to content is the design if this is seen in use (S200 option C). `--status` names the receipt’s home too, without a looping `Next:` line.
 A path that is foreign only by 8.5 rule 4 (the receipt lists it, but its
 install folder now resolves elsewhere than the receipt's `resolved` line)
 is not in that list, since its `mv` would move the person's own file through

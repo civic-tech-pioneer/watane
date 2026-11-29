@@ -269,7 +269,9 @@ fn open_listed(
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) =>
         {
-            add(violations, Rule::Path, relative, CHANGED);
+            if !relative.split('/').any(|part| part.starts_with('.')) {
+                add(violations, Rule::Path, relative, CHANGED);
+            }
             Ok(None)
         }
         Err((part, e)) => Err(io(&root.join(part), e)),
@@ -282,7 +284,10 @@ fn list_entries(
     relative: &str,
     violations: &mut Vec<Violation>,
 ) -> Result<Option<Vec<crate::open::Entry>>, ModError> {
-    match crate::open::entries(handle) {
+    match crate::open::entries_for_pack_or_read(
+        handle,
+        relative.split('/').any(|part| part.starts_with('.')),
+    ) {
         Ok(list) => Ok(Some(list)),
         Err(e) if e.source.kind() == std::io::ErrorKind::NotFound => {
             add(violations, Rule::Path, &e.relative_path(relative), CHANGED);
@@ -768,6 +773,62 @@ mod tests {
         let result = list_entries(handle, Path::new("/mod"), relative, &mut violations);
         (result, violations)
     }
+    #[cfg(unix)]
+    #[test]
+    fn s201_mod_read_accepts_vanished_hidden_editor_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (name, bytes) in [
+            (
+                "mod.toml",
+                &include_bytes!("../tests/fixtures/hello/mod.toml")[..],
+            ),
+            (
+                "ui/index.html",
+                &include_bytes!("../tests/fixtures/hello/ui/index.html")[..],
+            ),
+            (
+                "wit/world.wit",
+                &include_bytes!("../tests/fixtures/hello/wit/world.wit")[..],
+            ),
+        ] {
+            let path = tmp.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        let hidden = tmp.path().join("ui/.index.html.swp");
+        fs::write(&hidden, b"temporary").unwrap();
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| {
+            hook.replace(Some(Box::new(move |name| {
+                if name == ".index.html.swp" {
+                    fs::remove_file(&hidden).unwrap();
+                }
+            })));
+        });
+        let result = Mod::read(tmp.path());
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| hook.replace(None));
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn s201_hidden_entry_vanishes_without_a_violation() {
+        let dir = tempfile::tempdir().unwrap();
+        let hidden = dir.path().join(".index.html.swp");
+        fs::write(&hidden, b"temporary").unwrap();
+        let handle = crate::open::dir(dir.path(), "").map_err(|e| e.1).unwrap();
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| {
+            hook.replace(Some(Box::new(move |name| {
+                if name == ".index.html.swp" {
+                    fs::remove_file(&hidden).unwrap();
+                }
+            })));
+        });
+        let (result, violations) = listed(&handle, "ui");
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| hook.replace(None));
+        assert!(matches!(result, Ok(Some(_))));
+        assert!(violations.is_empty());
+    }
+
     #[cfg(unix)]
     #[test]
     fn ac1_s121_list_entries_vanished_is_changed_at_entry() {

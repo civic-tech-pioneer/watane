@@ -130,6 +130,14 @@ impl ListingError {
 
 /// The entries of `dir`, sorted by name, each stat-ed without following it.
 pub(crate) fn entries(dir: &Dir) -> Result<Vec<Entry>, ListingError> {
+    entries_for_pack_or_read(dir, false)
+}
+
+/// The reader and pack ignore a vanished hidden name, including children of hidden directories.
+pub(crate) fn entries_for_pack_or_read(
+    dir: &Dir,
+    hidden_parent: bool,
+) -> Result<Vec<Entry>, ListingError> {
     let mut list = Vec::new();
     let unnamed = |source| ListingError { name: None, source };
     let read_entry = |name: OsString, listed_as_file| {
@@ -139,15 +147,26 @@ pub(crate) fn entries(dir: &Dir) -> Result<Vec<Entry>, ListingError> {
                 change(&name);
             }
         });
-        let stat = stat(dir, &name).map_err(|source| ListingError {
-            name: Some(name.clone()),
-            source,
-        })?;
-        Ok(Entry {
+        let stat = match stat(dir, &name) {
+            Ok(stat) => stat,
+            Err(source)
+                if source.kind() == io::ErrorKind::NotFound
+                    && (hidden_parent || name.to_string_lossy().starts_with('.')) =>
+            {
+                return Ok(None);
+            }
+            Err(source) => {
+                return Err(ListingError {
+                    name: Some(name),
+                    source,
+                });
+            }
+        };
+        Ok(Some(Entry {
             name,
             stat,
             listed_as_file,
-        })
+        }))
     };
     #[cfg(unix)]
     {
@@ -177,17 +196,20 @@ pub(crate) fn entries(dir: &Dir) -> Result<Vec<Entry>, ListingError> {
                 target_os = "vita"
             ))]
             let listed_as_file = false;
-            list.push(read_entry(
-                OsString::from_vec(name.to_bytes().to_vec()),
-                listed_as_file,
-            )?);
+            if let Some(entry) =
+                read_entry(OsString::from_vec(name.to_bytes().to_vec()), listed_as_file)?
+            {
+                list.push(entry);
+            }
         }
     }
     #[cfg(not(unix))]
     for entry in std::fs::read_dir(&dir.path).map_err(unnamed)? {
         let entry = entry.map_err(unnamed)?;
         let listed_as_file = entry.file_type().is_ok_and(|kind| kind.is_file());
-        list.push(read_entry(entry.file_name(), listed_as_file)?);
+        if let Some(entry) = read_entry(entry.file_name(), listed_as_file)? {
+            list.push(entry);
+        }
     }
     list.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(list)

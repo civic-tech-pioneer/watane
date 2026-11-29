@@ -888,10 +888,40 @@ download() {
   exit 3
 }
 
+# A recognised receipt wholly rooted at a different home explains foreign entries.
+receipt_other_home() {
+  RO_HOME=""
+  [ "$R_OK" = 1 ] || return 1
+  while IFS= read -r ro_line; do
+    case $ro_line in
+      'resolved .local/bin '*) ro_root=${ro_line#'resolved .local/bin '}
+        case $ro_root in */.local/bin) ro_home=${ro_root%/.local/bin} ;; *) return 1 ;; esac
+        break ;;
+    esac
+  done <<EOF
+$R_RESOLVED
+EOF
+  [ -n "${ro_home:-}" ] && [ "$ro_home" != "$HOME" ] || return 1
+  for ro_folder in .local/bin .local/share/watane .local/share/watane-dev Applications; do
+    in_list "$R_RESOLVED" "resolved $ro_folder $ro_home/$ro_folder" || return 1
+  done
+  ro_found=0
+  while IFS= read -r ro_line; do
+    case $ro_line in 'path '*) ro_path=${ro_line#path } ;; *) continue ;; esac
+    case $ro_path in "$ro_home"/*) ro_found=1 ;; *) return 1 ;; esac
+  done <<EOF
+$R_LINES
+EOF
+  [ "$ro_found" = 1 ] || return 1
+  RO_HOME=$ro_home
+}
+
 check_foreign() {
   read_receipt "$RECEIPT"
   cf_old_ok=$R_OK
   cf_old_ver=$R_VERSION
+  cf_other_home=""
+  if receipt_other_home; then cf_other_home=$RO_HOME; fi
   cf_known=""
   cf_rule4=""
   cf_folders=""
@@ -961,6 +991,9 @@ EOF
   if [ "$cf_old_ok" != 1 ] && exists "$RECEIPT"; then cf_found=$(add_item "$cf_found" "$RECEIPT"); fi
   if [ -n "$cf_found" ]; then
     check_signal
+    if [ -n "$cf_other_home" ]; then
+      warn "the receipt was written for $cf_other_home, not for your home folder; this home was moved or copied"
+    fi
     printf 'watane install: found files that watane did not install:\n' >&2
     while IFS= read -r cf_p; do printf '  %s\n' "$(tilde "$cf_p")" >&2; done <<EOF
 $cf_found
@@ -1608,6 +1641,11 @@ do_status() {
   fi
   read_receipt "$RECEIPT"
   ds_installed=$R_OK
+  ds_other_home=""
+  if receipt_other_home; then
+    ds_other_home=$RO_HOME
+    warn "the receipt was written for $ds_other_home, not for your home folder; this home was moved or copied"
+  fi
   if [ "$ds_installed" = 1 ]; then
     say "watane $R_VERSION ($R_TARGET)"
     if in_list "$R_LINES" "path $SHAREW/install.sh"; then ds_owned=1 ds_owned_at=$R_RESOLVED; fi
@@ -1672,7 +1710,9 @@ EOF
   else
     ds_run="run the install command again"
   fi
-  if [ "$ds_has_lock" = 1 ] && [ "$ds_has_left" = 1 ]; then
+  if [ -n "$ds_other_home" ]; then
+    :
+  elif [ "$ds_has_lock" = 1 ] && [ "$ds_has_left" = 1 ]; then
     say "Next: if no install is running, run: rm -rf $(tilde "$ds_lock"), then $ds_run"
   elif [ "$ds_has_lock" = 1 ]; then
     say "Next: if no install is running, run: rm -rf $(tilde "$ds_lock")"
