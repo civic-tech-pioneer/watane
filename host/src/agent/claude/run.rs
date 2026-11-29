@@ -1498,16 +1498,24 @@ mod join_tests {
 
             // The writer cannot take the next queue entry until the held handshake
             // releases it. Use a deadline already in the past across both threads.
+            let queued_at = std::time::Instant::now();
             assert!(rig.session.write(b"second".to_vec()));
             rig.giveup
                 .set(std::time::Instant::now() - Duration::from_secs(1))
                 .unwrap();
+            let deadline_age_at_release = rig.giveup.get().unwrap().elapsed();
             rig.release.as_ref().unwrap().send(vec![]).unwrap();
-            rig.end(Duration::from_secs(5));
+            let writer_join = rig.end(Duration::from_secs(5));
 
             let mut left = vec![];
             reader.read_to_end(&mut left).unwrap();
-            assert!(left.is_empty(), "trial {trial}: {left:?}");
+            assert!(
+                left.is_empty(),
+                "trial {trial}: queued-before-release, deadline already past by \
+                 {deadline_age_at_release:?} at release, writer joined in {writer_join:?}, \
+                 elapsed since queue {elapsed:?}, unexpected stdin bytes {left:?}",
+                elapsed = queued_at.elapsed()
+            );
         }
     }
 

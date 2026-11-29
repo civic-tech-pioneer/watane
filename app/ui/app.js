@@ -133,7 +133,9 @@ function judgeView(mod, entry) {
     const hasClaude = mod.grants.some(grant => grant.granted && ['claude-code', 'claude-code-shell'].includes(grant.kind));
     const hasHttp = mod.grants.some(grant => grant.granted && grant.kind === 'http');
     const missing = [!hasClaude && 'permission to use Claude Code', !hasHttp && 'permission to connect to a judge'].filter(Boolean);
-    element('p', `To replace the key, this provider needs ${missing.join(' and ')}.`, section, 'hint');
+    element('p', missing.length
+      ? `To replace the key, this provider needs ${missing.join(' and ')}.`
+      : 'No judge address is available for this provider.', section, 'hint');
     return;
   }
 

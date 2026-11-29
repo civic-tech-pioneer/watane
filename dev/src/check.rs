@@ -34,6 +34,11 @@ fn files(root: &Path) -> Result<Vec<Problem>, Problem> {
                     .expect("walked paths are under the root")
                     .to_string_lossy()
                     .replace(std::path::MAIN_SEPARATOR, "/");
+                // pkg names the containing hidden folder, which is the rule a maker
+                // needs to fix. Keep its finding instead of a second generic link.
+                if file.starts_with("wit/") && file.split('/').any(|part| part.starts_with('.')) {
+                    continue;
+                }
                 errors.push(
                     Problem::new(Code::ModSymlink, format!("{file} is a symbolic link"))
                         .at(file, None, None)
@@ -1122,6 +1127,26 @@ mod tests {
         assert_eq!(
             fs::read_to_string(temp.as_path().join("wit/deps/watane-host/host.wit")).unwrap(),
             watane_host::HOST_WIT
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn s185_check_reports_pkg_hidden_folder_rule() {
+        let root = tempfile::tempdir().unwrap();
+        let mod_dir = root.path().join("counter");
+        crate::template::new_mod(&mod_dir, "counter").unwrap();
+        fs::create_dir(mod_dir.join("wit/deps/.hidden")).unwrap();
+        std::os::unix::fs::symlink("missing", mod_dir.join("wit/deps/.hidden/link")).unwrap();
+        let errors = check(&mod_dir).unwrap_err();
+        assert!(
+            errors.iter().any(|error| {
+                error
+                    .message
+                    .contains("WIT directories must be wit/deps/<segment>")
+                    && error.file.as_deref() == Some("wit/deps/.hidden")
+            }),
+            "{errors:?}"
         );
     }
 

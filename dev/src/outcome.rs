@@ -273,7 +273,7 @@ impl Outcome {
                     text.push('\n');
                 }
                 if let Some(f) = &e.fix {
-                    text.push_str(&format!("  fix: {f}\n"));
+                    text.push_str(&format!("  fix: {}\n", f.replace(" --json", "")));
                 }
             }
         }
@@ -298,7 +298,7 @@ impl Outcome {
             }
         }
         if let Some(next) = &self.next {
-            text.push_str(&format!("next: {next}\n"));
+            text.push_str(&format!("next: {}\n", next.replace(" --json", "")));
         }
         text
     }
@@ -353,6 +353,22 @@ mod tests {
         assert!(out.result.as_ref().unwrap()["path"].is_null());
         out.result = Some(serde_json::json!({"path": "../provider"}));
         assert_eq!(out.to_text(), "add: ok\npath: ../provider\n");
+    }
+
+    #[test]
+    fn s185_text_reruns_stay_in_text_mode() {
+        let mut out = Outcome::new("check", None);
+        out.errors.push(
+            Problem::new(Code::ModInvalid, "broken")
+                .fix("Fix it, then run: watane-dev check --json --dir /mod"),
+        );
+        out.next = Some("watane-dev check --json --dir /mod".into());
+        assert!(
+            out.to_text()
+                .contains("fix: Fix it, then run: watane-dev check --dir /mod")
+        );
+        assert!(out.to_text().contains("next: watane-dev check --dir /mod"));
+        assert!(!out.to_text().contains("--json"));
     }
 
     #[test]
