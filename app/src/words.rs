@@ -620,6 +620,39 @@ mod tests {
         );
     }
 
+    /// A publisher name is the publisher's own claim (dist 4.1 text rules allow `(` and `:`).
+    /// In the consent window's `Allow: <short> (exact grant: <text>)` (TECHNICAL 4) the name
+    /// now comes before the window's own "(exact grant:" marker, so the first exact grant
+    /// the participant reads can be one the name wrote.
+    #[test]
+    fn adv_s197_publisher_name_spoofs_exact_grant() {
+        let key = "y".repeat(52);
+        let name = "Bob (exact grant: Call mods:bob/books@1.0.0 of books by Bob";
+        assert!(name.chars().count() <= 64);
+        assert!(!name.chars().any(char::is_control));
+        assert_eq!(name.trim(), name);
+        let parties = Parties::new();
+        parties.insert(key.clone(), name.into());
+        let grant = Grant::Call {
+            interface: "mods:eve/books@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "books".parse().unwrap(),
+                publisher: Some(key.parse().unwrap()),
+            },
+        };
+        let line = consent_grant_line(&grant, &[], &parties, true, false);
+        // consent.js grantText, as TECHNICAL 4 writes the window's line.
+        let shown = format!("Allow: {} (exact grant: {})", line.short, line.text);
+        let first = shown
+            .split_once("(exact grant: ")
+            .map(|(_, rest)| rest)
+            .unwrap();
+        assert!(
+            first.starts_with(&line.text),
+            "the first exact grant shown is not the grant: {shown}"
+        );
+    }
+
     #[test]
     fn ac3_short_grants_name_interfaces_providers_binds_and_you() {
         let key = "y".repeat(52);
