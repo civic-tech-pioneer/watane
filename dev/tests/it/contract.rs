@@ -306,7 +306,7 @@ fn ac4_misspelled_deliver_lists_the_real_function_names() {
     assert!(
         problems[0]
             .message
-            .contains("the subscription functions: events.added"),
+            .contains("; the subscription functions: events.added\""),
         "{problems:?}"
     );
 }
@@ -327,6 +327,13 @@ fn ac2_s11_deliver_rejects_non_subscription() {
     assert_eq!(problems.len(), 1);
     assert_eq!(problems[0].code.as_str(), "test.contract");
     assert!(problems[0].message.contains("no_function"), "{problems:?}");
+    // The mod's own api is an export but not a subscription, so it is not listed.
+    assert!(
+        problems[0]
+            .message
+            .contains("; the subscription functions: events.added\""),
+        "{problems:?}"
+    );
 }
 
 #[test]
