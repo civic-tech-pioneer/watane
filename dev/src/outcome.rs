@@ -273,7 +273,7 @@ impl Outcome {
                     text.push('\n');
                 }
                 if let Some(f) = &e.fix {
-                    text.push_str(&format!("  fix: {}\n", f.replace(" --json", "")));
+                    text.push_str(&format!("  fix: {}\n", text_rerun(f)));
                 }
             }
         }
@@ -298,10 +298,55 @@ impl Outcome {
             }
         }
         if let Some(next) = &self.next {
-            text.push_str(&format!("next: {}\n", next.replace(" --json", "")));
+            text.push_str(&format!("next: {}\n", text_rerun(next)));
         }
         text
     }
+}
+
+// Text-mode reruns omit only the CLI flag. A quoted path can contain " --json"
+// as literal filename text, which must survive unchanged (TECHNICAL 2.4).
+fn text_rerun(value: &str) -> String {
+    let mut result = String::with_capacity(value.len());
+    let mut index = 0;
+    let mut command = false;
+    let mut quote = None;
+    while index < value.len() {
+        let remaining = &value[index..];
+        if quote.is_none() && remaining.starts_with("watane-dev ") {
+            command = true;
+        }
+        if command && quote.is_none() && remaining.starts_with(" --json") {
+            let after = &remaining[7..];
+            if after.is_empty() || after.starts_with(char::is_whitespace) {
+                index += 7;
+                continue;
+            }
+        }
+        let ch = remaining
+            .chars()
+            .next()
+            .expect("the index is in the string");
+        if ch == '\\' && quote != Some('\'') {
+            result.push(ch);
+            index += ch.len_utf8();
+            if let Some(next) = value[index..].chars().next() {
+                result.push(next);
+                index += next.len_utf8();
+            }
+            continue;
+        }
+        if ch == '\'' || ch == '"' {
+            if quote == Some(ch) {
+                quote = None;
+            } else if quote.is_none() {
+                quote = Some(ch);
+            }
+        }
+        result.push(ch);
+        index += ch.len_utf8();
+    }
+    result
 }
 
 fn text_value(value: &serde_json::Value) -> String {
