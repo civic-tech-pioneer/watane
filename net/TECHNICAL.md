@@ -458,6 +458,10 @@ store to close its redb database and release the exclusive lock. After a
 timeout, a rebuild or a subsequent `Net::open` still attempts to open the
 store and reports any error from that open.
 
+Known test limit (2026-11-25, S117): the 200 ms `STORE_WAIT` applies to all net unit tests. A slow Windows runner can leave the store open long enough for `no_default_services` or `ac2_the_book_decides_the_switches` to report `Database already open`. Limit the short wait to the forced test if this recurs.
+
+Known test limit (2026-11-25, S124): the byte-budget test can miss the exhausted state if its bucket refills before each of five probes. A test clock would remove that timing race.
+
 ### 5.2 Connect and hello
 
 The node key of the other side comes from the QUIC handshake (NET-F-4).

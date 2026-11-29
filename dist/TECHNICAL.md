@@ -1430,6 +1430,12 @@ a host that withholds new entries; another program of the same user; the use of 
 two devices, which forks the channel (question Q7); concurrent
 `set_site_url` and `restore` calls, which can leave a site URL beside the new identity (5.5).
 
+The participant-given base remains in `explicit_given` after an unfollow while
+an index still lists the channel (2026-11-24, S107). A later derived re-follow
+can read that base as unlisted again. This requires the participant to have
+given that same base and creates no new address for another party. Clearing
+`explicit_given` on unfollow would close this known limit.
+
 ## 7. Test plan
 
 Rules: a test computes its expectation without `watane_dist`. Oracles are
