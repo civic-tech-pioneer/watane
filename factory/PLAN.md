@@ -20,16 +20,6 @@ names the same interface in its sketch and fakes it until this one merges.
 
 
 
-### S190: watane upkeep, host and dev flakes and S185 leftovers (upkeep lane)
-
-Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: S189 claude, S188 codex). Reviewer claude. Exempt from size (upkeep). spec-check not run: no new rule beyond the ruling below. The watane upkeep lane (S189 merged), and no main line has a free slice (watane-factory's JF1 ends with S186; "After JF1" and JF2 wait on the human, watane-factory Waiting on the human).  Gate scan: unchanged.
-
-Issues, guards and flakes first: #201 (*core*: text output prints mod file names raw, so a newline forges a `next:` line; deputy ruling, rung 1: escape control characters in text-mode output, JSON unchanged, no new refusal in `check`; undo: drop the escape), #192 (dev `publish::ac4` under-five-seconds flake), #85 and #87 (host flakes: name each cause in its issue and fix it; if a cause needs a macOS failure log, add the diagnostics that show it and leave the issue open). Then #199 (one known-limit line in dev TECHNICAL), #200 (S185 r2 polish), and what is left of #66 and #80 that needs no interface change.
-
-Outcomes: each issue's own check; a red test for #201 (a file name with a newline cannot add a line to text output); the PR body lists `Fixes #<n>` per fixed issue; an issue already fixed on main is closed with the commit that fixed it; CI green on all three OSes.
-
-Touches: `host/`, `dev/`. Constraints: no interface or format change (#64, #65, #86, #89 stay out; a needed one goes back as `BLOCKED`). Protects: *guard* (#201, the flakes), *polish* (the rest). Boundary: #201 is the boundary between mod content and the maker agent, so the adversary runs.
-
 ### S193: watane upkeep, app flakes (second upkeep lane)
 
 Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: S192 claude, S190 codex). Reviewer claude. Exempt from size (upkeep); a second watane upkeep beside S190 because no main line has a free slice (watane-factory's next work and JF2 wait on the human) and its folder is disjoint from S190's. spec-check not run: no rule changes. Gate scan: unchanged. #99 and #104 stay out (deputy decisions: #99 needs a design, #104 a log `forget` API).
@@ -115,6 +105,8 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 
+- 2026-11-29 (Deputy Rock, S190 r1/r2, rung 1): accepted under one known-limit line in dev TECHNICAL 2.3: text mode does not escape Unicode format or bidi characters (R1.1), a name can wrap to look like a separate line in a terminal (R2.1), and a text rerun of a path or argument holding an escaped newline is not the same value; JSON keeps it exact (R1.2, R2.2). None adds a line, which is #201's outcome. Undo: escape Cf; `$'...'` quoting.
+- 2026-11-29 (Deputy Rock, S193, rung 1): delivered as diagnostics only, from its sketch ("if the cause needs a macOS failure log, add the diagnostics"); #135 and #136 stay open, the 20-run outcome waived (no cloud runs the app tests on macOS). Undo: a cause-level fix after the next recurrence.
 - 2026-11-29 (Deputy Scissors, rung 1): S185 merged with R2.1 accepted: a text-mode rerun can keep `--json` when prose before it holds an unbalanced quote; the command still runs correctly (format flag only; S185 protects polish). Recorded as #199. Undo: the red test in PR #195 r2.
 - 2026-11-29 (Deputy Scissors, rung 1): #201, text output escapes control characters in mod-supplied text; JSON unchanged. Clause: dev TECHNICAL text-mode rule; the maker agent reads text output. Undo: drop the escape.
 
