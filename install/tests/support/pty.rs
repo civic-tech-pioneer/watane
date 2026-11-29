@@ -13,7 +13,8 @@ fn quote(s: &str) -> String {
 }
 
 /// Starts the script under `script(1)`; for each step waits until its marker appears in the output,
-/// then types the answer and Enter. Stdout and stderr arrive merged, with `\r` removed.
+/// then types the answer and Enter (no Enter after an answer that ends with ^D, an end of file on its
+/// own, whose line the script must end itself). Stdout and stderr arrive merged, with `\r` removed.
 pub fn run(fx: &Fx, args: &[&str], env: &[(&str, &str)], steps: &[(&str, &str)]) -> Out {
     let steps: Vec<_> = steps
         .iter()
@@ -77,7 +78,9 @@ pub fn run_bytes(fx: &Fx, args: &[&str], env: &[(&str, &str)], steps: &[(&str, &
         }
         // a script that asked nothing has already ended: typing then is harmless
         let _ = stdin.write_all(answer);
-        let _ = stdin.write_all(b"\n");
+        if !answer.ends_with(b"\x04") {
+            let _ = stdin.write_all(b"\n");
+        }
         let _ = stdin.flush();
     }
     // util-linux script waits for EOF on its input even after the command exits.
