@@ -888,6 +888,57 @@ fn foreign_lines(u: &Unit, shown: &[&str]) {
     assert_eq!(l.len(), 2 + 2 * n, "{u:?}");
 }
 
+/// INST-S-36: moving a home leaves its entries foreign and names the receipt's home.
+#[test]
+fn s201_moved_home_names_receipt_origin_without_changing_entries() {
+    let fx = Fx::new();
+    let old = fx.installed_home("old-home");
+    let moved = fx.root.path().join("moved-home");
+    fs::rename(&old, &moved).expect("move home");
+    let before = snapshot(&moved);
+    let units = table(
+        &fx,
+        "",
+        &[(
+            "moved".to_string(),
+            "HOME=$ROOT/moved-home; check_home; set_entries; RELEASE=0.1.0; check_foreign"
+                .to_string(),
+        )],
+    );
+    let u = case(&units, "moved");
+    assert_eq!(u.code, 8, "{u:?}");
+    assert!(
+        u.err
+            .lines()
+            .next()
+            .unwrap_or("")
+            .contains(&format!("the receipt was written for {}", old.display())),
+        "{u:?}"
+    );
+    assert!(
+        u.err.contains("found files that watane did not install"),
+        "{u:?}"
+    );
+    assert_eq!(snapshot(&moved), before);
+    let status = table(
+        &fx,
+        "",
+        &[(
+            "status".to_string(),
+            "HOME=$ROOT/moved-home; check_home; set_entries; do_status".to_string(),
+        )],
+    );
+    let status = case(&status, "status");
+    assert_eq!(status.code, 0, "{status:?}");
+    assert!(
+        status
+            .err
+            .contains(&format!("the receipt was written for {}", old.display()))
+    );
+    assert!(!status.out.contains("Next:"));
+    assert_eq!(snapshot(&moved), before);
+}
+
 /// INST-S-30, 35 and TECHNICAL 3.4.2 (`check_foreign`): a file at a name the install writes that
 /// watane did not install ends the run with exit 8 and the `mv` that moves it aside; a file the
 /// receipt or a dead run's journal says it installed is not foreign. Nothing is written.
