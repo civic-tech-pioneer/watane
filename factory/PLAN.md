@@ -27,6 +27,14 @@ Outcomes: agentic-harness case 85 (the refusal with no access set) on the real h
 
 Touches: `host/`, `app/`, `dev/`, `pkg/`, their `TECHNICAL.md`. Interfaces: `agent-access` and `caller.connection` exactly as agentic-harness TECHNICAL 15 writes them (agentic-harness S170 builds against them beside this slice); a change goes back to the deputy as `BLOCKED`. Constraints: leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (another session has uncommitted work there on the Mac). Boundary: consent, so the adversary runs. spec-check not run: S151's reviewed design and the human's S151-H answer.
 
+### S175: watane upkeep outside S172's folders (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: watane-factory S174 claude, S173 claude); reviewer claude. Exempt from size (upkeep). spec-check not run: the spec edits only record limits reviews already accepted.
+
+Issues, guards first: #117 and #94 (log, Windows: decide each of #117's three notes, fix or one line in log TECHNICAL 4.7's known limits; #94's Windows half by handle, or a known limit with why), then #104 (log), #99 (install: the copied or renamed home; check first, close with evidence if it already holds), #118 (dist TECHNICAL 5.5), #142 (net TECHNICAL 5.9). Outcomes: each issue's check (its test red before the fix, or for a spec item the line it names); a Windows behaviour is checked by CI's windows job; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
+
+Touches: `log/`, `install/`, `dist/` (TECHNICAL only), `net/` (TECHNICAL only). Constraints: no file S172 edits (`host/`, `app/`, `dev/`, `pkg/`); no interface change; no weaker check (a guard that turns out to need one is `BLOCKED`). Protects: *guard* (#117, #94), *polish*. The host and app flakes (#136, #135, #87, #85) wait until S172 merges.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
