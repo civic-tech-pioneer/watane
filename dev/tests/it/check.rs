@@ -352,12 +352,27 @@ fn ac1_check_reports_deps_world_wit_link_without_reading_it() {
 /// Runs `check` on a thread; on a miss unblocks the FIFO so the thread can end.
 #[cfg(unix)]
 fn check_returns_with_error(dir: &Path, fifo: &Path) {
+    use std::os::unix::fs::OpenOptionsExt;
+    // O_NONBLOCK: a write open with no reader fails at once (ENXIO) instead of blocking.
+    #[cfg(target_os = "linux")]
+    const O_NONBLOCK: i32 = 0o4000;
+    #[cfg(not(target_os = "linux"))]
+    const O_NONBLOCK: i32 = 0x4;
     let (tx, rx) = std::sync::mpsc::channel();
     let d = dir.to_path_buf();
     let worker = std::thread::spawn(move || tx.send(run(&d, &["check", "--json"])).unwrap());
     let returned = rx.recv_timeout(std::time::Duration::from_secs(20));
     if returned.is_err() {
-        drop(fs::OpenOptions::new().write(true).open(fifo).unwrap());
+        // A worker blocked opening the FIFO is released; one blocked elsewhere is left
+        // running, so the miss panics below instead of hanging in cleanup.
+        let opened = fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(O_NONBLOCK)
+            .open(fifo);
+        if opened.is_err() {
+            panic!("check blocked on a FIFO under wit/deps, and not in its open");
+        }
+        drop(opened);
     }
     worker.join().unwrap();
     let (c, v) = returned.expect("check blocked on a FIFO under wit/deps");
