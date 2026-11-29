@@ -855,7 +855,7 @@ fn inst_s31_every_install_folder_outside_the_home_and_a_link_inside_it() {
 
 /// INST-S-2 and TECHNICAL 3.7: a typed `y` installs the toolchain (offer A).
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: toolchain answered y"]
 fn inst_s2_toolchain_answered_y() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -872,7 +872,7 @@ fn inst_s2_toolchain_answered_y() {
 
 /// TECHNICAL 3.7 (S50b-fix ac2): an answer that is not UTF-8 is no.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: toolchain rejects invalid utf8 answer"]
 fn ac2_toolchain_rejects_invalid_utf8_answer() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -893,7 +893,7 @@ fn ac2_toolchain_rejects_invalid_utf8_answer() {
 
 /// TECHNICAL 3.7 (S50b-fix): an answer with a NUL byte is no.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: toolchain nul in answer is no"]
 fn adv_s50b_fix_toolchain_nul_in_answer_is_no() {
     // 3.7: only `y` and `yes` count; `y` then a NUL (Ctrl-@) is another answer (the other NUL
     // shapes are `unit::unit_read_answer_refuses_a_nul_and_a_long_answer`)
@@ -912,7 +912,7 @@ fn adv_s50b_fix_toolchain_nul_in_answer_is_no() {
 
 /// TECHNICAL 3.7 (S50b-fix ac2): `YeS` is yes, whatever the locale.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: toolchain accepts mixed case yes"]
 fn ac2_toolchain_accepts_mixed_case_yes() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -935,7 +935,7 @@ fn ac2_toolchain_accepts_mixed_case_yes() {
 
 /// INST-S-3 and TECHNICAL 3.7: `n` or Enter does not install the toolchain and prints the commands to run later.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: toolchain answered n"]
 fn inst_s3_toolchain_answered_n() {
     for answer in ["n", ""] {
         let fx = Fx::new();
@@ -958,7 +958,7 @@ fn inst_s3_toolchain_answered_n() {
 
 /// INST-S-5 (a) and TECHNICAL 3.1, 3.7: `--no-toolchain` asks nothing, whatever is typed.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: inst s5a no toolchain flag beats a typed y"]
 fn inst_s5a_no_toolchain_flag_beats_a_typed_y() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -984,7 +984,7 @@ fn inst_s5a_no_toolchain_flag_beats_a_typed_y() {
 
 /// INST-S-7 and TECHNICAL 3.7: with the target missing, offer B adds it, from the home and with auto-install off.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: target missing"]
 fn inst_s7_target_missing() {
     let fx = Fx::new();
     fx.add_rustup(false);
@@ -1037,7 +1037,7 @@ fn assert_uninstalled(fx: &Fx) {
 /// INST-S-15, 16 and TECHNICAL 8.4: an uninstall deletes the home only for the typed `delete`; any other answer
 /// (`n`, `DELETE`, `yes`) keeps it, says so, and the programs are removed all the same.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: uninstall home deleted"]
 fn inst_s16_uninstall_home_deleted() {
     let fx = uninstall_setup();
     let out = fx.run_pty(&["--uninstall"], &[], &[("keep it: ", "delete")]);
@@ -1060,7 +1060,7 @@ fn inst_s16_uninstall_home_deleted() {
 
 /// TECHNICAL 8.4 via 3.7: a NUL anywhere in the answer, or a trailing space, is not `delete`.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: uninstall nul in answer keeps home"]
 fn ac3_uninstall_nul_in_answer_keeps_home() {
     // 8.4 via 3.7's reader: a NUL anywhere, or a trailing space, is not `delete`
     for answer in [&b"de\0lete"[..], &b"\0delete"[..], &b"delete "[..]] {
@@ -1082,7 +1082,7 @@ fn ac3_uninstall_nul_in_answer_keeps_home() {
 /// home is kept; for one that is, the typed `delete` deletes it. The other values are
 /// `unit::unit_home_deletable_refuses_what_is_not_a_watane_home`.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: a home that is not a watane home"]
 fn inst_s28_a_home_that_is_not_a_watane_home() {
     let cases = ["$HOME", "$HOME/link"];
     for case in cases {
@@ -1770,7 +1770,7 @@ fn ac2_a_planted_link_is_not_written_through() {
 
 /// AC4 (3.7): the question names the installer that `WATANE_RUSTUP_URL` points at.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: the toolchain question names the rustup url"]
 fn ac4_the_toolchain_question_names_the_rustup_url() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -1788,7 +1788,7 @@ fn ac4_the_toolchain_question_names_the_rustup_url() {
 
 /// AC3 (8.4 step 5): a home that resolves outside the home is not deleted; the command is printed.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: a home that resolves outside the home is not deleted"]
 fn ac3_a_home_that_resolves_outside_the_home_is_not_deleted() {
     let fx = installed();
     let other = tempfile::tempdir().expect("other");
@@ -1819,7 +1819,7 @@ fn ac3_a_home_that_resolves_outside_the_home_is_not_deleted() {
 /// AC3: the question names the resolved path.
 /// TECHNICAL 8.4 step 5: the question names the resolved path of the home.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: the question names the resolved path"]
 fn ac3_the_question_names_the_resolved_path() {
     let fx = installed();
     write_file(&fx.home.join("real/marker"), "m");
@@ -1872,7 +1872,7 @@ fn inst_s31_uninstall_through_bin_or_applications_linked_to_the_home() {
 /// question, for each answer; `xcode-select --install` is never run (the lines themselves are
 /// `unit::unit_what_the_end_of_an_install_says` and the default `inst_s1_fresh_install`).
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: command line tools for each answer"]
 fn inst_s34_command_line_tools_for_each_answer() {
     for answer in ["y", "n"] {
         let fx = Fx::new();

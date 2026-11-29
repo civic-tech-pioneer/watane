@@ -136,7 +136,7 @@ fn ac2_concurrent_install_and_uninstall_stop_before_download() {
 
 /// TECHNICAL 3.6 step 3 (S50c ac3): a receipt backup cut short leaves the complete old receipt.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: partial receipt copy keeps complete old receipt"]
 fn ac3_partial_receipt_copy_keeps_complete_old_receipt() {
     let fx = Fx::installed();
     let before = fs::read(fx.receipt()).unwrap();
@@ -348,7 +348,7 @@ fn ac2_unwritable_lock_pid_exits_5_and_removes_the_lock() {
 /// TECHNICAL 3.6.2, 3.8 (S50c ac2): the lock goes even when a signal's undo fails.
 /// 3.6.2: the lock goes even when a signal's undo fails (the journal stays for the next run).
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: lock is removed after a failed undo under a signal"]
 fn ac2_lock_is_removed_after_a_failed_undo_under_a_signal() {
     let fx = Fx::installed();
     fx.rel.set_version("0.2.0", &["new-crate-1.0.0"]);
