@@ -1130,10 +1130,11 @@ For `list`, the channel must be stored with a release of that slug that is
 not withdrawn. If the channel is absent from the log, read the link's base
 using the listed address, redirect and entry limits, without making a follow
 record. Return `NoRelease` when the release is absent.
-For `include`, the channel must be readable the same way. The own lock is
-held from the `AlreadyListed` check through the validation read and the
-append (2026-11-12, S28). A compromised channel is refused. After the
-validation read, call `confirm`, then `sign_and_append("list" | "include",
+For `include`, the channel must be readable the same way. For both, the own
+lock is held from the `AlreadyListed` check through the validation read and
+the append (2026-11-12, S28). A compromised channel is refused
+(`Compromised`). After the validation read, call `confirm`, then
+`sign_and_append("list" | "include",
 body)` while still holding the lock.
 
 **`unlist(entry)`**: the own view has a live listing with that entry id
@@ -1409,7 +1410,7 @@ sets the site URL again.
 | An index cannot vouch for bytes or versions (F-FIND-4) | a `list` names a mod, never a version or a package id; a hit's release comes only from the publisher's verified channel; a channel read through a listing is checked against the key in the listing | A23 |
 | An index cannot hide a withdrawal | the release of a hit is the newest that the publisher's channel does not withdraw | A24 |
 | An index cannot make dist read without bound | one level of includes; at most `max_listed` listed channels, `max_listed_per_index` per index, `max_listed_entries` per read; each read has the limits of 4.5 | A26, A31 |
-| A stale mirror cannot hide a withdrawal | a listed channel is read from each listed base until one is `Current`; only `Current` counts as checked | A34 |
+| A stale mirror cannot hide a withdrawal | a listed channel is read from every listed base (at most 4 per refresh); the best outcome wins; only `Current` counts as checked (5.9, DD-25; 2026-11-12, S28) | A34 |
 | A listing cannot reach the local network | listed bases on `localhost` (also `localhost.`), local IP literals or a name that resolves to a local address are skipped, and so is every redirect target of a listed read, also a base of unknown origin; a listed read checks its first base before any request and each hop's resolved addresses at connect time (4.5, 5.9, DD-26, DD-43, DD-47, DD-48) | A35 |
 | The own channel is never read from a listing | the own key is skipped in every read set | `index_own_skipped` |
 | A stale result is marked | `unchecked_since` when the newest read of the publisher failed | A25 |
