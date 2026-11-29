@@ -43,6 +43,8 @@ fn ac1_tool_error_text_has_control_characters_removed() {
         );
     }
     assert_eq!(case(&units, "tar").code, 5);
+    assert_eq!(case(&units, "cp").code, 2);
+    assert_eq!(case(&units, "mv").code, 2);
 }
 
 fn sums_case(fx: &Fx, name: &str, line: &str) -> (String, String) {
