@@ -644,8 +644,8 @@ fn ac7_serve_passes_the_flag_to_the_host() {
     assert!(v["warnings"].as_array().is_none_or(Vec::is_empty), "{v}");
     // Without the program: the warning, and the host starts without the flag.
     let dir = s.root.path().join("hello");
-    let (code, _) = Serve::run_in(&dir, &["serve", "--stop", "--json"], None);
-    assert_eq!(code, 0);
+    let (code, stopped) = Serve::run_in(&dir, &["serve", "--stop", "--json"], None);
+    assert_eq!(code, 0, "{stopped}");
     let v = s.serve(Some("/nonexistent/fake-claude"));
     assert_eq!(
         v["warnings"][0]["code"], "preview.fake_claude_missing",

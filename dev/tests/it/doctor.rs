@@ -128,7 +128,7 @@ fn s161_doctor_next_keeps_the_explicit_mod_folder() {
     let text = String::from_utf8(output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(0), "{text}");
     assert!(
-        text.contains(&format!("next: watane-dev serve --json --dir {dir}\n")),
+        text.contains(&format!("next: watane-dev serve --dir {dir}\n")),
         "{text}"
     );
 
@@ -141,7 +141,7 @@ fn s161_doctor_next_keeps_the_explicit_mod_folder() {
     assert_eq!(output.status.code(), Some(3), "{text}");
     assert!(
         text.contains(&format!(
-            "next: Run each error's fix, then run: watane-dev doctor --json --dir {dir}\n"
+            "next: Run each error's fix, then run: watane-dev doctor --dir {dir}\n"
         )),
         "{text}"
     );

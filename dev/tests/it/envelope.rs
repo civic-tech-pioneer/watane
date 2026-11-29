@@ -677,8 +677,14 @@ fn s161_new_under_a_missing_parent_reports_usage_and_reruns() {
         text.contains(&format!("error[usage.args]: {message}\n")),
         "{text}"
     );
-    assert!(text.contains(&format!("  fix: {fix}\n")), "{text}");
-    assert!(text.contains(&format!("next: {fix}\n")), "{text}");
+    assert!(
+        text.contains(&format!("  fix: {}\n", fix.replace(" --json", ""))),
+        "{text}"
+    );
+    assert!(
+        text.contains(&format!("next: {}\n", fix.replace(" --json", ""))),
+        "{text}"
+    );
     assert!(!parent.exists());
     fs::create_dir(&parent).unwrap();
     assert!(run(false).status.success());
@@ -700,7 +706,7 @@ fn s161_text_check_fix_and_next_keep_the_mod_folder() {
     assert_eq!(output.status.code(), Some(1));
     let text = String::from_utf8(output.stdout).unwrap();
     let rerun = format!(
-        "watane-dev check --json --dir {}",
+        "watane-dev check --dir {}",
         crate::support::shell_path(&dir)
     );
     assert!(

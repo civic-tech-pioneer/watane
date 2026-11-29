@@ -501,7 +501,7 @@ fn s161_environment_recovery_keeps_the_explicit_mod_folder() {
     let text = String::from_utf8(out.stdout).unwrap();
     let dir = crate::support::shell_path(f.dir.canonicalize().unwrap());
     assert!(
-        text.contains(&format!("next: watane-dev doctor --json --dir {dir}\n")),
+        text.contains(&format!("next: watane-dev doctor --dir {dir}\n")),
         "{text}"
     );
 }
