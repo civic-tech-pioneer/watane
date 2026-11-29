@@ -18,16 +18,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S182: watane upkeep, installer, dist and app polish (upkeep lane)
-
-Sketched 2026-11-29 by Deputy Rock. Builder claude by rule 4, on a false claim: the Codex environment has cargo under /workspace/.cargo once a task runs `source /workspace/.onboarding/env.sh` (S164, S172, S175 did). Rule 3 applies again, and every Codex brief says to source it before any cargo or gate. Reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out (their cause needs a macOS failure log); #84, #77 (Door C / core spec) and #78 (a release, the human's) stay out.
-
-Issues: #178 (install), #83 (dist/app), #129 (app/dist), #182 (dev check tests). Check each on main first; close what already holds with the commit or line that holds it. Outcomes: each item fixed with its check (a red test first where it is behaviour), or recorded as a known limit with why; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
-
-Touches: `install/`, `dist/`, `app/`, `dev/tests/it/` (not `dev/tests/it/fake_claude.rs`). Constraints: no edit to `host/`, `dev/src/`, `dev/TECHNICAL.md`, `demo/` (the human's work on local branch `wip/claude-agent-local-setting-sources`, 1b286f07, not pushed; `demo/` untracked); no interface change; no weaker check; no release. Protects: *polish*.
-
-
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -103,6 +93,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 
+- 2026-11-29 (Deputy Rock, S182 r1): accepted as out of scope (spec TECHNICAL 6, Not protected, same-user attacker): the installer's checksum "got" line can show control bytes from a locally replaced checksum tool. Undo: filter that line through show_err.
 - 2026-11-29 (Deputy Scissors, S181 merge): accepted, each needing a scheduling race, two invalid inputs together, or a same-user attacker (spec TECHNICAL 6 "Not protected"): net light.rs single-flight test bounded by 3 s, not an exact signal; dev check's early return on a host-WIT link hides a second hidden-folder finding; dev check's metadata-to-open race. P1.1 filed as #182; #63 closed not planned. Undo: an exact test signal; collect both findings; open by handle.
 - 2026-11-29 (Deputy Scissors, agentic-harness S180 r2, stalled): F2.2 fixed narrowly (held input dropped at every turn end); F2.1 accepted as a known limit (a Stop can leave one row "Allowed" after a short allow raced its ask; the call never runs), agentic-harness TECHNICAL 18.6. User-sim by source review (no watane-dev in the cloud). Undo: link a short decision to its ask.
 - 2026-11-29 (Deputy Scissors, watane-factory S176 r3): accepted the transient transcript-read failure right after a reload (TECHNICAL 1.2); S176 held with no further rounds until the CI pin moves. Undo: retry the read.
