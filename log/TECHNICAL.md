@@ -405,10 +405,14 @@ failure before the rename leaves the old key on disk and in memory.
 
 What stays by path on Unix: the missing-directory creation and the first check of step 3 (before
 the anchor exists), and SQLite's own open of `channels.db` and its `-wal` and `-shm` files
-(section 4.8). On Windows, key, lock and temporary-file operations still use paths while the final
-directory handle is held. The shared Windows file helpers do not offer operations
-relative to that handle. Moving them requires new Windows FFI and a checked
-handle-relative API; until then, a same-user rename of a parent can redirect them.
+(section 4.8). On Windows, key, lock and temporary-file operations still use paths
+while the final directory handle is held for each key call. That handle is released
+when the call returns; the Windows `Anchor` kept by `Log` holds no handle.
+`channels.db` is then created by path, and SQLite opens it by path, without a
+held directory handle or a same-file check. A same-user program can redirect
+these paths by changing a junction or symbolic link in a parent. The shared
+Windows file helpers do not offer operations relative to the checked directory
+handle; closing this limit needs new FFI and a checked handle-relative API.
 
 On Windows, create each missing directory component with a protected
 owner-only DACL. Open the final directory without following a reparse
@@ -439,10 +443,16 @@ Known limits: on Unix, when a key operation fails and the unlock of the anchor a
 too, the unlock error is returned and the earlier write or sync error is lost (two failures in
 one operation; accepted, S162 r1). On Windows, `MoveFileExW` may report failure after
 a key replacement took effect: the in-memory identity can then disagree with the disk
-until reopen. The Windows sweep enumerates and removes temporary names by path, so
-a same-user parent rename can redirect it. Restore commits `unconfirmed` to SQLite
-before writing the key: a write failure leaves that marker for the proposed identity
-while the old key remains; the marker does not block the old identity.
+until reopen. `dist` then treats the restore as failed and keeps the old `site.json`;
+after reopen, the new identity can have the old identity's site URL (dist 5.5).
+The Windows sweep enumerates and removes temporary names by path, so a same-user
+change to a junction or symbolic link in a parent can redirect it.
+
+On every platform, restore commits the proposed identity's `unconfirmed` marker
+to SQLite before writing the key. If the current identity is already unconfirmed,
+a second restore can replace its marker and then fail at the key write. The old
+identity remains but now appears confirmed, so it can append from seq 0 and
+fork its published channel.
 
 ### 4.8 The channel store
 
@@ -457,8 +467,9 @@ Pragmas at each open: `journal_mode = WAL`, `synchronous = FULL`,
 is `Storage("unsupported schema version <n>")`, and the file is not changed.
 
 SQLite opens `channels.db` by path, because it needs the directory for `-wal` and `-shm`; a
-handle-relative open needs a custom VFS, which is out of scope. A parent swapped after the check
-can therefore redirect SQLite's open, not the identity key. The open does not pass
+handle-relative open needs a custom VFS, which is out of scope. On Unix, a parent
+swapped after the check can redirect SQLite's open, but not the identity key.
+The open does not pass
 `SQLITE_OPEN_NOFOLLOW`: with it SQLite refuses a link in any component of the path, and a link in a
 parent of the log directory is allowed (section 4.7; macOS's temporary directory is under such a
 link). Nor does it pass `SQLITE_OPEN_CREATE`: the file already exists, so a path swapped to a
