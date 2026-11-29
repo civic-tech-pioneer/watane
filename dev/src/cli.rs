@@ -1990,6 +1990,46 @@ mod tests {
     }
 
     #[test]
+    fn s181_70_dash_filter_value_reruns_parse_back_to_the_same_arguments() {
+        let value = "-x";
+        for (publisher, interface, expected) in [
+            (
+                Some(value),
+                None,
+                "watane-dev search --json --publisher=-x --home /h",
+            ),
+            (
+                None,
+                Some(value),
+                "watane-dev search --json --interface=-x --home /h",
+            ),
+            (
+                Some("-p"),
+                Some("-v"),
+                "watane-dev search --json --publisher=-p --interface=-v --home /h",
+            ),
+        ] {
+            let line = search_command(&[], publisher, interface, " --home /h");
+            assert_eq!(line, expected);
+            let cli = Cli::try_parse_from(line.split(' ')).unwrap();
+            match cli.command {
+                Command::Search {
+                    text,
+                    publisher: p,
+                    interface: i,
+                    home,
+                } => {
+                    assert!(text.is_empty());
+                    assert_eq!(p.as_deref(), publisher);
+                    assert_eq!(i.as_deref(), interface);
+                    assert_eq!(home, Some(PathBuf::from("/h")));
+                }
+                _ => panic!("not search"),
+            }
+        }
+    }
+
+    #[test]
     fn ac1_search_rerun_guards_dash_words_with_double_dash() {
         let line = search_command(&["--home=/x".to_string()], None, None, "");
         assert_eq!(line, "watane-dev search --json -- '--home=/x'");

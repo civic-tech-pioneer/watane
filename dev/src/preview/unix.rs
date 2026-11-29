@@ -104,6 +104,15 @@ struct HostErrorDetail {
     message: String,
 }
 
+/// What the preview host printed instead of its ready line, and what was expected.
+fn not_ready(line: &str) -> String {
+    let printed = line.trim();
+    let printed: String = printed.chars().take(200).collect();
+    format!(
+        "the preview host printed {printed:?} where its one-line JSON ready message was expected (with watane, mode, home and port)"
+    )
+}
+
 fn start(
     home: &Path,
     folder: &Path,
@@ -187,8 +196,7 @@ fn start(
                 }
                 return Err(problem.into());
             }
-            serde_json::from_str::<Ready>(&line)
-                .map_err(|err| failure(format!("invalid ready line: {err}")).into())
+            serde_json::from_str::<Ready>(&line).map_err(|_| failure(not_ready(&line)).into())
         });
     let ready = match ready {
         Ok(r) if r.watane == 1 && r.mode == "preview" && r.home == home && r.port != 0 => r,
@@ -519,6 +527,19 @@ pub fn stop(dir: &Path, env: &Env) -> Result<Value, Vec<Problem>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s181_66_ready_parse_error_says_what_was_printed_and_what_was_expected() {
+        let line = r#"{"watane":1,"home":"/h"}"#;
+        serde_json::from_str::<Ready>(line).unwrap_err();
+        let message = not_ready(&format!("{line}\n"));
+        assert_eq!(
+            message,
+            r#"the preview host printed "{\"watane\":1,\"home\":\"/h\"}" where its one-line JSON ready message was expected (with watane, mode, home and port)"#
+        );
+        assert!(!message.contains("missing field"));
+        assert!(not_ready("").contains(r#"printed "" where"#));
+    }
 
     #[test]
     fn s141_missing_http_import_keeps_the_explicit_script_in_the_rerun() {
