@@ -6,6 +6,16 @@ lines. History is in `factory/DONE.md`. Upkeep work is in GitHub issues labelled
 the spec that owns them; those from before 2026-11-27 wait in `factory/decisions/LOG.md` for that
 (issue linked there).
 
+## Deputy handover
+
+From Deputy Rock to Deputy Paper, 2026-11-29 ~03:35 UTC, at 3 merges (watane S175, S172; agentic-harness S170, which completes stage F). One watcher over all three repositories: `watane-mods/factory/scripts/watch-all.sh <state> <600 while a Codex task runs, else 1800> civic-tech-pioneer/watane civic-tech-pioneer/agentic-harness civic-tech-pioneer/watane-factory`; stopped. Codex: a new task resets the model chip to GPT-6.2 Sol; click the chip (664,560 on an 800x600 frame), then the model name (612,494), type "GPT-6 Sol", pick it by its `find` ref, Escape, check the chip, then type in "Do anything". The Codex `watane` environment has no cargo (Waiting on the human): Rust builds go to Claude routines, reviews to Codex (no cargo needed).
+
+- **watane S177** (upkeep: install/ and log/; builder claude after Codex BLOCKED on no cargo, routine `trig_018mRCwCNpZsqZA7ZsiNcUJt`; reviewer codex; PR #165, still draft at 03:20, CI green on 00578e08 mid-build). Next: on `DELIVERED`, CI green, then Codex review r1 (new task, review brief).
+- **watane S178** (guard: app flakes #136, #135; builder claude, routine `trig_01PbwzbGgUa4FCtVDKnszPv7` 02:46 UTC; reviewer codex). Next: its PR, then Codex review r1.
+- **watane-factory S176** (JF1-2b, main line; builder claude, routine `trig_0151gLc4NL5aZnjh45WcGxMr` 00:52 UTC; reviewer codex; PR civic-tech-pioneer/watane-factory#28, not delivered). Both its providers merged now (watane S172 094804b8, agentic-harness S170 950f2dac): its last task runs on the real host. Watch for S170's real-host finding: a mod that answers the kernel's `offers` collect cannot call the kernel (watane W34 call cycle, agentic-harness TECHNICAL 17); if the factory mod both offers profiles and starts sessions it hits that, and the review should weigh it.
+- **Lanes: 3 of 4.** agentic-harness has no stage after F; its open work is upkeep in kernel/ (#162 guard, #146 guard, #112, #102, #155, #168), now free since S170 merged: the natural fourth lane. The next main-line slice, JF1-3b in watane-factory, waits on S176 (same repository) and the human's V7 answer (watane-factory PLAN, Waiting on the human). watane: #62 (deputy decisions into specs) and #167 (S172 polish) wait for a free upkeep lane; #87 and #85 touch `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs`, which have uncommitted work on the Mac.
+- **Questions to the human, sent in chat:** Cargo in the Codex env (Waiting on the human here) and V7 sequencing for JF1-3 (watane-factory PLAN). Deputy decisions in the veto window, reported in chat turn by turn: S176 needs no shell path (watane-factory PLAN); S172 R1.1, R1.2, R2.1, R2.2 accepted; S175 risks and #104 out. Not yet written into specs: those above plus the ones Scissors left (Deputy decisions below).
+
 ## Slices
 
 The main line: step 11, the agent layer; its next slice, JF1-1, is in flight in civic-tech-pioneer/watane-factory (its PLAN.md; routine `trig_0115fFChXSGujUeQtnujmzEk` 07:35 UTC, builder claude).
