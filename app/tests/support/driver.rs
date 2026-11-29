@@ -20,6 +20,9 @@ pub struct App {
     stderr: tempfile::NamedTempFile,
 }
 pub struct AskHandle {
+    // The op, label and script this handle waits for, so that a failed reply
+    // names its window in a CI log (S178: "channel is empty" named nothing).
+    request: String,
     reply: Mutex<mpsc::Receiver<Value>>,
     answer: Mutex<Option<Value>>,
 }
@@ -33,7 +36,7 @@ impl AskHandle {
                 .unwrap()
                 .recv_timeout(timeout)
                 .ok()
-                .map(result);
+                .map(|v| result(v, &self.request));
         }
         answer.clone()
     }
@@ -41,11 +44,24 @@ impl AskHandle {
         self.wait(Duration::ZERO).is_none()
     }
 }
+// `op label script` of a request, the script cut at 200 characters.
+fn describe(v: &Value) -> String {
+    let field = |name: &str| v[name].as_str().unwrap_or("-");
+    format!(
+        "op={} label={} js={}",
+        field("op"),
+        field("label"),
+        field("js").chars().take(200).collect::<String>()
+    )
+}
 pub fn reads_true(raw: &Value) -> bool {
     serde_json::from_str::<Value>(raw.as_str().unwrap_or("")).is_ok_and(|v| v == true)
 }
-fn result(v: Value) -> Value {
-    assert!(v.get("err").is_none(), "driver error: {v}");
+fn result(v: Value, request: &str) -> Value {
+    assert!(
+        v.get("err").is_none(),
+        "driver error: {v}; failed op: {request}"
+    );
     v["ok"].clone()
 }
 // ioreg reports HIDIdleTime in nanoseconds. Missing or malformed output is
@@ -226,12 +242,14 @@ impl App {
     fn send(&self, mut v: Value) -> AskHandle {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         v["id"] = json!(id);
+        let request = describe(&v);
         let (tx, rx) = mpsc::channel();
         self.replies.lock().unwrap().insert(id, tx);
         let mut input = self.input.lock().unwrap();
         writeln!(input, "{v}").unwrap();
         input.flush().unwrap();
         AskHandle {
+            request,
             reply: Mutex::new(rx),
             answer: Mutex::new(None),
         }
@@ -374,6 +392,22 @@ mod tests {
         ] {
             assert!(!reads_true(&raw), "{raw}");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "failed op: op=eval label=consent js=document.title")]
+    fn ac4_s178_a_failed_op_names_its_op_label_and_script() {
+        let command = r#"
+            printf '%s\n' '{"event":"ready","port":1234}'
+            read -r first
+            printf '%s\n' '{"id":1,"err":"channel is empty and sending half is closed"}'
+            read -r quit
+        "#;
+        let temp = tempfile::tempdir().unwrap();
+        let peer = temp.path().join("peer.sh");
+        std::fs::write(&peer, command).unwrap();
+        let app = App::over(&format!("sh '{}'", peer.display()), "bob");
+        app.eval_raw("consent", "document.title");
     }
 
     #[test]

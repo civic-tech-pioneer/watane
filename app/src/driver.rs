@@ -317,17 +317,18 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
             ))
         }
         "eval" => {
-            let w = app
-                .get_webview_window(field(v, "label")?)
-                .ok_or("window not found")?;
+            let label = field(v, "label")?;
+            let w = app.get_webview_window(label).ok_or("window not found")?;
             let (tx, rx) = std::sync::mpsc::channel();
             w.eval_with_callback(field(v, "js")?, move |r| {
                 let _ = tx.send(r);
             })
             .map_err(|e| e.to_string())?;
+            // Disconnected: the callback was dropped, so the webview went away
+            // or had not committed its first page (S178). Say which window.
             rx.recv_timeout(Duration::from_secs(30))
                 .map(Value::String)
-                .map_err(|e| e.to_string())
+                .map_err(|e| format!("eval on {label} gave no result: {e}"))
         }
         "screen" => Ok(json!({"mode":state.screen, "accessory": accessory(app)?})),
         "windows" => {
@@ -370,7 +371,7 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
             });
             w.close().map_err(|e| e.to_string())?;
             rx.recv_timeout(Duration::from_secs(30))
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| format!("{label} was not destroyed after close: {e}"))?;
             Ok(json!(true))
         }
         "log" => Ok(
