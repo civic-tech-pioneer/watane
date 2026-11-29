@@ -20,11 +20,11 @@ names the same interface in its sketch and fakes it until this one merges.
 
 ### S182: watane upkeep, installer, dist and app polish (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Rock. In flight (cloud, builder claude). Builder claude by rule 4 (rule 3 says Codex, but the Codex environment has no cargo: Waiting on the human); reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out (their cause needs a macOS failure log); #84, #77 (Door C / core spec) and #78 (a release, the human's) stay out.
+Sketched 2026-11-29 by Deputy Rock. In flight (cloud, builder claude). Builder claude by rule 4, on a false claim: the Codex environment has cargo under /workspace/.cargo once a task runs `source /workspace/.onboarding/env.sh` (S164, S172, S175 did). Rule 3 applies again, and every Codex brief says to source it before any cargo or gate. Reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. The host and app flakes (#136, #135, #87, #85) stay out (their cause needs a macOS failure log); #84, #77 (Door C / core spec) and #78 (a release, the human's) stay out.
 
 Issues: #178 (install), #83 (dist/app), #129 (app/dist), #182 (dev check tests). Check each on main first; close what already holds with the commit or line that holds it. Outcomes: each item fixed with its check (a red test first where it is behaviour), or recorded as a known limit with why; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
 
-Touches: `install/`, `dist/`, `app/`, `dev/tests/it/` (not `dev/tests/it/fake_claude.rs`). Constraints: no edit to `host/`, `dev/src/`, `dev/TECHNICAL.md`, `demo/` (the human's uncommitted work on the Mac); no interface change; no weaker check; no release. Protects: *polish*.
+Touches: `install/`, `dist/`, `app/`, `dev/tests/it/` (not `dev/tests/it/fake_claude.rs`). Constraints: no edit to `host/`, `dev/src/`, `dev/TECHNICAL.md`, `demo/` (the human's work on local branch `wip/claude-agent-local-setting-sources`, 1b286f07, not pushed; `demo/` untracked); no interface change; no weaker check; no release. Protects: *polish*.
 
 Build routine `trig_01AKp1zVDWWigUZSM2a8XxPP` 09:05 UTC. Delivered aba4a31 as PR #186 (user-sim ACCEPTED, adversary BREACHED 1 then fixed, HELD). Review r1 to Codex (GPT-6 Sol) ~10:45 UTC: https://chatgpt.com/local/6b0bfe07-8cb4-83ed-bc6b-33403c5f4051
 
@@ -49,10 +49,6 @@ that subsystem's next slice a test-cost slice.
 | pkg | 8 s | not measured | main `393ae6c` (MAIN PASS), integration binary, load ~10 to 17 |
 
 ## Waiting on the human
-
-- (2026-11-29, Deputy Paper) **The factory CI template pins watane-dev v0.1.0** (`watane-mods/factory/ci/factory-ci.yml`, synced into each mod repository). v0.1.0 has no host `streams` interface, so any mod that imports the agent kernel's `sessions` cannot build in CI: watane-factory S176 (PR civic-tech-pioneer/watane-factory#28) is red on that alone, and every JF1 slice after it will be too. A factory change, so yours (deputy skill 7). Options: (a) the template builds watane-dev from a pinned watane commit, as agentic-harness's `installed-agent.yml` already does (`ref: 094804b8`, one line bumps it; costs a cargo build per run, roughly 10 min on macOS, unmeasured); (b) cut a watane release v0.1.1 from main and bump the tag in the template (publishing, Door H; fast CI). Recommendation (b) if you plan a release anyway, else (a). Undo: either is one line. Evidence: civic-tech-pioneer/watane-factory#28 CI log and its 01:23 comment.
-
-- (2026-11-29, Deputy Rock) **Cargo in the Codex `watane` environment.** Third time its tasks had no Rust toolchain (S162 r2, S167 r2, S177 build), so a Codex build team cannot run any gate in watane or watane-factory, and rule 3 (Codex builds two in three) falls back to Claude each time. The environment and its setup script are an account setting: could you add rustup (stable plus the `nightly` rustfmt) and `cargo-hakari` to its setup, and watane-dev for watane-factory? Until then Rust slices build on Claude and Codex reviews.
 
 - (2026-11-25, deputy-5, S122 merged: agentic-harness stage E's watane half is done) **A real judge account for V7.** (2026-11-27, Deputy Paper: stale for stage E, which merged as agentic-harness S127 on 2026-11-26 with Jev as its judge, PR civic-tech-pioneer/agentic-harness#56; N5 decided (a) by the human 2026-11-27, agentic-harness PLAN fc09fb3.) Stage E's checked provider (agentic-harness) needs a judge service the provider can call with a key Alice enters; nothing in the factory can open one (an account is the human's). Which judge (Jev or another), and may the factory use a key of yours in its cloud tests? Blocks agentic-harness stage E, so step 6's JF1.
 
@@ -88,7 +84,9 @@ that subsystem's next slice a test-cost slice.
 
 ## Human answers
 
-- 2026-11-28 (to Deputy Paper): **JF1-ADOPT, yes to both**: civic-tech-pioneer/watane-factory adopted into the collection (adopt.sh, c32ad56 there; a `[watane-factory]` row in the local watane-mods `projects.toml`), mod slug `factory`, signed with the human's own maker identity. The human adds the repository to the Codex `watane` environment; until then both of its teams are Claude. JF1-1 is in flight there (its own PLAN.md).
+- 2026-11-29 (via the human's sync session): **CI pin: option (b), a release.** PR #185 bumps watane to 0.1.1 (Fixes #78); once it merges, the sync session tags v0.1.1 and pushes the watane-mods template bump (branch `ci/watane-dev-v0.1.1`). No parallel release. watane-factory S176 resumes once the template is synced there. The rulesets of watane-factory and agentic-harness now allow `plan/*` pushes.
+
+- 2026-11-28 (to Deputy Paper): **JF1-ADOPT, yes to both**: civic-tech-pioneer/watane-factory adopted into the collection (adopt.sh, c32ad56 there; a `[watane-factory]` row in the local watane-mods `projects.toml`), mod slug `factory`, signed with the human's own maker identity. watane-factory is in the Codex `watane` environment since 2026-11-28 ~07:44 UTC (Deputy Paper); its setup script does not install watane-dev (not yet asked). JF1-1 is in flight there (its own PLAN.md).
 
 - 2026-11-28: **Codex runs on GPT-6 Sol, not GPT-6.2 Sol** ("this is the way forward"). OpenAI's Daybreak troubleshooting page: GPT-6.2 Sol and Astra stay on standard safeguards under Daybreak Blue; GPT-6 Sol and Luna get its reduced refusals. GPT-6.2 Sol withheld S162 r2 ("This content can't be shown"); the same brief on GPT-6 Sol came through (approve). Pick it in the composer's model picker before each dispatch. The factory's rule: mboogerd/claude-plugin, deputy 4c.
 
@@ -127,7 +125,3 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-28 (Deputy Rock, from Scissors' handover): JF1-1 merged with user-sim `not run (environment)` (watane-factory PLAN; evidence civic-tech-pioneer/watane-factory#7); S165 r3 P3.4 LOG index waived; S166 #114 out of the slice (option B, agentic-harness PLAN). Cut: S164 #106 (needs a macOS probe). Undo: reopen as slices.
 
 ## Friction
-
-- (2026-11-29, Deputy Scissors) pushing a `plan/*` branch is refused by the rulesets of watane, watane-factory and agentic-harness and passes only by the human's admin bypass: those rulesets should allow `plan/*`.
-
-- (2026-11-28, S162 r2 on GPT-6 Sol) the Codex `watane` environment had no Cargo in that task (seen again in S167 r2, 2026-11-28: its gate and user-sim could not run), so the review's gate ran only its structural checks; r1 on GPT-6.2 Sol ran both gates. CI covered the build and tests. Watch the next Codex review; if Cargo is missing again, the environment's setup needs it.
