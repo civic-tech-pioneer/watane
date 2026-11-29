@@ -859,10 +859,11 @@ check_folders() {
   return 0
 }
 
-# show_err <file>: a tool's error text on stderr, control characters removed but newline and
-# tab (3.8), so a tool or a downloaded file cannot send a terminal sequence.
+# show_err <file>: a tool's error text on stderr as printable ASCII, tab and newline; every other
+# byte (C0, DEL, C1 in either encoding, any 8-bit byte) becomes ? (3.8), so a tool or a
+# downloaded file cannot send a terminal sequence.
 show_err() {
-  LC_ALL=C tr -d '\000-\010\013-\037\177' <"$1" >&2 || { check_signal "$?"; }
+  LC_ALL=C tr -c '\011\012\040-\176' '[?*]' <"$1" >&2 || { check_signal "$?"; }
 }
 
 # download <url> <file> <secure|plain>

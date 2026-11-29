@@ -297,7 +297,7 @@ error. No progress bar: curl's stderr goes to a file (below). URL of a file: `<b
 `SHA256SUMS`, `watane-<v>-<target>.tar.gz`. A curl error is exit 3 with
 `watane install: cannot download <url>` and curl's own reason on the next
 line: curl's stderr goes to a file of the temporary folder and is printed
-after that first line, so the first line of stderr is the script's. Curl's reason, like every tool's error text the script shows (3.8), has control characters removed.
+after that first line, so the first line of stderr is the script's. Curl's reason, like every tool's error text the script shows (3.8), is shown as printable ASCII, tab and newline, and any other byte becomes `?`.
 
 ### 3.6 Replacing the paths
 
@@ -716,7 +716,7 @@ installed and cleanup and rollback still run. The shell prints its own
 stderr is the person's terminal. The download (`curl`), the unpack and listing (`tar`),
 the checksum program and the swap's and staging's `cp` and `mv` write their
 stderr to the temporary folder, shown when they fail, and the call itself
-runs under `2>/dev/null` so the shell's line cannot appear there. The text is printed with control characters removed (newline and tab kept), by `tr` under `check_signal` like every other program, so a tool or a downloaded file cannot put a terminal sequence on the person's screen. A rustup step, whose output
+runs under `2>/dev/null` so the shell's line cannot appear there. The text is printed as printable ASCII, tab and newline, and any other byte (a C0 or C1 control, DEL, any 8-bit byte) becomes `?`, by `LC_ALL=C tr` under `check_signal` like every other program, so a tool or a downloaded file cannot put a terminal sequence on the person's screen. A rustup step, whose output
 is meant to be seen (3.7), may still show it: an accepted limit, since hiding
 that stderr would hide rustup's errors. A signal during final
 cleanup may leave the temporary folder and the lock (3.6.2). A signal while a question waits
