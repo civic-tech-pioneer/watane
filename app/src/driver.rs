@@ -102,6 +102,22 @@ fn reply(id: Value, result: Result<Value, String>) {
 fn field<'a>(v: &'a Value, name: &str) -> Result<&'a str, String> {
     v[name].as_str().ok_or_else(|| format!("missing {name}"))
 }
+fn eval_failure(
+    label: &str,
+    error: std::sync::mpsc::RecvTimeoutError,
+    webview_reachable: bool,
+    page_loaded: bool,
+) -> String {
+    let reading = match (error, webview_reachable, page_loaded) {
+        (std::sync::mpsc::RecvTimeoutError::Timeout, _, _) => "eval timed out",
+        (_, false, _) => "webview unreachable (possible close race)",
+        (_, true, false) => "webview reachable; page not marked loaded",
+        (_, true, true) => "webview reachable after page load",
+    };
+    format!(
+        "eval on {label} gave no result: {error}; {reading}; webview reachable: {webview_reachable}; page loaded: {page_loaded}"
+    )
+}
 // Tauri exposes a policy setter but no getter. Read AppKit's actual policy on
 // the main thread, rather than reporting the policy we intended to apply.
 #[cfg(target_os = "macos")]
@@ -319,31 +335,24 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
         "eval" => {
             let label = field(v, "label")?;
             let w = app.get_webview_window(label).ok_or("window not found")?;
-            let destroyed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let seen_destroyed = Arc::clone(&destroyed);
-            // This test driver keeps one tiny flag listener per eval. Each test
-            // exits its app process, so even long-lived test windows retain
-            // only these flags until the process ends.
-            w.on_window_event(move |event| {
-                if matches!(event, tauri::WindowEvent::Destroyed) {
-                    seen_destroyed.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
-            });
             let (tx, rx) = std::sync::mpsc::channel();
             w.eval_with_callback(field(v, "js")?, move |r| {
                 let _ = tx.send(r);
             })
             .map_err(|e| e.to_string())?;
-            // Disconnected: the callback was dropped, so the webview went away
-            // or had not committed its first page (S178). Say which window.
+            // Probe this instance on the same event loop as eval. The label can
+            // still exist after close, or already name a successor window.
             rx.recv_timeout(Duration::from_secs(30))
                 .map(Value::String)
                 .map_err(|e| {
-                    format!(
-                        "eval on {label} gave no result: {e}; destroyed during eval: {}; label registered now: {}",
-                        destroyed.load(std::sync::atomic::Ordering::Relaxed),
-                        app.get_webview_window(label).is_some()
-                    )
+                    let reachable = w.url().is_ok();
+                    let loaded = state
+                        .driver
+                        .pages
+                        .lock()
+                        .expect("driver pages lock")
+                        .contains(label);
+                    eval_failure(label, e, reachable, loaded)
                 })
         }
         "screen" => Ok(json!({"mode":state.screen, "accessory": accessory(app)?})),
@@ -413,5 +422,24 @@ mod screen_tests {
         }
         assert_eq!(Screen::parse(Some("background")), Screen::Background);
         assert_eq!(Screen::parse(Some("front")), Screen::Front);
+    }
+
+    #[test]
+    fn s193_eval_failure_distinguishes_close_load_and_timeout() {
+        use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+        let closed = eval_failure("consent", Disconnected, false, true);
+        assert!(
+            closed.contains("webview unreachable (possible close race)"),
+            "{closed}"
+        );
+        let early = eval_failure("main", Disconnected, true, false);
+        assert!(
+            early.contains("webview reachable; page not marked loaded"),
+            "{early}"
+        );
+        let live = eval_failure("main", Disconnected, true, true);
+        assert!(live.contains("webview reachable after page load"), "{live}");
+        let timeout = eval_failure("main", Timeout, true, true);
+        assert!(timeout.contains("eval timed out"), "{timeout}");
     }
 }
