@@ -29,7 +29,7 @@ Touches: `host/`, `app/`, `dev/`, `pkg/`, their `TECHNICAL.md`. Interfaces: `age
 
 ### S175: watane upkeep outside S172's folders (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: watane-factory S174 claude, S173 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b6d5e-9f7c-83ed-961f-1b7ee7d7a07e on GPT-6 Sol, 00:20 UTC). Exempt from size (upkeep). spec-check not run: the spec edits only record limits reviews already accepted.
+Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: watane-factory S174 claude, S173 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b6d5e-9f7c-83ed-961f-1b7ee7d7a07e on GPT-6 Sol, 00:20 UTC). BLOCKED 00:40 UTC on #99 (rebase a copied home's absolute paths?); answered: keep the ownership rule, #99 out of the slice and left open (Deputy decisions). Exempt from size (upkeep). spec-check not run: the spec edits only record limits reviews already accepted.
 
 Issues, guards first: #117 and #94 (log, Windows: decide each of #117's three notes, fix or one line in log TECHNICAL 4.7's known limits; #94's Windows half by handle, or a known limit with why), then #104 (log), #99 (install: the copied or renamed home; check first, close with evidence if it already holds), #118 (dist TECHNICAL 5.5), #142 (net TECHNICAL 5.9). Outcomes: each issue's check (its test red before the fix, or for a spec item the line it names); a Windows behaviour is checked by CI's windows job; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
 
@@ -107,6 +107,8 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+
+- 2026-11-29 (Deputy Scissors, S175 BLOCKED, rung 1): a copied or moved home does not rebase old absolute receipt and journal paths; the ownership rule stays, #99 stays open for a design of non-copyable ownership. Clause: the sketch's "no weaker check" and the install foreign-file protection. Undo: allow rebasing (a small code change plus a receipt migration).
 
 - 2026-11-28 (Deputy Paper, S172 BLOCKED, rung 2, Door C): `caller.connection()` comes only from the page transport the call arrived on (one bidirectional page channel); `/call` without it keeps working with connection none; a reconnect needs a new lease. Codex and Claude chose this blind. Record `factory/decisions/D001-s172-page-connection-binding.md`. Undo: a later page API change.
 
