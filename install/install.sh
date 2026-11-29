@@ -1008,7 +1008,7 @@ verify_archive() {
   fi
   # A field that is not 64 lowercase hex characters is refused without echoing it (3.5).
   case $va_want in
-    *[!0-9a-f]*) va_bad=1 ;;
+    *[!0123456789abcdef]*) va_bad=1 ;;
     *) va_bad=0 ;;
   esac
   if [ "$va_bad" = 1 ] || [ "${#va_want}" != 64 ]; then
