@@ -26,6 +26,8 @@ Issues: #178 (install), #83 (dist/app), #129 (app/dist), #182 (dev check tests).
 
 Touches: `install/`, `dist/`, `app/`, `dev/tests/it/` (not `dev/tests/it/fake_claude.rs`). Constraints: no edit to `host/`, `dev/src/`, `dev/TECHNICAL.md`, `demo/` (the human's uncommitted work on the Mac); no interface change; no weaker check; no release. Protects: *polish*.
 
+Build routine `trig_01AKp1zVDWWigUZSM2a8XxPP` 09:05 UTC. Delivered aba4a31 as PR #186 (user-sim ACCEPTED, adversary BREACHED 1 then fixed, HELD). Review r1 to Codex (GPT-6 Sol) ~10:45 UTC: https://chatgpt.com/local/6b0bfe07-8cb4-83ed-bc6b-33403c5f4051
+
 
 ## Suite time
 
@@ -126,6 +128,6 @@ that subsystem's next slice a test-cost slice.
 
 ## Friction
 
-- (2026-11-29, Deputy Scissors) pushing a `plan/*` branch is refused by the rulesets of watane-factory and agentic-harness and passes only by the human's admin bypass: those rulesets should allow `plan/*`.
+- (2026-11-29, Deputy Scissors) pushing a `plan/*` branch is refused by the rulesets of watane, watane-factory and agentic-harness and passes only by the human's admin bypass: those rulesets should allow `plan/*`.
 
 - (2026-11-28, S162 r2 on GPT-6 Sol) the Codex `watane` environment had no Cargo in that task (seen again in S167 r2, 2026-11-28: its gate and user-sim could not run), so the review's gate ran only its structural checks; r1 on GPT-6.2 Sol ran both gates. CI covered the build and tests. Watch the next Codex review; if Cargo is missing again, the environment's setup needs it.
