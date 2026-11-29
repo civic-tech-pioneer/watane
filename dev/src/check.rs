@@ -246,11 +246,9 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
             .map_err(|e| vec![Problem::internal(e)])?;
         fs::write(host_wit, watane_host::HOST_WIT).map_err(|e| vec![Problem::internal(e)])?;
     }
-    let errors = files(dir).map_err(|e| vec![e])?;
-    if !errors.is_empty() {
-        return Err(errors);
-    }
-    let m = Mod::read(dir).map_err(|error| {
+    // dev's own scan (links, logic files) and pkg's rules both run: the maker sees every finding.
+    let scanned = files(dir).map_err(|e| vec![e])?;
+    let read = Mod::read(dir).map_err(|error| {
         let slug_of = |path: &Path| {
             fs::read_to_string(path).ok().and_then(|text| {
                 crate::build_on::declaration(&text)
@@ -298,7 +296,20 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
             (error, _) => error,
         };
         mod_problems_for_slug(error, own_slug.as_ref(), Some(dir))
-    })?;
+    });
+    let m = match (scanned.is_empty(), read) {
+        (true, Ok(m)) => m,
+        (true, Err(problems)) => return Err(problems),
+        (false, read) => {
+            let mut all = scanned;
+            // A link pkg also names at the same file is one finding: dev's comes first.
+            let seen: Vec<_> = all.iter().map(|p| (p.code, p.file.clone())).collect();
+            all.extend(read.err().into_iter().flatten().filter(|p| {
+                !(p.code == Code::ModInvalid && seen.contains(&(Code::ModSymlink, p.file.clone())))
+            }));
+            return Err(all);
+        }
+    };
     if dir.join("logic").exists() {
         let path = dir.join("logic/Cargo.toml");
         let text = fs::read_to_string(&path)
