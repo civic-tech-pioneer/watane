@@ -882,7 +882,11 @@ identity); return the new key. The own head is now unconfirmed. When
 after the rename, log TECHNICAL 5.4 step 5), the identity has still changed:
 the site URL is cleared in memory and `site.json` removed all the same, and
 the log error is returned. A failure that leaves the old identity changes
-neither.
+neither when log also kept that identity in memory. On Windows, `MoveFileExW`
+can report failure after publishing the new key while log's in-memory identity
+stays old (log 4.7). `dist` then keeps `site.json`; after reopen, the new
+identity can have the old identity's site URL. Its `unconfirmed` marker still
+blocks an append until its own head is confirmed.
 
 `confirm_own(own)`: lock.
 - With a link: `own.channel() != identity()`: `NotOwnLink` (DD-16).
@@ -1423,8 +1427,8 @@ Not protected (see `spec/TECHNICAL.md` section 6): a listed host name that
 an HTTP CONNECT proxy from the environment resolves (the proxy, not dist, sees the address; 4.5);
 a listed URL on the configured proxy's own host and port (it reaches only that proxy; 4.5);
 a host that withholds new entries; another program of the same user; the use of one identity on
-two devices, which forks the channel (question Q7); concurrent same-user
-`set_site_url` and `restore` calls, which can leave a site URL beside the new identity.
+two devices, which forks the channel (question Q7); concurrent
+`set_site_url` and `restore` calls, which can leave a site URL beside the new identity (5.5).
 
 ## 7. Test plan
 

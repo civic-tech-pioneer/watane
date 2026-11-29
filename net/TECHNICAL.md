@@ -687,8 +687,7 @@ a full machine.
   package at a time, whoever asks (`need_blob`, sync's wanted packages of
   5.6): a second caller waits for the first to end, inside its own deadline.
   Each, before it downloads, asks `holdings.blob(id)`; a package the holder
-  holds is `Ok` with no transfer. An already-held blob can therefore clear an
-  unreachable-machine marker without contacting that machine. So a duplicate download can never hand in
+  holds is `Ok` with no transfer. So a duplicate download can never hand in
   bytes after the holder's copy changed or went (#105, S167).
 - `need_blob(id, size)`: fetch as 5.8 (a package over `limits.blob` is
   `TooLarge` with no transfer; a hash mismatch is `BadObject`) and call
@@ -703,8 +702,10 @@ a full machine.
   served: ..."), so Machines shows it: at most once for a
   machine until a package fetch from it succeeds, like the keeper's (5.10), so
   failed fetches cannot push a refusal out of Machines' 20 problems.
-  A held blob with no full-machine candidate still follows the no-candidate
-  rule and returns `NoFullMachine`.
+  An already-held blob can clear an unreachable-machine marker without
+  contacting that machine: `need_blob` treats the holder's copy as a
+  successful fetch. A held blob with no full-machine candidate still follows
+  the no-candidate rule and returns `NoFullMachine`.
   A full machine whose own file no longer matches the hash never sends it:
   iroh-blobs checks the file before sending and resets the stream, so the
   light machine sees "not served" (this event), or, when the reset reaches it
