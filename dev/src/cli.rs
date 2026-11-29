@@ -1271,6 +1271,7 @@ fn publish(
     args: &str,
 ) -> Outcome {
     use crate::outcome::{Class, Code};
+    let timing_started = std::time::Instant::now();
     let mut outcome = Outcome::new("publish", Some(dir.to_path_buf()));
     let home_given = home.is_some();
     let result = (|| {
@@ -1376,7 +1377,14 @@ fn publish(
                 || "it has no link yet: set your site's URL in the watane app".into(),
                 |link| format!("its link is {link}"),
             );
-            outcome.next = retry_next(Code::PublishVersionExists);
+            outcome.next = Some(match release["link"].as_str() {
+                Some(link) => format!(
+                    "Put the site folder from the first publish result on your static web host, then give the person this link: {link}"
+                ),
+                None => format!(
+                    "Ask the person to set your site's URL in the watane app, then run: {rerun}"
+                ),
+            });
             return Err(vec![
                 Problem::new(
                     Code::PublishVersionExists,
@@ -1416,6 +1424,7 @@ fn publish(
             None
         };
         let mut tested = test(dir);
+        let pipeline_done = timing_started.elapsed();
         outcome.dir = tested.dir;
         if !tested.ok {
             end_prose_in_rerun(&mut tested.errors, &mut tested.next, &rerun);
@@ -1429,6 +1438,7 @@ fn publish(
                     .fix(format!("Fix the package contents, then run: {rerun}")),
             ],
         })?;
+        let pack_done = timing_started.elapsed();
         let config = deps::read_config(dir).map_err(|e| vec![e])?;
         let links: Vec<_> = providers
             .iter()
@@ -1451,6 +1461,15 @@ fn publish(
                 outcome.next = retry_next(e.code).or_else(|| e.fix.clone());
                 vec![e]
             })?;
+        if let Some(path) = crate::env::var_os("WATANE_DEV_PUBLISH_TIMING") {
+            let post_done = timing_started.elapsed();
+            let phases = format!(
+                "preflight+test={pipeline_done:?}, pack={:?}, fake-host POST+answer={:?}, total={post_done:?}",
+                pack_done - pipeline_done,
+                post_done - pack_done
+            );
+            let _ = std::fs::write(path, phases);
+        }
         let listed = answer
             .get("providers")
             .cloned()

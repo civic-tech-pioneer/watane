@@ -609,7 +609,7 @@ while no site URL is set. Step 6: with `--push`, the result adds `push`
 and its own `next` (10.4.1). With a link, `next` is
 `Put the site folder <absolute site> on your static web host, then give the person this link: <link>`; without one, it is
 `Ask the person to set your site's URL in the watane app, then run: <rerun>`.
-That rerun checks existing releases and reports the release and current link.
+That rerun checks existing releases and reports the release and current link. If the link exists, `next` tells the maker to put the site folder from the first publish result on the static host and give the person the link. If the link is still null, `next` asks the person to set the site URL and rerun. The error fix still offers a version increase when publishing changed code.
 It keeps `publish.version_exists` and exit 1, with `result` containing only
 `home`, `release` and `link` from the listed release (home is resolved).
 In publish text output only, a null `link` prints `link: none yet`; JSON
@@ -617,7 +617,7 @@ keeps null. The general null-to-`missing` rule of 2.3 is unchanged.
 
 Every publish refusal has a `next`:
 
-- `publish.version_exists`: `Raise the version in wit/world.wit, then run: <rerun>`.
+- `publish.version_exists`: with a link, `Put the site folder from the first publish result on your static web host, then give the person this link: <link>`; without a link, `Ask the person to set your site's URL in the watane app, then run: <rerun>`. The error fix offers a version increase for changed code.
 - `host.no_answer`: `Run again with a longer --wait: <rerun with --wait doubled>` (2.2).
   Both use the complete canonical publish rerun of 9.7; error fixes stay as in 2.2.
 - `publish.local_dependency`: `watane-dev publish --json --dir <absolute provider folder>`
@@ -1564,8 +1564,9 @@ next command and fixes of `serve`.
    `Mod` identity. Invalid mods retain the test pipeline's diagnostics. On a
    match, return one `publish.version_exists` (2.2), with the existing release
    and its current link (or the missing-site-URL message), file `wit/world.wit`,
-   `result` containing `home`, `release` and `link`, and `next` naming the
-   version change followed by the complete canonical rerun below. Run no
+   `result` containing `home`, `release` and `link`, and `next` handing over
+   the link when present or asking for the site URL and the complete canonical
+   rerun below when absent. The error fix offers a version change for new code. Run no
    test pipeline, pack or POST. Another slug or version does not block publishing. Error answers are `host.refused`.
 3. Test the mod (sections 5 to 8). Failures send no publish request and
    retain the test pipeline's errors and `next`, as `install` does.
