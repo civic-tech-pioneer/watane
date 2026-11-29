@@ -320,7 +320,10 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
             let label = field(v, "label")?;
             let w = app.get_webview_window(label).ok_or("window not found")?;
             let destroyed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-            let seen_destroyed = destroyed.clone();
+            let seen_destroyed = Arc::clone(&destroyed);
+            // This test driver keeps one tiny flag listener per eval. Each test
+            // exits its app process, so even long-lived test windows retain
+            // only these flags until the process ends.
             w.on_window_event(move |event| {
                 if matches!(event, tauri::WindowEvent::Destroyed) {
                     seen_destroyed.store(true, std::sync::atomic::Ordering::Relaxed);
