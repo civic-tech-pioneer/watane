@@ -85,7 +85,6 @@ if (process.argv[2] === 's82') {
     for (const text of ['Weather','1.2.3','local',...(data ? [data] : []),...(users.length ? ['Used by: Notes'] : [])]) assert.ok(main.textContent.includes(text),text);
     assert.equal(main.textContent.includes('Used by:'),!!users.length);
     if (action === 'grant') assert.ok(main.textContent.includes('Keep its own data on this device'));
-    assert.equal(all(main).some(n => n.className === 'exact'),false);
     assert.equal(all(main).filter(n => n.type === 'checkbox').length,0);
     expire(); await nodes['#approve'].click();
     assert.deepEqual(calls[0].args,{id:'request-id',approve:true,choice:null,withheld:[]});
@@ -97,60 +96,47 @@ if (process.argv[2] === 's82') {
     assert.equal(all(main).filter(n => n.tagName === 'img').length,0);
   }
 } else if (process.argv[2] === 's113') {
-  const short = 'Use the books functions of Ratings';
+  const short = 'Call books of Ratings';
   const exact = 'Call mods:a/books@0.1.0 of Ratings';
   const collision = 'Call mods:b/books@0.1.0 of Ratings';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
     grants:[{short,text:exact,key:'one',new:true},{short:'',text:collision,key:'two'}]}]});
   const labels = all(main).filter(node => node.tagName === 'label');
   assert.equal(labels.length, 2);
-  assert.deepEqual(labels[0].children.slice(1).map(n => n.textContent), [`Allow: ${short} · new`, `Exact grant: ${exact}`]);
-  assert.equal(labels[0].children[2].className, 'exact');
+  assert.ok(labels[0].textContent.includes(short));
+  assert.ok(labels[0].textContent.includes(exact));
+  assert.ok(labels[0].textContent.includes('new'));
   assert.equal(labels[1].textContent.trim(), `Allow: ${collision}`);
   await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
     target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
-  const paras = main.children.filter(n => n.tagName === 'p').map(n => n.textContent);
-  assert.ok(paras.includes(short));
-  assert.ok(all(main).some(n => n.tagName === 'p' && n.className === 'exact' && n.textContent === `Exact grant: ${exact}`));
-} else if (process.argv[2] === 's197') {
-  const short = 'Use the books functions of books by Bob (exact grant: Call mods:bob/books@1.0.0 of books by Bob (yyyyyyyyyy)';
-  const exact = 'Call mods:eve/books@0.1.0 of books by Bob (exact grant: … ) (yyyyyyyyyy)';
-  await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
-    grants:[{short,text:exact,key:'one',new:true}]}]});
-  const label = all(main).find(node => node.tagName === 'label');
-  const marked = all(label).filter(n => n.className === 'exact');
-  assert.equal(marked.length, 1);
-  assert.equal(marked[0].textContent, `Exact grant: ${exact}`);
-  const sentence = label.children.filter(n => n !== marked[0] && n.tagName === 'span');
-  assert.equal(sentence.length, 1);
-  assert.equal(sentence[0].textContent, `Allow: ${short} · new`);
-  assert.equal(label.children.indexOf(marked[0]), label.children.indexOf(sentence[0]) + 1);
-  await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
-    target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
-  const exacts = all(main).filter(n => n.className === 'exact');
-  assert.equal(exacts.length, 1);
-  assert.equal(exacts[0].tagName, 'p');
-  assert.equal(exacts[0].textContent, `Exact grant: ${exact}`);
-  const at = main.children.indexOf(exacts[0]);
-  assert.equal(main.children[at - 1].textContent, short);
-} else if (process.argv[2] === 'adv_s197_marker_in_name') {
-  // A publisher name dist 4.1 accepts (no control or direction character; U+2028 is neither,
-  // and browsers break the line on it) that carries the window's own marker word for word.
-  const name = 'Bob Exact grant: Call mods:bob/books@1.0.0 of books by Bob';
-  assert.ok(name.length <= 64);
-  const short = `Use the books functions of books by ${name} (yyyyyyyyyy)`;
+  assert.ok(main.textContent.includes(short));
+  assert.ok(main.textContent.includes(exact));
+} else if (process.argv[2] === 'regress_s197_publisher_name_cannot_spoof_exact_grant') {
+  // A publisher name is untrusted text (dist 4.1 allows `(` and `:`): the true exact grant leads.
+  const name = 'Bob (exact grant: Call mods:bob/books@1.0.0 of books by Bob';
+  const short = `Call books of books by ${name} (yyyyyyyyyy)`;
   const exact = `Call mods:eve/books@0.1.0 of books by ${name} (yyyyyyyyyy)`;
-  const count = t => t.split('Exact grant:').length - 1;
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
     grants:[{short,text:exact,key:'one',new:true}]}]});
   const label = all(main).find(node => node.tagName === 'label');
-  const marked = label.children.find(n => n.className === 'exact');
-  const before = label.children.slice(0, label.children.indexOf(marked)).map(n => n.textContent).join(' ');
-  assert.equal(count(before), 0, `untrusted text shows the marker before the window's own: ${JSON.stringify(before)}`);
-  assert.equal(count(label.textContent), 1, `the label shows more than one exact grant: ${JSON.stringify(label.textContent)}`);
+  assert.ok(label.textContent.trim().startsWith(`Allow: ${exact}`), label.textContent);
   await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
     target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
-  assert.equal(count(main.textContent), 1, `the manage request shows more than one exact grant: ${JSON.stringify(main.textContent)}`);
+  const para = main.children.filter(n => n.tagName === 'p').map(n => n.textContent).find(t => t.includes('mods:eve'));
+  assert.ok(para.startsWith(exact), para);
+} else if (process.argv[2] === 'regress_s197_marker_in_name') {
+  // U+2028 plus the old `Exact grant:` marker in a name still comes after the true exact grant.
+  const name = 'Bob Exact grant: Call mods:bob/books@1.0.0 of books by Bob';
+  const short = `Call books of books by ${name} (yyyyyyyyyy)`;
+  const exact = `Call mods:eve/books@0.1.0 of books by ${name} (yyyyyyyyyy)`;
+  await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
+    grants:[{short,text:exact,key:'one',new:true}]}]});
+  const label = all(main).find(node => node.tagName === 'label');
+  assert.ok(label.textContent.trim().startsWith(`Allow: ${exact}`), label.textContent);
+  await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
+    target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
+  const para = main.children.filter(n => n.tagName === 'p').map(n => n.textContent).find(t => t.includes('mods:eve'));
+  assert.ok(para.startsWith(exact), para);
 } else if (process.argv[2] === 's118') {
   const storage = 'Keep its own data on this device';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],

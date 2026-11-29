@@ -361,10 +361,7 @@ pub(crate) fn consent_grant_line(
     {
         let interface = interface.to_string();
         let target = provider_bound(provider, binds, parties);
-        line.short = format!(
-            "Use the {} functions of {target}",
-            interface_word(&interface)
-        );
+        line.short = format!("Call {} of {target}", interface_word(&interface));
     }
     line
 }
@@ -603,7 +600,7 @@ mod tests {
         let line = consent_grant_line(&grant, &binds, &parties, true, false);
         assert_eq!(
             line.short,
-            "Use the books functions of other (local) (in place of ratings (local))"
+            "Call books of other (local) (in place of ratings (local))"
         );
         assert_eq!(
             line.text,
@@ -622,7 +619,7 @@ mod tests {
 
     /// A publisher name is the publisher's own claim (dist 4.1 allows `(` and `:`): whatever
     /// the name says, the exact grant text starts with the true interface id. The layout half
-    /// (the window's marker in its own element) lives in `consent_dom.mjs s197`.
+    /// (the exact grant comes first) is `consent_dom.mjs regress_s197_*`.
     #[test]
     fn s197_true_interface_leads_exact_grant() {
         let key = "y".repeat(52);
