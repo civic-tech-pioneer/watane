@@ -1720,6 +1720,16 @@ mod tests {
             "watane-dev serve --stop --json"
         );
         assert_eq!(
+            rerun(&[
+                "serve",
+                "--profile-manager-answer",
+                "allow",
+                "--profile-change-answer",
+                "deny"
+            ]),
+            "watane-dev serve --json --profile-manager-answer allow --profile-change-answer deny"
+        );
+        assert_eq!(
             rerun(&["new", "a", "--from", "k/p@1.0.0"]),
             "watane-dev new a --from 'k/p@1.0.0' --json"
         );

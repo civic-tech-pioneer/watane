@@ -34,6 +34,25 @@ async fn ac85_channel_requires_the_exact_page_origin() {
         };
         assert_eq!(response.status(), 403);
     }
+    let mut request = format!("ws://127.0.0.1:{port}/channel")
+        .into_client_request()
+        .unwrap();
+    request
+        .headers_mut()
+        .insert("Host", format!("counter.localhost:{port}").parse().unwrap());
+    request.headers_mut().append(
+        "Origin",
+        format!("http://counter.localhost:{port}").parse().unwrap(),
+    );
+    request.headers_mut().append(
+        "Origin",
+        format!("http://counter.localhost:{port}").parse().unwrap(),
+    );
+    let error = connect_async(request).await.unwrap_err();
+    let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
+        panic!("expected an HTTP refusal: {error}");
+    };
+    assert_eq!(response.status(), 403);
 }
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'";

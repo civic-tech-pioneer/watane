@@ -189,7 +189,7 @@ accounts, the tools, the requests, the consents and the errors are in
 
 | From | To | Through |
 |---|---|---|
-| page | its own mod | `watane.js`: `call(fn, args)` and `on(fn)`, over `/call` and `/events` on the origin of the mod |
+| page | its own mod | `watane.js`: `call(fn, args)` and `on(fn)`, over `/channel` on the origin of the mod |
 | mod | host | the WIT interfaces of section 4 |
 | mod | mod | WIT imports that the host links and grants; events |
 | agent | host | MCP at `/mcp/<toolset>`, with a token |
