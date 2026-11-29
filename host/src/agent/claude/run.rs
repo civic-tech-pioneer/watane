@@ -1505,7 +1505,13 @@ mod join_tests {
                 .unwrap();
             let deadline_age_at_release = rig.giveup.get().unwrap().elapsed();
             rig.release.as_ref().unwrap().send(vec![]).unwrap();
-            let writer_join = rig.end(Duration::from_secs(5));
+            // Do not use Rig::end: it moves giveup five seconds into the
+            // future, undoing the expired deadline this test set above.
+            rig.release.take();
+            rig.session.close_queue();
+            let join_started = std::time::Instant::now();
+            rig.writer.take().unwrap().join().unwrap();
+            let writer_join = join_started.elapsed();
 
             let mut left = vec![];
             reader.read_to_end(&mut left).unwrap();

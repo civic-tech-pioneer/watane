@@ -1223,6 +1223,7 @@ mod real {
     fn shell_quote(path: &Path) -> String {
         format!("'{}'", path.display().to_string().replace('\'', "'\"'\"'"))
     }
+
     #[test]
     fn ac1_e2e_first_push_creates_both_repositories_and_names_the_mod_repository() {
         let r = Real::new();
