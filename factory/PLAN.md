@@ -26,6 +26,16 @@ Issues, guards and flakes first: #85 (fake-Claude deny fixture flake), #87 (host
 
 Touches: `host/`, `dev/`. Constraints: no file S183 edits (`factory/decisions/LOG.md`, `spec/`, `dist/TECHNICAL.md`, `net/TECHNICAL.md`); no WIT change beyond a doc comment (#88); no interface or error-code change (#89 names a code only if one exists; else propose it in the PR body); no weaker check; #84 (Door C) and #64, #65 (interface or format) stay out. Protects: *guard* (the flakes), *polish* (the rest).
 
+### S189: watane upkeep, app flakes and dist, log, install leftovers (second upkeep lane)
+
+Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 3 (last two handed out: S188 codex, S187 codex). Reviewer codex. Exempt from size (upkeep). spec-check not run: no new rule, only leftovers. A second watane upkeep beside S185 (rule: one per project), because no main line has a free slice: agentic-harness's order of work is complete (stage F, S170), watane's step 11 runs serially in watane-factory behind S186, and JF2 waits on the human's V7 decision. Folders are disjoint from S185 (host, dev, `app/TECHNICAL.md`, `app/ui/app.js`). Gate scan: no human gate on these issues; the main line's gates stand under watane-factory's Waiting on the human.
+
+Issues, flakes first: #136 and #135 (app driver flakes on macOS: read the window diagnostics S178 added in the CI runs since, name the cause in each issue and fix it; if no failure has shown since, leave the issue open with what was checked), #189 (`app/src/confirm.rs` ac5_s81 flake); then #196 (dist 5.9 wording), #104 (log: drop entries of channels no index lists), #99 (install: stale journal of a moved home; the `--status | head -1` broken pipe), #101 (install: S55 VM consent and `clean_mac` without `target/release`: make the check build what it needs or skip with a reason; the VM part stays a known limit).
+
+Outcomes: each issue's own check; the PR body lists `Fixes #<n>` per fixed issue; an issue already fixed on main is closed with the commit that fixed it; CI green on all three OSes.
+
+Touches: `app/src/`, `app/tests/`, `dist/`, `log/`, `install/`. Constraints: edit neither `app/TECHNICAL.md` nor `app/ui/app.js` (S185 holds them), nothing in `host/` or `dev/`; no interface or format change (a needed one goes back as `BLOCKED`); #192 (dev) stays for the next upkeep after S185. Protects: *guard* (the flakes), *polish* (the rest).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
