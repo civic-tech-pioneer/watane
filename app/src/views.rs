@@ -2,9 +2,8 @@
 //! The consent window's `Destroyed` handler is one of the two callers of
 //! `Broker::answer`.
 
-use crate::consent::{Answer, AskId};
+use crate::consent::Answer;
 use crate::{AppState, CmdError};
-use std::sync::Mutex;
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 pub const DROP_ENTER_JS: &str = "document.body.classList.add('dropping')";
@@ -173,27 +172,8 @@ pub(crate) fn close_mod(app: &tauri::AppHandle, local: &str) -> Result<(), CmdEr
     }
     Ok(())
 }
-// A consent instance gives up the label only if it still owns it (S178, #135
-// and #136). tauri frees the label `consent` before the old instance's own
-// Destroyed handler runs (tauri-2 manager `on_window_close`, which its own
-// source says runs before the window event handlers), and macOS delivers that
-// event late, so the successor can already hold `consent_id` and the driver's
-// loaded flag when the old handler runs. Clearing them blindly makes the next
-// `sync_consent` close the successor, which drops an eval in flight on it
-// ("channel is empty and sending half is closed"). True when `id` owned it.
-fn release_consent(slot: &Mutex<Option<AskId>>, id: &AskId) -> bool {
-    let mut held = slot
-        .lock()
-        .expect("lock poisoned: another thread panicked while holding it");
-    if held.as_ref() == Some(id) {
-        *held = None;
-        return true;
-    }
-    false
-}
-// Runs on the event loop. A successor may open before the old instance's
-// Destroyed handler runs; that handler releases only what the old one owns, so
-// an old window never closes or denies a successor.
+// Runs on the event loop. A successor is created only after Destroyed, so an
+// old window cannot deny its successor or collide with its label.
 pub(crate) fn sync_consent(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
     if state.failed.get().is_some() {
@@ -235,9 +215,11 @@ pub(crate) fn sync_consent(app: &tauri::AppHandle) {
             let h = app.clone();
             w.on_window_event(move |event| {
                 if matches!(event, WindowEvent::Destroyed) {
-                    if release_consent(&h.state::<AppState>().consent_id, &id) {
-                        unloaded(&h, "consent");
-                    }
+                    unloaded(&h, "consent");
+                    *h.state::<AppState>()
+                        .consent_id
+                        .lock()
+                        .expect("lock poisoned: another thread panicked while holding it") = None;
                     // Answer off the main thread: run_on_main_thread called on
                     // the main thread runs at once, which would open the
                     // successor while this window still owns the label.
@@ -329,22 +311,6 @@ pub(crate) fn install_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AskId, Mutex};
-
-    #[test]
-    fn ac2_s178_an_old_instances_destroyed_never_clears_its_successor() {
-        let old = serde_json::from_str::<AskId>("\"old\"").unwrap();
-        let new = serde_json::from_str::<AskId>("\"new\"").unwrap();
-        // The successor opened first; the old instance's Destroyed comes after.
-        let slot = Mutex::new(Some(new.clone()));
-        assert!(!super::release_consent(&slot, &old));
-        assert_eq!(*slot.lock().unwrap(), Some(new.clone()));
-        // The owner still releases its own label, once.
-        assert!(super::release_consent(&slot, &new));
-        assert_eq!(*slot.lock().unwrap(), None);
-        assert!(!super::release_consent(&slot, &new));
-    }
-
     #[test]
     fn ac5_s90_only_main_disables_background_throttling() {
         let source = include_str!("views.rs")

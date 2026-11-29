@@ -270,10 +270,7 @@ WebviewWindowBuilder::new(app, "consent", WebviewUrl::App("consent.html".into())
 Then `set_focus()` and
 `request_user_attention(Some(UserAttentionType::Critical))`. On
 `WindowEvent::Destroyed` of `consent` while its request is open, the app
-answers `Deny` (APP-F-18). tauri frees the label before the old instance's
-Destroyed handler runs, so a successor can already own `consent_id`: that
-handler clears `consent_id` and the driver's loaded flag only if it still
-owns them, and never closes or denies a successor.
+answers `Deny` (APP-F-18).
 
 ### 5.3 Main window
 

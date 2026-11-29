@@ -1821,16 +1821,19 @@ journey can change a grant before the page consumes that answer. The earlier
 test intercepted `fetch('/call')`; S172 pages use `/channel`, so that hook no
 longer held the response and the journey timed out on macOS.
 
-- S178 (#136, #135, macOS flakes): both tests failed with `channel is empty and
-  sending half is closed` from a driver eval of `consent` right after a first
-  consent was answered. Named cause: the consent window's `Destroyed` handler
-  (`views.rs`, `release_consent`) cleared `consent_id` and the driver's loaded
-  flag unconditionally, but tauri frees the label `consent` before an old
-  instance's own handlers run (tauri `manager::on_window_close`), and macOS
-  delivers Destroyed late, so a successor could already own both; the next
-  `sync_consent` then closed the successor under the test's eval and the dropped
-  callback surfaced as that error. The handler now releases only what it owns
-  (unit test `views::tests::ac2_s178_...`). Not reproduced on Linux (Xvfb
-  closes the old window before the next request arrives: traced, 0 of 8 loaded
-  runs), so macOS CI is the final check. A failed driver op now reports its op,
-  label and script (`tests/support/driver.rs`, `driver.rs`).
+- S178 (#136, #135, macOS flakes): cause not established. Both tests failed with
+  `channel is empty and sending half is closed` (a driver eval whose callback
+  was dropped). Ruled out: (1) a successor consent holding `consent_id` before
+  the old instance's `Destroyed` handler runs. tauri-runtime-wry-2.12.3
+  `lib.rs:4211-4231` frees the label (via tauri-2.12.5 `app.rs:2708-2714` ->
+  `manager::on_window_close`) and runs the window's listeners in one synchronous
+  dispatch, and `sync_consent`, the only creator, returns early while the label
+  exists; a 117-open trace under Xvfb agreed. (2) wry's `pending_scripts` path
+  (`wkwebview/mod.rs:783`, callback dropped before first commit): every
+  evaluated window is first waited to `Finished`. The close gap (webview dropped
+  at close, label kept until Destroyed, `lib.rs:4384`/`3649`) is real, but no
+  step of either test evals in it. Not reproduced on Linux. This slice ships
+  diagnostics only: a driver eval with no result says "eval on <label> gave no
+  result", and a failed op panics with its op, label and script
+  (`tests/support/driver.rs`), so the next macOS failure names its window. The
+  issues stay open until then.
