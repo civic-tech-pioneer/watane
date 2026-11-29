@@ -131,11 +131,18 @@ fn ac4_real_preview_serves_page_and_csp() {
     let (headers, body) = get(&v, "");
     assert!(headers.starts_with("HTTP/1.1 200"));
     assert_eq!(body, fs::read(m.dir.join("ui/index.html")).unwrap());
-    let csp = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'";
-    assert!(
-        headers
-            .to_lowercase()
-            .contains(&format!("content-security-policy: {csp}"))
+    let csp = format!(
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws://hello.localhost:{}; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'",
+        port(&v)
+    );
+    let line = headers
+        .lines()
+        .find(|l| l.to_lowercase().starts_with("content-security-policy:"))
+        .unwrap_or_else(|| panic!("no CSP header in:\n{headers}"));
+    assert_eq!(
+        line.split_once(':').unwrap().1.trim(),
+        csp,
+        "headers:\n{headers}"
     );
     let html = String::from_utf8(body).unwrap();
     assert!(html.contains("<script src=\"app.js\"></script>"));
