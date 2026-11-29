@@ -307,7 +307,11 @@ cleanup is left. So a failure or a kill at any step before the commit leaves
 a state that the next run takes for the old install, never for foreign
 files (INST-F-20, INST-S-14, 32, 33).
 
-0. **Recover and clean.** For each file `<prefix>/share/watane/journal.<n>`
+0. **Recover and clean.** This is the first step of the replacement phase,
+   after download, checksum verification and the foreign-file check. A failure
+   before this phase does not claim the installed version still works: an
+   earlier interrupted run may still need recovery. For each file
+   `<prefix>/share/watane/journal.<n>`
    (`<n>` digits only, a regular file) whose process is dead (`kill -0 <n>`
    fails) or is this script's own pid: if `receipt.new.<n>` still exists,
    undo it as in step 4 (below), with `<n>` in place of `<pid>`; if not, the

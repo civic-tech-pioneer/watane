@@ -60,6 +60,25 @@ fn recovery_callers_obey_the_destination_check() {
             "#,
             ),
             (
+                "undo_new_entry",
+                r#"
+                denied=$bin
+                undo_swap "$pid"
+                test -f "$bin" && echo 'denied new entry retained'
+            "#,
+            ),
+            (
+                "undo_old_entry",
+                r#"
+                denied=$bin
+                : >"$bin.old.$pid"
+                cp "$RECEIPT.new.$pid" "$RECEIPT"
+                printf 'old %s\nmoved %s\n' "$bin" "$bin" >"$SHAREW/journal.$pid"
+                undo_swap "$pid"
+                test -f "$bin.old.$pid" && echo 'denied old entry retained'
+            "#,
+            ),
+            (
                 "stale_receipt",
                 r#"
                 denied=$RECEIPT
@@ -119,6 +138,12 @@ fn recovery_callers_obey_the_destination_check() {
     let undo = case(&units, "undo_receipt");
     assert_eq!(undo.code, 0, "{undo:?}");
     assert!(!undo.has_out_line("entered undo journal"), "{undo:?}");
+    let denied_new = case(&units, "undo_new_entry");
+    assert_eq!(denied_new.code, 0, "{denied_new:?}");
+    assert!(denied_new.has_out_line("denied new entry retained"), "{denied_new:?}");
+    let denied_old = case(&units, "undo_old_entry");
+    assert_eq!(denied_old.code, 0, "{denied_old:?}");
+    assert!(denied_old.has_out_line("denied old entry retained"), "{denied_old:?}");
     for name in ["stale_receipt", "stale_entry"] {
         let result = case(&units, name);
         assert_eq!(result.code, 0, "{result:?}");
