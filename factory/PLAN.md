@@ -29,7 +29,7 @@ Touches: `host/`, `app/`, `dev/`, `pkg/`, their `TECHNICAL.md`. Interfaces: `age
 
 ### S177: watane upkeep, the installer and log polish (upkeep lane)
 
-Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: watane-factory S176 claude, watane S175 codex); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b88c4-9304-83eb-9f6e-84cb80793070 on GPT-6 Sol, 02:12 UTC). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers and known-limit lines. No guard or flake is open outside S172's folders (the host and app flakes #136, #135, #87, #85 wait for S172); #62 waits too (it edits host and app TECHNICAL).
+Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: watane-factory S176 claude, watane S175 codex); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b88c4-9304-83eb-9f6e-84cb80793070 on GPT-6 Sol, 02:12 UTC). BLOCKED 02:20 UTC: the Codex environment has no cargo, so no gate could run. Continued by Claude (routine `trig_018mRCwCNpZsqZA7ZsiNcUJt`, 02:25 UTC) from the branch; builder now claude by rule 4 (Codex side cannot build Rust); reviewer codex (a review needs no cargo; CI runs the suites). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers and known-limit lines. No guard or flake is open outside S172's folders (the host and app flakes #136, #135, #87, #85 wait for S172); #62 waits too (it edits host and app TECHNICAL).
 
 Issues: #95, #96, #97, #98, #100 (install: user-sim and review leftovers of S50b to S135; check each sub-point on main first, close what already holds with the commit or line that holds it), #161 and #162 (log TECHNICAL 4.7 and 7, S175 r2 polish). Outcomes: each sub-point fixed with its check (a red test first where it is behaviour, the line where it is wording), or recorded as a known limit with why, or closed with evidence; `factory/check.sh` and CI green; the PR body lists `Fixes #n` per issue it closes.
 
@@ -55,6 +55,8 @@ that subsystem's next slice a test-cost slice.
 | pkg | 8 s | not measured | main `393ae6c` (MAIN PASS), integration binary, load ~10 to 17 |
 
 ## Waiting on the human
+
+- (2026-11-29, Deputy Rock) **Cargo in the Codex `watane` environment.** Third time its tasks had no Rust toolchain (S162 r2, S167 r2, S177 build), so a Codex build team cannot run any gate in watane or watane-factory, and rule 3 (Codex builds two in three) falls back to Claude each time. The environment and its setup script are an account setting: could you add rustup (stable plus the `nightly` rustfmt) and `cargo-hakari` to its setup, and watane-dev for watane-factory? Until then Rust slices build on Claude and Codex reviews.
 
 - (2026-11-25, deputy-5, S122 merged: agentic-harness stage E's watane half is done) **A real judge account for V7.** (2026-11-27, Deputy Paper: stale for stage E, which merged as agentic-harness S127 on 2026-11-26 with Jev as its judge, PR civic-tech-pioneer/agentic-harness#56; N5 decided (a) by the human 2026-11-27, agentic-harness PLAN fc09fb3.) Stage E's checked provider (agentic-harness) needs a judge service the provider can call with a key Alice enters; nothing in the factory can open one (an account is the human's). Which judge (Jev or another), and may the factory use a key of yours in its cloud tests? Blocks agentic-harness stage E, so step 6's JF1.
 
