@@ -3255,8 +3255,11 @@ not keep a credential from a mod on their own. Three rules do:
 **The run.**
 
 - Fixed arguments: `-p --input-format=stream-json --output-format=stream-json
-  --verbose --restricted --strict-mcp-config --system-prompt-snapshot=off` and
-  the host's `--settings=`. Never `--safe-mode`, `--bare`, `--plugin-url`,
+  --verbose --restricted --strict-mcp-config --system-prompt-snapshot=off
+  --setting-sources=` and the host's `--settings=`. The empty `--setting-sources=`
+  loads no user, project or local settings file, so the participant's own plugins,
+  agents, hooks and allow rules never reach a mod's session; the host's
+  `--settings=` is the only settings `claude` reads. Never `--safe-mode`, `--bare`, `--plugin-url`,
   `--worktree`, `--bg`, `--cloud`, `--remote-control`, `--chrome`, `--ide`,
   `--file`, `--betas`, `auto` or a bypass mode (N2, the human, 2026-11-20:
   `auto` stays out).
@@ -3314,7 +3317,7 @@ not keep a credential from a mod on their own. Three rules do:
    or not, kills the group and ends the stream `mismatch "init"`.
    Claude Code's own agents are the built-in `agentType`s of 2.1.330: `general-purpose`,
    `statusline-setup`, `Explore`, `Plan`, `claude-code-guide`, `claude`, `fork`, `worker`,
-   `comment-thread-analyst` (`src/agent/claude/init.rs`). Fail-closed: a user's or a
+   `comment-thread-analyst`, `web-fetch` (`src/agent/claude/init.rs`). Fail-closed: a user's or a
    project's agent, or a built-in one that a later version adds, is `mismatch(agents)`
    until it is named here (validator of S99).
 4. Then each stdout line becomes an item:

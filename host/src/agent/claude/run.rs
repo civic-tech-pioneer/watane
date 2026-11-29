@@ -883,6 +883,9 @@ impl Job {
             "--restricted",
             "--strict-mcp-config",
             "--system-prompt-snapshot=off",
+            // No user, project or local settings: the participant's plugins, agents, hooks and
+            // allow rules never reach a mod's session (19.3, The run).
+            "--setting-sources=",
         ]
         .map(str::to_owned)
         .to_vec();

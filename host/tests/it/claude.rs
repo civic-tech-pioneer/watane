@@ -205,7 +205,7 @@ fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment()
     );
     let args = rig.entries("ARG");
     assert_eq!(
-        args[..7],
+        args[..8],
         [
             "-p",
             "--input-format=stream-json",
@@ -213,24 +213,25 @@ fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment()
             "--verbose",
             "--restricted",
             "--strict-mcp-config",
-            "--system-prompt-snapshot=off"
+            "--system-prompt-snapshot=off",
+            "--setting-sources="
         ]
     );
-    assert!(args[7].starts_with("--settings={"));
+    assert!(args[8].starts_with("--settings={"));
     assert_eq!(
-        args[8..11],
+        args[9..12],
         [
             "--model=sonnet",
             "--tools=Read",
             "--permission-prompts=none"
         ]
     );
-    let plugin = args[11].strip_prefix("--plugin-dir=").unwrap();
+    let plugin = args[12].strip_prefix("--plugin-dir=").unwrap();
     let plugin = Path::new(plugin);
     assert_eq!(plugin.file_name().unwrap(), "watane-run");
     assert!(plugin.starts_with(home.join("runs")));
     assert!(plugin.join(".claude-plugin/plugin.json").is_file());
-    assert_eq!(args.len(), 12);
+    assert_eq!(args.len(), 13);
     // The program's own working folder, the group and its pid record.
     assert_eq!(
         rig.entries("CWD"),
