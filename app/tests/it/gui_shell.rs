@@ -872,20 +872,25 @@ fn regress_s113_consent_dom_keeps_exact_grants_visible() {
 fn regress_s197_publisher_name_cannot_spoof_exact_grant() {
     assert!(
         std::process::Command::new("node")
-            .args(["tests/support/consent_dom.mjs", "s197"])
+            .args([
+                "tests/support/consent_dom.mjs",
+                "regress_s197_publisher_name_cannot_spoof_exact_grant"
+            ])
             .status()
             .unwrap()
             .success()
     );
 }
 
-/// A publisher name (dist 4.1 text rules) can hold `U+2028` and the words `Exact grant:`, so
-/// the window still shows a forged exact grant before its own `.exact` element.
+/// A name with `U+2028` and `Exact grant:` still shows the true exact grant first.
 #[test]
-fn adv_s197_name_carries_exact_grant_marker() {
+fn regress_s197_marker_in_name_cannot_spoof_exact_grant() {
     assert!(
         std::process::Command::new("node")
-            .args(["tests/support/consent_dom.mjs", "adv_s197_marker_in_name"])
+            .args([
+                "tests/support/consent_dom.mjs",
+                "regress_s197_marker_in_name"
+            ])
             .status()
             .unwrap()
             .success()
