@@ -83,7 +83,7 @@ trap 'on_signal 141' PIPE
 TMP=$TMPDIR
 ARCHIVE=fixture
 RELEASE=0.1.0
-printf 'abc fixture\n' >"$TMP/SHA256SUMS"
+printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa fixture\n' >"$TMP/SHA256SUMS"
 {body}
 "#
                     ),
