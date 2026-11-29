@@ -109,6 +109,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 
+- 2026-11-29 (Deputy Rock, S185, rung 1): #89 keeps `internal` for a removal timeout; a busy-mod error code is a later interface slice (Door C), #89 stays open. S185 may touch `app/ui/app.js` for #90 only. Clause: the sketch's "no interface or error-code change". Undo: the interface slice.
 - 2026-11-29 (Deputy Rock, S182 r1): accepted as out of scope (spec TECHNICAL 6, Not protected, same-user attacker): the installer's checksum "got" line can show control bytes from a locally replaced checksum tool. Undo: filter that line through show_err.
 - 2026-11-29 (Deputy Scissors, S181 merge): accepted, each needing a scheduling race, two invalid inputs together, or a same-user attacker (spec TECHNICAL 6 "Not protected"): net light.rs single-flight test bounded by 3 s, not an exact signal; dev check's early return on a host-WIT link hides a second hidden-folder finding; dev check's metadata-to-open race. P1.1 filed as #182; #63 closed not planned. Undo: an exact test signal; collect both findings; open by handle.
 - 2026-11-29 (Deputy Scissors, agentic-harness S180 r2, stalled): F2.2 fixed narrowly (held input dropped at every turn end); F2.1 accepted as a known limit (a Stop can leave one row "Allowed" after a short allow raced its ask; the call never runs), agentic-harness TECHNICAL 18.6. User-sim by source review (no watane-dev in the cloud). Undo: link a short decision to its ask.
