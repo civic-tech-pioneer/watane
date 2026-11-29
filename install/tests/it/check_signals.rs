@@ -154,14 +154,26 @@ fn ac2_a_signalled_child_status_has_no_cause() {
 fn ac2_checksum_lines_need_only_builtins() {
     for shell in shells() {
         for (lines, code, cause) in [
-            ("abc other\n", 4, "SHA256SUMS has no line for fixture"),
             (
-                "abc fixture\nabc fixture\n",
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa other\n",
+                4,
+                "SHA256SUMS has no line for fixture",
+            ),
+            (
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa fixture\naaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa fixture\n",
                 4,
                 "SHA256SUMS has more than one line for fixture",
             ),
-            ("other other\n\tabc\tfixture", 0, ""),
-            ("bad fixture\n", 4, "checksum mismatch for fixture"),
+            (
+                "other other\n\taaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\tfixture",
+                0,
+                "",
+            ),
+            (
+                "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb fixture\n",
+                4,
+                "checksum mismatch for fixture",
+            ),
         ] {
             let out = fixture(
                 shell,
@@ -171,7 +183,7 @@ TMP=$TMPDIR
 ARCHIVE=fixture
 RELEASE=0.1.0
 printf '%s' '{lines}' >"$TMP/SHA256SUMS"
-shasum() {{ printf 'abc  fixture\n'; }}
+shasum() {{ printf 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa  fixture\n'; }}
 PATH=/nonexistent
 verify_archive
 "#
