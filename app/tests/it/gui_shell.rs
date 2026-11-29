@@ -869,6 +869,17 @@ fn regress_s113_consent_dom_keeps_exact_grants_visible() {
 }
 
 #[test]
+fn regress_s197_publisher_name_cannot_spoof_exact_grant() {
+    assert!(
+        std::process::Command::new("node")
+            .args(["tests/support/consent_dom.mjs", "s197"])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
 fn ac5_s37_page_dom_pick_and_focus_gate() {
     assert!(
         std::process::Command::new("node")

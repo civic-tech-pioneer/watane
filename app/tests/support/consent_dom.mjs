@@ -103,11 +103,35 @@ if (process.argv[2] === 's82') {
     grants:[{short,text:exact,key:'one',new:true},{short:'',text:collision,key:'two'}]}]});
   const labels = all(main).filter(node => node.tagName === 'label');
   assert.equal(labels.length, 2);
-  assert.equal(labels[0].textContent.trim(), `Allow: ${short} (exact grant: ${exact}) · new`);
+  assert.deepEqual(labels[0].children.slice(1).map(n => n.textContent), [`Allow: ${short} · new`, `Exact grant: ${exact}`]);
+  assert.equal(labels[0].children[2].className, 'exact');
   assert.equal(labels[1].textContent.trim(), `Allow: ${collision}`);
   await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
     target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
-  assert.ok(all(main).some(n => n.tagName === 'p' && n.textContent === `${short} (exact grant: ${exact})`));
+  const paras = main.children.filter(n => n.tagName === 'p').map(n => n.textContent);
+  assert.ok(paras.includes(short));
+  assert.ok(all(main).some(n => n.tagName === 'p' && n.className === 'exact' && n.textContent === `Exact grant: ${exact}`));
+} else if (process.argv[2] === 's197') {
+  const short = 'Use the books functions of books by Bob (exact grant: Call mods:bob/books@1.0.0 of books by Bob (yyyyyyyyyy)';
+  const exact = 'Call mods:eve/books@0.1.0 of books by Bob (exact grant: … ) (yyyyyyyyyy)';
+  await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
+    grants:[{short,text:exact,key:'one',new:true}]}]});
+  const label = all(main).find(node => node.tagName === 'label');
+  const marked = all(label).filter(n => n.className === 'exact');
+  assert.equal(marked.length, 1);
+  assert.equal(marked[0].textContent, `Exact grant: ${exact}`);
+  const sentence = label.children.filter(n => n !== marked[0] && n.tagName === 'span');
+  assert.equal(sentence.length, 1);
+  assert.equal(sentence[0].textContent, `Allow: ${short} · new`);
+  assert.equal(label.children.indexOf(marked[0]), label.children.indexOf(sentence[0]) + 1);
+  await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
+    target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
+  const exacts = all(main).filter(n => n.className === 'exact');
+  assert.equal(exacts.length, 1);
+  assert.equal(exacts[0].tagName, 'p');
+  assert.equal(exacts[0].textContent, `Exact grant: ${exact}`);
+  const at = main.children.indexOf(exacts[0]);
+  assert.equal(main.children[at - 1].textContent, short);
 } else if (process.argv[2] === 's118') {
   const storage = 'Keep its own data on this device';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
