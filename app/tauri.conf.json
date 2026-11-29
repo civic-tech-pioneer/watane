@@ -1,6 +1,6 @@
 {
   "productName": "watane",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "identifier": "org.watane.app",
   "build": {
     "frontendDist": "ui"
