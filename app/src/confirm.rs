@@ -1318,7 +1318,10 @@ mod tests {
         assert!(first.short.is_empty());
         assert!(second.short.is_empty());
         assert_ne!(first.text, second.text);
-        assert_eq!(mods[2].grants[0].short, "Call scores of ratings (local)");
+        assert_eq!(
+            mods[2].grants[0].short,
+            "Use the scores functions of ratings (local)"
+        );
     }
 
     #[test]

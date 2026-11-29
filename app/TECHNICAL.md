@@ -206,8 +206,13 @@ no interface, host or provider.
   (not `the events events`). Example:
   `Call books of Reading list by Alice`. Install and grant consent keep `text` visible for every grant
   because the participant decides on the exact words (APP-F-77). A Call
-  line may also show the short wording beside it, retaining the full
-  provider and binding labels. If a Call short form repeats anywhere in
+  line in the consent window reads `Use the {interface} functions of
+  {target}` (the interface word as above, the target with its binding
+  labels) and the window shows it as `Allow: <short> (exact grant:
+  <text>)`, the exact words after the sentence; the manage request's
+  paragraph is `<short> (exact grant: <text>)`. A line with no short form
+  reads `Allow: <text>`. The manager's `grant_short` keeps `Call {interface} of
+  {provider}`. If a Call short form repeats anywhere in
   the same view, those lines show the exact wording alone. `GrantLine.short` is
   `#[serde(default)]`; an empty `short` renders `text`.
 
