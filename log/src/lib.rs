@@ -309,6 +309,14 @@ impl Log {
         tx.commit()?;
         Ok(())
     }
+    /// Remove all stored entries and fork evidence of a channel no longer needed by a reader.
+    pub fn forget(&self, author: &PublicKey) -> Result<(), Error> {
+        let mut inner = self.lock();
+        if inner.identity() == Some(*author) {
+            return Err(Error::IdentityInUse(*author));
+        }
+        store::forget(&mut inner.db, author)
+    }
     pub fn channels(&self) -> Result<Vec<PublicKey>, Error> {
         store::channels(&self.lock().db)
     }
