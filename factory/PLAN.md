@@ -17,16 +17,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S172: stage F, watane's half: a client mod asks for a profile (F-P2, main line)
-
-Sketched 2026-11-28 by Deputy Paper. Builder codex by rule 3 (last two handed out: S171 claude, S170 claude); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b3077-1438-83eb-8288-6a8bba68207d on GPT-6 Sol, 19:55 UTC). BLOCKED 19:57 UTC (page connection binding), answered 21:35 UTC at rung 2 (D001) as a follow-up on the same task. DELIVERED 30c4b622 (PR #145 out of draft); CI red on test (macos-26) only: app `manage::ac1_manage_calls_settle_across_grant_notification` times out waiting for the mod-manager page (the builder could not run the app suite); sent to the same Codex task as F0.ci 23:20 UTC. F0.ci fixed at a804e56e, CI green. Review r1 (Claude) routine `trig_01BcHgKbCEYdo8gR1paCdZ4X` 23:52 UTC (adversary: consent boundary; judged against D001). r1 (Claude): 2/8, changes (2): F1.1 dev preview reuse keeps fake answers, F1.2 channel drops bad calls unanswered; R1.1 and R1.2 accepted by the deputy (host 14, 19.7). Answer r1 sent to the same Codex task 01:14 UTC; pushed 0bbc1ea4, CI green; review r2 (Claude) routine `trig_01HUbbEVSH4Vo4dSs64bM7xc` 01:41 UTC. Its merge unblocks agentic-harness S170 (approved, held for AGT-J7 on the real host).
-
-Story: a client mod asks to use one of Alice's agent profiles; watane asks Alice in its own consent window, with the app's words for each of the three kinds, and she allows or denies; the manager's lease shows "End". This is agentic-harness TECHNICAL 17 row F-P2, the accepted S151-H contract of its section 15: `agent-access`, `caller.connection`, the three kinds of `Confirm::consent`, the app's words and the lease's "End", dev's fake answers.
-
-Outcomes: agentic-harness case 85 (the refusal with no access set) on the real host; Alice sees each of the three questions in the app and her answer reaches the caller; `watane-dev` answers the questions with fakes for a mod's tests; a mod that did not import `agent-access` cannot ask; `factory/check.sh` and CI green.
-
-Touches: `host/`, `app/`, `dev/`, `pkg/`, their `TECHNICAL.md`. Interfaces: `agent-access` and `caller.connection` exactly as agentic-harness TECHNICAL 15 writes them (agentic-harness S170 builds against them beside this slice); a change goes back to the deputy as `BLOCKED`. Constraints: leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (another session has uncommitted work there on the Mac). Boundary: consent, so the adversary runs. spec-check not run: S151's reviewed design and the human's S151-H answer.
-
 ### S177: watane upkeep, the installer and log polish (upkeep lane)
 
 Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: watane-factory S176 claude, watane S175 codex); reviewer claude. In flight (cloud, builder codex, Codex task https://chatgpt.com/local/6b0b88c4-9304-83eb-9f6e-84cb80793070 on GPT-6 Sol, 02:12 UTC). BLOCKED 02:20 UTC: the Codex environment has no cargo, so no gate could run. Continued by Claude (routine `trig_018mRCwCNpZsqZA7ZsiNcUJt`, 02:25 UTC) from the branch; builder now claude by rule 4 (Codex side cannot build Rust); reviewer codex (a review needs no cargo; CI runs the suites). Exempt from size (upkeep). spec-check not run: no new rule, only leftovers and known-limit lines. No guard or flake is open outside S172's folders (the host and app flakes #136, #135, #87, #85 wait for S172); #62 waits too (it edits host and app TECHNICAL).
@@ -109,6 +99,8 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+
+- 2026-11-29 (Deputy Rock, S172 r2): R2.1 and R2.2 accepted (a dev answers record left stale by a failed write, an interrupt or two concurrent `serve` runs: two unusual events, the maker the only actor); one line in dev TECHNICAL 18.4 or the five-line fix, in #167. Undo: the fix.
 
 - 2026-11-29 (Deputy Rock, S175 r1): #104 out of the slice, left open (its fix needs a log `forget` API, against the sketch's "no interface change"). Accepted, each in log TECHNICAL 4.7 known limits: #94 Windows identity and store opened by path (same user, outside spec TECHNICAL 6); #117 note 3, a failed second restore clears the pending identity's marker (two unusual events); #117 note 1, a `MoveFileExW` misreport. Undo: handle-relative Windows FFI; restore the earlier marker row on a failed key write.
 
