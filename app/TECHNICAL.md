@@ -2828,7 +2828,10 @@ N10).
   later mod with the same identity starts with no key. Startup also cleans up
   orphaned files. The next start deletes each file of
   `<home>/app/accounts/judge/` whose identity no installed mod has
-  (startup step 6.3).
+  (startup step 6.3). The cleanup
+  fails closed: a `judge` folder with a mode wider than 0700, or an I/O error
+  in the cleanup, fails step 6.3 and the app starts failed (APP-F-2). Only a
+  local program of the same user can cause it (S122, 2026-11-25).
 - **`AccountSource::judge(provider)`** returns the stored `{key, origin}` for
   that exact identity, or `AccountError::NoAccount`; it never matches by prefix or
   case-folding. A file whose `origin` field does not parse again by `watane_host::judge_origin`, or a mode wider than 0600, is `AccountError::NoAccount`.
