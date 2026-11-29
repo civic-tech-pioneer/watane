@@ -373,8 +373,15 @@ fn wit_functions(dir: &Path) -> std::collections::BTreeMap<String, Vec<String>> 
         let mut word = String::new();
         let chars: Vec<char> = text.chars().chain(Some(' ')).collect();
         for (i, &c) in chars.iter().enumerate() {
-            // A `:` inside `mods:name` joins the word; one after `name` (`name: func`) does not.
-            let joins = c == ':' && chars.get(i + 1).is_some_and(|n| n.is_alphanumeric());
+            // A `:` inside `mods:name` joins the word; one after `name` (`name: func`, `name:func`)
+            // does not: `func` and `async` are keywords, never a package or interface name.
+            let joins = c == ':' && {
+                let next: String = chars[i + 1..]
+                    .iter()
+                    .take_while(|n| n.is_alphanumeric() || **n == '-')
+                    .collect();
+                !next.is_empty() && next != "func" && next != "async"
+            };
             if c.is_alphanumeric() || "-_%@.".contains(c) || joins {
                 word.push(c);
                 continue;
@@ -939,23 +946,23 @@ mod tests {
     #[test]
     fn ac4_fake_of_an_uncalled_import_is_checked_against_its_wit() {
         let temp = tempfile::tempdir().unwrap();
-        let deps = temp.path().join("wit/deps/reading-list");
+        let deps = temp.path().join("wit/deps/func-list");
         fs::create_dir_all(&deps).unwrap();
         fs::write(
             deps.join("world.wit"),
-            "package mods:reading-list@0.1.0;\ninterface books {\n  /// all: func() -> u8;\n  all: func() -> list<string>;\n  %list: func() -> list<string>;\n  record r { a: func-ish }\n}\nworld w { import books; }\n",
+            "package mods:func-list@0.1.0;\ninterface books {\n  /// all: func() -> u8;\n  all: func() -> list<string>;\n  %list: func() -> list<string>;\n  tight:func();\n  record r { a: func-ish }\n}\nworld w { import books; }\n",
         )
         .unwrap();
         // No logic.wasm: the component adds nothing, the WIT is enough.
         let interfaces = imported_functions(temp.path());
-        assert_eq!(interfaces["mods:reading-list/books"], ["all", "list"]);
+        assert_eq!(interfaces["mods:func-list/books"], ["all", "list", "tight"]);
         let bad =
-            parse(r#"{"fakes":{"mods:reading-list/books":{"al":["x"]}},"steps":[{"call":"a.b"}]}"#)
+            parse(r#"{"fakes":{"mods:func-list/books":{"al":["x"]}},"steps":[{"call":"a.b"}]}"#)
                 .unwrap()
                 .fakes;
         assert_eq!(
             unknown_fake("tests/x.json", &bad, &interfaces).unwrap(),
-            "tests/x.json: fakes mods:reading-list/books has no function al; its functions: all, list"
+            "tests/x.json: fakes mods:func-list/books has no function al; its functions: all, list, tight"
         );
     }
 
