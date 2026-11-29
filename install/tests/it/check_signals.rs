@@ -38,7 +38,7 @@ fn fixture_with(shell: &str, fx: &Fx, body: &str) -> Out {
 
 /// TECHNICAL 3.8 (S50b-fix ac2): a signal that kills `id`, `shasum` or `tar` has no cause line, for each of four signals.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: interrupted id tar and shasum have no cause"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn ac2_interrupted_id_tar_and_shasum_have_no_cause() {
     for shell in shells() {
         for (tool, arg) in [
@@ -189,7 +189,7 @@ verify_archive
 
 /// Validator R1 (3.8): a signal after the commit ends the run.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: a signal after the commit ends the run at once"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn a_signal_after_the_commit_ends_the_run_at_once() {
     for (signal, code) in [("INT", 130), ("TERM", 143)] {
         let fx = Fx::new();
@@ -211,7 +211,7 @@ fn a_signal_after_the_commit_ends_the_run_at_once() {
 
 /// Validator R1 (3.8): a signal stops an uninstall before its last steps.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: a signal during the uninstall ends it at once"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn a_signal_during_the_uninstall_ends_it_at_once() {
     let fx = Fx::installed();
     fx.state_write("rm_fault", "term\n*watane-node\n");
