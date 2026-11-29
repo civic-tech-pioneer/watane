@@ -222,12 +222,12 @@ pub fn add_local(dir: &Path, provider: &Path) -> Result<AddReport, Vec<Problem>>
         // pkg's files are relative to the provider: say whose folder that is.
         crate::check::mod_problems(e)
             .into_iter()
-            .map(|p| {
-                let fix = match p.fix.as_deref() {
-                    Some(fix) => format!("{fix} (in the provider folder {path})"),
-                    None => format!("Fix it in the provider folder {path}"),
-                };
-                p.fix(fix)
+            .map(|p| match p.fix.as_deref() {
+                Some(fix) => {
+                    let fix = format!("{fix} (in the provider folder {path})");
+                    p.fix(fix)
+                }
+                None => p,
             })
             .collect::<Vec<_>>()
     })?;

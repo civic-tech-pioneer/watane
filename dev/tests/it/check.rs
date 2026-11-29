@@ -41,6 +41,8 @@ fn ac2_check_counter_mod_and_rejections() {
     assert_eq!(c, 1);
     assert_eq!(v["errors"][0]["code"], "mod.symlink");
     assert_eq!(v["errors"][0]["file"], "link");
+    // pkg names the same link too: the maker sees it once, as dev's finding.
+    assert_eq!(v["errors"].as_array().unwrap().len(), 1, "{v}");
 }
 #[cfg(unix)] // Uses a POSIX symlink fixture.
 #[test]
@@ -287,14 +289,16 @@ fn ac1_check_reports_pkg_hidden_rule_and_dev_link_scan_together() {
             .any(|e| e["code"] == "mod.symlink" && e["file"] == "ui/.cache/link"),
         "{v}"
     );
-    // ... and pkg's rule is reported as pkg gives it, at the hidden path.
+    // ... and pkg's rule is reported as pkg gives it, at the hidden path, after dev's.
+    assert_eq!(errors.len(), 2, "{v}");
+    assert_eq!(errors[0]["code"], "mod.symlink", "{v}");
+    assert_eq!(errors[1]["code"], "mod.invalid", "{v}");
+    assert_eq!(errors[1]["file"], "ui/.cache", "{v}");
     assert!(
-        errors.iter().any(|e| e["code"] == "mod.invalid"
-            && e["file"] == "ui/.cache"
-            && e["message"]
-                .as_str()
-                .unwrap()
-                .contains("a hidden directory contains a symbolic link")),
+        errors[1]["message"]
+            .as_str()
+            .unwrap()
+            .contains("a hidden directory contains a symbolic link"),
         "{v}"
     );
 }
