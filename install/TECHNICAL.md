@@ -1315,7 +1315,8 @@ is a feature of `app`, not of `install` (Q11).
    receipt when 8.5 allows it (else print the same `skipped` line).
    When rule 4 accepts the receipt's location and the respective Watane
    directory, remove the empty `<prefix>/share/watane` or
-   `<prefix>/share/watane-dev` with `rmdir`. Keep `~/.local/share`,
+   `<prefix>/share/watane-dev` with `rmdir`; an empty one that the person
+   made herself goes too (an accepted limit: it holds nothing). Keep `~/.local/share`,
    `~/.local/bin`, `~/.local` and `~/Applications`.
 3. Print `uninstalled watane 0.1.0`, or
    `partly uninstalled watane 0.1.0 (some entries were skipped or could not be removed)`
@@ -1651,7 +1652,9 @@ regressions. `tests/it/script.rs` runs `sh install/install.sh` as a child with:
   `waits.rs::ac1_pty_preserves_the_last_answer_until_consumed` proves the final
   answer reaches the tty reader before shutdown. It needs no `expect`.
   These tests are `#[ignore = "slow: needs a
-  pseudo-terminal from script(1)"]`, so the gate runs them with the other
+  pseudo-terminal from script(1); this one alone: <what it shows>"]` (the
+  signal and fault tests name their class the same way, then what each one
+  alone shows, taken from the test's name), so the gate runs them with the other
   slow tests of the files a task touched. If `script(1)` does not forward a
   piped stdin on macOS, the fallback is `openpty` in this test-only module
   (the crate then allows `unsafe` in `support/pty.rs` alone). The clean-Mac

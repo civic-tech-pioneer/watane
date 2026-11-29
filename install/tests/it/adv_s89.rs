@@ -17,7 +17,7 @@ const HINT: [&str; 2] = [
 /// keeps the new version, yet the trap stays silent, so Alice reads an interrupted run with
 /// no word that watane is installed.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: signal during the receipt move keeps the install but prints no hint"]
 fn adv_s89_signal_during_the_receipt_move_keeps_the_install_but_prints_no_hint() {
     let fx = Fx::new();
     let p = fx.fakes.join("mv");
@@ -41,7 +41,7 @@ fn adv_s89_signal_during_the_receipt_move_keeps_the_install_but_prints_no_hint()
 /// keeps the new version, and then dies with exit 5 and "Nothing was changed: the version that
 /// was installed still works." Alice reads that nothing changed while 0.1.0 is installed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: receipt move that fails after the rename says nothing was changed"]
 fn adv_s89_receipt_move_that_fails_after_the_rename_says_nothing_was_changed() {
     let fx = Fx::new();
     let p = fx.fakes.join("mv");
@@ -67,7 +67,7 @@ fn adv_s89_receipt_move_that_fails_after_the_rename_says_nothing_was_changed() {
 /// "Nothing was installed." The old-path check that says "could not be put back" never fires on
 /// a fresh install, since there is no old path.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fresh install whose undo fails says nothing was installed"]
 fn adv_s89_fresh_install_whose_undo_fails_says_nothing_was_installed() {
     let fx = Fx::new();
     let p = fx.fakes.join("mv");
@@ -97,7 +97,7 @@ fn adv_s89_fresh_install_whose_undo_fails_says_nothing_was_installed() {
 /// The next install's checksum failure then tells Alice the installed version still works, while
 /// `~/.local/bin/watane` is gone (verify runs before `recover` and checks nothing but the receipt).
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: checksum failure after an interrupted uninstall says the version still works"]
 fn adv_s89_checksum_failure_after_an_interrupted_uninstall_says_the_version_still_works() {
     let fx = Fx::installed();
     let p = fx.fakes.join("rm");
@@ -129,7 +129,7 @@ fn adv_s89_checksum_failure_after_an_interrupted_uninstall_says_the_version_stil
 /// there, so the next run's checksum failure says the installed version still works, before its
 /// `recover` has put anything back: Alice has no `watane` on her PATH.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: checksum failure after a killed swap says the version still works"]
 fn adv_s89_checksum_failure_after_a_killed_swap_says_the_version_still_works() {
     let fx = Fx::installed();
     let p = fx.fakes.join("mv");
