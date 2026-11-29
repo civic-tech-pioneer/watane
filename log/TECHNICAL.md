@@ -112,6 +112,7 @@ impl Log {
     pub fn identity(&self) -> Option<PublicKey>;                   // None on a keyless Log (step 8)
     pub fn drop_identity(&self) -> Result<(), Error>;              // step 8: delete an identity that signed nothing (5.5)
     pub fn channels(&self) -> Result<Vec<PublicKey>, Error>;       // step 8: every author with a stored entry, key order
+    pub fn forget(&self, author: &PublicKey) -> Result<(), Error>;  // remove a non-own channel
     pub fn append(&self, kind: &str, body: &[u8]) -> Result<Entry, Error>;
     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error>;
     pub fn entries(&self, author: &PublicKey, from_seq: u64, limit: usize) -> Result<Vec<Entry>, Error>;
@@ -405,8 +406,10 @@ failure before the rename leaves the old key on disk and in memory.
 
 What stays by path on Unix: the missing-directory creation and the first check of step 3 (before
 the anchor exists), and SQLite's own open of `channels.db` and its `-wal` and `-shm` files
-(section 4.8). On Windows the handle-relative form is open: the Windows half still looks the key
-and temporary file up by path under the held directory handle.
+(section 4.8). On Windows, key, lock and temporary-file operations still use paths while the final
+directory handle is held. The shared Windows file helpers do not offer operations
+relative to that handle. Moving them requires new Windows FFI and a checked
+handle-relative API; until then, a same-user rename of a parent can redirect them.
 
 On Windows, create each missing directory component with a protected
 owner-only DACL. Open the final directory without following a reparse
@@ -435,7 +438,12 @@ creating an identity fails with an error at the path.
 
 Known limits: on Unix, when a key operation fails and the unlock of the anchor after it fails
 too, the unlock error is returned and the earlier write or sync error is lost (two failures in
-one operation; accepted, S162 r1).
+one operation; accepted, S162 r1). On Windows, `MoveFileExW` may report failure after
+a key replacement took effect: the in-memory identity can then disagree with the disk
+until reopen. The Windows sweep enumerates and removes temporary names by path, so
+a same-user parent rename can redirect it. Restore commits `unconfirmed` to SQLite
+before writing the key: a write failure leaves that marker for the proposed identity
+while the old key remains; the marker does not block the old identity.
 
 ### 4.8 The channel store
 
@@ -634,6 +642,10 @@ is a directory without `identity.key`.
   it with `open_keyless` (`node` 5.6). On Windows an unused identity
   refuses the drop before any transaction commits or key changes because
   no directory flush is available to make the removal durable.
+- `forget(author)`: refuse the own identity with `IdentityInUse`. In one immediate
+  transaction, remove the channel entries and fork proof, then restore the
+  entries deletion trigger; rollback restores both entries and trigger on failure.
+  A missing channel succeeds. The caller removes its last reader record first.
 - `channels()`: `SELECT DISTINCT author FROM entries ORDER BY author`,
   each through `PublicKey::from_bytes`. A wrong length or invalid key is
   `Storage` with "corrupt store: invalid channel author" and the cause:
@@ -868,8 +880,8 @@ confirmation after a restore ties the key to the store.
     `channels` lists the stored authors for `dist`'s holder (`dist`
     5.12). No format changes.
 14. **Forgetting (`PEERS.md` D5).** `Log::forget(key)` removes a channel
-    that no reader needs. Not before D5; until then stored channels only
-    grow (`dist` Q12).
+    that no reader needs. S175 uses it when the last listed record is pruned
+    (`dist` Q12).
 15. **Invalid stored authors (L6).** `channels` cannot report an invalid
     key through `CorruptStore { author: PublicKey, .. }`. It uses `Storage`
     with an explicit corrupt-store diagnostic instead. The public error
