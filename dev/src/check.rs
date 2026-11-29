@@ -1132,4 +1132,63 @@ mod tests {
         .unwrap();
         check(temp.as_path()).unwrap();
     }
+
+    /// A mod whose wit/world.wit is a link: check reports mod.symlink and must not read through
+    /// the link (Builder: the maker's device from mod source).
+    #[cfg(unix)]
+    #[test]
+    fn adv_s181_check_reads_through_world_wit_link_to_a_file_outside() {
+        let root = tempfile::tempdir().unwrap();
+        let temp = root.path().join("counter");
+        crate::template::new_mod(temp.as_path(), "counter").unwrap();
+        let outside = root.path().join("outside.wit");
+        fs::write(&outside, "package mods:leaked@1.0.0;\nworld leaked {}\n").unwrap();
+        fs::remove_file(temp.join("wit/world.wit")).unwrap();
+        std::os::unix::fs::symlink(&outside, temp.join("wit/world.wit")).unwrap();
+        let toml = fs::read_to_string(temp.join("mod.toml")).unwrap();
+        fs::write(
+            temp.join("mod.toml"),
+            format!("{toml}repository = \"http://x\"\n"),
+        )
+        .unwrap();
+        let errors = check(temp.as_path()).err().unwrap();
+        let text = serde_json::to_string(&errors).unwrap();
+        assert!(
+            !text.contains("leaked"),
+            "check put the content of a file outside the mod into its output: {text}"
+        );
+    }
+
+    /// A link to a FIFO outside the mod: check must return with mod.symlink, not block on it.
+    #[cfg(unix)]
+    #[test]
+    fn adv_s181_check_blocks_on_world_wit_link_to_a_fifo() {
+        let root = tempfile::tempdir().unwrap();
+        let temp = root.path().join("counter");
+        crate::template::new_mod(temp.as_path(), "counter").unwrap();
+        let fifo = root.path().join("pipe");
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&fifo)
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::remove_file(temp.join("wit/world.wit")).unwrap();
+        std::os::unix::fs::symlink(&fifo, temp.join("wit/world.wit")).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let dir = temp.clone();
+        let worker = std::thread::spawn(move || tx.send(check(&dir).is_err()).unwrap());
+        let returned = rx.recv_timeout(std::time::Duration::from_secs(20));
+        if returned.is_err() {
+            // Release the blocked reader so the test process can end.
+            drop(fs::OpenOptions::new().write(true).open(&fifo).unwrap());
+        }
+        worker.join().unwrap();
+        assert_eq!(
+            returned,
+            Ok(true),
+            "check blocked on a link it had already reported"
+        );
+    }
 }
