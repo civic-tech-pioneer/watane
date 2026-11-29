@@ -250,7 +250,7 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
     let scanned = files(dir).map_err(|e| vec![e])?;
     let read = Mod::read(dir).map_err(|error| {
         let slug_of = |path: &Path| {
-            fs::read_to_string(path).ok().and_then(|text| {
+            read_regular(path).and_then(|text| {
                 crate::build_on::declaration(&text)
                     .ok()
                     .map(|(_, slug, _)| slug)
@@ -274,7 +274,7 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
                                 .flatten()
                                 .flatten()
                                 .map(|entry| entry.path())
-                                .filter(|path| path.is_dir())
+                                .filter(|path| fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()))
                                 .find(|path| {
                                     fs::read_dir(path).into_iter().flatten().flatten().any(|f| {
                                         slug_of(&f.path()).is_some_and(|slug| slug == *own)
@@ -520,6 +520,21 @@ pub fn check_manifest(text: &str, allow: &Allowlist) -> Vec<Problem> {
         errors.push(cargo_key(text, "workspace"));
     }
     errors
+}
+
+/// Reads a regular file, never a link or a pipe (checked before opening and on the handle).
+fn read_regular(path: &Path) -> Option<String> {
+    use std::io::Read;
+    if !fs::symlink_metadata(path).ok()?.is_file() {
+        return None;
+    }
+    let mut file = fs::File::open(path).ok()?;
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 #[cfg(test)]
@@ -1190,5 +1205,32 @@ mod tests {
             Ok(true),
             "check blocked on a link it had already reported"
         );
+    }
+
+    /// A plain FIFO at wit/world.wit: check must return, not block reading it.
+    #[cfg(unix)]
+    #[test]
+    fn adv_s181_check_plain_fifo_world_wit_returns() {
+        let root = tempfile::tempdir().unwrap();
+        let temp = root.path().join("counter");
+        crate::template::new_mod(temp.as_path(), "counter").unwrap();
+        let world = temp.join("wit/world.wit");
+        fs::remove_file(&world).unwrap();
+        assert!(
+            std::process::Command::new("mkfifo")
+                .arg(&world)
+                .status()
+                .unwrap()
+                .success()
+        );
+        let (tx, rx) = std::sync::mpsc::channel();
+        let dir = temp.clone();
+        let worker = std::thread::spawn(move || tx.send(check(&dir).is_err()).unwrap());
+        let returned = rx.recv_timeout(std::time::Duration::from_secs(20));
+        if returned.is_err() {
+            drop(fs::OpenOptions::new().write(true).open(&world).unwrap());
+        }
+        worker.join().unwrap();
+        assert!(returned.is_ok(), "check blocked on a FIFO at wit/world.wit");
     }
 }
