@@ -2718,3 +2718,15 @@ Outcomes: agentic-harness case 85 (the refusal with no access set) on the real h
 Touches: `host/`, `app/`, `dev/`, `pkg/`, their `TECHNICAL.md`. Interfaces: `agent-access` and `caller.connection` exactly as agentic-harness TECHNICAL 15 writes them (agentic-harness S170 builds against them beside this slice); a change goes back to the deputy as `BLOCKED`. Constraints: leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (another session has uncommitted work there on the Mac). Boundary: consent, so the adversary runs. spec-check not run: S151's reviewed design and the human's S151-H answer.
 
   Merged 2026-11-29 02:35 UTC by Deputy Rock (PR #145, squash 094804b8). Digest: a client mod asks for one of Alice's agent profiles; watane asks Alice in its own consent window in the app's words for each of the three kinds, the manager's lease shows End, `watane-dev serve` answers with fakes, and a page call is bound to its channel connection (D001). Builder codex (GPT-6 Sol), reviewer claude; BLOCKED once (D001), F0.ci, r1 2/8, r2 0/7 approve; adversary HELD, user-sim ACCEPTED. Polish: #167. In flight ~6 h 40 m.
+
+### S178: the app's two flakes on macOS (guard)
+
+Sketched 2026-11-29 by Deputy Rock. Builder claude by rule 4 (the Codex environment has no cargo, Waiting on the human); reviewer codex. In flight (cloud, builder claude, routine `trig_01PbwzbGgUa4FCtVDKnszPv7`, 02:46 UTC). Small by reason: it guards main's CI, and no main-line slice is free (JF1-3b waits on S176 in the same repository and on the V7 sequencing question; agentic-harness has no stage after F). spec-check not run: no rule changes.
+
+Issues: #136 `manage::adv_s113_unchanged_managed_install_refollows_without_install_consent` and #135 `build_on::windows::ac5_s23_provider_first_then_pick_and_deny`, both failed then passed on one macOS commit. Outcomes: each flake's cause named in its issue and fixed at the cause (both are guards: no `#[ignore]`), with a check that fails without the fix where one can (a forced timing, a repeated run); CI green, the macOS job included; the PR body lists `Fixes #136` and `Fixes #135`.
+
+Touches: `app/` (tests first; product code only where the cause is there). Constraints: no file S177 edits (`install/`, `log/`); leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (uncommitted work on the Mac); no interface change; no weaker check. Protects: *guard*.
+
+Delivered 04:09 as PR #173 (partial: diagnostics only, #136/#135 stay open; cause needs a Mac failure). Review r1 to Codex (GPT-6 Sol) 04:12 UTC: https://chatgpt.com/local/6b0ba5e2-e620-83ed-9749-7050b7d36054
+
+  Merged 2026-11-29 04:28 UTC by Deputy Paper (PR #173, rebase). Digest: a window test's driver failure now names its op, window and script in the CI log, so the next macOS failure of #136 or #135 shows where it broke. Cut by the deputy in r1: the cause of both flakes needs a Mac to reproduce, so the fix is a follow-up from the next failure log; both issues stay open. Builder claude, reviewer codex (GPT-6 Sol), 1 round (1/1, then 0/0 under the cut). App suite 17 s in the cloud, unchanged. In flight 1.7 h.
