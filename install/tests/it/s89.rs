@@ -775,7 +775,7 @@ fn s177_ac1_end_of_file_at_the_toolchain_question_finishes_its_line() {
 }
 
 /// TECHNICAL 3.8 (S177-3, #97 point 3): a TERM that kills the child the run waits on prints no
-/// shell line such as `Terminated`.
+/// shell line such as `Terminated`: shown at the quarantine step and at the unpack.
 #[test]
 #[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what the shell prints"]
 fn s177_ac1_term_prints_no_shell_terminated_line() {
@@ -792,4 +792,21 @@ fn s177_ac1_term_prints_no_shell_terminated_line() {
     assert_eq!(out.code, 143, "{out:?}");
     assert!(!out.stderr.contains("Terminated"), "{out:?}");
     assert_eq!(lines(&out.stderr), [HINT[0], HINT[1]], "{out:?}");
+}
+
+#[test]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what the shell prints"]
+fn s177_ac1_term_during_unpack_prints_no_shell_terminated_line() {
+    let fx = Fx::new();
+    fake_tool(
+        &fx,
+        "tar",
+        "case \"$*\" in *-xzf*) echo up > \"$FAKE_STATE/tar_sleeping\"; exec \"$FAKE_REAL/sleep\" 600 ;; esac\nPATH=/usr/bin:/bin exec tar \"$@\"",
+    );
+    let child = spawn(&mut fx.cmd(&["--no-toolchain"]));
+    fx.wait_state("tar_sleeping");
+    signal_group(child.id(), "TERM");
+    let out = finish(child);
+    assert_eq!(out.code, 143, "{out:?}");
+    assert!(!out.stderr.contains("Terminated"), "{out:?}");
 }

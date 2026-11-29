@@ -711,7 +711,8 @@ edits do not require an exception.
 
 A real exit of 129/130/141/143 from any child (rustup, rustup-init, tar,
 mktemp, ...) is treated as that signal, without its cause line; nothing is
-installed and cleanup and rollback still run. A signal during final
+installed and cleanup and rollback still run. The shell prints its own `Terminated` line when a TERM kills the child it waits on and that child's stderr is the person's terminal; the unpack (`tar`, stderr kept in the temporary folder and shown on failure) and the checksum program write elsewhere, so the line cannot appear there. A child whose own stderr is meant to be seen (`curl`, rustup) may still show it: an accepted limit, since hiding that stderr would hide its errors.
+A signal during final
 cleanup may leave the temporary folder and the lock (3.6.2). A signal while a question waits
 is acted on when the read returns. Cleanup preserves the signal code.
 
