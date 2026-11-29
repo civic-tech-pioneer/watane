@@ -410,7 +410,7 @@ while the final directory handle is held for each key call. That handle is relea
 when the call returns; the Windows `Anchor` kept by `Log` holds no handle.
 `channels.db` is then created by path, and SQLite opens it by path, without a
 held directory handle or a same-file check. A same-user program can redirect
-key, lock and temporary-file paths by changing a junction or symbolic link in
+key, lock, temporary-file and sweep paths by changing a junction or symbolic link in
 a parent. For `channels.db`, its `-wal` and `-shm` files, a plain rename and
 replacement of the log directory or a parent also suffices. The shared
 Windows file helpers do not offer operations relative to the checked directory
