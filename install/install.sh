@@ -859,6 +859,12 @@ check_folders() {
   return 0
 }
 
+# show_err <file>: a tool's error text on stderr, control characters removed but newline and
+# tab (3.8), so a tool or a downloaded file cannot send a terminal sequence.
+show_err() {
+  LC_ALL=C tr -d '\000-\010\013-\037\177' <"$1" >&2 || { check_signal "$?"; }
+}
+
 # download <url> <file> <secure|plain>
 download() {
   if [ "$3" = secure ]; then
@@ -873,7 +879,7 @@ download() {
   else
     warn "cannot download $1"
   fi
-  cat "$TMP/curl.err" >&2
+  show_err "$TMP/curl.err"
   if [ "$TC_DOWNLOADING" = 1 ]; then
     printf 'watane %s is installed.\n' "$RELEASE" >&2
     print_commands >&2
@@ -1000,12 +1006,20 @@ verify_archive() {
   elif [ "$va_count" != 1 ]; then
     die 4 "SHA256SUMS has more than one line for $ARCHIVE" "$NS_MSG"
   fi
+  # A field that is not 64 lowercase hex characters is refused without echoing it (3.5).
+  case $va_want in
+    *[!0-9a-f]*) va_bad=1 ;;
+    *) va_bad=0 ;;
+  esac
+  if [ "$va_bad" = 1 ] || [ "${#va_want}" != 64 ]; then
+    die 4 "SHA256SUMS has an invalid checksum for $ARCHIVE" "$NS_MSG"
+  fi
   # The tool's stderr goes to a file, shown when it fails. The outer 2>/dev/null takes dash's own
   # "Terminated" line for a substitution killed by TERM, which the inner redirect does not (3.8).
   if command -v shasum >/dev/null 2>&1; then
-    va_got=$(shasum -a 256 "$TMP/$ARCHIVE" 2>"$TMP/sum.err") 2>/dev/null || { check_signal "$?"; cat "$TMP/sum.err" >&2 || { check_signal "$?"; }; va_got=""; }
+    va_got=$(shasum -a 256 "$TMP/$ARCHIVE" 2>"$TMP/sum.err") 2>/dev/null || { check_signal "$?"; show_err "$TMP/sum.err"; va_got=""; }
   else
-    va_got=$(sha256sum "$TMP/$ARCHIVE" 2>"$TMP/sum.err") 2>/dev/null || { check_signal "$?"; cat "$TMP/sum.err" >&2 || { check_signal "$?"; }; va_got=""; }
+    va_got=$(sha256sum "$TMP/$ARCHIVE" 2>"$TMP/sum.err") 2>/dev/null || { check_signal "$?"; show_err "$TMP/sum.err"; va_got=""; }
   fi
   check_signal
   va_got=${va_got%% *}
@@ -1040,7 +1054,7 @@ extract_archive() {
   check_signal "$?"
   # stderr goes to a file: the shell's own "Terminated" line for a child killed by TERM would
   # otherwise reach the person (3.8)
-  tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x" 2>"$TMP/tar.err" || { ea_rc=$?; check_signal "$ea_rc"; cat "$TMP/tar.err" >&2 || { check_signal "$?"; }; die 5 "$ARCHIVE could not be unpacked" "$NS_MSG"; }
+  tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x" 2>"$TMP/tar.err" || { ea_rc=$?; check_signal "$ea_rc"; show_err "$TMP/tar.err"; die 5 "$ARCHIVE could not be unpacked" "$NS_MSG"; }
   check_signal
   TOP=$TMP/x/watane-$RELEASE-$TARGET
   ea_v=""
@@ -1087,7 +1101,7 @@ run_tool() {
     TMP=$(mktemp -d "${TMPDIR:-/tmp}/watane-install.XXXXXX") || { check_signal "$?"; die 1 "cannot make a temporary folder in ${TMPDIR:-/tmp}"; }
     check_signal "$?"
   fi
-  { "$@" 2>"$TMP/tool.err"; } 2>/dev/null || { rt_rc=$?; cat "$TMP/tool.err" >&2 || { check_signal "$?"; }; return "$rt_rc"; }
+  { "$@" 2>"$TMP/tool.err"; } 2>/dev/null || { rt_rc=$?; check_signal "$rt_rc"; show_err "$TMP/tool.err"; return "$rt_rc"; }
 }
 
 stage_files() {

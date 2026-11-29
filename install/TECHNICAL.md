@@ -297,7 +297,7 @@ error. No progress bar: curl's stderr goes to a file (below). URL of a file: `<b
 `SHA256SUMS`, `watane-<v>-<target>.tar.gz`. A curl error is exit 3 with
 `watane install: cannot download <url>` and curl's own reason on the next
 line: curl's stderr goes to a file of the temporary folder and is printed
-after that first line, so the first line of stderr is the script's.
+after that first line, so the first line of stderr is the script's. Curl's reason, like every tool's error text the script shows (3.8), has control characters removed.
 
 ### 3.6 Replacing the paths
 
@@ -716,7 +716,7 @@ installed and cleanup and rollback still run. The shell prints its own
 stderr is the person's terminal. The download (`curl`), the unpack and listing (`tar`),
 the checksum program and the swap's and staging's `cp` and `mv` write their
 stderr to the temporary folder, shown when they fail, and the call itself
-runs under `2>/dev/null` so the shell's line cannot appear there. A rustup step, whose output
+runs under `2>/dev/null` so the shell's line cannot appear there. The text is printed with control characters removed (newline and tab kept), by `tr` under `check_signal` like every other program, so a tool or a downloaded file cannot put a terminal sequence on the person's screen. A rustup step, whose output
 is meant to be seen (3.7), may still show it: an accepted limit, since hiding
 that stderr would hide rustup's errors. A signal during final
 cleanup may leave the temporary folder and the lock (3.6.2). A signal while a question waits
@@ -875,7 +875,7 @@ do. Exit codes:
 | 1 | usage, root, no temporary folder, a write to stdout that failed with no signal (3.9) |
 | 2 | unsupported platform, a missing tool, or an install folder that resolves outside the home or to the home itself (3.4.1) |
 | 3 | a download failed |
-| 4 | the checksum does not match, or `SHA256SUMS` has no line for the archive |
+| 4 | the checksum does not match, `SHA256SUMS` has no line for the archive, or its checksum field is not 64 lowercase hex characters |
 | 5 | the archive is not a watane archive, the files could not be put in place (rolled back), interrupted-install recovery failed (3.6 step 4), or another install is running (3.6.1) |
 | 6 | the toolchain step failed (watane itself is installed) |
 | 7 | absent or unrecognised receipt (`--status`, `--uninstall`) |
@@ -973,7 +973,7 @@ archive, with `cd <out-dir> && shasum -a 256 <archive file name> > SHA256SUMS`
 `*` before the name would leave the script's `awk` with no line, exit 4 for
 every person), and uploaded in the same release. The script (step 8) takes the line whose second field is
 exactly the archive name (`awk -v f=<name> '$2 == f { print $1 }'`; zero or
-more than one match is exit 4), computes `shasum -a 256 <archive>` (else
+more than one match is exit 4), refuses a first field that is not 64 lowercase hex characters (exit 4, `SHA256SUMS has an invalid checksum for <archive>`, the field not echoed), computes `shasum -a 256 <archive>` (else
 `sha256sum`) and compares the two 64-character strings as text.
 
 **What the check protects against:** a truncated or corrupted download; a
