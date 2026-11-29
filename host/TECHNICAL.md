@@ -1403,12 +1403,13 @@ per channel; more in-flight calls receive `full`.
 For a malformed call with a readable string `id` (including unknown fields,
 invalid `args`, or an overlong `id`), the host replies with that `id` and
 `bad_request`. If no string `id` can be read, it closes the channel so
-pending `watane.call` promises reject. Ping, Pong and binary frames do not
-end the channel.
+pending `watane.call` promises reject. Ping, Pong and binary frames are ignored;
+a binary call receives no reply.
 
 The legacy `GET /events` is read-only and cannot confer a connection id on
 any call. It remains available for event consumers that do not need a page
-connection. Its SSE framing is:
+connection. The bus allocates and announces a connection id to track and close its
+subscriber. It is legacy framing and cannot be used by a call. Its SSE framing is:
 
 - If an `Origin` header is present and is not the exact mod origin: 403.
   A same-origin `EventSource` sends none (section 14, not protected).
@@ -1839,6 +1840,8 @@ nothing for a plan that needs no confirmation.
 ```text
 watane [--home <dir>] [--port <n>]
 watane --preview <dir> [--port <n>] [--install <folder>]... [--fake-claude <path>]
+    [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny]
+    [--fake-profile-change-answer allow|deny]
     [--scripted-openai <program> [--openai-script <file>]]
 watane --version
 ```
@@ -1854,7 +1857,8 @@ with debug assertions (19.9).
   joins one plan, installed before the ready line. Then the host issues the
   preview token. Step 11: `--fake-claude` calls `Host::set_fake_claude`
   before the ready line (19.9); it is a `usage` error without `--preview`.
-  Development previews also accept `--scripted-openai` and `--openai-script`
+  Development previews also accept `--fake-profile-*-answer` for manager, access
+  and change (19.9), plus `--scripted-openai` and `--openai-script`
   (19.9).
 - `--version` prints `watane <crate version>` and exits 0. A bad argument
   prints an error line with code `usage` and exits 2.
@@ -2394,8 +2398,8 @@ HOST-F-42 and HOST-F-43, which stages 5 and 8 meet.
 | `dev` (step 10) | the manage fakes of 6.10 under the `Fakes` key `watane:host/manage`; `Outcome.manages`, `ManageRecord` (2.6); `HOST_WIT` with `manage` |
 | `dev` | the program `watane` (12.2), `Ready`, `RunInfo::read`, the local API (11), `default_home`; `Harness`, `Fakes`, `Outcome`, `EventRecord` (2.6; `FunctionInfo` joins S5); `HOST_WIT` for `wit/deps/watane-host/`; `WATANE_JS`; the JSON encoding (6.9); the CSP rule that a page has no inline script (the template must load its script from a file). The S11 cut lists deferred Harness items. |
 | `pkg` (step 11) | the `watane:host` interfaces of 19.1 as imports and exports, for pkg's import check (pkg 4.5): imports `streams`, `claude-types`, `claude-code`, `claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `timers`, `caller.identity`, and `host-info` from stage A2 (19.1, the row of pkg 4.5); exports `stream-sink`, `stream-producer`, `timer-sink`; the grants `ClaudeCode`, `ClaudeCodeShell` (the WIT `grant` variant of 6.4) |
-| `app` (step 11) | `Confirm::{accounts, consent}` (one consent method for the three consents), `AccountSource`, `JudgeAccount`, `AccountError::{NoAccount, Unavailable}`, `Account::{OpenAi, Judge}`, `Consent` (with its `what` text as the key), `ConsentRequest` (`origin`, `via`, `consent`, `profile`, `functions`), `ConsentAnswer`; `Host::{withdraw_consent, account_changed}`; `judge_origin`; `InstalledMod.consents`; the reserved `<home>/app/accounts/` is the app's (3.1) |
-| `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude` and `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
+| `app` (step 11) | `Confirm::{accounts, consent}` (one consent method for the three consents), `AccountSource`, `JudgeAccount`, `AccountError::{NoAccount, Unavailable}`, `Account::{OpenAi, Judge}`, `Consent` (with its `what` text as the key), `ConsentRequest` (`origin`, `via`, `consent`, `profile`, `functions`), `ConsentAnswer`; `Host::{withdraw_consent, account_changed, profile_manager_leases, end_profile_manager}`; `judge_origin`; `InstalledMod.consents`; the reserved `<home>/app/accounts/` is the app's (3.1) |
+| `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
 ## 17. Needs from other subsystems
@@ -4034,10 +4038,10 @@ caller's own page or the installed identity of another mod. An absent,
 disabled or self client is `no-mod`. A call other than a direct top-level
 call from the calling mod's own page is `not-page`. The question is bound to
 the host-owned channel connection (8.4). `profile` matches
-`[A-Za-z0-9._-]{1,64}`. `reach` and `text` are at most 4 KiB of plain text;
-plain text admits newlines and bidirectional controls, which can affect the
-layout of a consent question;
-invalid names or text give `too-large`. Four open questions per calling mod
+`[A-Za-z0-9._-]{1,64}`. `reach` and `text` are any string of at most 4096 bytes.
+The host filters no characters, so newlines, control and bidirectional characters
+can affect the layout of a consent question. Invalid names or overlong text give
+`too-large`. Four open questions per calling mod
 include granted `manage` leases; a fifth is `too-many`.
 
 The request applies after a durable commit. It opens a host-produced stream
@@ -4051,6 +4055,12 @@ or changing an installation named by an open `allow` question refuses it.
 `streams.cancel` withdraws the question or lease. A preview or a home with
 no app refuses immediately unless dev configured a fake answer for that
 kind. The host stores no profile answer in `installed.json`.
+
+The app uses `Host::profile_manager_leases(&self) -> Vec<(String, String)>`
+to list live `(connection, pairing code)` leases and
+`Host::end_profile_manager(&self, connection: &str)` to end them. Dev uses
+`Host::set_fake_agent_access(&self, kind: &'static str, answer: ConsentAnswer)`
+for preview questions. It ignores an unknown kind and a non-preview home.
 
 `caller.connection()` is a pure read with no grant. It returns the ID of
 the current page channel only when the immediate caller is `page`; all
@@ -4159,6 +4169,11 @@ a `tools/call`) waits, just before the host reads its authority (19.5, Authority
 before it takes the tool mod's call lock, until the hold is released; `AgentHold::waiting()` counts
 the runs that wait and `finished()` the runs that ended, denied or not. It gives the tests of the
 review r1 of S103 a gate in place of a sleep.
+
+- **Profile answer fakes.** `Host::set_fake_agent_access(kind, answer)` accepts
+  `profile-manager`, `profile-access` and `profile-change` in a preview.
+  It ignores an unknown kind or a non-preview host. The matching
+  `--fake-profile-*-answer allow|deny` flags require `--preview`.
 
 - **The preview's `claude`.** `Host::set_fake_claude(program)` names the
   program that a preview runs for every `claude-code` and

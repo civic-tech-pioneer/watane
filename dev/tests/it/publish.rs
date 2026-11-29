@@ -585,9 +585,9 @@ fn ac4_accepted_fake_publish_completes_under_five_seconds() {
             ],
         );
         let elapsed = start.elapsed();
+        assert_eq!(code, 0, "{value}");
         let phases = fs::read_to_string(&timing).expect("publish phase timing was not written");
         eprintln!("accepted fake publish {args:?}: {elapsed:?}; {phases}");
-        assert_eq!(code, 0, "{value}");
         assert!(
             elapsed < std::time::Duration::from_secs(5),
             "publish took {elapsed:?}; {phases}: {value}"

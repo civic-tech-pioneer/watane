@@ -612,6 +612,8 @@ and its own `next` (10.4.1). With a link, `next` is
 That rerun checks existing releases and reports the release and current link. If the link exists, `next` tells the maker to put the site folder from the first publish result on the static host and give the person the link; with `--push`, the site is already pushed and `next` is `Give the person this link to share: <link>`. If the link is still null, `next` asks the person to set the site URL and rerun. The error fix still offers a version increase when publishing changed code.
 It keeps `publish.version_exists` and exit 1, with `result` containing only
 `home`, `release` and `link` from the listed release (home is resolved).
+The lookup cannot recover the earlier publish's site folder from the release
+list; its handover relies on the maker retaining that first result.
 In publish text output only, a null `link` prints `link: none yet`; JSON
 keeps null. The general null-to-`missing` rule of 2.3 is unchanged.
 
@@ -619,7 +621,7 @@ Every publish refusal has a `next`:
 
 - `publish.version_exists`: with a link and `--push`, `Give the person this link to share: <link>`; with a link and no `--push`, `Put the site folder from the first publish result on your static web host, then give the person this link: <link>`; without a link, `Ask the person to set your site's URL in the watane app, then run: <rerun>`. The error fix offers a version increase for changed code.
 - `host.no_answer`: `Run again with a longer --wait: <rerun with --wait doubled>` (2.2).
-  Both use the complete canonical publish rerun of 9.7; error fixes stay as in 2.2.
+  The timeout next uses the complete canonical publish rerun of 9.7; error fixes stay as in 2.2.
 - `publish.local_dependency`: `watane-dev publish --json --dir <absolute provider folder>`
   for the first local provider whose folder `.watane-dev.json` knows; quote the
   paths for the shell as above. If `--home <h>` was passed (only then), append
@@ -681,6 +683,7 @@ folder, so a test of those starts the program.
 | `WATANE_DEV_VENDOR` | the vendor folder of the allowlist | 6.2 |
 | `WATANE_DEV_TOOLCHAIN` | a toolchain folder with `bin/cargo` and `bin/rustc` | `rustup which` (6.1) |
 | `WATANE_DEV_UNIT_SECONDS` | the time limit of one unit test binary | 60 |
+| `WATANE_DEV_PUBLISH_TIMING` | test diagnostics: after an accepted publish POST, write phase durations here on a best-effort basis without changing the outcome. `preflight+test` includes the release-list GET; `fake-host` labels the phase even for a real host | unset: write nothing |
 | `WATANE_BIN` | the program `watane` | 9.1 |
 | `WATANE_HOME` | the home of the participant | read through `watane_host::default_home()` |
 | `PATH` | step 6: where dev finds `git` and `gh` | the process `PATH`; git and gh keep the whole environment (10.4) |
@@ -1436,8 +1439,9 @@ and the command's `next` are
    If the host of `P/home` runs (9.1) and `P/ready.json` exists: reuse it
    (`reused` true) when the scripted Responses selection and the three
    profile answers, including absent answers, still match (18.4).
-   If the ready line is missing or the selection changed, stop the running
-   host (9.4 steps 1 to 3), then start it.
+   If the ready line is missing, the selection changed, or a profile answer
+   changed, stop the running host (9.4 steps 1 to 3), then start it.
+   `P/profile-answers.json` records the answers.
    Step 11: find `fake-claude` (9.1). If found, link it as
    `<P>/claude/fake-claude` (a symbolic link, replaced at each `serve`) and, if
    `<P>/claude/fake-claude.json` does not exist, write the default script of
@@ -1597,8 +1601,8 @@ The CLI supplies the slug; the fixed `Client::publish` interface carries
 only a package and duration. A timeout uses the message and fix of 9.6;
 a 409 `version_exists` answer (a race after step 2b) is
 `publish.version_exists`, with the app's message unchanged and the same
-version-bump fix and file as the preflight refusal. Both version-conflict
-paths use `Raise the version in wit/world.wit, then run: <rerun>` for `next`;
+version-bump fix and file as the preflight refusal. The 409 race path uses
+`Raise the version in wit/world.wit, then run: <rerun>` for `next`;
 `host.no_answer` uses `Run again with a longer --wait: <rerun with --wait doubled>`.
 The rerun is `watane-dev publish --json --dir <canonical mod> [--home <canonical home>]`
 (`--home` only when the command was given `--home`),
@@ -2775,10 +2779,8 @@ For stage F profile questions, `watane-dev serve` accepts
 `--profile-manager-answer`, `--profile-access-answer`, and
 `--profile-change-answer`, each `allow` or `deny`. They become preview-only
 host answers to `agent-access.ask` for the corresponding consent kind. With no
-flag, that kind refuses immediately. A run reuses an existing preview only
-when all three configured answers match, including absent answers; none can
-be inherited from an earlier run. These answers
-are for local previews; a home host always uses its app's consent window.
+flag, that kind refuses immediately. These answers are for local previews;
+a home host always uses its app's consent window.
 
 What a maker's preview and the tests of the agent layer use in place of the
 real `claude`, the real OpenAI endpoint and a real judge. The fakes follow
@@ -3028,7 +3030,9 @@ request leaves `requests()` and `judge().count()` at 0. The crate's `[dev-depend
 
 Dev records the three profile answers beside the preview. Reuse requires an
 exact match of each answer, including `none`; a changed answer restarts the
-preview while keeping its home.
+preview while keeping its home. A record write that fails after start, an
+interrupt between start and record write, or two concurrent `serve` runs on one
+preview folder can leave earlier answers in place.
 
 A preview refuses the Claude Code grants and the participant's accounts
 (W5; host 19), so a mod that uses Claude Code in a preview would stop at

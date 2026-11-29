@@ -500,9 +500,12 @@ impl Channel {
         let first = socket.next().await.unwrap().unwrap().into_text().unwrap();
         let first: Value = serde_json::from_str(&first).unwrap();
         assert_eq!(first["type"], "connection");
+        let id = first["id"].as_str().unwrap();
+        assert_eq!(id.len(), 32);
+        assert!(id.bytes().all(|b| b.is_ascii_hexdigit()));
         Self {
             socket,
-            id: first["id"].as_str().unwrap().into(),
+            id: id.into(),
         }
     }
     pub(crate) async fn next(&mut self) -> Value {
@@ -568,6 +571,14 @@ async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids() {
         .expect("foreign connection field must settle");
     assert_eq!(y["id"], "y");
     assert_eq!(y["error"]["code"], "bad_request");
+    first
+        .send_raw(&json!({"id":"v".repeat(128),"fn":"api.connection","args":null}).to_string())
+        .await;
+    let valid = tokio::time::timeout(Duration::from_secs(2), first.next())
+        .await
+        .expect("a 128-character id must settle");
+    assert_eq!(valid["id"], "v".repeat(128));
+    assert_eq!(valid["value"], first.id);
     for (id, extra) in [("z".to_owned(), true), ("q".repeat(129), false)] {
         let mut call = json!({"id":id,"fn":"api.connection","args":null});
         if extra {
@@ -651,6 +662,21 @@ async fn ac85_access_questions_are_bound_to_the_page_channel_and_ephemeral() {
     assert_eq!(
         page.call("api.store", json!({"profile":"p","text":"x".repeat(4097)}))
             .await["value"],
+        json!({"err":"too-large"})
+    );
+    for profile in ["p".repeat(65), "bad/profile".to_owned()] {
+        assert_eq!(
+            page.call("api.store", json!({"profile":profile,"text":"x"}))
+                .await["value"],
+            json!({"err":"too-large"})
+        );
+    }
+    assert_eq!(
+        page.call(
+            "api.allow",
+            json!({"client":"local/relay","profile":"p","reach":"x".repeat(4097)})
+        )
+        .await["value"],
         json!({"err":"too-large"})
     );
     let refused = page.call("api.manage", Value::Null).await["value"]["ok"]
