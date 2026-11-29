@@ -17,19 +17,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-
-
-
-### S193: watane upkeep, app flakes (second upkeep lane)
-
-Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: S192 claude, S190 codex). Reviewer claude. Exempt from size (upkeep); a second watane upkeep beside S190 because no main line has a free slice (watane-factory's next work and JF2 wait on the human) and its folder is disjoint from S190's. spec-check not run: no rule changes. Gate scan: unchanged. #99 and #104 stay out (deputy decisions: #99 needs a design, #104 a log `forget` API).
-
-Issues: #135 (`app` `build_on::windows::ac5_s23_provider_first_then_pick_and_deny`) and #136 (`app` `manage::adv_s113_unchanged_managed_install_refollows_without_install_consent`), both macOS flakes on run 46153114786. For each: name the cause in its issue, fix it at the cause (a guard test is never ignored); if the cause needs a macOS failure log, add the diagnostics that show it and leave the issue open.
-
-Outcomes: each issue's cause written in it; each test passes 20 runs in a row in the builder's environment; the PR body lists `Fixes #<n>` per fixed issue; CI green on all three OSes.
-
-Touches: `app/` (tests first; product code only where the cause is). Constraints: no interface or format change; no edit in `host/` or `dev/` (S190). Protects: *guard*. Boundary: none touched, so no adversary.
-
 ### S196: watane upkeep, dev and host flakes and polish (upkeep lane)
 
 Sketched 2026-11-29 by Deputy Paper. Builder codex by rule 3 (last two handed out: S195 claude, S194 claude). Reviewer claude. Exempt from size (upkeep). Runs beside S193 (`app/` only); folders disjoint. spec-check not run: no rule changes, only wording a review already proposed. Gate scan: no human gate (upkeep). Out: #99 (needs a design), #104 (a log `forget` API), #64 and #65 (interface changes), #77 (core, pkg), #167 and #86 (next upkeep).

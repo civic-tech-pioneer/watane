@@ -2812,3 +2812,15 @@ Outcomes: each issue's own check; a red test for #201 (a file name with a newlin
 Touches: `host/`, `dev/`. Constraints: no interface or format change (#64, #65, #86, #89 stay out; a needed one goes back as `BLOCKED`). Protects: *guard* (#201, the flakes), *polish* (the rest). Boundary: #201 is the boundary between mod content and the maker agent, so the adversary runs.
 
   Merged 2026-11-29 20:28 UTC by Deputy Rock (PR #205, rebase cb1fcdb0; builder codex, reviewer claude; r1 2/3, r2 0/3 approve; ~2.5 h in flight). Digest: dev text output escapes control characters and U+2028/U+2029 in mod-supplied text, so a file name cannot forge a `next:` or `fix:` line (#201); a preview whose host became a zombie stops; S185 leftovers done (#199, #200); #80 already done; #85 #87 #192 #66 open with what is unknown. Polish #206.
+
+### S193: watane upkeep, app flakes (second upkeep lane)
+
+Sketched 2026-11-29 by Deputy Rock. Builder codex by rule 3 (last two handed out: S192 claude, S190 codex). Reviewer claude. Exempt from size (upkeep); a second watane upkeep beside S190 because no main line has a free slice (watane-factory's next work and JF2 wait on the human) and its folder is disjoint from S190's. spec-check not run: no rule changes. Gate scan: unchanged. #99 and #104 stay out (deputy decisions: #99 needs a design, #104 a log `forget` API).
+
+Issues: #135 (`app` `build_on::windows::ac5_s23_provider_first_then_pick_and_deny`) and #136 (`app` `manage::adv_s113_unchanged_managed_install_refollows_without_install_consent`), both macOS flakes on run 46153114786. For each: name the cause in its issue, fix it at the cause (a guard test is never ignored); if the cause needs a macOS failure log, add the diagnostics that show it and leave the issue open.
+
+Outcomes: each issue's cause written in it; each test passes 20 runs in a row in the builder's environment; the PR body lists `Fixes #<n>` per fixed issue; CI green on all three OSes.
+
+Touches: `app/` (tests first; product code only where the cause is). Constraints: no interface or format change; no edit in `host/` or `dev/` (S190). Protects: *guard*. Boundary: none touched, so no adversary.
+
+  Merged 2026-11-29 ~21:20 UTC by Deputy Paper (PR #204, rebase 012e1177; builder codex GPT-6 Sol, reviewer claude; r1 1/2, r2 0/4 approve; ~3 h in flight). Diagnostics-only by deputy ruling: a lost driver eval now replies with a reading that separates a close race, an eval before the page committed, a callback lost in a loaded page and a timeout; #135 and #136 stay open for the next macOS recurrence. User-sim ACCEPTED on the real binary under xvfb; adversary not run (no boundary). Polish #209.
