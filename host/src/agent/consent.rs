@@ -13,6 +13,21 @@ use std::time::Duration;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Consent {
+    #[serde(skip)]
+    ProfileManager {
+        code: String,
+    },
+    #[serde(skip)]
+    ProfileAccess {
+        client: String,
+        profile: String,
+        reach: String,
+    },
+    #[serde(skip)]
+    ProfileChange {
+        profile: String,
+        text: Option<String>,
+    },
     Workspace {
         via: String,
         folder: String,
@@ -30,6 +45,18 @@ pub enum Consent {
 impl std::fmt::Display for Consent {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::ProfileManager { .. } => write!(f, "manage"),
+            Self::ProfileAccess {
+                client, profile, ..
+            } => write!(f, "profile:{client}:{profile}"),
+            Self::ProfileChange {
+                profile,
+                text: Some(_),
+            } => write!(f, "store:{profile}"),
+            Self::ProfileChange {
+                profile,
+                text: None,
+            } => write!(f, "remove:{profile}"),
             Self::Workspace { via, folder } => write!(f, "workspace:{via}:{folder}"),
             Self::Account { via, account } => write!(f, "account:{via}:{account}"),
             Self::Toolset { toolset, .. } => write!(f, "toolset:{toolset}"),
@@ -178,6 +205,9 @@ pub(crate) fn ask(
 /// `gone` (19.5). An account consent ends the live `openai` streams of that origin client through that `via` (19.4).
 pub(crate) fn withdrawn(host: &Host, consent: &Consent, origin: &str) {
     match consent {
+        Consent::ProfileManager { .. }
+        | Consent::ProfileAccess { .. }
+        | Consent::ProfileChange { .. } => (),
         Consent::Workspace { via, folder } => {
             let ids = host.sessions.depending(origin, via, folder);
             host.hub.end_gone(&ids);

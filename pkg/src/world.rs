@@ -452,6 +452,7 @@ pub(crate) fn read(
                             world.http = true;
                             true
                         }
+                        "watane:host/agent-access@0.1.0" => slug.as_str() == "agent",
                         "watane:host/caller@0.1.0"
                         | "watane:host/claude-code@0.1.0"
                         | "watane:host/claude-code-shell@0.1.0"

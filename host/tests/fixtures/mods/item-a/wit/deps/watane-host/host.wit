@@ -14,6 +14,7 @@ interface caller {
   /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
   /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
   identity: func() -> string;
+  connection: func() -> option<string>;
 }
 
 /// Step 10: the management of mods (W35). Importing it is the grant
@@ -137,6 +138,19 @@ interface timers {                                   // no grant
 /// the same for every call until the next. A pure read, no grant.
 interface host-info {
   generation: func() -> u64;
+}
+
+/// Profile consent requests (TECHNICAL 19.7), only for mods:agent.
+interface agent-access {
+  use streams.{stream-id};
+  enum access-error { not-page, no-mod, too-large, too-many }
+  variant question {
+    manage,
+    allow(tuple<string, string, string>),
+    store(tuple<string, string>),
+    remove(string),
+  }
+  ask: func(q: question) -> result<stream-id, access-error>;
 }
 
 // host-only exports: a mod exports them to receive; no page, tool or mod can call them

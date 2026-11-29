@@ -60,6 +60,8 @@ fn main() {
             "dht_set",
             "own_hints",
             "identity_confirm_hint",
+            "profile_manager_leases",
+            "profile_manager_end",
             "consent_get",
             "consent_answer",
         ]),

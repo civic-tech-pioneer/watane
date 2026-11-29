@@ -1,5 +1,5 @@
-//! Events to pages (TECHNICAL 9.3): the page bus and its SSE adapter, which
-//! turns lag into one `changed` message and ends streams on shutdown.
+//! Events to pages (TECHNICAL 9.3): the page bus, raw channel messages and SSE
+//! adapter, which turn lag into one `changed` message and end on shutdown.
 
 use crate::LocalName;
 use crate::agent::streams::{ConnGuard, ConnPoll};
@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::task::{Context, Poll};
 use std::time::Duration;
 use tokio::sync::{broadcast, watch};
-use tokio_stream::Stream;
 use tokio_stream::wrappers::{BroadcastStream, WatchStream};
+use tokio_stream::{Stream, StreamExt};
 
 type Message = (LocalName, Arc<str>);
 pub(crate) const CLOSE: &str = "";
@@ -65,6 +65,16 @@ impl PageBus {
     ) -> Response {
         self.page_response(local, shutdown, interval, Some(connection))
     }
+    /// Raw JSON messages for the bidirectional page channel (8.4).
+    pub fn channel_with_connection(
+        &self,
+        local: LocalName,
+        shutdown: watch::Receiver<bool>,
+        connection: ConnGuard,
+    ) -> impl Stream<Item = String> + use<> {
+        self.page_stream(local, shutdown, Some(connection))
+            .map(Result::unwrap)
+    }
     fn page_response(
         &self,
         local: LocalName,
@@ -72,7 +82,18 @@ impl PageBus {
         interval: Duration,
         connection: Option<ConnGuard>,
     ) -> Response {
-        let stream = PageStream {
+        let stream = self.page_stream(local, shutdown, connection);
+        Sse::new(stream.map(|message| message.map(|text| Event::default().data(text))))
+            .keep_alive(KeepAlive::new().interval(interval).text("ping"))
+            .into_response()
+    }
+    fn page_stream(
+        &self,
+        local: LocalName,
+        shutdown: watch::Receiver<bool>,
+        connection: Option<ConnGuard>,
+    ) -> PageStream {
+        PageStream {
             receiver: BroadcastStream::new(self.publication().subscribe()),
             shutdown: WatchStream::new(shutdown),
             local,
@@ -80,10 +101,7 @@ impl PageBus {
             announced: false,
             turn: false,
             closing: false,
-        };
-        Sse::new(stream)
-            .keep_alive(KeepAlive::new().interval(interval).text("ping"))
-            .into_response()
+        }
     }
 }
 
@@ -105,7 +123,7 @@ struct PageStream {
     closing: bool,
 }
 enum Got {
-    Message(Event),
+    Message(String),
     End,
     Nothing,
 }
@@ -117,10 +135,10 @@ impl PageStream {
                     if message.is_empty() {
                         return Got::End;
                     }
-                    return Got::Message(Event::default().data(message.as_ref()));
+                    return Got::Message(message.to_string());
                 }
                 Poll::Ready(Some(Ok(_))) => continue,
-                Poll::Ready(Some(Err(_))) => return Got::Message(Event::default().data(CHANGED)),
+                Poll::Ready(Some(Err(_))) => return Got::Message(CHANGED.to_owned()),
                 Poll::Ready(None) => return Got::End,
                 Poll::Pending => return Got::Nothing,
             }
@@ -131,14 +149,14 @@ impl PageStream {
             return Got::Nothing;
         };
         match connection.poll(cx.waker()) {
-            ConnPoll::Message(message) => Got::Message(Event::default().data(message)),
+            ConnPoll::Message(message) => Got::Message(message),
             ConnPoll::Pending => Got::Nothing,
             ConnPoll::Closed => Got::End,
         }
     }
 }
 impl Stream for PageStream {
-    type Item = Result<Event, Infallible>;
+    type Item = Result<String, Infallible>;
     fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         loop {
             match Pin::new(&mut self.shutdown).poll_next(cx) {
@@ -152,7 +170,7 @@ impl Stream for PageStream {
         {
             let message = format!(r#"{{"type":"connection","id":"{}"}}"#, connection.id());
             self.announced = true;
-            return Poll::Ready(Some(Ok(Event::default().data(message))));
+            return Poll::Ready(Some(Ok(message)));
         }
         if self.closing {
             // The mod was disabled or removed: its streams ended `gone`; write their ends.
@@ -187,7 +205,6 @@ impl Stream for PageStream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio_stream::StreamExt;
 
     #[tokio::test]
     async fn ac6_lag_replaces_lost_messages_with_one_changed() {

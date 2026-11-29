@@ -3,7 +3,7 @@
 //! of 100 items/s of 1 KiB through `relay` to a page, and the check that no release build
 //! holds `test-streams`.
 
-use super::streams::{Page, local, serve_relay};
+use super::streams::{Channel, local, serve_relay};
 use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -48,12 +48,12 @@ impl Run {
 async fn run(write: bool, seconds: u64) -> Run {
     let w = serve_relay().await;
     let host = Arc::clone(w.host());
-    let mut page = Page::open(&w.client, &w.origin).await;
+    let mut page = Channel::open(&w).await;
     let mut ups: Vec<TestStream> = vec![];
     let mut downs: Vec<String> = vec![];
     for _ in 0..STREAMS {
         let up = host.test_stream(TestConsumer::Mod(local("relay"))).unwrap();
-        let opened = w.call("api.open", json!(null), Some(&page.id)).await;
+        let opened = page.call("api.open", json!(null)).await;
         let down = opened["value"]["ok"].as_str().unwrap().to_owned();
         w.call(
             "api.forward",
@@ -108,16 +108,13 @@ async fn run(write: bool, seconds: u64) -> Run {
     drop(ups);
     // `cancel` of one page stream, from the page.
     let sent = Instant::now();
-    let connection = page.id.clone();
-    let cancel = w.call("api.cancel", json!({"s": downs[0]}), Some(&connection));
-    let (_, end) = tokio::join!(cancel, async {
-        loop {
-            let m = page.next().await;
-            if m["type"] == "stream-end" && m["stream"] == downs[0] {
-                return (Instant::now(), m);
-            }
+    page.send_call("api.cancel", json!({"s": downs[0]})).await;
+    let end = loop {
+        let m = page.next().await;
+        if m["type"] == "stream-end" && m["stream"] == downs[0] {
+            break (Instant::now(), m);
         }
-    });
+    };
     let cancelled = end.0.duration_since(sent);
     assert_eq!(end.1["outcome"], "cancelled");
     let commit_time = after.commit_time - before.commit_time;

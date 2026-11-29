@@ -101,6 +101,8 @@ pub struct Host {
     fake_serial: std::sync::atomic::AtomicUsize,
     /// Streams and page connections (19.2).
     hub: Arc<agent::streams::Hub>,
+    access: Mutex<std::collections::HashMap<String, agent::access::Open>>,
+    fake_access: Mutex<std::collections::HashMap<&'static str, ConsentAnswer>>,
     /// Timers (19.6).
     timers: Arc<agent::timers::Timers>,
     /// The start number of this open (19.1, `host-info`).
@@ -151,6 +153,8 @@ impl Host {
             manage_serial: std::sync::atomic::AtomicUsize::new(0),
             fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
+            access: Mutex::new(std::collections::HashMap::new()),
+            fake_access: Mutex::new(std::collections::HashMap::new()),
             timers: agent::timers::Timers::new(),
             generation,
             sessions: Arc::default(),

@@ -2603,14 +2603,37 @@ command returns it, no `Status` field holds it, and `status.chatgpt` is
 
 ### 19.2 Consent words and where consents live
 
-The three consents of agentic-harness 8 are asked by the host and kept by the
-host, with the grants of the origin client (host 19.7, `Consent`,
+S172 adds the ephemeral profile questions of agentic-harness TECHNICAL 2.1,
+8 and 15 to the same consent window. `AgentWhat` gains
+`ProfileManager { code }`, `ProfileAccess { client, profile, reach }` and
+`ProfileChange { profile, text: Option<String> }`; `None` is removal.
+The host supplies the code from the bound page connection, resolves the
+installed client, and supplies the profile and plain text. The app names the
+kernel and client from the installed mods (`page` is "the agent console") and
+sets all question text through `textContent`. Their questions are:
+
+| Kind | Question |
+|---|---|
+| Manager | `Open {kernel}'s profile manager with the code {code}? Grant it only if your manager window shows {code}. It shows your agent profiles and which mods may use them. Each change asks you here.` |
+| Access | `Let {client} start agents with {kernel}'s profile "{profile}"? It can: {reach}` |
+| Store | `Save {kernel}'s profile "{profile}"? It can: {text}` |
+| Remove | `Delete {kernel}'s profile "{profile}"?` |
+
+The host keeps no profile consent in `installed.json`. A granted manager
+question leaves a lease open until the participant chooses **End**, the page
+connection closes, or 30 minutes pass. The app's End action asks the host to
+close that lease, never writes a profile or a permission itself.
+
+The three persistent workspace, account and toolset consents of
+agentic-harness 8 are asked by the host and kept by the host, with the grants
+of the origin client (host 19.7, `Consent`,
 `installed.json`, host 3.3). The app owns their words and the consent view, nothing else: it
 stores no consent.
 
-New `Request::Agent { what: AgentWhat, origin: Asker }` (6.2), where
-`AgentWhat` is `Workspace { folder, profile, provider }`, `Account` (always
-`openai`) or `Toolset { name, functions }`; `origin` is the origin client (the
+`Request::Agent { what: AgentWhat, origin: Asker }` (6.2) covers the three
+persistent consent kinds and the ephemeral profile questions above.
+For persistent consents, `AgentWhat` is `Workspace { folder, profile, provider }`,
+`Account` (always `openai`) or `Toolset { name, functions }`; `origin` is the origin client (the
 page's mod, or the mod of the handle), named as an asker is (17.4), never from
 a mod's arguments. The app fills it from host's `ConsentRequest` (host 19.7):
 `origin` is `<origin>`; `via` is `<provider>`; `Consent::Workspace { folder, .. }`
@@ -2640,11 +2663,18 @@ with no `withheld` and no choice, or `Deny` (`WrongAnswer` otherwise), as
 `Manage` does (17.4); it has no stop button, because the asker is not a
 manager.
 
-`Request::Agent` is JSON `{"kind":"agent","what":{"kind":"workspace","folder":..,"profile":..|null,"provider":..} | {"kind":"account"} | {"kind":"toolset","name":..,"functions":[..]},"origin":Asker}`; `consent_get` adds `title` and `question` (the words above, written once in Rust) to the view of an `agent` request, and the page sets both with `textContent`.
+`Request::Agent` is JSON `{"kind":"agent","what":AgentWhat,"origin":Asker}`.
+For persistent consents `AgentWhat` serializes as `{"kind":"workspace","folder":..,"profile":..|null,"provider":..}`,
+`{"kind":"account"}` or `{"kind":"toolset","name":..,"functions":[..]}`.
+Profile questions serialize as `{"kind":"profile_manager","code":..}`,
+`{"kind":"profile_access","client":..,"profile":..,"reach":..}` or
+`{"kind":"profile_change","profile":..,"text":..|null}`.
+`consent_get` adds `title` and `question` (the words above, written once in Rust)
+to the view of an `agent` request, and the page sets both with `textContent`.
 
 **No call waits.** The host asks through `Confirm::consent` (host 12.1,
-19.7; one method for the three consents) and the
-call that needed it has already returned (host 7: a request is applied after
+19.7; one method for the three persistent consents and the ephemeral profile
+questions), and the call that needed it has already returned (host 7: a request is applied after
 its call commits). The app therefore only answers the future the host holds:
 `HostConfirm::consent` posts the request to the broker and awaits the answer on
 the app runtime, as `manage` does (17.3), and drops it when the host drops the
@@ -2655,7 +2685,7 @@ a closed view or a quit is `Deny` (APP-F-18). A `Deny` is `ConsentAnswer::Refuse
 While a request waits, the host has told its requester `consent-pending
 {what}` once (host 19.7); the app does not tell it.
 
-**Shown and withdrawn.** `ModView` gains `consents: [ConsentLine]`, where
+**Persistent consents shown and withdrawn.** `ModView` gains `consents: [ConsentLine]`, where
 `ConsentLine { key, kind, text }`; `kind` is `workspace`, `account` or
 `toolset`, `text` is the question above for the mod itself (`Let <mod> ...`
 with the mod's own name as the host lists it), and `key` is the `what` text of host's `Consent`

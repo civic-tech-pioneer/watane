@@ -1416,7 +1416,8 @@ and the command's `next` are
    to `serve`, never `serve --stop`.
 2. Preview folder `P = <cache>/previews/<slug>-<h8>/`, home `P/home`.
    If the host of `P/home` runs (9.1) and `P/ready.json` exists: reuse it
-   (`reused` true) when the scripted Responses selection still matches (18.4).
+   (`reused` true) when the scripted Responses selection and the three
+   profile answers, including absent answers, still match (18.4).
    If the ready line is missing or the selection changed, stop the running
    host (9.4 steps 1 to 3), then start it.
    Step 11: find `fake-claude` (9.1). If found, link it as
@@ -2749,6 +2750,15 @@ Each has a proposed answer, which this specification uses.
 
 ## 18. The agent layer fakes (step 11)
 
+For stage F profile questions, `watane-dev serve` accepts
+`--profile-manager-answer`, `--profile-access-answer`, and
+`--profile-change-answer`, each `allow` or `deny`. They become preview-only
+host answers to `agent-access.ask` for the corresponding consent kind. With no
+flag, that kind refuses immediately. A run reuses an existing preview only
+when all three configured answers match, including absent answers; none can
+be inherited from an earlier run. These answers
+are for local previews; a home host always uses its app's consent window.
+
 What a maker's preview and the tests of the agent layer use in place of the
 real `claude`, the real OpenAI endpoint and a real judge. The fakes follow
 the rules of host 19, which owns the real behaviour (agentic-harness
@@ -2993,6 +3003,10 @@ request leaves `requests()` and `judge().count()` at 0. The crate's `[dev-depend
 `watane-host`'s `test-net` and `tokio` (`rt`, for the async `Host::install`).
 
 ### 18.4 In a preview (W5, F-MAKE-4)
+
+Dev records the three profile answers beside the preview. Reuse requires an
+exact match of each answer, including `none`; a changed answer restarts the
+preview while keeping its home.
 
 A preview refuses the Claude Code grants and the participant's accounts
 (W5; host 19), so a mod that uses Claude Code in a preview would stop at

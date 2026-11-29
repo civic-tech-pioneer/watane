@@ -1813,3 +1813,10 @@ keep the production address policy.
 
 The channel-row index action uses a derived link. Its fixture checks that
 choosing the index leaves the base without explicit permission.
+
+## S172 r0 — Manage journey response hold
+
+The Desk fixture pauses its display after `watane.call` resolves so the manage
+journey can change a grant before the page consumes that answer. The earlier
+test intercepted `fetch('/call')`; S172 pages use `/channel`, so that hook no
+longer held the response and the journey timed out on macOS.

@@ -826,9 +826,11 @@ component against `mod.world()`. Allowed imports:
   (an event) or a `list` (a collect, step 9; pkg 4.5);
 - an interface in `world().calls`;
 - step 11 (19.1): `watane:host/streams`, `claude-types`, `claude-session`,
-  `agent-tools`, `timers`, `https-stream`, always; `claude-code` only if
+  `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
+  the `mods:agent` package; `claude-code` only if
   `world()` holds `Grant::ClaudeCode`, `claude-code-shell` only if it holds
-  `Grant::ClaudeCodeShell`; `watane:host/caller` includes `identity`.
+  `Grant::ClaudeCodeShell`; `watane:host/caller` includes `identity` and
+  `connection` (the host-owned id for a call on its own page channel).
 
 Allowed exports: the interfaces in `world().exports` (its calls),
 `world().subscriptions`, and the host-only `watane:host/stream-sink`,
@@ -894,6 +896,7 @@ interface caller {
   /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
   /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
   identity: func() -> string;
+  connection: func() -> option<string>;
 }
 
 /// Step 10: the management of mods (W35). Importing it is the grant
@@ -940,7 +943,7 @@ interface manage {
 ```
 
 Step 11 adds the interfaces `streams`, `claude-types`, `claude-code`,
-`claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`,
+`claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `agent-access`,
 `timers` and the host-only exports `stream-sink`, `stream-producer` and
 `timer-sink` to this package, written in 19.1; the `grant` variant above
 gains `claude-code` and `claude-code-shell`, as pkg's `Grant` does.
@@ -960,8 +963,8 @@ The linker of a mod is built once per registry and kept as an
 | base WASI | `wasmtime_wasi::p2::add_to_linker_sync`, with the empty context of 6.5 |
 | `wasi:http/*` | `wasmtime_wasi_http::p2::add_only_http_to_linker_sync`, hooks of 6.8 |
 | `watane:host/state` | the state transaction; each function first checks the `Storage` grant, else `not_granted` ("<local> has no grant for watane:host/state") |
-| `watane:host/caller` | the caller string and, step 11, the identity of the caller (19.1) |
-| step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
+| `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
+| step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
 | `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
 | outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
 | in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
@@ -1326,7 +1329,7 @@ as HTTP/1.1. Reading `:authority` is a later spec call.
 | `Origin` is exactly `http://<local>.localhost:<port>` | 403 `forbidden` |
 | `Content-Type` is `application/json` (parameters allowed) | 415 `bad_request` |
 | body at most 1 MiB | 413 `bad_request` |
-| body is `{"fn": "<interface>.<function>", "args": <object, array or null>}` and, step 11, optionally `"connection": "<32 hex chars>"`; no other field | 400 `bad_request` |
+| body is `{"fn": "<interface>.<function>", "args": <object, array or null>}`; no other field | 400 `bad_request` |
 
 A missing `Origin` gets the message "the Origin header is missing; it must
 be http://<local>.localhost:<port>". A wrong, malformed, empty or repeated
@@ -1335,12 +1338,12 @@ be http://<local>.localhost:<port>". A wrong, malformed, empty or repeated
 A body-size refusal closes the HTTP/1 connection, so an unread body
 cannot affect a later request on that connection.
 
-`connection` is the id of one `/events` connection of this same mod origin
-(8.4). The host keeps it as the chain's page connection, never as a caller
-field: it makes that connection the consumer of a stream that a mod opens in
-the chain (19.2). An id that names no live connection of this origin is
-ignored (a stream open then fails `not-yours`), so a reconnect never fails an
-ordinary call.
+An ordinary `/call` has no page connection in its chain, even if its body
+names one. The host rejects that field. A call that needs a page connection
+uses the bidirectional `/channel` of 8.4; the host takes its connection id
+from that channel, never from a message field. A call on one channel cannot
+carry another channel's id. A call sent before a channel is ready can use
+ordinary `/call` and gets no connection id.
 
 The call runs as `Caller::Page` on a 16 MiB thread. Success: 200
 `{"value": <json>}`. Failure: the status of section 2.2 and
@@ -1353,7 +1356,7 @@ The call runs as `Caller::Page` on a 16 MiB thread. Success: 200
 - Refuse (404) a path with an empty segment other than the leading `/`, a
   segment that starts with `.`, a `\` or a NUL byte, or a path whose
   canonical form is outside the canonical `ui/`.
-- `/watane.js`, `/call` and `/events` are the host's, also when `ui/` has
+- `/watane.js`, `/call`, `/channel` and `/events` are the host's, also when `ui/` has
   such a file.
 
 Content types: `.html` `text/html; charset=utf-8`; `.js` `.mjs`
@@ -1370,7 +1373,7 @@ methods other than GET and HEAD.
 Every response of a mod origin carries these headers:
 
 ```text
-Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'
+Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self' ws://<local>.localhost:<port>; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 Cross-Origin-Opener-Policy: same-origin
@@ -1378,10 +1381,34 @@ Cross-Origin-Resource-Policy: same-origin
 Cache-Control: no-store
 ```
 
-The policy allows no inline script and no network outside the origin. A
+The policy allows no inline script and no network outside the origin. Its
+WebSocket source names exactly the page's own mod origin and port. A
 page runs as a top-level view, never in a frame.
 
-### 8.4 `GET /events`
+### 8.4 Page channel and `GET /events`
+
+`GET /channel` upgrades to a WebSocket only from the exact mod origin. The
+host opens one page connection for that socket, chooses its 128-bit random
+id, and sends `{"type":"connection","id":"<32 hex>"}` first. It accepts
+call messages `{"id":"<page sequence>","fn":"<interface>.<function>",
+"args":<object, array or null>}` and replies on the same socket with
+`{"id":"<page sequence>","value":<json>}` or `{"id":"<page sequence>",
+"error":<CallError JSON>}`. The `id` correlates a reply only; it carries
+no authority. A call's chain carries only this socket's host-owned
+connection id. Closing the socket ends its page connection and its streams;
+a reconnect gets a new id. The event messages below are sent as JSON text
+frames on this same socket. `watane.call` and `watane.on` keep their public
+signatures. Incoming messages are limited to 1 MiB and 32 calls in flight
+per channel; more in-flight calls receive `full`.
+For a malformed call with a readable string `id` (including unknown fields,
+invalid `args`, or an overlong `id`), the host replies with that `id` and
+`bad_request`. If no string `id` can be read, it closes the channel so
+pending `watane.call` promises reject. Ping, Pong and binary frames do not
+end the channel.
+
+The legacy `GET /events` is read-only and cannot confer a connection id on
+any call. It remains available for event consumers that do not need a page
+connection. Its SSE framing is:
 
 - If an `Origin` header is present and is not the exact mod origin: 403.
   A same-origin `EventSource` sends none (section 14, not protected).
@@ -1395,7 +1422,8 @@ page runs as a top-level view, never in a frame.
   events emitted by its own mod, never events received from another mod.
 - Step 11: the first message of each connection is
   `{"type":"connection","id":"<128 random bits as 32 hex chars>"}`, the id
-  that `watane.js` sends with `/call` (8.2). A stream whose consumer is the
+  that the host binds to that transport. An `/events` id cannot become a
+  caller's connection id. A stream whose consumer is the
   connection delivers `{"type":"stream","stream":"<id>","items":[{"seq":<n>,"body":"<text>"}]}`
   (the item bytes as a string, invalid UTF-8 as U+FFFD) and, at its end,
   `{"type":"stream-end","stream":"<id>","outcome":<outcome in the encoding of 6.9>}`.
@@ -1417,8 +1445,12 @@ A page loads it with `<script src="/watane.js"></script>`. Exact source:
 // watane.js: the page side of a watane mod. It reaches only its own mod.
 (() => {
   const handlers = new Set();
-  let source = null;
+  const pending = new Map();
+  let socket = null;
+  let opening = null;
   let connection = null;
+  let sequence = 0;
+  let retry = null;
   class WataneError extends Error {
     constructor(code, message, limit) {
       super(message);
@@ -1427,54 +1459,113 @@ A page loads it with `<script src="/watane.js"></script>`. Exact source:
       this.limit = limit;
     }
   }
+  const disconnected = () => new WataneError('connection', 'The page connection closed');
   const dispatch = (message) => {
-    if (message.type === 'connection') { const previous = connection; connection = message.id; if (previous === null) return; message = { type: 'connection', id: message.id, previous }; }
+    if (message.type === 'connection') {
+      const previous = connection;
+      connection = message.id;
+      if (previous === null) return;
+      message = { type: 'connection', id: message.id, previous };
+    }
     if (message.type === 'reload') { location.reload(); return; }
     for (const handler of handlers) {
       try { handler(message); } catch (error) { console.error(error); }
     }
   };
+  const open = () => {
+    if (socket && socket.readyState === WebSocket.OPEN) return Promise.resolve(socket);
+    if (opening) return opening;
+    if (retry !== null) { clearTimeout(retry); retry = null; }
+    const url = new URL('/channel', location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    let channel;
+    try { channel = new WebSocket(url); } catch (error) { return Promise.reject(error); }
+    socket = channel;
+    opening = new Promise((resolve, reject) => {
+      channel.onopen = () => {
+        opening = null;
+        dispatch({ type: 'changed' });
+        resolve(channel);
+      };
+      channel.onerror = () => {
+        if (opening) { opening = null; reject(disconnected()); }
+        channel.close();
+      };
+      channel.onclose = () => {
+        if (opening) { opening = null; reject(disconnected()); }
+        if (socket === channel) socket = null;
+        for (const [id, call] of pending) {
+          if (call.channel === channel) { pending.delete(id); call.reject(disconnected()); }
+        }
+        if (handlers.size && retry === null) {
+          retry = setTimeout(() => { retry = null; open().catch(() => {}); }, 1000);
+        }
+      };
+      channel.onmessage = (event) => {
+        let message;
+        try { message = JSON.parse(event.data); } catch (error) { console.error(error); return; }
+        if (message && Object.hasOwn(message, 'id') &&
+            (Object.hasOwn(message, 'value') || Object.hasOwn(message, 'error'))) {
+          const call = pending.get(String(message.id));
+          if (!call || call.channel !== channel) return;
+          pending.delete(String(message.id));
+          if (Object.hasOwn(message, 'value')) call.resolve(message.value);
+          else {
+            const error = message.error || { code: 'internal', message: 'Call failed' };
+            call.reject(new WataneError(error.code, error.message, error.limit));
+          }
+        } else dispatch(message);
+      };
+    });
+    return opening;
+  };
+  const ordinaryCall = async (fn, args) => {
+    const response = await fetch('/call', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ fn, args }),
+    });
+    const body = await response.json().catch(() => null);
+    if (response.ok && body && Object.hasOwn(body, 'value')) return body.value;
+    const error = (body && body.error) || { code: 'internal', message: 'HTTP ' + response.status };
+    throw new WataneError(error.code, error.message, error.limit);
+  };
   window.watane = Object.freeze({
     WataneError,
     async call(fn, args) {
-      const response = await fetch('/call', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(connection ? { fn, args: args ?? null, connection } : { fn, args: args ?? null }),
+      const values = args ?? null;
+      let channel;
+      try { channel = await open(); } catch (_) { return ordinaryCall(fn, values); }
+      const id = String(++sequence);
+      return new Promise((resolve, reject) => {
+        pending.set(id, { channel, resolve, reject });
+        try { channel.send(JSON.stringify({ id, fn, args: values })); }
+        catch (_) { pending.delete(id); reject(disconnected()); }
       });
-      const body = await response.json().catch(() => null);
-      if (response.ok && body && 'value' in body) return body.value;
-      const error = (body && body.error) || { code: 'internal', message: `HTTP ${response.status}` };
-      throw new WataneError(error.code, error.message, error.limit);
     },
     on(handler) {
       handlers.add(handler);
-      if (!source) {
-        source = new EventSource('/events');
-        source.onmessage = (event) => dispatch(JSON.parse(event.data));
-        source.onopen = () => dispatch({ type: 'changed' });
-      }
+      open().catch(() => {});
       return () => handlers.delete(handler);
     },
   });
 })();
 ```
 
-The stream opens at the first `watane.on`. A page that never calls
-`watane.on` gets no `reload` and no connection id. The id is that of the
-latest `connection` message; a call made before the first one carries none.
+The channel opens on the first `watane.on` or `watane.call`. The host binds
+the id to that channel; JavaScript sends no connection id. A call that falls
+back to ordinary `/call` has none.
 
-**Connection replaced** (stage A2, S99). An `EventSource` that reconnects opens a
-new `/events` connection (8.4) with a new id, and the streams of the old
+**Connection replaced** (stage A2, S99). A WebSocket reconnect opens a
+new `/channel` connection (8.4) with a new id, and the streams of the old
 connection ended `gone` when it closed. The first `connection` message of a
 page stays private, as above. A later one also goes to every `watane.on`
 handler, after `connection` is set, as `{"type":"connection","id":"<new
 id>","previous":"<old id>"}`, so a call made in the handler already carries
-the new id, and a page that sees it opens its streams again. The one line of
-`dispatch` that does this is the first one of the code above. `tests/it/program/pages.rs`
+the new id, and a page that sees it opens its streams again. `tests/it/program/pages.rs`
 compares the block with `src/watane.js`, and `tests/it/program/connection.rs`
 runs the source under `node` (when it is installed) with a stand-in
-`EventSource`.
+`WebSocket`.
 
 ## 9. Events
 
@@ -1850,7 +1941,7 @@ run on the preview install path.
 | `tests/it/streams.rs` (A1) | agentic-harness cases 7, 36 and 51 (host parts) and 58, with `relay`, `latch` and the test streams of 19.9 (feature `test-streams`: `Host::test_stream`, `TestConsumer::Held`, `TestClock`; no H2 to H4): 19.2 and FUNCTIONAL S48 to S52; a page consumer through a served `relay` and a `reqwest` reader of `/events`; a page that stops reading is a reader that stops polling the body, with items of 64 KiB so the socket buffers fill | literal item numbers and bodies read from the consumer's state; `ended` lines; `TestStream::deliveries()` |
 | `tests/it/requests.rs` (A1) | agentic-harness cases 20 and 21 with `relay`; the rows of 19.6 (limits, replacement, rollback); with `relay-front` for the nested rollback; FUNCTIONAL S53 to S56 | literal `fired` lines; `timers` table read from `state/state.redb` after `drop(host)`; a restart on the same home |
 | `tests/it/agent_tools.rs` (A3, S103) | 19.5, 19.7, 10.2, 10.3; FUNCTIONAL S56 (agent), S60, S65, S68: a home whose `Confirm` fake holds each consent answer, the fake `claude` that copies fd 3, and `toolbox`, `toolbox-front`, `tool`, `tool-plus`, `manager`; `open` `not-granted`; the question's fields; `consent-pending` and `consent-refused`; the stored list in `installed.json`; annotations; keys and jobs; foreign and same-chain handles; the manager's functions; a gained function; `remove` and a `grant` of `Manage`; `--mcp-config=/dev/fd/3` and the token on `/mcp/agent` (listed tools, 403 on another route, 401 after `close` and after either mod ends, never in an item, argument or file); withdrawal | literal strings and JSON; `installed.json` parsed as plain JSON; the ended lines of `toolbox`; HTTP status codes |
-| `tests/it/agent_load.rs` (A1, `#[ignore = "slow: stage A budgets and V8"]`) | the load row of stage A (15): 8 `Host::test_stream(TestConsumer::Mod(relay))`, each forwarded by `relay.forward(up, down, false)` to a stream that a served page of `relay` opened with its connection id; each body starts with its send time; 60 s at 100 items/s each; then `api.cancel` of one page stream from the page; then the V8 run (15) again with `write` true | p95 item delay (send time to the `/events` read); `cancel` `/call` to its `stream-end` message; writer busy share and state bytes per item from two `Host::test_stats()` readings; every page stream's seqs read in order with no gap |
+| `tests/it/agent_load.rs` (A1, `#[ignore = "slow: stage A budgets and V8"]`) | the load row of stage A (15): 8 `Host::test_stream(TestConsumer::Mod(relay))`, each forwarded by `relay.forward(up, down, false)` to a stream that a served page of `relay` opened on `/channel`; each body starts with its send time; 60 s at 100 items/s each; then `api.cancel` of one page stream from the page; then the V8 run (15) again with `write` true | p95 item delay (send time to the `/channel` read); `cancel` channel call to its `stream-end` message; writer busy share and state bytes per item from two `Host::test_stats()` readings; every page stream's seqs read in order with no gap |
 | `tests/it/verify.rs` (stage 8) | S31, S32 | a `watane_log::Log` on a temporary directory signs the body with `append(RELEASE_KIND, ..)`; the expected `ReleaseRef` text is built from `Log::identity()` and literals; bytes are changed by the test |
 
 ## 14. Security properties
@@ -1907,7 +1998,8 @@ mod sandbox; S100's adversary pass 17, accepted by the deputy); a
 compromised OS; a fault in Wasmtime; a privileged network change that adds
 `::1` after a host started without it (8.1): `[::1]:<port>` is then free for
 another program until the host restarts. Step 11 (agentic-harness TECHNICAL
-14): `claude` itself within its limits; a prompt injection within what a
+14): the kernel is known by its slug; the host does not pin its publisher;
+`claude` itself within its limits; a prompt injection within what a
 launch allows; an allowed command word that the list of 19.3 misses, or a
 package-runner word that runs the project's own scripts, inside the shell
 grant's sandbox only (whether that sandbox blocks loopback is not yet
@@ -2303,7 +2395,7 @@ HOST-F-42 and HOST-F-43, which stages 5 and 8 meet.
 | `dev` | the program `watane` (12.2), `Ready`, `RunInfo::read`, the local API (11), `default_home`; `Harness`, `Fakes`, `Outcome`, `EventRecord` (2.6; `FunctionInfo` joins S5); `HOST_WIT` for `wit/deps/watane-host/`; `WATANE_JS`; the JSON encoding (6.9); the CSP rule that a page has no inline script (the template must load its script from a file). The S11 cut lists deferred Harness items. |
 | `pkg` (step 11) | the `watane:host` interfaces of 19.1 as imports and exports, for pkg's import check (pkg 4.5): imports `streams`, `claude-types`, `claude-code`, `claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `timers`, `caller.identity`, and `host-info` from stage A2 (19.1, the row of pkg 4.5); exports `stream-sink`, `stream-producer`, `timer-sink`; the grants `ClaudeCode`, `ClaudeCodeShell` (the WIT `grant` variant of 6.4) |
 | `app` (step 11) | `Confirm::{accounts, consent}` (one consent method for the three consents), `AccountSource`, `JudgeAccount`, `AccountError::{NoAccount, Unavailable}`, `Account::{OpenAi, Judge}`, `Consent` (with its `what` text as the key), `ConsentRequest` (`origin`, `via`, `consent`, `profile`, `functions`), `ConsentAnswer`; `Host::{withdraw_consent, account_changed}`; `judge_origin`; `InstalledMod.consents`; the reserved `<home>/app/accounts/` is the app's (3.1) |
-| `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the connection id; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude` and `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
+| `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude` and `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
 ## 17. Needs from other subsystems
@@ -2886,6 +2978,12 @@ interface timers {                                   // no grant
   cancel: func(id: string);
   firing-origin: func() -> option<string>;
 }
+interface agent-access {                            // only mods:agent (pkg 4.5)
+  use streams.{stream-id};
+  enum access-error { not-page, no-mod, too-large, too-many }
+  variant question { manage, allow(tuple<string, string, string>), store(tuple<string, string>), remove(string) }
+  ask: func(q: question) -> result<stream-id, access-error>;
+}
 
 // host-only exports: a mod exports them to receive; no page, tool or mod can call them
 interface stream-sink {
@@ -2902,10 +3000,15 @@ interface timer-sink { fired: func(id: string); }
 
 // the existing interface caller (6.4) gains:
 //   identity: func() -> string;
+//   connection: func() -> option<string>;
 ```
 
 `caller.identity()` is a pure read, no grant. It returns the identity of the
 caller of the current call, compared exactly by mods:
+
+`caller.connection()` is also a pure read. It returns the host-owned id of
+the page channel that made the call only for a caller `page` (8.4); otherwise
+it returns `none`.
 
 | Caller | Value |
 |---|---|
@@ -2966,9 +3069,9 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Rule | Value |
 |---|---|
 | Consumer of a host stream | the mod whose request opened it |
-| Consumer of a mod stream | the caller of the call in which `open` ran, only when that call came through a call link of the caller (a nested call, 6.6), was a top-level `Host::call` with `Caller::Mod`, or came from the mod's own page: a mod, or a page connection when the caller is `page` and the call carried a connection id (8.2). Any other caller (an agent, the host, a page call without a live connection) and a call that came by no call link (an event delivery, 9.2, or a collect answer, 9.4, where the caller is the emitter or collector; an item call, whose caller is the producer): `not-yours` (agentic-harness TECHNICAL 3: "only during a call through a call link from a mod or its own page"). A mod consumer must export `stream-sink`; else `open` fails `not-yours` |
+| Consumer of a mod stream | the caller of the call in which `open` ran, only when that call came through a call link of the caller (a nested call, 6.6), was a top-level `Host::call` with `Caller::Mod`, or came from the mod's own page: a mod, or a page connection when the caller is `page` and the host bound that call to its `/channel` (8.4). Any other caller (an agent, the host, a page call without a live connection) and a call that came by no call link (an event delivery, 9.2, or a collect answer, 9.4, where the caller is the emitter or collector; an item call, whose caller is the producer): `not-yours` (agentic-harness TECHNICAL 3: "only during a call through a call link from a mod or its own page"). A mod consumer must export `stream-sink`; else `open` fails `not-yours` |
 | Acting side | `push` and `close` act for the mod whose instance calls them (the producer). `cancel`, `resume` and `hand-off` act for the consumer: a mod consumer when its own instance calls them; a page consumer when its mod's instance calls them in a chain whose caller is `page` and whose page connection (8.2) is that connection. `close` and `cancel` return nothing: a wrong side, an unknown or an ended id does nothing, as `timers.cancel` with an unknown id (19.6) |
-| Page consumer | one `/events` connection, named by the connection id that `watane.js` sends with `/call` (8.2, 8.4, 8.5) |
+| Page consumer | one `/channel` connection, named by the host-owned connection id of that socket (8.4, 8.5) |
 | `push`, `close` | producer only; `cancel` consumer only; `hand-off` the consumer of a host stream (a mod stream cannot be handed off: `not-yours`), once, to the caller of the current call, which must be a mod (`mod:<local>`) that exports `stream-sink`: a caller `host`, `page` or `agent:<handle-name>`, or a mod without `stream-sink`, is `not-yours`, and the stream stays with its consumer; items queued and not yet taken go with it, numbering goes on |
 | Wrong caller, unknown or ended id | `not-yours`, `unknown-stream` |
 | Id | 128 random bits, never reused |
@@ -3912,15 +4015,48 @@ choose the origin of a new timer or request.
 ### 19.7 Consents
 
 (agentic-harness TECHNICAL 8.) A consent is the participant's answer in the
-app, kept by the host with the grants.
+app. Workspace, account and toolset answers are kept by the host with the
+grants. Profile answers are ephemeral and the kernel records their effect.
 
 | Consent | Asked when | Kept for |
 |---|---|---|
 | Workspace | a launch names a folder new for the origin client and the mod whose request waits | (origin client, via, folder) |
 | Account | an `https-stream` with `account: "openai"` new for the origin client and the mod whose request waits (`judge` asks none: entering its key is the consent) | (origin client, via, account) |
 | Toolset | `agent-tools.open` with a toolset new for the origin client, or whose current functions are not all in the stored list (19.5) | (origin client, toolset), with the functions named |
+| Profile manager, access, change | `agent-access.ask` from the calling mod's own page channel (19.1) | Nothing in the host; a granted `manage` stream is a live lease |
 
-- **Storage.** In `installed.json` on the record of the origin client (3.3,
+`agent-access.ask` accepts `manage`, `allow(client, profile, reach)`,
+`store(profile, text)` and `remove(profile)`. `client` is `page` for the
+caller's own page or the installed identity of another mod. An absent,
+disabled or self client is `no-mod`. A call other than a direct top-level
+call from the calling mod's own page is `not-page`. The question is bound to
+the host-owned channel connection (8.4). `profile` matches
+`[A-Za-z0-9._-]{1,64}`. `reach` and `text` are at most 4 KiB of plain text;
+plain text admits newlines and bidirectional controls, which can affect the
+layout of a consent question;
+invalid names or text give `too-large`. Four open questions per calling mod
+include granted `manage` leases; a fifth is `too-many`.
+
+The request applies after a durable commit. It opens a host-produced stream
+consumed by the caller. Grant pushes one `{"type":"granted"}` item then ends
+`closed` for `allow`, `store` and `remove`. `manage` stays open until the
+participant chooses End in the app, its page channel closes, or 30 minutes
+after grant, then ends `closed`. Refusal or 600 seconds without an answer
+ends `consent-refused("manage")`, `("profile:<client>:<profile>")`,
+`("store:<profile>")` or `("remove:<profile>")`. Closing the page channel
+or changing an installation named by an open `allow` question refuses it.
+`streams.cancel` withdraws the question or lease. A preview or a home with
+no app refuses immediately unless dev configured a fake answer for that
+kind. The host stores no profile answer in `installed.json`.
+
+`caller.connection()` is a pure read with no grant. It returns the ID of
+the current page channel only when the immediate caller is `page`; all
+other callers get `none`. The host creates 128 random bits for each channel
+and never accepts an ID from a call message. The manager's pairing code is
+the first six RFC 4648 base32 characters (upper case, no padding) of the
+SHA-256 of that connection ID.
+
+- **Storage.** The first three kinds only: in `installed.json` on the record of the origin client (3.3,
   `consents`), shown and withdrawn like grants (4.4). A workspace and an account
   consent name `via`, the identity (pkg 4.1) of the mod whose request waits (the
   provider), so a consent given through one provider is not reused by another, nor
@@ -3929,7 +4065,8 @@ app, kept by the host with the grants.
   origin client's own (19.5). The words, the consent view and the choice belong to
   the app (app 19.2).
 - **Asking.** When a request needs a consent not held, the host calls
-  `Confirm::consent` (12.1), the one method for the three consents, when it
+  `Confirm::consent` (12.1), the one method for the persistent consents and
+  the three ephemeral profile question kinds, when it
   applies the request. `Granted` is stored and the request goes on; `Refused`,
   or no answer in 600 s, ends the request `consent-refused(what)`. The host
   drops the future when the request's stream ends or its handle closes first
@@ -3939,7 +4076,9 @@ app, kept by the host with the grants.
   TECHNICAL 8; app 19.2): `origin` is {origin client}, `via` is {provider}
   (the mod whose request waits), the consent's `folder` is {folder},
   `profile` is the launch's `profile` (19.3) or none, and `functions` are
-  {functions}.
+  {functions}. For profile questions, the `Consent` variant carries the
+  manager code, the client's installed identity with profile and reach, or
+  the profile with proposed change text (`None` for removal).
 - **Origin client.** As in the terms above: carried by the host with the
   chain, never read from a request field.
 - **While a consent waits,** a request's requester gets the item
@@ -4000,6 +4139,7 @@ Every error carries a message that names the cause.
 | `destination`, `forbidden-header`, `too-large`, `no-app`, `no-account` | `https-stream` | 19.4 (`no-app`, `no-account` as stream outcomes) |
 | `not-granted`, `unknown-handle`, `unknown-tool` | `agent-tools` | 19.5 |
 | `too-many`, `bad-id`, `bad-delay` | `timers` | 19.6 |
+| `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
 | `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the stream is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
 
 `bad-delay` is the host's own: agentic-harness TECHNICAL 12 names no code for

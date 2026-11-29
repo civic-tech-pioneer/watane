@@ -3,6 +3,39 @@
 use super::*;
 use std::io::Write;
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_channel_requires_the_exact_page_origin() {
+    use tokio_tungstenite::connect_async;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let home = tempfile::tempdir().unwrap();
+    let preview = Preview::start(home.path());
+    assert_eq!(preview.install(&fixture("counter")).await.status(), 200);
+    let port = preview.ready.port;
+    for origin in [
+        None,
+        Some("http://foreign.example".to_owned()),
+        Some(format!("http://counter.localhost:{}", port + 1)),
+    ] {
+        let mut request = format!("ws://127.0.0.1:{port}/channel")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("Host", format!("counter.localhost:{port}").parse().unwrap());
+        if let Some(origin) = origin {
+            request
+                .headers_mut()
+                .insert("Origin", origin.parse().unwrap());
+        }
+        let error = connect_async(request).await.unwrap_err();
+        let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
+            panic!("expected an HTTP refusal: {error}");
+        };
+        assert_eq!(response.status(), 403);
+    }
+}
+
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -47,8 +80,24 @@ async fn ac7_call_distinguishes_missing_origin_from_wrong_origin() {
 }
 
 pub(super) fn headers(response: &reqwest::Response) {
+    let page_csp = response
+        .url()
+        .host_str()
+        .and_then(|host| host.strip_suffix(".localhost"))
+        .map(|local| {
+            CSP.replace(
+                "connect-src 'self'",
+                &format!(
+                    "connect-src 'self' ws://{local}.localhost:{}",
+                    response.url().port().unwrap()
+                ),
+            )
+        });
     for (name, value) in [
-        ("content-security-policy", CSP),
+        (
+            "content-security-policy",
+            page_csp.as_deref().unwrap_or(CSP),
+        ),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
         ("cross-origin-opener-policy", "same-origin"),
@@ -337,7 +386,14 @@ async fn ac4_page_bytes_headers_paths_and_both_loopbacks() {
             "{path}: {response}"
         );
         assert!(response.contains(&format!("content-type: {content_type}\r\n")));
-        assert!(response.contains(&format!("content-security-policy: {CSP}\r\n")));
+        let policy = CSP.replace(
+            "connect-src 'self'",
+            &format!(
+                "connect-src 'self' ws://hello.localhost:{}",
+                preview.ready.port
+            ),
+        );
+        assert!(response.contains(&format!("content-security-policy: {policy}\r\n")));
     }
     let response = preview
         .client("absent.localhost", "127.0.0.1")

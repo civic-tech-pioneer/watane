@@ -314,13 +314,16 @@ async fn dispatch(
         if request.uri().path() == "/call" {
             return pages::call(&state.host, local, state.port, request).await;
         }
+        if request.uri().path() == "/channel" {
+            return pages::channel(&state.host, local, state.port, request, state.shutdown).await;
+        }
         if request.uri().path() == "/events" {
             return pages::events(&state.host, local, state.port, request, state.shutdown);
         }
         let method = request.method().clone();
         let path = request.uri().path().to_owned();
         return match tokio::task::spawn_blocking(move || {
-            pages::respond(&state.host, &local, &method, &path)
+            pages::respond(&state.host, &local, state.port, &method, &path)
         })
         .await
         {

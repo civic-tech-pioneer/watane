@@ -70,6 +70,8 @@ fn ac8_static_security_configuration() {
         "dht_set",
         "own_hints",
         "identity_confirm_hint",
+        "profile_manager_leases",
+        "profile_manager_end",
     ];
     let consent = ["consent_get", "consent_answer"];
     let mut files: Vec<_> = std::fs::read_dir(root().join("capabilities"))
@@ -167,6 +169,8 @@ fn ac8_static_security_configuration() {
             "dht_set",
             "own_hints",
             "identity_confirm_hint",
+            "profile_manager_leases",
+            "profile_manager_end",
             "consent_get",
             "consent_answer"
         ]

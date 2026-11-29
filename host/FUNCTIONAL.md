@@ -110,7 +110,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-59** When a consumer answers `defer` to a batch, the host shall drop that call's writes, keep the batch, deliver nothing more on the stream until the consumer calls `resume`, and then deliver the same batch with the same numbers; a deferral shall not count as a failure, and a stream deferred for 5 minutes without `resume` shall end `consumer-failed`; and a stream that the producer side ends while a batch is deferred shall deliver the held and queued items after `resume` before `ended`, while an end `gone`, a page connection's `lagging`, the consumer's own `cancel` or `consumer-failed` shall drop them and end at once. Traces: F-AGENT-5.
 - **HOST-F-60** If a stream is full (256 items or 4 MiB in flight), then a `push` shall fail `full`, and a stream that stays full for 10 s without its consumer deferring it shall end `lagging`, both sides told. Traces: F-AGENT-5.
 - **HOST-F-61** The host shall refuse a `push` that would pass 128 MiB of queued items for an origin client or 512 MiB for the host with `full`, and shall end the streams of a page connection that holds more than 16 MiB `lagging`. Traces: F-AGENT-5.
-- **HOST-F-62** A page shall be the consumer of a stream only through the connection id that `watane.js` sends with `/call`, naming one of its own `/events` connections; the host shall keep one lossless queue for each connection and end its streams `gone` when it closes. Traces: F-AGENT-5, W8.
+- **HOST-F-62** A page shall be the consumer of a stream only through the host-owned connection id of its own bidirectional `/channel`; a message cannot name another connection. The host shall keep one lossless queue for each connection and end its streams `gone` when it closes. Ordinary `/call` carries no connection id. Traces: F-AGENT-5, W8.
 - **HOST-F-63** The host shall apply the requests of a call chain (a stream open, a timer, a start, a session function) and its stream pushes only after the chain's top-level call has succeeded and committed durably, and a call that fails or defers, together with every call nested in it, shall send nothing to `claude`, push nothing, open no stream and leave no timer. Traces: F-AGENT-6.
 - **HOST-F-64** The host shall keep timers for each mod in its state: ids of at most 128 bytes, at most 256 live, delays up to 30 days; a timer shall survive a restart, one due during downtime shall fire soon after start, and `after` with a live id shall replace it. Traces: F-AGENT-6.
 - **HOST-F-65** The host shall tell a mod the identity of its caller (`<publisher>/<slug>`, `local/<slug>`, `page`, `agent:<handle-name>`, or `host`), taken from the transport and never from a request field. Traces: F-AGENT-7.
@@ -365,10 +365,11 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   for a fifth origin client gets `full` (the host's 512 MiB). A page connection
   that stops reading past 16 MiB ends, and each of its streams ends `lagging`.
 - **S52 Page connection** (HOST-F-62). Given `relay` served with a page. When
-  `/events` opens, then its first message is `{"type":"connection","id":"<32 hex>"}`;
-  a `/call` of `api.open` with that id, then `api.push(s, "x")`, gives the page
-  `{"type":"stream","stream":"<s>","items":[{"seq":1,"body":"x"}]}`; a `/call`
-  with no id gets `not-yours` from `open`; when the connection closes, `relay`'s
+  `/channel` opens, then its first message is `{"type":"connection","id":"<32 hex>"}`;
+  a call of `api.open` on that socket, then `api.push(s, "x")`, gives the page
+  `{"type":"stream","stream":"<s>","items":[{"seq":1,"body":"x"}]}`; an ordinary `/call`
+  gets `not-yours` from `open`, and a supplied connection field is refused;
+  when the channel closes, `relay`'s
   `ended` line for the stream is `gone`.
 - **S53 Rollback** (HOST-F-63). When `api.after-then-fail("t", 10)` runs, then
   it fails with `trap`, the `timers` table has no `t`, and `fired` stays `[]`

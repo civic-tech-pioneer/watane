@@ -16,6 +16,7 @@ interface https-stream { start: func() -> u32; }
 interface unknown { f: func(); }
 interface host-info { generation: func() -> u64; }
 interface host-infos { f: func(); }
+interface agent-access { ask: func() -> u32; }
 interface stream-sink { push: func(); }
 interface stream-producer { signal: func(); }
 interface timer-sink { fired: func(); }";
@@ -160,4 +161,19 @@ fn ac2_other_host_info_names_are_refused() {
         Err(ModError::Invalid(v)) => assert!(v[0].message.contains("host-info@0.2.0"), "{v:?}"),
         other => panic!("{other:?}"),
     }
+}
+
+#[test]
+fn s172_only_agent_may_import_agent_access() {
+    let item = "import watane:host/agent-access@0.1.0;";
+    let other = build(item, "", true, true);
+    assert_eq!(rules(other.path()), vec![Rule::Import]);
+
+    put(
+        other.path(),
+        "wit/world.wit",
+        "package mods:agent@0.1.0; interface api { count: func() -> u32; } world agent { import watane:host/agent-access@0.1.0; export api; }",
+    );
+    let agent = Mod::read(other.path()).unwrap();
+    assert!(agent.grants().is_empty());
 }
