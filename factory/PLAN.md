@@ -17,15 +17,15 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S197: watane upkeep, app driver readings and consent wording (second upkeep lane)
+### S202: watane upkeep, app gate, app polish and app's old decisions (second upkeep lane)
 
-Sketched 2026-11-29 by Deputy Paper. Builder claude by rule 4 (Codex's cloud cannot build `app/`; Claude's runs its GUI tests under `xvfb-run -a`). Reviewer codex. Exempt from size (upkeep); a second watane upkeep beside S196 because no main line has a free slice (watane-factory's next work waits on the human) and its folder is disjoint from S196's. spec-check not run: no rule changes. Gate scan: unchanged.
+Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 4 (Codex's cloud cannot build `app/`; Claude's runs its GUI tests under `xvfb-run -a`); rule 3 would pick codex (last two handed out: S201 codex, S200 claude). Reviewer codex. Exempt from size (upkeep). Runs beside S198 (`dev/`, `host/`) and S201 (`pkg/`, `install/`, `log/`, `dist/`); the folders are disjoint. spec-check not run: the decision lines are already decided; this only moves them. Gate scan: no human gate.
 
-Issues: #209 (S193 r2 polish: the driver's lost-eval probe keeps its error so a nil macOS URL no longer reads "possible close race", probes only on a lost callback, not after a timeout; NOTES lines on reading the replies; red test in PR #204 review r2), civic-tech-pioneer/agentic-harness#115 (the consent window's Call line reads as an interface name, not words: make it words a person reads; close as not planned with why if the line is already words).
+Issues, guard first: #219 (guard: `factory/check.sh` runs no `--features driver` tests for `app/`, so a red unit test passed S197's gate; add the step, under `xvfb-run -a` where GUI tests need it, or say in factory/README why it is CI-only), #218 (polish: S197's close-race regression can pass without a lost callback), #62 for `app/` only (each decision line in `factory/decisions/LOG.md` whose fact `app/`'s VISION, FUNCTIONAL or TECHNICAL owns: write it there with the spec-change skill, or delete the line when the spec already holds it; leave every other subsystem's lines in place).
 
-Outcomes: #209's red test passes and a timeout reply reads "eval on <label> timed out" again; the consent window's Call line reads as a sentence to Alice (user-sim on the real app under xvfb); the PR body lists `Fixes #209` and `Fixes civic-tech-pioneer/agentic-harness#115`; CI green on all three OSes.
+Outcomes: a red `driver.rs` unit test fails `factory/check.sh` (show it once, then revert); #218's test fails when no callback is lost, or states its limit; LOG.md holds no line that `app/` owns, and each moved fact is in `app/`'s spec; the PR body lists `Fixes #219` and `Fixes #218`, and says how many #62 lines moved, were deleted and remain; CI is green on all three OSes.
 
-Touches: `app/` only. Constraints: no interface or format change; the consent window's wording only, none of its decisions; no edit in `dev/` or `host/` (S196). Protects: *polish*. Boundary: the consent window is one (spec/TECHNICAL.md section 6): the foreman decides on the adversary.
+Touches: `app/` (tests, and its VISION, FUNCTIONAL and TECHNICAL for the moved lines), `factory/check.sh`, `factory/README.md`, `factory/decisions/LOG.md`. Constraints: no product-code change in `app/` beyond what #218's test needs; no interface or format change; no edit in `dev/`, `host/`, `pkg/`, `install/`, `log/` or `dist/`. Protects: *guard* (#219), *core* (#62), *polish* (#218). Boundary: none touched, so no adversary.
 
 ### S198: watane upkeep, dev and host polish (upkeep lane)
 
@@ -121,6 +121,8 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+
+- 2026-11-29 (Deputy Scissors, S198 question, rung 1): #66's cache-sibling path stays open as a known limit. There is no source provenance (S198's sketch rules out a format change), and no guessed maker path. One known-limit line goes in dev TECHNICAL, and #66 stays open for that item. Clause: deputy skill 4, rulings narrow. Undo: a slice that stores provenance.
 
 - 2026-11-29 (Deputy Scissors, S200 design spike, rung 1, each Door none): #104 is a known limit until PEERS D5 (dist Q12; log decision 14 records that a forget keeps the head and the fork rows; the option that deletes everything would weaken "Forks are found and kept" and is H). #99 is a known limit, with a line naming the receipt's home (install 3.4.2; rebasing the receipt is H, because a copied receipt could replace a person's own file, INST-S-35). #77: a vanished hidden name is skipped in read and pack (pkg 4.7 and 6.4; hidden content is never packed, and a name that is gone holds no link). Built as S201. Undo: the spec lines, and two match arms in pkg.
 - 2026-11-29 (Deputy Scissors, S200, open, Door C): #64, a preview's install re-enables each mod it installs (host preview path, dev 9.3 step 4; W5: a preview asks nothing). Rung 2 deliberation before the build, which waits for S198 (`host/`, `dev/`). Not yet decided.
