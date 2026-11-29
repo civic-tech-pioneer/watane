@@ -393,7 +393,7 @@ join with `, `; an empty list prints `none` (for example,
 booleans and numbers use their plain text. No JSON containers or quotes
 are added to these values. For `add --release`, show the release and omit its
 null local `path`. JSON keeps the null field.
-In text output, remove ` --json` from commands in `fix` and `next`, so a
+In text output, remove the unquoted `--json` command option from `fix` and `next`, so a
 person following them sees text again. The JSON envelope keeps its exact
 `fix` and `next` values.
 Argument errors print `error[usage.args]: <message>` (clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, the `no command given` text of 2.2) and
