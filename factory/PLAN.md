@@ -37,6 +37,16 @@ Outcomes: each item done as its review or issue says, or closed with why it is n
 
 Touches: `dev/`, `host/` (tests and spec wording; product code only for error and fix text). Constraints: no interface or format change beyond error and fix text; no edit in `app/` (S197). Protects: *polish*. Boundary: none touched, so no adversary.
 
+### S200: watane design, the four interface leftovers (design lane)
+
+Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 3 (last two handed out: agentic-harness S199 codex, S198 codex). No review round: this is a design spike (deputy skill 2), and the deputy reads it, settles each item and sketches the build. Why now: no main line has a free slice (watane-factory's next work and agentic-harness wait on the human), and each of these four issues was left out of an upkeep slice because it needs a Door C choice first (S175 r1, S175 BLOCKED, S198's sketch). Disjoint from S197 (`app/`) and S198 (`dev/`, `host/`): nothing is edited.
+
+Question, per issue: which change settles it, what interface or format does it add or change, and what does it cost to undo? #104 (log entries of unlisted channels are never removed: a log `forget` API used by dist's `prune_listed_channels`, or a known limit; dist TECHNICAL Q12); #99 (a copied or moved home reads its own receipts and journal as foreign: ownership that survives a copy without weakening the foreign-file check, or a known limit); #77 (after one vanish, a read hides its other violations, and churn in hidden files keeps refusing reads: pkg TECHNICAL's read rule); #64 (a disabled mod's state across `serve`, with a re-enable interface).
+
+Outcome: one write-up as the PR body. Per issue it gives two or three options, each with its Door (none, C or H, as the deputy skill 5 defines them), the spec clauses for and against it, a cost to undo, and one recommendation. Code is a throwaway probe only, never merged. An issue whose recommendation is "known limit" names the spec line that would record it.
+
+Touches: none merged (the write-up may quote `log/`, `dist/`, `install/`, `pkg/`, `dev/` and their specs). Constraints: no weaker security check in any option without saying so (that is Door H, the human's); #99's option must keep the install foreign-file protection. Protects: *core* (#77, #64), *polish* (#104, #99).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -111,6 +121,9 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+
+- 2026-11-29 (Deputy Scissors, S197, rung 1): on agentic-harness#115, (c): the consent window keeps the exact grant first and #115 closes as not planned. A rewording built on S197 was breached twice by the adversary; the alternatives were a dist format rule or a visual-only defence, at the consent boundary (spec TECHNICAL 6), for a polish item. Clause: deputy skill 4, rulings narrow. Undo: a slice takes the dist rule and the two-element layout.
+- 2026-11-29 (Deputy Paper, S196 r2, rung 1): the lead approved but user-sim REJECTED the `--push` lookup handover. The merge was held and only P2.1 went back (a merge needs user-sim ACCEPTED); P2.2 to P2.7 went to #211. Undo: none needed (fixed in 91f3d091).
 
 - 2026-11-29 (Deputy Rock, S190 r1/r2, rung 1): accepted under one known-limit line in dev TECHNICAL 2.3: text mode does not escape Unicode format or bidi characters (R1.1), a name can wrap to look like a separate line in a terminal (R2.1), and a text rerun of a path or argument holding an escaped newline is not the same value; JSON keeps it exact (R1.2, R2.2). None adds a line, which is #201's outcome. Undo: escape Cf; `$'...'` quoting.
 - 2026-11-29 (Deputy Rock, S193, rung 1): delivered as diagnostics only, from its sketch ("if the cause needs a macOS failure log, add the diagnostics"); #135 and #136 stay open, the 20-run outcome waived (no cloud runs the app tests on macOS). Undo: a cause-level fix after the next recurrence.
