@@ -386,7 +386,7 @@ esac
 
 #[test]
 #[cfg(target_os = "macos")]
-#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: pty delivers answer after prompt without terminal"]
+#[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn ac1_pty_delivers_answer_after_prompt_without_terminal() {
     let source = fs::read_to_string(script("clean_mac.sh")).expect("script");
     let function = source

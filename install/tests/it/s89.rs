@@ -23,7 +23,7 @@ fn lines(s: &str) -> Vec<&str> {
 
 /// TECHNICAL 3.8, 3.9 (IN-45): an INT after the commit ends the run with the hint that watane is installed.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: int after the commit says watane is installed"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn ac1_int_after_the_commit_says_watane_is_installed() {
     let fx = Fx::new();
     // the quarantine step runs after the receipt moved into place
@@ -44,7 +44,7 @@ fn ac1_int_after_the_commit_says_watane_is_installed() {
 
 /// TECHNICAL 3.8, 3.7 (IN-45): an INT at the toolchain question says watane is installed and prints the install-it-later block.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: int at the toolchain question says watane is installed"]
+#[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn ac2_int_at_the_toolchain_question_says_watane_is_installed() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -158,7 +158,7 @@ fn ac4_paths_in_a_linked_home_print_as_tilde() {
 
 /// TECHNICAL 3.6 step 4, 3.8 (IN-47): an INT or TERM in the swap of a fresh install leaves no folder the run made.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: an interrupted fresh install leaves no folder it made"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn ac6_an_interrupted_fresh_install_leaves_no_folder_it_made() {
     for sig in ["INT", "TERM"] {
         let fx = Fx::new();
@@ -279,7 +279,7 @@ fn ac2_uninstall_keeps_preexisting_and_replaced_folders() {
 
 /// TECHNICAL 3.6 step 4 (IN-47): a failed swap of a fresh install leaves no folder the run made.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: a failed fresh install leaves no folder it made"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn ac6_a_failed_fresh_install_leaves_no_folder_it_made() {
     let fx = Fx::new();
     fx.state_write("mv_fault", "fail\n*receipt.new.*\n");
@@ -290,7 +290,7 @@ fn ac6_a_failed_fresh_install_leaves_no_folder_it_made() {
 
 /// TECHNICAL 3.6 step 4 (IN-47): a folder that existed before a failed install is never removed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: a folder that existed is never removed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn ac6_a_folder_that_existed_is_never_removed() {
     let fx = Fx::new();
     fs::create_dir_all(fx.home.join(".local/share")).expect("mkdir");
@@ -310,7 +310,7 @@ fn ac6_a_folder_that_existed_is_never_removed() {
 
 /// TECHNICAL 3.7 (IN-44): rustup's own output is set apart from the script's lines.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: rustups output is set apart"]
+#[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn ac7_rustups_output_is_set_apart() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -340,7 +340,7 @@ fn ac7_rustups_output_is_set_apart() {
 
 /// TECHNICAL 3.7, 3.9 (IN-44): a failing rustup ends the run with exit 6 after the closing line of its output.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: a failing rustup still decides exit 6"]
+#[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn ac7_a_failing_rustup_still_decides_exit_6() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -466,7 +466,7 @@ fn ac1_int_at_the_uninstall_question_says_watane_was_uninstalled() {
 
 /// TECHNICAL 3.8, 3.7 (IN-45): an INT after the typed yes prints the hint and no install-it-later lines.
 #[test]
-#[ignore = "slow: needs a pseudo-terminal from script(1); this one alone: int after the answer prints no install it later lines"]
+#[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn ac2_int_after_the_answer_prints_no_install_it_later_lines() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
@@ -515,7 +515,7 @@ fn fix1_say_to_a_full_disk_ends_the_run_with_exit_1() {
 
 /// TECHNICAL 3.4.1, 3.6 step 4 (IN-47): a link swapped in for a folder the run made is not followed out of the home by the cleanup.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: fix1 a link swapped in after note created is not followed out of the home"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn fix1_a_link_swapped_in_after_note_created_is_not_followed_out_of_the_home() {
     let fx = Fx::new();
     let outside = fx.root.path().join("outside");
@@ -543,7 +543,7 @@ fn fix1_a_link_swapped_in_after_note_created_is_not_followed_out_of_the_home() {
 
 /// TECHNICAL 3.4.1, 3.6 step 4 (IN-47): a folder the run made, swapped for a link into the home, is kept.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: fix1 a created folder swapped for a link into the home is kept"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn fix1_a_created_folder_swapped_for_a_link_into_the_home_is_kept() {
     let fx = Fx::new();
     let keep = fx.home.join("keep");
@@ -570,7 +570,7 @@ fn fix1_a_created_folder_swapped_for_a_link_into_the_home_is_kept() {
 
 /// TECHNICAL 3.8 (IN-45): a signal while staging prints no hint, because nothing is installed yet.
 #[test]
-#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8); this one alone: fix1 a signal while staging prints no hint"]
+#[ignore = "slow: a signal sent to a whole run at one point of its work; only a whole run shows what it then tells and leaves (TECHNICAL 3.8)"]
 fn fix1_a_signal_while_staging_prints_no_hint() {
     let fx = Fx::new();
     // staging copies run before the receipt's `.new.<pid>` and the journal exist
@@ -593,7 +593,7 @@ const CP_FAILS_ON_NEW: &str =
 
 /// TECHNICAL 3.9 (IN-46): a reinstall that fails while staging says nothing was changed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fix2 a reinstall failing while staging says nothing was changed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn fix2_a_reinstall_failing_while_staging_says_nothing_was_changed() {
     let fx = Fx::installed();
     fake_tool(&fx, "cp", CP_FAILS_ON_NEW);
@@ -612,7 +612,7 @@ fn fix2_a_reinstall_failing_while_staging_says_nothing_was_changed() {
 
 /// TECHNICAL 3.9 (IN-46): a fresh install that fails while staging says nothing was installed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fix2 a fresh install failing while staging says nothing was installed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn fix2_a_fresh_install_failing_while_staging_says_nothing_was_installed() {
     let fx = Fx::new();
     fake_tool(&fx, "cp", CP_FAILS_ON_NEW);
@@ -631,7 +631,7 @@ fn fix2_a_fresh_install_failing_while_staging_says_nothing_was_installed() {
 
 /// TECHNICAL 3.9 (IN-46): a receipt move that fails after the rename says watane is installed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fix2 a receipt move failing after the rename says watane is installed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn fix2_a_receipt_move_failing_after_the_rename_says_watane_is_installed() {
     let fx = Fx::new();
     fake_tool(
@@ -657,7 +657,7 @@ const MV_FAILS_ON_COMMIT_AND_UNDO: &str = "for a; do case $a in *receipt.new.*) 
 
 /// TECHNICAL 3.9 (IN-46): a reinstall whose undo cannot remove a new entry does not say nothing changed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fix3 ac2 a reinstall whose undo cannot remove a new entry does not say nothing changed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn fix3_ac2_a_reinstall_whose_undo_cannot_remove_a_new_entry_does_not_say_nothing_changed() {
     let fx = Fx::installed();
     // the first install's receipt lacks the program entry: it is new to the reinstall
@@ -687,7 +687,7 @@ fn fix3_ac2_a_reinstall_whose_undo_cannot_remove_a_new_entry_does_not_say_nothin
 
 /// TECHNICAL 3.9 (IN-46): a fresh install whose undo fails says the files could not be removed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fix3 a fresh install whose undo fails says the files could not be removed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn fix3_a_fresh_install_whose_undo_fails_says_the_files_could_not_be_removed() {
     let fx = Fx::new();
     fake_tool(&fx, "mv", MV_FAILS_ON_COMMIT_AND_UNDO);
@@ -705,7 +705,7 @@ fn fix3_a_fresh_install_whose_undo_fails_says_the_files_could_not_be_removed() {
 
 /// TECHNICAL 3.9 (IN-46): a checksum failure on a reinstall does not say nothing was installed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fix3 a checksum failure on a reinstall does not say nothing was installed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn fix3_a_checksum_failure_on_a_reinstall_does_not_say_nothing_was_installed() {
     let fx = Fx::installed();
     fx.rel
@@ -722,7 +722,7 @@ fn fix3_a_checksum_failure_on_a_reinstall_does_not_say_nothing_was_installed() {
 
 /// TECHNICAL 3.9 (IN-46): an archive failure on a reinstall does not say nothing was installed.
 #[test]
-#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9); this one alone: fix3 an archive failure on a reinstall does not say nothing was installed"]
+#[ignore = "slow: a fault injected into one step of a whole run; only a whole run shows what it then tells and leaves (TECHNICAL 3.9)"]
 fn fix3_an_archive_failure_on_a_reinstall_does_not_say_nothing_was_installed() {
     let fx = Fx::installed();
     // a well-formed archive whose sum matches but whose VERSION is another release's

@@ -1652,10 +1652,10 @@ regressions. `tests/it/script.rs` runs `sh install/install.sh` as a child with:
   `waits.rs::ac1_pty_preserves_the_last_answer_until_consumed` proves the final
   answer reaches the tty reader before shutdown. It needs no `expect`.
   These tests are `#[ignore = "slow: needs a
-  pseudo-terminal from script(1); this one alone: <what it shows>"]` (the
-  signal and fault tests name their class the same way, then what each one
-  alone shows, taken from the test's name), so the gate runs them with the other
-  slow tests of the files a task touched. If `script(1)` does not forward a
+  pseudo-terminal from script(1)"]`, so the gate runs them with the other
+  slow tests of the files a task touched. A limit (#96): this reason, like the
+  shared ones of the signal (3.8) and fault (3.9) tests, names the class that no
+  cheaper test can reach; the test's name says what that one alone shows. If `script(1)` does not forward a
   piped stdin on macOS, the fallback is `openpty` in this test-only module
   (the crate then allows `unsafe` in `support/pty.rs` alone). The clean-Mac
   run (12.3 step 5) types the answer the same way, so the real macOS
