@@ -25,16 +25,6 @@ Issues: #95, #96, #97, #98, #100 (install: user-sim and review leftovers of S50b
 
 Touches: `install/`, `log/TECHNICAL.md`. Constraints: no file S172 edits (`host/`, `app/`, `dev/`, `pkg/`); no interface change; no weaker check; nothing that needs a Mac or a VM in the cloud (#101 stays out; a macOS-only behaviour is CI's macOS job); no release (#78 is the human's). Protects: *polish*.
 
-### S178: the app's two flakes on macOS (guard)
-
-Sketched 2026-11-29 by Deputy Rock. Builder claude by rule 4 (the Codex environment has no cargo, Waiting on the human); reviewer codex. In flight (cloud, builder claude, routine `trig_01PbwzbGgUa4FCtVDKnszPv7`, 02:46 UTC). Small by reason: it guards main's CI, and no main-line slice is free (JF1-3b waits on S176 in the same repository and on the V7 sequencing question; agentic-harness has no stage after F). spec-check not run: no rule changes.
-
-Issues: #136 `manage::adv_s113_unchanged_managed_install_refollows_without_install_consent` and #135 `build_on::windows::ac5_s23_provider_first_then_pick_and_deny`, both failed then passed on one macOS commit. Outcomes: each flake's cause named in its issue and fixed at the cause (both are guards: no `#[ignore]`), with a check that fails without the fix where one can (a forced timing, a repeated run); CI green, the macOS job included; the PR body lists `Fixes #136` and `Fixes #135`.
-
-Touches: `app/` (tests first; product code only where the cause is there). Constraints: no file S177 edits (`install/`, `log/`); leave `host/src/agent/claude/` and `dev/src/bin/fake-claude.rs` alone (uncommitted work on the Mac); no interface change; no weaker check. Protects: *guard*.
-
-Delivered 04:09 as PR #173 (partial: diagnostics only, #136/#135 stay open; cause needs a Mac failure). Review r1 to Codex (GPT-6 Sol) 04:12 UTC: https://chatgpt.com/local/6b0ba5e2-e620-83ed-9749-7050b7d36054
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
