@@ -22,6 +22,8 @@ mod recovery_guards;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod regress_s135;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
+mod regress_s177;
+#[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod regress_s50b;
 #[cfg(unix)] // Exercises POSIX shell tools and installer fixtures.
 mod regress_s50b_fix;
