@@ -322,7 +322,7 @@ fn safe_text(value: &str) -> String {
 }
 
 // Text-mode reruns omit only the CLI flag. A quoted path can contain " --json"
-// as literal filename text, which must survive unchanged (TECHNICAL 2.4).
+// as literal filename text, which must survive unchanged (TECHNICAL 2.3).
 fn text_rerun(value: &str) -> String {
     let mut result = String::with_capacity(value.len());
     let mut index = 0;
@@ -443,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn adv_s190_unicode_line_separator_forges_next_line() {
+    fn adv_s190_unicode_line_separator_cannot_forge_next_line() {
         let mut out = Outcome::new("check", None);
         out.errors.push(
             Problem::new(

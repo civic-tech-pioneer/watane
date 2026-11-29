@@ -397,7 +397,7 @@ In text output, remove the unquoted `--json` command option from `fix` and `next
 person following them sees text again. The JSON envelope keeps its exact
 `fix` and `next` values.
 Text mode escapes control characters in dynamic message, file, fix, result and next text using Rust `escape_default` (for example `\n`, `\t`, `\u{0}`), and escapes U+2028 and U+2029 as `\u{2028}` and `\u{2029}`. A mod-supplied name cannot add a text line; JSON preserves the original strings. An unmatched quote in prose before `then run: watane-dev ...` may leave `--json` in the text-mode rerun; the command still runs correctly.
-Known limits: text mode does not escape Unicode format characters; a person may see a name displayed differently from its code points. A text-mode rerun whose path contains an escaped newline does not run as printed; JSON keeps the exact command.
+Known limits: text mode does not escape Unicode format characters; a person may see a name displayed differently from its code points or wrapped to look like a separate line in a terminal. A text-mode rerun whose path or argument contains an escaped newline does not run as printed; JSON keeps the exact command.
 Argument errors print `error[usage.args]: <message>` (clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, the `no command given` text of 2.2) and
 `  fix: watane-dev --help`, then the failure line. Unknown subcommands,
 missing arguments and no arguments all follow this rule.
@@ -1485,7 +1485,7 @@ when no preview folder matches.
 1. `RunInfo::read(P/home)`; if none, or the host does not answer with
    `home` = `P/home` in `/api/status`, go to step 4 with `stopped` false.
 2. Run `kill -TERM <pid>`.
-3. Poll every 100 ms until `kill -0 <pid>` fails or `run.json` is gone.
+3. Poll every 100 ms until the host no longer answers `/api/status` for `P/home` (an exited host may stay a zombie until reaped), `kill -0 <pid>` fails, or `run.json` is gone.
    Then wait for the host to release the home lock before deleting the
    folder or restarting the preview. Host TECHNICAL §3 guarantees that the
    lock outlives the state database. The two waits share a 10 s limit.
