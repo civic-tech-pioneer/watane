@@ -553,3 +553,20 @@ fn regress_s47_test_keeps_packaged_logic_without_source() {
     assert!(v["result"]["build"].is_null(), "{v}");
     assert!(v["result"]["unit"].is_null(), "{v}");
 }
+
+/// S181 AC3 (#79): two builds of one source, each in its own cache and temp folder, give the
+/// same `logic.wasm` bytes (paths are remapped, codegen-units is 1).
+#[test]
+#[ignore = "slow: two cold template builds compared byte for byte"]
+fn ac3_s181_two_builds_of_one_source_give_the_same_logic_wasm() {
+    let build = |f: &Fixture| {
+        let (_, v) = output(&mut f.command());
+        assert_ne!(v["errors"][0]["code"], "build.compile", "{v}");
+        fs::read(f.dir.join("logic.wasm")).expect("built component")
+    };
+    let (a, b) = (Fixture::new(), Fixture::new());
+    assert!(
+        build(&a) == build(&b),
+        "logic.wasm differs between two builds"
+    );
+}
