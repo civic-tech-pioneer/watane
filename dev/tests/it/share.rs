@@ -577,7 +577,7 @@ fn ac2_owner_creates_and_pushes_both_repositories() {
         run.value["next"]
             .as_str()
             .unwrap()
-            .ends_with(" --push --owner acme")
+            .ends_with("then copy the published release link from the watane app")
     );
 }
 
@@ -1220,10 +1220,6 @@ mod real {
             self.f.root.join("remotes").join(path)
         }
     }
-    fn shell_quote(path: &Path) -> String {
-        format!("'{}'", path.display().to_string().replace('\'', "'\"'\"'"))
-    }
-
     #[test]
     fn ac1_e2e_first_push_creates_both_repositories_and_names_the_mod_repository() {
         let r = Real::new();
@@ -1236,11 +1232,7 @@ mod real {
         );
         assert_eq!(
             v["next"],
-            format!(
-                "Ask the person to set the site URL in the watane app to https://raw.githubusercontent.com/alice/watane-channel/main/ (or to https://alice.github.io/watane-channel/ if GitHub Pages serves this repository), then look up the published release link with: watane-dev publish --json --dir {} --home {} --push",
-                shell_quote(&f.dir),
-                shell_quote(&f.home)
-            )
+            "Ask the person to set the site URL in the watane app to https://raw.githubusercontent.com/alice/watane-channel/main/ (or to https://alice.github.io/watane-channel/ if GitHub Pages serves this repository), then copy the published release link from the watane app"
         );
         assert!(v["result"]["link"].is_null());
         let manifest = fs::read_to_string(f.dir.join("mod.toml")).unwrap();
