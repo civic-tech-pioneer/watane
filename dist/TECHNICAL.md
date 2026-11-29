@@ -1133,9 +1133,9 @@ record. Return `NoRelease` when the release is absent.
 For `include`, the channel must be readable the same way. For both, the own
 lock is held from the `AlreadyListed` check through the validation read and
 the append (2026-11-12, S28). A compromised channel is refused
-(`Compromised`). After the validation read, call `confirm`, then
-`sign_and_append("list" | "include",
-body)` while still holding the lock.
+(`Compromised`). After the validation read, call
+`sign_and_append("list" | "include", body)`, which calls `confirm`, while
+still holding the lock.
 
 **`unlist(entry)`**: the own view has a live listing with that entry id
 (`NotListed`); lock; `sign_and_append("unlist", body)`.
