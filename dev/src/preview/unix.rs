@@ -34,6 +34,7 @@ fn link_fake_claude(folder: &Path, program: &Path) -> Result<PathBuf, Problem> {
     }
     Ok(link)
 }
+
 /// `link` as a link to `program`, or a copy where `symlink` fails.
 fn place(
     program: &Path,
@@ -956,5 +957,37 @@ mod tests {
                 "allow"
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod s190_zombie {
+    use super::*;
+
+    #[test]
+    fn s190_ac6_a_stopped_host_whose_pid_is_a_zombie_counts_as_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_path_buf();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let run = json!({"watane":1,"pid":child.id(),"port":port,"mode":"preview"});
+        fs::write(home.join("run.json"), run.to_string()).unwrap();
+        let status = json!({"watane":1,"mode":"preview","home":home,"port":port}).to_string();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap() > 2 {
+                line.clear();
+            }
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{status}", status.len()).unwrap();
+        });
+        let started = Instant::now();
+        let stopped = stop_home(&home);
+        server.join().unwrap();
+        assert!(matches!(stopped, Ok(true)), "{stopped:?}");
+        assert!(started.elapsed() < Duration::from_secs(5));
+        child.wait().unwrap();
     }
 }

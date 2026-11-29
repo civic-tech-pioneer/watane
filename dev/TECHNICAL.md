@@ -396,7 +396,8 @@ null local `path`. JSON keeps the null field.
 In text output, remove the unquoted `--json` command option from `fix` and `next`, so a
 person following them sees text again. The JSON envelope keeps its exact
 `fix` and `next` values.
-Text mode escapes control characters in dynamic message, file, fix, result and next text so a mod-supplied newline cannot add a line; JSON preserves the original strings (S190, 2026-11-29). A known limit accepted in S185 review r2: an unmatched quote in prose before `then run: watane-dev ...` may leave `--json` in the text-mode rerun; the command still runs correctly (S190, 2026-11-29).
+Text mode escapes control characters in dynamic message, file, fix, result and next text using Rust `escape_default` (for example `\n`, `\t`, `\u{0}`), and escapes U+2028 and U+2029 as `\u{2028}` and `\u{2029}`. A mod-supplied name cannot add a text line; JSON preserves the original strings. An unmatched quote in prose before `then run: watane-dev ...` may leave `--json` in the text-mode rerun; the command still runs correctly.
+Known limits: text mode does not escape Unicode format characters; a person may see a name displayed differently from its code points. A text-mode rerun whose path contains an escaped newline does not run as printed; JSON keeps the exact command.
 Argument errors print `error[usage.args]: <message>` (clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, the `no command given` text of 2.2) and
 `  fix: watane-dev --help`, then the failure line. Unknown subcommands,
 missing arguments and no arguments all follow this rule.

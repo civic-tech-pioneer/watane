@@ -312,7 +312,7 @@ impl Outcome {
 fn safe_text(value: &str) -> String {
     let mut text = String::with_capacity(value.len());
     for ch in value.chars() {
-        if ch.is_control() {
+        if ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}') {
             text.extend(ch.escape_default());
         } else {
             text.push(ch);
@@ -440,6 +440,32 @@ mod tests {
         assert!(text.contains("rename\\tthis"), "{text}");
         assert!(text.contains("path\\nnext: a\\u{0}b"), "{text}");
         assert!(out.to_json().contains("bad\\nnext: forged"));
+    }
+
+    #[test]
+    fn adv_s190_unicode_line_separator_forges_next_line() {
+        let mut out = Outcome::new("check", None);
+        out.errors.push(
+            Problem::new(
+                Code::ModLogicFile,
+                "logic/x\u{2028}next: forged is not allowed",
+            )
+            .at("logic/x\u{2029}fix: forged", None, None),
+        );
+        let text = out.to_text();
+        let forged: Vec<char> = text
+            .chars()
+            .filter(|c| {
+                matches!(
+                    c,
+                    '\u{b}' | '\u{c}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}'
+                )
+            })
+            .collect();
+        assert!(
+            forged.is_empty(),
+            "unescaped line breaks {forged:?} in {text:?}"
+        );
     }
 
     #[test]

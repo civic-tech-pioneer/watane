@@ -1487,6 +1487,15 @@ mod join_tests {
     }
 
     #[test]
+    fn s190_end_writer_keeps_an_expired_giveup() {
+        let mut rig = rig();
+        let past = std::time::Instant::now() - Duration::from_secs(1);
+        rig.giveup.set(past).unwrap();
+        rig.end(Duration::from_secs(5));
+        assert_eq!(*rig.giveup.get().unwrap(), past);
+    }
+
+    #[test]
     fn s100_fix12_ac1_the_next_queued_line_is_not_started_after_the_deadline() {
         for trial in 1..=20 {
             let mut rig = rig();
@@ -1499,19 +1508,19 @@ mod join_tests {
             // The writer cannot take the next queue entry until the held handshake
             // releases it. Use a deadline already in the past across both threads.
             let queued_at = std::time::Instant::now();
-            assert!(rig.session.write(b"second".to_vec()));
+            assert!(
+                rig.session.write(b"second".to_vec()),
+                "trial {trial}: writer finished before the second line was queued: {}",
+                rig.writer
+                    .as_ref()
+                    .is_some_and(std::thread::JoinHandle::is_finished)
+            );
             rig.giveup
                 .set(std::time::Instant::now() - Duration::from_secs(1))
                 .unwrap();
             let deadline_age_at_release = rig.giveup.get().unwrap().elapsed();
             rig.release.as_ref().unwrap().send(vec![]).unwrap();
-            // Do not use Rig::end: it moves giveup five seconds into the
-            // future, undoing the expired deadline this test set above.
-            rig.release.take();
-            rig.session.close_queue();
-            let join_started = std::time::Instant::now();
-            rig.writer.take().unwrap().join().unwrap();
-            let writer_join = join_started.elapsed();
+            let writer_join = rig.end(Duration::from_secs(5));
 
             let mut left = vec![];
             reader.read_to_end(&mut left).unwrap();
