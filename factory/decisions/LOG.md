@@ -9,13 +9,9 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
 - 2026-11-25 (deputy-6, S126 r1) accepted: R1.1 a failed `timers_removed` inside a running host (a redb write fault, no crash) leaves timer rows a same-identity reinstall inherits until the next open sweeps them (no named attacker can fail the write); R1.2 `remove` can be starved by a mod that keeps its call lock busy (availability only; `disable` first lets it through). Undo: sweep or refuse an identity with rows before an install commits; a busy error kind.
 - 2026-11-25 (deputy-6, S125 R1.4) accepted, rung 1: a judge origin with an unspecified, loopback or private literal (`https://0.0.0.0`, `https://0x`) is not refused; the participant types it and the provider needs a matching consented Http grant, and a self-hosted judge on the LAN stays possible (host 19.4 judge binding; dist 5.9 guards reads, not this). S126 writes it under host 19.4 "Not protected". Undo: refuse those literals in `judge_origin`.
 - 2026-11-25 (S125 r1) accepted: R1.1 two Windows host timing flakes outside the slice (rerun green; Leftovers guard); R1.2 run threads may outlive the home lock at drop (unchanged behaviour; a live run caught at drop); R1.3 the explicit unlock assumes no fork without exec (no such path); R1.4 a judge origin of `0.0.0.0` or `0x` (needs the participant's own Http grant for it; predates S125; Leftovers spec call). Undo: the Leftovers items.
-- 2026-11-25 (S122 r1) accepted: R1.1 a kept judge key stays in use, its section hidden, after `claude-code` is withdrawn (W39 holds: it still goes only to its judge; the section fix in Leftovers); R1.2 local folders with one slug share one identity and so one key (host 4.1, by design, confirmed at install); R1.3 a judge folder with too-wide modes, or a prune I/O error, starts the app failed (fails closed; only a local program can cause it); R1.4 a caller holding a key learns which granted host is its judge origin (low value). Undo: the Leftovers item; a host refusal of `judge` without the grant.
+- 2026-11-25 (S122 r1) accepted: R1.1 a kept judge key stays in use after `claude-code` is withdrawn (W39 holds: it still goes only to its judge); R1.2 local folders with one slug share one identity and so one key (host 4.1, by design, confirmed at install); R1.4 a caller holding a key learns which granted host is its judge origin (low value). Undo: a host refusal of `judge` without the grant.
 - 2026-11-25 (S118 r1) accepted: the existing unsigned `local/<slug>` identity rule stands; a different local package with the same slug can recover retained records after Alice approves Storage.
-- 2026-11-25 (S116 r1) accepted: R1.1 every `HostError::Refused` on the interactive app install path reads as a decline (the host can refuse there only because Alice declined); R1.2 a manager install with a New or Update entry follows the publisher with no follow line in its consent (app TECHNICAL by design, same class as S113 R2.1, now limited to changed releases).
-
 - 2026-11-24 (S114 r2) accepted: R2.1 the home lock may close just before the database if a thread holds the database past the host at process exit and a restart follows at once; R2.2 a dangling `scripted-responses.json` symlink reads as no script; R2.3 by design (host 19.9) a request without `account: "openai"` to api.openai.com still goes to the real host, with no token.
-
-- 2026-11-24 (S113 r2) accepted: R2.1 a no-op managed install (a hostile mod holding Manage, a deliberate unfollow, an approved read prompt) re-follows the channel Alice unfollowed; already on main; nothing installed, no grant or given base. 'After host.install succeeds' does not yet require a plan entry to change. Undo: follow only fetched items whose entry is not `Change::Unchanged` (Leftovers).
 
 - 2026-11-24 (S111 r1) accepted: R2 api.openai.com response headers (openai-organization, openai-project, set-cookie) reach the mod: account identifiers, not credentials, and a mod cannot send Authorization or Cookie (one sentence in 19.4; the fix, if ever: drop them in `head_item`); R3 extra request headers on POST /v1/responses (the host sends only the checked route; the fix, if ever: an allow list); R5 the request body can start OpenAI work that outlives the stream (plan usage, section 6 Not protected); R6 underscore header names (no proxy in the host's client).
 
@@ -39,16 +35,11 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
 - S96 (2026-11-22): Q46 confirmed: a mod stream depends on the consumer's `Call` grant and the link `open`
   ran through; a side disabled and enabled again while an `open` is in flight keeps the stream (host
   19.2). Q47 and Q48 are fixes, not questions: they go to Leftovers for the next upkeep slice.
-- S83 (2026-11-16): the app learns of an install over POST /api/install through host
-  `Confirm::installed(&Installed{requester,new,updated})`, a default no-op method called once after each
-  install that wrote the catalog (host 12.1); the app applies the main-mod rule there for every requester.
-  Additive: undo is removing one default method. Not (b) app memory (lost if the app quits, decides before
-  success) or (c) an exception for programs. Built in S84.
+- S83 (2026-11-16): host `Confirm::installed(&Installed{requester,new,updated})` is a default no-op
+  method called once after each install that wrote the catalog (host 12.1). Additive: undo is removing
+  one default method. Built in S84.
 - The human (2026-11-16) answered step 10's questions (host/TECHNICAL 18): Q28 (a) every removal is a
-  request; Q29 (a) enable is a request; Q30 (b) a manager may ask to install from any link, after a
-  first consent "<mod> asks to read <link>"; Q31 (b) a direct `open-page(local)` that opens no window
-  while a consent is open; Q32 (b) "Deny and stop asks from <mod>" in the consent view, which
-  withdraws `Manage`; Q33 (a) as for every grant. Q30, Q31, Q32 are built in S82.
+  request; Q29 (a) enable is a request; Q33 (a) as for every grant.
 - S53 (2026-11-15): with the publish-under-an-org question open, S53 ran J5 up to Carol's publish and
   left the fork to fake-gh (option b), so no public flag was added before the human answers.
 - S43: `share::fork` takes the ReleaseRef (a `Package` has none; dev TECHNICAL 12 corrected); the
@@ -91,14 +82,7 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
   (2.3 allows a result on a failure). `local_dependency` does not query the app (DEV-S-30: the host
   receives no request). `link: none yet` applies to publish's link only; the global `null ->
   missing` rule stays.
-- S27: a busy port shows "Port P is in use, maybe by another watane app. Start this one with
-  --port <n> or WATANE_PORT=<n> ..." in the window and once on stderr; the app does not fall back to
-  another port itself. A decline is recognised by host's `refused` code, kept in memory only;
-  `ModView.offerGrants` lists the offered release's grants that the installed mod lacks. dist's
-  BadReason maps to `bad_input` with app words. `app/ui/words.js` holds UI text helpers.
-- S24: new route `GET /api/releases` (`{"releases":[{slug,version,release,seq,link|null}]}`); a
-  duplicate publish answers 409 `version_exists` (was `publish_refused`); both additive (app
-  TECHNICAL 8.1.1, dev TECHNICAL 14). dev checks the release list after the status check and before
+- S24: dev TECHNICAL 14: dev checks the release list after the status check and before
   the build (`publish.version_exists`, class 1, with the existing link). A late approval is handled
   by the rerun reporting the release; host is untouched. Builder progress is one `building <slug>`
   line; text mode prints object lists with indexed keys (`pages.0.slug`).
@@ -146,8 +130,7 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
 - S6: doctor's `next` is `watane-dev new <slug> --json` with no gaps, else `watane-dev doctor --json`;
   a missing vendor folder's fix is `<abs dev>/scripts/vendor.sh` in doctor, `test` and `serve`.
 - S6: a refused `serve` warns `preview.previous` when a preview of that folder still answers.
-- S10: `Info.plist` has an ATS exception for `localhost` and its subdomains (insecure HTTP only, no
-  arbitrary loads); without it macOS loads no mod page. host Q10 verified for WKWebView (`::1`
+- S10: host Q10 verified for WKWebView (`::1`
   works); WebKitGTK still open (stage F).
 - S11: host fixture `list` renamed `shelf` (`list` is a WIT keyword, refused as a slug).
 - S11: host links, missing providers, cycles and order are built on the preview `install_folders`
@@ -165,13 +148,11 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
   names the canonical path and this rule. The declined-install text says `--wait <seconds>`. The
   build progress line goes to stderr before every mod build (release and unit).
 - S21b: host recovery repacks a release-installed folder with `pack(dir, true)` (source kept); local
-  mods still `pack(dir, false)` (host Q26). The app's API router takes a dist-only handle (no
-  server/Core cycle). Restoring the same key again is idempotent; a different key into a home that
+  mods still `pack(dir, false)` (host Q26). Restoring the same key again is idempotent; a different key into a home that
   has published is refused.
 - S21c: dist error texts use `escape_debug()` with no Debug quotes, and a variant never prints its
   own `source()` (`Io` shows only its path; `Log`, `Package`, `Release` transparent; dist TECHNICAL
-  3.1). The app's `cause_chain` appends a cause unless the text so far equals it or ends with ": "
-  plus it (app TECHNICAL 13). dev `publish` checks local providers, host status, the pipeline,
+  3.1). dev `publish` checks local providers, host status, the pipeline,
   pack, then posts. DEV-S-31 for a logic mod is `slow:`; the default suite proves `--no-source`
   with a page-only package. The template guide does not mention publish (cap; `--help` covers it).
 - S47: a mod with `logic.wasm` and no `logic/Cargo.toml` is prebuilt (dev TECHNICAL 7.1, 10.2
