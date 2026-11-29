@@ -1211,11 +1211,9 @@ The runs, in order:
    stale sibling's, and dev gives only `build.reads_outside` for that folder
    (a file whose folder is named too counts once, as the folder), not the
    `build.compile` errors. The diagnostic's file points to the maker's
-   `logic/src` directory. Its message names the actual outside path. Known
-   limit: for a stale sibling under `<cache>/build/`, dev cannot name the
-   maker's sibling folder from that path alone; the folder was copied from
-   an arbitrary source before this build. The `file` location still points
-   to the maker's `logic/src`. A stale sibling with another world gives rustc text that names no path, so when the build fails and that text names none, dev also reads the `path:` string literals of `wit_bindgen::generate!` in the copy's `logic/src/**/*.rs`, resolves each against the copy's `logic/` (the copy's canonical path), normalizes it as text (a literal is never touched on disk; an absolute one may name the copy by either path), and gives the same `build.reads_outside` for each one that leaves the copy.
+   `logic/src` directory. Its message names the actual outside path.
+   Known limit: a cache sibling has no recorded source provenance, so dev reports its cache path and points `file` to the maker's `logic/src` without guessing a sibling folder.
+   A stale sibling with another world gives rustc text that names no path, so when the build fails and that text names none, dev also reads the `path:` string literals of `wit_bindgen::generate!` in the copy's `logic/src/**/*.rs`, resolves each against the copy's `logic/` (the copy's canonical path), normalizes it as text (a literal is never touched on disk; an absolute one may name the copy by either path), and gives the same `build.reads_outside` for each one that leaves the copy.
 7. dev copies the `.wasm` to `<mod>/logic.wasm`, then runs
    `watane_pkg::Mod::read(dir)?.check_component()`. Each violation is
    `build.imports`, and dev deletes `<mod>/logic.wasm` again.
