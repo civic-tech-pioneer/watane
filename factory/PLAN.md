@@ -25,6 +25,8 @@ Issues: #95, #96, #97, #98, #100 (install: user-sim and review leftovers of S50b
 
 Touches: `install/`, `log/TECHNICAL.md`. Constraints: no file S172 edits (`host/`, `app/`, `dev/`, `pkg/`); no interface change; no weaker check; nothing that needs a Mac or a VM in the cloud (#101 stays out; a macOS-only behaviour is CI's macOS job); no release (#78 is the human's). Protects: *polish*.
 
+Delivered 04:37 (Fixes #95, #96, #97, #98, #100, #161, #162; adversary HELD). r1 (Codex GPT-6 Sol, https://chatgpt.com/local/6b0bac4a-83ac-83ed-8ea6-c2fbcf305050): 1/0, changes (F1.ci: `run_tool` writes `$TMP/tool.err`, adv_s94 staging test runs without TMP; red on Linux and macOS). Accepted: the user-folder relink race (outside spec 6). Answer r1 routine `trig_01WUyMEQMyf2m5SWw5cmiMbT` 05:14 UTC.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
