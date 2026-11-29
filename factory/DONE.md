@@ -2824,3 +2824,15 @@ Outcomes: each issue's cause written in it; each test passes 20 runs in a row in
 Touches: `app/` (tests first; product code only where the cause is). Constraints: no interface or format change; no edit in `host/` or `dev/` (S190). Protects: *guard*. Boundary: none touched, so no adversary.
 
   Merged 2026-11-29 ~21:20 UTC by Deputy Paper (PR #204, rebase 012e1177; builder codex GPT-6 Sol, reviewer claude; r1 1/2, r2 0/4 approve; ~3 h in flight). Diagnostics-only by deputy ruling: a lost driver eval now replies with a reading that separates a close race, an eval before the page committed, a callback lost in a loaded page and a timeout; #135 and #136 stay open for the next macOS recurrence. User-sim ACCEPTED on the real binary under xvfb; adversary not run (no boundary). Polish #209.
+
+### S196: watane upkeep, dev and host flakes and polish (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Paper. Builder codex by rule 3 (last two handed out: S195 claude, S194 claude). Reviewer claude. Exempt from size (upkeep). Runs beside S193 (`app/` only); folders disjoint. spec-check not run: no rule changes, only wording a review already proposed. Gate scan: no human gate (upkeep). Out: #99 (needs a design), #104 (a log `forget` API), #64 and #65 (interface changes), #77 (core, pkg), #167 and #86 (next upkeep).
+
+Issues, flakes first: #192 (`dev` `publish::ac4_accepted_fake_publish_completes_under_five_seconds`, Windows), #87 (`host` `s100_fix12_ac1`, macOS), #85 (a fake-Claude deny fixture flake from PR #61: find its name in that PR's CI logs; if no log names it, close the issue as not planned with what was checked). Then polish: #206 (dev TECHNICAL 9.4 step 3, test names, 2.3 limit wording; texts in PR #205 review r2), #66 (dev fix and error wording).
+
+Outcomes: each flake's cause written in its issue and fixed at the cause (a guard test is never ignored; a polish one may get `#[ignore]` with its cause), or diagnostics added and the issue left open when the cause needs a failure log from another OS; each polish item done as its issue says; the PR body lists `Fixes #<n>` per closed issue; CI green on all three OSes.
+
+Touches: `dev/`, `host/` (tests first; product code only where a cause or wording is). Constraints: no interface or format change beyond error and fix text; no edit in `app/` (S193). Protects: *guard* (flakes), *polish* (wording). Boundary: none touched, so no adversary.
+
+  Merged 2026-11-29 ~23:25 UTC by Deputy Paper (PR #208, rebase 568d4f12; builder codex GPT-6 Sol, reviewer claude; r1 2/4, r2 0/7 approve but user-sim rejected the --push lookup handover, r3 0/0 approve; ~2.5 h in flight). Digest: after a `publish --push` lookup, `watane-dev` hands the person the pushed link instead of asking for a version bump; a publish timing env prints each phase for the next #192 recurrence; #87 carries a diagnostic; #85 closed not planned; dev spec wording from #206. #192, #87, #66 stay open. Polish #211.

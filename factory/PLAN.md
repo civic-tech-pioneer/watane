@@ -17,16 +17,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S196: watane upkeep, dev and host flakes and polish (upkeep lane)
-
-Sketched 2026-11-29 by Deputy Paper. Builder codex by rule 3 (last two handed out: S195 claude, S194 claude). Reviewer claude. Exempt from size (upkeep). Runs beside S193 (`app/` only); folders disjoint. spec-check not run: no rule changes, only wording a review already proposed. Gate scan: no human gate (upkeep). Out: #99 (needs a design), #104 (a log `forget` API), #64 and #65 (interface changes), #77 (core, pkg), #167 and #86 (next upkeep).
-
-Issues, flakes first: #192 (`dev` `publish::ac4_accepted_fake_publish_completes_under_five_seconds`, Windows), #87 (`host` `s100_fix12_ac1`, macOS), #85 (a fake-Claude deny fixture flake from PR #61: find its name in that PR's CI logs; if no log names it, close the issue as not planned with what was checked). Then polish: #206 (dev TECHNICAL 9.4 step 3, test names, 2.3 limit wording; texts in PR #205 review r2), #66 (dev fix and error wording).
-
-Outcomes: each flake's cause written in its issue and fixed at the cause (a guard test is never ignored; a polish one may get `#[ignore]` with its cause), or diagnostics added and the issue left open when the cause needs a failure log from another OS; each polish item done as its issue says; the PR body lists `Fixes #<n>` per closed issue; CI green on all three OSes.
-
-Touches: `dev/`, `host/` (tests first; product code only where a cause or wording is). Constraints: no interface or format change beyond error and fix text; no edit in `app/` (S193). Protects: *guard* (flakes), *polish* (wording). Boundary: none touched, so no adversary.
-
 ### S197: watane upkeep, app driver readings and consent wording (second upkeep lane)
 
 Sketched 2026-11-29 by Deputy Paper. Builder claude by rule 4 (Codex's cloud cannot build `app/`; Claude's runs its GUI tests under `xvfb-run -a`). Reviewer codex. Exempt from size (upkeep); a second watane upkeep beside S196 because no main line has a free slice (watane-factory's next work waits on the human) and its folder is disjoint from S196's. spec-check not run: no rule changes. Gate scan: unchanged.
