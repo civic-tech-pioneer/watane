@@ -131,6 +131,7 @@ interface timers {                                   // no grant
   enum timer-error { too-many, bad-id, bad-delay }
   after: func(id: string, delay-ms: u64) -> result<_, timer-error>;
   cancel: func(id: string);
+  /// Returns the origin client of the timer currently firing, or none outside a timer callback. This read grants no authority.
   firing-origin: func() -> option<string>;
 }
 
