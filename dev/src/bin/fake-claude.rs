@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Mutex, mpsc};
 use std::time::Duration;
 
-const FIXED: [&str; 7] = [
+const FIXED: [&str; 8] = [
     "-p",
     "--input-format=stream-json",
     "--output-format=stream-json",
@@ -19,6 +19,7 @@ const FIXED: [&str; 7] = [
     "--restricted",
     "--strict-mcp-config",
     "--system-prompt-snapshot=off",
+    "--setting-sources=",
 ];
 const FORBIDDEN: [&str; 15] = [
     "--safe-mode",

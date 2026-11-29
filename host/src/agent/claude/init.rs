@@ -8,7 +8,7 @@ use serde_json::Value;
 /// the built-in `agentType`s of Claude Code 2.1.330. Any other name is a difference, so a
 /// user's or a project's agent fails closed, and so does a built-in agent added later until
 /// it is named here.
-const BUILT_IN_AGENTS: [&str; 9] = [
+const BUILT_IN_AGENTS: [&str; 10] = [
     "general-purpose",
     "statusline-setup",
     "Explore",
@@ -18,6 +18,7 @@ const BUILT_IN_AGENTS: [&str; 9] = [
     "fork",
     "worker",
     "comment-thread-analyst",
+    "web-fetch",
 ];
 
 /// The names in a list of strings or of objects with a `name`.
@@ -92,5 +93,33 @@ mod tests {
         );
         assert_eq!(check(&plain, &one), Err("mcp_servers"));
         assert_eq!(check(&plain, &line(json!([]))), Ok(()));
+    }
+
+    /// 19.3 step 3: `web-fetch` is a built-in agent of Claude Code 2.1.330, so a real
+    /// `claude` passes; an agent of a participant's own plugin is still a difference.
+    #[test]
+    fn regress_demo_web_fetch_is_built_in_and_a_plugin_agent_is_not() {
+        let plain = launch("");
+        let agents = |list: Value| {
+            let mut l = line(json!([]));
+            l["agents"] = list;
+            l
+        };
+        let real = json!([
+            "claude",
+            "Explore",
+            "general-purpose",
+            "Plan",
+            "statusline-setup",
+            "web-fetch"
+        ]);
+        assert_eq!(check(&plain, &agents(real)), Ok(()));
+        assert_eq!(
+            check(
+                &plain,
+                &agents(json!(["web-fetch", "voltagent-research:search-specialist"]))
+            ),
+            Err("agents")
+        );
     }
 }

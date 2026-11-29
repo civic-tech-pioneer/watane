@@ -79,6 +79,7 @@ fn fixed() -> Vec<String> {
         "--restricted",
         "--strict-mcp-config",
         "--system-prompt-snapshot=off",
+        "--setting-sources=",
         "--settings={}",
     ]
     .map(String::from)
