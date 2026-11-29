@@ -1001,9 +1001,9 @@ verify_archive() {
     die 4 "SHA256SUMS has more than one line for $ARCHIVE" "$NS_MSG"
   fi
   if command -v shasum >/dev/null 2>&1; then
-    va_got=$(shasum -a 256 "$TMP/$ARCHIVE") || { check_signal "$?"; va_got=""; }
+    va_got=$(shasum -a 256 "$TMP/$ARCHIVE" 2>/dev/null) || { check_signal "$?"; va_got=""; }
   else
-    va_got=$(sha256sum "$TMP/$ARCHIVE") || { check_signal "$?"; va_got=""; }
+    va_got=$(sha256sum "$TMP/$ARCHIVE" 2>/dev/null) || { check_signal "$?"; va_got=""; }
   fi
   check_signal
   va_got=${va_got%% *}
@@ -1036,7 +1036,13 @@ extract_archive() {
   fi
   mkdir "$TMP/x" || { ea_rc=$?; check_signal "$ea_rc"; exit "$ea_rc"; }
   check_signal "$?"
-  tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x" || { check_signal "$?"; die 5 "$ARCHIVE could not be unpacked" "$NS_MSG"; }
+  # stderr goes to a file: the shell's own "Terminated" line for a child killed by TERM would
+  # otherwise reach the person (3.8)
+  tar -xzf "$TMP/$ARCHIVE" -C "$TMP/x" 2>"$TMP/tar.err" || {
+    check_signal "$?"
+    cat "$TMP/tar.err" >&2 || { check_signal "$?"; }
+    die 5 "$ARCHIVE could not be unpacked" "$NS_MSG"
+  }
   check_signal
   TOP=$TMP/x/watane-$RELEASE-$TARGET
   ea_v=""
