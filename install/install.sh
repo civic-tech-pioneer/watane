@@ -1018,7 +1018,7 @@ verify_archive() {
 
 extract_archive() {
   not_swapped_msg
-  tar -tzf "$TMP/$ARCHIVE" >"$TMP/members" 2>/dev/null || { check_signal "$?"; die 5 "$ARCHIVE is not a watane archive" "$NS_MSG"; }
+  run_tool tar -tzf "$TMP/$ARCHIVE" >"$TMP/members" || { check_signal "$?"; die 5 "$ARCHIVE is not a watane archive" "$NS_MSG"; }
   check_signal
   if grep -Eq '(^/|(^|/)\.\.(/|$))' "$TMP/members"; then
     check_signal "$?"
@@ -1028,7 +1028,7 @@ extract_archive() {
   fi
   # a link member (type l or h in the listing) could make a later chmod or copy reach a file
   # outside the tree: refused before anything is unpacked (3.4 step 9)
-  tar -tvzf "$TMP/$ARCHIVE" >"$TMP/members.v" 2>/dev/null || { check_signal "$?"; die 5 "$ARCHIVE is not a watane archive" "$NS_MSG"; }
+  run_tool tar -tvzf "$TMP/$ARCHIVE" >"$TMP/members.v" || { check_signal "$?"; die 5 "$ARCHIVE is not a watane archive" "$NS_MSG"; }
   check_signal
   if grep -q '^[lh]' "$TMP/members.v"; then
     check_signal "$?"
@@ -1078,12 +1078,19 @@ remove_created() {
   return 0
 }
 
+# Runs one tool with its stderr in a file under $TMP, shown when it fails. The outer 2>/dev/null
+# takes the shell's own "Terminated" line for a child killed by TERM, which the tool's own
+# redirect does not (3.8).
+run_tool() {
+  { "$@" 2>"$TMP/tool.err"; } 2>/dev/null || { rt_rc=$?; cat "$TMP/tool.err" >&2 || { check_signal "$?"; }; return "$rt_rc"; }
+}
+
 stage_files() {
   note_created
   for sf_r in $RELS; do
     dest_of "$sf_r"
     mkdir -p "${DEST%/*}" || return
-    cp -R "$TOP/$sf_r" "$DEST.new.$$" || return
+    run_tool cp -R "$TOP/$sf_r" "$DEST.new.$$" || return
     case $sf_r in
       bin/* | share/watane/install.sh) chmod 755 "$DEST.new.$$" || return ;;
     esac
@@ -1131,15 +1138,15 @@ swap_entries() {
   done
   sw_j=$SHAREW/journal.$$
   while IFS= read -r sw_p; do
-    if exists "$sw_p"; then mv "$sw_p" "$sw_p.old.$$" || return; fi
+    if exists "$sw_p"; then run_tool mv "$sw_p" "$sw_p.old.$$" || return; fi
     printf 'moved %s\n' "$sw_p" >>"$sw_j" || return
-    mv "$sw_p.new.$$" "$sw_p" || return
+    run_tool mv "$sw_p.new.$$" "$sw_p" || return
   done <<EOF
 $ENTRIES
 EOF
-  if exists "$RECEIPT"; then cp -p "$RECEIPT" "$RECEIPT.old.$$" || return; fi
+  if exists "$RECEIPT"; then run_tool cp -p "$RECEIPT" "$RECEIPT.old.$$" || return; fi
   printf 'moved %s\n' "$RECEIPT" >>"$sw_j" || return
-  mv "$RECEIPT.new.$$" "$RECEIPT" || return
+  run_tool mv "$RECEIPT.new.$$" "$RECEIPT" || return
   COMMITTED=1
   return 0
 }

@@ -713,9 +713,10 @@ A real exit of 129/130/141/143 from any child (rustup, rustup-init, tar,
 mktemp, ...) is treated as that signal, without its cause line; nothing is
 installed and cleanup and rollback still run. The shell prints its own
 `Terminated` line when a TERM kills the child it waits on and that child's
-stderr is the person's terminal. The download (`curl`), the unpack (`tar`)
-and the checksum program write their stderr to the temporary folder, shown
-when they fail, so the line cannot appear there. A rustup step, whose output
+stderr is the person's terminal. The download (`curl`), the unpack and listing (`tar`),
+the checksum program and the swap's and staging's `cp` and `mv` write their
+stderr to the temporary folder, shown when they fail, and the call itself
+runs under `2>/dev/null` so the shell's line cannot appear there. A rustup step, whose output
 is meant to be seen (3.7), may still show it: an accepted limit, since hiding
 that stderr would hide rustup's errors. A signal during final
 cleanup may leave the temporary folder and the lock (3.6.2). A signal while a question waits
