@@ -1820,3 +1820,17 @@ The Desk fixture pauses its display after `watane.call` resolves so the manage
 journey can change a grant before the page consumes that answer. The earlier
 test intercepted `fetch('/call')`; S172 pages use `/channel`, so that hook no
 longer held the response and the journey timed out on macOS.
+
+- S178 (#136, #135, macOS flakes): both tests failed with `channel is empty and
+  sending half is closed` from a driver eval of `consent` right after a first
+  consent was answered. Named cause: the consent window's `Destroyed` handler
+  (`views.rs`, `release_consent`) cleared `consent_id` and the driver's loaded
+  flag unconditionally, but tauri frees the label `consent` before an old
+  instance's own handlers run (tauri `manager::on_window_close`), and macOS
+  delivers Destroyed late, so a successor could already own both; the next
+  `sync_consent` then closed the successor under the test's eval and the dropped
+  callback surfaced as that error. The handler now releases only what it owns
+  (unit test `views::tests::ac2_s178_...`). Not reproduced on Linux (Xvfb
+  closes the old window before the next request arrives: traced, 0 of 8 loaded
+  runs), so macOS CI is the final check. A failed driver op now reports its op,
+  label and script (`tests/support/driver.rs`, `driver.rs`).
