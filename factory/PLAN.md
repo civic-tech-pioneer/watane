@@ -127,6 +127,8 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 
+- 2026-11-30 (Deputy Rock, S220 BLOCKED, rung 1): the shell grant keeps `WebFetch` and `WebSearch` and its domain promise. `WebFetch` follows Claude Code's permission rules, not the sandbox: the host's `--settings=` allows `WebFetch(domain:<d>)` per allowlisted domain, and a run that never asks denies every other fetch. No bare deny, which would win over the allows. `WebSearch` runs on Anthropic's server-side backend and reaches no host from her machine. Clause: host 19.3 grants table, S220 story; V27 (no host egress component) holds. Undo: drop the two tools from the grants table row.
+
 - 2026-11-29 (Deputy Scissors, S198 question, rung 1): #66's cache-sibling path stays open as a known limit. There is no source provenance (S198's sketch rules out a format change), and no guessed maker path. One known-limit line goes in dev TECHNICAL, and #66 stays open for that item. Clause: deputy skill 4, rulings narrow. Undo: a slice that stores provenance.
 
 - 2026-11-29 (Deputy Scissors, S200 design spike, rung 1, each Door none): #104 is a known limit until PEERS D5 (dist Q12; log decision 14 records that a forget keeps the head and the fork rows; the option that deletes everything would weaken "Forks are found and kept" and is H). #99 is a known limit, with a line naming the receipt's home (install 3.4.2; rebasing the receipt is H, because a copied receipt could replace a person's own file, INST-S-35). #77: a vanished hidden name is skipped in read and pack (pkg 4.7 and 6.4; hidden content is never packed, and a name that is gone holds no link). Built as S201. Undo: the spec lines, and two match arms in pkg.
