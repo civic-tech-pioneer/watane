@@ -174,6 +174,8 @@ impl Accounts {
                 *reported = None;
                 let note = self.signed_out_note.lock().expect("note lock").take();
                 let tokens = account.and_then(|a| a.tokens);
+                // A sign-in after the refused refresh drops its note.
+                let note = note.filter(|_| tokens.is_none());
                 json!({"signedIn":tokens.is_some(),"plan":tokens.map(|t| t.plan),"error":note})
             }
             Err(error) => {
@@ -1090,12 +1092,23 @@ hosts = ["judge.test"]
             Err(AccountError::NoAccount)
         );
         assert_eq!(issuer.refreshes(), 1);
+        // A sign-in before Settings read the note: signed in, and no stale note.
+        accounts
+            .keep_openai(&account("old-access", "old-refresh", fresh_in(30), "plus"))
+            .unwrap();
+        token_from(&accounts, &issuer).await.unwrap_err();
+        accounts
+            .keep_openai(&account("new", "new", u64::MAX, "plus"))
+            .unwrap();
+        assert_eq!(
+            accounts.chatgpt(),
+            json!({"signedIn":true,"plan":"plus","error":null})
+        );
     }
 
     #[tokio::test]
     async fn ac4_unreachable_issuer_is_unavailable_with_a_fixed_text_and_the_file_unchanged() {
         use watane_host::AccountError;
-        let issuer = Issuer::start();
         let gone = Issuer::start().url.clone();
         let (_home, accounts) = accounts_with(fresh_in(30));
         let before = fs::read(accounts.openai_path()).unwrap();
@@ -1105,7 +1118,6 @@ hosts = ["judge.test"]
             .unwrap_err();
         assert_eq!(error, AccountError::Unavailable("network error".into()));
         assert_eq!(fs::read(accounts.openai_path()).unwrap(), before);
-        assert!(issuer.token_requests().is_empty());
     }
 
     #[test]

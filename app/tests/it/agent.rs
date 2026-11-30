@@ -132,6 +132,16 @@ fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings() {
     for secret in [&client_id, &host_id] {
         assert!(!status.to_string().contains(secret.as_str()));
     }
+    // AC7: the driver log and the app's own log hold no token and no client or host id.
+    let logs = format!("{}\n{}", app.log(), app.stderr());
+    for secret in [
+        "stand-in-access",
+        "stand-in-refresh",
+        client_id.as_str(),
+        host_id.as_str(),
+    ] {
+        assert!(!logs.contains(secret), "{secret} in the logs");
+    }
     assert!(app.quit().success());
 }
 

@@ -944,6 +944,14 @@ mod tests {
     }
 
     #[test]
+    fn ac7_real_issuer_needs_no_registration_and_registers_on_port_1455() {
+        let provider = Provider::configured().unwrap();
+        assert_eq!(provider.issuer_id, "https://auth.openai.com");
+        assert_eq!(provider.registration_port, 1455);
+        assert!(!provider.allow_loopback_http);
+    }
+
+    #[test]
     fn ac1_decoded_json_is_read_at_most_one_byte_over_the_limit() {
         let action = "read the OpenID signing keys";
         let mut bytes = vec![b' '; 1_048_576];
