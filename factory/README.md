@@ -231,6 +231,10 @@ stays as it is, and the slow one runs while the product owner and foremen do oth
 - App window (`driver`) tests: on macOS in CI, `macos-26` (runners have a GUI session; on
   `macos-15` mod windows at `*.localhost` never loaded). On Linux they need Xvfb and a window
   manager (`app/scripts/linux-test.sh`, run by hand): a later step for CI. Windows has none.
+  Known Linux failures in `check.sh`'s `test` and `driver` steps, for the gate to read past:
+  the five `support_selftest::*` tests in a cloud container with no IPv6 loopback, and
+  `look::windows::ac2_ac5_ac7_header_first_start_settings_and_drop` under Xvfb (its
+  no-scrollbar check is tuned to the Mac's layout).
 
 ## Windows
 

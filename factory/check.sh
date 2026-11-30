@@ -29,9 +29,9 @@ step() {  # step <name> <command...>: runs it, logs it, records a failure
 }
 # names of the tests in a file whose ignore reason starts with $2 (slow, front, ...)
 names() { awk -v r="#[ignore = \"$2:" 'index($0,r){f=1;next} f&&/fn [a-z0-9_]+/{match($0,/fn [a-z0-9_]+/);print substr($0,RSTART+3,RLENGTH-3);f=0}' "$1"; }
-CLIPPY=(cargo clippy --all-targets -- -D warnings); FEAT=()
+CLIPPY=(cargo clippy --all-targets -- -D warnings); FEAT=(); GUI=()
 case $SUB in
-  app) CLIPPY=(cargo clippy --all-targets --features driver -- -D warnings); FEAT=(--features driver) ;;
+  app) CLIPPY=(cargo clippy --all-targets --features driver -- -D warnings); FEAT=(--features driver); GUI=(gui) ;;
   dev) CLIPPY=(cargo clippy --all-targets --all-features -- -D warnings)
        cargo build -q -p watane-host >> "$LOG" 2>&1; export WATANE_BIN=$W/target/debug/watane ;;
 esac
@@ -71,7 +71,7 @@ for f in $(git diff --name-only "$BASE" -- tests/ | grep -E '^'"$SUB"'/tests/it/
   SKIP=(); for n in $(names "$p" front; names "$p" timing; names "$p" real); do SKIP+=(--skip "$n"); done
   # every ignored test of the file's module except front, timing and real: its slow ones
   m=${f#*/tests/it/}; m=${m%.rs}; m=${m//\//::}
-  step "slow $m" gui cargo test ${FEAT[@]+"${FEAT[@]}"} --test it -- --ignored "$m::" ${SKIP[@]+"${SKIP[@]}"}
+  step "slow $m" ${GUI[@]+"${GUI[@]}"} cargo test ${FEAT[@]+"${FEAT[@]}"} --test it -- --ignored "$m::" ${SKIP[@]+"${SKIP[@]}"}
 done
 if [ ${#FAILED[@]} -eq 0 ]; then echo "CHECK PASS $HEAD"; echo "CHECK PASS $HEAD" >> "$LOG"; exit 0; fi
 echo "CHECK FAIL $HEAD: ${FAILED[*]} (log $LOG)" | tee -a "$LOG"; exit 1
