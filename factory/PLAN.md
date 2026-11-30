@@ -94,6 +94,8 @@ that subsystem's next slice a test-cost slice.
 
 ## Human answers
 
+- **2026-11-30, the human (via the sync session): after each release, a full local Mac test with the real providers**, "but it shouldn't block anything from making further progress". It goes on the list as a non-blocking item; its results are collected whenever it has run. No slice, merge or release waits for it. First one: v0.1.2.
+
 - 2026-11-25, the human (to deputy-5), repeated 2026-11-30 ("I already told this. Please prevent this from popping up again"): **the judge is Jev.** Its key is `TYPESAFE_API_KEY` on the Mac only (never read into a context or log, never a GitHub or cloud secret); spending limits are set at Jev. Every check against the real judge is a deputy probe on the Mac; cloud teams use the scripted judge. Source: agentic-harness PLAN, Human answers. Never ask again.
 
 - 2026-11-29 (via the human's sync session): **CI pin: option (b), a release.** PR #185 bumps watane to 0.1.1 (Fixes #78); once it merges, the sync session tags v0.1.1 and pushes the watane-mods template bump (branch `ci/watane-dev-v0.1.1`). No parallel release. watane-factory S176 resumes once the template is synced there. The rulesets of watane-factory and agentic-harness now allow `plan/*` pushes.
