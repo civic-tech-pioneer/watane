@@ -110,15 +110,7 @@ pub(crate) async fn chatgpt_sign_out(
         .sign_in
         .try_lock()
         .map_err(|_| CmdError::new("unavailable", "A ChatGPT sign-in is already in progress."))?;
-    let _writing = accounts.refresh.lock().await;
-    blocking({
-        let accounts = Arc::clone(&accounts);
-        move || accounts.sign_out()
-    })
-    .await?;
-    // The streams that used the token end `gone` (host 19.4).
-    core.host.account_changed(&watane_host::Account::OpenAi);
-    Ok(())
+    accounts.sign_out(&core.host).await
 }
 
 #[tauri::command]
