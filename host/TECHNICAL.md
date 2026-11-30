@@ -2828,10 +2828,13 @@ Raised by S95's adversary step (none blocks A1):
   the shell grant's words already say "Not checked by watane". Cost to undo:
   the list and one FUNCTIONAL line. The human chose a read allowlist instead:
   shell starts set `permissions.blockReadsOutsideWorkingDirectories: true`.
-  The sandbox also denies reads from `/` and re-allows only the canonical
-  working folder, `--add-dir` workspaces, and the fixed system and toolchain
-  paths `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`, `/System`,
-  `/Library`, `/opt/homebrew`, `/dev`, `/proc`, `/private/etc`.
+  The sandbox also denies reads under `/Users`, `/home`, `/root`, `/Volumes`,
+  `/mnt`, `/media`, `/run/media`, `/srv`, `/workspace` and `/tmp`, and re-allows
+  only the canonical working folder and `--add-dir` workspaces there. The
+  fixed system and toolchain paths `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`,
+  `/etc`, `/System`, `/Library`, `/opt/homebrew`, `/dev`, `/proc` and
+  `/private/etc` remain readable. Other paths outside Claude's user-file
+  roots follow its working-directory read block.
   A shell launch refuses a picked workspace path containing `*`, `?`, `[` or
   `]`, because Claude skips its read block for a project path with a glob
   character.

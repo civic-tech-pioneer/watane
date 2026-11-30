@@ -781,7 +781,7 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p == "/")
+            .any(|p| p == "/home")
     );
     assert_eq!(
         settings["sandbox"]["filesystem"]["allowRead"]
