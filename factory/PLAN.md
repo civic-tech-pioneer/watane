@@ -27,21 +27,6 @@ Outcomes: #263's cause is named in the PR and fixed at its cause, or, if the tes
 
 Touches: `host/tests/it/consent.rs` and what its cause needs (outside `host/src/agent/`, `app/src/words.rs` and `app/tests/it/agent.rs`), `app/tests/it/look.rs`, `factory/tasks/S223-2.md`. Protects: *guard* (#263), *polish* (#264).
 
-### S220: Alice's coding agent runs programs in her workspace under the shell grant (main line, step 11, provider half)
-
-Sketched 2026-11-30 by Deputy Scissors on the human's Q39 and Q42 answers (Human answers) and V27 (agentic-harness Human answers). Builder by rule 3 at dispatch; the other vendor reviews. The consumer half (agentic-harness: the provider mod's `claude-code-shell` grant and a shell profile) is sketched there beside it and builds against this interface as written (host 19.3), on dev's fake `claude`.
-
-Story: Alice gives a mod the shell grant. A Claude session it starts can run `Bash`, `WebFetch` and `WebSearch` inside Claude's sandbox: it reads and writes in its workspace folders, reaches only the domains of its allowlist, and cannot read her other files or her Claude login.
-
-Outcomes (user-sim on the real host with dev's fake `claude`; the real `claude` sandbox is a probe in CI on macOS and Linux):
-1. `claude-code-shell.start` starts a session (no more `failed("the shell grant waits on section 18, Q39 and Q42")`); `Bash` runs in the workspace.
-2. Reads are an allowlist: by default the workspace folders (plus the system and toolchain paths a command needs), so a read of a file elsewhere in her home (`~/.npmrc`, shell history) is refused; a probe in CI shows it on the real `claude` sandbox, or the PR names what the sandbox cannot enforce and the slice comes back `BLOCKED`.
-3. No `CLAUDE_CODE_OAUTH_TOKEN` reaches a shell-grant start (Q39 b); a `Bash` child cannot print a Claude login.
-4. Network: the domain allowlist as written; a name that resolves to a local address is the participant's to block, and host 19.3 and spec 6 say so in "Not protected" (V27).
-5. host TECHNICAL 19.3, Q39 and Q42 (closed) and the shell grant's words say all this.
-
-Touches: `host/src/agent/`, `host/TECHNICAL.md` (19.3, 18 Q39/Q42), `dev/` (fake `claude`), `spec/TECHNICAL.md` 6 if a row changes, host tests. Interfaces: `watane:host/claude-code-shell` as host 19.3 writes it (the WIT stays); the grant's settings, which the consumer half relies on. Constraints: no host egress component (V27); no cloud test calls a real provider; a probe that needs the real `claude` runs in CI. Protects: *core*. Boundary: spec TECHNICAL 6 (a mod's authority, the participant's files): the adversary runs.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -126,6 +111,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-11-30 23:45 (Deputy Rock, S220 r3 merge): accepted the reviewer's four proposed risks. A3.1: preapproved WebFetch hosts that Claude Code adds after 2.1.330 stay reachable until the host list and the CI pin are bumped. A3.2: Claude follows a `www.` redirect between hosts that are otherwise the same. A3.3: macOS hard links into the workspace are unproven, and the probe runs first in line (#267; a printed secret goes to the human). A3.4: there is no unlisted-curl probe yet (#267). The spec 6 and host 19.3 wording goes with #267. Polish #268.
 
 - 2026-11-30 (Deputy Paper, S218 merge, rung 1): accepted (test-only, needs two losses together): the causes guards keep a test-chosen port with one bind retry, so a double loss stays possible; piped stderr is read after the child exits (doc comment says so). Undo: a port from the server itself.
 - 2026-11-30 22:15 (Deputy Scissors, S220 CUT at r3): CI on 2f7be896 failed only `listed curl` on macOS (curl exit 60, certificate verification) while every refusal held, the same finding as F2.ci. Cut: refusals stay as built; HTTPS to a listed domain from a sandboxed command on macOS is a known limit in host 19.3 (#262); the macOS probe passes on reaching the host (http, or a certificate failure). No vision promise or security check is dropped. Undo: #262.
