@@ -29,16 +29,6 @@ Outcomes: (1) with the stand-in issuer (`WATANE_APP_OPENAI_ISSUER`, dev's script
 
 Touches: `app/src/chatgpt.rs`, `app/src/commands.rs`, the Settings group, `app/TECHNICAL.md` (19.1, Q12), new `app/tests/it/` files, `dev/` (scripted issuer). Constraints: no cloud test calls OpenAI (Human answers, 2026-11-25); the account file keeps mode 0600 and gains the issued client id and host id (a format version bump, read old files as signed out); the token stays out of logs, items and URLs; the PKCE, `state` and `nonce` checks stay. Boundary: sign-in (spec/TECHNICAL 6), so the adversary runs. The callback is `http://127.0.0.1:<port>/auth/callback` (SIWC-PATH, Human answers 2026-11-30); PKCE, `state` and `nonce` stay. Mac only: outcome 5, a deputy probe, no CI job (it needs the human's sign-in).
 
-### S211: watane upkeep, two flakes and S209's polish (upkeep lane)
-
-Sketched 2026-11-30 by Deputy Scissors. Builder codex by rule 3 (last two handed out: watane S209 codex, watane-factory S208 claude; the cloud cannot build `app/`, and this slice touches none). Reviewer claude. Exempt from size (upkeep). Beside S210 (waits on SIWC-PATH): S210 must not edit `dev/src/check*` or `host/tests/it/requests*`/`streams.rs`. spec-check not run: wording from a review, no new rule. Gate scan: no human gate.
-
-Issues, flakes first: #236 (`check::ac1_s206_check_under_hidden_directory_churn_never_reports_internal`, Windows), #233 (`requests::ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_time`, Linux), then #243 (S209 polish P2.1 to P2.4).
-
-Outcomes: each flake's cause named in the PR and fixed at its cause (a guard test is never ignored); #243's four items done; the PR body lists `Fixes #<n>`; CI green on all three OSes.
-
-Touches: `dev/` (check, scripted judge test, TECHNICAL 18.3), `host/` (tests, TECHNICAL wording), `spec/TECHNICAL.md` (the `unsafe` line), `app/TECHNICAL.md` 10 (one line, no code), `install/TECHNICAL.md` (rewrap). Constraints: no interface, format or flag change; no weaker check. Protects: #236 and #233 *guard* (their tests guard S206 and S54), #243 *polish*. Boundary: none moves, so no adversary.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the

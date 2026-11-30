@@ -23,3 +23,15 @@ Outcomes: LOG.md is gone and each of its decisions is findable in the spec that 
 Touches: `dev/`, `host/` (tests and TECHNICAL wording), `install/` (TECHNICAL 3.4.2 wording, tests), `app/` (one test rename from #238; CI checks it, since the Codex cloud cannot build `app/`), the specs LOG.md's lines name, `factory/decisions/LOG.md`. Constraints: no interface, format or flag change; no weaker check; a known limit keeps its meaning when moved. Protects: *polish*, #62 *core*. Boundary: none moves, so no adversary.
 
   Merged 2026-11-30 08:43 UTC by Deputy Scissors (PR #240, rebase 21f532d6). Digest: factory/decisions/LOG.md is gone, each decision now in the spec that owns it; no contract cites a review id as the rule; dev's scripted judge speaks System One's noul shape; a failed preview restart no longer reuses an old answer record. Builder codex (GPT-6 Sol), reviewer claude; r1 5/9 (F1.ci: an app test the Codex cloud could not compile), r2 0/4 approve; adversary not run (no boundary), user-sim ACCEPTED. Polish #243. In flight ~1.7 h.
+
+### S211: watane upkeep, two flakes and S209's polish (upkeep lane)
+
+Sketched 2026-11-30 by Deputy Scissors. Builder codex by rule 3 (last two handed out: watane S209 codex, watane-factory S208 claude; the cloud cannot build `app/`, and this slice touches none). Reviewer claude. Exempt from size (upkeep). Beside S210 (waits on SIWC-PATH): S210 must not edit `dev/src/check*` or `host/tests/it/requests*`/`streams.rs`. spec-check not run: wording from a review, no new rule. Gate scan: no human gate.
+
+Issues, flakes first: #236 (`check::ac1_s206_check_under_hidden_directory_churn_never_reports_internal`, Windows), #233 (`requests::ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_time`, Linux), then #243 (S209 polish P2.1 to P2.4).
+
+Outcomes: each flake's cause named in the PR and fixed at its cause (a guard test is never ignored); #243's four items done; the PR body lists `Fixes #<n>`; CI green on all three OSes.
+
+Touches: `dev/` (check, scripted judge test, TECHNICAL 18.3), `host/` (tests, TECHNICAL wording), `spec/TECHNICAL.md` (the `unsafe` line), `app/TECHNICAL.md` 10 (one line, no code), `install/TECHNICAL.md` (rewrap). Constraints: no interface, format or flag change; no weaker check. Protects: #236 and #233 *guard* (their tests guard S206 and S54), #243 *polish*. Boundary: none moves, so no adversary.
+
+  Merged 2026-11-30 12:33 UTC by Deputy Rock (PR #245, rebase 6b8c7798). Digest: #233 and #243 fixed; #236 fixed in pkg at all three sites of the read walk, left open for dev's Windows retry (R3.1). Builder codex (GPT-6 Sol), reviewer claude; r1 3/2, r2 2/0 (ruled: fix the rule, r3 the cut line), F2.ci (Windows test compile), r3 0/1 approve; accepted at the cut: R3.1 (dev's Windows hidden retry, on #236) and R3.2 (timer guard under sustained load, on #233). Adversary HELD, user-sim ACCEPTED. In flight ~5.5 h.
