@@ -27,6 +27,21 @@ Outcomes: each flake's cause named in the PR and fixed at its cause (a guard tes
 
 Touches: `node/`, `net/`, `host/tests/it/program/` and what each cause needs. Protects: *guard*.
 
+### S220: Alice's coding agent runs programs in her workspace under the shell grant (main line, step 11, provider half)
+
+Sketched 2026-11-30 by Deputy Scissors on the human's Q39 and Q42 answers (Human answers) and V27 (agentic-harness Human answers). Builder by rule 3 at dispatch; the other vendor reviews. The consumer half (agentic-harness: the provider mod's `claude-code-shell` grant and a shell profile) is sketched there beside it and builds against this interface as written (host 19.3), on dev's fake `claude`.
+
+Story: Alice gives a mod the shell grant. A Claude session it starts can run `Bash`, `WebFetch` and `WebSearch` inside Claude's sandbox: it reads and writes in its workspace folders, reaches only the domains of its allowlist, and cannot read her other files or her Claude login.
+
+Outcomes (user-sim on the real host with dev's fake `claude`; the real `claude` sandbox is a probe in CI on macOS and Linux):
+1. `claude-code-shell.start` starts a session (no more `failed("the shell grant waits on section 18, Q39 and Q42")`); `Bash` runs in the workspace.
+2. Reads are an allowlist: by default the workspace folders (plus the system and toolchain paths a command needs), so a read of a file elsewhere in her home (`~/.npmrc`, shell history) is refused; a probe in CI shows it on the real `claude` sandbox, or the PR names what the sandbox cannot enforce and the slice comes back `BLOCKED`.
+3. No `CLAUDE_CODE_OAUTH_TOKEN` reaches a shell-grant start (Q39 b); a `Bash` child cannot print a Claude login.
+4. Network: the domain allowlist as written; a name that resolves to a local address is the participant's to block, and host 19.3 and spec 6 say so in "Not protected" (V27).
+5. host TECHNICAL 19.3, Q39 and Q42 (closed) and the shell grant's words say all this.
+
+Touches: `host/src/agent/`, `host/TECHNICAL.md` (19.3, 18 Q39/Q42), `dev/` (fake `claude`), `spec/TECHNICAL.md` 6 if a row changes, host tests. Interfaces: `watane:host/claude-code-shell` as host 19.3 writes it (the WIT stays); the grant's settings, which the consumer half relies on. Constraints: no host egress component (V27); no cloud test calls a real provider; a probe that needs the real `claude` runs in CI. Protects: *core*. Boundary: spec TECHNICAL 6 (a mod's authority, the participant's files): the adversary runs.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -83,6 +98,8 @@ that subsystem's next slice a test-cost slice.
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- **2026-11-30, the human (to Deputy Scissors): Q39 (b) and Q42 turned into an allowlist** (host TECHNICAL 19.3, the shell grant). Q39: "Let's go with B": never pass `CLAUDE_CODE_OAUTH_TOKEN` to a `claude-code-shell` start; `claude` uses its own stored login, which the protected reads already deny to its tools. Q42: "I would turn this around. We should have a whitelist for what a shell can access, which by default should be like a workspace folder or so." So a shell-grant session reads the participant's files only in an allowlist, by default its workspace folders, in place of a closed deny list (the system and toolchain paths a command needs to run are not the participant's files). V27 (agentic-harness, same day): no host egress component; the participant's network allowlist is hers to get right. Undo: the allowlist back to the deny list; pass the token again.
 
 - **2026-11-30, the human: SIWC-PATH (a).** Sign in with ChatGPT may use OpenAI's fixed callback path `/auth/callback` (and a fixed port for the first registration) in place of app 19.1's 16 random path bytes; PKCE (S256), `state` and `nonce` stay. Undo: one constant.
 
