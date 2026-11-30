@@ -891,20 +891,21 @@ download() {
 # A recognised receipt wholly rooted at a different home explains foreign entries.
 receipt_other_home() {
   RO_HOME=""
+  ro_home=""
+  ro_physical=""
   [ "$R_OK" = 1 ] || return 1
+  # `path` records the person's logical home, even when a parent is a link.
   while IFS= read -r ro_line; do
-    case $ro_line in
-      'resolved .local/bin '*) ro_root=${ro_line#'resolved .local/bin '}
-        case $ro_root in */.local/bin) ro_home=${ro_root%/.local/bin} ;; *) return 1 ;; esac
-        break ;;
-    esac
+    case $ro_line in 'path '*) ro_path=${ro_line#path } ;; *) continue ;; esac
+    for ro_rel in $RELS; do
+      case $ro_rel in Applications/*) ;; *) ro_rel=.local/$ro_rel ;; esac
+      case $ro_path in */"$ro_rel") ro_home=${ro_path%/"$ro_rel"}; break ;; esac
+    done
+    [ -n "$ro_home" ] && break
   done <<EOF
-$R_RESOLVED
+$R_LINES
 EOF
-  [ -n "${ro_home:-}" ] && [ "$ro_home" != "$HOME" ] || return 1
-  for ro_folder in .local/bin .local/share/watane .local/share/watane-dev Applications; do
-    in_list "$R_RESOLVED" "resolved $ro_folder $ro_home/$ro_folder" || return 1
-  done
+  [ -n "$ro_home" ] && [ "$ro_home" != "$HOME" ] || return 1
   ro_found=0
   while IFS= read -r ro_line; do
     case $ro_line in 'path '*) ro_path=${ro_line#path } ;; *) continue ;; esac
@@ -913,6 +914,32 @@ EOF
 $R_LINES
 EOF
   [ "$ro_found" = 1 ] || return 1
+  # Folder records may use the logical home or one consistent physical root.
+  while IFS= read -r ro_line; do
+    case $ro_line in 'resolved '*) ro_record=${ro_line#resolved } ;; *) continue ;; esac
+    ro_folder=${ro_record%% *}
+    ro_root=${ro_record#* }
+    case $ro_folder in
+      .local/bin | .local/share/watane | .local/share/watane-dev | Applications) ;;
+      *) return 1 ;;
+    esac
+    case $ro_root in */"$ro_folder") ro_root=${ro_root%/"$ro_folder"} ;; *) return 1 ;; esac
+    if [ "$ro_root" != "$ro_home" ]; then
+      if [ -n "$ro_physical" ] && [ "$ro_physical" != "$ro_root" ]; then return 1; fi
+      ro_physical=$ro_root
+    fi
+  done <<EOF
+$R_RESOLVED
+EOF
+  for ro_folder in .local/bin .local/share/watane .local/share/watane-dev Applications; do
+    if in_list "$R_RESOLVED" "resolved $ro_folder $ro_home/$ro_folder"; then
+      :
+    elif [ -n "$ro_physical" ] && in_list "$R_RESOLVED" "resolved $ro_folder $ro_physical/$ro_folder"; then
+      :
+    else
+      return 1
+    fi
+  done
   RO_HOME=$ro_home
 }
 

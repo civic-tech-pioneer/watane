@@ -907,19 +907,32 @@ fn s201_moved_home_names_receipt_origin_without_changing_entries() {
     );
     let u = case(&units, "moved");
     assert_eq!(u.code, 8, "{u:?}");
-    assert!(
-        u.err
-            .lines()
-            .next()
-            .unwrap_or("")
-            .contains(&format!("the receipt was written for {}", old.display())),
-        "{u:?}"
+    let diagnostic = format!(
+        "watane install: the receipt was written for {}, not for your home folder; this home was moved or copied",
+        old.display()
     );
-    assert!(
-        u.err.contains("found files that watane did not install"),
+    let lines: Vec<_> = u.err.lines().collect();
+    assert_eq!(lines.first().copied(), Some(diagnostic.as_str()), "{u:?}");
+    assert_eq!(lines.iter().filter(|line| **line == diagnostic).count(), 1);
+    assert_eq!(
+        lines.get(1).copied(),
+        Some("watane install: found files that watane did not install:")
+    );
+    assert_eq!(
+        lines
+            .iter()
+            .filter(|line| line.starts_with("  mv "))
+            .count(),
+        7,
         "{u:?}"
     );
     assert_eq!(snapshot(&moved), before);
+    let dead = dead_pid();
+    write_file(
+        &moved.join(format!(".local/bin/watane.new.{dead}")),
+        "stale",
+    );
+    let before_status = snapshot(&moved);
     let status = table(
         &fx,
         "",
@@ -935,8 +948,88 @@ fn s201_moved_home_names_receipt_origin_without_changing_entries() {
             .err
             .contains(&format!("the receipt was written for {}", old.display()))
     );
-    assert!(!status.out.contains("Next:"));
-    assert_eq!(snapshot(&moved), before);
+    assert!(!status.out.contains("Next:"), "{status:?}");
+    assert_eq!(snapshot(&moved), before_status);
+}
+
+/// S201: copying a receipt alone never makes a person's app an installed entry.
+#[test]
+fn s201_copied_receipt_does_not_authorize_a_persons_app() {
+    let fx = Fx::new();
+    let old = fx.installed_home("receipt-source");
+    let fresh = home_named(&fx, "receipt-copy");
+    let receipt = fs::read(old.join(".local/share/watane/receipt")).unwrap();
+    fs::create_dir_all(fresh.join(".local/share/watane")).unwrap();
+    fs::write(fresh.join(".local/share/watane/receipt"), receipt).unwrap();
+    write_file(&fresh.join("Applications/watane.app/marker"), "mine");
+    let before = snapshot(&fresh);
+    let units = table(
+        &fx,
+        "",
+        &[(
+            "copy".to_string(),
+            "HOME=$ROOT/receipt-copy; check_home; set_entries; RELEASE=0.1.0; check_foreign"
+                .to_string(),
+        )],
+    );
+    let u = case(&units, "copy");
+    assert_eq!(u.code, 8, "{u:?}");
+    assert!(u.err.contains("~/Applications/watane.app"), "{u:?}");
+    assert_eq!(snapshot(&fresh), before);
+}
+
+/// S201: an inconsistent receipt cannot claim a moved-home diagnostic.
+#[test]
+fn s201_inconsistent_receipts_get_no_moved_home_line() {
+    let fx = Fx::new();
+    let mut cases = Vec::new();
+    for kind in ["outside_path", "third_root", "no_paths"] {
+        let old = fx.installed_home(&format!("{kind}-old"));
+        let receipt = old.join(".local/share/watane/receipt");
+        let text = fs::read_to_string(&receipt).unwrap();
+        let text = match kind {
+            "outside_path" => format!("{text}path /another-home/.local/bin/watane\n"),
+            "third_root" => text
+                .lines()
+                .map(|line| {
+                    if let Some(rest) = line.strip_prefix("resolved ") {
+                        let physical = rest.replace(&old.display().to_string(), "/physical-home");
+                        if physical.starts_with("Applications ") {
+                            "resolved Applications /third-home/Applications\n".to_string()
+                        } else {
+                            format!("resolved {physical}\n")
+                        }
+                    } else {
+                        format!("{line}\n")
+                    }
+                })
+                .collect(),
+            "no_paths" => text
+                .lines()
+                .filter(|line| !line.starts_with("path "))
+                .map(|line| format!("{line}\n"))
+                .collect(),
+            _ => unreachable!(),
+        };
+        fs::write(&receipt, text).unwrap();
+        fs::rename(&old, fx.root.path().join(format!("{kind}-moved"))).unwrap();
+        cases.push((
+            kind.to_string(),
+            format!(
+                "HOME=$ROOT/{kind}-moved; check_home; set_entries; RELEASE=0.1.0; check_foreign"
+            ),
+        ));
+    }
+    let units = table(&fx, "", &cases);
+    for kind in ["outside_path", "third_root", "no_paths"] {
+        let u = case(&units, kind);
+        assert_eq!(u.code, 8, "{kind}: {u:?}");
+        assert_eq!(
+            u.err.lines().next(),
+            Some("watane install: found files that watane did not install:"),
+            "{kind}: {u:?}"
+        );
+    }
 }
 
 /// INST-S-30, 35 and TECHNICAL 3.4.2 (`check_foreign`): a file at a name the install writes that
@@ -2251,4 +2344,69 @@ fn unit_cases_run_under_set_eu() {
     assert!(u.code != 0 && u.out.is_empty(), "{u:?}");
     let u = case(&units, "next");
     assert_eq!((u.code, u.out.as_str()), (0, "next\n"), "{u:?}");
+}
+
+/// S201: logical receipt paths and physical resolved folders differ through a linked parent.
+#[test]
+fn regress_s201_moved_home_through_symlinked_path_names_receipt_home() {
+    let fx = Fx::new();
+    fs::create_dir(fx.root.path().join("private")).expect("physical parent");
+    symlink(fx.root.path().join("private"), fx.root.path().join("var")).expect("link parent");
+    let old = fx.installed_home("var/old-home");
+    let receipt = fx
+        .root
+        .path()
+        .join("private/old-home/.local/share/watane/receipt");
+    let physical = fs::canonicalize(&old)
+        .expect("canonical")
+        .display()
+        .to_string();
+    let text: String = fs::read_to_string(&receipt)
+        .expect("receipt")
+        .lines()
+        .map(|l| match l.strip_prefix("path ") {
+            Some(p) => format!(
+                "path {}\n",
+                p.replace(&physical, &old.display().to_string())
+            ),
+            None => format!("{l}\n"),
+        })
+        .collect();
+    fs::write(&receipt, text).expect("write receipt");
+    fs::rename(
+        fx.root.path().join("private/old-home"),
+        fx.root.path().join("private/moved-home"),
+    )
+    .expect("move home");
+    let moved = fx.root.path().join("var/moved-home");
+    let before = snapshot(&moved);
+    let units = table(
+        &fx,
+        "",
+        &[
+            (
+                "moved".to_string(),
+                "HOME=$ROOT/var/moved-home; check_home; set_entries; RELEASE=0.1.0; check_foreign"
+                    .to_string(),
+            ),
+            (
+                "status".to_string(),
+                "HOME=$ROOT/var/moved-home; check_home; set_entries; do_status".to_string(),
+            ),
+        ],
+    );
+    let u = case(&units, "moved");
+    assert_eq!(u.code, 8, "{u:?}");
+    let first = u.err.lines().next().unwrap_or("");
+    assert!(
+        first.contains("the receipt was written for") && first.contains("old-home"),
+        "receipt home {}: {u:?}",
+        old.display()
+    );
+    let status = case(&units, "status");
+    assert!(
+        status.err.contains("the receipt was written for"),
+        "{status:?}"
+    );
+    assert_eq!(snapshot(&moved), before);
 }

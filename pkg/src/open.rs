@@ -130,12 +130,24 @@ impl ListingError {
 
 /// The entries of `dir`, sorted by name, each stat-ed without following it.
 pub(crate) fn entries(dir: &Dir) -> Result<Vec<Entry>, ListingError> {
-    entries_for_pack_or_read(dir, false)
+    entries_impl(dir, false, false)
 }
 
 /// The reader and pack ignore a vanished hidden name, including children of hidden directories.
 pub(crate) fn entries_for_pack_or_read(
     dir: &Dir,
+    hidden_parent: bool,
+) -> Result<Vec<Entry>, ListingError> {
+    entries_impl(dir, true, hidden_parent)
+}
+
+pub(crate) fn hidden_path(path: &str) -> bool {
+    path.split('/').any(|part| part.starts_with('.'))
+}
+
+fn entries_impl(
+    dir: &Dir,
+    skip_hidden_vanish: bool,
     hidden_parent: bool,
 ) -> Result<Vec<Entry>, ListingError> {
     let mut list = Vec::new();
@@ -151,6 +163,7 @@ pub(crate) fn entries_for_pack_or_read(
             Ok(stat) => stat,
             Err(source)
                 if source.kind() == io::ErrorKind::NotFound
+                    && skip_hidden_vanish
                     && (hidden_parent || name.to_string_lossy().starts_with('.')) =>
             {
                 return Ok(None);
