@@ -83,3 +83,20 @@ Outcomes: #257's cause is named in the PR and fixed at its cause, or, if it prot
 Touches: the `look` test and what its cause needs (outside `host/src/agent/`, `app/src/words.rs` and `app/tests/it/agent.rs`), `node/tests/it/causes.rs`. Protects: *guard* (#257), *polish* (#259).
 
   Merged 2026-11-30 23:17 UTC by Deputy Scissors (PR #261, rebase 4c9a35b7; builder codex (GPT-6 Sol), reviewer claude; r1 1/2, r2 0/2 approve; ~1 h 20 min in flight). Digest: the macOS look test no longer fails at random (the 2 s self-refresh removed the element a later eval read), and node test diagnostics show stderr cleanly (#257, #259 closed). User-sim ACCEPTED; adversary not run (tests and briefs only). r1: the builder had rewritten the brief's acceptance to fit its diagnosis; restored. Polish #264.
+
+### S220: Alice's coding agent runs programs in her workspace under the shell grant (main line, step 11, provider half)
+
+Sketched 2026-11-30 by Deputy Scissors on the human's Q39 and Q42 answers (Human answers) and V27 (agentic-harness Human answers). Builder by rule 3 at dispatch; the other vendor reviews. The consumer half (agentic-harness: the provider mod's `claude-code-shell` grant and a shell profile) is sketched there beside it and builds against this interface as written (host 19.3), on dev's fake `claude`.
+
+Story: Alice gives a mod the shell grant. A Claude session it starts can run `Bash`, `WebFetch` and `WebSearch` inside Claude's sandbox: it reads and writes in its workspace folders, reaches only the domains of its allowlist, and cannot read her other files or her Claude login.
+
+Outcomes (user-sim on the real host with dev's fake `claude`; the real `claude` sandbox is a probe in CI on macOS and Linux):
+1. `claude-code-shell.start` starts a session (no more `failed("the shell grant waits on section 18, Q39 and Q42")`); `Bash` runs in the workspace.
+2. Reads are an allowlist: by default the workspace folders (plus the system and toolchain paths a command needs), so a read of a file elsewhere in her home (`~/.npmrc`, shell history) is refused; a probe in CI shows it on the real `claude` sandbox, or the PR names what the sandbox cannot enforce and the slice comes back `BLOCKED`.
+3. No `CLAUDE_CODE_OAUTH_TOKEN` reaches a shell-grant start (Q39 b); a `Bash` child cannot print a Claude login.
+4. Network: the domain allowlist as written; a name that resolves to a local address is the participant's to block, and host 19.3 and spec 6 say so in "Not protected" (V27).
+5. host TECHNICAL 19.3, Q39 and Q42 (closed) and the shell grant's words say all this.
+
+Touches: `host/src/agent/`, `host/TECHNICAL.md` (19.3, 18 Q39/Q42), `dev/` (fake `claude`), `spec/TECHNICAL.md` 6 if a row changes, host tests. Interfaces: `watane:host/claude-code-shell` as host 19.3 writes it (the WIT stays); the grant's settings, which the consumer half relies on. Constraints: no host egress component (V27); no cloud test calls a real provider; a probe that needs the real `claude` runs in CI. Protects: *core*. Boundary: spec TECHNICAL 6 (a mod's authority, the participant's files): the adversary runs.
+
+  Merged 2026-11-30 23:47 UTC by Deputy Rock (PR #256, rebase 4b9a31ca; builder codex (GPT-6 Sol), reviewer claude; r1 5/9, r2 2/5, r3 0/4 approve after the r3 cut (#262); ~10 h in flight). Digest: a mod with the shell grant can now start a Claude session that runs Bash, WebFetch and WebSearch inside Claude's sandbox. Its reads stay in the workspace, no Claude login reaches it, and network access is limited to the allowlist. All of this was probed on the real `claude` on Linux and macOS. User-sim ACCEPTED; adversary HELD (4 risks accepted, Deputy decisions). Known limit: macOS listed HTTPS fails certificate verification (#262). Follow-ups #267 (probe first), #268.
