@@ -815,3 +815,121 @@ fn regress_s143_provider_resolve_next_runs_as_emitted() {
         "next `{next}` must test the provider: {v}"
     );
 }
+
+fn copy_dir(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        let target = to.join(e.file_name());
+        if e.file_type().unwrap().is_dir() {
+            copy_dir(&e.path(), &target);
+        } else {
+            fs::copy(e.path(), target).unwrap();
+        }
+    }
+}
+
+/// One JSON POST to the preview host as `authority`; a page call sends its own origin.
+fn post(v: &Value, path: &str, authority: &str, origin: bool, body: &Value) -> Value {
+    let body = body.to_string();
+    let origin = if origin {
+        format!("Origin: http://{authority}\r\n")
+    } else {
+        String::new()
+    };
+    let mut stream = TcpStream::connect(("127.0.0.1", port(v))).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(30)))
+        .unwrap();
+    write!(stream, "POST {path} HTTP/1.1\r\nHost: {authority}\r\n{origin}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+    let mut bytes = Vec::new();
+    stream.read_to_end(&mut bytes).unwrap();
+    let split = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let head = String::from_utf8_lossy(&bytes[..split]).to_string();
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    serde_json::from_slice(&bytes[split + 4..]).unwrap()
+}
+
+#[test]
+#[ignore = "slow: needs WATANE_BIN; S205 disabled preview mod comes back on serve"]
+fn ac1_s205_a_disabled_preview_mod_comes_back_on_serve() {
+    let m = Mod::new(true);
+    let first = m.serve();
+    let local = first["pages"][0]["local"].as_str().unwrap().to_string();
+    assert_eq!(call(&first, "api.add"), serde_json::json!({"value": 1}));
+
+    // A manager and a second mod, installed into the same preview but not served.
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let other = m.temp.path().join("other");
+    let manager = m.temp.path().join("manager");
+    copy_dir(&fixtures.join("ratings"), &other);
+    copy_dir(&fixtures.join("manager"), &manager);
+    let installed = post(
+        &first,
+        "/api/install",
+        &format!("localhost:{}", port(&first)),
+        false,
+        &serde_json::json!({"folders": [other, manager]}),
+    );
+    let local_of = |slug: &str| -> String {
+        installed["installed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["slug"] == slug)
+            .unwrap()["local"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (other_local, manager_local) = (local_of("ratings"), local_of("manager"));
+    let manager_page = first["pages"][0]["url"]
+        .as_str()
+        .unwrap()
+        .replace(&format!("{local}."), &format!("{manager_local}."));
+    let authority = manager_page
+        .trim_end_matches('/')
+        .strip_prefix("http://")
+        .unwrap()
+        .to_string();
+    for target in [&local, &other_local] {
+        let out = post(
+            &first,
+            "/call",
+            &authority,
+            true,
+            &serde_json::json!({"fn": "api.disable", "args": {"local": target}}),
+        );
+        assert!(out.get("error").is_none(), "{out}");
+    }
+    let (headers, _) = get(&first, "");
+    assert!(!headers.starts_with("HTTP/1.1 200"), "disabled: {headers}");
+
+    let second = m.serve();
+    assert_eq!(second["reused"], true);
+    let (headers, _) = get(&second, "");
+    assert!(headers.starts_with("HTTP/1.1 200"), "{headers}");
+    assert_eq!(call(&second, "api.get"), serde_json::json!({"value": 1}));
+
+    // AC2: the mod outside the served set stays disabled.
+    let status = post(
+        &second,
+        "/call",
+        &authority,
+        true,
+        &serde_json::json!({"fn": "api.mods", "args": null}),
+    );
+    let enabled = |name: &str| -> bool {
+        status["value"]
+            .as_array()
+            .or(status.as_array())
+            .unwrap()
+            .iter()
+            .find(|i| i["local"] == name)
+            .unwrap()["enabled"]
+            .as_bool()
+            .unwrap()
+    };
+    assert!(enabled(&local), "{status}");
+    assert!(!enabled(&other_local), "{status}");
+}

@@ -49,3 +49,9 @@ The builder maps the cache, vendor and toolchain paths (`--remap-path-prefix`), 
 The slow test `builder::ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm`
 builds the template in two folders with two caches and compares the bytes. A committed fixture
 `logic.wasm` is rebuilt only when its source changes.
+
+# Manager fixture (S205-3)
+
+`manager/` is a copy of the host's `manager` fixture (`../../host/tests/fixtures/mods/manager`, rebuild
+with `../../host/tests/fixtures/build.sh`), with its committed `logic.wasm`. The slow test
+`serve::ac1_s205_a_...` installs it into a running preview and calls `api.disable` from its page origin.
