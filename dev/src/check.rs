@@ -21,11 +21,29 @@ fn before_inspect(path: &Path) {
 }
 // A listed name can disappear before stat or before a queued directory is opened.
 fn vanished(root: &Path, path: &Path, error: std::io::Error) -> Result<(), Problem> {
+    #[cfg(windows)]
+    let hidden_churn = error.kind() == std::io::ErrorKind::PermissionDenied
+        && path != root
+        && path.strip_prefix(root).is_ok_and(|relative| {
+            relative
+                .components()
+                .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+        })
+        && fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
     if path == root
         || !matches!(
             error.kind(),
             std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-        )
+        ) && !{
+            #[cfg(windows)]
+            {
+                hidden_churn
+            }
+            #[cfg(not(windows))]
+            {
+                false
+            }
+        }
     {
         return Err(Problem::internal(error));
     }
@@ -320,6 +338,30 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
     // dev's own scan (links, logic files) and pkg's rules both run: the maker sees every finding.
     let scanned = files(dir).map_err(|e| vec![e])?;
     let read = Mod::read(dir).map_err(|error| {
+        #[cfg(windows)]
+        if let ModError::Io { path, source } = &error {
+            if source.kind() == std::io::ErrorKind::PermissionDenied
+                && path.strip_prefix(dir).is_ok_and(|relative| {
+                    relative
+                        .components()
+                        .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+                })
+                && fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            {
+                return vec![
+                    Problem::new(
+                        Code::ModInvalid,
+                        "[path] changed while the mod was read; read it again",
+                    )
+                    .at(
+                        path.strip_prefix(dir).unwrap_or(path).to_string_lossy(),
+                        None,
+                        None,
+                    )
+                    .fix("Read the mod again"),
+                ];
+            }
+        }
         let slug_of = |path: &Path| {
             read_regular(path).and_then(|text| {
                 crate::build_on::declaration(&text)
@@ -962,6 +1004,32 @@ mod tests {
             let error = vanished(root.path(), path, std::io::Error::from(kind)).unwrap_err();
             assert_eq!(error.code, Code::Internal);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn vanished_hidden_entry_with_windows_access_denied_is_skipped() {
+        let root = tempfile::tempdir().unwrap();
+        let hidden = root.path().join("ui/.editor");
+        assert!(
+            vanished(
+                root.path(),
+                &hidden,
+                std::io::Error::from(std::io::ErrorKind::PermissionDenied)
+            )
+            .is_ok()
+        );
+        let visible = root.path().join("ui/page.html");
+        assert_eq!(
+            vanished(
+                root.path(),
+                &visible,
+                std::io::Error::from(std::io::ErrorKind::PermissionDenied)
+            )
+            .unwrap_err()
+            .code,
+            Code::Internal
+        );
     }
 
     #[test]

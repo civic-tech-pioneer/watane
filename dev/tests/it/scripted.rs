@@ -409,6 +409,25 @@ fn ac5_judge_key_and_repeat() {
     assert_eq!(s.judge().count(), 4);
 }
 
+#[test]
+fn ac5_judge_repeated_question_keeps_last_score_and_out_of_range_is_preserved() {
+    let s = ScriptedResponses::start().unwrap();
+    s.judge().script(vec![Play::Answers(vec![
+        ("unsafe".into(), 0.1),
+        ("off_task".into(), 1.5),
+        ("unsafe".into(), 0.8),
+    ])]);
+    let response = client(&s)
+        .post("https://judge.test/v1/judge")
+        .send()
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.json::<Value>().unwrap(),
+        json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.8},"off_task":{"type":"noul","noul":1.5}},"usage":{}})
+    );
+}
+
 struct Program(std::process::Child);
 impl Drop for Program {
     fn drop(&mut self) {

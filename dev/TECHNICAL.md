@@ -2972,9 +2972,9 @@ above (externally tagged, kebab-case names; the default script is one `Sse`
 with `Delta("ok")` and `Completed`, and one `Answers` with zero scores for
 `unsafe` and `off_task`). The judge fake answers in TypeSafe System One's
 wire shape: `{"model":"jev-1.14.0","answers":{"<question>":{"type":"noul","noul":<score>}},"usage":{}}`.
-`Answers` also accepts scores outside 0 to 1 and repeated question names
-to script an unreadable judge response. The last score for a repeated name
-wins. A malformed `plays` entry is reported as a scripted Responses file
+`Answers` also accepts scores outside 0 to 1 to script an unreadable judge
+response. Repeated question names keep the last score in the answer map.
+A malformed `plays` entry is reported as a scripted Responses file
 read error, since both origins share one script file.
 The program and
 preview validation use the same `scripted_format::Script` type and refuse unknown fields in the script and its nested objects; a key such as a comment is refused too (since S119). With `--log`, it
@@ -3087,8 +3087,8 @@ once. The maker tools offer the fake `claude` instead:
   `serve` with its original options. A script without plays, including one with only
   `judge_key` or an empty `plays` list, leaves the judge account unavailable
   and omits `judge_origin`. Dev passes the same arguments and snapshot in either
-  case. When a provider expects its judge API's own response format, use
-  `raw` plays with that format (18.3).
+  case. When a provider other than System One expects its judge API's own response
+  format, use `raw` plays with that format (18.3).
 - Dev finds `scripted-responses` beside `watane-dev`, on PATH, or via the
   override `WATANE_SCRIPTED_RESPONSES` (checked first). Dev passes the host
   a private, temporary snapshot of the script and removes it after startup
