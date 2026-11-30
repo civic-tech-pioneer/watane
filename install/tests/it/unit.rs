@@ -888,7 +888,7 @@ fn foreign_lines(u: &Unit, shown: &[&str]) {
     assert_eq!(l.len(), 2 + 2 * n, "{u:?}");
 }
 
-/// INST-S-36: moving a home leaves its entries foreign and names the receipt's home.
+/// INST-S-41: moving a home leaves its entries foreign and names the receipt's home.
 #[test]
 fn s201_moved_home_names_receipt_origin_without_changing_entries() {
     let fx = Fx::new();
@@ -983,7 +983,13 @@ fn s201_copied_receipt_does_not_authorize_a_persons_app() {
 fn s201_inconsistent_receipts_get_no_moved_home_line() {
     let fx = Fx::new();
     let mut cases = Vec::new();
-    for kind in ["outside_path", "third_root", "no_paths"] {
+    for kind in [
+        "outside_path",
+        "third_root",
+        "no_paths",
+        "unknown_folder",
+        "bad_suffix",
+    ] {
         let old = fx.installed_home(&format!("{kind}-old"));
         let receipt = old.join(".local/share/watane/receipt");
         let text = fs::read_to_string(&receipt).unwrap();
@@ -1004,6 +1010,11 @@ fn s201_inconsistent_receipts_get_no_moved_home_line() {
                     }
                 })
                 .collect(),
+            "unknown_folder" => format!("{text}resolved Library /elsewhere/Library\n"),
+            "bad_suffix" => text.replace(
+                &format!("resolved .local/bin {}/.local/bin", old.display()),
+                "resolved .local/bin /elsewhere/bin",
+            ),
             "no_paths" => text
                 .lines()
                 .filter(|line| !line.starts_with("path "))
@@ -1021,7 +1032,13 @@ fn s201_inconsistent_receipts_get_no_moved_home_line() {
         ));
     }
     let units = table(&fx, "", &cases);
-    for kind in ["outside_path", "third_root", "no_paths"] {
+    for kind in [
+        "outside_path",
+        "third_root",
+        "no_paths",
+        "unknown_folder",
+        "bad_suffix",
+    ] {
         let u = case(&units, kind);
         assert_eq!(u.code, 8, "{kind}: {u:?}");
         assert_eq!(
@@ -2398,15 +2415,80 @@ fn regress_s201_moved_home_through_symlinked_path_names_receipt_home() {
     let u = case(&units, "moved");
     assert_eq!(u.code, 8, "{u:?}");
     let first = u.err.lines().next().unwrap_or("");
-    assert!(
-        first.contains("the receipt was written for") && first.contains("old-home"),
-        "receipt home {}: {u:?}",
-        old.display()
+    assert_eq!(
+        first,
+        format!(
+            "watane install: the receipt was written for {}, not for your home folder; this home was moved or copied",
+            old.display()
+        ),
+        "{u:?}"
     );
     let status = case(&units, "status");
     assert!(
         status.err.contains("the receipt was written for"),
         "{status:?}"
     );
+    assert!(!status.out.contains("Next:"), "{status:?}");
     assert_eq!(snapshot(&moved), before);
+}
+
+/// S201: the same home reached by its physical name was neither moved nor copied.
+#[test]
+fn regress_s201_same_home_by_physical_name_is_not_called_moved() {
+    let fx = Fx::new();
+    fs::create_dir(fx.root.path().join("private")).expect("physical parent");
+    symlink(fx.root.path().join("private"), fx.root.path().join("var")).expect("link parent");
+    let logical = fx.installed_home("var/home");
+    let receipt = fx
+        .root
+        .path()
+        .join("private/home/.local/share/watane/receipt");
+    let physical = fs::canonicalize(&logical)
+        .expect("canonical")
+        .display()
+        .to_string();
+    let text: String = fs::read_to_string(&receipt)
+        .expect("receipt")
+        .lines()
+        .map(|line| match line.strip_prefix("path ") {
+            Some(path) => format!(
+                "path {}\n",
+                path.replace(&physical, &logical.display().to_string())
+            ),
+            None => format!("{line}\n"),
+        })
+        .collect();
+    fs::write(&receipt, text).expect("write receipt");
+    let dead = dead_pid();
+    write_file(
+        &fx.root
+            .path()
+            .join(format!("private/home/.local/bin/watane.new.{dead}")),
+        "stale",
+    );
+    let units = table(
+        &fx,
+        "",
+        &[
+            (
+                "install".to_string(),
+                "HOME=$ROOT/private/home; check_home; set_entries; RELEASE=0.1.0; check_foreign"
+                    .to_string(),
+            ),
+            (
+                "status".to_string(),
+                "HOME=$ROOT/private/home; check_home; set_entries; do_status".to_string(),
+            ),
+        ],
+    );
+    for name in ["install", "status"] {
+        let u = case(&units, name);
+        assert!(
+            !u.err.contains("this home was moved or copied"),
+            "{name}: {u:?}"
+        );
+    }
+    let status = case(&units, "status");
+    assert!(status.out.contains("leftover:"), "{status:?}");
+    assert!(!status.out.contains("Next:"), "{status:?}");
 }

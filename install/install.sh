@@ -891,6 +891,7 @@ download() {
 # A recognised receipt wholly rooted at a different home explains foreign entries.
 receipt_other_home() {
   RO_HOME=""
+  RO_ALIAS=0
   ro_home=""
   ro_physical=""
   [ "$R_OK" = 1 ] || return 1
@@ -906,14 +907,12 @@ receipt_other_home() {
 $R_LINES
 EOF
   [ -n "$ro_home" ] && [ "$ro_home" != "$HOME" ] || return 1
-  ro_found=0
   while IFS= read -r ro_line; do
     case $ro_line in 'path '*) ro_path=${ro_line#path } ;; *) continue ;; esac
-    case $ro_path in "$ro_home"/*) ro_found=1 ;; *) return 1 ;; esac
+    case $ro_path in "$ro_home"/*) ;; *) return 1 ;; esac
   done <<EOF
 $R_LINES
 EOF
-  [ "$ro_found" = 1 ] || return 1
   # Folder records may use the logical home or one consistent physical root.
   while IFS= read -r ro_line; do
     case $ro_line in 'resolved '*) ro_record=${ro_line#resolved } ;; *) continue ;; esac
@@ -940,6 +939,11 @@ EOF
       return 1
     fi
   done
+  # A different spelling of this physical home is not a move or copy.
+  if [ -n "$ro_physical" ] && [ "$ro_physical" = "$HOME_R" ]; then
+    RO_ALIAS=1
+    return 1
+  fi
   RO_HOME=$ro_home
 }
 
@@ -1737,7 +1741,7 @@ EOF
   else
     ds_run="run the install command again"
   fi
-  if [ -n "$ds_other_home" ]; then
+  if [ -n "$ds_other_home" ] || [ "$RO_ALIAS" = 1 ]; then
     :
   elif [ "$ds_has_lock" = 1 ] && [ "$ds_has_left" = 1 ]; then
     say "Next: if no install is running, run: rm -rf $(tilde "$ds_lock"), then $ds_run"

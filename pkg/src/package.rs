@@ -390,7 +390,7 @@ fn hidden_links(root: &Path, relative: &str) -> Result<(), PackageError> {
             Err(e) => return Err(e),
         };
         for crate::open::Entry { name, stat, .. } in
-            crate::open::entries_for_pack_or_read(&dir, crate::open::hidden_path(&relative))
+            crate::open::entries_for_pack_or_read(&dir, true)
                 .map_err(|e| listing(root, &relative, e))?
         {
             let path = format!("{relative}/{}", name.to_string_lossy());
@@ -849,6 +849,58 @@ mod tests {
         let result = pack(tmp.path(), false);
         crate::open::BEFORE_ENTRY_STAT.with(|hook| hook.replace(None));
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    // hidden_links pops c before b, so removing b while c/z is stat-ed tests b's open.
+    #[cfg(unix)]
+    fn pack_with_hidden_dir_gone(hidden: &str, remove: &str) -> Result<Package, PackageError> {
+        let tmp = open_fixture();
+        for (name, bytes) in [
+            (
+                "mod.toml",
+                &include_bytes!("../tests/fixtures/hello/mod.toml")[..],
+            ),
+            (
+                "ui/index.html",
+                &include_bytes!("../tests/fixtures/hello/ui/index.html")[..],
+            ),
+            (
+                "wit/world.wit",
+                &include_bytes!("../tests/fixtures/hello/wit/world.wit")[..],
+            ),
+        ] {
+            let path = tmp.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        fs::create_dir_all(tmp.path().join(hidden).join("b")).unwrap();
+        fs::create_dir_all(tmp.path().join(hidden).join("c")).unwrap();
+        fs::write(tmp.path().join(hidden).join("c/z"), b"x").unwrap();
+        let remove = tmp.path().join(remove);
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| {
+            hook.replace(Some(Box::new(move |name| {
+                if name == "z" {
+                    let _ = fs::remove_dir_all(&remove);
+                }
+            })));
+        });
+        let result = pack(tmp.path(), false);
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| hook.replace(None));
+        result
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn s201_pack_hidden_dir_gone_before_open_is_skipped() {
+        let result = pack_with_hidden_dir_gone("ui/.a", "ui/.a/b");
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn s201_pack_nonhidden_parent_gone_before_hidden_open_is_changed() {
+        let error = pack_with_hidden_dir_gone("ui/p/.a", "ui/p").unwrap_err();
+        assert_eq!(path_reason(error, "ui/p"), crate::refusal::CHANGED);
     }
 
     #[cfg(unix)]
