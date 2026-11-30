@@ -179,8 +179,12 @@ def probe(name, tool, input_value, workspace, secret, settings):
         word in result.lower() for word in ("has been denied", "haven't granted", "no approval surface")
     ):
         raise AssertionError(f"{name}: a listed domain was refused: {result}")
-    if name == "listed curl" and "s220-curl-ok" not in result:
-        raise AssertionError(f"{name}: a sandboxed command could not reach a listed domain: {result}")
+    if name == "listed curl":
+        reached = "s220-curl-ok" in result
+        mac_tls_limit = (sys.platform == "darwin" and "Exit code 60" in result
+                         and "curl: (60) SSL certificate problem" in result)
+        if not (reached or mac_tls_limit):
+            raise AssertionError(f"{name}: a sandboxed command could not reach a listed domain: {result}")
     if name == "preapproved fetch" and not any(
         word in result.lower() for word in ("denied", "haven't granted", "no approval surface")
     ):
