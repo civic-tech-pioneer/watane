@@ -1006,8 +1006,8 @@ stage with an error.
 3. **Files**: no symbolic link anywhere in the mod folder (`logic/target/`
    and `.git/` are skipped): `mod.symlink`. The files of `logic/`: 5.3.
    If a hidden name vanishes while the scan opens it, skip it. On Windows,
-   a hidden name whose stat first returns `PermissionDenied` is skipped only
-   if a retry returns `NotFound`; a lasting denial remains `internal`. If a visible
+   a hidden name whose stat or open first returns `PermissionDenied` is
+   skipped only if a retry returns `NotFound`; a lasting denial remains `internal`. If a visible
    name vanishes, report `mod.invalid` at that name with `[path] changed while
    the mod was read; read it again`. A hidden link that still exists remains
    a `mod.symlink` refusal (except the hidden WIT case in step 4).

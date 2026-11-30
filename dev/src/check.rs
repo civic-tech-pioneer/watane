@@ -11,6 +11,10 @@ use watane_pkg::{Mod, ModError};
 type InspectHook = Option<Box<dyn FnMut(&Path)>>;
 #[cfg(test)]
 thread_local!(static BEFORE_INSPECT: std::cell::RefCell<InspectHook> = const { std::cell::RefCell::new(None) });
+#[cfg(all(test, windows))]
+type ReadDirHook = Option<Box<dyn FnMut(&Path) -> Option<std::io::Error>>>;
+#[cfg(all(test, windows))]
+thread_local!(static BEFORE_READ_DIR: std::cell::RefCell<ReadDirHook> = const { std::cell::RefCell::new(None) });
 #[cfg(test)]
 fn before_inspect(path: &Path) {
     BEFORE_INSPECT.with(|h| {
@@ -19,8 +23,35 @@ fn before_inspect(path: &Path) {
         }
     });
 }
+fn read_dir(path: &Path) -> std::io::Result<fs::ReadDir> {
+    #[cfg(all(test, windows))]
+    if let Some(error) =
+        BEFORE_READ_DIR.with(|hook| hook.borrow_mut().as_mut().and_then(|hook| hook(path)))
+    {
+        return Err(error);
+    }
+    fs::read_dir(path)
+}
 // A listed name can disappear before stat or before a queued directory is opened.
 fn vanished(root: &Path, path: &Path, error: std::io::Error) -> Result<(), Problem> {
+    #[cfg(windows)]
+    if path != root
+        && error.kind() == std::io::ErrorKind::PermissionDenied
+        && path.strip_prefix(root).is_ok_and(|relative| {
+            relative
+                .components()
+                .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+        })
+    {
+        for _ in 0..20 {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            match fs::symlink_metadata(path) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => continue,
+                _ => break,
+            }
+        }
+    }
     if path == root
         || !matches!(
             error.kind(),
@@ -54,7 +85,7 @@ fn files(root: &Path) -> Result<Vec<Problem>, Problem> {
     while let Some(dir) = stack.pop() {
         #[cfg(test)]
         before_inspect(&dir);
-        let entries = match fs::read_dir(&dir) {
+        let entries = match read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) => {
                 vanished(root, &dir, e)?;
@@ -962,6 +993,26 @@ mod tests {
             let error = vanished(root.path(), path, std::io::Error::from(kind)).unwrap_err();
             assert_eq!(error.code, Code::Internal);
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn s211_hidden_read_dir_denied_during_delete_is_skipped() {
+        let root = tempfile::tempdir().unwrap();
+        let hidden = root.path().join("ui/.editor");
+        fs::create_dir_all(&hidden).unwrap();
+        BEFORE_READ_DIR.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path| {
+                if path == hidden {
+                    fs::remove_dir(&hidden).unwrap();
+                    return Some(std::io::ErrorKind::PermissionDenied.into());
+                }
+                None
+            }));
+        });
+        let result = files(root.path());
+        BEFORE_READ_DIR.with(|hook| *hook.borrow_mut() = None);
+        assert!(result.unwrap().is_empty());
     }
 
     #[test]

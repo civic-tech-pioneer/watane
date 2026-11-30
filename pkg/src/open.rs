@@ -100,6 +100,37 @@ type EntryHook = Option<Box<dyn Fn(&std::ffi::OsStr)>>;
 thread_local!(pub(crate) static BEFORE_ENTRY_STAT: std::cell::RefCell<EntryHook> =
     const { std::cell::RefCell::new(None) });
 
+#[cfg(all(test, windows))]
+type WindowsErrorHook = Option<Box<dyn FnMut(&Path) -> Option<io::Error>>>;
+#[cfg(all(test, windows))]
+thread_local!(pub(crate) static BEFORE_DIR_METADATA: std::cell::RefCell<WindowsErrorHook> =
+    const { std::cell::RefCell::new(None) });
+#[cfg(all(test, windows))]
+thread_local!(pub(crate) static BEFORE_READ_DIR: std::cell::RefCell<WindowsErrorHook> =
+    const { std::cell::RefCell::new(None) });
+
+#[cfg(not(unix))]
+fn dir_metadata(path: &Path) -> io::Result<std::fs::Metadata> {
+    #[cfg(all(test, windows))]
+    if let Some(error) =
+        BEFORE_DIR_METADATA.with(|hook| hook.borrow_mut().as_mut().and_then(|hook| hook(path)))
+    {
+        return Err(error);
+    }
+    path.metadata()
+}
+
+#[cfg(not(unix))]
+fn read_directory(path: &Path) -> io::Result<std::fs::ReadDir> {
+    #[cfg(all(test, windows))]
+    if let Some(error) =
+        BEFORE_READ_DIR.with(|hook| hook.borrow_mut().as_mut().and_then(|hook| hook(path)))
+    {
+        return Err(error);
+    }
+    std::fs::read_dir(path)
+}
+
 #[cfg(all(test, unix))]
 impl Dir {
     /// A handle on any open file, to make listing fail in ways a directory cannot.
@@ -145,12 +176,12 @@ pub(crate) fn hidden_path(path: &str) -> bool {
     path.split('/').any(|part| part.starts_with('.'))
 }
 
-// A Windows delete can deny metadata on a listed hidden name until the delete
+// A Windows delete can deny a stat or open of a hidden name until the delete
 // completes. Only a later NotFound proves it vanished; a lasting denial is I/O.
-pub(crate) fn stat_for_pack_or_read(
-    mut read: impl FnMut() -> io::Result<Stat>,
+pub(crate) fn stat_for_pack_or_read<T>(
+    mut read: impl FnMut() -> io::Result<T>,
     hidden: bool,
-) -> io::Result<Option<Stat>> {
+) -> io::Result<Option<T>> {
     #[cfg(windows)]
     let mut result = read();
     #[cfg(not(windows))]
@@ -240,7 +271,14 @@ fn entries_impl(
         }
     }
     #[cfg(not(unix))]
-    for entry in std::fs::read_dir(&dir.path).map_err(unnamed)? {
+    for entry in stat_for_pack_or_read(
+        || read_directory(&dir.path),
+        skip_hidden_vanish && hidden_parent,
+    )
+    .map_err(unnamed)?
+    .into_iter()
+    .flatten()
+    {
         let entry = entry.map_err(unnamed)?;
         let listed_as_file = entry.file_type().is_ok_and(|kind| kind.is_file());
         if let Some(entry) = read_entry(entry.file_name(), listed_as_file)? {
@@ -402,7 +440,15 @@ pub(crate) fn dir(root: &Path, relative: &str) -> Result<Dir, (String, io::Error
     #[cfg(not(unix))]
     {
         let path = root.join(relative);
-        if !path.metadata().map_err(|e| (relative.into(), e))?.is_dir() {
+        let metadata = stat_for_pack_or_read(|| dir_metadata(&path), hidden_path(relative))
+            .map_err(|e| (relative.into(), e))?
+            .ok_or_else(|| {
+                (
+                    relative.to_owned(),
+                    io::Error::from(io::ErrorKind::NotFound),
+                )
+            })?;
+        if !metadata.is_dir() {
             return Err((relative.into(), io::ErrorKind::NotADirectory.into()));
         }
         Ok(Dir { path })
