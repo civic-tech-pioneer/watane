@@ -1,7 +1,7 @@
 #!/bin/sh
 # host's own fake `claude` (TECHNICAL 19.9, 13.1): a POSIX sh script that tests copy into a
 # folder of their own with files beside it:
-#   version  text printed by `--version` (default `2.1.295 (Claude Code)`)
+#   version  text printed by `--version` (default `2.1.330 (Claude Code)`)
 #   before   raw lines to write before the answer to `initialize`
 #   holdbefore  with this file the program waits for a file `go` before it writes `before`
 #   init     the `system/init` line to write after the answer to `initialize`
@@ -36,7 +36,7 @@
 dir=$(dirname "$0")
 log="$dir/claude.log"
 if [ "$1" = "--version" ]; then
-  if [ -f "$dir/version" ]; then cat "$dir/version"; else echo "2.1.295 (Claude Code)"; fi
+  if [ -f "$dir/version" ]; then cat "$dir/version"; else echo "2.1.330 (Claude Code)"; fi
   exit 0
 fi
 for a in "$@"; do printf 'ARG %s\n' "$a" >> "$log"; done

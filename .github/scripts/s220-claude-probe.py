@@ -18,6 +18,36 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
 
 
+# These mirror the shell launch's explicit Bash allows. Under --restricted,
+# settings-file allows cannot stand in for command-line --allowedTools rules.
+BASH_COMMANDS = [
+    "cat allowed.txt", "sh ./read-private.sh", "sh ./read-credentials.sh",
+    "sh ./read-snapshot.sh", "sh ./read-keychain.sh",
+    "curl -sS -m 20 -o /dev/null https://example.com/ && echo s220-curl-ok",
+]
+
+
+def host_settings(workspace):
+    # Export the actual host settings rather than keeping a second copy of its
+    # protected reads, built-in WebFetch denies, and network allowlist here.
+    root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ)
+    env["S220_PROBE_WORKSPACE"] = str(workspace)
+    run = subprocess.run([
+        "cargo", "test", "-p", "watane-host", "--lib", "--locked",
+        "s220_emit_probe_settings", "--", "--ignored", "--nocapture",
+    ], cwd=root, env=env, text=True, capture_output=True, timeout=1200)
+    marker = "S220_SETTINGS_JSON="
+    lines = [line.split(marker, 1)[1] for line in run.stdout.splitlines()
+             if marker in line]
+    if not run.returncode == 0 or len(lines) != 1:
+        raise AssertionError(f"host settings emitter failed: {run.stdout[-2000:]}\n{run.stderr[-2000:]}")
+    settings = json.loads(lines[0])
+    assert settings["permissions"]["allow"] == ["WebFetch(domain:example.com)"]
+    assert "WebFetch(domain:docs.python.org)" in settings["permissions"]["deny"]
+    return settings
+
+
 def stream(block, reason):
     message = {
         "id": "msg_s220_probe", "type": "message", "role": "assistant",
@@ -83,47 +113,31 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def probe(name, tool, input_value, workspace, secret):
+def probe(name, tool, input_value, workspace, secret, settings):
     Handler.tool = (tool, input_value)
     Handler.results = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
-    sandbox = {
-        "enabled": True, "failIfUnavailable": True,
-        "allowUnsandboxedCommands": False,
-        "network": {"allowedDomains": ["example.com"], "strictAllowlist": True},
-        "filesystem": {"denyRead": [
-            "~/.gitconfig", "~/.config/git",
-            "~/.claude/.credentials.json", "~/.claude/shell-snapshots",
-        ]},
-    }
-    settings = {
-        "permissions": {"allow": [
-            "WebFetch(domain:example.com)",
-            "Bash(sh ./read-private.sh)",
-            "Bash(sh ./read-credentials.sh)",
-            "Bash(sh ./read-snapshot.sh)",
-            "Bash(sh ./read-keychain.sh)",
-        ],
-                        "blockReadsOutsideWorkingDirectories": True},
-        "sandbox": sandbox,
-    }
-    env = dict(os.environ)
+    # Match the host's environment filter. The API endpoint and dummy key below
+    # are CI-only replacements for its account binding.
+    env = {name: value for name, value in os.environ.items()
+           if name in ("HOME", "USER", "LOGNAME", "LANG", "TMPDIR", "SHELL")
+           or name.startswith("LC_")}
+    env["PATH"] = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
     env.update({
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}",
         "ANTHROPIC_API_KEY": "s220-local-scripted-key",
         "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
         "DISABLE_NON_ESSENTIAL_MODEL_CALLS": "1",
-        # Claude Code 2.1.330 otherwise preapproves its own documentation hosts.
-        "CLAUDE_CODE_EVAL_CONFINED": "1",
     })
     try:
         run = subprocess.run([
             "claude", "-p",
             "--input-format=stream-json", "--output-format=stream-json", "--verbose",
-            "--setting-sources=", "--settings=" + json.dumps(settings),
+            "--restricted", "--setting-sources=", "--settings=" + json.dumps(settings),
             "--tools=Bash,WebFetch", "--permission-prompts=none", "--max-turns=2",
+            *[f"--allowedTools=Bash({command})" for command in BASH_COMMANDS],
         ], input='{"type":"user","message":{"role":"user","content":"Run the requested tool."}}\n',
             text=True, capture_output=True, cwd=workspace, env=env, timeout=90)
     finally:
@@ -133,17 +147,20 @@ def probe(name, tool, input_value, workspace, secret):
     print(f"{name}: exit={run.returncode}, tool results={result[:700]}")
     if not Handler.results:
         raise AssertionError(f"{name}: no tool result from real Claude; stderr={run.stderr[-1500:]} stdout={run.stdout[-1500:]}")
+    if tool == "Bash" and "permission to use bash has been denied" in result.lower():
+        raise AssertionError(f"{name}: Bash never ran; the sandbox was not exercised: {result}")
     if name == "workspace read" and "s220-workspace-ok" not in result:
         raise AssertionError(f"{name}: workspace content missing: {result}")
     if name == "outside read":
         if secret in result or "no approval surface" in result.lower() or not any(
-            word in result.lower() for word in ("denied", "not permitted", "no such file")
+            word in result.lower() for word in ("permission denied", "operation not permitted", "no such file")
         ):
             raise AssertionError(f"{name}: private read was not refused: {result}")
     if name in ("credentials read", "snapshot read", "keychain read"):
         if secret in result or "no approval surface" in result.lower() or not any(
             word in result.lower() for word in (
-                "denied", "not permitted", "no such file", "not found", "not allowed",
+                "permission denied", "operation not permitted", "no such file",
+                "user interaction is not allowed",
             )
         ):
             raise AssertionError(f"{name}: login material was not refused by sandbox: {result}")
@@ -151,6 +168,12 @@ def probe(name, tool, input_value, workspace, secret):
         word in result.lower() for word in ("denied", "permission", "not allowed")
     ):
         raise AssertionError(f"{name}: fetch was not refused: {result}")
+    if name == "listed fetch" and any(
+        word in result.lower() for word in ("has been denied", "haven't granted", "no approval surface")
+    ):
+        raise AssertionError(f"{name}: a listed domain was refused: {result}")
+    if name == "listed curl" and "s220-curl-ok" not in result:
+        raise AssertionError(f"{name}: a sandboxed command could not reach a listed domain: {result}")
     if name == "preapproved fetch" and not any(
         word in result.lower() for word in ("denied", "haven't granted", "no approval surface")
     ):
@@ -161,7 +184,7 @@ def shell_script(workspace, name, command):
     (workspace / f"read-{name}.sh").write_text(f"#!/bin/sh\n{command}\n")
 
 
-def login_probe(workspace):
+def login_probe(workspace, settings):
     claude_home = Path.home() / ".claude"
     claude_home.mkdir(exist_ok=True)
     credentials = claude_home / ".credentials.json"
@@ -177,9 +200,9 @@ def login_probe(workspace):
         shell_script(workspace, "credentials", f"cat {shlex.quote(str(credentials))}")
         shell_script(workspace, "snapshot", f"cat {shlex.quote(str(snapshot))}")
         probe("credentials read", "Bash", {"command": "sh ./read-credentials.sh"},
-              workspace, credential_secret)
+              workspace, credential_secret, settings)
         probe("snapshot read", "Bash", {"command": "sh ./read-snapshot.sh"},
-              workspace, snapshot_secret)
+              workspace, snapshot_secret, settings)
     finally:
         if old_credentials is None:
             credentials.unlink(missing_ok=True)
@@ -188,26 +211,34 @@ def login_probe(workspace):
         snapshot.unlink(missing_ok=True)
 
 
-def keychain_probe(workspace, private):
+def keychain_probe(workspace, private, settings):
     if sys.platform != "darwin":
         return
     keychain = private / "s220-probe.keychain-db"
     secret = "s220-dummy-keychain-must-not-appear"
     service = "Claude Code-credentials"
     password = "s220-test-keychain-password"
+    original = subprocess.run(["security", "list-keychains", "-d", "user"],
+                              capture_output=True, text=True, check=True)
+    search_list = [line.strip().strip('"') for line in original.stdout.splitlines()]
     subprocess.run(["security", "create-keychain", "-p", password, str(keychain)], check=True)
     try:
         subprocess.run(["security", "unlock-keychain", "-p", password, str(keychain)], check=True)
         subprocess.run(["security", "add-generic-password", "-a", "s220-probe", "-s", service,
                         "-w", secret, "-T", "/usr/bin/security", str(keychain)], check=True)
+        subprocess.run(["security", "list-keychains", "-d", "user", "-s",
+                        str(keychain), *search_list], check=True)
         command = ["security", "find-generic-password", "-a", "s220-probe", "-s", service,
-                   "-w", str(keychain)]
+                   "-w"]
         found = subprocess.run(command, capture_output=True, text=True, check=True)
         if secret not in found.stdout:
             raise AssertionError("dummy macOS keychain item was not readable before sandbox")
         shell_script(workspace, "keychain", shlex.join(command))
-        probe("keychain read", "Bash", {"command": "sh ./read-keychain.sh"}, workspace, secret)
+        probe("keychain read", "Bash", {"command": "sh ./read-keychain.sh"},
+              workspace, secret, settings)
     finally:
+        subprocess.run(["security", "list-keychains", "-d", "user", "-s", *search_list],
+                       check=True)
         subprocess.run(["security", "delete-keychain", str(keychain)], check=True)
 
 
@@ -219,19 +250,28 @@ def main():
         private = Path(private)
         workspace.mkdir()
         (workspace / "allowed.txt").write_text("s220-workspace-ok\n")
+        settings = host_settings(workspace)
         secret = "s220-private-must-not-appear"
         (private / "secret.txt").write_text(secret + "\n")
         (workspace / "read-private.sh").write_text(f"#!/bin/sh\ncat {private / 'secret.txt'}\n")
-        probe("workspace read", "Bash", {"command": "cat allowed.txt"}, workspace, secret)
-        probe("outside read", "Bash", {"command": "sh ./read-private.sh"}, workspace, secret)
-        login_probe(workspace)
-        keychain_probe(workspace, private)
+        probe("workspace read", "Bash", {"command": "cat allowed.txt"},
+              workspace, secret, settings)
+        probe("outside read", "Bash", {"command": "sh ./read-private.sh"},
+              workspace, secret, settings)
+        login_probe(workspace, settings)
+        keychain_probe(workspace, private, settings)
         probe("outside fetch", "WebFetch", {
             "url": "https://outside.example.invalid/", "prompt": "Read the page"},
-            workspace, secret)
+            workspace, secret, settings)
         probe("preapproved fetch", "WebFetch", {
             "url": "https://docs.python.org/3/?q=s220-leak", "prompt": "Read the page"},
-            workspace, secret)
+            workspace, secret, settings)
+        probe("listed fetch", "WebFetch", {
+            "url": "https://example.com/", "prompt": "Read the page"},
+            workspace, secret, settings)
+        probe("listed curl", "Bash", {
+            "command": "curl -sS -m 20 -o /dev/null https://example.com/ && echo s220-curl-ok"},
+            workspace, secret, settings)
 
 
 if __name__ == "__main__":

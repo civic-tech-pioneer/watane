@@ -41,6 +41,8 @@ fn s220_ac1_a_shell_sandbox_record_outside_its_grammar_is_bad_launch_with_no_pro
         "127.1",
         "2130706433",
         "0x7f.1",
+        "0X7F000001",
+        "127.0.0.0X1",
     ] {
         bad(
             &rig,

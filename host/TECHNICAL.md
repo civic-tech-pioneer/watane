@@ -2839,8 +2839,11 @@ Raised by S95's adversary step (none blocks A1):
   `]`, because Claude does not re-open a project path with a glob character
   under its read block. A watane home path containing a glob character is an
   accepted limit: its scratch workspace can have such a path and fails closed.
-  The host denies global git configuration, Claude's login file, and shell
-  snapshots, which Claude otherwise re-opens.
+  The host narrowly denies global git configuration, Claude's login file,
+  shell snapshots, `~/.claude/session-env` and `~/.claude/plugins/data`, which
+  Claude otherwise re-opens. Other re-opened `~/.claude` folders, including
+  `skills`, `rules`, `agents` and `commands`, are an accepted limit: a
+  participant hook or plugin may put a secret there.
 - **Q43** `say` content shape and normalisation (19.3, the `/` rule;
   source row: agentic-harness TECHNICAL 4.5). `say` takes a string, so "the
   first text block" is the whole string; if the host ever passes content
@@ -3257,9 +3260,9 @@ names its reason.
 
 **Grants and tools** (N1, the human, 2026-11-20: two grants):
 
-The host expects Claude Code 2.1.330 for the shell boundary; CI pins this
-version and probes its read and WebFetch rules. A version bump must rerun the
-probe against the new binary.
+The host requires Claude Code 2.1.330 or later for the shell boundary; CI
+pins 2.1.330 and probes its read and WebFetch rules. A version bump must rerun
+the probe against the new binary.
 
 | Grant | Built-in tools | Required |
 |---|---|---|
@@ -3269,14 +3272,19 @@ probe against the new binary.
 For a shell start, the host's `--settings=` writes exactly one
 `permissions.allow` rule `WebFetch(domain:<d>)` per allowed domain, with no
 bare `WebFetch` allow. An unallowed fetch is denied: the run uses `-p` and
-`--permission-prompts=none`, with no permission prompt tool, and sets
-`CLAUDE_CODE_EVAL_CONFINED=1` to disable Claude Code 2.1.330's built-in
-preapproved WebFetch hosts. A redirect to
-another host returns its new URL to Claude; that host needs its own allow
+`--permission-prompts=none`, with no permission prompt tool. Claude Code
+2.1.330 has a built-in list of preapproved WebFetch hosts; the host writes
+one `permissions.deny` rule `WebFetch(domain:<h>)` for each of those hosts
+absent from the participant's allowlist. Deny is checked before preapproval;
+an allowlisted host keeps its allow rule. The host constant is tied to the
+version pinned in CI, whose probe tests an out-of-list preapproved host.
+A redirect to another host returns its new URL to Claude; that host needs its own allow
 rule on the next fetch. `WebSearch` uses Anthropic's server-side search
 backend and reaches no host on the participant's machine. The sandbox's
 `network.strictAllowlist` confines sandboxed commands, while permission rules
-confine in-process `WebFetch`. No host egress component is added (V27).
+confine in-process `WebFetch`. WebFetch also contacts `claude.ai` for its
+own domain-safety preflight, independent of the participant's list. No host
+egress component is added (V27).
 An allowlisted domain may resolve to a local address, including loopback,
 LAN or link-local; the participant must block such names in her network list.
 
