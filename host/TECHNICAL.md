@@ -692,12 +692,13 @@ A plan with `missing` entries is valid. `install` refuses it.
    fails, undo the renames in reverse order and return `internal`.
 
 **Preview install (D002).** When the mode of `home.json` is `preview` (3.1),
-step 6 also sets `enabled = true` on every entry of the plan, `Unchanged`
-ones too, in the same `installed.json` write; the write happens when any
+step 6 also sets `enabled = true` on every mod the install was supplied (new,
+updated or unchanged), in the same `installed.json` write; the write happens when any
 `enabled` flag changes even if every package is unchanged. Step 7 then sends
 `reload` to the pages of each mod that became enabled and reloads the timers,
 as `enable` does (4.4, 19.6). The state of the mod is untouched. A mod outside
-the plan keeps its flag. A failed plan or install enables nothing: the catalog
+the supplied set keeps its flag, one in the plan only through a changed bind
+included. A failed plan or install enables nothing: the catalog
 is not written. The rule is keyed on the home's mode alone: in a participant
 home every install, whoever the requester (`App`, `LocalApi`, a manager), keeps
 its consent path and each flag as it was. In a preview a manager's

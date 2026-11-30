@@ -440,6 +440,7 @@ impl Host {
         let revived: Vec<_> = if self.is_preview() {
             plan.entries()
                 .iter()
+                .filter(|e| plan.supplies(&e.identity))
                 .filter(|e| self.get(&e.local).is_some_and(|m| !m.enabled))
                 .map(|e| e.local.clone())
                 .collect()

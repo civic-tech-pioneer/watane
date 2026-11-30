@@ -78,6 +78,9 @@ pub struct Plan {
     home: PathBuf,
     #[serde(skip)]
     confirmation: bool,
+    /// Identities of the sources the install was given; a bind-only entry is not among them.
+    #[serde(skip)]
+    supplied: BTreeSet<String>,
 }
 #[derive(Debug)]
 struct Prepared(
@@ -87,6 +90,10 @@ struct Prepared(
     Option<std::sync::Arc<crate::runtime::Compiled>>,
 );
 impl Plan {
+    /// Whether the install was given the mod itself, not only a bind that names it (4.3).
+    pub fn supplies(&self, identity: &str) -> bool {
+        self.supplied.contains(identity)
+    }
     pub fn entries(&self) -> &[PlanEntry] {
         &self.entries
     }
@@ -580,6 +587,7 @@ impl Catalog {
             });
             prepared.push(Prepared(staging, installed, unchanged, component));
         }
+        let supplied = seen.clone();
         let mut next = self.mods.clone();
         for Prepared(_, installed, _, _) in &prepared {
             next.retain(|m| m.identity != installed.identity);
@@ -717,6 +725,7 @@ impl Catalog {
             generation: self.generation,
             home: home.into(),
             confirmation,
+            supplied,
         })
     }
 
@@ -742,8 +751,8 @@ impl Catalog {
             let old = self.mods.iter().find(|m| m.identity == installed.identity);
             // Consents follow the record, like grants: kept across an update (3.3).
             installed.consents = old.map(|m| m.consents.clone()).unwrap_or_default();
-            // A preview's install enables every mod it was given (4.3, D002).
-            if preview {
+            // A preview's install enables every mod it was supplied (4.3, D002).
+            if preview && plan.supplied.contains(&installed.identity) {
                 installed.enabled = true;
             }
             for state in &mut installed.grants {
