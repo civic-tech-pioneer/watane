@@ -1011,10 +1011,23 @@ fn s201_inconsistent_receipts_get_no_moved_home_line() {
                 })
                 .collect(),
             "unknown_folder" => format!("{text}resolved Library /elsewhere/Library\n"),
-            "bad_suffix" => text.replace(
-                &format!("resolved .local/bin {}/.local/bin", old.display()),
-                "resolved .local/bin /elsewhere/bin",
-            ),
+            "bad_suffix" => {
+                // The receipt records physical folders; on macOS /var resolves through /private.
+                let mut changed = false;
+                let altered: String = text
+                    .lines()
+                    .map(|line| {
+                        if line.starts_with("resolved .local/bin ") {
+                            changed = true;
+                            "resolved .local/bin /elsewhere/bin\n".to_string()
+                        } else {
+                            format!("{line}\n")
+                        }
+                    })
+                    .collect();
+                assert!(changed, "fixture must have a resolved .local/bin line");
+                altered
+            }
             "no_paths" => text
                 .lines()
                 .filter(|line| !line.starts_with("path "))
