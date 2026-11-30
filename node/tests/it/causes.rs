@@ -4,8 +4,9 @@
 
 use crate::support;
 use std::io::{BufRead, BufReader, Read};
+use std::net::{TcpListener, UdpSocket};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 use support::*;
@@ -37,7 +38,9 @@ fn run_end(home: &Path, args: &[&str]) -> Done {
     }
 }
 
-/// A running `watane-node run` whose stdout lines arrive on a channel.
+/// A running `watane-node run` whose stdout lines arrive on a channel. Its piped stderr is
+/// read only after exit. This is safe while the CLI writes stderr only on error or interrupt;
+/// if it starts logging there, this helper needs a drain thread.
 struct Prog {
     child: Child,
     lines: Receiver<String>,
@@ -67,50 +70,72 @@ impl Prog {
             seen: Vec::new(),
         }
     }
-    fn line(&mut self, secs: u64, want: impl Fn(&str) -> bool) -> String {
+    fn line_result(&mut self, secs: u64, want: impl Fn(&str) -> bool) -> Result<String, LineError> {
         let end = Instant::now() + Duration::from_secs(secs);
         while let Some(left) = end.checked_duration_since(Instant::now()) {
             match self.lines.recv_timeout(left) {
                 Ok(line) => {
                     self.seen.push(line.clone());
                     if want(&line) {
-                        return line;
+                        return Ok(line);
                     }
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-                    break;
+                    // Closed stdout means the child exited. Reap it before reading stderr so a
+                    // still-running exit cannot be mistaken for a readiness timeout.
+                    let status = self.child.wait().unwrap();
+                    let mut stderr = String::new();
+                    self.child
+                        .stderr
+                        .take()
+                        .unwrap()
+                        .read_to_string(&mut stderr)
+                        .unwrap();
+                    return Err(LineError::Exited {
+                        status,
+                        stderr,
+                        seen: std::mem::take(&mut self.seen),
+                    });
                 }
-                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                    if let Some(status) = self.child.try_wait().unwrap() {
-                        let mut stderr = String::new();
-                        self.child
-                            .stderr
-                            .take()
-                            .unwrap()
-                            .read_to_string(&mut stderr)
-                            .unwrap();
-                        panic!(
-                            "child exited {status} before expected line; stderr: {stderr}; saw {:?}",
-                            self.seen
-                        );
-                    }
-                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
             }
         }
-        if let Some(status) = self.child.try_wait().unwrap() {
-            let mut stderr = String::new();
-            self.child
-                .stderr
-                .take()
-                .unwrap()
-                .read_to_string(&mut stderr)
-                .unwrap();
-            panic!(
-                "child exited {status} before expected line; stderr: {stderr}; saw {:?}",
-                self.seen
-            );
+        Err(LineError::Timeout {
+            secs,
+            seen: std::mem::take(&mut self.seen),
+        })
+    }
+    fn line(&mut self, secs: u64, want: impl Fn(&str) -> bool) -> String {
+        match self.line_result(secs, want) {
+            Ok(line) => line,
+            Err(error) => error.panic(),
         }
-        panic!("no such line within {secs} s; saw {:?}", self.seen);
+    }
+}
+
+enum LineError {
+    Exited {
+        status: ExitStatus,
+        stderr: String,
+        seen: Vec<String>,
+    },
+    Timeout {
+        secs: u64,
+        seen: Vec<String>,
+    },
+}
+impl LineError {
+    fn panic(self) -> ! {
+        match self {
+            Self::Exited {
+                status,
+                stderr,
+                seen,
+            } => {
+                panic!("child exited {status} before expected line; stderr: {stderr}; saw {seen:?}")
+            }
+            Self::Timeout { secs, seen } => panic!("no such line within {secs} s; saw {seen:?}"),
+        }
     }
 }
 impl Drop for Prog {
@@ -121,11 +146,59 @@ impl Drop for Prog {
 }
 
 fn free_port() -> u16 {
-    std::net::TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
+    for _ in 0..20 {
+        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let port = udp.local_addr().unwrap().port();
+        if let Ok(tcp) = TcpListener::bind(("127.0.0.1", port)) {
+            drop(tcp);
+            return port;
+        }
+    }
+    panic!("no port free for both UDP and TCP")
+}
+
+fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::SocketAddr) {
+    for attempt in 0..2 {
+        let port = if attempt == 0 {
+            first_port.unwrap_or_else(free_port)
+        } else {
+            free_port()
+        };
+        let bind = format!("127.0.0.1:{port}");
+        let mut server = Prog::start(home, &["run", "--bind", &bind]);
+        match server.line_result(10, |l| l.starts_with("running as full, node ")) {
+            Ok(_) => return (server, bind.parse().unwrap()),
+            Err(LineError::Exited { ref stderr, .. })
+                if attempt == 0 && stderr.contains("Failed to bind sockets") =>
+            {
+                // A UDP port can be taken between the probe and the child's QUIC bind.
+            }
+            Err(error) => error.panic(),
+        }
+    }
+    unreachable!()
+}
+
+#[test]
+fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
+    let held = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = held.local_addr().unwrap().port();
+    drop(TcpListener::bind(("127.0.0.1", port)).unwrap());
+    let anchor_dir = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let anchor = app(anchor_dir.path());
+    let code = anchor.net().pair_code(Role::Full).unwrap().to_string();
+    assert_eq!(join_yes(&anchor, home.path(), &code).code, 0);
+    let (_server, bound) = start_server(home.path(), Some(port));
+    assert_ne!(bound.port(), port);
+}
+
+#[test]
+#[should_panic(expected = "stderr: watane-node:")]
+fn a_server_that_exits_before_ready_reports_its_stderr() {
+    let home = tempfile::tempdir().unwrap();
+    let mut server = Prog::start(home.path(), &["run", "--no-such-flag"]);
+    server.line(10, |l| l.starts_with("running as full, node "));
 }
 
 /// `watane-node join` of a fresh home with `code`; the anchor says yes.
@@ -183,12 +256,7 @@ fn stored() -> Stored {
 
     let code = anchor.net().pair_code(Role::Full).unwrap().to_string();
     assert_eq!(join_yes(&anchor, dirs[1].path(), &code).code, 0);
-    let port = free_port();
-    let bind = format!("127.0.0.1:{port}");
-    let mut server = Prog::start(dirs[1].path(), &["run", "--bind", &bind]);
-    // Windows CI starts several node processes in parallel. Opening the node home and
-    // binding QUIC can take longer than ten seconds under that load.
-    server.line(45, |l| l.starts_with("running as full, node "));
+    let (server, bind) = start_server(dirs[1].path(), None);
     let server_key = anchor
         .net()
         .devices()
@@ -198,7 +266,7 @@ fn stored() -> Stored {
         .find(|(k, r)| *r == Role::Full && *k != key_of(&anchor))
         .unwrap()
         .0;
-    light.net().add_addrs(&server_key, &[bind.parse().unwrap()]);
+    light.net().add_addrs(&server_key, &[bind]);
 
     let published = anchor.publish(package("1.0.0")).unwrap();
     let alice = anchor.dist().identity().unwrap();
