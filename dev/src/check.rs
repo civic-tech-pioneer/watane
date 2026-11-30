@@ -22,28 +22,32 @@ fn before_inspect(path: &Path) {
 // A listed name can disappear before stat or before a queued directory is opened.
 fn vanished(root: &Path, path: &Path, error: std::io::Error) -> Result<(), Problem> {
     #[cfg(windows)]
-    let hidden_churn = error.kind() == std::io::ErrorKind::PermissionDenied
-        && path != root
+    if path != root
+        && (error.kind() == std::io::ErrorKind::PermissionDenied
+            || error.raw_os_error() == Some(32))
         && path.strip_prefix(root).is_ok_and(|relative| {
             relative
                 .components()
                 .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
         })
-        && fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+    {
+        let file = path
+            .strip_prefix(root)
+            .expect("walked paths are under the root")
+            .to_string_lossy()
+            .replace(std::path::MAIN_SEPARATOR, "/");
+        return Err(Problem::new(
+            Code::ModInvalid,
+            "[path] changed while the mod was read; read it again",
+        )
+        .at(file, None, None)
+        .fix("Read the mod again"));
+    }
     if path == root
         || !matches!(
             error.kind(),
             std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-        ) && !{
-            #[cfg(windows)]
-            {
-                hidden_churn
-            }
-            #[cfg(not(windows))]
-            {
-                false
-            }
-        }
+        )
     {
         return Err(Problem::internal(error));
     }
@@ -340,13 +344,13 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
     let read = Mod::read(dir).map_err(|error| {
         #[cfg(windows)]
         if let ModError::Io { path, source } = &error {
-            if source.kind() == std::io::ErrorKind::PermissionDenied
+            if (source.kind() == std::io::ErrorKind::PermissionDenied
+                || source.raw_os_error() == Some(32))
                 && path.strip_prefix(dir).is_ok_and(|relative| {
                     relative
                         .components()
                         .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
                 })
-                && fs::metadata(path).is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
             {
                 return vec![
                     Problem::new(
@@ -1008,17 +1012,17 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn vanished_hidden_entry_with_windows_access_denied_is_skipped() {
+    fn vanished_hidden_entry_with_windows_access_denied_is_a_change() {
         let root = tempfile::tempdir().unwrap();
         let hidden = root.path().join("ui/.editor");
-        assert!(
-            vanished(
-                root.path(),
-                &hidden,
-                std::io::Error::from(std::io::ErrorKind::PermissionDenied)
-            )
-            .is_ok()
-        );
+        let changed = vanished(
+            root.path(),
+            &hidden,
+            std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        )
+        .unwrap_err();
+        assert_eq!(changed.code, Code::ModInvalid);
+        assert!(changed.message.contains("changed"));
         let visible = root.path().join("ui/page.html");
         assert_eq!(
             vanished(
