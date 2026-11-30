@@ -834,7 +834,7 @@ mod tests {
         use crate::open::{Kind, Stat, stat_for_pack_or_read};
 
         let mut attempts = 0;
-        let vanished = stat_for_pack_or_read(
+        let vanished = stat_for_pack_or_read::<Stat>(
             || {
                 attempts += 1;
                 Err(std::io::Error::from(if attempts == 1 {
@@ -850,7 +850,7 @@ mod tests {
         assert_eq!(attempts, 2);
 
         let mut attempts = 0;
-        let lasting = stat_for_pack_or_read(
+        let lasting = stat_for_pack_or_read::<Stat>(
             || {
                 attempts += 1;
                 Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
@@ -862,7 +862,7 @@ mod tests {
         assert_eq!(attempts, 21);
 
         let mut attempts = 0;
-        let visible = stat_for_pack_or_read(
+        let visible = stat_for_pack_or_read::<Stat>(
             || {
                 attempts += 1;
                 Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
