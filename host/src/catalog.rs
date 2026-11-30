@@ -91,7 +91,7 @@ struct Prepared(
 );
 impl Plan {
     /// Whether the install was given the mod itself, not only a bind that names it (4.3).
-    pub fn supplies(&self, identity: &str) -> bool {
+    pub(crate) fn supplies(&self, identity: &str) -> bool {
         self.supplied.contains(identity)
     }
     pub fn entries(&self) -> &[PlanEntry] {
