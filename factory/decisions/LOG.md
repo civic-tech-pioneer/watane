@@ -40,8 +40,6 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
   one default method. Built in S84.
 - The human (2026-11-16) answered step 10's questions (host/TECHNICAL 18): Q28 (a) every removal is a
   request; Q29 (a) enable is a request; Q33 (a) as for every grant.
-- S53 (2026-11-15): with the publish-under-an-org question open, S53 ran J5 up to Carol's publish and
-  left the fork to fake-gh (option b), so no public flag was added before the human answers.
 - S43: `share::fork` takes the ReleaseRef (a `Package` has none; dev TECHNICAL 12 corrected); the
   clone gets the `http.lowSpeed` limits; `publish.fork_unavailable` names `<uo>/<un>`; a rerun
   after a declined first push reports `created: false, forked: false`, because `mod.toml` already
