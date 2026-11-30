@@ -60,6 +60,8 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
+- **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
+
 - **SIWC-PATH (needed by S210, now; weakens a check).** App 19.1 puts the callback on a path of 16 random bytes that only the attempt knows. OpenAI's self-serve sign-in requires the exact path `/auth/callback`, and a fixed port for the first registration. Options: (a) take `/auth/callback`, keep PKCE (S256), `state` and `nonce`; a local process that wins the port race may see the code but cannot exchange it without the verifier (rec); (b) keep the random path and give up self-serve (back to a registration by the human, which OpenAI offers only by an interest form for apps not run locally). Undo: (a) one constant.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
