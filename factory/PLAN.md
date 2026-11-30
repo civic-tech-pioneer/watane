@@ -17,6 +17,16 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S209: watane upkeep, the last LOG.md lines and the open polish (upkeep lane)
+
+Sketched 2026-11-30 by Deputy Paper. Builder codex by rule 3 (last two handed out: watane-factory S208 claude, agentic-harness S207 codex). Reviewer claude. Exempt from size (upkeep). No other watane slice in flight. spec-check not run: wording and known-limit lines only, each from a decision already taken. Gate scan: no human gate for this slice; the judge is Jev (Human answers).
+
+Issues: #62 (the 9 lines left in `factory/decisions/LOG.md`: write each into the spec that owns it with spec-change, or propose a process rule to the deputy skill; then delete LOG.md), #167 (its items still open), #234 (install 3.4.2 cites review ids as the rule), #238 (S206 polish), #65 (dev's `Judge` plays in System One's shape, a `noul` per question; the judge is Jev).
+
+Outcomes: LOG.md is gone and each of its decisions is findable in the spec that owns it; no contract cites a review id (R1.1, R2.2 ...) as the rule; dev's scripted judge speaks the checked provider's wire shape and its tests no longer script `Raw` for it; each #167 and #238 item done, or closed with why it is not worth doing; the PR body lists `Fixes #<n>`; CI green on all three OSes.
+
+Touches: `dev/`, `host/` (tests and TECHNICAL wording), `install/` (TECHNICAL 3.4.2 wording, tests), `app/` (one test rename from #238; CI checks it, since the Codex cloud cannot build `app/`), the specs LOG.md's lines name, `factory/decisions/LOG.md`. Constraints: no interface, format or flag change; no weaker check; a known limit keeps its meaning when moved. Protects: *polish*, #62 *core*. Boundary: none moves, so no adversary.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
