@@ -195,7 +195,6 @@ fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
             }
         })
         .expect("no port free for both UDP and TCP");
-    drop(held);
     let anchor_dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let anchor = app(anchor_dir.path());
@@ -203,6 +202,7 @@ fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
     assert_eq!(join_yes(&anchor, home.path(), &code).code, 0);
     let (_server, bound) = start_server(home.path(), Some(port));
     assert_ne!(bound.port(), port);
+    drop(held);
 }
 
 #[test]
