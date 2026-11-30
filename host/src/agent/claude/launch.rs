@@ -268,7 +268,10 @@ fn shell_sandbox(value: &Value) -> Result<Value, BadLaunch> {
                 {
                     return bad("sandbox", "use plain domain names");
                 }
-                domains.push(domain.to_ascii_lowercase());
+                let domain = domain.to_ascii_lowercase();
+                if !domains.contains(&domain) {
+                    domains.push(domain);
+                }
             }
             domains
         }
