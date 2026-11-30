@@ -3,8 +3,7 @@
 The deputy's state, and only the present (deputy skill, section 0): CI fails this file past 500
 lines. History is in `factory/DONE.md`. Upkeep work is in GitHub issues labelled `upkeep` (with
 `guard`, `core` or `polish`) and `flaky`. Deputy decisions past their veto window are written into
-the spec that owns them; those from before 2026-11-27 wait in `factory/decisions/LOG.md` for that
-(issue linked there).
+the spec that owns them.
 
 ## Slices
 
