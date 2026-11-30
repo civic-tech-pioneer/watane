@@ -17,6 +17,16 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
+### S223: upkeep, the macOS look flake and S218's polish (#257, #259)
+
+Sketched 2026-11-30 by Deputy Paper. Builder codex by rule 3 (last two: S221 claude, S222 claude), reviewer claude. Exempt from size (upkeep). Beside S220: no shared file (#255 waits for S220, since its wording likely lives in `app/src/words.rs`).
+
+Issues (guards first): #257 (`look::windows::ac3_ac4_ac6_ac8_library_details_confirm_install_and_badges`, failed once on macOS at 6d469bd4 on main and passed on a rerun), #259 (`node/tests/it/causes.rs` P2.1 to P2.3).
+
+Outcomes: #257's cause is named in the PR and fixed at its cause, or, if it protects polish only, ignored with its cause after one diagnosis (factory/README.md, "Time and value"); #259's three items done; the PR body lists `Fixes #257` and `Fixes #259`; CI green on all three OSes.
+
+Touches: the `look` test and what its cause needs (outside `host/src/agent/`, `app/src/words.rs` and `app/tests/it/agent.rs`), `node/tests/it/causes.rs`. Protects: *guard* (#257), *polish* (#259).
+
 ### S220: Alice's coding agent runs programs in her workspace under the shell grant (main line, step 11, provider half)
 
 Sketched 2026-11-30 by Deputy Scissors on the human's Q39 and Q42 answers (Human answers) and V27 (agentic-harness Human answers). Builder by rule 3 at dispatch; the other vendor reviews. The consumer half (agentic-harness: the provider mod's `claude-code-shell` grant and a shell profile) is sketched there beside it and builds against this interface as written (host 19.3), on dev's fake `claude`.
