@@ -3527,8 +3527,9 @@ the session flags, `--no-session-persistence`, `--include-partial-messages`, and
 `--plugin-dir=<run folder>/watane-run`. `--tools=` always goes out, empty when the launch
 names no tool, because `claude` has every built-in tool without it; at `subagent-depth`
 0 `Task` is dropped from it. The program is started with `process_group(0)`; the workspace
-sets `unsafe_code = "deny"`. Only `watane-log-windows-fs` in production and the app test driver may use
-`#[allow(unsafe_code)]` (spec/TECHNICAL 2; app/TECHNICAL 10). Review enforces this rule. Host kills a group
+sets `unsafe_code = "deny"`. `watane-log-windows-fs` allows its Windows FFI.
+The app crate has its own lint table without `unsafe_code`; review confines
+its `unsafe` to the test driver (spec/TECHNICAL 2; app/TECHNICAL 10). Host kills a group
 with `rustix::process::kill_process_group` (SIGKILL), only for a pgid above 1
 (review r3, F3.6). A line over 4 MiB
 ends the stream `failed`. `claude-code-shell.start` requires a `sandbox` object and

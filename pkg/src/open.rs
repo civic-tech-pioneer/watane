@@ -145,6 +145,33 @@ pub(crate) fn hidden_path(path: &str) -> bool {
     path.split('/').any(|part| part.starts_with('.'))
 }
 
+// A Windows delete can deny metadata on a listed hidden name until the delete
+// completes. Only a later NotFound proves it vanished; a lasting denial is I/O.
+pub(crate) fn stat_for_pack_or_read(
+    mut read: impl FnMut() -> io::Result<Stat>,
+    hidden: bool,
+) -> io::Result<Option<Stat>> {
+    #[cfg(windows)]
+    let mut result = read();
+    #[cfg(not(windows))]
+    let result = read();
+    #[cfg(windows)]
+    if hidden {
+        for _ in 0..20 {
+            if !matches!(&result, Err(e) if e.kind() == io::ErrorKind::PermissionDenied) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            result = read();
+        }
+    }
+    match result {
+        Ok(stat) => Ok(Some(stat)),
+        Err(error) if hidden && error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 fn entries_impl(
     dir: &Dir,
     skip_hidden_vanish: bool,
@@ -159,15 +186,11 @@ fn entries_impl(
                 change(&name);
             }
         });
-        let stat = match stat(dir, &name) {
-            Ok(stat) => stat,
-            Err(source)
-                if source.kind() == io::ErrorKind::NotFound
-                    && skip_hidden_vanish
-                    && (hidden_parent || name.to_string_lossy().starts_with('.')) =>
-            {
-                return Ok(None);
-            }
+        let hidden =
+            skip_hidden_vanish && (hidden_parent || name.to_string_lossy().starts_with('.'));
+        let stat = match stat_for_pack_or_read(|| stat(dir, &name), hidden) {
+            Ok(Some(stat)) => stat,
+            Ok(None) => return Ok(None),
             Err(source) => {
                 return Err(ListingError {
                     name: Some(name),
