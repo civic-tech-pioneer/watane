@@ -92,8 +92,12 @@ fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings() {
     issuer.follow(&url);
     text_is(&app, "#chatgpt-status", "Signed in with ChatGPT · plus");
     let saved: Value = serde_json::from_slice(&fs::read(&account).unwrap()).unwrap();
-    assert_eq!(saved["version"], 1);
-    assert_eq!(saved["plan"], "plus");
+    assert_eq!(saved["version"], 2);
+    assert_eq!(saved["tokens"]["plan"], "plus");
+    let client_id = saved["client_id"].as_str().unwrap().to_owned();
+    let host_id = saved["host_id"].as_str().unwrap().to_owned();
+    assert!(client_id.starts_with("oaiapp_"));
+    assert!(host_id.starts_with("urn:uuid:"));
     assert_eq!(
         fs::metadata(&account).unwrap().permissions().mode() & 0o777,
         0o600
@@ -107,17 +111,48 @@ fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings() {
         ("access_token", "stand-in-access"),
         ("refresh_token", "stand-in-refresh"),
     ] {
-        assert_eq!(saved[field], token);
+        assert_eq!(saved["tokens"][field], token);
         assert!(!status.to_string().contains(token));
+    }
+    for secret in [&client_id, &host_id] {
+        assert!(!status.to_string().contains(secret.as_str()));
     }
 
     click(&app, "#chatgpt-sign-out");
     text_is(&app, "#chatgpt-status", "Not signed in");
-    assert!(!account.exists());
+    let kept: Value = serde_json::from_slice(&fs::read(&account).unwrap()).unwrap();
+    assert_eq!(kept["tokens"], Value::Null);
+    assert_eq!(kept["client_id"], client_id);
+    assert_eq!(kept["host_id"], host_id);
+    let status = invoke(&app, "status", json!({}));
     assert_eq!(
-        invoke(&app, "status", json!({}))["chatgpt"],
+        status["chatgpt"],
         json!({"signedIn": false, "plan": null, "error": null})
     );
+    for secret in [&client_id, &host_id] {
+        assert!(!status.to_string().contains(secret.as_str()));
+    }
+    assert!(app.quit().success());
+}
+
+#[test]
+#[ignore = "slow: the refusal words reach Settings through the installed webview"]
+fn ac3_s68_a_refused_sign_in_shows_its_words_and_writes_nothing() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let issuer = issuer::Issuer::with_fault(issuer::TokenFault::MissingScope);
+    let home = tempfile::tempdir().unwrap();
+    let app = settings(home.path(), &[("WATANE_APP_OPENAI_ISSUER", &issuer.url)]);
+    let account = home.path().join("app/accounts/openai.json");
+    click(&app, "#chatgpt-sign-in");
+    let url = stand_in_browser(&app);
+    issuer.follow(&url);
+    text_is(
+        &app,
+        "#chatgpt-error",
+        "ChatGPT did not allow watane to use your plan.",
+    );
+    text_is(&app, "#chatgpt-status", "Not signed in");
+    assert!(!account.exists());
     assert!(app.quit().success());
 }
 

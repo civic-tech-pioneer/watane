@@ -35,14 +35,31 @@ fn judge_key_valid(key: &str) -> bool {
     !key.is_empty() && key.len() <= 4096
 }
 
-#[derive(Deserialize, Serialize)]
-pub(crate) struct OpenAi {
-    pub version: u32,
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct Tokens {
     pub access_token: String,
     pub refresh_token: String,
     pub expires_at: u64,
-    pub sub: String,
     pub plan: String,
+}
+
+/// The ChatGPT account file, version 2 (19.1): the registration outlives a sign-out.
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct OpenAi {
+    pub version: u32,
+    pub host_id: String,
+    pub client_id: String,
+    pub sub: String,
+    pub tokens: Option<Tokens>,
+}
+
+/// A token this far ahead of its expiry is handed out without a refresh (19.1).
+const REFRESH_MARGIN_MS: u64 = 60_000;
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |now| u64::try_from(now.as_millis()).unwrap_or(u64::MAX))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -69,8 +86,8 @@ impl From<&ClaudeStatus> for ClaudeSetting {
     }
 }
 
-/// The in-process view of the chosen Claude program and each provider's judge key (19.4).
-/// ChatGPT token retrieval comes in its own stage.
+/// The in-process view of the ChatGPT token, the chosen Claude program and each provider's
+/// judge key (19.4).
 pub(crate) struct Source(pub Arc<Accounts>);
 impl watane_host::AccountSource for Source {
     fn openai_token(
@@ -78,7 +95,8 @@ impl watane_host::AccountSource for Source {
     ) -> std::pin::Pin<
         Box<dyn std::future::Future<Output = Result<String, watane_host::AccountError>> + Send>,
     > {
-        Box::pin(async { Err(watane_host::AccountError::NoAccount) })
+        let accounts = Arc::clone(&self.0);
+        Box::pin(async move { accounts.openai_token().await })
     }
     fn judge(
         &self,
@@ -101,6 +119,9 @@ impl watane_host::AccountSource for Source {
 pub(crate) struct Accounts {
     app: PathBuf,
     pub sign_in: tokio::sync::Mutex<()>,
+    /// Held by every refresh, and around every write of the account file (19.1).
+    pub refresh: tokio::sync::Mutex<()>,
+    signed_out_note: Mutex<Option<String>>,
     reported_openai_error: Mutex<Option<String>>,
     claude: Mutex<Option<Option<ClaudeSetting>>>,
 }
@@ -110,6 +131,8 @@ impl Accounts {
         Self {
             app: home.join("app"),
             sign_in: tokio::sync::Mutex::new(()),
+            refresh: tokio::sync::Mutex::new(()),
+            signed_out_note: Mutex::new(None),
             reported_openai_error: Mutex::new(None),
             claude: Mutex::new(None),
         }
@@ -121,20 +144,27 @@ impl Accounts {
 
     fn read_openai(&self) -> io::Result<Option<OpenAi>> {
         let directory = self.app.join("accounts");
-        match check_dir(&directory) {
-            Ok(()) => read(&self.openai_path()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+        let value = match check_dir(&directory) {
+            Ok(()) => read::<Value>(&self.openai_path())?,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error),
+        };
+        let Some(value) = value else { return Ok(None) };
+        if value["version"] != 2 {
+            return Err(invalid("unsupported ChatGPT account version"));
         }
+        serde_json::from_value(value)
+            .map(Some)
+            .map_err(|_| invalid("invalid account settings JSON"))
+    }
+
+    /// The kept registration, signed in or out; `None` when there is no usable v2 file.
+    pub fn registration(&self) -> Option<OpenAi> {
+        self.read_openai().ok().flatten()
     }
 
     pub fn chatgpt(&self) -> Value {
-        let result = self.read_openai().and_then(|account| match account {
-            Some(account) if account.version != 1 => {
-                Err(invalid("unsupported ChatGPT account version"))
-            }
-            other => Ok(other),
-        });
+        let result = self.read_openai();
         let mut reported = self
             .reported_openai_error
             .lock()
@@ -142,7 +172,9 @@ impl Accounts {
         match result {
             Ok(account) => {
                 *reported = None;
-                json!({"signedIn":account.is_some(),"plan":account.map(|a| a.plan),"error":null})
+                let note = self.signed_out_note.lock().expect("note lock").take();
+                let tokens = account.and_then(|a| a.tokens);
+                json!({"signedIn":tokens.is_some(),"plan":tokens.map(|t| t.plan),"error":note})
             }
             Err(error) => {
                 let message = crate::words::chatgpt_account_read_error(&error);
@@ -158,6 +190,7 @@ impl Accounts {
         write(&self.openai_path(), account).map_err(io_error)
     }
 
+    /// Leaves the registration and drops the tokens (19.1). The caller holds `refresh`.
     pub fn sign_out(&self) -> Result<(), CmdError> {
         let path = self.openai_path();
         match check_dir(&self.app.join("accounts")) {
@@ -165,9 +198,71 @@ impl Accounts {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(error) => return Err(io_error(error)),
         }
-        remove(&path)
-            .and_then(|()| remove(&path.with_extension("json.tmp")))
-            .map_err(io_error)
+        if let Some(mut account) = self.registration() {
+            account.tokens = None;
+            write(&path, &account).map_err(io_error)?;
+        }
+        remove(&path.with_extension("json.tmp")).map_err(io_error)
+    }
+
+    /// The access token for the host, refreshed when it is less than 60 s from its end (19.1).
+    pub async fn openai_token(&self) -> Result<String, watane_host::AccountError> {
+        self.token_via(crate::chatgpt::Provider::configured).await
+    }
+
+    async fn token_via(
+        &self,
+        provider: impl FnOnce() -> Result<crate::chatgpt::Provider, CmdError>,
+    ) -> Result<String, watane_host::AccountError> {
+        use watane_host::AccountError;
+        let usable = |account: Option<OpenAi>| {
+            account
+                .and_then(|a| a.tokens)
+                .filter(|t| t.expires_at > now_ms().saturating_add(REFRESH_MARGIN_MS))
+        };
+        let signed_in =
+            |account: &Option<OpenAi>| account.as_ref().is_some_and(|a| a.tokens.is_some());
+        let account = self.registration();
+        if let Some(tokens) = usable(account.clone()) {
+            return Ok(tokens.access_token);
+        }
+        if !signed_in(&account) {
+            return Err(AccountError::NoAccount);
+        }
+        let _one_refresh = self.refresh.lock().await;
+        // Another call may have refreshed while this one waited.
+        let account = self.registration();
+        if let Some(tokens) = usable(account.clone()) {
+            return Ok(tokens.access_token);
+        }
+        let Some(mut account) = account.filter(|a| a.tokens.is_some()) else {
+            return Err(AccountError::NoAccount);
+        };
+        let unavailable = |cause: &str| AccountError::Unavailable(cause.to_owned());
+        let old = account.tokens.clone().expect("checked above");
+        let provider = provider().map_err(|_| unavailable("network error"))?;
+        let refreshed = crate::chatgpt::refresh(provider, &account.client_id, &old.refresh_token)
+            .await
+            .map_err(AccountError::Unavailable)?;
+        let Some(refreshed) = refreshed else {
+            account.tokens = None;
+            self.keep_openai(&account)
+                .map_err(|_| unavailable("could not save the account"))?;
+            *self.signed_out_note.lock().expect("note lock") =
+                Some(crate::words::CHATGPT_SIGNED_OUT.into());
+            return Err(AccountError::NoAccount);
+        };
+        let token = refreshed.access_token.clone();
+        account.tokens = Some(Tokens {
+            access_token: refreshed.access_token,
+            // OpenAI rotates the refresh token; an answer with none keeps the old one.
+            refresh_token: refreshed.refresh_token.unwrap_or(old.refresh_token),
+            expires_at: refreshed.expires_at,
+            plan: old.plan,
+        });
+        self.keep_openai(&account)
+            .map_err(|_| unavailable("could not save the account"))?;
+        Ok(token)
     }
 
     fn judge_directory(&self) -> PathBuf {
@@ -472,11 +567,26 @@ fn sync_parent(path: &Path) -> io::Result<()> {
     let _ = path;
     Ok(())
 }
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "test fixtures")]
 mod tests {
     use super::*;
+    use crate::chatgpt::issuer_fixture::{ISSUED_CLIENT, Issuer, TokenFault};
+
+    fn account(access: &str, refresh: &str, expires_at: u64, plan: &str) -> OpenAi {
+        OpenAi {
+            version: 2,
+            host_id: "urn:uuid:00000000-0000-4000-8000-000000000000".into(),
+            client_id: ISSUED_CLIENT.into(),
+            sub: "alice".into(),
+            tokens: Some(Tokens {
+                access_token: access.into(),
+                refresh_token: refresh.into(),
+                expires_at,
+                plan: plan.into(),
+            }),
+        }
+    }
 
     #[test]
     fn ac2_judge_storage_uses_exact_identity_and_private_atomic_files() {
@@ -774,14 +884,12 @@ hosts = ["judge.test"]
         let source = Source(Arc::clone(&accounts));
         assert_eq!(source.claude_binary(), Err(AccountError::NoAccount));
         accounts
-            .keep_openai(&OpenAi {
-                version: 1,
-                access_token: "private-access".into(),
-                refresh_token: "private-refresh".into(),
-                expires_at: u64::MAX,
-                sub: "alice".into(),
-                plan: "plus".into(),
-            })
+            .keep_openai(&account(
+                "private-access",
+                "private-refresh",
+                u64::MAX,
+                "plus",
+            ))
             .unwrap();
         // A path whose file is gone is returned as it is (19.3); the host's spawn fails.
         let gone = home.path().join("gone/claude");
@@ -792,7 +900,8 @@ hosts = ["judge.test"]
         write(&accounts.claude_path(), &stored).unwrap();
         let source = Source(Arc::new(Accounts::new(home.path())));
         assert_eq!(source.claude_binary(), Ok(gone));
-        assert_eq!(source.openai_token().await, Err(AccountError::NoAccount));
+        // The token goes to the host in process only, and not through the claude path.
+        assert_eq!(source.openai_token().await, Ok("private-access".into()));
         assert!(matches!(
             source.judge("local/claude"),
             Err(AccountError::NoAccount)
@@ -805,14 +914,7 @@ hosts = ["judge.test"]
         fs::create_dir(home.path().join("app")).unwrap();
         let accounts = Accounts::new(home.path());
         accounts
-            .keep_openai(&OpenAi {
-                version: 1,
-                access_token: "private-access".into(),
-                refresh_token: "private-refresh".into(),
-                expires_at: 1,
-                sub: "alice".into(),
-                plan: "plus".into(),
-            })
+            .keep_openai(&account("private-access", "private-refresh", 1, "plus"))
             .unwrap();
         let path = accounts.openai_path();
         fs::write(path.with_extension("json.tmp"), "{").unwrap();
@@ -842,9 +944,168 @@ hosts = ["judge.test"]
                 json!({"signedIn":false,"plan":null,"error":null})
             )
         };
+        fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
         accounts.sign_out().unwrap();
-        assert!(!path.exists());
+        let kept: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(kept["tokens"], Value::Null);
+        assert_eq!(kept["client_id"], ISSUED_CLIENT);
+        assert_eq!(kept["sub"], "alice");
+        assert!(kept["host_id"].as_str().unwrap().starts_with("urn:uuid:"));
+        assert_eq!(
+            accounts.chatgpt(),
+            json!({"signedIn":false,"plan":null,"error":null})
+        );
         assert!(!path.with_extension("json.tmp").exists());
+    }
+
+    #[tokio::test]
+    async fn ac5_signed_out_account_has_no_token() {
+        use watane_host::AccountError;
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join("app")).unwrap();
+        let accounts = Accounts::new(home.path());
+        accounts
+            .keep_openai(&account("a", "r", u64::MAX, "plus"))
+            .unwrap();
+        accounts.sign_out().unwrap();
+        assert_eq!(accounts.openai_token().await, Err(AccountError::NoAccount));
+        assert_eq!(accounts.registration().unwrap().client_id, ISSUED_CLIENT);
+    }
+
+    #[test]
+    fn ac6_version_1_file_reads_not_signed_in_with_its_cause_once() {
+        let home = tempfile::tempdir().unwrap();
+        let accounts = Accounts::new(home.path());
+        fs::create_dir(home.path().join("app")).unwrap();
+        private_dir(&accounts.app.join("accounts")).unwrap();
+        write(
+            &accounts.openai_path(),
+            &json!({"version":1,"access_token":"old","refresh_token":"old","expires_at":1,"sub":"a","plan":"plus"}),
+        )
+        .unwrap();
+        let status = accounts.chatgpt();
+        assert_eq!(status["signedIn"], false);
+        assert_eq!(
+            status["error"],
+            "Could not read the ChatGPT account: unsupported ChatGPT account version"
+        );
+        assert!(accounts.chatgpt()["error"].is_null());
+        // No registration is kept, so the next sign-in registers and replaces the file.
+        assert!(accounts.registration().is_none());
+        accounts
+            .keep_openai(&account("new", "new", 1, "plus"))
+            .unwrap();
+        assert_eq!(accounts.chatgpt()["plan"], "plus");
+    }
+
+    fn fresh_in(seconds: u64) -> u64 {
+        now_ms() + seconds * 1000
+    }
+
+    fn stored(accounts: &Accounts) -> Value {
+        serde_json::from_slice(&fs::read(accounts.openai_path()).unwrap()).unwrap()
+    }
+
+    fn accounts_with(expires_at: u64) -> (tempfile::TempDir, Arc<Accounts>) {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join("app")).unwrap();
+        let accounts = Arc::new(Accounts::new(home.path()));
+        accounts
+            .keep_openai(&account("old-access", "old-refresh", expires_at, "plus"))
+            .unwrap();
+        (home, accounts)
+    }
+
+    async fn token_from(
+        accounts: &Accounts,
+        issuer: &Issuer,
+    ) -> Result<String, watane_host::AccountError> {
+        accounts
+            .token_via(|| crate::chatgpt::Provider::stand_in(&issuer.url))
+            .await
+    }
+
+    #[tokio::test]
+    async fn ac4_eight_concurrent_calls_make_one_refresh_with_the_issued_client() {
+        let issuer = Arc::new(Issuer::start());
+        let (_home, accounts) = accounts_with(fresh_in(30));
+        let calls: Vec<_> = (0..8)
+            .map(|_| {
+                let (accounts, issuer) = (Arc::clone(&accounts), Arc::clone(&issuer));
+                tokio::spawn(async move { token_from(&accounts, &issuer).await })
+            })
+            .collect();
+        for call in calls {
+            assert_eq!(call.await.unwrap(), Ok("refreshed-access-1".into()));
+        }
+        let seen = issuer.token_requests();
+        assert_eq!(seen.len(), 1);
+        assert_eq!(seen[0]["grant_type"], "refresh_token");
+        assert_eq!(seen[0]["refresh_token"], "old-refresh");
+        assert_eq!(seen[0]["client_id"], ISSUED_CLIENT);
+        assert_eq!(seen[0]["resource"], "https://api.openai.com/v1");
+        let kept = stored(&accounts);
+        assert_eq!(kept["tokens"]["refresh_token"], "rotated-refresh-1");
+        assert_eq!(kept["tokens"]["access_token"], "refreshed-access-1");
+        assert_eq!(kept["tokens"]["plan"], "plus");
+    }
+
+    #[tokio::test]
+    async fn ac4_far_token_needs_no_request_and_missing_rotation_keeps_the_old_token() {
+        let issuer = Issuer::with_fault(TokenFault::RefreshNoRotation);
+        let (_home, accounts) = accounts_with(fresh_in(61 * 60));
+        assert_eq!(
+            token_from(&accounts, &issuer).await,
+            Ok("old-access".into())
+        );
+        assert!(issuer.token_requests().is_empty());
+        let (_home, accounts) = accounts_with(fresh_in(30));
+        assert_eq!(
+            token_from(&accounts, &issuer).await,
+            Ok("refreshed-access-1".into())
+        );
+        assert_eq!(stored(&accounts)["tokens"]["refresh_token"], "old-refresh");
+    }
+
+    #[tokio::test]
+    async fn ac4_invalid_grant_signs_out_and_keeps_the_registration() {
+        use watane_host::AccountError;
+        let issuer = Issuer::with_fault(TokenFault::RefreshInvalidGrant);
+        let (_home, accounts) = accounts_with(fresh_in(30));
+        assert_eq!(
+            token_from(&accounts, &issuer).await,
+            Err(AccountError::NoAccount)
+        );
+        let kept = stored(&accounts);
+        assert_eq!(kept["tokens"], Value::Null);
+        assert_eq!(kept["client_id"], ISSUED_CLIENT);
+        let status = accounts.chatgpt();
+        assert_eq!(status["signedIn"], false);
+        assert_eq!(
+            status["error"],
+            "Signed out: OpenAI no longer accepts this sign-in. Sign in again."
+        );
+        assert_eq!(
+            token_from(&accounts, &issuer).await,
+            Err(AccountError::NoAccount)
+        );
+        assert_eq!(issuer.refreshes(), 1);
+    }
+
+    #[tokio::test]
+    async fn ac4_unreachable_issuer_is_unavailable_with_a_fixed_text_and_the_file_unchanged() {
+        use watane_host::AccountError;
+        let issuer = Issuer::start();
+        let gone = Issuer::start().url.clone();
+        let (_home, accounts) = accounts_with(fresh_in(30));
+        let before = fs::read(accounts.openai_path()).unwrap();
+        let error = accounts
+            .token_via(|| crate::chatgpt::Provider::stand_in(&gone))
+            .await
+            .unwrap_err();
+        assert_eq!(error, AccountError::Unavailable("network error".into()));
+        assert_eq!(fs::read(accounts.openai_path()).unwrap(), before);
+        assert!(issuer.token_requests().is_empty());
     }
 
     #[test]
@@ -856,7 +1117,7 @@ hosts = ["judge.test"]
         let path = accounts.openai_path();
         write(
             &path,
-            &json!({"version":1,"access_token":{"secret":"never-display"}}),
+            &json!({"version":2,"host_id":"h","client_id":"c","sub":"s","tokens":{"access_token":{"secret":"never-display"}}}),
         )
         .unwrap();
         let status = accounts.chatgpt();
@@ -868,14 +1129,7 @@ hosts = ["judge.test"]
         assert!(accounts.chatgpt()["error"].is_null());
         write(
             &path,
-            &OpenAi {
-                version: 2,
-                access_token: "secret".into(),
-                refresh_token: "secret".into(),
-                expires_at: 1,
-                sub: "alice".into(),
-                plan: "plus".into(),
-            },
+            &json!({"version":1,"access_token":"secret","refresh_token":"secret","expires_at":1,"sub":"alice","plan":"plus"}),
         )
         .unwrap();
         let status = accounts.chatgpt();
@@ -925,14 +1179,7 @@ hosts = ["judge.test"]
         let home = tempfile::tempdir().unwrap();
         let accounts = Accounts::new(home.path());
         fs::create_dir(&accounts.app).unwrap();
-        let mut account = OpenAi {
-            version: 1,
-            access_token: "first-access".into(),
-            refresh_token: "first-refresh".into(),
-            expires_at: 1,
-            sub: "alice".into(),
-            plan: "plus".into(),
-        };
+        let mut account = account("first-access", "first-refresh", 1, "plus");
         accounts.keep_openai(&account).unwrap();
         assert_eq!(accounts.chatgpt()["plan"], "plus");
 
@@ -941,7 +1188,7 @@ hosts = ["judge.test"]
         let tmp = accounts.openai_path().with_extension("json.tmp");
         symlink(&outside, &tmp).unwrap();
 
-        account.plan = "pro".into();
+        account.tokens.as_mut().unwrap().plan = "pro".into();
         accounts.keep_openai(&account).unwrap();
         assert_eq!(accounts.chatgpt()["plan"], "pro");
         assert_eq!(fs::read_to_string(outside).unwrap(), "leave this alone");
