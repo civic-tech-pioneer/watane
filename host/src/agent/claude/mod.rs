@@ -389,12 +389,16 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
     }
     launch.extra_picked = resolved;
     let has_glob = |path: &str| path.chars().any(|c| matches!(c, '*' | '?' | '[' | ']'));
-    if kind == Kind::Shell
-        && (matches!(&launch.workspace, Workspace::Picked(path) if has_glob(path))
-            || launch.extra_picked.iter().any(|path| has_glob(path)))
+    if kind == Kind::Shell && matches!(&launch.workspace, Workspace::Picked(path) if has_glob(path))
     {
         return Ok(bad_launch(
             "workspace",
+            "a shell workspace path cannot contain a sandbox glob character",
+        ));
+    }
+    if kind == Kind::Shell && launch.extra_picked.iter().any(|path| has_glob(path)) {
+        return Ok(bad_launch(
+            "extra-workspaces",
             "a shell workspace path cannot contain a sandbox glob character",
         ));
     }
@@ -483,11 +487,9 @@ pub(crate) fn session_call(
     let Some(view) = inv.view(&log, &id) else {
         return err("unknown-stream");
     };
-    // A stream started in this chain has no session yet: it is one when a `claude-code.start`
-    // of this chain opened it (a shell's or a mod's stream is not).
+    // A Claude start in this chain opens a session, including a shell start.
     let session = if view.in_chain {
-        log.iter()
-            .any(|e| matches!(e, Effect::ClaudeStart { id: i, shell: false, .. } if *i == id))
+        started_session_in_chain(&log, &id)
     } else {
         host.sessions.get(&id).is_some()
     };
@@ -523,6 +525,11 @@ pub(crate) fn session_call(
     };
     log.push(Effect::ClaudeWrite { id, what, by: me });
     Ok(json!({"ok": null}))
+}
+
+fn started_session_in_chain(log: &[Effect], id: &str) -> bool {
+    log.iter()
+        .any(|e| matches!(e, Effect::ClaudeStart { id: started, .. } if started == id))
 }
 
 impl Host {
@@ -568,7 +575,6 @@ impl Host {
         }
         #[cfg(unix)]
         {
-            let _ = shell;
             if self.sessions.register(&session).is_err() {
                 self.hub
                     .finish(&id, json!({"failed": "too many claude processes"}));
@@ -580,6 +586,7 @@ impl Host {
                 session: Arc::clone(&session),
                 sessions: Arc::clone(&self.sessions),
                 launch,
+                shell,
                 home: self.home().to_path_buf(),
                 mode: self.home.mode.clone(),
                 fake: self
@@ -643,6 +650,28 @@ impl Host {
 
 #[cfg(all(test, unix))] // Exercises Unix process groups and PID records.
 mod tests {
+    use crate::LocalName;
+    #[test]
+    fn s221_a_shell_start_is_a_session_for_say_in_the_same_call() {
+        let launch = Launch::parse(
+            r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true}}"#,
+            Kind::Shell,
+        )
+        .unwrap();
+        let effect = Effect::ClaudeStart {
+            id: "started".into(),
+            consumer: ModRef {
+                local: LocalName::parse("m").unwrap(),
+                identity: "owner".into(),
+            },
+            consumer_gen: None,
+            origin: "owner".into(),
+            origin_gen: None,
+            launch: std::sync::Arc::new(launch),
+            shell: true,
+        };
+        assert!(started_session_in_chain(&[effect], "started"));
+    }
     /// 3.1 step 3, 19.3 step 5 (review r6, F6.4): a run removes only its own line of `runs/pids`.
     #[test]
     fn s100_fix18_ac4_a_run_removes_its_own_record_and_not_a_newer_one_of_the_same_pgid() {

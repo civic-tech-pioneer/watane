@@ -256,6 +256,9 @@ fn shell_sandbox(value: &Value) -> Result<Value, BadLaunch> {
                     || domain.parse::<std::net::IpAddr>().is_ok()
                     || domain.starts_with('.')
                     || domain.ends_with('.')
+                    || domain.rsplit('.').next().is_some_and(|last| {
+                        last.bytes().all(|b| b.is_ascii_digit()) || last.starts_with("0x")
+                    })
                     || !domain.split('.').all(|label| {
                         !label.is_empty()
                             && label.len() <= 63
@@ -266,7 +269,7 @@ fn shell_sandbox(value: &Value) -> Result<Value, BadLaunch> {
                                 .all(|b| b.is_ascii_alphanumeric() || b == b'-')
                     })
                 {
-                    return bad("sandbox", "use plain domain names");
+                    return bad("sandbox", "use plain domain names; list each subdomain");
                 }
                 let domain = domain.to_ascii_lowercase();
                 if !domains.contains(&domain) {

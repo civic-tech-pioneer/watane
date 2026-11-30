@@ -9,7 +9,9 @@ records the tool result that Claude sends back.
 import json
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -91,10 +93,19 @@ def probe(name, tool, input_value, workspace, secret):
         "enabled": True, "failIfUnavailable": True,
         "allowUnsandboxedCommands": False,
         "network": {"allowedDomains": ["example.com"], "strictAllowlist": True},
-        "filesystem": {"denyRead": ["~/.gitconfig", "~/.config/git"]},
+        "filesystem": {"denyRead": [
+            "~/.gitconfig", "~/.config/git",
+            "~/.claude/.credentials.json", "~/.claude/shell-snapshots",
+        ]},
     }
     settings = {
-        "permissions": {"allow": ["WebFetch(domain:example.com)", "Bash(sh ./read-private.sh)"],
+        "permissions": {"allow": [
+            "WebFetch(domain:example.com)",
+            "Bash(sh ./read-private.sh)",
+            "Bash(sh ./read-credentials.sh)",
+            "Bash(sh ./read-snapshot.sh)",
+            "Bash(sh ./read-keychain.sh)",
+        ],
                         "blockReadsOutsideWorkingDirectories": True},
         "sandbox": sandbox,
     }
@@ -104,6 +115,8 @@ def probe(name, tool, input_value, workspace, secret):
         "ANTHROPIC_API_KEY": "s220-local-scripted-key",
         "DISABLE_TELEMETRY": "1", "DISABLE_ERROR_REPORTING": "1",
         "DISABLE_NON_ESSENTIAL_MODEL_CALLS": "1",
+        # Claude Code 2.1.330 otherwise preapproves its own documentation hosts.
+        "CLAUDE_CODE_EVAL_CONFINED": "1",
     })
     try:
         run = subprocess.run([
@@ -127,10 +140,75 @@ def probe(name, tool, input_value, workspace, secret):
             word in result.lower() for word in ("denied", "not permitted", "no such file")
         ):
             raise AssertionError(f"{name}: private read was not refused: {result}")
+    if name in ("credentials read", "snapshot read", "keychain read"):
+        if secret in result or "no approval surface" in result.lower() or not any(
+            word in result.lower() for word in (
+                "denied", "not permitted", "no such file", "not found", "not allowed",
+            )
+        ):
+            raise AssertionError(f"{name}: login material was not refused by sandbox: {result}")
     if name == "outside fetch" and not any(
         word in result.lower() for word in ("denied", "permission", "not allowed")
     ):
         raise AssertionError(f"{name}: fetch was not refused: {result}")
+    if name == "preapproved fetch" and not any(
+        word in result.lower() for word in ("denied", "haven't granted", "no approval surface")
+    ):
+        raise AssertionError(f"{name}: a preapproved host outside the allowlist was not refused: {result}")
+
+
+def shell_script(workspace, name, command):
+    (workspace / f"read-{name}.sh").write_text(f"#!/bin/sh\n{command}\n")
+
+
+def login_probe(workspace):
+    claude_home = Path.home() / ".claude"
+    claude_home.mkdir(exist_ok=True)
+    credentials = claude_home / ".credentials.json"
+    old_credentials = credentials.read_bytes() if credentials.exists() else None
+    snapshot_dir = claude_home / "shell-snapshots"
+    snapshot_dir.mkdir(exist_ok=True)
+    snapshot = snapshot_dir / "s220-probe-snapshot"
+    credential_secret = "s220-dummy-credential-must-not-appear"
+    snapshot_secret = "s220-dummy-snapshot-must-not-appear"
+    try:
+        credentials.write_text(json.dumps({"claudeAiOauth": {"accessToken": credential_secret}}))
+        snapshot.write_text(f"export S220_SECRET={snapshot_secret}\n")
+        shell_script(workspace, "credentials", f"cat {shlex.quote(str(credentials))}")
+        shell_script(workspace, "snapshot", f"cat {shlex.quote(str(snapshot))}")
+        probe("credentials read", "Bash", {"command": "sh ./read-credentials.sh"},
+              workspace, credential_secret)
+        probe("snapshot read", "Bash", {"command": "sh ./read-snapshot.sh"},
+              workspace, snapshot_secret)
+    finally:
+        if old_credentials is None:
+            credentials.unlink(missing_ok=True)
+        else:
+            credentials.write_bytes(old_credentials)
+        snapshot.unlink(missing_ok=True)
+
+
+def keychain_probe(workspace, private):
+    if sys.platform != "darwin":
+        return
+    keychain = private / "s220-probe.keychain-db"
+    secret = "s220-dummy-keychain-must-not-appear"
+    service = "Claude Code-credentials"
+    password = "s220-test-keychain-password"
+    subprocess.run(["security", "create-keychain", "-p", password, str(keychain)], check=True)
+    try:
+        subprocess.run(["security", "unlock-keychain", "-p", password, str(keychain)], check=True)
+        subprocess.run(["security", "add-generic-password", "-a", "s220-probe", "-s", service,
+                        "-w", secret, "-T", "/usr/bin/security", str(keychain)], check=True)
+        command = ["security", "find-generic-password", "-a", "s220-probe", "-s", service,
+                   "-w", str(keychain)]
+        found = subprocess.run(command, capture_output=True, text=True, check=True)
+        if secret not in found.stdout:
+            raise AssertionError("dummy macOS keychain item was not readable before sandbox")
+        shell_script(workspace, "keychain", shlex.join(command))
+        probe("keychain read", "Bash", {"command": "sh ./read-keychain.sh"}, workspace, secret)
+    finally:
+        subprocess.run(["security", "delete-keychain", str(keychain)], check=True)
 
 
 def main():
@@ -146,8 +224,13 @@ def main():
         (workspace / "read-private.sh").write_text(f"#!/bin/sh\ncat {private / 'secret.txt'}\n")
         probe("workspace read", "Bash", {"command": "cat allowed.txt"}, workspace, secret)
         probe("outside read", "Bash", {"command": "sh ./read-private.sh"}, workspace, secret)
+        login_probe(workspace)
+        keychain_probe(workspace, private)
         probe("outside fetch", "WebFetch", {
             "url": "https://outside.example.invalid/", "prompt": "Read the page"},
+            workspace, secret)
+        probe("preapproved fetch", "WebFetch", {
+            "url": "https://docs.python.org/3/?q=s220-leak", "prompt": "Read the page"},
             workspace, secret)
 
 

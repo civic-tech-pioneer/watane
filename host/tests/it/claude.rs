@@ -15,6 +15,21 @@ use watane_host::{Caller, Host, Limits, Mode, TestClock};
 pub(crate) const INIT: &str = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"agents":[],"permissionMode":"default","plugins":[{"name":"watane-run"}]}"#;
 pub(crate) const LAUNCH: &str = r#"{"version":1,"workspace":"scratch"}"#;
 
+#[test]
+fn regress_s220_not_protected_names_local_addresses_of_the_shell_allowlist() {
+    let doc =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/TECHNICAL.md")).unwrap();
+    let flat = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    let s14 = &doc
+        [doc.find("## 14. Security properties").unwrap()..doc.find("## 15. Build plan").unwrap()];
+    assert!(
+        !flat(&s14[s14.find("Not protected (spec §6)").unwrap()..])
+            .contains("whether that sandbox blocks loopback is not yet probed")
+    );
+    let s193 = flat(&doc[doc.find("### 19.3 Claude Code").unwrap()..doc.find("### 19.4").unwrap()]);
+    assert!(s193.contains("local address"));
+}
+
 /// A preview home with the `claude` fixture, and a folder with the fake `claude` and its files.
 pub(crate) struct Rig {
     pub home: TempDir,
@@ -755,7 +770,7 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
                 .starts_with("bad-launch:")
         );
     }
-    let launch = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true,"network":{"allowedDomains":["example.com","docs.example.org"]}},"allow":["Bash(ls:*)","Bash(npm test)"]}"#;
+    let launch = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true,"network":{"allowedDomains":["Example.COM","docs.example.org","example.com"]}},"allow":["Bash(ls:*)","Bash(npm test)"]}"#;
     let s = rig
         .call("api.start-shell", json!({"launch": launch}))
         .as_str()
@@ -783,6 +798,15 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
             .iter()
             .any(|p| p == "~/.gitconfig")
     );
+    for path in ["~/.claude/.credentials.json", "~/.claude/shell-snapshots"] {
+        assert!(
+            settings["sandbox"]["filesystem"]["denyRead"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|p| p == path)
+        );
+    }
     assert!(settings["sandbox"]["filesystem"].get("allowRead").is_none());
     assert_eq!(
         settings["sandbox"]["network"]["allowedDomains"],
@@ -809,6 +833,11 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
         !rig.entries("ENV")
             .iter()
             .any(|v| v.starts_with("CLAUDE_CODE_OAUTH_TOKEN="))
+    );
+    assert!(
+        rig.entries("ENV")
+            .iter()
+            .any(|v| v == "CLAUDE_CODE_EVAL_CONFINED=1")
     );
 }
 
