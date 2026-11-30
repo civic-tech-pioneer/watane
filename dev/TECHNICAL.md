@@ -2391,7 +2391,7 @@ rules belong to 15.1.
 | DEV-S-20 | `unit_tests::ac5_logic_requires_contract_file_but_page_only_does_not`, `contract::ac8_serve_does_not_start_preview_for_failed_or_absent_contracts`; `check::tests::ac3_logic_needs_contract_but_page_only_does_not` | integration; slow serve pipeline; unit |
 | DEV-S-21 | `serve::ac4_real_preview_serves_page_and_csp`, `ac9_real_counter_page_calls_logic`, `ac1_preview_mcp_lists_and_calls_counter` | slow: needs WATANE_BIN |
 | DEV-S-22 | `serve::ac5_serve_reuses_preview_and_updates_page`, `ac2_edit_keeps_data_and_updates_logic_and_page`, `ac2_reused_preview_keeps_mcp` | slow: needs WATANE_BIN |
-| DEV-S-68 | `serve::ac1_s205_a_disabled_preview_mod_comes_back_on_serve` | planned: S205-3 (slow: needs WATANE_BIN) |
+| DEV-S-68 | `serve::ac1_s205_a_disabled_preview_mod_comes_back_on_serve` | slow: needs WATANE_BIN |
 | DEV-S-23 | `serve::ac6_stop_closes_port_and_removes_preview`, `ac6_stop_works_after_mod_files_are_broken`; stop regression tests in `serve.rs` | slow: needs WATANE_BIN; integration stop regressions |
 | DEV-S-24 | `serve::ac7b_missing_host_has_environment_error_and_doctor_next` | integration |
 | DEV-S-25 | `add::ac1_dev_s25_add_copies_wit_and_reports_lines`, `ac1_two_adds_write_sorted_local_paths_and_preserve_consumer_world` | integration |
