@@ -29,14 +29,6 @@ Outcomes: (1) with the stand-in issuer (`WATANE_APP_OPENAI_ISSUER`, dev's script
 
 Touches: `app/src/chatgpt.rs`, `app/src/commands.rs`, the Settings group, `app/TECHNICAL.md` (19.1, Q12), new `app/tests/it/` files, `dev/` (scripted issuer). Constraints: no cloud test calls OpenAI (Human answers, 2026-11-25); the account file keeps mode 0600 and gains the issued client id and host id (a format version bump, read old files as signed out); the token stays out of logs, items and URLs; the PKCE, `state` and `nonce` checks stay. Boundary: sign-in (spec/TECHNICAL 6), so the adversary runs. The callback is `http://127.0.0.1:<port>/auth/callback` (SIWC-PATH, Human answers 2026-11-30); PKCE, `state` and `nonce` stay. Mac only: outcome 5, a deputy probe, no CI job (it needs the human's sign-in).
 
-### S214: upkeep, the Windows hidden-folder scan flake (#236)
-
-Sketched 2026-11-30 by Deputy Paper: the upkeep lane (only open `upkeep`/`flaky` issue). Guard: a flake on `main`'s Windows CI. Small by the upkeep exemption. Builder claude (rule 4: Windows-only path, CI checks it), reviewer codex (GPT-6 Sol). Beside S210: no shared file (S210 edits `dev/` only in the scripted issuer). spec-check not run: no spec changes.
-
-Outcomes: (1) #236's fix as its last comment states it: in `dev/src/check.rs`'s scan, a hidden dir that reads denied is retried with `read_dir` itself, up to 20 x 1 ms; `Ok` lists the new folder, `NotFound` skips it, anything else is `internal`; the `symlink_metadata` confirm goes; (2) `check::ac1_s206_check_under_hidden_directory_churn_never_reports_internal` passes on Windows CI on three runs of the PR's head (rerun the job); (3) the PR says `Fixes #236`.
-
-Touches: `dev/src/check.rs`, its tests. Constraints: no new mechanism; the S211 cut's accepted limit (R3.1) is what this removes, nothing more.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
