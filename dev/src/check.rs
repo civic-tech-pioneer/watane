@@ -7,26 +7,92 @@ use serde::Serialize;
 use std::fs;
 use std::path::Path;
 use watane_pkg::{Mod, ModError};
+#[cfg(test)]
+type InspectHook = Option<Box<dyn FnMut(&Path)>>;
+#[cfg(test)]
+thread_local!(static BEFORE_INSPECT: std::cell::RefCell<InspectHook> = const { std::cell::RefCell::new(None) });
+#[cfg(test)]
+fn before_inspect(path: &Path) {
+    BEFORE_INSPECT.with(|h| {
+        if let Some(hook) = h.borrow_mut().as_mut() {
+            hook(path);
+        }
+    });
+}
+// A listed name can disappear before stat or before a queued directory is opened.
+fn vanished(root: &Path, path: &Path, error: std::io::Error) -> Result<(), Problem> {
+    if path == root
+        || !matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+        )
+    {
+        return Err(Problem::internal(error));
+    }
+    let relative = path
+        .strip_prefix(root)
+        .expect("walked paths are under the root");
+    if relative
+        .components()
+        .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+    {
+        return Ok(());
+    }
+    let file = relative
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/");
+    Err(Problem::new(
+        Code::ModInvalid,
+        "[path] changed while the mod was read; read it again",
+    )
+    .at(file, None, None)
+    .fix("Read the mod again"))
+}
 fn files(root: &Path) -> Result<Vec<Problem>, Problem> {
     let mut stack = vec![root.to_path_buf()];
     let mut errors = Vec::new();
     while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(dir).map_err(Problem::internal)? {
-            let entry = entry.map_err(Problem::internal)?;
-            let kind = entry.file_type().map_err(Problem::internal)?;
+        #[cfg(test)]
+        before_inspect(&dir);
+        let entries = match fs::read_dir(&dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                vanished(root, &dir, e)?;
+                continue;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    vanished(root, &dir, e)?;
+                    continue;
+                }
+            };
             let path = entry.path();
+            #[cfg(test)]
+            before_inspect(&path);
+            let kind = match entry.file_type() {
+                Ok(kind) => kind,
+                Err(e) => {
+                    vanished(root, &path, e)?;
+                    continue;
+                }
+            };
             #[cfg(unix)]
             let link = kind.is_symlink();
             #[cfg(windows)]
             let link = {
                 use std::os::windows::fs::MetadataExt;
                 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-                entry
-                    .metadata()
-                    .map_err(Problem::internal)?
-                    .file_attributes()
-                    & FILE_ATTRIBUTE_REPARSE_POINT
-                    != 0
+                let metadata = match entry.metadata() {
+                    Ok(metadata) => metadata,
+                    Err(e) => {
+                        vanished(root, &path, e)?;
+                        continue;
+                    }
+                };
+                metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
             };
             if link {
                 let file = path
@@ -884,6 +950,53 @@ crate-type = ["cdylib"]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ac1_s206_vanished_hidden_directory_is_skipped_before_listing() {
+        let root = tempfile::tempdir().unwrap();
+        let hidden = root.path().join("ui/.editor");
+        fs::create_dir_all(&hidden).unwrap();
+        let doomed = hidden.clone();
+        let mut listed = false;
+        BEFORE_INSPECT.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |path| {
+                if path == doomed {
+                    if listed {
+                        fs::remove_dir(&doomed).unwrap();
+                    }
+                    listed = true;
+                }
+            }));
+        });
+        let result = files(root.path());
+        BEFORE_INSPECT.with(|h| *h.borrow_mut() = None);
+        assert!(result.unwrap().is_empty());
+    }
+
+    #[test]
+    fn ac2_s206_vanished_visible_directory_reports_changed() {
+        let root = tempfile::tempdir().unwrap();
+        let visible = root.path().join("ui/content");
+        fs::create_dir_all(&visible).unwrap();
+        let doomed = visible.clone();
+        let mut listed = false;
+        BEFORE_INSPECT.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |path| {
+                if path == doomed {
+                    if listed {
+                        fs::remove_dir(&doomed).unwrap();
+                    }
+                    listed = true;
+                }
+            }));
+        });
+        let result = files(root.path());
+        BEFORE_INSPECT.with(|h| *h.borrow_mut() = None);
+        let error = result.unwrap_err();
+        assert_eq!(error.code, Code::ModInvalid);
+        assert_eq!(error.file.as_deref(), Some("ui/content"));
+        assert!(error.message.contains("changed"), "{error:?}");
+    }
     use serde_json::json;
 
     #[test]
