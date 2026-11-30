@@ -135,7 +135,8 @@ pub(crate) fn settings(
         settings["permissions"]["allow"] = json!(
             domains
                 .iter()
-                .map(|domain| format!("WebFetch(domain:{})", domain.as_str().unwrap()))
+                .filter_map(Value::as_str)
+                .map(|domain| format!("WebFetch(domain:{domain})"))
                 .collect::<Vec<_>>()
         );
         settings["permissions"]["blockReadsOutsideWorkingDirectories"] = json!(true);
@@ -145,9 +146,14 @@ pub(crate) fn settings(
         settings["sandbox"]["network"]["strictAllowlist"] = json!(true);
         // Claude's working-directory read block re-opens global git configuration.
         // Its include rules can name credentials, so refuse the configuration itself.
-        let mut deny_read: Vec<String> = ["~/.gitconfig", "~/.config/git"]
-            .map(str::to_owned)
-            .to_vec();
+        let mut deny_read: Vec<String> = [
+            "~/.gitconfig",
+            "~/.config/git",
+            "~/.claude/.credentials.json",
+            "~/.claude/shell-snapshots",
+        ]
+        .map(str::to_owned)
+        .to_vec();
         if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
             deny_read.push(PathBuf::from(xdg).join("git").display().to_string());
         }
@@ -169,6 +175,10 @@ pub(crate) fn environment(depth: u8, shell: bool) -> Vec<(String, String)> {
         }
     }
     env.push(("PATH".into(), PATH.into()));
+    if shell {
+        // Claude Code 2.1.330 otherwise preapproves built-in WebFetch hosts outside our list.
+        env.push(("CLAUDE_CODE_EVAL_CONFINED".into(), "1".into()));
+    }
     env.push((
         "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH".into(),
         depth.to_string(),
@@ -616,6 +626,7 @@ pub(crate) struct Job {
     pub session: Arc<Session>,
     pub sessions: Arc<Sessions>,
     pub launch: Arc<Launch>,
+    pub shell: bool,
     pub home: PathBuf,
     pub mode: Mode,
     pub fake: Option<PathBuf>,
@@ -870,7 +881,7 @@ impl Job {
             Ok(p) => p,
             Err(outcome) => return outcome,
         };
-        let text = match probe(&program, launch.sandbox.is_some()) {
+        let text = match probe(&program, self.shell) {
             Ok(t) => t,
             Err(_) => return json!("no-binary"),
         };
@@ -996,7 +1007,7 @@ impl Job {
             .args(&args)
             .current_dir(&cwd)
             .env_clear()
-            .envs(environment(launch.depth, launch.sandbox.is_some()))
+            .envs(environment(launch.depth, self.shell))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(mcp.map_or_else(Stdio::null, Stdio::from))
@@ -1727,10 +1738,40 @@ mod join_tests {
 
 #[cfg(test)]
 mod tests {
-    use super::{Job, Launch, Session, Workspace};
+    use super::{Job, Launch, Session, Workspace, environment};
     use crate::{Host, Limits, Mode};
     use serde_json::json;
+    use std::process::Command;
     use std::sync::Arc;
+
+    #[test]
+    fn s220_ac3_a_shell_environment_omits_the_token_and_a_code_one_keeps_it() {
+        if std::env::var_os("S220_TOKEN_CHILD").is_some() {
+            let has = |env: Vec<(String, String)>| {
+                env.iter()
+                    .any(|(name, value)| name == "CLAUDE_CODE_OAUTH_TOKEN" && value == "s220-token")
+            };
+            assert!(!has(environment(1, true)));
+            assert!(has(environment(1, false)));
+            assert!(
+                environment(1, true)
+                    .iter()
+                    .any(|(n, v)| n == "CLAUDE_CODE_EVAL_CONFINED" && v == "1")
+            );
+            return;
+        }
+        let out = Command::new(std::env::current_exe().expect("test binary"))
+            .args(["--exact", "agent::claude::run::tests::s220_ac3_a_shell_environment_omits_the_token_and_a_code_one_keeps_it"])
+            .env("S220_TOKEN_CHILD", "1")
+            .env("CLAUDE_CODE_OAUTH_TOKEN", "s220-token")
+            .output()
+            .expect("child test");
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    }
 
     /// A start stopped while it made its scratch folder deletes that folder and its row, and
     /// no other row of the owner (19.3, Folders, Lifetime).
@@ -1762,6 +1803,7 @@ mod tests {
                 check: None,
                 agent_handle: None,
             }),
+            shell: false,
             home: host.home().to_path_buf(),
             mode: Mode::Preview,
             fake: None,

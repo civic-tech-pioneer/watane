@@ -2024,8 +2024,9 @@ another program until the host restarts. Step 11 (agentic-harness TECHNICAL
 `claude` itself within its limits; a prompt injection within what a
 launch allows; an allowed command word that the list of 19.3 misses, or a
 package-runner word that runs the project's own scripts, inside the shell
-grant's sandbox only (whether that sandbox blocks loopback is not yet
-probed); the judge account reaches any `POST` path of the origin the
+grant's sandbox only; an allowlisted domain may resolve to a local address,
+which the participant must block in her network list (V27); the judge account
+reaches any `POST` path of the origin the
 participant entered; plan usage; a launch is as safe as the grant, and the
 grants are the participant's (W38, W39). The protected-reads answer rule
 (19.3) checks a file tool's path when `answer` is called; a link swapped
@@ -2835,9 +2836,11 @@ Raised by S95's adversary step (none blocks A1):
   system and toolchain paths. The host writes no broad `denyRead` of its own:
   it breaks sandboxed command stdout on macOS (S220 CI probe).
   A shell launch refuses a picked workspace path containing `*`, `?`, `[` or
-  `]`, because Claude skips its read block for a project path with a glob
-  character.
-  The host denies global git configuration, which Claude otherwise re-opens.
+  `]`, because Claude does not re-open a project path with a glob character
+  under its read block. A watane home path containing a glob character is an
+  accepted limit: its scratch workspace can have such a path and fails closed.
+  The host denies global git configuration, Claude's login file, and shell
+  snapshots, which Claude otherwise re-opens.
 - **Q43** `say` content shape and normalisation (19.3, the `/` rule;
   source row: agentic-harness TECHNICAL 4.5). `say` takes a string, so "the
   first text block" is the whole string; if the host ever passes content
@@ -3192,7 +3195,7 @@ argument.
 | `subagents` | each exactly `{name [a-z0-9-]{1,64}, description, prompt, tools ⊆ tools, model}`; any other key is refused by name; 64 KiB in all (N9, the human, 2026-11-20: subagents stay `--agents=` flags) | `--agents=` |
 | `subagent-depth` | 0..3, default 1; 0 also removes `Task` | env `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH` |
 | `skills` | `{name [a-z0-9-]{1,64}, files}`; paths under the skill folder, no `..`, 1 MiB in all; a `SKILL.md` that starts with `---` has strict frontmatter, below | the run folder's plugin, `--plugin-dir=` |
-| `sandbox` | the typed record of the grants below; required with the shell grant | the host's `--settings=` |
+| `sandbox` | required with the shell grant: `enabled: true`; optional `network.allowedDomains` of at most 64 plain domain names; every other key refused; shell workspace paths cannot contain `*`, `?`, `[` or `]` | the host's `--settings=` |
 | `json-schema` | at most 64 KiB, valid JSON Schema | `--json-schema=` |
 | `max-turns` | 1..1000 | `--max-turns=` |
 | `max-budget-usd` | positive | `--max-budget-usd=` |
@@ -3254,6 +3257,10 @@ names its reason.
 
 **Grants and tools** (N1, the human, 2026-11-20: two grants):
 
+The host expects Claude Code 2.1.330 for the shell boundary; CI pins this
+version and probes its read and WebFetch rules. A version bump must rerun the
+probe against the new binary.
+
 | Grant | Built-in tools | Required |
 |---|---|---|
 | `Grant::ClaudeCode` (`claude-code`) | `Read`, `Write`, `Edit`, `Glob`, `Grep`, `NotebookEdit`, `Skill`, `Task`, `TodoWrite` | a workspace |
@@ -3262,12 +3269,16 @@ names its reason.
 For a shell start, the host's `--settings=` writes exactly one
 `permissions.allow` rule `WebFetch(domain:<d>)` per allowed domain, with no
 bare `WebFetch` allow. An unallowed fetch is denied: the run uses `-p` and
-`--permission-prompts=none`, with no permission prompt tool. A redirect to
+`--permission-prompts=none`, with no permission prompt tool, and sets
+`CLAUDE_CODE_EVAL_CONFINED=1` to disable Claude Code 2.1.330's built-in
+preapproved WebFetch hosts. A redirect to
 another host returns its new URL to Claude; that host needs its own allow
 rule on the next fetch. `WebSearch` uses Anthropic's server-side search
 backend and reaches no host on the participant's machine. The sandbox's
 `network.strictAllowlist` confines sandboxed commands, while permission rules
 confine in-process `WebFetch`. No host egress component is added (V27).
+An allowlisted domain may resolve to a local address, including loopback,
+LAN or link-local; the participant must block such names in her network list.
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,
@@ -3281,7 +3292,7 @@ folder patterns also in their nested form (`//<root>/**/.git/**`,
 `//<root>/**/.husky/**`), so a workspace added with `--add-dir` and a nested
 `sub/.git` are covered (section 18, Q49, option (a), decided by S103's foreman).
 
-**Protected reads** (S63; open: Q42 login files outside the list; Q41: the third rule resolves symlinks). A file in the participant's home folder is as
+**Protected reads** (S63; Q42 closed by S220; Q41: the third rule resolves symlinks). A file in the participant's home folder is as
 readable to `claude` as to the participant, and the mod that consumes the
 stream reads whatever the agent prints; so the workspace refusals below do
 not keep a credential from a mod on their own. Three rules do:

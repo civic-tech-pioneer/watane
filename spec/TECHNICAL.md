@@ -234,11 +234,15 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 | Agent layer (step 11) | The participant, their folders and accounts, and other mods, from agents and from the mods that run them | the properties of agentic-harness 14 that watane files hold: a mod cannot widen `claude` past its launch (one argument per value, fixed flags, the host owns stdin, `initialize` and `init` checked); a mod cannot run a denied skill by name (a message that starts with `/` is refused, `slash-command`); a failing check cannot let a tool run (`onFailure: block` confirmed); a check answers `none` or `deny`, never `allow`; writes cannot plant code that runs later (protected paths); no mod sees a credential (tokens and keys stay with the app and the host; MCP tokens on fd 3; handle names, not handles; `claude`'s file tools denied the credential files and any `allow` answer outside the workspaces); a plan token goes only to OpenAI's agent endpoints and a judge key only to its judge (account binding, no redirects, `POST`, the origin of the provider's `[http]`); a mod in the middle gains no authority (consents per origin client, carried by identity and checked at apply, and no timer left carrying a removed mod; a mod can read the resolved origin client only during its own timer firing, and that read confers no authority (host 19.6); a subscriber is its own origin client; a toolset consent covers only the functions it named, less those of a removed mod or a new manager; the providers' `sessions` refuse any caller but the kernel); a session is private (one consumer, owner checks by `caller.identity`); a repeated call changes nothing (keys, numbered items); an ask shows the call that will run (the host builds each `ask`, `check` and `ask-resolved` item itself) (W38, W39; host 19, app 19) |
 | Node (step 8) | The participant from other machines | the caller's node key from the QUIC handshake; class from the device list only; limits in bytes before work; pull only; pairing confirmed in the app (`net/TECHNICAL.md` 6) |
 
-For the step 11 shell grant, the host sets Claude's sandbox read allowlist
-to the workspace folders plus required system and toolchain paths. Its network
+For the step 11 shell grant, the host sets
+`permissions.blockReadsOutsideWorkingDirectories: true`. Claude's sandbox
+then blocks reads outside the workspace folders and permits the system and
+toolchain paths it requires. Its network
 allowlist and strict mode cover sandboxed commands. Claude's in-process
 `WebFetch` follows one `WebFetch(domain:<d>)` permission allow per listed
-domain and has no permission prompt surface; a redirect to a different host
+domain and has no permission prompt surface. The host sets
+`CLAUDE_CODE_EVAL_CONFINED=1` to disable Claude Code 2.1.330's built-in
+preapproved hosts; a redirect to a different host
 requires a fresh matching rule. `WebSearch` runs on Anthropic's server-side
 backend and reaches no host from the participant's machine. No host egress
 component is used (V27).
@@ -276,14 +280,11 @@ Not protected in the first version:
   duplicate key nested in an ask's `input` is read last-wins, so the ask
   shows the call that will run only while the host serializes the item
   itself rather than passing `claude`'s bytes (host 19.3); the plan usage of
-  the participant's own Claude or ChatGPT account. Open until the human
-  answers (host 18): a workspace or account consent kept without its provider
-  is reused by another provider or a mod in the middle with its own grant
-  (Q38); under the shell grant, a `Bash` child reading
-  `CLAUDE_CODE_OAUTH_TOKEN` is prevented by omitting it from shell starts
-  (Q39 b); one session reading another's scratch or run folder (Q40); a
-  symlink planted in a workspace past the deny rules (Q41); login files the
-  closed deny list misses under the shell grant (Q42); `say` content
+  the participant's own Claude or ChatGPT account. The host omits
+  `CLAUDE_CODE_OAUTH_TOKEN` from shell starts (Q39 b), and workspace and
+  account consents include their provider (Q38). Still open in host 18:
+  one session reading another's scratch or run folder (Q40); a
+  symlink planted in a workspace past the deny rules (Q41); `say` content
   shape and lookalikes of `/` (Q43).
 
 ## 7. Decisions of this fresh start

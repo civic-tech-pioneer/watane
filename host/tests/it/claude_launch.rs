@@ -1,10 +1,75 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 //! The launch grammar at the call (TECHNICAL 19.3): `bad-launch {field, reason}`, no stream and
-//! no process. Handles, skills and the sandbox name the stage that builds them.
+//! no process. Handles, skills and the sandbox name the check that builds them.
 
 use crate::claude::Rig;
 use serde_json::{Value, json};
 use std::time::Duration;
+
+#[test]
+fn s220_ac1_a_shell_sandbox_record_outside_its_grammar_is_bad_launch_with_no_process() {
+    let rig = Rig::new(&[]);
+    let sb = |sandbox: Value| launch(json!({"sandbox": sandbox}));
+    let many: Vec<String> = (0..65).map(|i| format!("d{i}.example.com")).collect();
+    for sandbox in [
+        json!([]),
+        json!({}),
+        json!({"enabled": false}),
+        json!({"enabled": "true"}),
+        json!({"enabled": true, "allowUnsandboxedCommands": true}),
+        json!({"enabled": true, "filesystem": {"allowRead": ["/"]}}),
+        json!({"enabled": true, "network": []}),
+        json!({"enabled": true, "network": {}}),
+        json!({"enabled": true, "network": {"allowedDomains": "example.com"}}),
+        json!({"enabled": true, "network": {"allowedDomains": [], "allowLocalBinding": true}}),
+        json!({"enabled": true, "network": {"allowedDomains": [1]}}),
+        json!({"enabled": true, "network": {"allowedDomains": many}}),
+    ] {
+        bad(&rig, "api.start-shell", &sb(sandbox), "sandbox");
+    }
+    for domain in [
+        "",
+        "1.2.3.4",
+        "::1",
+        "*.example.com",
+        ".example.com",
+        "example.com.",
+        "-a.com",
+        "a..com",
+        "example.com:443",
+        "ex_ample.com",
+        "127.1",
+        "2130706433",
+        "0x7f.1",
+    ] {
+        bad(
+            &rig,
+            "api.start-shell",
+            &sb(json!({"enabled": true, "network": {"allowedDomains": [domain]}})),
+            "sandbox",
+        );
+    }
+    let root = tempfile::tempdir().unwrap();
+    for name in ["a*b", "a?b", "a[b", "a]b"] {
+        let dir = root.path().join(name);
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.canonicalize().unwrap().display().to_string();
+        bad(
+            &rig,
+            "api.start-shell",
+            &launch(json!({"workspace": path, "sandbox": {"enabled": true}})),
+            "workspace",
+        );
+        bad(
+            &rig,
+            "api.start-shell",
+            &launch(json!({"extra-workspaces": [path], "sandbox": {"enabled": true}})),
+            "extra-workspaces",
+        );
+    }
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(rig.log().is_empty(), "a process ran");
+}
 
 fn launch(extra: Value) -> String {
     let mut doc = json!({"version": 1, "workspace": "scratch"});
@@ -89,7 +154,6 @@ fn ac4_each_field_outside_its_grammar_is_bad_launch_with_no_stream_and_no_proces
             launch(json!({"json-schema":{"type":"nonsense"}})),
             "json-schema",
         ),
-        // Skills still wait for a later stage.
         (launch(json!({"ask":"yes"})), "ask"),
         (
             launch(json!({"pre-tool-check":{"timeout-s":4}})),
