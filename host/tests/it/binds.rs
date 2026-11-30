@@ -533,3 +533,23 @@ async fn plan_of_second_shelf_for_installed_unbound_recs_is_ambiguous() {
         expected.as_str()
     );
 }
+
+#[tokio::test]
+async fn adv_s205_a_preview_bind_install_enables_a_mod_it_was_not_given() {
+    let r = Releases::new();
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+    let plan = host.plan(vec![r.recs(), r.shelf()]).unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.disable(&local("recs")).unwrap();
+    // Only the shelf of k1 is supplied; recs is not, but the bind names it as consumer.
+    let plan = host
+        .plan_with(vec![r.source(&r.k1, &fixture("shelf"))], vec![r.bind()])
+        .unwrap();
+    assert!(plan.entries().iter().any(|e| e.local.as_ref() == "recs"));
+    host.install(plan, Requester::App).await.unwrap();
+    assert!(
+        !host.get(&local("recs")).unwrap().enabled,
+        "a mod outside the supplied set keeps its flag (D002)"
+    );
+}
