@@ -781,15 +781,9 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p == "/home")
+            .any(|p| p == "~/.gitconfig")
     );
-    assert_eq!(
-        settings["sandbox"]["filesystem"]["allowRead"]
-            .as_array()
-            .unwrap()
-            .len(),
-        13
-    );
+    assert!(settings["sandbox"]["filesystem"].get("allowRead").is_none());
     assert_eq!(
         settings["sandbox"]["network"]["allowedDomains"],
         json!(["example.com", "docs.example.org"])
