@@ -197,9 +197,11 @@ pub fn main_with(
                     .unwrap_or(&joined)
                     .to_string()
             };
-            Outcome::new(command, None).fail(vec![
+            let mut outcome = Outcome::new(command, None).fail(vec![
                 Problem::new(Code::UsageArgs, message).fix("watane-dev --help"),
-            ])
+            ]);
+            outcome.next = Some("watane-dev --help".into());
+            outcome
         }
     };
     if json {

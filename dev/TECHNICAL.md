@@ -215,7 +215,7 @@ Every command, also a failed one, prints this object:
 | `result` | object or null | 2.4. Present also on a failure, where a part ran. |
 | `errors` | array of Problem | Empty when `ok`. |
 | `warnings` | array of Problem | Never change `ok` or the exit status. |
-| `next` | string or null | The command that a maker usually runs next. |
+| `next` | string or null | The command that a maker usually runs next. Every refusal has a `next`: when no more specific follow-up applies, it is the first error's fix, or `watane-dev test --json` when that error has no fix. An argument error (`usage.args`) is such a refusal. |
 
 A Problem:
 
@@ -246,7 +246,7 @@ The exit status is the class of the first error; 0 when there is none.
 
 | Code | Class | When | Message (template) | Fix |
 |---|---|---|---|---|
-| `usage.args` | 2 | clap rejects the arguments, or a template destination has no parent folder | clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, `no command given: watane-dev needs one of new, check, test, serve, doctor, add, install, publish, search` | `watane-dev --help` for clap failures. For the missing parent, see 2.4. |
+| `usage.args` | 2 | clap rejects the arguments, or a template destination has no parent folder | clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, `no command given: watane-dev needs one of new, check, test, serve, doctor, add, install, publish, search` | `watane-dev --help` for clap failures; `next` is the same text. For the missing parent, see 2.4. |
 | `usage.not_a_mod` | 2 | the folder has no `mod.toml` | `<dir> is not a mod folder: it has no mod.toml` | `Run the command in a mod folder, or pass --dir <folder>. Create a mod with: watane-dev new <slug>` |
 | `usage.slug` | 2 | `watane_pkg::Slug::from_str` refuses it | `"<s>" is not a valid slug: <pkg reason>` | `Use lowercase words of letters and digits joined by "-", each starting with a letter, at most 40 bytes, not a WIT keyword. Example: reading-list` |
 | `usage.exists` | 2 | `new` into an existing path | `<path> exists` | `Choose another slug, or pass --dir <new folder>` |
@@ -401,7 +401,7 @@ person following them sees text again. The JSON envelope keeps its exact
 Text mode escapes control characters in dynamic message, file, fix, result and next text using Rust `escape_default` (for example `\n`, `\t`, `\u{0}`), and escapes U+2028 and U+2029 as `\u{2028}` and `\u{2029}`. A mod-supplied name cannot add a text line; JSON preserves the original strings. An unmatched quote in prose before `then run: watane-dev ...` may leave `--json` in the text-mode rerun; the command still runs correctly.
 Known limits: text mode does not escape Unicode format characters; a person may see a name displayed differently from its code points or wrapped to look like a separate line in a terminal. A text-mode rerun whose path or argument contains an escaped newline does not run as printed; JSON keeps the exact command.
 Argument errors print `error[usage.args]: <message>` (clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, the `no command given` text of 2.2) and
-`  fix: watane-dev --help`, then the failure line. Unknown subcommands,
+`  fix: watane-dev --help`, then the failure line and `next: watane-dev --help`. Unknown subcommands,
 missing arguments and no arguments all follow this rule.
 Argument errors use the first known subcommand name found in the arguments
 for `<command>`, or `watane-dev` if none is found; JSON uses the same name.
@@ -591,9 +591,7 @@ Run it once the person has started the app. Other `env.*` errors use
 
 A declined install returns `host.declined` with the consumer slug (or mod
 folder), says the person declined installing it in their watane app, and
-says to ask them and then run the install rerun (2.2). Its `next` is the first error's fix. Every refusal
-has a `next`; when no more specific follow-up applies, use the first error's
-fix, or `watane-dev test --json` if no fix is known.
+says to ask them and then run the install rerun (2.2). Its `next` is the first error's fix (the rule of 2.1).
 
 **publish** (step 3)
 ```json
@@ -1320,7 +1318,7 @@ Each is one JSON object. Unknown fields are errors.
 
 | Field | Meaning |
 |---|---|
-| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake`. A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
+| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
 | `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
@@ -1466,6 +1464,10 @@ and the command's `next` are
    preview links it by slug (W27). A
    folder with the slug of an installed local mod updates it; its state
    stays, because the host keys state by identity (`local/<slug>`).
+   In a preview, a successful install enables every mod of `folders` (new,
+   updated or unchanged) with its state kept (host 4.x, D002); mods outside the
+   set keep their state. Accepted cost: a re-serve ends a disable of a supplied
+   mod, providers included.
 5. Report `pages` from the `installed` answer (`slug`, `local`, `page`),
    build `api` and `mcp.url` from the port in `P/ready.json`, using
    `http://localhost:<port>/api/` and `http://localhost:<port>/mcp/preview`.
@@ -1840,6 +1842,8 @@ fix and provider `next` with `--push` retains an explicit `--owner <account>`.
      - It exists and its parent is the upstream: a fork made by an earlier
        run that did not finish (or whose fork appeared late). Use it
        (`created: false`, `forked: true`).
+       A rerun after a declined first push reports `created: false`,
+       `forked: false`, because `mod.toml` already names the fork.
      - It exists otherwise: when `git ls-remote` lists any ref, dev did not
        make it for this mod: `publish.repository_exists`. An empty one
        (left by a run that the person declined or whose tests failed) is
@@ -2387,6 +2391,7 @@ rules belong to 15.1.
 | DEV-S-20 | `unit_tests::ac5_logic_requires_contract_file_but_page_only_does_not`, `contract::ac8_serve_does_not_start_preview_for_failed_or_absent_contracts`; `check::tests::ac3_logic_needs_contract_but_page_only_does_not` | integration; slow serve pipeline; unit |
 | DEV-S-21 | `serve::ac4_real_preview_serves_page_and_csp`, `ac9_real_counter_page_calls_logic`, `ac1_preview_mcp_lists_and_calls_counter` | slow: needs WATANE_BIN |
 | DEV-S-22 | `serve::ac5_serve_reuses_preview_and_updates_page`, `ac2_edit_keeps_data_and_updates_logic_and_page`, `ac2_reused_preview_keeps_mcp` | slow: needs WATANE_BIN |
+| DEV-S-68 | `serve::ac1_s205_a_disabled_preview_mod_comes_back_on_serve` | planned: S205-3 (slow: needs WATANE_BIN) |
 | DEV-S-23 | `serve::ac6_stop_closes_port_and_removes_preview`, `ac6_stop_works_after_mod_files_are_broken`; stop regression tests in `serve.rs` | slow: needs WATANE_BIN; integration stop regressions |
 | DEV-S-24 | `serve::ac7b_missing_host_has_environment_error_and_doctor_next` | integration |
 | DEV-S-25 | `add::ac1_dev_s25_add_copies_wit_and_reports_lines`, `ac1_two_adds_write_sorted_local_paths_and_preserve_consumer_world` | integration |

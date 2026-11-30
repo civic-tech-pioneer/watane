@@ -422,7 +422,7 @@ fn ac5_argument_errors_name_every_command_in_text_and_json() {
                 assert!(text.contains("  fix: watane-dev --help\n"), "{text}");
                 assert!(!text.lines().any(|line| line == ": failed"), "{text}");
                 assert!(
-                    text.ends_with(&format!("{expected}: failed\n")),
+                    text.ends_with(&format!("{expected}: failed\nnext: watane-dev --help\n")),
                     "{args:?}: {text}"
                 );
             }
@@ -718,4 +718,31 @@ fn s161_text_check_fix_and_next_keep_the_mod_folder() {
         text.contains(&format!("next: Fix the errors, then run: {rerun}\n")),
         "{text}"
     );
+}
+
+#[test]
+fn regress_s198_a_parse_error_takes_its_fix_as_next() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_watane-dev"))
+        .args(["new", "--json"])
+        .output()
+        .unwrap();
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(v["errors"][0]["code"], "usage.args");
+    assert_eq!(v["next"], v["errors"][0]["fix"]);
+}
+
+#[test]
+fn ac1_s205_unknown_flag_and_no_command_take_their_fix_as_next() {
+    for args in [vec!["check", "--nope", "--json"], vec!["--json"]] {
+        let out = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
+            .args(&args)
+            .output()
+            .unwrap();
+        let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert_eq!(v["errors"][0]["code"], "usage.args", "{args:?}");
+        assert!(v["errors"][0]["fix"].is_string(), "{args:?}");
+        assert_eq!(v["next"], v["errors"][0]["fix"], "{args:?}");
+    }
 }
