@@ -3263,6 +3263,10 @@ names its reason.
 The host requires Claude Code 2.1.330 or later for the shell boundary; CI
 pins 2.1.330 and probes its read and WebFetch rules. A version bump must rerun
 the probe against the new binary.
+On 2.1.330, the probe's dummy `Claude Code-credentials` keychain item is
+readable before a shell start, but a `security` search from sandboxed `Bash`
+exits non-zero without printing it: the keychain is unreachable from the
+sandbox.
 
 | Grant | Built-in tools | Required |
 |---|---|---|
