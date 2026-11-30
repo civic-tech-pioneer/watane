@@ -237,3 +237,17 @@ fn ac6_a_preview_still_refuses_request_enable() {
     assert_eq!(out["err"]["message"], "a preview has no consent view");
     assert!(!enabled(&host, "counter"));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac3_an_install_that_changes_no_flag_writes_no_catalog() {
+    let (_dir, host) = preview();
+    host.install_folders(&[fixture("counter"), fixture("echo")], 0)
+        .unwrap();
+    host.disable(&local("echo")).unwrap();
+    let earlier = host.plan(vec![Source::Folder(fixture("counter"))]).unwrap();
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    // Nothing changed, so the catalog kept its generation and the earlier plan is not stale.
+    host.install(earlier, Requester::LocalApi).await.unwrap();
+    assert!(enabled(&host, "counter"));
+    assert!(!enabled(&host, "echo"));
+}
