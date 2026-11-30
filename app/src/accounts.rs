@@ -1000,8 +1000,12 @@ hosts = ["judge.test"]
         assert_eq!(accounts.chatgpt()["plan"], "plus");
     }
 
+    /// An expiry `seconds` from now, from the clock and not from `now_ms` (the code under test).
     fn fresh_in(seconds: u64) -> u64 {
-        now_ms() + seconds * 1000
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        u64::try_from(now.as_millis()).unwrap() + seconds * 1000
     }
 
     fn stored(accounts: &Accounts) -> Value {
