@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use watane_host::{CallCode, Caller, Fakes, Harness, Host, Limits, Mode, RequestRecord};
 
 fn id_of(identity: &str) -> String {
@@ -242,27 +242,54 @@ fn ac7_s54_after_with_a_live_id_replaces_it() {
 #[test]
 fn ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_time() {
     let env = Env::relay();
-    after(&env, "t", 300);
-    relay(&env.host, "api.cancel-timer", json!({"id":"t"}));
-    // The row of a cancelled timer is gone; so is a firing that its heap entry would make.
-    std::thread::sleep(Duration::from_millis(600));
-    assert_eq!(fired(&env), Vec::<String>::new());
+    // Each check holds only when the change returned before the old due time; a run that load
+    // delayed past it proves nothing and is retried with a new id.
+    let quick = |armed: Instant, ms| armed.elapsed() < Duration::from_millis(ms);
+    let count = |id: &str| fired(&env).iter().filter(|f| *f == id).count();
+    let mut cancelled = false;
+    for n in 0..5 {
+        let id = format!("t{n}");
+        let armed = Instant::now();
+        after(&env, &id, 300);
+        relay(&env.host, "api.cancel-timer", json!({"id": id}));
+        if quick(armed, 300) {
+            // The row of a cancelled timer is gone; so is a firing that its heap entry would make.
+            std::thread::sleep(Duration::from_millis(600));
+            assert_eq!(count(&id), 0, "a cancelled timer fired");
+            cancelled = true;
+            break;
+        }
+    }
+    assert!(
+        cancelled,
+        "no cancel returned before the old due time in 5 tries"
+    );
     // Cancelling an unknown id is ignored.
     relay(&env.host, "api.cancel-timer", json!({"id":"nope"}));
-    // Replaced by a later time: no firing at the old due time.
-    after(&env, "u", 200);
-    let replaced = std::time::Instant::now();
-    after(&env, "u", 1500);
-    wait("the new time", Duration::from_secs(8), || {
-        fired(&env) == ["u"]
-    });
-    // Load can delay a firing, but must not make the old entry fire early.
+    // Replaced by a later time: no firing at the old due time, one at the new time.
+    let mut replaced = false;
+    for n in 0..5 {
+        let id = format!("u{n}");
+        let armed = Instant::now();
+        after(&env, &id, 300);
+        let again = Instant::now();
+        after(&env, &id, 1500);
+        if quick(armed, 300) {
+            wait("the new time", Duration::from_secs(8), || count(&id) > 0);
+            assert!(
+                again.elapsed() >= Duration::from_millis(1500),
+                "fired at the old time"
+            );
+            settle();
+            assert_eq!(count(&id), 1, "fired twice");
+            replaced = true;
+            break;
+        }
+    }
     assert!(
-        replaced.elapsed() >= Duration::from_millis(1500),
-        "fired at the old time"
+        replaced,
+        "no replacement returned before the old due time in 5 tries"
     );
-    settle();
-    assert_eq!(fired(&env), ["u"]);
 }
 
 #[test]

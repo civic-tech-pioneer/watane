@@ -893,6 +893,65 @@ mod tests {
         assert_eq!(link.kind, Kind::Link);
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn s201_hidden_directory_open_denial_skips_after_delete() {
+        let root = tempfile::tempdir().unwrap();
+        let hidden = root.path().join("ui/.editor");
+        fs::create_dir_all(&hidden).unwrap();
+        let mut calls = 0;
+        crate::open::BEFORE_DIR_METADATA.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path| {
+                if path != hidden {
+                    return None;
+                }
+                calls += 1;
+                if calls == 1 {
+                    Some(std::io::ErrorKind::PermissionDenied.into())
+                } else {
+                    fs::remove_dir(&hidden).unwrap();
+                    None
+                }
+            }));
+        });
+        let mut violations = Vec::new();
+        let result = open_listed(root.path(), "ui/.editor", &mut violations);
+        crate::open::BEFORE_DIR_METADATA.with(|hook| *hook.borrow_mut() = None);
+        assert!(matches!(result, Ok(None)));
+        assert!(violations.is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn s201_hidden_directory_listing_denial_skips_after_delete() {
+        let root = tempfile::tempdir().unwrap();
+        let hidden = root.path().join("ui/.editor");
+        fs::create_dir_all(&hidden).unwrap();
+        let handle = crate::open::dir(root.path(), "ui/.editor")
+            .map_err(|e| e.1)
+            .unwrap();
+        let mut calls = 0;
+        crate::open::BEFORE_READ_DIR.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path| {
+                if path != hidden {
+                    return None;
+                }
+                calls += 1;
+                if calls == 1 {
+                    Some(std::io::ErrorKind::PermissionDenied.into())
+                } else {
+                    fs::remove_dir(&hidden).unwrap();
+                    None
+                }
+            }));
+        });
+        let mut violations = Vec::new();
+        let result = list_entries(&handle, root.path(), "ui/.editor", &mut violations);
+        crate::open::BEFORE_READ_DIR.with(|hook| *hook.borrow_mut() = None);
+        assert!(matches!(result, Ok(Some(_))));
+        assert!(violations.is_empty());
+    }
+
     #[cfg(unix)]
     #[test]
     fn ac1_s121_list_entries_vanished_is_changed_at_entry() {
