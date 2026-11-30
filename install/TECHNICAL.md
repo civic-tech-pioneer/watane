@@ -278,16 +278,15 @@ watane install: the receipt was written for <old>, not for your home folder; thi
 a parent is a link. If the recorded home's physical folder is the current
 home, the run does not call the home moved or copied. For a moved or
 copied home, `--status` prints the same line on stderr and no looping `Next:`
-line. Status also gives
-no looping `Next:` when the receipt names the same physical home by another
-path. With a moved home, or one the receipt names by another path, and a
-stale lock or leftover, status also omits the lock or leftover `Next:` advice.
+line. Status also gives no looping `Next:` when the receipt names the same
+physical home by another path. With a moved home, or one the receipt names
+by another path, and a stale lock or leftover, status also omits the lock or
+leftover `Next:` advice.
 This is an accepted limit. The person moves the files aside. Rebasing a copied
 receipt could replace a person's file (INST-S-35); ownership bound to content
 is the design if this is seen in use (S200 option C). Terminal control text in
 a receipt's `path` lines is not protected against another program of the same
-user, which can write that receipt
-(spec/TECHNICAL 6, Not protected).
+user, which can write that receipt (spec/TECHNICAL 6, Not protected).
 A path that is foreign only by 8.5 rule 4 (the receipt lists it, but its
 install folder now resolves elsewhere than the receipt's `resolved` line)
 is not in that list, since its `mv` would move the person's own file through

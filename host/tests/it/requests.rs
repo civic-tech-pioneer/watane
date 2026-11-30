@@ -251,12 +251,18 @@ fn ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_tim
     relay(&env.host, "api.cancel-timer", json!({"id":"nope"}));
     // Replaced by a later time: no firing at the old due time.
     after(&env, "u", 200);
-    after(&env, "u", 3000);
-    std::thread::sleep(Duration::from_millis(400));
-    assert_eq!(fired(&env), Vec::<String>::new());
+    let replaced = std::time::Instant::now();
+    after(&env, "u", 1500);
     wait("the new time", Duration::from_secs(8), || {
         fired(&env) == ["u"]
     });
+    // Load can delay a firing, but must not make the old entry fire early.
+    assert!(
+        replaced.elapsed() >= Duration::from_millis(1500),
+        "fired at the old time"
+    );
+    settle();
+    assert_eq!(fired(&env), ["u"]);
 }
 
 #[test]

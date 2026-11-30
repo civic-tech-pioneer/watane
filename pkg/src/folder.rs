@@ -828,6 +828,71 @@ mod tests {
         assert!(violations.is_empty());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn s201_hidden_stat_denial_skips_only_after_delete_completes() {
+        use crate::open::{Kind, Stat, stat_for_pack_or_read};
+
+        let mut attempts = 0;
+        let vanished = stat_for_pack_or_read(
+            || {
+                attempts += 1;
+                Err(std::io::Error::from(if attempts == 1 {
+                    std::io::ErrorKind::PermissionDenied
+                } else {
+                    std::io::ErrorKind::NotFound
+                }))
+            },
+            true,
+        )
+        .unwrap();
+        assert!(vanished.is_none());
+        assert_eq!(attempts, 2);
+
+        let mut attempts = 0;
+        let lasting = stat_for_pack_or_read(
+            || {
+                attempts += 1;
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            },
+            true,
+        )
+        .unwrap_err();
+        assert_eq!(lasting.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(attempts, 21);
+
+        let mut attempts = 0;
+        let visible = stat_for_pack_or_read(
+            || {
+                attempts += 1;
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            },
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(visible.kind(), std::io::ErrorKind::PermissionDenied);
+        assert_eq!(attempts, 1);
+
+        let mut attempts = 0;
+        let link = stat_for_pack_or_read(
+            || {
+                attempts += 1;
+                if attempts == 1 {
+                    Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+                } else {
+                    Ok(Stat {
+                        kind: Kind::Link,
+                        size: 0,
+                    })
+                }
+            },
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(link.kind, Kind::Link);
+    }
+
     #[cfg(unix)]
     #[test]
     fn ac1_s121_list_entries_vanished_is_changed_at_entry() {

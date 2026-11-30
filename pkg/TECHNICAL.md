@@ -367,7 +367,10 @@ longer a directory when the reader opens it is rule `path` at that directory, `c
 mod was read; read it again`. A child that vanishes before its listing stat gives the same rule
 at the child's path. A child whose name starts with `.`, or that lies below a
 hidden directory, and that vanishes before its stat or open is skipped: such
-content is never packed (6.4), and a name that is gone holds no link. A
+content is never packed (6.4), and a name that is gone holds no link. On
+Windows, a hidden name whose stat returns `PermissionDenied` is retried; only
+`NotFound` after that denial proves a deletion and is skipped. A lasting denial
+remains `ModError::Io`, and a link found by a retry is still refused. A
 `changed` violation under `wit/` skips the WIT checks; the next read reports
 them (#77). If listing fails before it knows the child's name, it reports the
 directory being listed. On Windows a vanished parent of a hidden name may not
