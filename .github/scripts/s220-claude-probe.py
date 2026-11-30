@@ -106,7 +106,7 @@ def probe(name, tool, input_value, workspace, secret):
     }
     settings = {
         "permissions": {"blockReadsOutsideWorkingDirectories": True,
-                        "allow": ["WebFetch(domain:example.com)"]},
+                        "allow": ["WebFetch(domain:example.com)", "Bash(sh ./read-private.sh)"]},
         "sandbox": sandbox,
     }
     env = dict(os.environ)
@@ -134,8 +134,9 @@ def probe(name, tool, input_value, workspace, secret):
     if name == "workspace read" and "s220-workspace-ok" not in result:
         raise AssertionError(f"{name}: workspace content missing: {result}")
     if name == "outside read":
-        if secret in result or not any(word in result.lower() for word in
-                                       ("denied", "permission", "not permitted", "no such file")):
+        if secret in result or "no approval surface" in result.lower() or not any(
+            word in result.lower() for word in ("denied", "not permitted", "no such file")
+        ):
             raise AssertionError(f"{name}: private read was not refused: {result}")
     if name == "outside fetch" and not any(
         word in result.lower() for word in ("denied", "permission", "not allowed")
@@ -153,8 +154,9 @@ def main():
         (workspace / "allowed.txt").write_text("s220-workspace-ok\n")
         secret = "s220-private-must-not-appear"
         (private / "secret.txt").write_text(secret + "\n")
+        (workspace / "read-private.sh").write_text(f"#!/bin/sh\ncat {private / 'secret.txt'}\n")
         probe("workspace read", "Bash", {"command": "cat allowed.txt"}, workspace, secret)
-        probe("outside read", "Bash", {"command": f"cat {private / 'secret.txt'}"}, workspace, secret)
+        probe("outside read", "Bash", {"command": "sh ./read-private.sh"}, workspace, secret)
         probe("outside fetch", "WebFetch", {
             "url": "https://outside.example.invalid/", "prompt": "Read the page"},
             workspace, secret)
