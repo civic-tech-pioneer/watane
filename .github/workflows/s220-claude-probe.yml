@@ -1,0 +1,35 @@
+# Real Claude Code binary, local scripted Messages API. No real provider call.
+name: S220 Claude sandbox probe
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'host/src/agent/claude/**'
+      - 'host/tests/it/claude.rs'
+      - '.github/scripts/s220-claude-probe.py'
+      - '.github/workflows/s220-claude-probe.yml'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Linux sandbox dependency
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap
+      - name: Claude Code 2.1.330
+        run: npm install -g @anthropic-ai/claude-code@2.1.330
+      - name: Read and WebFetch boundary against local scripted API
+        run: python3 .github/scripts/s220-claude-probe.py

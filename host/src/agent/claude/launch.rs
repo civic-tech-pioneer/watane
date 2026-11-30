@@ -917,6 +917,12 @@ impl Launch {
         flags.push(format!("--tools={}", tools.join(",")));
         if let Some(v) = doc.get("allow") {
             for r in rules("allow", v, kind, true)? {
+                if kind == Kind::Shell && r.starts_with("WebFetch") {
+                    return bad(
+                        "allow",
+                        "WebFetch allows come only from the sandbox domain list",
+                    );
+                }
                 flags.push(format!("--allowedTools={r}"));
             }
         }
@@ -938,6 +944,9 @@ impl Launch {
             flags.push(format!("--permission-mode={flag}"));
         }
         let ask = doc.get("ask").map(|v| boolean("ask", v)).transpose()? == Some(true);
+        if kind == Kind::Shell && ask {
+            return bad("ask", "the shell grant has no permission prompt tool");
+        }
         if ask {
             flags.push("--permission-prompts=host".into());
             flags.push("--permission-prompt-tool=stdio".into());
