@@ -148,16 +148,20 @@ impl Drop for Prog {
     }
 }
 
-fn free_port() -> u16 {
+fn free_udp_and_tcp_port() -> (UdpSocket, u16) {
     for _ in 0..20 {
         let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = udp.local_addr().unwrap().port();
         if let Ok(tcp) = TcpListener::bind(("127.0.0.1", port)) {
             drop(tcp);
-            return port;
+            return (udp, port);
         }
     }
     panic!("no port free for both UDP and TCP")
+}
+
+fn free_port() -> u16 {
+    free_udp_and_tcp_port().1
 }
 
 fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::SocketAddr) {
@@ -184,17 +188,7 @@ fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::Socket
 
 #[test]
 fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
-    let (held, port) = (0..20)
-        .find_map(|_| {
-            let held = UdpSocket::bind("127.0.0.1:0").unwrap();
-            let port = held.local_addr().unwrap().port();
-            if TcpListener::bind(("127.0.0.1", port)).is_ok() {
-                Some((held, port))
-            } else {
-                None
-            }
-        })
-        .expect("no port free for both UDP and TCP");
+    let (held, port) = free_udp_and_tcp_port();
     let anchor_dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let anchor = app(anchor_dir.path());
@@ -203,6 +197,25 @@ fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
     let (_server, bound) = start_server(home.path(), Some(port));
     assert_ne!(bound.port(), port);
     drop(held);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_early_exit_panic_shows_stderr_without_its_trailing_newline() {
+    use std::os::unix::process::ExitStatusExt;
+    let error = LineError::Exited {
+        status: ExitStatus::from_raw(256),
+        stderr: "watane-node: boom\n".into(),
+        seen: vec!["a line".into()],
+    };
+    let panic = std::thread::spawn(move || error.panic())
+        .join()
+        .unwrap_err();
+    let message = *panic.downcast::<String>().unwrap();
+    assert!(
+        message.ends_with("stderr: watane-node: boom; saw [\"a line\"]"),
+        "{message}"
+    );
 }
 
 #[test]

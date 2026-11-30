@@ -815,12 +815,43 @@ mod windows {
                 band.replace("WRAP", "b.top >= s.bottom && b.width < r.width - 28")
             ),
         );
-        // WebKit can return an empty eval result between page updates. The width reset is
-        // idempotent, so wait for the observed style instead of requiring one eval reply.
+        // app.js polls every 2 s and re-renders real data without the literal offer notice.
+        // Nothing reads its width after the narrow check, so no later eval may reset it.
+        app.theme(None);
+        assert!(app.quit().success());
+    }
+    #[test]
+    fn regress_s223_width_reset_after_the_poll_rerenders_real_data() {
+        let home = tempfile::tempdir().unwrap();
+        let app = App::background(home.path(), &[]);
+        install(&app, &["reading-list", "recommendations", "desk"]);
         check(
             &app,
-            "(() => { const notice = document.querySelector('[data-local=recommendations] .notice'); if (!notice) return false; notice.style.width = ''; return notice.style.width === ''; })()",
+            "document.querySelectorAll('button.tile').length === 3",
         );
+        let real = invoke(&app, "mods_list", json!({}));
+        let mut literal = real.clone();
+        for m in literal.as_array_mut().unwrap() {
+            if m["local"] == "recommendations" {
+                m["offer"] = json!("key/recommendations@2.0.0");
+            }
+        }
+        app.eval("main", "window.__page = null; import('./app.js').then(page => { window.__page = page; }); null");
+        check(&app, "window.__page !== null");
+        check(
+            &app,
+            &format!(
+                "(window.__page.modsView({literal}), document.querySelector('[data-local=recommendations] .notice').style.width = '180px', true)"
+            ),
+        );
+        // The 2 s poll replaces literal data with real data, which has no offer notice.
+        check(
+            &app,
+            &format!(
+                "(window.__page.modsView({real}), !document.querySelector('[data-local=recommendations] .notice'))"
+            ),
+        );
+        // The same cleanup as the main test must work after the notice disappears.
         app.theme(None);
         assert!(app.quit().success());
     }
