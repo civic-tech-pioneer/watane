@@ -32,26 +32,40 @@ fn read_dir(path: &Path) -> std::io::Result<fs::ReadDir> {
     }
     fs::read_dir(path)
 }
-// A listed name can disappear before stat or before a queued directory is opened.
-fn vanished(root: &Path, path: &Path, error: std::io::Error) -> Result<(), Problem> {
-    #[cfg(windows)]
-    if path != root
-        && error.kind() == std::io::ErrorKind::PermissionDenied
+// Repeats a call that keeps returning `PermissionDenied`: up to 20 tries 1 ms apart.
+fn retry_denied<T>(mut call: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+    let mut last = std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        match call() {
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => last = e,
+            other => return other,
+        }
+    }
+    Err(last)
+}
+// On Windows an editor re-creating a hidden name can deny the call that follows its deletion.
+// The failing call is repeated; any other name or system keeps its first error.
+fn retry_hidden<T>(
+    root: &Path,
+    path: &Path,
+    error: std::io::Error,
+    call: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let hidden = path != root
         && path.strip_prefix(root).is_ok_and(|relative| {
             relative
                 .components()
                 .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
-        })
-    {
-        for _ in 0..20 {
-            std::thread::sleep(std::time::Duration::from_millis(1));
-            match fs::symlink_metadata(path) {
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => continue,
-                _ => break,
-            }
-        }
+        });
+    if cfg!(windows) && hidden && error.kind() == std::io::ErrorKind::PermissionDenied {
+        retry_denied(call)
+    } else {
+        Err(error)
     }
+}
+// A listed name can disappear before stat or before a queued directory is opened.
+fn vanished(root: &Path, path: &Path, error: std::io::Error) -> Result<(), Problem> {
     if path == root
         || !matches!(
             error.kind(),
@@ -85,13 +99,14 @@ fn files(root: &Path) -> Result<Vec<Problem>, Problem> {
     while let Some(dir) = stack.pop() {
         #[cfg(test)]
         before_inspect(&dir);
-        let entries = match read_dir(&dir) {
-            Ok(entries) => entries,
-            Err(e) => {
-                vanished(root, &dir, e)?;
-                continue;
-            }
-        };
+        let entries =
+            match read_dir(&dir).or_else(|e| retry_hidden(root, &dir, e, || read_dir(&dir))) {
+                Ok(entries) => entries,
+                Err(e) => {
+                    vanished(root, &dir, e)?;
+                    continue;
+                }
+            };
         for entry in entries {
             let entry = match entry {
                 Ok(entry) => entry,
@@ -116,7 +131,10 @@ fn files(root: &Path) -> Result<Vec<Problem>, Problem> {
             let link = {
                 use std::os::windows::fs::MetadataExt;
                 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-                let metadata = match entry.metadata() {
+                let metadata = match entry
+                    .metadata()
+                    .or_else(|e| retry_hidden(root, &path, e, || fs::symlink_metadata(&path)))
+                {
                     Ok(metadata) => metadata,
                     Err(e) => {
                         vanished(root, &path, e)?;
@@ -993,6 +1011,83 @@ mod tests {
             let error = vanished(root.path(), path, std::io::Error::from(kind)).unwrap_err();
             assert_eq!(error.code, Code::Internal);
         }
+    }
+
+    #[test]
+    fn retry_denied_stops_on_ok_and_on_other_errors_and_gives_up_after_20() {
+        fn denied<T>() -> std::io::Result<T> {
+            Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+        }
+        let mut tries = 0;
+        let result: std::io::Result<()> = retry_denied(|| {
+            tries += 1;
+            denied()
+        });
+        assert_eq!(
+            result.unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
+        assert_eq!(tries, 20);
+        let mut tries = 0;
+        let result = retry_denied(|| {
+            tries += 1;
+            if tries < 3 { denied() } else { Ok(tries) }
+        });
+        assert_eq!(result.unwrap(), 3);
+        let result: std::io::Result<()> =
+            retry_denied(|| Err(std::io::Error::from(std::io::ErrorKind::NotFound)));
+        assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ac1_s214_hidden_read_dir_denied_then_recreated_is_listed() {
+        let root = tempfile::tempdir().unwrap();
+        let hidden = root.path().join("ui/.editor");
+        fs::create_dir_all(&hidden).unwrap();
+        fs::write(hidden.join("a.txt"), "x").unwrap();
+        let mut denied = false;
+        let dir = hidden.clone();
+        BEFORE_READ_DIR.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path| {
+                if path == dir && !denied {
+                    denied = true;
+                    return Some(std::io::ErrorKind::PermissionDenied.into());
+                }
+                None
+            }));
+        });
+        let seen = std::rc::Rc::new(std::cell::RefCell::new(false));
+        let flag = seen.clone();
+        let file = hidden.join("a.txt");
+        BEFORE_INSPECT.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |path| {
+                if path == file {
+                    *flag.borrow_mut() = true;
+                }
+            }));
+        });
+        let result = files(root.path());
+        BEFORE_READ_DIR.with(|hook| *hook.borrow_mut() = None);
+        BEFORE_INSPECT.with(|h| *h.borrow_mut() = None);
+        assert!(result.unwrap().is_empty());
+        assert!(*seen.borrow());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn ac3_s214_hidden_read_dir_denied_every_try_is_internal() {
+        let root = tempfile::tempdir().unwrap();
+        let hidden = root.path().join("ui/.editor");
+        fs::create_dir_all(&hidden).unwrap();
+        BEFORE_READ_DIR.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path| {
+                (path == hidden).then(|| std::io::ErrorKind::PermissionDenied.into())
+            }));
+        });
+        let result = files(root.path());
+        BEFORE_READ_DIR.with(|hook| *hook.borrow_mut() = None);
+        assert_eq!(result.unwrap_err().code, Code::Internal);
     }
 
     #[cfg(windows)]
