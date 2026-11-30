@@ -27,6 +27,18 @@ Outcomes: LOG.md is gone and each of its decisions is findable in the spec that 
 
 Touches: `dev/`, `host/` (tests and TECHNICAL wording), `install/` (TECHNICAL 3.4.2 wording, tests), `app/` (one test rename from #238; CI checks it, since the Codex cloud cannot build `app/`), the specs LOG.md's lines name, `factory/decisions/LOG.md`. Constraints: no interface, format or flag change; no weaker check; a known limit keeps its meaning when moved. Protects: *polish*, #62 *core*. Boundary: none moves, so no adversary.
 
+### S210: Alice signs in with ChatGPT on her own machine, with no registration by anyone (main line)
+
+Sketched 2026-11-30 by Deputy Scissors on the human's "Yes, sketch it" (relayed from the sync session): it unblocks JF1-3's real review run in watane-factory. Builder claude by rule 4 (`app/`: the Codex cloud cannot build it), reviewer codex (GPT-6 Sol). Beside S209: no shared file (S209 edits `app/tests/it/manage.rs`, `host/TECHNICAL.md`, `host/tests/it/streams.rs`; this slice edits none of them). spec-check not run: one section (app 19.1) and app Q12, both rewritten by this slice's first task with spec-change.
+
+Story: Alice, on Plus or Pro, opens Settings > ChatGPT and clicks Sign in with ChatGPT. Her browser asks her to name and allow watane; she does, and Settings shows `Signed in with ChatGPT` with her plan. A mod with the `openai` account then streams a reply on her plan. Nobody registered a client for watane: OpenAI's self-serve flow for locally run open-source apps issues one to her own install (developers.openai.com/siwc, token-sharing-open-source).
+
+Facts (checked 2026-11-30 against main and OpenAI's pages): `app/src/chatgpt.rs` has `CLIENT_ID = ""` and Settings says the sign-in needs Watane's registration; app TECHNICAL Q12 calls the registration the human's and says nothing waits on it (wrong: JF1-3 waits). The flow: first sign-in sends `client_id=dynamic_agent_client`, `agent_name_hint` and a persisted opaque `ext_agent_host_id` (`urn:uuid:<v4>`, one per install); the callback returns an issued `oaiapp_...` client id, kept per ChatGPT account and used for exchange, refresh and later sign-ins (a later callback with another client id is refused). No client secret, no API key. Redirect `http://127.0.0.1:<port>/auth/callback` (never `localhost`; the first registration on a fixed port, later ones any port; the path must match exactly). Scopes `openid profile email offline_access resource.invoke chatgpt.tokens.use.direct` with `resource=https://api.openai.com/v1` (also on refresh, which rotates the refresh token); the grant of `chatgpt.tokens.use.direct` is checked before the account counts as signed in. Host 19.4 already binds the `openai` account to exactly `POST https://api.openai.com/v1/responses` and `GET https://api.openai.com/v1/models`: no boundary widens.
+
+Outcomes: (1) with the stand-in issuer (`WATANE_APP_OPENAI_ISSUER`, dev's scripted issuer taught the dynamic registration), a first sign-in registers, stores the issued client id and host id, and Settings shows the plan; a second sign-in reuses them; (2) a grant without `chatgpt.tokens.use.direct`, an `access_denied`, a callback with a different client id, or a callback with no issued id writes nothing and says why in Settings; (3) refresh sends the issued client id and `resource` and keeps the rotated refresh token; (4) app TECHNICAL 19.1 and Q12 say all this (Q12 closed: no registration by the human); (5) a Mac probe by the deputy, with the human signing in: a real sign-in and one real `openai` stream reply. CI green on all three OSes.
+
+Touches: `app/src/chatgpt.rs`, `app/src/commands.rs`, the Settings group, `app/TECHNICAL.md` (19.1, Q12), new `app/tests/it/` files, `dev/` (scripted issuer). Constraints: no cloud test calls OpenAI (Human answers, 2026-11-25); the account file keeps mode 0600 and gains the issued client id and host id (a format version bump, read old files as signed out); the token stays out of logs, items and URLs; the PKCE, `state` and `nonce` checks stay. Boundary: sign-in (spec/TECHNICAL 6), so the adversary runs. Waits on the human: the fixed callback path (Waiting on the human, SIWC-PATH) before the build starts. Mac only: outcome 5, a deputy probe, no CI job (it needs the human's sign-in).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -47,6 +59,8 @@ that subsystem's next slice a test-cost slice.
 | pkg | 8 s | not measured | main `393ae6c` (MAIN PASS), integration binary, load ~10 to 17 |
 
 ## Waiting on the human
+
+- **SIWC-PATH (needed by S210, now; weakens a check).** App 19.1 puts the callback on a path of 16 random bytes that only the attempt knows. OpenAI's self-serve sign-in requires the exact path `/auth/callback`, and a fixed port for the first registration. Options: (a) take `/auth/callback`, keep PKCE (S256), `state` and `nonce`; a local process that wins the port race may see the code but cannot exchange it without the verifier (rec); (b) keep the random path and give up self-serve (back to a registration by the human, which OpenAI offers only by an interest form for apps not run locally). Undo: (a) one constant.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
   (budget 10%, which S96 applies to the no-write run). Options: (a) keep "durable first" (19.6) and
