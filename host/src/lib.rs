@@ -897,6 +897,23 @@ mod tests {
     }
 
     #[test]
+    fn d002_a_preview_install_sends_reload_only_to_the_mods_it_enabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let folders = [fixture("counter"), fixture("echo")];
+        host.install_folders(&folders, 0).unwrap();
+        let counter = LocalName::parse("counter").unwrap();
+        host.disable(&counter).unwrap();
+        let mut rx = host.bus.publication().subscribe();
+        host.install_folders(&folders, 0).unwrap();
+        let mut sent = vec![];
+        while let Ok((local, message)) = rx.try_recv() {
+            sent.push((local.to_string(), message.to_string()));
+        }
+        assert_eq!(sent, [("counter".to_owned(), bus::RELOAD.to_owned())]);
+    }
+
+    #[test]
     fn s126_remove_times_out_while_the_mod_call_lock_is_held() {
         let dir = tempfile::tempdir().unwrap();
         let limits = Limits {

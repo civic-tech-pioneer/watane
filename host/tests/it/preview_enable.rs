@@ -1,4 +1,4 @@
-//! D002 (TECHNICAL 4.2, 11): a preview's install enables every mod it was given.
+//! D002 (TECHNICAL 4.3, 11): a preview's install enables every mod it was given.
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use serde_json::{Value, json};
