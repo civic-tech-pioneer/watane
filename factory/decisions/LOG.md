@@ -40,129 +40,47 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
   one default method. Built in S84.
 - The human (2026-11-16) answered step 10's questions (host/TECHNICAL 18): Q28 (a) every removal is a
   request; Q29 (a) enable is a request; Q33 (a) as for every grant.
-- S43: `share::fork` takes the ReleaseRef (a `Package` has none; dev TECHNICAL 12 corrected); the
-  clone gets the `http.lowSpeed` limits; `publish.fork_unavailable` names `<uo>/<un>`; a rerun
-  after a declined first push reports `created: false, forked: false`, because `mod.toml` already
-  names the fork.
 - S48: dist `NothingToUnfollow { channel }` (unfollow only); DD-34: a provider base ends the reads
   only when its stored view then holds the wanted release; host messages show `<fp>/<slug>` (the
   JSON `missing` keeps the full key); candidates sort by natural order.
 - S45: `HostError::AmbiguousProvider { consumer, provider, candidates }`; `DistError::NotFollowed
   { channel, local_only }`; dist DD-31 to 33 (hint bases in trust order, stop at the first Current
   or Behind; the no-record cache-hit link is the first base in trust order).
-- S40: `new --from` runs no gh; the fork uses the forks REST API (`gh repo fork` refuses `--remote`
-  with a repository argument and silently renames an existing fork); an unfinished fork of the
-  right parent is adopted; tags are the ReleaseRef; `--push` always needs gh (W30); a failed push
-  is finished with the commands in `publish.push_failed`, not a rerun.
-- S40 (the human, 2026-11-13): step 6 uses real GitHub forks. `new --from` clones and verifies
-  (no gh); the derived mod's first `publish --push` runs `gh repo fork`, pushes to its own default
-  branch; S40's own-repository path stays as the fallback (fork exists, upstream gone, no upstream).
-- S39: app 503 `unavailable` -> `env.host_not_running` (exit 3); other app 5xx -> new `host.failed`
-  (Refused, exit 4); 4xx stays `host.refused`. Every 10.1 answer check -> `host.refused [bad_answer]`
-  with an "update the watane app" fix. dev maps pkg's "defined in two locations" for its own
-  package to the own-package violation (no pkg change). All in dev TECHNICAL.
-- S36: dev reads only the key and slug of a link text (dev cannot depend on dist's Link); the app
-  validates the link (dev 10.1). fake.json `fetch` is keyed by link text or ReleaseRef, values
-  {release, package path}; an unknown key gets 409 `fetch_refused`; fake.json `providers` goes into
-  the publish answer (dev 15.3). `ac10_endless_test` split: the default suite asserts code and
-  message with a 60 s guard, the timing test keeps 7 s. S33's spec debt fixed (pkg 4.7, dev 2.4).
 - S34: new `HostError::BadRequest` (`bad_request`, 400) for an invalid bind. 4.5: a bind's `to` must
   be installed or in the same plan; at most one bind per consumer and provider; remove never fails
   on a link (the provider stays unbound), a plan still refuses ambiguity.
-- S33: the 30 s publish was the cold Rust build and test pipeline, not dev (a warm one takes 4 to 6
-  s). `search` accepts `--dir`, ignores it, and hides it from its help. Generic app-error fix: "The
-  watane app could not complete this command; ask the person to check the watane app".
-- S31: pkg owns two fixed messages, the pkg/dev interface: `deps.json lists mods:<slug> but
-  wit/world.wit imports none of its interfaces` and `deps.json lists this mod itself as
-  mods:<slug>` (own wins, one violation); dev's WIT reader is gone. `fake-watane` answers
-  `/api/search` with fake.json `"search"`, default `{"indexes":0,"results":[]}`.
-- S30: `publish.version_exists` keeps its code and exit 1; the release and link go into `result`
-  (2.3 allows a result on a failure). `local_dependency` does not query the app (DEV-S-30: the host
-  receives no request). `link: none yet` applies to publish's link only; the global `null ->
-  missing` rule stays.
-- S24: dev TECHNICAL 14: dev checks the release list after the status check and before
-  the build (`publish.version_exists`, class 1, with the existing link). A late approval is handled
-  by the rerun reporting the release; host is untouched. Builder progress is one `building <slug>`
-  line; text mode prints object lists with indexed keys (`pages.0.slug`).
 - S1: the host installs a folder by copy with a temporary package digest until pkg `pack` lands
   (host §15, Q12); only throwaway preview homes store it.
 - S1: host recovery restores a committed `.old` mod before deleting leftovers (Q13); the home lock
   is held before the marker is created (Q14).
-- S1: `run.json` means "listening"; only the ready line means "initial mods installed".
-- S1: `serve --stop` finds the preview by the mod path's hash alone, so it works on a broken or
-  deleted mod folder.
 - S2: `Host::open(home, Limits)` until home mode; `Caller` is only `Page`; no depth or hop limits yet.
 - S2: event imports are linked as no-ops until S3; the storage grant check inside state waits for
   `revoke`.
 - S2: install copies `logic.wasm` with the folder, then `check_component` and compile; mods with
   calls or subscriptions to other mods are refused until links land.
 - S2: the engine turns Wasm threads off and refuses shared memory (host Q15 to Q17).
-- S2: `serve` runs check and build only; the outside-read check and reproducible bytes wait
-  (`ponytail`).
 - S3: events reach only the emitter's own pages (`changed` and the events); subscribers wait for
   links. The page bus lives in `Host` (broadcast, 1024). host adds `tokio-stream` 0.1 for SSE.
 - S3: the outbox holds JSON, not WIT values with hops (host Q18; revisit with subscribers).
 - S3: ending streams on disable or remove, and hop and delivery limits, wait (host §15 S3 cut).
 - S3: pages reload only when the package id changes.
-- S4: `serve` runs the whole `test` pipeline first; failing tests start no preview and leave a
-  running one alone.
-- S4: unit tests keep typed WASI instances linked (wasmtime 48's `define_unknown_imports_as_traps`
-  breaks resource identities); non-WASI imports trap; TCP, UDP and name lookup are off.
-- S4: `Harness` has only `call`; `deliver` joins with links (step 2), `functions()` with S5.
-- S4: the outside-read check on unit-test builds stays deferred with DEV-S-10 (S8).
 - S5: `Host` gains only `functions`, `set_toolset`, `issue_token`, `end_token`, `Served::mcp_url`;
   `remove_toolset`, `toolsets`, `tokens` wait for the app. `set_toolset("preview")` is `bad_name`
   in every home. `/mcp/<toolset>` is on the API host names with a 1 MiB body limit.
 - S5: `Host::functions` is the listing; `Harness::functions` waits for `test.uncovered`.
   wit-parser is pinned `=0.254.2` (the version in `Cargo.lock`).
-- S5: `serve`'s `next` is `watane-dev test --json` only when the test pipeline fails.
-- S6: `fake-watane` moves to step 2; only the home-host scenarios (S-25 to 31) need it.
-- S8: dev scans and clears both `<crate>.d` and `<crate>-*.d`, and touches the copied crate root
-  so cargo writes fresh dep-info; only the mod crate rebuilds.
 - S8: the host unpacks into a new `staging/<hex>/mod/`; the link refusal still runs before pack.
 - S9: the program runs participant homes (`--home`, `Mode { Home, Preview }`); until the app's
   Confirm lands, a home acts as "no app": installs that need confirmation are 403 `refused`.
   No-arg `watane` opens the default home on port 47341 (host 15 "S9 cut", Q22).
 - S9: repeated `Host` headers are 421; a missing page file is 404 on any method; the connection
   closes after a body-size refusal (host 8.1 to 8.3, Q21).
-- S6: doctor's `next` is `watane-dev new <slug> --json` with no gaps, else `watane-dev doctor --json`;
-  a missing vendor folder's fix is `<abs dev>/scripts/vendor.sh` in doctor, `test` and `serve`.
-- S6: a refused `serve` warns `preview.previous` when a preview of that folder still answers.
 - S10: host Q10 verified for WKWebView (`::1`
   works); WebKitGTK still open (stage F).
 - S11: host fixture `list` renamed `shelf` (`list` is a WIT keyword, refused as a slug).
 - S11: host links, missing providers, cycles and order are built on the preview `install_folders`
   path only; `Host::plan`, `Source` and confirmation stay with app stage B (S12).
 - S11: no global call lock: per-mod call locks plus per-emitter ordered delivery.
-- S11: `Harness::deliver(function, args)` takes `<short iface>.<fn>` of a subscription export,
-  caller `mod:<provider slug>`. `changed` goes only to mods whose state bytes changed.
-- S11: serve `next`: success gives the served mod's own page (the last entry, providers come
-  first), null when it has no page; an `env.*` refusal gives `watane-dev doctor --json`; a
-  provider's failure gives `watane-dev test --json --dir <provider>`.
-- S13: dev tests share one warm cache folder per test binary (a copy at a new path builds cold:
-  the path is in the rustflags). A command test may be removed once a unit test proves its rule;
-  5 were, each named in TECHNICAL 15.2's replacement table. DEV-S-27 to 31 are marked planned.
-- S23: `add` reads a relative provider from the current folder; when it is not a mod, `usage.provider`
-  names the canonical path and this rule. The declined-install text says `--wait <seconds>`. The
-  build progress line goes to stderr before every mod build (release and unit).
 - S21b: host recovery repacks a release-installed folder with `pack(dir, true)` (source kept); local
   mods still `pack(dir, false)` (host Q26). Restoring the same key again is idempotent; a different key into a home that
   has published is refused.
-- S21c: dist error texts use `escape_debug()` with no Debug quotes, and a variant never prints its
-  own `source()` (`Io` shows only its path; `Log`, `Package`, `Release` transparent; dist TECHNICAL
-  3.1). dev `publish` checks local providers, host status, the pipeline,
-  pack, then posts. DEV-S-31 for a logic mod is `slow:`; the default suite proves `--no-source`
-  with a page-only package. The template guide does not mention publish (cap; `--help` covers it).
-- S47: a mod with `logic.wasm` and no `logic/Cargo.toml` is prebuilt (dev TECHNICAL 7.1, 10.2
-  step 5): `test`, `serve` and `publish` skip the build and unit tests, keep the wasm and run the
-  contract tests against it; `result.build` and `result.unit` are null. This reverses S11's
-  stale-wasm rule (`contract::ac5_s11_test_rejects_stale_wasm_without_manifest` became
-  `ac5_s47_test_accepts_prebuilt_wasm_without_manifest`). Deriving under a new slug keeps the wasm
-  and warns `new.prebuilt_renamed` rather than refusing the rename, which would break J5.
-- S42: the GitHub fork (the forks API, branch `watane`, `publish.fork_unavailable`) stays in dev
-  stage 11 (S43), as the build plan and DEV-S-50/51 have it, against the S42 sketch: its tests need
-  S43's clone folder. In S42 a derived mod gets a plain new repository (`forked: false`, no warning).
-- S42: a prebuilt mod (a `logic.wasm`, no `logic/Cargo.toml`) commits its `logic.wasm`; a built one
-  does not (dev 10.4.1 step 6, section 11). This answers S47's watch item.
-- S42: the `publish.push_failed` fix is the failed command and the rest of its list, with no
-  "Fix the cause" prefix; the message reads `<command> failed: <stderr>` (dev 2.2, 10.4.1).

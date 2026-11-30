@@ -131,6 +131,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 | DEV-S-20 | a mod with a logic part and no `tests/*.json` | `test --json` | exit 1; error `mod.no_contract_tests`. |
 | DEV-S-21 | a tested template mod | `serve --json` | exit 0; a GET of `result.pages[0].url` returns the bytes of `ui/index.html`; an MCP `tools/list` with `result.mcp.token` lists the calls of the mod. |
 | DEV-S-22 | a running preview where `api.add` was called once | change `ui/index.html`, `serve --json` again | the page returns the new bytes; `api.get` returns 1; `result.reused` is true. |
+| DEV-S-68 | a running preview whose mod was disabled through a manager mod after `api.add` was called once | `serve --json` again | the page answers and `api.get` returns 1. |
 | DEV-S-23 | a running preview | `serve --stop --json` | exit 0; the API address refuses connections; the preview home is gone. |
 | DEV-S-24 | `WATANE_BIN` names a missing file | `serve --json` | exit 3; error `env.watane_missing`. |
 | DEV-S-25 | two template mods `a` and `b` | in `b`: `add ../a --json` | `wit/deps/a/world.wit` equals `a/wit/world.wit`; `deps.json` is `{"mods:a": null}`; `result.imports` holds `import mods:a/api@0.1.0;`; `result.subscriptions` holds `export mods:a/changes@0.1.0;`. |
