@@ -1011,23 +1011,7 @@ fn s201_inconsistent_receipts_get_no_moved_home_line() {
                 })
                 .collect(),
             "unknown_folder" => format!("{text}resolved Library /elsewhere/Library\n"),
-            "bad_suffix" => {
-                // The receipt records physical folders; on macOS /var resolves through /private.
-                let mut changed = false;
-                let altered: String = text
-                    .lines()
-                    .map(|line| {
-                        if line.starts_with("resolved .local/bin ") {
-                            changed = true;
-                            "resolved .local/bin /elsewhere/bin\n".to_string()
-                        } else {
-                            format!("{line}\n")
-                        }
-                    })
-                    .collect();
-                assert!(changed, "fixture must have a resolved .local/bin line");
-                altered
-            }
+            "bad_suffix" => format!("{text}resolved .local/bin /elsewhere/bin\n"),
             "no_paths" => text
                 .lines()
                 .filter(|line| !line.starts_with("path "))
@@ -2504,4 +2488,41 @@ fn regress_s201_same_home_by_physical_name_is_not_called_moved() {
     let status = case(&units, "status");
     assert!(status.out.contains("leftover:"), "{status:?}");
     assert!(!status.out.contains("Next:"), "{status:?}");
+}
+
+/// S201: a home installed with no link, now reached through a new link, was neither moved nor copied.
+#[test]
+fn regress_s201_same_home_through_new_link_is_not_called_moved() {
+    let fx = Fx::new();
+    let home = fx.installed_home("real-home");
+    symlink(fx.root.path(), fx.root.path().join("alias")).expect("link");
+    let dead = dead_pid();
+    write_file(&home.join(format!(".local/bin/watane.new.{dead}")), "stale");
+    let before = snapshot(&home);
+    let units = table(
+        &fx,
+        "",
+        &[
+            (
+                "install".to_string(),
+                "HOME=$ROOT/alias/real-home; check_home; set_entries; RELEASE=0.1.0; check_foreign"
+                    .to_string(),
+            ),
+            (
+                "status".to_string(),
+                "HOME=$ROOT/alias/real-home; check_home; set_entries; do_status".to_string(),
+            ),
+        ],
+    );
+    for name in ["install", "status"] {
+        let u = case(&units, name);
+        assert!(
+            !u.err.contains("this home was moved or copied"),
+            "{name}: {u:?}"
+        );
+    }
+    let status = case(&units, "status");
+    assert!(status.out.contains("leftover:"), "{status:?}");
+    assert!(!status.out.contains("Next:"), "{status:?}");
+    assert_eq!(snapshot(&home), before);
 }

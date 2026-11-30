@@ -940,7 +940,7 @@ EOF
     fi
   done
   # A different spelling of this physical home is not a move or copy.
-  if [ -n "$ro_physical" ] && [ "$ro_physical" = "$HOME_R" ]; then
+  if [ "${ro_physical:-$ro_home}" = "$HOME_R" ]; then
     RO_ALIAS=1
     return 1
   fi
