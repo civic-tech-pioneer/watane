@@ -1,6 +1,6 @@
 //! Sign in with ChatGPT through a one-shot native OpenID Connect flow (TECHNICAL 19.1).
 
-use crate::accounts::OpenAi;
+use crate::accounts::{OpenAi, Tokens};
 use crate::{CmdError, words};
 use axum::Router;
 use axum::extract::{Query, Request, State};
@@ -20,42 +20,49 @@ use tauri::Url;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-// Q12: the client ID and plan scope await Watane's registration with OpenAI.
-const CLIENT_ID: &str = "";
 const ISSUER: &str = "https://auth.openai.com";
-const SCOPES: &[&str] = &["openid", "offline_access"];
+/// The client id that asks OpenAI to issue this install its own (19.1, Registration).
+const DYNAMIC_CLIENT: &str = "dynamic_agent_client";
+const ISSUED_CLIENT_PREFIX: &str = "oaiapp_";
+const AGENT_NAME_HINT: &str = "watane";
+const REGISTRATION_PORT: u16 = 1455;
+/// The exact path OpenAI requires (SIWC-PATH).
+const CALLBACK_PATH: &str = "/auth/callback";
+const RESOURCE: &str = "https://api.openai.com/v1";
+const USE_DIRECT_SCOPE: &str = "chatgpt.tokens.use.direct";
+const SCOPES: &[&str] = &[
+    "openid",
+    "profile",
+    "email",
+    "offline_access",
+    "resource.invoke",
+    USE_DIRECT_SCOPE,
+];
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(15);
 const HTTP_BODY_LIMIT: usize = 1024 * 1024;
 const ID_TOKEN_LEEWAY: u64 = 60;
 
-struct Provider {
+pub(crate) struct Provider {
     issuer: Url,
     issuer_id: String,
-    client_id: &'static str,
-    scopes: &'static [&'static str],
+    /// The port a registration listens on; 0 is any free port (the stand-in).
+    registration_port: u16,
     allow_loopback_http: bool,
 }
 
 impl Provider {
-    fn configured() -> Result<Self, CmdError> {
+    pub(crate) fn configured() -> Result<Self, CmdError> {
         #[cfg(feature = "driver")]
         if let Ok(issuer) = std::env::var("WATANE_APP_OPENAI_ISSUER") {
             return Self::stand_in(&issuer);
         }
-        if CLIENT_ID.is_empty() {
-            return Err(CmdError::new(
-                "unavailable",
-                words::CHATGPT_REGISTRATION_REQUIRED,
-            ));
-        }
-        Self::new(ISSUER, CLIENT_ID, SCOPES, false)
+        Self::new(ISSUER, REGISTRATION_PORT, false)
     }
 
     fn new(
         issuer: &str,
-        client_id: &'static str,
-        scopes: &'static [&'static str],
+        registration_port: u16,
         allow_loopback_http: bool,
     ) -> Result<Self, CmdError> {
         let parsed = Url::parse(issuer)
@@ -63,8 +70,7 @@ impl Provider {
         let provider = Self {
             issuer: parsed,
             issuer_id: issuer.to_owned(),
-            client_id,
-            scopes,
+            registration_port,
             allow_loopback_http,
         };
         if provider.issuer.query().is_some() || !provider.valid_endpoint(&provider.issuer) {
@@ -77,13 +83,8 @@ impl Provider {
     }
 
     #[cfg(any(test, feature = "driver"))]
-    fn stand_in(issuer: &str) -> Result<Self, CmdError> {
-        Self::new(
-            issuer,
-            "watane-test",
-            &["openid", "offline_access", "plan.read"],
-            true,
-        )
+    pub(crate) fn stand_in(issuer: &str) -> Result<Self, CmdError> {
+        Self::new(issuer, 0, true)
     }
 
     fn valid_endpoint(&self, url: &Url) -> bool {
@@ -122,8 +123,7 @@ struct Attempt {
 
 impl Attempt {
     fn new(port: u16) -> Result<Self, CmdError> {
-        let path = random_hex()?;
-        let redirect = Url::parse(&format!("http://127.0.0.1:{port}/{path}"))
+        let redirect = Url::parse(&format!("http://127.0.0.1:{port}{CALLBACK_PATH}"))
             .map_err(|e| CmdError::new("io", e.to_string()))?;
         Ok(Self {
             redirect,
@@ -133,20 +133,31 @@ impl Attempt {
         })
     }
 
-    fn authorization_url(&self, provider: &Provider, mut url: Url) -> Result<Url, CmdError> {
+    /// `client_id` is the issued one, or `DYNAMIC_CLIENT` with the `host_id` of a registration.
+    fn authorization_url(
+        &self,
+        client_id: &str,
+        registration_host: Option<&str>,
+        mut url: Url,
+    ) -> Result<Url, CmdError> {
         let challenge =
             URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, self.verifier.as_bytes()));
-        let scopes = provider.scopes.join(" ");
-        let pairs = [
+        let scopes = SCOPES.join(" ");
+        let mut pairs = vec![
             ("response_type", "code"),
-            ("client_id", provider.client_id),
+            ("client_id", client_id),
             ("redirect_uri", self.redirect.as_str()),
             ("scope", scopes.as_str()),
+            ("resource", RESOURCE),
             ("code_challenge", challenge.as_str()),
             ("code_challenge_method", "S256"),
             ("state", self.state.as_str()),
             ("nonce", self.nonce.as_str()),
         ];
+        if let Some(host_id) = registration_host {
+            pairs.push(("agent_name_hint", AGENT_NAME_HINT));
+            pairs.push(("ext_agent_host_id", host_id));
+        }
         if url
             .query_pairs()
             .any(|(name, _)| pairs.iter().any(|(key, _)| name == *key))
@@ -165,6 +176,22 @@ fn random<const N: usize>() -> Result<[u8; N], CmdError> {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).map_err(|e| CmdError::new("io", e.to_string()))?;
     Ok(bytes)
+}
+
+/// `urn:uuid:<v4>`, the id of this install at OpenAI (19.1).
+fn new_host_id() -> Result<String, CmdError> {
+    let mut b = random::<16>()?;
+    b[6] = b[6] & 0x0f | 0x40;
+    b[8] = b[8] & 0x3f | 0x80;
+    let hex: String = b.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok(format!(
+        "urn:uuid:{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    ))
 }
 
 fn random_hex() -> Result<String, CmdError> {
@@ -279,9 +306,18 @@ struct CallbackQuery {
     state: String,
     code: Option<String>,
     error: Option<String>,
+    client_id: Option<String>,
 }
 
-fn callback_code(uri: &Uri, expected: &str) -> Result<String, CmdError> {
+/// The authorization code and the client id of a callback.
+type CallbackAnswer = (String, String);
+
+/// The code and the client id of the answer: the kept one, or the issued one of a registration.
+fn callback_code(
+    uri: &Uri,
+    expected: &str,
+    kept_client: Option<&str>,
+) -> Result<CallbackAnswer, CmdError> {
     let Query(answer) = Query::<CallbackQuery>::try_from_uri(uri)
         .map_err(|_| CmdError::new("bad_input", "The sign-in answer could not be read."))?;
     if !bool::from(answer.state.as_bytes().ct_eq(expected.as_bytes())) {
@@ -315,16 +351,26 @@ fn callback_code(uri: &Uri, expected: &str) -> Result<String, CmdError> {
             words::chatgpt_sign_in_refused(error),
         ));
     }
-    answer
-        .code
-        .filter(|code| !code.is_empty())
-        .ok_or_else(|| CmdError::new("bad_input", "The sign-in answer had no authorization code."))
+    let code = answer.code.filter(|code| !code.is_empty()).ok_or_else(|| {
+        CmdError::new("bad_input", "The sign-in answer had no authorization code.")
+    })?;
+    let client = match (kept_client, answer.client_id) {
+        (Some(kept), None) => kept.to_owned(),
+        (Some(kept), Some(client)) if client == kept => client,
+        (Some(_), Some(_)) => {
+            return Err(CmdError::new("bad_input", words::CHATGPT_OTHER_CLIENT));
+        }
+        (None, Some(client)) if client.starts_with(ISSUED_CLIENT_PREFIX) => client,
+        (None, _) => return Err(CmdError::new("bad_input", words::CHATGPT_NO_CLIENT)),
+    };
+    Ok((code, client))
 }
 
 struct ListenerState {
     path: String,
     expected_state: String,
-    answer: Mutex<Option<oneshot::Sender<Result<String, CmdError>>>>,
+    kept_client: Option<String>,
+    answer: Mutex<Option<oneshot::Sender<Result<CallbackAnswer, CmdError>>>>,
 }
 
 struct CloseCallbackOnDrop(Arc<ListenerState>);
@@ -352,7 +398,11 @@ async fn callback(State(state): State<Arc<ListenerState>>, request: Request) -> 
         return reject();
     };
     let result = if request.method() == Method::GET {
-        callback_code(request.uri(), &state.expected_state)
+        callback_code(
+            request.uri(),
+            &state.expected_state,
+            state.kept_client.as_deref(),
+        )
     } else {
         Err(CmdError::new(
             "bad_input",
@@ -371,12 +421,17 @@ async fn callback(State(state): State<Arc<ListenerState>>, request: Request) -> 
         .into_response()
 }
 
-async fn wait_for_callback(listener: TcpListener, attempt: &Attempt) -> Result<String, CmdError> {
+async fn wait_for_callback(
+    listener: TcpListener,
+    attempt: &Attempt,
+    kept_client: Option<&str>,
+) -> Result<CallbackAnswer, CmdError> {
     let (answer, receive) = oneshot::channel();
     let (finished, result) = oneshot::channel();
     let state = Arc::new(ListenerState {
         path: attempt.redirect.path().to_owned(),
         expected_state: attempt.state.clone(),
+        kept_client: kept_client.map(str::to_owned),
         answer: Mutex::new(Some(answer)),
     });
     let _close = CloseCallbackOnDrop(Arc::clone(&state));
@@ -407,6 +462,14 @@ struct TokenResponse {
     access_token: String,
     refresh_token: String,
     id_token: String,
+    scope: String,
+    expires_in: u64,
+}
+
+#[derive(Deserialize)]
+struct RefreshResponse {
+    access_token: String,
+    refresh_token: Option<String>,
     expires_in: u64,
 }
 
@@ -450,7 +513,13 @@ struct Claims {
     exp: u64,
     nonce: String,
     sub: String,
-    plan: String,
+    #[serde(rename = "https://api.openai.com/auth")]
+    auth: Option<AuthClaim>,
+}
+
+#[derive(Deserialize)]
+struct AuthClaim {
+    chatgpt_plan_type: Option<String>,
 }
 
 fn id_token_error(cause: &str) -> CmdError {
@@ -496,10 +565,11 @@ fn check_token(
     agent: &ureq::Agent,
     provider: &Provider,
     jwks: &Url,
+    client_id: &str,
     nonce: &str,
     token: &str,
     now: Duration,
-) -> Result<Claims, CmdError> {
+) -> Result<(Claims, String), CmdError> {
     let (signed, encoded_signature) = token
         .rsplit_once('.')
         .ok_or_else(|| id_token_error("invalid format"))?;
@@ -551,16 +621,11 @@ fn check_token(
         return Err(id_token_error("the issuer did not match"));
     }
     let audience_ok = match &claims.aud {
-        Audience::One(audience) => audience == provider.client_id,
+        Audience::One(audience) => audience == client_id,
         // Watane registers a single audience. There are no other trusted audiences.
-        Audience::Many(audiences) => audiences.len() == 1 && audiences[0] == provider.client_id,
+        Audience::Many(audiences) => audiences.len() == 1 && audiences[0] == client_id,
     };
-    if !audience_ok
-        || claims
-            .azp
-            .as_deref()
-            .is_some_and(|azp| azp != provider.client_id)
-    {
+    if !audience_ok || claims.azp.as_deref().is_some_and(|azp| azp != client_id) {
         return Err(id_token_error("the audience did not match"));
     }
     if claims.exp <= now.as_secs().saturating_sub(ID_TOKEN_LEEWAY) {
@@ -569,33 +634,66 @@ fn check_token(
     if !bool::from(claims.nonce.as_bytes().ct_eq(nonce.as_bytes())) {
         return Err(id_token_error("the nonce did not match"));
     }
-    if claims.sub.is_empty() || claims.plan.is_empty() {
+    let plan = claims
+        .auth
+        .as_ref()
+        .and_then(|auth| auth.chatgpt_plan_type.clone())
+        .unwrap_or_default();
+    if claims.sub.is_empty() || plan.is_empty() {
         return Err(id_token_error("the subject or plan was empty"));
     }
-    Ok(claims)
+    Ok((claims, plan))
 }
 
 fn clock_error(error: SystemTimeError) -> CmdError {
     CmdError::new("io", error.to_string())
 }
 
+fn agent(provider: &Provider) -> ureq::Agent {
+    let mut config = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .https_only(!provider.allow_loopback_http)
+        .http_status_as_error(false)
+        .timeout_global(Some(HTTP_TIMEOUT));
+    if provider.allow_loopback_http {
+        config = config.proxy(None);
+    }
+    config.build().new_agent()
+}
+
+fn expiry_ms(now: Duration, expires_in: u64) -> Result<u64, CmdError> {
+    now.checked_add(Duration::from_secs(expires_in))
+        .and_then(|expiry| u64::try_from(expiry.as_millis()).ok())
+        .ok_or_else(|| CmdError::new("bad_input", "The OpenID token expiry is out of range."))
+}
+
+/// The tokens and the `sub` of a code exchange (19.1, steps 4 and 5).
 fn exchange(
     agent: &ureq::Agent,
     provider: &Provider,
     discovery: &Discovery,
     attempt: &Attempt,
     code: &str,
-) -> Result<OpenAi, CmdError> {
+    client_id: &str,
+) -> Result<(String, Tokens), CmdError> {
     let token: TokenResponse = http_json(
         agent.post(discovery.token.as_str()).send_form([
             ("grant_type", "authorization_code"),
             ("code", code),
             ("redirect_uri", attempt.redirect.as_str()),
-            ("client_id", provider.client_id),
+            ("client_id", client_id),
+            ("resource", RESOURCE),
             ("code_verifier", attempt.verifier.as_str()),
         ]),
         "exchange the OpenID authorization code",
     )?;
+    if !token
+        .scope
+        .split(' ')
+        .any(|scope| scope == USE_DIRECT_SCOPE)
+    {
+        return Err(CmdError::new("bad_input", words::CHATGPT_NO_PLAN_SCOPE));
+    }
     if token.access_token.is_empty() || token.refresh_token.is_empty() || token.expires_in == 0 {
         return Err(CmdError::new(
             "bad_input",
@@ -605,69 +703,167 @@ fn exchange(
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(clock_error)?;
-    let claims = check_token(
+    let (claims, plan) = check_token(
         agent,
         provider,
         &discovery.jwks,
+        client_id,
         &attempt.nonce,
         &token.id_token,
         now,
     )?;
-    let expires_at = now
-        .checked_add(Duration::from_secs(token.expires_in))
-        .and_then(|expiry| u64::try_from(expiry.as_millis()).ok())
-        .ok_or_else(|| CmdError::new("bad_input", "The OpenID token expiry is out of range."))?;
-    Ok(OpenAi {
-        version: 1,
-        access_token: token.access_token,
-        refresh_token: token.refresh_token,
-        expires_at,
-        sub: claims.sub,
-        plan: claims.plan,
-    })
+    Ok((
+        claims.sub,
+        Tokens {
+            access_token: token.access_token,
+            refresh_token: token.refresh_token,
+            expires_at: expiry_ms(now, token.expires_in)?,
+            plan,
+        },
+    ))
 }
 
 async fn run(
     provider: Provider,
+    kept: Option<OpenAi>,
     open_browser: impl FnOnce(&Url) -> Result<(), CmdError> + Send + 'static,
 ) -> Result<OpenAi, CmdError> {
     let (agent, provider, discovery) = tokio::task::spawn_blocking(move || {
-        let mut config = ureq::Agent::config_builder()
-            .max_redirects(0)
-            .https_only(!provider.allow_loopback_http)
-            .timeout_global(Some(HTTP_TIMEOUT));
-        if provider.allow_loopback_http {
-            config = config.proxy(None);
-        }
-        let agent = config.build().new_agent();
+        let agent = agent(&provider);
         let discovery = discover(&agent, &provider)?;
         Ok::<_, CmdError>((agent, provider, discovery))
     })
     .await
     .map_err(|e| CmdError::new("io", e.to_string()))??;
 
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+    let registering = kept.is_none();
+    let host_id = match &kept {
+        Some(kept) => kept.host_id.clone(),
+        None => new_host_id()?,
+    };
+    let kept_client = kept.as_ref().map(|kept| kept.client_id.as_str());
+    let port = if registering {
+        provider.registration_port
+    } else {
+        0
+    };
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
         .await
-        .map_err(|e| CmdError::new("io", e.to_string()))?;
+        .map_err(|e| match e.kind() {
+            ErrorKind::AddrInUse => CmdError::new("unavailable", words::CHATGPT_PORT_BUSY),
+            _ => CmdError::new("io", e.to_string()),
+        })?;
     let port = listener
         .local_addr()
         .map_err(|e| CmdError::new("io", e.to_string()))?
         .port();
     let attempt = Attempt::new(port)?;
-    let url = attempt.authorization_url(&provider, discovery.authorization.clone())?;
+    let url = attempt.authorization_url(
+        kept_client.unwrap_or(DYNAMIC_CLIENT),
+        registering.then_some(host_id.as_str()),
+        discovery.authorization.clone(),
+    )?;
     // Poll the listener while opening the browser, including test drivers that follow the URL immediately.
-    let (opened, code) = tokio::try_join!(
+    let (opened, (code, client_id)) = tokio::try_join!(
         async {
             tokio::task::spawn_blocking(move || open_browser(&url))
                 .await
                 .map_err(|e| CmdError::new("io", e.to_string()))?
         },
-        wait_for_callback(listener, &attempt),
+        wait_for_callback(listener, &attempt, kept_client),
     )?;
     let () = opened;
-    tokio::task::spawn_blocking(move || exchange(&agent, &provider, &discovery, &attempt, &code))
+    let issued = client_id.clone();
+    let (sub, tokens) = tokio::task::spawn_blocking(move || {
+        exchange(&agent, &provider, &discovery, &attempt, &code, &client_id)
+    })
+    .await
+    .map_err(|e| CmdError::new("io", e.to_string()))??;
+    if kept.is_some_and(|kept| kept.sub != sub) {
+        return Err(id_token_error("another ChatGPT account"));
+    }
+    Ok(OpenAi {
+        version: 2,
+        host_id,
+        client_id: issued,
+        sub,
+        tokens: Some(tokens),
+    })
+}
+
+/// A refresh of the kept sign-in (19.1): the new tokens (the refresh token only when the issuer
+/// sent one), `None` when the issuer refuses it (`invalid_grant`), or the fixed text of a
+/// failure that is not the participant's sign-in.
+pub(crate) struct Refreshed {
+    pub access_token: String,
+    pub refresh_token: Option<String>,
+    pub expires_at: u64,
+}
+
+pub(crate) async fn refresh(
+    provider: Provider,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<Option<Refreshed>, String> {
+    let (client_id, refresh_token) = (client_id.to_owned(), refresh_token.to_owned());
+    tokio::task::spawn_blocking(move || refresh_blocking(&provider, &client_id, &refresh_token))
         .await
-        .map_err(|e| CmdError::new("io", e.to_string()))?
+        .map_err(|_| "network error".to_owned())?
+}
+
+fn refresh_blocking(
+    provider: &Provider,
+    client_id: &str,
+    refresh_token: &str,
+) -> Result<Option<Refreshed>, String> {
+    // Only fixed texts leave this function: a mod reads them (19.1).
+    let agent = agent(provider);
+    let discovery = discover(&agent, provider).map_err(|_| "network error".to_owned())?;
+    let mut response = agent
+        .post(discovery.token.as_str())
+        .send_form([
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh_token),
+            ("client_id", client_id),
+            ("resource", RESOURCE),
+        ])
+        .map_err(|error| match error {
+            ureq::Error::Timeout(_) => "timeout".to_owned(),
+            _ => "network error".to_owned(),
+        })?;
+    let status = response.status();
+    let reader = response
+        .body_mut()
+        .with_config()
+        .limit((HTTP_BODY_LIMIT + 1) as u64)
+        .reader();
+    let body = read_decoded_json::<serde_json::Value>(reader, "refresh the sign-in");
+    if status.is_success() {
+        let answer: RefreshResponse = body
+            .ok()
+            .and_then(|body| serde_json::from_value(body).ok())
+            .filter(|answer: &RefreshResponse| {
+                !answer.access_token.is_empty() && answer.expires_in > 0
+            })
+            .ok_or("issuer answer unreadable")?;
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| "clock error")?;
+        return Ok(Some(Refreshed {
+            access_token: answer.access_token,
+            refresh_token: answer.refresh_token.filter(|token| !token.is_empty()),
+            expires_at: expiry_ms(now, answer.expires_in)
+                .map_err(|_| "issuer answer unreadable")?,
+        }));
+    }
+    let refused = body
+        .ok()
+        .is_some_and(|body| body["error"] == "invalid_grant");
+    if refused {
+        Ok(None)
+    } else {
+        Err(format!("issuer status {}", status.as_u16()))
+    }
 }
 
 async fn with_timeout<T>(
@@ -679,24 +875,35 @@ async fn with_timeout<T>(
         .map_err(|_| CmdError::new("unavailable", "Sign in with ChatGPT timed out."))?
 }
 
+/// `kept` is the registration of this install, if there is one (19.1): without it the sign-in
+/// registers.
 pub(crate) async fn sign_in(
+    kept: Option<OpenAi>,
     open_browser: impl FnOnce(&Url) -> Result<(), CmdError> + Send + 'static,
 ) -> Result<OpenAi, CmdError> {
-    with_timeout(ATTEMPT_TIMEOUT, run(Provider::configured()?, open_browser)).await
+    with_timeout(
+        ATTEMPT_TIMEOUT,
+        run(Provider::configured()?, kept, open_browser),
+    )
+    .await
 }
 
 #[cfg(test)]
+#[allow(
+    dead_code,
+    reason = "each test file uses its part of the issuer stand-in"
+)]
 #[path = "../tests/support/issuer.rs"]
-mod issuer_fixture;
+pub(crate) mod issuer_fixture;
 
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
-    use super::issuer_fixture::{Issuer, TokenFault};
+    use super::issuer_fixture::{ISSUED_CLIENT, Issuer, TokenFault};
     use super::{
-        ATTEMPT_TIMEOUT, Attempt, Provider, callback_code, http_json, read_decoded_json, run,
-        wait_for_callback, with_timeout,
+        ATTEMPT_TIMEOUT, Attempt, OpenAi, Provider, callback_code, http_json, read_decoded_json,
+        run, wait_for_callback, with_timeout,
     };
     use reqwest::{Client, StatusCode};
     use std::io::{self, Cursor, Read, Write};
@@ -820,7 +1027,7 @@ mod tests {
             let uri = format!("/callback?state=expected&error={reason}")
                 .parse()
                 .unwrap();
-            let error = callback_code(&uri, "expected").unwrap_err();
+            let error = callback_code(&uri, "expected", None).unwrap_err();
             assert_eq!(error.code, "bad_input");
             assert_eq!(error.message, message);
         }
@@ -830,17 +1037,140 @@ mod tests {
     async fn ac1_flow_checks_pkce_and_signed_plan_with_rotating_keys() {
         let issuer = Arc::new(Issuer::start());
         let browser = Arc::clone(&issuer);
-        let result = run(Provider::stand_in(&issuer.url).unwrap(), move |url| {
+        let result = run(Provider::stand_in(&issuer.url).unwrap(), None, move |url| {
             browser.follow(url.as_str());
             Ok(())
         })
         .await
         .unwrap();
+        let tokens = result.tokens.unwrap();
         assert_eq!(result.sub, "stand-in-alice");
-        assert_eq!(result.plan, "plus");
-        assert_eq!(result.access_token, "stand-in-access");
-        assert_eq!(result.refresh_token, "stand-in-refresh");
+        assert_eq!(tokens.plan, "plus");
+        assert_eq!(tokens.access_token, "stand-in-access");
+        assert_eq!(tokens.refresh_token, "stand-in-refresh");
         assert_eq!(issuer.jwks_hits(), 2);
+    }
+
+    async fn sign_in_once(
+        issuer: &Arc<Issuer>,
+        kept: Option<OpenAi>,
+    ) -> Result<OpenAi, crate::CmdError> {
+        let browser = Arc::clone(issuer);
+        run(Provider::stand_in(&issuer.url).unwrap(), kept, move |url| {
+            browser.follow(url.as_str());
+            Ok(())
+        })
+        .await
+    }
+
+    #[tokio::test]
+    async fn ac1_registration_asks_for_a_client_and_keeps_the_issued_one() {
+        let issuer = Arc::new(Issuer::start());
+        let account = sign_in_once(&issuer, None).await.unwrap();
+        let asked = &issuer.authorize_requests()[0];
+        assert_eq!(asked["client_id"], "dynamic_agent_client");
+        assert_eq!(asked["agent_name_hint"], "watane");
+        assert_eq!(asked["resource"], "https://api.openai.com/v1");
+        assert_eq!(
+            asked["scope"],
+            "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+        );
+        assert_eq!(asked["code_challenge_method"], "S256");
+        assert_eq!(asked["ext_agent_host_id"], account.host_id);
+        let uuid = account.host_id.strip_prefix("urn:uuid:").unwrap();
+        assert_eq!(uuid.len(), 36);
+        assert_eq!(&uuid[14..15], "4");
+        assert!(asked["redirect_uri"].starts_with("http://127.0.0.1:"));
+        assert!(asked["redirect_uri"].ends_with("/auth/callback"));
+        assert_eq!(account.client_id, ISSUED_CLIENT);
+        let exchange = &issuer.token_requests()[0];
+        assert_eq!(exchange["client_id"], ISSUED_CLIENT);
+        assert_eq!(exchange["resource"], "https://api.openai.com/v1");
+
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("app")).unwrap();
+        let accounts = crate::accounts::Accounts::new(home.path());
+        accounts.keep_openai(&account).unwrap();
+        let path = home.path().join("app/accounts/openai.json");
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["version"], 2);
+        assert_eq!(saved["host_id"], account.host_id);
+        assert_eq!(saved["client_id"], ISSUED_CLIENT);
+        assert_eq!(saved["sub"], "stand-in-alice");
+        assert_eq!(saved["tokens"]["plan"], "plus");
+        assert_eq!(saved["tokens"]["access_token"], "stand-in-access");
+        assert_eq!(saved["tokens"]["refresh_token"], "stand-in-refresh");
+        assert!(saved["tokens"]["expires_at"].as_u64().unwrap() > 1_700_000_000_000);
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode =
+                |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode(&path), 0o600);
+            assert_eq!(mode(path.parent().unwrap()), 0o700);
+        }
+    }
+
+    #[tokio::test]
+    async fn ac2_second_sign_in_sends_the_kept_client_and_no_registration() {
+        let issuer = Arc::new(Issuer::start());
+        let first = sign_in_once(&issuer, None).await.unwrap();
+        for kept in [first.clone(), {
+            let mut signed_out = first.clone();
+            signed_out.tokens = None;
+            signed_out
+        }] {
+            let again = sign_in_once(&issuer, Some(kept)).await.unwrap();
+            assert_eq!(again.host_id, first.host_id);
+            assert_eq!(again.client_id, first.client_id);
+        }
+        for asked in &issuer.authorize_requests()[1..] {
+            assert_eq!(asked["client_id"], ISSUED_CLIENT);
+            assert!(!asked.contains_key("agent_name_hint"));
+            assert!(!asked.contains_key("ext_agent_host_id"));
+        }
+        for exchange in &issuer.token_requests()[1..] {
+            assert_eq!(exchange["client_id"], ISSUED_CLIENT);
+        }
+    }
+
+    #[tokio::test]
+    async fn ac3_refused_sign_ins_end_with_their_words() {
+        for (fault, message) in [
+            (
+                TokenFault::MissingScope,
+                "ChatGPT did not allow watane to use your plan.",
+            ),
+            (TokenFault::AccessDenied, "sign-in refused: access_denied"),
+            (TokenFault::NoClient, "ChatGPT issued no client for watane."),
+            (
+                TokenFault::BadClient,
+                "ChatGPT issued no client for watane.",
+            ),
+        ] {
+            let issuer = Arc::new(Issuer::with_fault(fault));
+            let error = sign_in_once(&issuer, None).await.err().unwrap();
+            assert_eq!(error.message, message, "{fault:?}");
+        }
+        let issuer = Arc::new(Issuer::start());
+        let kept = sign_in_once(&issuer, None).await.unwrap();
+        for (fault, message) in [
+            (
+                TokenFault::OtherClient,
+                "ChatGPT answered for another client.",
+            ),
+            (
+                TokenFault::OtherSub,
+                "the ID token did not check: another ChatGPT account",
+            ),
+        ] {
+            issuer.set_fault(fault);
+            let error = sign_in_once(&issuer, Some(kept.clone()))
+                .await
+                .err()
+                .unwrap();
+            assert_eq!(error.message, message, "{fault:?}");
+        }
     }
 
     #[tokio::test]
@@ -857,8 +1187,10 @@ mod tests {
             };
             url.query_pairs_mut()
                 .append_pair("state", state)
-                .append_pair("code", "test-code");
-            let listener = tokio::spawn(async move { wait_for_callback(socket, &attempt).await });
+                .append_pair("code", "test-code")
+                .append_pair("client_id", "oaiapp_x");
+            let listener =
+                tokio::spawn(async move { wait_for_callback(socket, &attempt, None).await });
             let client = Client::builder()
                 .no_proxy()
                 .timeout(Duration::from_secs(5))
@@ -881,7 +1213,7 @@ mod tests {
                 .unwrap()
                 .unwrap();
             if valid_state {
-                assert_eq!(result.unwrap(), "test-code");
+                assert_eq!(result.unwrap(), ("test-code".into(), "oaiapp_x".into()));
             } else {
                 assert_eq!(
                     result.err().unwrap().message,
@@ -898,7 +1230,7 @@ mod tests {
         let addr = socket.local_addr().unwrap();
         let attempt = Attempt::new(addr.port()).unwrap();
         let before = tokio::time::Instant::now();
-        let error = with_timeout(ATTEMPT_TIMEOUT, wait_for_callback(socket, &attempt))
+        let error = with_timeout(ATTEMPT_TIMEOUT, wait_for_callback(socket, &attempt, None))
             .await
             .unwrap_err();
         assert_eq!(before.elapsed(), Duration::from_secs(300));
@@ -924,7 +1256,7 @@ mod tests {
         ] {
             let issuer = Arc::new(Issuer::with_fault(fault));
             let browser = Arc::clone(&issuer);
-            let error = run(Provider::stand_in(&issuer.url).unwrap(), move |url| {
+            let error = run(Provider::stand_in(&issuer.url).unwrap(), None, move |url| {
                 browser.follow(url.as_str());
                 Ok(())
             })

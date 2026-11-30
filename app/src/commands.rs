@@ -71,7 +71,12 @@ pub(crate) async fn chatgpt_sign_in(
         .try_lock()
         .map_err(|_| CmdError::new("unavailable", "A ChatGPT sign-in is already in progress."))?;
     let app = webview.app_handle().clone();
-    let account = crate::chatgpt::sign_in(move |url| {
+    let kept = blocking({
+        let accounts = Arc::clone(&accounts);
+        move || Ok(accounts.registration())
+    })
+    .await?;
+    let account = crate::chatgpt::sign_in(kept, move |url| {
         #[cfg(feature = "driver")]
         if std::env::var_os("WATANE_APP_OPENAI_ISSUER").is_some() {
             app.state::<AppState>().driver.open_url(url);
@@ -82,7 +87,8 @@ pub(crate) async fn chatgpt_sign_in(
             .map_err(|_| CmdError::new("unavailable", "Could not open the browser."))
     })
     .await?;
-    let plan = json!({"plan":account.plan});
+    let plan = json!({"plan":account.tokens.as_ref().map(|t| &t.plan)});
+    let _writing = accounts.refresh.lock().await;
     blocking({
         let accounts = Arc::clone(&accounts);
         move || accounts.keep_openai(&account)
@@ -98,17 +104,21 @@ pub(crate) async fn chatgpt_sign_out(
     state: tauri::State<'_, AppState>,
 ) -> Result<(), CmdError> {
     record(&webview, "chatgpt_sign_out");
-    core(&state)?;
+    let core = Arc::clone(core(&state)?);
     let accounts = Arc::clone(&state.accounts);
     let _attempt = accounts
         .sign_in
         .try_lock()
         .map_err(|_| CmdError::new("unavailable", "A ChatGPT sign-in is already in progress."))?;
+    let _writing = accounts.refresh.lock().await;
     blocking({
         let accounts = Arc::clone(&accounts);
         move || accounts.sign_out()
     })
-    .await
+    .await?;
+    // The streams that used the token end `gone` (host 19.4).
+    core.host.account_changed(&watane_host::Account::OpenAi);
+    Ok(())
 }
 
 #[tauri::command]

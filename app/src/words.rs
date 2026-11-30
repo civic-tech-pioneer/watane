@@ -449,8 +449,13 @@ pub(crate) fn update_declined(version: &str) -> String {
     format!("You declined the update to {version}.")
 }
 
-pub(crate) const CHATGPT_REGISTRATION_REQUIRED: &str =
-    "Sign in with ChatGPT needs Watane’s OpenAI client registration.";
+pub(crate) const CHATGPT_PORT_BUSY: &str =
+    "Port 1455 is in use; close the program that uses it and sign in again.";
+pub(crate) const CHATGPT_NO_CLIENT: &str = "ChatGPT issued no client for watane.";
+pub(crate) const CHATGPT_OTHER_CLIENT: &str = "ChatGPT answered for another client.";
+pub(crate) const CHATGPT_NO_PLAN_SCOPE: &str = "ChatGPT did not allow watane to use your plan.";
+pub(crate) const CHATGPT_SIGNED_OUT: &str =
+    "Signed out: OpenAI no longer accepts this sign-in. Sign in again.";
 pub(crate) const CHATGPT_CALLBACK_PAGE: &str = "You can return to watane.";
 
 pub(crate) fn judge_origin(origin: &str) -> String {

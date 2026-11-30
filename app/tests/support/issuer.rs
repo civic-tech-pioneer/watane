@@ -2,15 +2,16 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use axum::extract::{Form, Query, State};
-use axum::response::Redirect;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use ring::rand::SystemRandom;
 use ring::{digest, signature};
-use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, TcpListener};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,35 +38,43 @@ pub enum TokenFault {
     Nonce,
     Expired,
     Algorithm,
+    /// The token answer leaves out `chatgpt.tokens.use.direct`.
+    MissingScope,
+    /// The authorization answer is `error=access_denied`.
+    AccessDenied,
+    /// A registration callback without a client id.
+    NoClient,
+    /// A registration callback whose client id does not start with `oaiapp_`.
+    BadClient,
+    /// A callback for another client than the one asked for.
+    OtherClient,
+    /// An ID token for another `sub`.
+    OtherSub,
+    /// The refresh is refused with `invalid_grant`.
+    RefreshInvalidGrant,
+    /// The refresh answer holds no `refresh_token`.
+    RefreshNoRotation,
 }
 
-#[derive(Debug, Deserialize)]
+/// The client id the stand-in issues to a registration.
+pub const ISSUED_CLIENT: &str = "oaiapp_stand-in";
+
+#[derive(Debug)]
 struct Authorization {
-    response_type: String,
-    client_id: String,
-    redirect_uri: String,
-    scope: String,
-    code_challenge: String,
-    code_challenge_method: String,
-    state: String,
-    nonce: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct Exchange {
-    grant_type: String,
-    client_id: String,
-    redirect_uri: String,
-    code_verifier: String,
-    code: String,
+    query: HashMap<String, String>,
+    /// The client id the exchange and the ID token's `aud` must carry.
+    issued: String,
 }
 
 #[derive(Debug)]
 struct Inner {
     issuer: String,
     authorization: Mutex<Option<Authorization>>,
-    fault: TokenFault,
+    fault: Mutex<TokenFault>,
     jwks_hits: AtomicUsize,
+    refreshes: AtomicUsize,
+    authorize_log: Mutex<Vec<HashMap<String, String>>>,
+    token_log: Mutex<Vec<HashMap<String, String>>>,
 }
 
 #[derive(Debug)]
@@ -88,8 +97,11 @@ impl Issuer {
         let inner = Arc::new(Inner {
             issuer: url.clone(),
             authorization: Mutex::new(None),
-            fault,
+            fault: Mutex::new(fault),
             jwks_hits: AtomicUsize::new(0),
+            refreshes: AtomicUsize::new(0),
+            authorize_log: Mutex::new(Vec::new()),
+            token_log: Mutex::new(Vec::new()),
         });
         let app = Router::new()
             .route("/.well-known/openid-configuration", get(discovery))
@@ -137,6 +149,24 @@ impl Issuer {
         assert_eq!(body, "You can return to watane.");
     }
 
+    pub fn set_fault(&self, fault: TokenFault) {
+        *self.inner.fault.lock().unwrap() = fault;
+    }
+
+    /// The query of each authorization request, in order.
+    pub fn authorize_requests(&self) -> Vec<HashMap<String, String>> {
+        self.inner.authorize_log.lock().unwrap().clone()
+    }
+
+    /// The form of each token request (exchange and refresh), in order.
+    pub fn token_requests(&self) -> Vec<HashMap<String, String>> {
+        self.inner.token_log.lock().unwrap().clone()
+    }
+
+    pub fn refreshes(&self) -> usize {
+        self.inner.refreshes.load(Ordering::Relaxed)
+    }
+
     pub fn jwks_hits(&self) -> usize {
         self.inner.jwks_hits.load(Ordering::Relaxed)
     }
@@ -161,53 +191,118 @@ async fn discovery(State(inner): State<Arc<Inner>>) -> Json<Value> {
 
 async fn authorize(
     State(inner): State<Arc<Inner>>,
-    Query(query): Query<Authorization>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Redirect {
-    assert_eq!(query.response_type, "code");
-    assert_eq!(query.client_id, "watane-test");
-    assert_eq!(query.scope, "openid offline_access plan.read");
-    assert_eq!(query.code_challenge_method, "S256");
-    assert_eq!(query.state.len(), 32);
-    assert_eq!(query.nonce.len(), 32);
-    let mut redirect = tauri::Url::parse(&query.redirect_uri).unwrap();
+    inner.authorize_log.lock().unwrap().push(query.clone());
+    let fault = *inner.fault.lock().unwrap();
+    assert_eq!(query["response_type"], "code");
+    assert_eq!(
+        query["scope"],
+        "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+    );
+    assert_eq!(query["resource"], "https://api.openai.com/v1");
+    assert_eq!(query["code_challenge_method"], "S256");
+    assert_eq!(query["state"].len(), 32);
+    assert_eq!(query["nonce"].len(), 32);
+    let mut redirect = tauri::Url::parse(&query["redirect_uri"]).unwrap();
     assert_eq!(redirect.scheme(), "http");
     assert_eq!(redirect.host_str(), Some("127.0.0.1"));
-    assert_eq!(redirect.path().len(), 33);
-    redirect
-        .query_pairs_mut()
-        .append_pair("state", &query.state)
-        .append_pair("code", "test-code");
-    *inner.authorization.lock().unwrap() = Some(query);
+    assert_eq!(redirect.path(), "/auth/callback");
+    let registering = query["client_id"] == "dynamic_agent_client";
+    let issued = if registering {
+        assert_eq!(query["agent_name_hint"], "watane");
+        assert!(query["ext_agent_host_id"].starts_with("urn:uuid:"));
+        ISSUED_CLIENT.to_owned()
+    } else {
+        assert!(!query.contains_key("agent_name_hint"));
+        assert!(!query.contains_key("ext_agent_host_id"));
+        query["client_id"].clone()
+    };
+    {
+        let mut pairs = redirect.query_pairs_mut();
+        pairs.append_pair("state", &query["state"]);
+        match fault {
+            TokenFault::AccessDenied => {
+                pairs.append_pair("error", "access_denied");
+            }
+            _ => {
+                pairs.append_pair("code", "test-code");
+                match fault {
+                    TokenFault::NoClient => {}
+                    TokenFault::BadClient => {
+                        pairs.append_pair("client_id", "not-issued");
+                    }
+                    TokenFault::OtherClient => {
+                        pairs.append_pair("client_id", "oaiapp_other");
+                    }
+                    _ if registering => {
+                        pairs.append_pair("client_id", &issued);
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+    *inner.authorization.lock().unwrap() = Some(Authorization { query, issued });
     Redirect::temporary(redirect.as_str())
 }
 
-async fn token(State(inner): State<Arc<Inner>>, Form(exchange): Form<Exchange>) -> Json<Value> {
+async fn token(
+    State(inner): State<Arc<Inner>>,
+    Form(form): Form<HashMap<String, String>>,
+) -> Response {
+    inner.token_log.lock().unwrap().push(form.clone());
+    let fault = *inner.fault.lock().unwrap();
+    assert_eq!(form["resource"], "https://api.openai.com/v1");
+    if form["grant_type"] == "refresh_token" {
+        let count = inner.refreshes.fetch_add(1, Ordering::Relaxed) + 1;
+        assert_eq!(form["client_id"], ISSUED_CLIENT);
+        if matches!(fault, TokenFault::RefreshInvalidGrant) {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "invalid_grant", "error_description": "private detail"})),
+            )
+                .into_response();
+        }
+        let mut answer =
+            json!({"access_token": format!("refreshed-access-{count}"), "expires_in": 3600});
+        if !matches!(fault, TokenFault::RefreshNoRotation) {
+            answer["refresh_token"] = json!(format!("rotated-refresh-{count}"));
+        }
+        return Json(answer).into_response();
+    }
     let auth = inner.authorization.lock().unwrap().take().unwrap();
-    assert_eq!(exchange.grant_type, "authorization_code");
-    assert_eq!(exchange.client_id, auth.client_id);
-    assert_eq!(exchange.redirect_uri, auth.redirect_uri);
-    assert_eq!(exchange.code, "test-code");
+    assert_eq!(form["grant_type"], "authorization_code");
+    assert_eq!(form["client_id"], auth.issued);
+    assert_eq!(form["redirect_uri"], auth.query["redirect_uri"]);
+    assert_eq!(form["code"], "test-code");
     assert_eq!(
         URL_SAFE_NO_PAD
-            .decode(&exchange.code_verifier)
+            .decode(&form["code_verifier"])
             .unwrap()
             .len(),
         32
     );
     assert_eq!(
-        auth.code_challenge,
+        auth.query["code_challenge"],
         URL_SAFE_NO_PAD.encode(digest::digest(
             &digest::SHA256,
-            exchange.code_verifier.as_bytes()
+            form["code_verifier"].as_bytes()
         )),
     );
+    let scope = if matches!(fault, TokenFault::MissingScope) {
+        "openid profile email offline_access resource.invoke"
+    } else {
+        "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct"
+    };
     Json(json!({
         "access_token": "stand-in-access",
         "refresh_token": "stand-in-refresh",
         "expires_in": 3600,
-        "id_token": signed_token(&inner.issuer, &auth, inner.fault),
-        "plan": "unverified-plan",
+        "scope": scope,
+        "id_token": signed_token(&inner.issuer, &auth, fault),
     }))
+    .into_response()
 }
 
 fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String {
@@ -217,13 +312,27 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         .as_secs();
     let (mut issuer, mut audience, mut nonce, mut expiry, mut algorithm) = (
         issuer,
-        auth.client_id.as_str(),
-        auth.nonce.as_str(),
+        auth.issued.as_str(),
+        auth.query["nonce"].as_str(),
         now + 300,
         "RS256",
     );
+    let sub = if matches!(fault, TokenFault::OtherSub) {
+        "stand-in-bob"
+    } else {
+        "stand-in-alice"
+    };
     match fault {
-        TokenFault::None | TokenFault::Signature => {}
+        TokenFault::Signature => {}
+        TokenFault::None
+        | TokenFault::MissingScope
+        | TokenFault::AccessDenied
+        | TokenFault::NoClient
+        | TokenFault::BadClient
+        | TokenFault::OtherClient
+        | TokenFault::OtherSub
+        | TokenFault::RefreshInvalidGrant
+        | TokenFault::RefreshNoRotation => {}
         TokenFault::Issuer => issuer = "different-issuer",
         TokenFault::Audience => audience = "different-client",
         TokenFault::Nonce => nonce = "different-nonce",
@@ -234,7 +343,8 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
     let claims = URL_SAFE_NO_PAD.encode(
         json!({
             "iss": issuer, "aud": audience, "nonce": nonce, "exp": expiry,
-            "sub": "stand-in-alice", "plan": "plus",
+            "sub": sub,
+            "https://api.openai.com/auth": {"chatgpt_plan_type": "plus"},
         })
         .to_string(),
     );
