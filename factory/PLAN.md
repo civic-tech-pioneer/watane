@@ -17,16 +17,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S198: watane upkeep, dev and host polish (upkeep lane)
-
-Sketched 2026-11-29 by Deputy Paper. Builder codex by rule 3 (last two handed out: S197 claude, S196 codex). Reviewer claude. Exempt from size (upkeep). Runs beside S197 (`app/` only); folders disjoint. spec-check not run: no rule changes, only wording and tests reviews already proposed. Gate scan: no human gate (upkeep). Out: #99, #104, #64, #65, #77 (designs or interfaces); #192, #87, #135, #136 (wait for a recurrence with the new diagnostics); #86 (factory TECHNICAL, next).
-
-Issues: #211 (S196 r2 polish P2.2 to P2.7: the publish timing variable in dev TECHNICAL, stale spec sentences, the version_exists `next` ordering, a unit test for the empty preview tail), #167 (S172 polish: missed dev mutants, dev TECHNICAL restart wording, host TECHNICAL 19.7 wording, r1 leftovers), #66 (the remaining dev fix and error wording, including the cache-sibling `build.reads_outside` path).
-
-Outcomes: each item done as its review or issue says, or closed with why it is not worth doing; each missed mutant named in #167 is caught; the PR body lists `Fixes #<n>` per closed issue; CI green on all three OSes.
-
-Touches: `dev/`, `host/` (tests and spec wording; product code only for error and fix text). Constraints: no interface or format change beyond error and fix text; no edit in `app/` (S197). Protects: *polish*. Boundary: none touched, so no adversary.
-
 ### S201: watane upkeep, the S200 design answers for pkg, install, log and dist (upkeep lane)
 
 Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: S200 claude, S199 codex). Reviewer claude. Exempt from size (upkeep). It builds what S200's design spike settled ([write-up](https://github.com/civic-tech-pioneer/watane/blob/63bd7f9b53b3a518f344c234d06cb6b071ef4b00/factory/spikes/S200.md), branch `slice/S200`, never merged). Each item is Door none and decided below under Deputy decisions. Runs beside S197 (`app/`) and S198 (`dev/`, `host/`); the folders are disjoint. spec-check not run: the spec lines are the write-up's, quoted there. Gate scan: no human gate.

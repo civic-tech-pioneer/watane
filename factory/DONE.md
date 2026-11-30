@@ -2860,3 +2860,15 @@ Outcomes: a red `driver.rs` unit test fails `factory/check.sh` (show it once, th
 Touches: `app/` (tests, and its VISION, FUNCTIONAL and TECHNICAL for the moved lines), `factory/check.sh`, `factory/README.md`, `factory/decisions/LOG.md`. Constraints: no product-code change in `app/` beyond what #218's test needs; no interface or format change; no edit in `dev/`, `host/`, `pkg/`, `install/`, `log/` or `dist/`. Protects: *guard* (#219), *core* (#62), *polish* (#218). Boundary: none touched, so no adversary.
 
   Merged 2026-11-30 ~01:10 UTC by Deputy Rock (PR #222, rebase 8b1db2c8). Digest: `factory/check.sh` now runs app's driver tests, so a red driver unit test fails the gate; the S197 close-race test states its limit; app's old decision lines moved from LOG.md into app's spec (76 -> 72 LOG.md entries). Fixes #219 #218. Builder claude, reviewer codex (GPT-6 Sol); r1 0/0 approve; reviewer user-sim not run (Codex cloud cannot build app/), builder's user-sim ACCEPTED on the real gate (S197 precedent); adversary not run (no boundary). In flight ~1.2 h.
+
+### S198: watane upkeep, dev and host polish (upkeep lane)
+
+Sketched 2026-11-29 by Deputy Paper. Builder codex by rule 3 (last two handed out: S197 claude, S196 codex). Reviewer claude. Exempt from size (upkeep). Runs beside S197 (`app/` only); folders disjoint. spec-check not run: no rule changes, only wording and tests reviews already proposed. Gate scan: no human gate (upkeep). Out: #99, #104, #64, #65, #77 (designs or interfaces); #192, #87, #135, #136 (wait for a recurrence with the new diagnostics); #86 (factory TECHNICAL, next).
+
+Issues: #211 (S196 r2 polish P2.2 to P2.7: the publish timing variable in dev TECHNICAL, stale spec sentences, the version_exists `next` ordering, a unit test for the empty preview tail), #167 (S172 polish: missed dev mutants, dev TECHNICAL restart wording, host TECHNICAL 19.7 wording, r1 leftovers), #66 (the remaining dev fix and error wording, including the cache-sibling `build.reads_outside` path).
+
+Outcomes: each item done as its review or issue says, or closed with why it is not worth doing; each missed mutant named in #167 is caught; the PR body lists `Fixes #<n>` per closed issue; CI green on all three OSes.
+
+Touches: `dev/`, `host/` (tests and spec wording; product code only for error and fix text). Constraints: no interface or format change beyond error and fix text; no edit in `app/` (S197). Protects: *polish*. Boundary: none touched, so no adversary.
+
+  Merged 2026-11-30 ~02:05 UTC by Deputy Rock (PR #221, rebase 783b4ac0). Digest: every watane-dev refusal without a more specific follow-up now gives its first fix as `next`; an unfaked `agent-access.ask` in a contract test says `no fake`; serve's answer flags and the agent-access fake are documented; #167's remaining items are done or named with a reason. Fixes #211. #167 and #66 stay open (#66: cache-sibling known limit). Builder codex (GPT-6 Sol), reviewer claude; r1 2/7, r2 0/2 approve; user-sim ACCEPTED, adversary not run (no boundary file; checked). Polish #223 #224; #225 (parse errors give next null). In flight ~2.5 h.
