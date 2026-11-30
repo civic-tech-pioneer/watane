@@ -1056,9 +1056,13 @@ mod tests {
             if tries < 3 { denied() } else { Ok(tries) }
         });
         assert_eq!(result.unwrap(), 3);
-        let result: std::io::Result<()> =
-            retry_denied(|| Err(std::io::Error::from(std::io::ErrorKind::NotFound)));
+        let mut tries = 0;
+        let result: std::io::Result<()> = retry_denied(|| {
+            tries += 1;
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        });
         assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(tries, 1);
     }
 
     #[cfg(windows)]
