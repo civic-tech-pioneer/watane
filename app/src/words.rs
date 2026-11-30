@@ -191,7 +191,7 @@ pub fn grant_line_bound(
         ),
         Grant::ClaudeCodeShell => (
             GrantKind::ClaudeCodeShell,
-            "Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads are limited to those folders and needed system files. The domains you allow may lead to local network addresses; you choose that list. Not checked by watane.".into(),
+            "Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders and needed system files. Programs and WebFetch reach only domains you allow; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.".into(),
         ),
         Grant::Http { host } => (GrantKind::Http, format!("Connect to {host}")),
         Grant::Call {
