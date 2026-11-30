@@ -900,7 +900,8 @@ fn ac1_s205_a_disabled_preview_mod_comes_back_on_serve() {
             true,
             &serde_json::json!({"fn": "api.disable", "args": {"local": target}}),
         );
-        assert!(out.get("error").is_none(), "{out}");
+        // A failed `manage.disable` answers 200 with `{"value": {"err": ...}}`.
+        assert_eq!(out, serde_json::json!({"value": {"ok": null}}), "{out}");
     }
     let (headers, _) = get(&first, "");
     assert!(!headers.starts_with("HTTP/1.1 200"), "disabled: {headers}");
@@ -922,7 +923,6 @@ fn ac1_s205_a_disabled_preview_mod_comes_back_on_serve() {
     let enabled = |name: &str| -> bool {
         status["value"]
             .as_array()
-            .or(status.as_array())
             .unwrap()
             .iter()
             .find(|i| i["local"] == name)
