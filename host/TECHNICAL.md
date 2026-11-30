@@ -2741,7 +2741,7 @@ Raised by S95's adversary step (none blocks A1):
   **Answered (b) by the human (2026-11-24, factory/PLAN.md ae4b9b9)**, as S103's foreman
   had built it: the recommended option, the stronger one, and the one that keeps (a)
   open at no cost (every consent given under (b) stays valid under (a)). 19.7 states it.
-- **Q39** The Claude login and loopback under the shell grant (19.3, The
+- **Q39 (closed by S220, human 2026-11-30):** The Claude login and loopback under the shell grant (19.3, The
   run; source row: agentic-harness TECHNICAL 4.4, the environment, and 4.2,
   the shell grant). `CLAUDE_CODE_OAUTH_TOKEN` is in `claude`'s environment
   when the participant set it. If a sandboxed `Bash` child inherits it, an
@@ -2762,7 +2762,10 @@ Raised by S95's adversary step (none blocks A1):
   it honours the sandbox's network rules. Recommended: (b) and (c) until V28
   is recorded, then reopen. Cost to undo: (b) is one line of the
   environment rule; (c) is one row of the grants table. Blocks the shell
-  grant in A2; the `ClaudeCode` grant does not wait.
+  grant in A2; the `ClaudeCode` grant does not wait. The human chose (b): the
+  host omits `CLAUDE_CODE_OAUTH_TOKEN` from a shell start, including its version
+  probe. Network allowlisted names that resolve to local addresses are the
+  participant's responsibility (V27); no host egress component is added.
 - **Q40** Privacy of scratch and run folders between sessions (19.3,
   Folders; source row: agentic-harness TECHNICAL 4.6, "scratch folders per
   session", and the run folder of the same section). Every session's scratch workspace is
@@ -2813,7 +2816,7 @@ Raised by S95's adversary step (none blocks A1):
   watane home and its ancestors, so not reachable before A3). A picked folder whose canonical
   name is NFD (macOS) refuses every read in it (fail-closed; a usability gap for A3). Brace
   globs such as `**/*.{ts,tsx}` cannot be allowed.
-- **Q42** Login files the closed deny list misses (19.3, Protected reads;
+- **Q42 (closed by S220, human 2026-11-30):** Login files the closed deny list misses (19.3, Protected reads;
   HOST-F-74). Under the shell grant, a sandboxed runner word can read
   `~/.npmrc`, `~/.cargo/credentials.toml`, `~/.config/gcloud/**`, shell
   history and browser profiles: a deny cannot carve the workspaces out of
@@ -2823,7 +2826,16 @@ Raised by S95's adversary step (none blocks A1):
   rest to Not protected for the shell grant, with HOST-F-74 narrowed to the
   listed files; (c) a longer closed list. Recommended: (b) with (c), since
   the shell grant's words already say "Not checked by watane". Cost to undo:
-  the list and one FUNCTIONAL line. Blocks the shell grant in A2.
+  the list and one FUNCTIONAL line. The human chose a read allowlist instead:
+  shell starts set `permissions.blockReadsOutsideWorkingDirectories: true`.
+  The sandbox also denies reads from `/` and re-allows only the canonical
+  working folder, `--add-dir` workspaces, and the fixed system and toolchain
+  paths `/usr`, `/bin`, `/sbin`, `/lib`, `/lib64`, `/etc`, `/System`,
+  `/Library`, `/opt/homebrew`, `/dev`, `/proc`, `/private/etc`.
+  A shell launch refuses a picked workspace path containing `*`, `?`, `[` or
+  `]`, because Claude skips its read block for a project path with a glob
+  character.
+  The host denies global git configuration, which Claude otherwise re-opens.
 - **Q43** `say` content shape and normalisation (19.3, the `/` rule;
   source row: agentic-harness TECHNICAL 4.5). `say` takes a string, so "the
   first text block" is the whole string; if the host ever passes content
@@ -3243,7 +3255,7 @@ names its reason.
 | Grant | Built-in tools | Required |
 |---|---|---|
 | `Grant::ClaudeCode` (`claude-code`) | `Read`, `Write`, `Edit`, `Glob`, `Grep`, `NotebookEdit`, `Skill`, `Task`, `TodoWrite` | a workspace |
-| `Grant::ClaudeCodeShell` (`claude-code-shell`) | the above and `Bash`, `WebFetch`, `WebSearch` | a workspace; `sandbox.enabled: true`; writes only in the workspaces; loopback denied; none of `excludedCommands`, `allowUnsandboxedCommands`, `allowUnixSockets`, `allowLocalBinding`; a network allowlist of plain domain names |
+| `Grant::ClaudeCodeShell` (`claude-code-shell`) | the above and `Bash`, `WebFetch`, `WebSearch` | a workspace; `sandbox.enabled: true`, `failIfUnavailable: true`, `permissions.blockReadsOutsideWorkingDirectories: true`; writes only in the workspaces; a network allowlist of plain domain names; none of `excludedCommands`, `allowUnsandboxedCommands`, `allowUnixSockets`, `allowLocalBinding` |
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,
@@ -3321,8 +3333,8 @@ not keep a credential from a mod on their own. Three rules do:
 - Environment: only `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`,
   `SHELL`, a fixed `PATH` (`/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`), `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, and
   `CLAUDE_CODE_OAUTH_TOKEN` when the participant set it. The host never reads
-  that token. Whether a sandboxed `Bash` child can read it, and
-  whether `WebFetch` reaches loopback, is section 18, Q39 (probe V28).
+  that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
+  the version probe and the session process (Q39 b).
 - MCP: with an `agent-handle`, `{"mcpServers":{"watane":{"type":"http","url":"http://localhost:<port>/mcp/agent","headers":{"Authorization":"Bearer <token>"}}}}`
   written to a pipe that the child inherits as fd 3 (19.5 for the token); the run adds
   `--mcp-config=/dev/fd/3`. The crate forbids `unsafe`, so the pipe comes in as the child's stderr and
@@ -3532,8 +3544,11 @@ The app crate has its own lint table without `unsafe_code`; review confines
 its `unsafe` to the test driver (spec/TECHNICAL 2; app/TECHNICAL 10). Host kills a group
 with `rustix::process::kill_process_group` (SIGKILL), only for a pgid above 1
 (review r3, F3.6). A line over 4 MiB
-ends the stream `failed`. `claude-code-shell.start` requires a `sandbox` object and
-takes its content unchecked until Q39 and Q42 are decided.
+ends the stream `failed`. `claude-code-shell.start` requires a `sandbox` object
+with `enabled: true` and optionally `network.allowedDomains` (at most 64 plain
+domain names). It refuses unknown and host-owned settings. The host enables
+the sandbox and its outside-working-directories read block, requires the
+sandbox to be available, and disables unsandboxed commands.
 
 **The session functions.** `claude-session.say`, `answer`, `interrupt` and
 `compact` act on host stream `s` of a `claude-code` start; the caller must be

@@ -388,6 +388,16 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
         }
     }
     launch.extra_picked = resolved;
+    let has_glob = |path: &str| path.chars().any(|c| matches!(c, '*' | '?' | '[' | ']'));
+    if kind == Kind::Shell
+        && (matches!(&launch.workspace, Workspace::Picked(path) if has_glob(path))
+            || launch.extra_picked.iter().any(|path| has_glob(path)))
+    {
+        return Ok(bad_launch(
+            "workspace",
+            "a shell workspace path cannot contain a sandbox glob character",
+        ));
+    }
     // Sessions are the origin client's (19.3): another identity's id is refused.
     if let Some(used) = &launch.session {
         let (id, must_hold) = used.id();
@@ -558,10 +568,7 @@ impl Host {
         }
         #[cfg(unix)]
         {
-            if shell {
-                self.hub.finish(&id, run::shell_waits());
-                return None;
-            }
+            let _ = shell;
             if self.sessions.register(&session).is_err() {
                 self.hub
                     .finish(&id, json!({"failed": "too many claude processes"}));

@@ -175,7 +175,7 @@ no interface, host or provider.
 | Grant | `kind` | `text` |
 |---|---|---|
 | claude-code (step 11) | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
-| claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your Claude account and let it run programs and use the web, inside Claude's sandbox. Not checked by watane.` |
+| claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads are limited to those folders and needed system files. The domains you allow may lead to local network addresses; you choose that list. Not checked by watane.` |
 
 - `{host}` is the host name as `mod.toml` writes it.
 - `{interface}` is the interface as `pkg` writes it, for example

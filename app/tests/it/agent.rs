@@ -227,7 +227,7 @@ fn ac3_s61_claude_picker_refuses_old_version_and_keeps_valid_choice() {
 
 const INIT: &str = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[],"agents":[],"permissionMode":"default","plugins":[{"name":"watane-run"}]}"#;
 const GRANT_CLAUDE: &str = "Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.";
-const GRANT_SHELL: &str = "Can start Claude Code with your Claude account and let it run programs and use the web, inside Claude's sandbox. Not checked by watane.";
+const GRANT_SHELL: &str = "Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads are limited to those folders and needed system files. The domains you allow may lead to local network addresses; you choose that list. Not checked by watane.";
 
 /// A running app with host's fake `claude` chosen and host's `claude` (with a page added) and
 /// `claude-front` fixtures installed, the page of `claude` open.
