@@ -28,7 +28,19 @@ jobs:
           persist-credentials: false
       - name: Linux sandbox dependency
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends bubblewrap socat
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends bubblewrap socat
+          # Ubuntu restricts bubblewrap's user namespace without this path-specific profile.
+          sudo tee /etc/apparmor.d/bwrap > /dev/null <<'EOF'
+          abi <abi/4.0>,
+          include <tunables/global>
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+            include if exists <local/bwrap>
+          }
+          EOF
+          sudo systemctl reload apparmor
       - name: Claude Code 2.1.330
         run: npm install -g @anthropic-ai/claude-code@2.1.330
       - name: Read and WebFetch boundary against local scripted API
