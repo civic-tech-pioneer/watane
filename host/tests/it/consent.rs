@@ -27,6 +27,7 @@ struct App {
     asked: Mutex<Vec<ConsentRequest>>,
     held: Mutex<Vec<Option<Held>>>,
     dropped: AtomicUsize,
+    polled: AtomicUsize,
     /// `false`: the default `Confirm::consent` body.
     asks: bool,
 }
@@ -81,8 +82,10 @@ impl Confirm for Asking {
         app.held.lock().unwrap().push(Some(tx));
         app.asked.lock().unwrap().push(request);
         let guard = Drop1(Arc::clone(app));
+        let polled = Arc::clone(app);
         Box::pin(async move {
             let _guard = guard;
+            polled.polled.fetch_add(1, Ordering::SeqCst);
             rx.await.unwrap_or(ConsentAnswer::Refused)
         })
     }
@@ -452,8 +455,12 @@ fn ac4_no_answer_in_600_s_on_the_test_clock_ends_consent_refused() {
     let (_dir, f) = folder();
     let s = home.start(&launch(&f));
     home.wait_asked(1);
+    // The request is recorded before ask() sets its deadline. A polled future
+    // proves that deadline is in place before the test moves the hub clock.
+    wait("consent poll", Duration::from_secs(5), || {
+        home.app.polled.load(Ordering::SeqCst) == 1
+    });
     clock.advance(Duration::from_secs(599));
-    std::thread::sleep(Duration::from_millis(300));
     assert!(home.ended("claude").is_empty());
     clock.advance(Duration::from_secs(2));
     let w = what("local/claude", &f);
