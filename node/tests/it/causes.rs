@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use crate::support;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -49,7 +49,7 @@ impl Prog {
             .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         let (tx, lines) = channel();
@@ -77,8 +77,38 @@ impl Prog {
                         return line;
                     }
                 }
-                Err(_) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
+                    break;
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if let Some(status) = self.child.try_wait().unwrap() {
+                        let mut stderr = String::new();
+                        self.child
+                            .stderr
+                            .take()
+                            .unwrap()
+                            .read_to_string(&mut stderr)
+                            .unwrap();
+                        panic!(
+                            "child exited {status} before expected line; stderr: {stderr}; saw {:?}",
+                            self.seen
+                        );
+                    }
+                }
             }
+        }
+        if let Some(status) = self.child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            self.child
+                .stderr
+                .take()
+                .unwrap()
+                .read_to_string(&mut stderr)
+                .unwrap();
+            panic!(
+                "child exited {status} before expected line; stderr: {stderr}; saw {:?}",
+                self.seen
+            );
         }
         panic!("no such line within {secs} s; saw {:?}", self.seen);
     }
@@ -156,7 +186,9 @@ fn stored() -> Stored {
     let port = free_port();
     let bind = format!("127.0.0.1:{port}");
     let mut server = Prog::start(dirs[1].path(), &["run", "--bind", &bind]);
-    server.line(10, |l| l.starts_with("running as full, node "));
+    // Windows CI starts several node processes in parallel. Opening the node home and
+    // binding QUIC can take longer than ten seconds under that load.
+    server.line(45, |l| l.starts_with("running as full, node "));
     let server_key = anchor
         .net()
         .devices()
