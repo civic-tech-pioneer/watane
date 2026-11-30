@@ -59,3 +59,15 @@ Outcomes: (1) with the stand-in issuer (`WATANE_APP_OPENAI_ISSUER`, dev's script
 Touches: `app/src/chatgpt.rs`, `app/src/commands.rs`, the Settings group, `app/TECHNICAL.md` (19.1, Q12), new `app/tests/it/` files, `dev/` (scripted issuer). Constraints: no cloud test calls OpenAI (Human answers, 2026-11-25); the account file keeps mode 0600 and gains the issued client id and host id (a format version bump, read old files as signed out); the token stays out of logs, items and URLs; the PKCE, `state` and `nonce` checks stay. Boundary: sign-in (spec/TECHNICAL 6), so the adversary runs. The callback is `http://127.0.0.1:<port>/auth/callback` (SIWC-PATH, Human answers 2026-11-30); PKCE, `state` and `nonce` stay. Mac only: outcome 5, a deputy probe, no CI job (it needs the human's sign-in).
 
   Merged 2026-11-30 ~17:50 UTC by Deputy Scissors (PR #248, rebase 6d469bd4; builder claude, reviewer codex GPT-6 Sol, user-sim Claude routine; r1 2/2, r2 0/1 approve + user-sim ACCEPTED; ~5 h in flight). Digest: Alice signs in with ChatGPT with no registration by anyone: the first sign-in registers this install, later ones reuse the issued client id; refused grants write nothing and say why; refresh sends the issued id and resource and keeps the rotated token. Accepted: three issuer-side risks of r1 (app TECHNICAL 19.1). Polish #255. Sketch slip: outcome 1's 'dev's scripted issuer' is app test support. Left: outcome 5, the Mac probe (a real sign-in and one real openai stream reply) by the deputy with the human.
+
+### S218: upkeep, the Windows flakes seen on S214's runs (#250, #251, #252, #253)
+
+Sketched 2026-11-30 by Deputy Scissors. Builder codex by rule 3 (last two: S217 claude, S216 claude), reviewer claude. Exempt from size (upkeep). Beside S210: no shared file.
+
+Issues (guards first): #250, #251, #252 (`node/tests/it/causes.rs`, `net/tests/it/regress_s80.rs`), #253 (`host/tests/it/program/hostile.rs`); all failed once on Windows at 03514c19 and passed on a rerun.
+
+Outcomes: each flake's cause named in the PR and fixed at its cause (a guard test is never ignored); the Windows job passes three runs in a row at the head; the PR body lists `Fixes #<n>`; CI green on all three OSes.
+
+Touches: `node/`, `net/`, `host/tests/it/program/` and what each cause needs. Protects: *guard*.
+
+  Merged 2026-11-30 ~21:50 UTC by Deputy Paper (PR #258, rebase; builder codex, reviewer claude; r1 2/1, r2 1/3 (F2.ci: macOS never ran), r3 0/3 approve; ~6 h in flight, most of it macOS runner capacity). Digest: the Windows causes/hostile flakes are fixed at their cause (port race: UDP+TCP free-port check, one retry on iroh bind failure; ConnectionAborted in hostile.rs); Windows green 3/3 at the head. User-sim ACCEPTED; adversary not run (tests only). Polish #259.
