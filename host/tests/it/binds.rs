@@ -553,3 +553,22 @@ async fn adv_s205_a_preview_bind_install_enables_a_mod_it_was_not_given() {
         "a mod outside the supplied set keeps its flag (D002)"
     );
 }
+
+#[tokio::test]
+async fn d002_a_preview_install_enables_a_supplied_mod_whose_bind_also_changes() {
+    let r = Releases::new();
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+    let plan = host.plan(vec![r.recs(), r.shelf()]).unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.disable(&local("recs")).unwrap();
+    // recs is supplied and its bind changes in the same plan.
+    let plan = host.plan_with(vec![r.recs()], vec![r.bind()]).unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let recs = host.get(&local("recs")).unwrap();
+    assert!(
+        recs.enabled,
+        "a supplied mod is enabled, bind or not (D002)"
+    );
+    assert_eq!(recs.binds, [r.bind()]);
+}
