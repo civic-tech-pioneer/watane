@@ -13,9 +13,14 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const TIMEOUT: Duration = Duration::from_secs(30);
+const ROUNDS: usize = 5;
 
 /// An eval that closes its own window can lose its callback: that is a close race, and
 /// the reply must not read the webview as reachable on a loaded page (PR #204, review r1).
+/// Best effort: the assertion on the reply only runs when an eval loses its callback, and
+/// under Xvfb on Linux none did (0 lost in 20 rounds, 6 runs), so a pass may not have
+/// exercised the close race. The test prints the lost count. The formatter's unit test in
+/// `driver.rs` is the real coverage of the reply.
 #[test]
 #[ignore = "slow: only the real binary shows how its event loop answers a window closed mid-eval"]
 fn regress_s193_close_race_eval_is_not_reported_alive() {
@@ -25,7 +30,8 @@ fn regress_s193_close_race_eval_is_not_reported_alive() {
     let request: Value = json!({"kind":"install","by_program":false,"mods":[{"local":"books",
         "name":"Books","slug":"books","version":"1.2.3","release":null,"publisher":null,
         "replaces":null,"grants":[],"uses":[]}]});
-    for _ in 0..5 {
+    let mut lost = 0;
+    for _ in 0..ROUNDS {
         let ask = app.ask(request.clone());
         assert!(app.wait("consent", TIMEOUT));
         crate::support::journey::until(&app, "consent", "document.body.dataset.ready === 'true'");
@@ -33,6 +39,7 @@ fn regress_s193_close_race_eval_is_not_reported_alive() {
             app.eval_raw("consent", "document.querySelector('#deny').click(); null")
         }));
         if let Err(panic) = outcome {
+            lost += 1;
             let said = panic
                 .downcast_ref::<String>()
                 .cloned()
@@ -50,5 +57,6 @@ fn regress_s193_close_race_eval_is_not_reported_alive() {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
+    eprintln!("lost callbacks: {lost}");
     assert!(app.quit().success());
 }

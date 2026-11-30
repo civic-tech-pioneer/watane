@@ -143,7 +143,8 @@ Rules:
   screen, no Dock icon, no focus taken. Only `front` tests take the screen.
 - Who runs what: Sol runs the tests it works on, and the default tests once at the end.
   `factory/check.sh` (run by `impl.sh` after every Sol run, outside the sandbox) runs the default
-  tests, clippy, fmt and the `slow:` tests of each touched test file (app: with `driver`); a
+  tests (an app task also the driver build's, on Linux under Xvfb with openbox), clippy, fmt and
+  the `slow:` tests of each touched test file (app: with `driver`, on Linux under Xvfb); a
   failure goes back to Sol before any validator. The validator reads that log instead of
   rerunning it, and reruns `check.sh` only after its own fixes; never the whole slow set or
   driver suite, never `front` tests. The
