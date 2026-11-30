@@ -17,16 +17,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S202: watane upkeep, app gate, app polish and app's old decisions (second upkeep lane)
-
-Sketched 2026-11-29 by Deputy Scissors. Builder claude by rule 4 (Codex's cloud cannot build `app/`; Claude's runs its GUI tests under `xvfb-run -a`); rule 3 would pick codex (last two handed out: S201 codex, S200 claude). Reviewer codex. Exempt from size (upkeep). Runs beside S198 (`dev/`, `host/`) and S201 (`pkg/`, `install/`, `log/`, `dist/`); the folders are disjoint. spec-check not run: the decision lines are already decided; this only moves them. Gate scan: no human gate.
-
-Issues, guard first: #219 (guard: `factory/check.sh` runs no `--features driver` tests for `app/`, so a red unit test passed S197's gate; add the step, under `xvfb-run -a` where GUI tests need it, or say in factory/README why it is CI-only), #218 (polish: S197's close-race regression can pass without a lost callback), #62 for `app/` only (each decision line in `factory/decisions/LOG.md` whose fact `app/`'s VISION, FUNCTIONAL or TECHNICAL owns: write it there with the spec-change skill, or delete the line when the spec already holds it; leave every other subsystem's lines in place).
-
-Outcomes: a red `driver.rs` unit test fails `factory/check.sh` (show it once, then revert); #218's test fails when no callback is lost, or states its limit; LOG.md holds no line that `app/` owns, and each moved fact is in `app/`'s spec; the PR body lists `Fixes #219` and `Fixes #218`, and says how many #62 lines moved, were deleted and remain; CI is green on all three OSes.
-
-Touches: `app/` (tests, and its VISION, FUNCTIONAL and TECHNICAL for the moved lines), `factory/check.sh`, `factory/README.md`, `factory/decisions/LOG.md`. Constraints: no product-code change in `app/` beyond what #218's test needs; no interface or format change; no edit in `dev/`, `host/`, `pkg/`, `install/`, `log/` or `dist/`. Protects: *guard* (#219), *core* (#62), *polish* (#218). Boundary: none touched, so no adversary.
-
 ### S198: watane upkeep, dev and host polish (upkeep lane)
 
 Sketched 2026-11-29 by Deputy Paper. Builder codex by rule 3 (last two handed out: S197 claude, S196 codex). Reviewer claude. Exempt from size (upkeep). Runs beside S197 (`app/` only); folders disjoint. spec-check not run: no rule changes, only wording and tests reviews already proposed. Gate scan: no human gate (upkeep). Out: #99, #104, #64, #65, #77 (designs or interfaces); #192, #87, #135, #136 (wait for a recurrence with the new diagnostics); #86 (factory TECHNICAL, next).
