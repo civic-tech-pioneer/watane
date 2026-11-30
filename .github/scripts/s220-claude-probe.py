@@ -91,7 +91,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def probe(name, tool, input_value, workspace, secret):
+def probe(name, tool, input_value, workspace, secret, policy="full", check=True):
     Handler.tool = (tool, input_value)
     Handler.results = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -101,14 +101,18 @@ def probe(name, tool, input_value, workspace, secret):
         "enabled": True, "failIfUnavailable": True,
         "allowUnsandboxedCommands": False,
         "network": {"allowedDomains": ["example.com"], "strictAllowlist": True},
-        "filesystem": {"denyRead": USER_ROOTS + ["~/.gitconfig", "~/.config/git"],
-                       "allowRead": SYSTEM_READ + [str(workspace)]},
     }
+    if policy == "full":
+        sandbox["filesystem"] = {
+            "denyRead": USER_ROOTS + ["~/.gitconfig", "~/.config/git"],
+            "allowRead": SYSTEM_READ + [str(workspace)],
+        }
     settings = {
-        "permissions": {"blockReadsOutsideWorkingDirectories": True,
-                        "allow": ["WebFetch(domain:example.com)", "Bash(sh ./read-private.sh)"]},
+        "permissions": {"allow": ["WebFetch(domain:example.com)", "Bash(sh ./read-private.sh)"]},
         "sandbox": sandbox,
     }
+    if policy != "baseline":
+        settings["permissions"]["blockReadsOutsideWorkingDirectories"] = True
     env = dict(os.environ)
     env.update({
         "ANTHROPIC_BASE_URL": f"http://127.0.0.1:{server.server_port}",
@@ -129,6 +133,8 @@ def probe(name, tool, input_value, workspace, secret):
         server.server_close()
     result = json.dumps(Handler.results)
     print(f"{name}: exit={run.returncode}, tool results={result[:700]}")
+    if not check:
+        return
     if not Handler.results:
         raise AssertionError(f"{name}: no tool result from real Claude; stderr={run.stderr[-1500:]} stdout={run.stdout[-1500:]}")
     if name == "workspace read" and "s220-workspace-ok" not in result:
@@ -155,6 +161,11 @@ def main():
         secret = "s220-private-must-not-appear"
         (private / "secret.txt").write_text(secret + "\n")
         (workspace / "read-private.sh").write_text(f"#!/bin/sh\ncat {private / 'secret.txt'}\n")
+        if os.uname().sysname == "Darwin":
+            probe("mac baseline", "Bash", {"command": "cat allowed.txt"},
+                  workspace, secret, policy="baseline", check=False)
+            probe("mac read block", "Bash", {"command": "cat allowed.txt"},
+                  workspace, secret, policy="block", check=False)
         probe("workspace read", "Bash", {"command": "cat allowed.txt"}, workspace, secret)
         probe("outside read", "Bash", {"command": "sh ./read-private.sh"}, workspace, secret)
         probe("outside fetch", "WebFetch", {
