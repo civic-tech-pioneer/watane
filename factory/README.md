@@ -1,10 +1,5 @@
 # The watane factory
 
-An accepted risk or known limit is recorded once in the specification that
-owns it. Later slice reports do not repeat it unless the slice changes that
-limit. A one-off review instruction stays in its review record, not in a
-standing contract.
-
 A lean successor to the Colos Foreman factory. Part 1 says what Colos taught; part 2 is the setup.
 
 ## 1. What Colos taught (Nov 1 to 10, 567 commits)
@@ -107,6 +102,11 @@ undo; the rest goes to the product owner. The product owner escalates to you onl
 confident, when the answer is costly to revert across subsystems, or when the question blocks
 everything and no stub keeps the options open. Even then the slice builds the open option and
 carries on.
+
+An accepted risk or known limit is recorded once in the specification that
+owns it. Later slice reports do not repeat it unless the slice changes that
+limit. A one-off review instruction stays in its review record, not in a
+standing contract.
 
 Sol runs in Codex's own sandbox with network on. Codex refuses writes inside `.git` unless each git
 folder is named, so `impl.sh` names the worktree's git folder and the shared one. A resumed Codex

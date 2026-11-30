@@ -1441,7 +1441,7 @@ given that same base and creates no new address for another party. Clearing
 
 An embedded IPv4 form that only a translator or tunnel on the participant's
 network interprets as a local address is not protected by dist's local-address
-check (2026-11-24, S112 r1 R1.2).
+check.
 
 ## 7. Test plan
 

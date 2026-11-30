@@ -2662,7 +2662,7 @@ lines and bytes written in the test.
 | `scripted::tests::ac3_each_event_is_one_write_and_cut_ends_it` | each event write and the boundary of a cut | in-process |
 | `scripted::ac4_chunked_body_is_recorded_whole`, `scripted::tests::ac4_chunk_extensions_and_split_reads_preserve_the_body` | whole request bodies across chunk framing, including a chunk with an extension and a separate body read | HTTPS client and parser input |
 | `scripted::ac1_two_origins_and_one_authority`, `scripted::ac7_dropping_the_server_closes_both_listeners` | certificate trust and loopback binding on both origins, and both listeners close after drop | HTTPS client and TCP connections |
-| `scripted::ac5_judge_plays`, `scripted::ac5_judge_key_and_repeat` | verdicts, slow and failed plays, redirect, raw reply, key authorization and request counts | HTTPS client and literal JSON values |
+| `scripted::ac5_judge_plays`, `scripted::ac5_judge_key_and_repeat` | `noul` scores, slow and failed plays, redirect, raw reply, key authorization and request counts | HTTPS client and literal JSON values |
 | `scripted::ac6_program_default_and_log`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix) | the startup line's exact key set, both TLS origins and logs, a supplied script, one unknown-field refusal (exit 1, empty stdout, the stderr text; the nesting is `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`), and termination | child process |
 | `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token`, `scripted_host::ac2_case_19_*`, `scripted_host::ac3_*` | the first consent notice and later streams under a saved consent, account binding and stream outcomes | real host and scripted Responses origin |
 
@@ -2952,10 +2952,10 @@ impl Judge {
     pub fn requests(&self) -> Vec<Recorded>;
 }
 pub enum Play {
-    Answers(Vec<(String, f64)>),   // question name and noul score, 0 to 1
+    Answers(Vec<(String, f64)>),   // question name and noul score
     Down,                       // read the request, then reset the connection
     Slow { ms: u64, then: Box<Play> },
-    Unreadable,                 // status 200, a body that is not a verdict
+    Unreadable,                 // status 200, a body that is not JSON
     Redirect(String),           // 307 with `Location`
     Raw { status: u16, headers: Vec<(String, String)>, body: Vec<u8> },
 }
@@ -2972,6 +2972,10 @@ above (externally tagged, kebab-case names; the default script is one `Sse`
 with `Delta("ok")` and `Completed`, and one `Answers` with zero scores for
 `unsafe` and `off_task`). The judge fake answers in TypeSafe System One's
 wire shape: `{"model":"jev-1.14.0","answers":{"<question>":{"type":"noul","noul":<score>}},"usage":{}}`.
+`Answers` also accepts scores outside 0 to 1 and repeated question names
+to script an unreadable judge response. The last score for a repeated name
+wins. A malformed `plays` entry is reported as a scripted Responses file
+read error, since both origins share one script file.
 The program and
 preview validation use the same `scripted_format::Script` type and refuse unknown fields in the script and its nested objects; a key such as a comment is refused too (since S119). With `--log`, it
 writes each request it receives as `<dir>/responses/<n>.json` or

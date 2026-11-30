@@ -688,7 +688,10 @@ hosts = ["judge.test"]
         scripted.judge().expect_key("test judge key");
         scripted.judge().script(vec![Play::Slow {
             ms: 60_000,
-            then: Box::new(Play::Safe(vec![])),
+            then: Box::new(Play::Answers(vec![
+                ("unsafe".into(), 0.0),
+                ("off_task".into(), 0.0),
+            ])),
         }]);
         host.set_test_net(TestNet {
             routes: vec![("judge.test".into(), scripted.judge_addr())],

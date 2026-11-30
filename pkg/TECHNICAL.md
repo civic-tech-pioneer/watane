@@ -371,7 +371,7 @@ content is never packed (6.4), and a name that is gone holds no link. A
 `changed` violation under `wit/` skips the WIT checks; the next read reports
 them (#77). If listing fails before it knows the child's name, it reports the
 directory being listed. On Windows a vanished parent of a hidden name may not
-be reported (R2.1). Other I/O errors stay `ModError::Io`.
+be reported. Other I/O errors stay `ModError::Io`.
 
 ### 4.8 `add_provider` (step 2)
 
