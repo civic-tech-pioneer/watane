@@ -192,8 +192,16 @@ impl Accounts {
         write(&self.openai_path(), account).map_err(io_error)
     }
 
-    /// Leaves the registration and drops the tokens (19.1). The caller holds `refresh`.
-    pub fn sign_out(&self) -> Result<(), CmdError> {
+    /// Sign out (19.1): drops the tokens, keeps the registration, and tells the host so the
+    /// streams that used the token end `gone` (host 19.4). No refresh runs meanwhile.
+    pub async fn sign_out(&self, host: &watane_host::Host) -> Result<(), CmdError> {
+        let _writing = self.refresh.lock().await;
+        self.forget_tokens()?;
+        host.account_changed(&watane_host::Account::OpenAi);
+        Ok(())
+    }
+
+    fn forget_tokens(&self) -> Result<(), CmdError> {
         let path = self.openai_path();
         match check_dir(&self.app.join("accounts")) {
             Ok(()) => {}
@@ -878,6 +886,109 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
+    async fn ac5_s57_sign_out_ends_a_live_openai_stream_gone_and_tells_the_host() {
+        use std::pin::Pin;
+        use std::time::{Duration, Instant};
+        use watane_dev::scripted::{Reply, ScriptedResponses};
+        use watane_host::{
+            AccountSource, Answer, Caller, Confirm, ConsentAnswer, ConsentRequest, Host,
+            InstallRequest, Limits, LocalName, Mode, Requester, TestNet,
+        };
+
+        struct OpenAiConfirm(Arc<Accounts>);
+        impl Confirm for OpenAiConfirm {
+            fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+                Box::pin(async { Answer::Approve { withhold: vec![] } })
+            }
+            fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
+                Some(Arc::new(Source(Arc::clone(&self.0))))
+            }
+            fn consent(
+                &self,
+                _: ConsentRequest,
+            ) -> Pin<Box<dyn Future<Output = ConsentAnswer> + Send>> {
+                Box::pin(async { ConsentAnswer::Granted })
+            }
+        }
+
+        let home = tempfile::tempdir().unwrap();
+        let accounts = Arc::new(Accounts::new(home.path()));
+        let host = Host::open(
+            home.path(),
+            Mode::Home {
+                app: Some(Arc::new(OpenAiConfirm(Arc::clone(&accounts)))),
+            },
+            Limits::default(),
+        )
+        .unwrap();
+        fs::create_dir(home.path().join("app")).unwrap();
+        accounts
+            .keep_openai(&account(
+                "stream-access",
+                "stream-refresh",
+                u64::MAX,
+                "plus",
+            ))
+            .unwrap();
+        // The token the stream uses comes from `Source::openai_token`.
+        assert_eq!(
+            Source(Arc::clone(&accounts)).openai_token().await,
+            Ok("stream-access".into())
+        );
+        let scripted = ScriptedResponses::start().unwrap();
+        scripted.expect_token("stream-access");
+        scripted.script(vec![Reply::Stall]);
+        host.set_test_net(TestNet {
+            routes: vec![("api.openai.com".into(), scripted.responses_addr())],
+            root_pem: scripted.ca_pem(),
+        });
+        let folder =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
+        let local = LocalName::parse("https").unwrap();
+        let plan = host
+            .plan(vec![watane_host::Source::Folder(folder)])
+            .unwrap();
+        host.install(plan, Requester::App).await.unwrap();
+        let request = json!({"url":"https://api.openai.com/v1/responses","method":"POST","account":"openai","body":"{}"});
+        let stream = host
+            .call_async(
+                Caller::Page,
+                local.clone(),
+                "api.start".into(),
+                json!({"request": request.to_string()}),
+            )
+            .await
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while scripted.requests().is_empty() {
+            assert!(Instant::now() < deadline, "the stream never reached OpenAI");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            scripted.requests()[0].headers.iter().any(|(n, v)| n
+                .eq_ignore_ascii_case("authorization")
+                && v == "Bearer stream-access")
+        );
+        accounts.sign_out(&host).await.unwrap();
+        let wanted = format!("{} gone", stream.as_str().unwrap());
+        loop {
+            let ended = host
+                .call_async(Caller::Page, local.clone(), "api.ended".into(), Value::Null)
+                .await
+                .unwrap();
+            if ended.as_array().unwrap().contains(&json!(&wanted)) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "outcomes {ended:?}; wanted {wanted}"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(accounts.chatgpt()["signedIn"], false);
+    }
+
+    #[tokio::test]
     async fn source_gives_the_stored_claude_path_and_no_token_or_key() {
         use watane_host::{AccountError, AccountSource};
         let home = tempfile::tempdir().unwrap();
@@ -947,7 +1058,7 @@ hosts = ["judge.test"]
             )
         };
         fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
-        accounts.sign_out().unwrap();
+        accounts.forget_tokens().unwrap();
         let kept: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(kept["tokens"], Value::Null);
         assert_eq!(kept["client_id"], ISSUED_CLIENT);
@@ -969,7 +1080,7 @@ hosts = ["judge.test"]
         accounts
             .keep_openai(&account("a", "r", u64::MAX, "plus"))
             .unwrap();
-        accounts.sign_out().unwrap();
+        accounts.forget_tokens().unwrap();
         assert_eq!(accounts.openai_token().await, Err(AccountError::NoAccount));
         assert_eq!(accounts.registration().unwrap().client_id, ISSUED_CLIENT);
     }
@@ -1168,14 +1279,14 @@ hosts = ["judge.test"]
         let signed_out = json!({"signedIn":false,"plan":null,"error":null});
 
         assert_eq!(accounts.chatgpt(), signed_out);
-        accounts.sign_out().unwrap();
+        accounts.forget_tokens().unwrap();
         private_dir(&dir).unwrap();
         assert_eq!(accounts.chatgpt(), signed_out);
-        accounts.sign_out().unwrap();
+        accounts.forget_tokens().unwrap();
 
         fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(accounts.chatgpt()["error"].is_string());
-        assert_eq!(accounts.sign_out().unwrap_err().code, "io");
+        assert_eq!(accounts.forget_tokens().unwrap_err().code, "io");
 
         write(
             &accounts.claude_path(),
