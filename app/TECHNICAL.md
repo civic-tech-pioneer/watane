@@ -2250,10 +2250,11 @@ Each answer is the one this spec uses.
     DHT go through the consent view (`Request::Reach`); turning on, which
     reaches only the local network and paired machines, is a switch in
     `main` under the text of `node` 7, like a grant give-back (host 4.4).
-12. **The registered client of Sign in with ChatGPT** (19.1). watane's own
-    client id, issuer and plan scope are the human's to register with OpenAI;
-    until then `CLIENT_ID`, the issuer and `SCOPES` are constants that the
-    tests replace with a stand-in issuer. Nothing else waits on it.
+12. **The registered client of Sign in with ChatGPT** (19.1). Closed (S210):
+    no registration by anyone. OpenAI's self-serve flow issues a client to
+    each install at its first sign-in (19.1, Registration); the issuer,
+    `SCOPES`, `RESOURCE` and the registration constants are in `chatgpt.rs`,
+    and tests replace the issuer with the stand-in of 19.6.
 13. **Which mod is a checked provider** (19.4). agentic-harness 5 and 10
     say the judge key is entered on the manager page of "that checked
     provider", but give no mark by which the app can tell a checked provider
@@ -2525,84 +2526,126 @@ and HTTP dependency set. `reqwest` 0.12 remains a test dependency.
 
 Settings gets a group `ChatGPT` (5.3). It shows `Not signed in` and a button
 `Sign in with ChatGPT`, or `Signed in with ChatGPT` with the plan and a button
-`Sign out`. The sign-in is the OpenID Connect code flow of watane's own
-registered client (the client id is the constant `CLIENT_ID` in `chatgpt.rs`;
-the registration is the human's, Q12), for a native app:
+`Sign out`. The sign-in is the OpenID Connect code flow, for a native app, of a
+client that OpenAI issues to this install on its first sign-in: OpenAI's
+self-serve registration for locally run open-source apps (developers.openai.com,
+"Sign in with ChatGPT", token sharing for open-source apps). Nobody registers
+watane in advance and watane holds no client secret and no API key (Q12).
+
+**Registration.** One install has one host id, `urn:uuid:<v4>` (random, made for
+a registration and kept in the account file below with its result; never
+changed after).
+While the account file holds no issued client id, a sign-in is a *registration*:
+it sends `client_id=dynamic_agent_client` (`DYNAMIC_CLIENT` in `chatgpt.rs`),
+`agent_name_hint=watane` and `ext_agent_host_id=<host id>`, and listens on the
+fixed port `REGISTRATION_PORT` (1455); a busy port ends the attempt `unavailable`
+with `Port 1455 is in use; close the program that uses it and sign in again.`.
+The callback carries the issued client id as `client_id`; it must start with
+`oaiapp_`, else the attempt ends `ChatGPT issued no client for watane.` and writes
+nothing. Once an issued client id is kept, every later sign-in, the exchange and
+every refresh send it as `client_id` (no `agent_name_hint`, no
+`ext_agent_host_id`), and listen on any free port. A later callback that carries
+another `client_id` ends the attempt `ChatGPT answered for another client.` and
+writes nothing; one with none uses the kept id. The issued id belongs to the
+ChatGPT account that registered it (`sub`): an ID token for another `sub` ends
+the attempt `the ID token did not check: another ChatGPT account` (one ChatGPT
+account per install, a known limit).
 
 1. **Start** (`chatgpt_sign_in`, one attempt at a time; a second call while one
    runs is `unavailable`). The app reads OpenAI's discovery document (the
    issuer, authorization, token and JWKS endpoints, from one issuer constant)
-   and listens on `127.0.0.1` on a free port, for one request, with a path of
-   16 random bytes (hex) that only this attempt knows. The redirect URI is
-   `http://127.0.0.1:<port>/<path>`; the listener answers nothing else (404) and
-   closes after the first matching request or after 5 minutes.
+   and listens on `127.0.0.1` (never `localhost`), for one request, on the port
+   above. The redirect URI is `http://127.0.0.1:<port>/auth/callback`
+   (`CALLBACK_PATH`, the exact path OpenAI requires; human answer SIWC-PATH,
+   2026-11-30); the listener answers nothing else (404) and closes after the
+   first matching request or after 5 minutes. `state`, `nonce` and PKCE, not
+   the path, make the answer this attempt's own.
 2. **Request.** The authorization URL carries `response_type=code`, the client
-   id, the redirect URI, the scopes of `SCOPES` in `chatgpt.rs` (`openid`,
-   `offline_access` and the scope that OpenAI names for plan usage; a scope
-   outside that constant is never sent), `code_challenge` (S256 of a 32-byte
-   random `code_verifier`), `code_challenge_method=S256`, and a random `state`
-   and `nonce` of 16 bytes each. The app opens it in the participant's browser
-   with `open::that`, from Rust.
+   id and, for a registration, the two fields above, the redirect URI, the
+   scopes of `SCOPES` in `chatgpt.rs` (`openid profile email offline_access
+   resource.invoke chatgpt.tokens.use.direct`; a scope outside that constant is
+   never sent), `resource=https://api.openai.com/v1` (`RESOURCE`),
+   `code_challenge` (S256 of a 32-byte random `code_verifier`),
+   `code_challenge_method=S256`, and a random `state` and `nonce` of 16 bytes
+   each. The app opens it in the participant's browser with `open::that`, from
+   Rust.
 3. **Answer.** The listener takes the query of the one matching request and
    shows a plain page, `You can return to watane.` It accepts the answer only
-   when `state` equals the random value (compared in constant time) and `code`
-   is present; `error` ends the attempt `sign-in refused: <error>`. It does not
-   log the query.
+   when `state` equals the random value (compared in constant time), `code`
+   is present and the `client_id` rule above holds; `error` ends the attempt
+   `sign-in refused: <error>` (`access_denied` when the participant does not
+   allow watane). It does not log the query.
 4. **Exchange.** The app posts `grant_type=authorization_code`, the code, the
-   redirect URI, the client id and the `code_verifier` to the token endpoint
-   (`https`, no redirects, 15 s). The answer must hold `access_token`,
-   `refresh_token` and `id_token`. Discovery, token and JWKS response
+   redirect URI, the client id (issued, or the one of this callback),
+   `resource` and the `code_verifier` to the token endpoint (`https`, no
+   redirects, 15 s). The answer must hold `access_token`, `refresh_token`,
+   `id_token` and `scope`; a `scope` without `chatgpt.tokens.use.direct` ends
+   the attempt `ChatGPT did not allow watane to use your plan.` and writes
+   nothing (the account is not signed in). Discovery, token and JWKS response
    bodies each have a 1 MiB limit after content decoding. An oversized
    body is `bad_input`.
 5. **Check.** The ID token is checked against the JWKS of the issuer: the
    signature (RS256, the key named by `kid`; the JWKS is fetched again once
    when the `kid` is unknown), `iss` equal to the issuer, `aud` equal to the
-   client id, `exp` ahead (60 s of leeway), and `nonce` equal to the random
-   value. Any failure ends the attempt `the ID token did not check: <cause>`
-   and writes nothing. The plan comes from the verified claims only.
+   client id of step 4, `exp` ahead (60 s of leeway), `nonce` equal to the
+   random value, and `sub` as in Registration. Any failure ends the attempt
+   `the ID token did not check: <cause>` and writes nothing. The plan comes
+   from the verified claims only: `chatgpt_plan_type` of the claim object
+   `https://api.openai.com/auth`.
 6. **Keep.** `<home>/app/accounts/openai.json`, mode 0600, written to
    `openai.json.tmp` with that mode, `sync_all`, renamed over, the folder
    synced, as `<home>/app/main` and host's `installed.json` are
-   (host 3.3). `<home>/app/accounts/` is 0700.
+   (host 3.3). `<home>/app/accounts/` is 0700. The registration fields and
+   the tokens are written together, once, after steps 3 to 5 all passed.
 
 ```json
-{ "version": 1, "access_token": "...", "refresh_token": "...",
-  "expires_at": 1795305600000, "sub": "...", "plan": "plus" }
+{ "version": 2, "host_id": "urn:uuid:...", "client_id": "oaiapp_...", "sub": "...",
+  "tokens": { "access_token": "...", "refresh_token": "...",
+              "expires_at": 1795305600000, "plan": "plus" } }
 ```
 
-`expires_at` is ms since the Unix epoch, from the token answer. A file with an
-unknown `version`, bad JSON or a mode wider than 0600 is not used: the account
-reads `Not signed in` and the cause shows in Settings once (the file is never
-read by any other part).
+`expires_at` is ms since the Unix epoch, from the token answer. `tokens` is
+`null` when signed out: the registration (`host_id`, `client_id`, `sub`) outlives
+a sign-out. A file with an unknown `version` (also a version 1 file of an
+earlier watane, which has no registration), bad JSON or a mode wider than 0600
+is not used: the account reads `Not signed in` and the cause shows in Settings
+once (the file is never read by any other part); the next sign-in is a
+registration and replaces it.
 
 **Refresh.** `AccountSource::openai_token` returns the access token when
 `expires_at` is more than 60 s ahead. Otherwise one refresh runs under one
 `tokio::sync::Mutex` of the app: after taking it, the call reads the file
 again, and when another call already refreshed, it returns that token; else
-it posts `grant_type=refresh_token` and the client id, checks nothing more
-than the answer's shape (a refresh answer has no ID token to check), writes the
-new file as above before it returns the token, and keeps the old refresh
-token when the answer holds none. So two calls never refresh twice and never
-use a refresh token twice. A refresh the issuer refuses (`invalid_grant`)
-deletes the file, and the account reads `Signed out: OpenAI no longer accepts
-this sign-in. Sign in again.`; the call returns `AccountError::NoAccount`. A network error
+it reads the discovery document and posts `grant_type=refresh_token`, the
+refresh token, the issued client id and `resource` to its token endpoint,
+checks nothing more than the answer's shape (a refresh answer has no ID token
+to check), writes the new file as above before it returns the token, and keeps
+the old refresh token when the answer holds none (OpenAI rotates it: the new one
+replaces the old). So two calls never refresh twice and never use a refresh
+token twice. A refresh the issuer refuses (`invalid_grant`) sets `tokens` to
+`null`, and the account reads `Signed out: OpenAI no longer accepts this sign-in.
+Sign in again.`; the call returns `AccountError::NoAccount`. A network error
 keeps the file and fails that call only, with the error `unavailable` (never
 `no-account`, which means no sign-in): the call returns host's `AccountError::Unavailable(<cause>)`, and the host ends that stream `failed("account unavailable: <m>")` (host 19.4).
 A mod reads `<cause>` (it is in the stream's outcome), so it names only the kind of failure (a
 fixed text such as `network error`, `timeout` or `issuer status 503`): never a token, a response
 body or a header of the token endpoint (S111 adversary, RISK).
 
-**Sign out** (`chatgpt_sign_out`): the app deletes the file, then tells the host
-that the account changed with `Host::account_changed(&Account::OpenAi)` (host
-19.4), and the host ends every live stream that used it. The refresh token is not revoked at OpenAI (no endpoint
+**Sign out** (`chatgpt_sign_out`): the app writes the file with `tokens: null`
+(and deletes `openai.json.tmp`), then tells the host that the account changed with
+`Host::account_changed(&Account::OpenAi)` (host 19.4), and the host ends every
+live stream that used it. The refresh token is not revoked at OpenAI (no endpoint
 is called). A sign-in over a signed-in account replaces the file after the
-check of step 5.
+checks of steps 3 to 5.
 
 **`AccountSource`.** `openai_token()` as above (`no-app` is the host's own
 answer when `Confirm::accounts` gives none; `AccountError::NoAccount`, which the host
-turns into `no-account`, when there is no file or no sign-in). The app hands out a token only to the host in process. No
+turns into `no-account`, when there is no file or `tokens` is `null`). The app hands out a token only to the host in process. No
 command returns it, no `Status` field holds it, and `status.chatgpt` is
-`{signedIn, plan, error}` (strings only, no token).
+`{signedIn, plan, error}` (strings only, no token, no client or host id). The
+token reaches OpenAI only through host 19.4's `openai` account, which is bound
+to `POST https://api.openai.com/v1/responses` and `GET
+https://api.openai.com/v1/models`; this section widens nothing there.
 
 ### 19.2 Consent words and where consents live
 
@@ -2865,8 +2908,12 @@ error is `io`. `build.rs` and
 
 Stand-ins, all on loopback and built in `tests/support/`: an **issuer** (a tiny
 OIDC server with a discovery document, an authorization endpoint that redirects
-at once with `code` and the request's `state`, a token endpoint, and a JWKS
-with one RSA test key it signs ID tokens with) whose URL the app reads from
+at once with `code`, the request's `state` and, for `dynamic_agent_client`, an
+issued `oaiapp_...` client id, a token endpoint that answers `scope` and serves
+refreshes with a rotated refresh token, and a JWKS with one RSA test key it
+signs ID tokens with; it logs each request's form and query, and can be told to
+leave out `chatgpt.tokens.use.direct`, answer `access_denied`, issue another or
+no client id, or refuse a refresh with `invalid_grant`) whose URL the app reads from
 `WATANE_APP_OPENAI_ISSUER`, honoured only with feature `driver` (a release has
 the constant, section 10); the browser is replaced by the driver op
 `open_url` (the app's `open::that` call goes to the driver's log and the test
@@ -2878,7 +2925,7 @@ judge origin for the judge key (dev 18), for S65.
 | Test | Checks | Oracle |
 |---|---|---|
 | `accounts::tests` (L) | the three file writes are atomic (a killed `.tmp` leaves the old file) and 0600/0700; an unknown `version`, bad JSON or a wide mode is not used; `judge` matches the identity exactly (`local/x` is not `x`; case and prefix differ); the file name of an identity | the files read with `std::fs` |
-| `chatgpt::tests` (L) | the authorization URL holds the S256 challenge of the verifier, `state`, `nonce` and only the scopes of `SCOPES`; the listener refuses another path, a wrong `state` and a second request; a tampered ID token, a wrong `iss`, `aud` or `nonce`, an expired one and an `alg` other than RS256 each fail the check and write nothing; a refresh holds the lock: two concurrent calls make one refresh request | the issuer stand-in's request log, the file |
+| `chatgpt::tests` (L) | the authorization URL holds the S256 challenge of the verifier, `state`, `nonce`, `resource`, only the scopes of `SCOPES`, and the registration fields exactly when no client id is kept; the redirect is `http://127.0.0.1:<port>/auth/callback`; the listener refuses another path, a wrong `state` and a second request; a tampered ID token, a wrong `iss`, `aud` or `nonce`, an expired one and an `alg` other than RS256 each fail the check and write nothing; a refresh holds the lock: two concurrent calls make one refresh request | the issuer stand-in's request log, the file |
 | `claude_bin::tests` (L) | the version parse and comparison (`2.1.295` ok, `2.1.9` too old, `2.2.0` ok, `10.0.0` ok, a suffix ignored); a timeout kills the process group; each failure's words | literal strings |
 | `words::tests` (L, step 11) | `words::agent_consent` for each `what`; the two grant rows; `grant_short` of both; the map of `watane_host::judge_origin`'s result to the page line: accepted (a lone trailing `/`, upper case, port 443) and refused (another path, a query, a fragment, userinfo, `http`, trailing dot) origins | literal strings |
 | `consent::tests` (L) | `Agent` takes `Approve` with no withheld and no choice, or `Deny`; `stop` is `WrongAnswer` | the answers submitted |
@@ -2887,18 +2934,24 @@ judge origin for the judge key (dev 18), for S65.
 
 Scenarios of `tests/it/agent.rs`:
 
-- **S54 Sign in** (APP-F-80). With the issuer stand-in, `chatgpt_sign_in` ends
-  with the plan of the ID token; `openai.json` exists, mode 0600, holds the
-  tokens; `status.chatgpt.signedIn` is true and no field of `status` holds a
-  token.
+- **S54 Sign in** (APP-F-80). With the issuer stand-in, a first
+  `chatgpt_sign_in` is a registration (the stand-in saw `dynamic_agent_client`,
+  `agent_name_hint` and a `urn:uuid:` host id) and ends with the plan of the ID
+  token; `openai.json` exists, mode 0600, version 2, holds the tokens, the
+  issued client id and the host id; `status.chatgpt.signedIn` is true and no
+  field of `status` holds a token, the client id or the host id. A second
+  sign-in sends the issued client id, no registration fields, and keeps the
+  host id.
 - **S56 Refresh serialised** (APP-F-80). With an `expires_at` 30 s ahead, eight
   concurrent `openai_token()` calls return the new token and the token endpoint
-  saw one refresh request; the file holds the rotated refresh token; with the
-  issuer answering `invalid_grant`, the file is deleted, the status reads the
-  signed-out line and the call is `no-account`.
-- **S57 Sign out** (APP-F-81). After S54, `chatgpt_sign_out` deletes the file;
-  `openai_token()` is `no-account`; the host was told once with `Account::OpenAi` (a host test double of
-  `Host::account_changed`, host 19.4).
+  saw one refresh request, with the issued client id and `resource`; the file
+  holds the rotated refresh token; with the issuer answering `invalid_grant`,
+  `tokens` is `null`, the status reads the signed-out line and the call is
+  `no-account`.
+- **S57 Sign out** (APP-F-81). After S54, `chatgpt_sign_out` leaves a file
+  with `tokens: null` that keeps the client id and host id; `openai_token()`
+  is `no-account`; the host was told once with `Account::OpenAi` (a host test
+  double of `Host::account_changed`, host 19.4).
 - **S58 A consent for an agent** (APP-F-82). The words of 19.2 for a workspace,
   the account and a toolset, through the host's `Confirm::consent` double with
   the call returning before the view is answered; deny, a closed view and a
@@ -2936,8 +2989,13 @@ Scenarios of `tests/it/agent.rs`:
   token, key or `claude` path, and the account folder is not served at any
   mod origin or `/api/` route.
 - **S68 Wrong sign-in** (APP-F-80). The issuer stand-in answers with a wrong
-  `state`, then with an ID token for another `aud`, then another `nonce`: each
-  attempt fails with its words and no file is written.
+  `state`, then with an ID token for another `aud`, then another `nonce`, then
+  a grant without `chatgpt.tokens.use.direct`, then `access_denied`, then a
+  registration callback with no issued client id, and (after a good sign-in)
+  a callback with another client id: each attempt fails with its words, shown
+  in Settings, and the file is unchanged (none written on the first sign-in).
+- An account file of version 1 reads `Not signed in` with its cause, and the
+  next sign-in is a registration that replaces it.
 
 ### 19.7 Build plan
 
@@ -2952,7 +3010,7 @@ Stage L is listed in section 12; its row is repeated here for reference:
 | Property | Enforced by | Test |
 |---|---|---|
 | No mod sees a credential | the sign-in, the key and the path are in app files and reach the host only through `AccountSource`, in process; no command returns a token or a key; `Status` and `ModView` hold none; the driver log redacts `key` | S67, `accounts::tests` |
-| A sign-in is the participant's own | `state`, `nonce`, PKCE; a loopback listener with a random path that closes after one request; the ID token is checked against the JWKS before any file is written | S54, S68, `chatgpt::tests` |
+| A sign-in is the participant's own | `state`, `nonce`, PKCE; a `127.0.0.1` listener on `/auth/callback` that closes after one request; the issued client id is kept per install and a callback for another is refused; the grant of `chatgpt.tokens.use.direct` and the ID token are checked before any file is written | S54, S68, `chatgpt::tests` |
 | A refresh token is used once | one `Mutex` and a re-read of the file after taking it | S56 |
 | A judge key is for one provider and one origin | the file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled, and the host adds the key only to it (host 19.4) | S63, S64, `accounts::tests` |
 | A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end the judge streams; start deletes strays | S65, S66 |
