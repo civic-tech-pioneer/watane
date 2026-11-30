@@ -299,8 +299,8 @@ uses no delegation, repository toolset or checked-provider verdict.
 ### After JF1
 
 1. **Checked roles and richer evidence.** A role that relies on checked
-   Claude tools waits on E, including the judge account and the measured
-   check budget. Add a scoped read-only evidence toolset only when its
+   Claude tools waits on the measured check budget (the harness V7
+   latency probe). Add a scoped read-only evidence toolset only when its
    provider and consent can use the existing host contract. A judge
    failure leaves the checked action blocked. Neither an unchecked
    fallback nor the judge is part of the cross-vendor review.
@@ -317,5 +317,5 @@ uses no delegation, repository toolset or checked-provider verdict.
 3. **Self-change · JF2.** Build on JF1 and the ordinary publication and
    installation paths, with the factory mod's own repository as the
    source under change. Requires the approved updates and V7 decisions
-   from §5. It inherits JF1's E and F dependencies. Pass JF2 on a real
+   from §5. It inherits JF1's F dependency. Pass JF2 on a real
    factory candidate before calling step 6 complete.
