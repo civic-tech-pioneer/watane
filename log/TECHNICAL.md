@@ -605,6 +605,8 @@ follows. Nothing deletes an entry or a proof.
 - `export_identity(passphrase)`: section 4.9 with fresh salt and nonce from
   `getrandom`.
 - `restore_identity(backup, passphrase)`:
+  Restoring the same key again is idempotent. A different key cannot replace
+  an identity whose home has already published a channel entry.
   1. Decode and decrypt (section 4.9) before taking the lock, because
      Argon2id takes about a second. Derive the public key P.
   2. Lock. If P is the current identity: return P, change nothing.

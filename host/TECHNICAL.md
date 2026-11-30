@@ -1403,6 +1403,8 @@ page runs as a top-level view, never in a frame.
 
 ### 8.4 Page channel and `GET /events`
 
+Binary WebSocket frames are ignored. Their content is not a page call.
+
 `GET /channel` upgrades to a WebSocket only from the exact mod origin. The
 host opens one page connection for that socket, chooses its 128-bit random
 id, and sends `{"type":"connection","id":"<32 hex>"}` first. It accepts
@@ -1900,6 +1902,9 @@ SIGINT or SIGTERM: stop accepting, let running requests end for up to 5 s
 `run.json`, exit 0. Log lines on stderr start with `watane: `.
 
 ## 13. Test plan
+
+Two Windows timing tests have intermittently failed and passed on rerun.
+They are tracked as test upkeep rather than changes to host behaviour.
 
 Tests are offline and follow the oracle rule of `AGENTS.md`. The HTTP tests
 use `reqwest` with `ClientBuilder::resolve("<name>.localhost", addr)` so the

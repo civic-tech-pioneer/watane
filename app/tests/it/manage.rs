@@ -695,7 +695,7 @@ fn ac3_s82_read_asked_before_fetch_then_install_and_follow() {
 }
 
 #[test]
-fn adv_s113_unchanged_managed_install_refollows_without_install_consent() {
+fn adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();

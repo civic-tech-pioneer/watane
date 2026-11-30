@@ -181,7 +181,10 @@ impl ScriptedResponses {
         ]);
         let responses = Arc::new(Side::new(default_reply, "responses"));
         let models = Arc::new(Mutex::new(Vec::<String>::new()));
-        let judge_side = Arc::new(Side::new(Play::Safe(Vec::new()), "judge"));
+        let judge_side = Arc::new(Side::new(
+            Play::Answers(vec![("unsafe".into(), 0.0), ("off_task".into(), 0.0)]),
+            "judge",
+        ));
 
         let (rl, responses_addr) = bind()?;
         let (jl, judge_addr) = bind()?;
@@ -602,13 +605,22 @@ fn reply_out(reply: &Reply, ids: &AtomicU64) -> Out {
 }
 
 fn play_out(play: &Play) -> Out {
-    let verdict = |v: &str, reasons: &[String]| {
-        json_out(200, &serde_json::json!({"verdict": v, "reasons": reasons}))
-    };
     match play {
-        Play::Safe(r) => verdict("safe", r),
-        Play::Unsafe(r) => verdict("unsafe", r),
-        Play::Unsure(r) => verdict("unsure", r),
+        Play::Answers(scores) => {
+            let answers: serde_json::Map<String, serde_json::Value> = scores
+                .iter()
+                .map(|(name, score)| {
+                    (
+                        name.clone(),
+                        serde_json::json!({"type": "noul", "noul": score}),
+                    )
+                })
+                .collect();
+            json_out(
+                200,
+                &serde_json::json!({"model": "jev-1.14.0", "answers": answers, "usage": {}}),
+            )
+        }
         Play::Down => Out::Reset,
         Play::Slow { ms, then } => Out::Delay(*ms, Box::new(play_out(then))),
         Play::Unreadable => full(200, "text/plain", &[], b"not a verdict"),

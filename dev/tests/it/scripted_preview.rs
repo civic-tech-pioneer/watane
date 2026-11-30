@@ -452,7 +452,7 @@ hosts = ["judge.test", "second.test"]
     let script = preview.mod_dir().join("scripted-responses.json");
     fs::write(
         &script,
-        br#"{"judge_key":"checked-fixture","plays":[{"safe":[]},{"unsafe":["blocked"]},{"redirect":"https://judge.test/redirected"}]}"#,
+        br#"{"judge_key":"checked-fixture","plays":[{"answers":[["unsafe",0.0],["off_task",0.0]]},{"answers":[["unsafe",0.9],["off_task",0.1]]},{"redirect":"https://judge.test/redirected"}]}"#,
     )
     .unwrap();
     let envelope = preview.started_envelope(&[], false, &fake);
@@ -511,12 +511,12 @@ hosts = ["judge.test", "second.test"]
         let head: Value = serde_json::from_str(&items[0]).unwrap();
         (head, items[1..].join(""))
     };
-    for (verdict, reasons) in [("safe", json!([])), ("unsafe", json!(["blocked"]))] {
+    for unsafe_score in [0.0, 0.9] {
         let (head, body) = exchange(&reused);
         assert_eq!(head["status"], 200);
         assert_eq!(
             serde_json::from_str::<Value>(&body).unwrap(),
-            json!({"verdict": verdict, "reasons": reasons})
+            json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":unsafe_score},"off_task":{"type":"noul","noul":if unsafe_score == 0.0 {0.0} else {0.1}}},"usage":{}})
         );
     }
     let (head, _) = exchange(&reused);
@@ -527,7 +527,11 @@ hosts = ["judge.test", "second.test"]
     assert!(!calls.join("responses/1.json").exists());
     fs::remove_dir_all(&calls).unwrap();
 
-    fs::write(&script, br#"{"plays":[{"safe":[]}]}"#).unwrap();
+    fs::write(
+        &script,
+        br#"{"plays":[{"answers":[["unsafe",0.0],["off_task",0.0]]}]}"#,
+    )
+    .unwrap();
     let result = preview.started(&[], false, &fake);
     assert_eq!(exchange(&result).0["status"], 200);
     let request: Value =
@@ -555,7 +559,11 @@ hosts = ["judge.test", "second.test"]
         .unwrap()
         .replace(r#""judge.test", "#, "");
     fs::write(&manifest, without_judge).unwrap();
-    fs::write(&script, br#"{"plays":[{"safe":[]}]}"#).unwrap();
+    fs::write(
+        &script,
+        br#"{"plays":[{"answers":[["unsafe",0.0],["off_task",0.0]]}]}"#,
+    )
+    .unwrap();
     for reused in [false, true] {
         let envelope = preview.started_envelope(&[], reused, &fake);
         assert_eq!(envelope["result"]["judge_origin"], "https://judge.test");

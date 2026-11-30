@@ -164,7 +164,7 @@ fn ac2_other_host_info_names_are_refused() {
 }
 
 #[test]
-fn s172_only_agent_may_import_agent_access() {
+fn ac1_s172_only_agent_may_import_agent_access() {
     let item = "import watane:host/agent-access@0.1.0;";
     let other = build(item, "", true, true);
     assert_eq!(rules(other.path()), vec![Rule::Import]);

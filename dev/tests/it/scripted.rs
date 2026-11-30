@@ -318,13 +318,16 @@ fn ac5_judge_plays() {
     let s = ScriptedResponses::start().unwrap();
     let j = s.judge();
     j.script(vec![
-        Play::Safe(vec![]),
-        Play::Unsafe(vec!["a".into(), "b".into()]),
-        Play::Unsure(vec!["c".into()]),
+        Play::Answers(vec![("unsafe".into(), 0.0), ("off_task".into(), 0.0)]),
+        Play::Answers(vec![("unsafe".into(), 0.9), ("off_task".into(), 0.8)]),
+        Play::Answers(vec![("unsafe".into(), 0.5), ("off_task".into(), 0.1)]),
         Play::Down,
         Play::Slow {
             ms: 300,
-            then: Box::new(Play::Safe(vec![])),
+            then: Box::new(Play::Answers(vec![
+                ("unsafe".into(), 0.0),
+                ("off_task".into(), 0.0),
+            ])),
         },
         Play::Unreadable,
         Play::Redirect("https://api.openai.com/v1/responses".into()),
@@ -337,18 +340,24 @@ fn ac5_judge_plays() {
     let c = client(&s);
     let get = || c.post("https://judge.test/v1/judge").body("q").send();
     let v = |r: reqwest::blocking::Response| r.json::<Value>().unwrap();
-    assert_eq!(v(get().unwrap()), json!({"reasons":[],"verdict":"safe"}));
     assert_eq!(
         v(get().unwrap()),
-        json!({"reasons":["a","b"],"verdict":"unsafe"})
+        json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.0},"off_task":{"type":"noul","noul":0.0}},"usage":{}})
     );
     assert_eq!(
         v(get().unwrap()),
-        json!({"reasons":["c"],"verdict":"unsure"})
+        json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.9},"off_task":{"type":"noul","noul":0.8}},"usage":{}})
+    );
+    assert_eq!(
+        v(get().unwrap()),
+        json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.5},"off_task":{"type":"noul","noul":0.1}},"usage":{}})
     );
     get().unwrap_err();
     let t = std::time::Instant::now();
-    assert_eq!(v(get().unwrap()), json!({"reasons":[],"verdict":"safe"}));
+    assert_eq!(
+        v(get().unwrap()),
+        json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.0},"off_task":{"type":"noul","noul":0.0}},"usage":{}})
+    );
     assert!(t.elapsed() >= Duration::from_millis(300));
     let r = get().unwrap();
     assert_eq!(r.status(), 200);
@@ -370,7 +379,8 @@ fn ac5_judge_plays() {
 fn ac5_judge_key_and_repeat() {
     let s = ScriptedResponses::start().unwrap();
     s.judge().expect_key("k");
-    s.judge().script(vec![Play::Unsafe(vec![])]);
+    s.judge()
+        .script(vec![Play::Answers(vec![("unsafe".into(), 0.9)])]);
     let c = client(&s);
     assert_json_error(
         c.post("https://judge.test/").send().unwrap(),
@@ -393,7 +403,7 @@ fn ac5_judge_key_and_repeat() {
             .unwrap();
         assert_eq!(
             r.json::<Value>().unwrap(),
-            json!({"reasons":[],"verdict":"unsafe"})
+            json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.9}},"usage":{}})
         );
     }
     assert_eq!(s.judge().count(), 4);
@@ -463,7 +473,7 @@ fn ac6_program_default_and_log() {
             .unwrap()
             .json::<Value>()
             .unwrap(),
-        json!({"reasons":[],"verdict":"safe"})
+        json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.0},"off_task":{"type":"noul","noul":0.0}},"usage":{}})
     );
     let one: serde_json::Value = serde_json::from_str(
         &std::fs::read_to_string(dir.path().join("responses").join("1.json")).unwrap(),
@@ -492,7 +502,7 @@ fn ac6_program_script_file() {
     let f = dir.path().join("s.json");
     std::fs::write(
         &f,
-        r#"{"token":"t","models":["m1"],"replies":[{"usage-limit":{"resets_in_s":60}}],"judge_key":"k","plays":[{"unsure":["r"]}]}"#,
+        r#"{"token":"t","models":["m1"],"replies":[{"usage-limit":{"resets_in_s":60}}],"judge_key":"k","plays":[{"answers":[["unsafe",0.5]]}]}"#,
     )
     .unwrap();
     let (_p, v) = start_program(&["--script", f.to_str().unwrap()]);
@@ -527,7 +537,7 @@ fn ac6_program_script_file() {
         .unwrap();
     assert_eq!(
         r.json::<Value>().unwrap(),
-        json!({"reasons":["r"],"verdict":"unsure"})
+        json!({"model":"jev-1.14.0","answers":{"unsafe":{"type":"noul","noul":0.5}},"usage":{}})
     );
 }
 

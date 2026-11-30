@@ -622,6 +622,17 @@ fn profile_answer_args(answers: [&Option<String>; 3]) -> String {
         .collect()
 }
 
+#[cfg(test)]
+#[test]
+fn profile_answer_args_preserve_kind_order() {
+    let allow = Some("allow".to_string());
+    let deny = Some("deny".to_string());
+    assert_eq!(
+        profile_answer_args([&allow, &None, &deny]),
+        " --profile-manager-answer allow --profile-change-answer deny"
+    );
+}
+
 fn serve_script_arg(cwd: Option<&Path>, script: &Path) -> String {
     let path = cwd.map(|cwd| {
         let absolute = cwd.join(script);

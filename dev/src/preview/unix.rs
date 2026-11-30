@@ -322,6 +322,13 @@ pub(crate) fn serve_with_script(
         let mut ready = if let Some(ready) = cached {
             ready
         } else {
+            // A failed restart must not leave answers that make a later run reuse
+            // a preview with the wrong consent defaults.
+            match fs::remove_file(folder.join("profile-answers.json")) {
+                Ok(()) => (),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err(Problem::internal(e)),
+            }
             if running.is_some() {
                 stop_home(&home)?;
             }
@@ -596,7 +603,11 @@ mod tests {
             .unwrap();
         writeln!(manifest, "\n[http]\nhosts = [\"judge.test\"]").unwrap();
         let script = root.join("judge plays.json");
-        fs::write(&script, br#"{"plays":[{"safe":[]}]}"#).unwrap();
+        fs::write(
+            &script,
+            br#"{"plays":[{"answers":[["unsafe",0.0],["off_task",0.0]]}]}"#,
+        )
+        .unwrap();
         let cache = root.join("cache");
         let mut stdout = Vec::new();
         let status = crate::cli::main_with(

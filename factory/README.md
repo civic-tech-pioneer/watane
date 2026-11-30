@@ -1,5 +1,10 @@
 # The watane factory
 
+An accepted risk or known limit is recorded once in the specification that
+owns it. Later slice reports do not repeat it unless the slice changes that
+limit. A one-off review instruction stays in its review record, not in a
+standing contract.
+
 A lean successor to the Colos Foreman factory. Part 1 says what Colos taught; part 2 is the setup.
 
 ## 1. What Colos taught (Nov 1 to 10, 567 commits)
