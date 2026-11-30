@@ -91,6 +91,64 @@ impl Drop for Preview {
     }
 }
 
+#[test]
+fn s209_failed_restart_removes_the_old_answer_record() {
+    let preview = Preview::new();
+    let host = preview.host_stub("exit 1");
+    let run = |args: &[&str]| {
+        let out = preview
+            .command(args)
+            .env("WATANE_BIN", &host)
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(3),
+            "{}",
+            String::from_utf8_lossy(&out.stdout)
+        );
+    };
+    run(&[]);
+    let previews: Vec<_> = fs::read_dir(preview.0.path().join("cache/previews"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(previews.len(), 1);
+    let record = previews[0].join("profile-answers.json");
+    fs::write(&record, r#"["allow",null,null]"#).unwrap();
+    run(&["--profile-manager-answer", "allow"]);
+    assert!(
+        !record.exists(),
+        "a failed restart left the old answer record"
+    );
+}
+
+#[test]
+fn s209_restart_refuses_an_unremovable_answer_record() {
+    let preview = Preview::new();
+    let host = preview.host_stub("exit 1");
+    let first = preview
+        .command(&[])
+        .env("WATANE_BIN", &host)
+        .output()
+        .unwrap();
+    assert_eq!(first.status.code(), Some(3));
+    let folder = fs::read_dir(preview.0.path().join("cache/previews"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    fs::create_dir(folder.join("profile-answers.json")).unwrap();
+    let out = preview
+        .command(&[])
+        .env("WATANE_BIN", &host)
+        .output()
+        .unwrap();
+    let body: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(body["errors"][0]["code"], "internal");
+}
+
 fn preview_call(result: &Value, function: &str, args: Value) -> Value {
     let url = reqwest::Url::parse(result["api"].as_str().unwrap()).unwrap();
     let port = url.port().unwrap();

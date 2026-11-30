@@ -57,7 +57,8 @@ Rules:
 - Each subsystem has a crate `watane-<name>` at the root of its folder.
   Under log, `watane-log-windows-fs` is the shared Windows platform crate.
   Log, net, dist, host and app may depend on it on Windows. It is the only
-  crate allowed to use `unsafe` for FFI to the Windows security and file APIs.
+  crate allowed to use `unsafe` for FFI to the Windows security and file APIs;
+  the app's test driver also uses `unsafe` for its own FFI (app TECHNICAL 10).
   The root `Cargo.toml` is a workspace: a subsystem's crate becomes a member
   when it is created. The workspace uses resolver `3`, one root `Cargo.lock`
   and the shared root `target/`; S1 members are `pkg`, `host`, and `dev`.
@@ -236,8 +237,9 @@ Not protected in the first version:
 - the maker's own binary can write a false ready line during a local preview;
   that binary is part of the maker's trusted tools;
 - before an agent session is initialized, stopping during a consent wait can
-  leave its question open; the agent console cancels that pending consent;
-- another program of the same user. It can read the files of the home, and
+  leave its question open; closing it by mapping Stop to cancel before
+  `initialized` is agentic-harness's console's to do;
+- another program of the same user. It can read and write the files of the home, and
   it can call the loopback addresses of the host as if it were a page;
 - a compromised operating system;
 - a fault in Wasmtime: all mods run in the host process (decision W7);
