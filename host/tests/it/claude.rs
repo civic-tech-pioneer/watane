@@ -743,7 +743,19 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
         s.as_str().unwrap().starts_with("bad-launch:sandbox:"),
         "{s}"
     );
-    let launch = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true,"network":{"allowedDomains":["example.com"]}},"allow":["Bash(ls:*)","Bash(npm test)"]}"#;
+    for rejected in [
+        r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true},"ask":true}"#,
+        r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true},"allow":["WebFetch"]}"#,
+        r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true},"allow":["WebFetch(domain:elsewhere.test)"]}"#,
+    ] {
+        assert!(
+            rig.call("api.start-shell", json!({"launch": rejected}))
+                .as_str()
+                .unwrap()
+                .starts_with("bad-launch:")
+        );
+    }
+    let launch = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true,"network":{"allowedDomains":["example.com","docs.example.org"]}},"allow":["Bash(ls:*)","Bash(npm test)"]}"#;
     let s = rig
         .call("api.start-shell", json!({"launch": launch}))
         .as_str()
@@ -780,7 +792,24 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
     );
     assert_eq!(
         settings["sandbox"]["network"]["allowedDomains"],
-        json!(["example.com"])
+        json!(["example.com", "docs.example.org"])
+    );
+    assert_eq!(
+        settings["permissions"]["allow"],
+        json!([
+            "WebFetch(domain:example.com)",
+            "WebFetch(domain:docs.example.org)"
+        ])
+    );
+    assert!(
+        !rig.entries("ARG")
+            .iter()
+            .any(|a| a.starts_with("--allowedTools=WebFetch"))
+    );
+    assert!(
+        rig.entries("ARG")
+            .iter()
+            .any(|a| a == "--permission-prompts=none")
     );
     assert!(
         !rig.entries("ENV")

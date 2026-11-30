@@ -3182,9 +3182,9 @@ argument.
 | `effort` | `low`, `medium`, `high`, `xhigh`, `max` | `--effort=` |
 | `system-prompt` | `{replace \| append: text}`, at most 64 KiB | `--system-prompt=` / `--append-system-prompt=` |
 | `tools` | names from the grant's allowlist (below); an absent `tools` and `[]` both mean no built-in tools | `--tools=` |
-| `allow`, `deny` | `Name` or `Name(arg)`, `arg` without parentheses, no control character anywhere; Name from the allowlist or `mcp__watane__<tool>`; no comma, space or leading `-` outside the parentheses; an allow `Bash(…)` follows the grammar below | `--allowedTools=`, `--disallowedTools=` each |
+| `allow`, `deny` | `Name` or `Name(arg)`, `arg` without parentheses, no control character anywhere; Name from the allowlist or `mcp__watane__<tool>`; no comma, space or leading `-` outside the parentheses; an allow `Bash(…)` follows the grammar below; shell launches cannot supply a `WebFetch` allow | `--allowedTools=`, `--disallowedTools=` each |
 | `mode` | `manual`, `accept-edits`, `plan`, `dont-ask` | `--permission-mode=` with Claude's names: `default`, `acceptEdits`, `plan`, `dontAsk`; `system/init` has `permissionMode` in the same names (an absent `mode` reads `default`) |
-| `ask` | bool | `--permission-prompts=host --permission-prompt-tool=stdio`, or `--permission-prompts=none` |
+| `ask` | bool; `true` refused under the shell grant | `--permission-prompts=host --permission-prompt-tool=stdio`, or `--permission-prompts=none` |
 | `pre-tool-check` | `{timeout-s: 5..120}` | the host's PreToolUse callback in `initialize` |
 | `agent-handle` | 32 lowercase hex characters, a handle the origin client holds (19.5): else `bad-launch {field: "agent-handle"}` at the call (a handle opened in the same chain is not held yet) | `--mcp-config=/dev/fd/3` |
 | `subagents` | each exactly `{name [a-z0-9-]{1,64}, description, prompt, tools ⊆ tools, model}`; any other key is refused by name; 64 KiB in all (N9, the human, 2026-11-20: subagents stay `--agents=` flags) | `--agents=` |
@@ -3256,6 +3256,16 @@ names its reason.
 |---|---|---|
 | `Grant::ClaudeCode` (`claude-code`) | `Read`, `Write`, `Edit`, `Glob`, `Grep`, `NotebookEdit`, `Skill`, `Task`, `TodoWrite` | a workspace |
 | `Grant::ClaudeCodeShell` (`claude-code-shell`) | the above and `Bash`, `WebFetch`, `WebSearch` | a workspace; `sandbox.enabled: true`, `failIfUnavailable: true`, `permissions.blockReadsOutsideWorkingDirectories: true`; writes only in the workspaces; a network allowlist of plain domain names; none of `excludedCommands`, `allowUnsandboxedCommands`, `allowUnixSockets`, `allowLocalBinding` |
+
+For a shell start, the host's `--settings=` writes exactly one
+`permissions.allow` rule `WebFetch(domain:<d>)` per allowed domain, with no
+bare `WebFetch` allow. An unallowed fetch is denied: the run uses `-p` and
+`--permission-prompts=none`, with no permission prompt tool. A redirect to
+another host returns its new URL to Claude; that host needs its own allow
+rule on the next fetch. `WebSearch` uses Anthropic's server-side search
+backend and reaches no host on the participant's machine. The sandbox's
+`network.strictAllowlist` confines sandboxed commands, while permission rules
+confine in-process `WebFetch`. No host egress component is added (V27).
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,
@@ -3549,6 +3559,7 @@ with `enabled: true` and optionally `network.allowedDomains` (at most 64 plain
 domain names). It refuses unknown and host-owned settings. The host enables
 the sandbox and its outside-working-directories read block, requires the
 sandbox to be available, and disables unsandboxed commands.
+The shell run uses no permission prompt tool: `ask: true` is refused at launch.
 
 **The session functions.** `claude-session.say`, `answer`, `interrupt` and
 `compact` act on host stream `s` of a `claude-code` start; the caller must be

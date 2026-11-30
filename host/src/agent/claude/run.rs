@@ -129,6 +129,15 @@ pub(crate) fn settings(
     let mut settings =
         json!({"permissions": {"deny": deny}, "sandbox": {"allowUnsandboxedCommands": false}});
     if let Some(sandbox) = shell_sandbox {
+        let domains = sandbox["network"]["allowedDomains"]
+            .as_array()
+            .expect("the launch parser checked allowedDomains");
+        settings["permissions"]["allow"] = json!(
+            domains
+                .iter()
+                .map(|domain| format!("WebFetch(domain:{})", domain.as_str().unwrap()))
+                .collect::<Vec<_>>()
+        );
         settings["permissions"]["blockReadsOutsideWorkingDirectories"] = json!(true);
         settings["sandbox"]["enabled"] = json!(true);
         settings["sandbox"]["failIfUnavailable"] = json!(true);
