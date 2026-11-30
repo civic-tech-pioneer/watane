@@ -29,6 +29,16 @@ Outcomes: (1) with the stand-in issuer (`WATANE_APP_OPENAI_ISSUER`, dev's script
 
 Touches: `app/src/chatgpt.rs`, `app/src/commands.rs`, the Settings group, `app/TECHNICAL.md` (19.1, Q12), new `app/tests/it/` files, `dev/` (scripted issuer). Constraints: no cloud test calls OpenAI (Human answers, 2026-11-25); the account file keeps mode 0600 and gains the issued client id and host id (a format version bump, read old files as signed out); the token stays out of logs, items and URLs; the PKCE, `state` and `nonce` checks stay. Boundary: sign-in (spec/TECHNICAL 6), so the adversary runs. The callback is `http://127.0.0.1:<port>/auth/callback` (SIWC-PATH, Human answers 2026-11-30); PKCE, `state` and `nonce` stay. Mac only: outcome 5, a deputy probe, no CI job (it needs the human's sign-in).
 
+### S218: upkeep, the Windows flakes seen on S214's runs (#250, #251, #252, #253)
+
+Sketched 2026-11-30 by Deputy Scissors. Builder codex by rule 3 (last two: S217 claude, S216 claude), reviewer claude. Exempt from size (upkeep). Beside S210: no shared file.
+
+Issues (guards first): #250, #251, #252 (`node/tests/it/causes.rs`, `net/tests/it/regress_s80.rs`), #253 (`host/tests/it/program/hostile.rs`); all failed once on Windows at 03514c19 and passed on a rerun.
+
+Outcomes: each flake's cause named in the PR and fixed at its cause (a guard test is never ignored); the Windows job passes three runs in a row at the head; the PR body lists `Fixes #<n>`; CI green on all three OSes.
+
+Touches: `node/`, `net/`, `host/tests/it/program/` and what each cause needs. Protects: *guard*.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
