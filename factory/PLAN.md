@@ -17,16 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S218: upkeep, the Windows flakes seen on S214's runs (#250, #251, #252, #253)
-
-Sketched 2026-11-30 by Deputy Scissors. Builder codex by rule 3 (last two: S217 claude, S216 claude), reviewer claude. Exempt from size (upkeep). Beside S210: no shared file.
-
-Issues (guards first): #250, #251, #252 (`node/tests/it/causes.rs`, `net/tests/it/regress_s80.rs`), #253 (`host/tests/it/program/hostile.rs`); all failed once on Windows at 03514c19 and passed on a rerun.
-
-Outcomes: each flake's cause named in the PR and fixed at its cause (a guard test is never ignored); the Windows job passes three runs in a row at the head; the PR body lists `Fixes #<n>`; CI green on all three OSes.
-
-Touches: `node/`, `net/`, `host/tests/it/program/` and what each cause needs. Protects: *guard*.
-
 ### S220: Alice's coding agent runs programs in her workspace under the shell grant (main line, step 11, provider half)
 
 Sketched 2026-11-30 by Deputy Scissors on the human's Q39 and Q42 answers (Human answers) and V27 (agentic-harness Human answers). Builder by rule 3 at dispatch; the other vendor reviews. The consumer half (agentic-harness: the provider mod's `claude-code-shell` grant and a shell profile) is sketched there beside it and builds against this interface as written (host 19.3), on dev's fake `claude`.
@@ -127,6 +117,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 
+- 2026-11-30 (Deputy Paper, S218 merge, rung 1): accepted (test-only, needs two losses together): the causes guards keep a test-chosen port with one bind retry, so a double loss stays possible; piped stderr is read after the child exits (doc comment says so). Undo: a port from the server itself.
 - 2026-11-30 (Deputy Paper, S220 r2 stalled, rung 1): `CLAUDE_CODE_EVAL_CONFINED` is dropped: in 2.1.330 it drops every settings-file allow and the sandbox domains. The promise stays (listed domains reached, every other host refused, preapproved ones included), by deny rules or another way; if none holds, the builder says so and the deputy takes it to the human. The probe must run the commands (host argv shape) and pass only on sandbox refusals; a macOS keychain read through the search list is probed and, if not refused, goes to the human. Accepted risk: other `~/.claude` folders the read block reopens (skills, rules, agents, commands, plugins), in spec TECHNICAL 6 Not protected beside Q42; `session-env` and `plugins/data` denied. Cut at r3 if still failing. Undo: the spec lines.
 - 2026-11-30 (Deputy Rock, S220 r1 F1.1, rung 1): Claude Code's built-in preapproved WebFetch hosts pass without an allow rule, so the shell grant also denies each one not on the participant's allowlist (`WebFetch(domain:<h>)` deny, checked before the preapproved list), or turns the list off where Claude offers a setting; the CI probe fetches one preapproved host and must see it refused. The promise stays as written. Clause: S220 story, host 19.3. Undo: drop the deny rules and narrow the promise (the human's call).
 - 2026-11-30 (Deputy Rock, agentic-harness S221 Q1, rung 1): a `claude-code-shell` start in the current chain is a session for `claude-session.say`, as host 19.3 and 19.6 write start, say and hand-off in one call. Undo: one `matches!` arm.
