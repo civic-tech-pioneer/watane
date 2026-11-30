@@ -15,6 +15,8 @@ thread_local!(static BEFORE_INSPECT: std::cell::RefCell<InspectHook> = const { s
 type ReadDirHook = Option<Box<dyn FnMut(&Path) -> Option<std::io::Error>>>;
 #[cfg(all(test, windows))]
 thread_local!(static BEFORE_READ_DIR: std::cell::RefCell<ReadDirHook> = const { std::cell::RefCell::new(None) });
+#[cfg(all(test, windows))]
+thread_local!(static BEFORE_METADATA: std::cell::RefCell<ReadDirHook> = const { std::cell::RefCell::new(None) });
 #[cfg(test)]
 fn before_inspect(path: &Path) {
     BEFORE_INSPECT.with(|h| {
@@ -31,6 +33,18 @@ fn read_dir(path: &Path) -> std::io::Result<fs::ReadDir> {
         return Err(error);
     }
     fs::read_dir(path)
+}
+#[cfg(windows)]
+fn entry_metadata(entry: &fs::DirEntry) -> std::io::Result<fs::Metadata> {
+    #[cfg(test)]
+    if let Some(error) = BEFORE_METADATA.with(|hook| {
+        hook.borrow_mut()
+            .as_mut()
+            .and_then(|hook| hook(&entry.path()))
+    }) {
+        return Err(error);
+    }
+    entry.metadata()
 }
 // Repeats a call that keeps returning `PermissionDenied`: up to 20 tries 1 ms apart.
 fn retry_denied<T>(mut call: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
@@ -131,8 +145,7 @@ fn files(root: &Path) -> Result<Vec<Problem>, Problem> {
             let link = {
                 use std::os::windows::fs::MetadataExt;
                 const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-                let metadata = match entry
-                    .metadata()
+                let metadata = match entry_metadata(&entry)
                     .or_else(|e| retry_hidden(root, &path, e, || fs::symlink_metadata(&path)))
                 {
                     Ok(metadata) => metadata,
@@ -1084,7 +1097,7 @@ mod tests {
             }));
         });
         let seen = std::rc::Rc::new(std::cell::RefCell::new(false));
-        let flag = seen.clone();
+        let flag = std::rc::Rc::clone(&seen);
         let file = hidden.join("a.txt");
         BEFORE_INSPECT.with(|h| {
             *h.borrow_mut() = Some(Box::new(move |path| {
@@ -1098,6 +1111,38 @@ mod tests {
         BEFORE_INSPECT.with(|h| *h.borrow_mut() = None);
         assert!(result.unwrap().is_empty());
         assert!(*seen.borrow());
+    }
+
+    #[cfg(windows)] // A junction is a reparse point that needs no symlink privilege.
+    #[test]
+    fn ac1_s214_hidden_stat_denied_then_retried_keeps_the_reparse_bit() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("mod");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(temp.path().join("outside")).unwrap();
+        let output = std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", "mklink", "/J", ".alias", r"..\outside"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let alias = root.join(".alias");
+        let mut denied = false;
+        BEFORE_METADATA.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |path| {
+                if path == alias && !denied {
+                    denied = true;
+                    return Some(std::io::ErrorKind::PermissionDenied.into());
+                }
+                None
+            }));
+        });
+        let result = files(&root);
+        BEFORE_METADATA.with(|hook| *hook.borrow_mut() = None);
+        let problems = result.unwrap();
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].code, Code::ModSymlink);
+        assert_eq!(problems[0].file.as_deref(), Some(".alias"));
     }
 
     #[cfg(windows)]
