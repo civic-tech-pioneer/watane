@@ -936,59 +936,87 @@ pub(crate) async fn wait_async(what: &'static str, check: impl Fn() -> bool + Se
         .unwrap();
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+// A stalled host call must fail this test even when the Tokio runtime is shutting down.
+// A timed-out std thread is detached; unlike spawn_blocking it cannot hold runtime drop.
+async fn page_call_bounded<T: Send + 'static>(
+    what: &'static str,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> T {
+    let (done, result) = tokio::sync::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(call());
+    });
+    tokio::time::timeout(Duration::from_secs(20), result)
+        .await
+        .unwrap_or_else(|_| panic!("timed out waiting for {what}"))
+        .unwrap_or_else(|_| panic!("{what} thread ended without a result"))
+}
+
+#[tokio::test]
 async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging() {
     let w = serve_relay().await;
     let clock = TestClock::new();
     w.host().set_test_clock(clock.clone());
-    let mut page = Channel::open(&w).await;
-    let opened = page.call("api.open", json!(null)).await;
+    let mut page = tokio::time::timeout(Duration::from_secs(20), Channel::open(&w))
+        .await
+        .expect("page connection timed out");
+    let opened = tokio::time::timeout(Duration::from_secs(20), page.call("api.open", json!(null)))
+        .await
+        .expect("page open timed out");
     let s = opened["value"]["ok"].as_str().unwrap().to_owned();
     let body = "x".repeat(64 << 10);
     let host = Arc::clone(w.host());
     let stream = s.clone();
     let text = body.clone();
-    // The page takes two items, then stops reading.
-    let pushed = tokio::task::spawn_blocking(move || {
+    // Queue both items while the single-threaded server is paused here. When
+    // it resumes, the page receives one batch containing both items. This
+    // forced the old two-message wait to hang.
+    let (done, result) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
         let push = |host: &Arc<Host>| relay(host, "api.push", json!({"s": stream, "text": text}));
-        push(&host);
-        push(&host);
-        host
-    })
-    .await
-    .unwrap();
-    for _ in 0..2 {
-        let m = page.next().await;
-        assert_eq!(m["type"], "stream");
-    }
+        assert_eq!(push(&host), json!({"ok":null}));
+        assert_eq!(push(&host), json!({"ok":null}));
+        let _ = done.send(host);
+    });
+    let pushed = result
+        .recv_timeout(Duration::from_secs(20))
+        .expect("the first two pushes stalled");
+    let m = tokio::time::timeout(Duration::from_secs(20), page.next())
+        .await
+        .expect("page did not receive its initial stream items");
+    assert_eq!(m["type"], "stream");
+    assert_eq!(m["stream"], s);
+    assert_eq!(m["items"].as_array().expect("stream items").len(), 2);
     let host = pushed;
     let stream = s.clone();
-    let full = tokio::task::spawn_blocking(move || {
-        let start = Instant::now();
-        loop {
-            let r = relay(
-                &host,
-                "api.push",
-                json!({"s": stream, "text": "x".repeat(64 << 10)}),
-            );
+    let full = page_call_bounded("page backpressure", move || {
+        let body = "x".repeat(1 << 20);
+        // A socket may absorb several sends before it backs up. Bound both the
+        // count and each host call, so a broken page transport fails promptly.
+        for attempt in 1..=64 {
+            let r = relay(&host, "api.push", json!({"s": stream, "text": body}));
             if r["err"] == "full" {
                 return true;
             }
-            assert!(start.elapsed() < Duration::from_secs(60), "never full");
+            assert!(r["err"].is_null(), "push {attempt} ended without full: {r}");
         }
+        false
     })
-    .await
-    .unwrap();
-    assert!(full);
+    .await;
+    assert!(full, "the page accepted 64 MiB without stream backpressure");
     clock.advance(Duration::from_secs(11));
     let host = Arc::clone(w.host());
     let expected = format!("{s} lagging");
-    wait_async("lagging", move || {
-        lines(&host, "api.ended").contains(&expected)
+    page_call_bounded("lagging", move || {
+        wait("lagging", Duration::from_secs(10), || {
+            lines(&host, "api.ended").contains(&expected)
+        });
     })
     .await;
     drop(page);
-    w.served.shutdown().await;
+    tokio::time::timeout(Duration::from_secs(20), w.served.shutdown())
+        .await
+        .expect("server shutdown timed out");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

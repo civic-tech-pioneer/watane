@@ -1500,6 +1500,18 @@ mod join_tests {
         for trial in 1..=20 {
             let mut rig = rig();
             let mut reader = std::io::BufReader::new(rig.reader.take().unwrap());
+            // Initialize is one pipe write. Wait for it before read_line so a
+            // stalled writer fails here rather than holding the CI job.
+            use rustix::event::{PollFd, PollFlags, poll};
+            let mut ready = [PollFd::new(reader.get_ref(), PollFlags::IN)];
+            let limit = rustix::fs::Timespec {
+                tv_sec: 5,
+                tv_nsec: 0,
+            };
+            assert!(
+                poll(&mut ready, Some(&limit)).unwrap() > 0,
+                "trial {trial}: initialize stalled"
+            );
             let mut first = String::new();
             reader.read_line(&mut first).unwrap();
             let first: Value = serde_json::from_str(&first).unwrap();
@@ -1520,8 +1532,20 @@ mod join_tests {
                 .unwrap();
             let deadline_age_at_release = rig.giveup.get().unwrap().elapsed();
             rig.release.as_ref().unwrap().send(vec![]).unwrap();
-            let writer_join = rig.end(Duration::from_secs(5));
+            rig.release.take();
+            rig.session.close_queue();
+            let join_started = std::time::Instant::now();
+            while !rig.writer.as_ref().unwrap().is_finished() {
+                assert!(
+                    join_started.elapsed() < Duration::from_secs(5),
+                    "trial {trial}: writer stayed blocked past its expired deadline"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            rig.writer.take().unwrap().join().unwrap();
+            let writer_join = join_started.elapsed();
 
+            // The sole write end moved into the joined thread, so EOF is now immediate.
             let mut left = vec![];
             reader.read_to_end(&mut left).unwrap();
             assert!(
