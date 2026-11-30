@@ -359,7 +359,7 @@ fn inspect(dir: &Path, violations: &mut Vec<Violation>) -> Result<Vec<String>, M
                 };
                 let path = format!("{relative}/{name}");
                 // Hidden content is not part of a package: only its links matter.
-                let hidden = !wit && path.split('/').any(|s| s.starts_with('.'));
+                let hidden = !wit && crate::open::hidden_path(&path);
                 if hidden && !matches!(stat.kind, Kind::Link | Kind::Dir) {
                     continue;
                 }
@@ -951,6 +951,38 @@ mod tests {
         let result = Mod::read(dir.path());
         crate::open::BEFORE_ENTRY_STAT.with(|hook| hook.replace(None));
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    // The hook removes a child while the Unix directory walk has its parent open.
+    #[cfg(unix)]
+    #[test]
+    fn s201_changed_below_wit_defers_wit_checks() {
+        let dir = hello();
+        fs::write(dir.path().join("wit/world.wit"), "not wit at all").unwrap();
+        fs::create_dir_all(dir.path().join("wit/x/sub")).unwrap();
+        let root = dir.path().to_path_buf();
+        BEFORE_OPEN.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |relative| {
+                if relative == "wit/x/sub" {
+                    let _ = fs::remove_dir(root.join("wit/x/sub"));
+                }
+            }));
+        });
+        let result = Mod::read(dir.path());
+        BEFORE_OPEN.with(|hook| *hook.borrow_mut() = None);
+        let Err(ModError::Invalid(violations)) = result else {
+            panic!("{result:?}");
+        };
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.file == "wit/x/sub" && v.message == CHANGED),
+            "{violations:?}"
+        );
+        assert!(
+            !violations.iter().any(|v| v.rule == Rule::Wit),
+            "{violations:?}"
+        );
     }
 
     #[test]
