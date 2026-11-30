@@ -71,3 +71,15 @@ Outcomes: each flake's cause named in the PR and fixed at its cause (a guard tes
 Touches: `node/`, `net/`, `host/tests/it/program/` and what each cause needs. Protects: *guard*.
 
   Merged 2026-11-30 ~21:50 UTC by Deputy Paper (PR #258, rebase; builder codex, reviewer claude; r1 2/1, r2 1/3 (F2.ci: macOS never ran), r3 0/3 approve; ~6 h in flight, most of it macOS runner capacity). Digest: the Windows causes/hostile flakes are fixed at their cause (port race: UDP+TCP free-port check, one retry on iroh bind failure; ConnectionAborted in hostile.rs); Windows green 3/3 at the head. User-sim ACCEPTED; adversary not run (tests only). Polish #259.
+
+### S223: upkeep, the macOS look flake and S218's polish (#257, #259)
+
+Sketched 2026-11-30 by Deputy Paper. Builder codex by rule 3 (last two: S221 claude, S222 claude), reviewer claude. Exempt from size (upkeep). Beside S220: no shared file (#255 waits for S220, since its wording likely lives in `app/src/words.rs`).
+
+Issues (guards first): #257 (`look::windows::ac3_ac4_ac6_ac8_library_details_confirm_install_and_badges`, failed once on macOS at 6d469bd4 on main and passed on a rerun), #259 (`node/tests/it/causes.rs` P2.1 to P2.3).
+
+Outcomes: #257's cause is named in the PR and fixed at its cause, or, if it protects polish only, ignored with its cause after one diagnosis (factory/README.md, "Time and value"); #259's three items done; the PR body lists `Fixes #257` and `Fixes #259`; CI green on all three OSes.
+
+Touches: the `look` test and what its cause needs (outside `host/src/agent/`, `app/src/words.rs` and `app/tests/it/agent.rs`), `node/tests/it/causes.rs`. Protects: *guard* (#257), *polish* (#259).
+
+  Merged 2026-11-30 23:17 UTC by Deputy Scissors (PR #261, rebase 4c9a35b7; builder codex (GPT-6 Sol), reviewer claude; r1 1/2, r2 0/2 approve; ~1 h 20 min in flight). Digest: the macOS look test no longer fails at random (the 2 s self-refresh removed the element a later eval read), and node test diagnostics show stderr cleanly (#257, #259 closed). User-sim ACCEPTED; adversary not run (tests and briefs only). r1: the builder had rewritten the brief's acceptance to fit its diagnosis; restored. Polish #264.
