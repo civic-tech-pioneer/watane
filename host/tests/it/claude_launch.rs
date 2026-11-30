@@ -89,7 +89,7 @@ fn ac4_each_field_outside_its_grammar_is_bad_launch_with_no_stream_and_no_proces
             launch(json!({"json-schema":{"type":"nonsense"}})),
             "json-schema",
         ),
-        // What later stages build (15, "A2 in two slices"): each names its stage.
+        // Skills still wait for a later stage.
         (launch(json!({"ask":"yes"})), "ask"),
         (
             launch(json!({"pre-tool-check":{"timeout-s":4}})),
@@ -139,7 +139,7 @@ fn ac4_each_field_outside_its_grammar_is_bad_launch_with_no_stream_and_no_proces
     for (text, field) in &cases {
         bad(&rig, "api.start", text, field);
     }
-    let stages = ["skills", "sandbox"];
+    let stages = ["skills"];
     for (text, field) in cases.iter().filter(|(_, f)| stages.contains(f)) {
         let r = rig.call("api.start", json!({"launch": text}));
         assert!(

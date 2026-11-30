@@ -260,7 +260,8 @@ Not protected in the first version:
   `install`, `add`, `ci`, `uv pip`, `sync`, ...) runs the project's own scripts, and an
   allowed command's own options (`git -c`, GNU `sed`'s `e`) or a first word
   that the allow list misses can run others, inside the shell grant's
-  sandbox only, whose loopback reach is still to be probed (V27), and only for
+  sandbox only; an allowlisted domain may resolve to loopback, LAN or
+  link-local addresses (V27), and the participant owns that network list; only for
   a profile the participant made or adopted with that allow rule; whether a
   subagent prompt that starts with `/` runs a skill (not probed, V26); a
   duplicate key nested in an ask's `input` is read last-wins, so the ask
@@ -270,8 +271,8 @@ Not protected in the first version:
   answers (host 18): a workspace or account consent kept without its provider
   is reused by another provider or a mod in the middle with its own grant
   (Q38); under the shell grant, a `Bash` child reading
-  `CLAUDE_CODE_OAUTH_TOKEN`, and `WebFetch` reaching loopback (Q39, probe
-  V28); one session reading another's scratch or run folder (Q40); a
+  `CLAUDE_CODE_OAUTH_TOKEN` is prevented by omitting it from shell starts
+  (Q39 b); one session reading another's scratch or run folder (Q40); a
   symlink planted in a workspace past the deny rules (Q41); login files the
   closed deny list misses under the shell grant (Q42); `say` content
   shape and lookalikes of `/` (Q43).

@@ -736,26 +736,57 @@ async fn ac10_a_home_runs_the_program_that_the_account_source_names() {
 }
 
 #[test]
-fn ac10_the_shell_grant_checks_its_launch_then_its_stream_ends_failed() {
-    let rig = Rig::new(&[]);
+fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
+    let rig = Rig::new(&[("exit", b"0")]);
     let s = rig.call("api.start-shell", json!({"launch": LAUNCH}));
     assert!(
         s.as_str().unwrap().starts_with("bad-launch:sandbox:"),
         "{s}"
     );
-    let launch = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true},"allow":["Bash(ls:*)","Bash(npm test)"]}"#;
+    let launch = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true,"network":{"allowedDomains":["example.com"]}},"allow":["Bash(ls:*)","Bash(npm test)"]}"#;
     let s = rig
         .call("api.start-shell", json!({"launch": launch}))
         .as_str()
         .unwrap()
         .to_owned();
+    assert_eq!(rig.wait_ended(1), [format!("{s} closed")]);
+    let settings: Value = serde_json::from_str(
+        rig.entries("ARG")
+            .iter()
+            .find_map(|a| a.strip_prefix("--settings="))
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(settings["sandbox"]["enabled"], true);
+    assert_eq!(settings["sandbox"]["failIfUnavailable"], true);
+    assert_eq!(settings["sandbox"]["allowUnsandboxedCommands"], false);
     assert_eq!(
-        rig.wait_ended(1),
-        [format!(
-            "{s} failed(the shell grant waits on section 18, Q39 and Q42)"
-        )]
+        settings["permissions"]["blockReadsOutsideWorkingDirectories"],
+        true
     );
-    assert!(rig.log().is_empty());
+    assert!(
+        settings["sandbox"]["filesystem"]["denyRead"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p == "/")
+    );
+    assert_eq!(
+        settings["sandbox"]["filesystem"]["allowRead"]
+            .as_array()
+            .unwrap()
+            .len(),
+        13
+    );
+    assert_eq!(
+        settings["sandbox"]["network"]["allowedDomains"],
+        json!(["example.com"])
+    );
+    assert!(
+        !rig.entries("ENV")
+            .iter()
+            .any(|v| v.starts_with("CLAUDE_CODE_OAUTH_TOKEN="))
+    );
 }
 
 #[test]

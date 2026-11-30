@@ -25,7 +25,6 @@ const PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sb
 /// The reason of a deny at once.
 const REFUSED: &str =
     "the host refused: the launch did not ask for this, or the request is malformed";
-const SHELL_WAITS: &str = "the shell grant waits on section 18, Q39 and Q42";
 
 /// Files that no launch can let `claude` write (19.3, Protected paths), as rules for `Edit`,
 /// `Write` and `NotebookEdit`.
@@ -80,6 +79,7 @@ pub(crate) fn settings(
     watane_home: &Path,
     user_home: Option<&Path>,
     workspaces: &[PathBuf],
+    shell_sandbox: Option<&Value>,
 ) -> String {
     let mut deny: Vec<String> = vec![];
     for tool in ["Edit", "Write", "NotebookEdit"] {
@@ -126,19 +126,58 @@ pub(crate) fn settings(
             }
         }
     }
-    json!({"permissions": {"deny": deny}, "sandbox": {"allowUnsandboxedCommands": false}})
-        .to_string()
+    let mut settings =
+        json!({"permissions": {"deny": deny}, "sandbox": {"allowUnsandboxedCommands": false}});
+    if let Some(sandbox) = shell_sandbox {
+        settings["permissions"]["blockReadsOutsideWorkingDirectories"] = json!(true);
+        settings["sandbox"]["enabled"] = json!(true);
+        settings["sandbox"]["failIfUnavailable"] = json!(true);
+        settings["sandbox"]["network"] = sandbox["network"].clone();
+        settings["sandbox"]["network"]["strictAllowlist"] = json!(true);
+        // Claude's working-directory read block re-opens global git configuration.
+        // Its include rules can name credentials, so refuse the configuration itself.
+        let mut deny_read: Vec<String> = ["/", "~/.gitconfig", "~/.config/git"]
+            .map(str::to_owned)
+            .to_vec();
+        if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
+            deny_read.push(PathBuf::from(xdg).join("git").display().to_string());
+        }
+        let mut allow_read: Vec<String> = [
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/lib",
+            "/lib64",
+            "/etc",
+            "/System",
+            "/Library",
+            "/opt/homebrew",
+            "/dev",
+            "/proc",
+            "/private/etc",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        allow_read.extend(
+            workspaces
+                .iter()
+                .map(|path| path.canonicalize().unwrap_or_else(|_| path.clone()))
+                .map(|path| path.display().to_string()),
+        );
+        settings["sandbox"]["filesystem"] = json!({"denyRead": deny_read, "allowRead": allow_read});
+    }
+    settings.to_string()
 }
 
 /// The environment of `claude` (19.3, The run): nothing of the host's but these.
-pub(crate) fn environment(depth: u8) -> Vec<(String, String)> {
+pub(crate) fn environment(depth: u8, shell: bool) -> Vec<(String, String)> {
     let mut env = vec![];
     for (name, value) in std::env::vars() {
         let kept = matches!(
             name.as_str(),
             "HOME" | "USER" | "LOGNAME" | "LANG" | "TMPDIR" | "SHELL" | "CLAUDE_CODE_OAUTH_TOKEN"
         ) || name.starts_with("LC_");
-        if kept {
+        if kept && !(shell && name == "CLAUDE_CODE_OAUTH_TOKEN") {
             env.push((name, value));
         }
     }
@@ -545,11 +584,11 @@ fn kill_then_reap(mut child: std::process::Child, pgid: i32, kill: impl FnOnce(i
 }
 
 /// `<program> --version` with the fixed environment, at most 15 s.
-fn probe(program: &Path) -> Result<String, String> {
+fn probe(program: &Path, shell: bool) -> Result<String, String> {
     let mut child = Command::new(program)
         .arg("--version")
         .env_clear()
-        .envs(environment(1))
+        .envs(environment(1, shell))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -844,7 +883,7 @@ impl Job {
             Ok(p) => p,
             Err(outcome) => return outcome,
         };
-        let text = match probe(&program) {
+        let text = match probe(&program, launch.sandbox.is_some()) {
             Ok(t) => t,
             Err(_) => return json!("no-binary"),
         };
@@ -902,7 +941,12 @@ impl Job {
         workspaces.extend(extra_paths.iter().cloned());
         args.push(format!(
             "--settings={}",
-            settings(&self.home, user_home.as_deref(), &workspaces)
+            settings(
+                &self.home,
+                user_home.as_deref(),
+                &workspaces,
+                launch.sandbox.as_ref()
+            )
         ));
         args.extend(
             extra_paths
@@ -965,7 +1009,7 @@ impl Job {
             .args(&args)
             .current_dir(&cwd)
             .env_clear()
-            .envs(environment(launch.depth))
+            .envs(environment(launch.depth, launch.sandbox.is_some()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(mcp.map_or_else(Stdio::null, Stdio::from))
@@ -1246,11 +1290,6 @@ impl Reading<'_> {
             }
         }
     }
-}
-
-/// `claude-code-shell.start`: its launch is checked, then its stream ends (19.3, Grants).
-pub(crate) fn shell_waits() -> Value {
-    Job::failed(SHELL_WAITS)
 }
 
 /// How long the end of a run waits for the process to exit once its output is at its end, and
@@ -1725,6 +1764,7 @@ mod tests {
                 extra: vec![],
                 extra_picked: vec![],
                 profile: None,
+                sandbox: None,
                 session: None,
                 flags: vec![],
                 tools: vec![],

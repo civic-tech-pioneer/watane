@@ -122,6 +122,8 @@ pub(crate) struct Launch {
     /// `agent-handle`: a handle (19.5) whose MCP server the run hands `claude` on fd 3. Whether
     /// the origin client holds it is the call's check.
     pub agent_handle: Option<String>,
+    /// Checked shell sandbox settings, never taken directly from the launch at run time.
+    pub sandbox: Option<Value>,
 }
 
 fn is_model(s: &str) -> bool {
@@ -213,6 +215,65 @@ fn allowed_names(kind: Kind) -> Vec<&'static str> {
         names.extend(SHELL_TOOLS);
     }
     names
+}
+
+/// Only the participant's domain list crosses from the launch into the host-owned sandbox.
+fn shell_sandbox(value: &Value) -> Result<Value, BadLaunch> {
+    let Some(obj) = value.as_object() else {
+        return bad("sandbox", "expected an object");
+    };
+    if obj.get("enabled") != Some(&Value::Bool(true)) {
+        return bad("sandbox", "enabled must be true");
+    }
+    if obj
+        .keys()
+        .any(|key| !["enabled", "network"].contains(&key.as_str()))
+    {
+        return bad("sandbox", "unknown or host-owned setting");
+    }
+    let domains = match obj.get("network") {
+        None => vec![],
+        Some(value) => {
+            let Some(net) = value.as_object() else {
+                return bad("sandbox", "network must be an object");
+            };
+            if net.keys().any(|key| key != "allowedDomains") {
+                return bad("sandbox", "unknown network setting");
+            }
+            let Some(values) = net.get("allowedDomains").and_then(Value::as_array) else {
+                return bad("sandbox", "allowedDomains must be a list");
+            };
+            if values.len() > 64 {
+                return bad("sandbox", "at most 64 domains");
+            }
+            let mut domains = vec![];
+            for value in values {
+                let Some(domain) = value.as_str() else {
+                    return bad("sandbox", "a domain must be text");
+                };
+                if domain.len() > 253
+                    || domain.is_empty()
+                    || domain.parse::<std::net::IpAddr>().is_ok()
+                    || domain.starts_with('.')
+                    || domain.ends_with('.')
+                    || !domain.split('.').all(|label| {
+                        !label.is_empty()
+                            && label.len() <= 63
+                            && !label.starts_with('-')
+                            && !label.ends_with('-')
+                            && label
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                    })
+                {
+                    return bad("sandbox", "use plain domain names");
+                }
+                domains.push(domain.to_ascii_lowercase());
+            }
+            domains
+        }
+    };
+    Ok(serde_json::json!({"enabled": true, "network": {"allowedDomains": domains}}))
 }
 
 /// `Name` or `Name(arg)`, split; the checks of the table (19.3).
@@ -908,19 +969,14 @@ impl Launch {
                 None => return bad("skills", "expected a list"),
             }
         }
-        match (doc.get("sandbox"), kind) {
+        let sandbox = match (doc.get("sandbox"), kind) {
             (Some(_), Kind::Code) => {
-                return bad(
-                    "sandbox",
-                    "the sandbox record belongs to the shell grant, which waits on section 18, Q39 and Q42",
-                );
+                return bad("sandbox", "the sandbox record belongs to the shell grant");
             }
             (None, Kind::Shell) => return bad("sandbox", "required with the shell grant"),
-            (Some(v), Kind::Shell) if !v.is_object() => {
-                return bad("sandbox", "expected an object");
-            }
-            _ => {}
-        }
+            (Some(v), Kind::Shell) => Some(shell_sandbox(v)?),
+            _ => None,
+        };
         if let Some(v) = doc.get("json-schema") {
             json_schema(v)?;
             flags.push(format!("--json-schema={v}"));
@@ -971,6 +1027,7 @@ impl Launch {
             extra,
             extra_picked,
             profile,
+            sandbox,
             session: session_use,
             flags,
             tools,
