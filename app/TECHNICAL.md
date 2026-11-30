@@ -1794,7 +1794,8 @@ the DHT` and the `text`. Both use the approve gate of 6.3 (APP-F-16).
 
 Only for tests. It adds nothing to any webview: it uses the native
 `eval_with_callback` from the Rust side (colos probe `app-driver-macos`:
-20 of 20 runs, 3000 of 3000 callbacks).
+20 of 20 runs, 3000 of 3000 callbacks). On macOS, the driver uses
+`unsafe` FFI for `objc_msgSend` to read the app activation policy.
 
 ```rust
 #[cfg(all(feature = "driver", not(debug_assertions)))]

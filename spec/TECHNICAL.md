@@ -56,9 +56,9 @@ Rules:
 - The inner modules of a subsystem are its own business (its `TECHNICAL.md`).
 - Each subsystem has a crate `watane-<name>` at the root of its folder.
   Under log, `watane-log-windows-fs` is the shared Windows platform crate.
-  Log, net, dist, host and app may depend on it on Windows. It is the only
-  crate allowed to use `unsafe` for FFI to the Windows security and file APIs;
-  the app's test driver also uses `unsafe` for its own FFI (app TECHNICAL 10).
+  Log, net, dist, host and app may depend on it on Windows. It is the only production
+  crate allowed to use `unsafe` for FFI to the Windows security and file APIs.
+  The app test driver also uses `unsafe` for macOS FFI (app TECHNICAL 10).
   The root `Cargo.toml` is a workspace: a subsystem's crate becomes a member
   when it is created. The workspace uses resolver `3`, one root `Cargo.lock`
   and the shared root `target/`; S1 members are `pkg`, `host`, and `dev`.

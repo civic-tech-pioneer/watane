@@ -1008,9 +1008,9 @@ async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging() {
     let host = Arc::clone(w.host());
     let expected = format!("{s} lagging");
     page_call_bounded("lagging", move || {
-        while !lines(&host, "api.ended").contains(&expected) {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        wait("lagging", Duration::from_secs(19), || {
+            lines(&host, "api.ended").contains(&expected)
+        });
     })
     .await;
     drop(page);
