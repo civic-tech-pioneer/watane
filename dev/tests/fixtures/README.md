@@ -35,7 +35,7 @@ and `logic.wasm` into `ratings/`. It exports `api.get`, `api.add` and
 `menu/` (own outlet `menu` with `ask: func() -> list<string>`, world `shell`) and `item/`
 (exports `mods:menu/menu`, `ask` returns `["a"]`) are copies of the host's `menu` and `item-a`
 fixtures with their committed `logic.wasm` (`item` renamed from `item-a` in `mod.toml` and
-`wit/world.wit`; the component names no own package); rebuild them from `../../host/tests/fixtures/build.sh`.
+`wit/world.wit`; the component names no own package); rebuild them from `../../../host/tests/fixtures/build.sh`.
 
 `probe/` (`world.wit`, `lib.rs`) is the logic of the slow S99 test
 `fake_claude::ac9_...`: a mod that starts Claude Code, says what the page
@@ -52,6 +52,6 @@ builds the template in two folders with two caches and compares the bytes. A com
 
 # Manager fixture (S205-3)
 
-`manager/` is a copy of the host's `manager` fixture (`../../host/tests/fixtures/mods/manager`, rebuild
-with `../../host/tests/fixtures/build.sh`), with its committed `logic.wasm`. The slow test
+`manager/` is a copy of the host's `manager` fixture (`../../../host/tests/fixtures/mods/manager`, rebuild
+with `../../../host/tests/fixtures/build.sh`), with its committed `logic.wasm`. The slow test
 `serve::ac1_s205_a_...` installs it into a running preview and calls `api.disable` from its page origin.

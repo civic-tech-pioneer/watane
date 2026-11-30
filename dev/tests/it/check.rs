@@ -9,6 +9,65 @@ fn run(dir: &Path, args: &[&str]) -> (i32, Value) {
     let cache = dir.join("cache");
     in_process::dev(dir, args, &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))])
 }
+
+#[test]
+fn ac1_s206_check_under_hidden_directory_churn_never_reports_internal() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("demo");
+    fs::create_dir_all(dir.join("ui")).unwrap();
+    fs::create_dir_all(dir.join("wit")).unwrap();
+    fs::write(
+        dir.join("mod.toml"),
+        "name = \"Demo\"\nsummary = \"A page\"\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("wit/world.wit"),
+        "package mods:demo@0.1.0; world demo {}",
+    )
+    .unwrap();
+    fs::write(dir.join("ui/index.html"), "<title>Demo</title>").unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let churning = Arc::clone(&stop);
+    let hidden = dir.join("ui/.editor");
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let churn = std::thread::spawn(move || {
+        for turn in 0..100_000 {
+            if churning.load(Ordering::Relaxed) {
+                break;
+            }
+            let _ = fs::create_dir(&hidden);
+            let _ = fs::remove_dir(&hidden);
+            if turn == 0 {
+                started_tx.send(()).unwrap();
+            }
+        }
+    });
+    started_rx
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    for _ in 0..24 {
+        let (code, value) = run(&dir, &["check", "--json"]);
+        assert!(code == 0 || code == 1, "{value}");
+        if code == 1 {
+            assert!(
+                value["errors"].as_array().unwrap().iter().all(|error| {
+                    error["code"] == "mod.invalid"
+                        && error["message"]
+                            .as_str()
+                            .is_some_and(|s| s.contains("changed"))
+                }),
+                "{value}"
+            );
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    churn.join().unwrap();
+}
 #[cfg(unix)] // Uses a POSIX symlink fixture.
 #[test]
 fn ac2_check_counter_mod_and_rejections() {

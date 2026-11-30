@@ -558,7 +558,7 @@ fn ac1_publish_paths_match_explicit_and_default_symlink_home() {
 }
 
 #[test]
-fn ac4_accepted_fake_publish_completes_under_five_seconds() {
+fn ac4_accepted_fake_publish_post_answers_under_five_seconds() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     fs::write(home.path().join("fake.json"), r#"{"releases":[]}"#).unwrap();
@@ -586,11 +586,31 @@ fn ac4_accepted_fake_publish_completes_under_five_seconds() {
         );
         let elapsed = start.elapsed();
         assert_eq!(code, 0, "{value}");
+        assert_eq!(
+            value["result"]["release"],
+            format!("{}/demo@0.2.3", "y".repeat(52))
+        );
         let phases = fs::read_to_string(&timing).expect("publish phase timing was not written");
         eprintln!("accepted fake publish {args:?}: {elapsed:?}; {phases}");
+        // --wait covers only POST and consent. Check and pack can be delayed by
+        // other CI tests (and take much longer for a cold logic build).
+        let post = phases
+            .split("fake-host POST+answer=")
+            .nth(1)
+            .unwrap()
+            .split(',')
+            .next()
+            .unwrap();
+        let seconds = [("ns", 1e-9), ("µs", 1e-6), ("ms", 1e-3), ("s", 1.0)]
+            .into_iter()
+            .find_map(|(unit, scale)| {
+                post.strip_suffix(unit)
+                    .map(|n| n.parse::<f64>().unwrap() * scale)
+            })
+            .unwrap();
         assert!(
-            elapsed < std::time::Duration::from_secs(5),
-            "publish took {elapsed:?}; {phases}: {value}"
+            seconds < 5.0,
+            "publish POST and answer took {seconds}s; {phases}: {value}"
         );
     }
 }
