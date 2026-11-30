@@ -176,6 +176,7 @@ watane-dev [--json] [--dir <path>] <command>
   stops the preview and deletes its data; its help states this before use.
 - `--json` and `--dir` are global (`clap` `global = true`). `--dir` is the
   mod folder, default the current folder. dev canonicalizes it.
+  `search` accepts `--dir`, ignores it (section 10) and hides it from its help.
 - `test` and `serve` take `--home` (help `Home of the running watane app`) only to
   name the app in reruns: the `mod.release_provider_missing` fix carries it
   (7.2, 9.3). `serve --stop` accepts and ignores it. Nothing else changes.
@@ -630,8 +631,7 @@ Every publish refusal has a `next`:
   If none is known, use the first error's fix.
 - `env.host_not_running`: repeat publish with `--json`, canonical `--dir`,
   home and explicit wait, as in 9.7 step 2; other environment gaps use doctor.
-- Pipeline failures retain their test `next`; other failures use the first
-  error's fix, or `watane-dev test --json` when no fix is known.
+- Pipeline failures retain their test `next`; other failures follow the rule of 2.1.
 
 **search** (step 4)
 ```json
@@ -1465,7 +1465,7 @@ and the command's `next` are
    folder with the slug of an installed local mod updates it; its state
    stays, because the host keys state by identity (`local/<slug>`).
    In a preview, a successful install enables every mod of `folders` (new,
-   updated or unchanged) with its state kept (host 4.x, D002); mods outside the
+   updated or unchanged) with its state kept (host 4.3, D002); mods outside the
    set keep their state. Accepted cost: a re-serve ends a disable of a supplied
    mod, providers included.
 5. Report `pages` from the `installed` answer (`slug`, `local`, `page`),
@@ -1831,7 +1831,9 @@ fix and provider `next` with `--push` retains an explicit `--owner <account>`.
 3. The mod repository, unless `--no-source`. The folder's origin is
    `remote.origin.url` when `<dir>/.git` exists, else none.
    - `mod.toml` names a `repository`: an origin that is not equal to it
-     is `publish.origin_differs`. Else use it, on any host.
+     is `publish.origin_differs`. Else use it, on any host
+     (`created: false`, `forked: false`): so does a rerun after a declined
+     first push, because `mod.toml` already names the fork.
    - Else, with an origin: `publish.origin_differs` (dev does not guess
      which repository the mod has).
    - Else the repository is `https://github.com/<owner>/<slug>`. The mod
@@ -1842,8 +1844,6 @@ fix and provider `next` with `--push` retains an explicit `--owner <account>`.
      - It exists and its parent is the upstream: a fork made by an earlier
        run that did not finish (or whose fork appeared late). Use it
        (`created: false`, `forked: true`).
-       A rerun after a declined first push reports `created: false`,
-       `forked: false`, because `mod.toml` already names the fork.
      - It exists otherwise: when `git ls-remote` lists any ref, dev did not
        make it for this mod: `publish.repository_exists`. An empty one
        (left by a run that the person declined or whose tests failed) is
