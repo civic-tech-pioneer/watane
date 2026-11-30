@@ -105,12 +105,12 @@ blocks: every dist call runs in `tauri::async_runtime::spawn_blocking`.
 6. In `setup`:
    1. Make the `Core`. `tauri::async_runtime::block_on(host.serve(port,
       api::router(Some(dist.clone()))))` gives the `Served`; keep it in `Core.served`.
+      Stage L: making the `Core` first deletes each judge key file of no
+      installed mod (19.4).
    2. `broker.set_listener(...)`: on each change of the head request, close
       the consent window and, if a request remains, open a new one.
    3. Fill the parties cache (section 9.2). Build the menu and open the
       first window (5.4; stage I). Before stage I: open the main window.
-      Stage L: before the first window, delete each judge key file of no
-      installed mod (19.4).
    4. Start the refresh loop (stage C, section 9.5). Stage G: start the
       machines thread (9.8).
    5. With feature `driver`: start the driver.
@@ -2828,9 +2828,9 @@ N10).
   later mod with the same identity starts with no key. Startup also cleans up
   orphaned files. The next start deletes each file of
   `<home>/app/accounts/judge/` whose identity no installed mod has
-  (startup step 6.3). The cleanup
+  (startup step 6.1). The cleanup
   fails closed: a `judge` folder with a mode wider than 0700, or an I/O error
-  in the cleanup, fails step 6.3 and the app starts failed (APP-F-2). Only a
+  in the cleanup, fails step 6.1 and the app starts failed (APP-F-2). Only a
   local program of the same user can cause it (S122, 2026-11-25).
 - **`AccountSource::judge(provider)`** returns the stored `{key, origin}` for
   that exact identity, or `AccountError::NoAccount`; it never matches by prefix or
