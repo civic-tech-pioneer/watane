@@ -240,12 +240,14 @@ then blocks reads outside the workspace folders and permits the system and
 toolchain paths it requires. Its network
 allowlist and strict mode cover sandboxed commands. Claude's in-process
 `WebFetch` follows one `WebFetch(domain:<d>)` permission allow per listed
-domain and has no permission prompt surface. The host sets
-`CLAUDE_CODE_EVAL_CONFINED=1` to disable Claude Code 2.1.330's built-in
-preapproved hosts; a redirect to a different host
-requires a fresh matching rule. `WebSearch` runs on Anthropic's server-side
+domain and has no permission prompt surface. The host sets one
+`permissions.deny` rule for each Claude Code 2.1.330 built-in
+preapproved WebFetch host absent from the participant's list; deny wins over
+Claude's preapproval. A redirect to a different host requires a fresh
+matching rule. `WebSearch` runs on Anthropic's server-side
 backend and reaches no host from the participant's machine. No host egress
-component is used (V27).
+component is used (V27). WebFetch also contacts `claude.ai` for its own
+domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
 - the maker's own binary can write a false ready line during a local preview;
@@ -280,7 +282,11 @@ Not protected in the first version:
   duplicate key nested in an ask's `input` is read last-wins, so the ask
   shows the call that will run only while the host serializes the item
   itself rather than passing `claude`'s bytes (host 19.3); the plan usage of
-  the participant's own Claude or ChatGPT account. The host omits
+  the participant's own Claude or ChatGPT account. Claude's read block
+  re-opens other `~/.claude` folders, including `plugins`, `skills`, `rules`,
+  `agents` and `commands`; participant hooks or plugins may put secrets there. The
+  host narrowly denies reads of `~/.claude/session-env` and
+  `~/.claude/plugins/data` in shell sessions. The host omits
   `CLAUDE_CODE_OAUTH_TOKEN` from shell starts (Q39 b), and workspace and
   account consents include their provider (Q38). Still open in host 18:
   one session reading another's scratch or run folder (Q40); a

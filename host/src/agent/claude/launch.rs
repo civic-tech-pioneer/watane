@@ -256,9 +256,13 @@ fn shell_sandbox(value: &Value) -> Result<Value, BadLaunch> {
                     || domain.parse::<std::net::IpAddr>().is_ok()
                     || domain.starts_with('.')
                     || domain.ends_with('.')
-                    || domain.rsplit('.').next().is_some_and(|last| {
-                        last.bytes().all(|b| b.is_ascii_digit()) || last.starts_with("0x")
-                    })
+                    || domain
+                        .to_ascii_lowercase()
+                        .rsplit('.')
+                        .next()
+                        .is_some_and(|last| {
+                            last.bytes().all(|b| b.is_ascii_digit()) || last.starts_with("0x")
+                        })
                     || !domain.split('.').all(|label| {
                         !label.is_empty()
                             && label.len() <= 63

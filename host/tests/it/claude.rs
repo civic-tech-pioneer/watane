@@ -639,6 +639,16 @@ fn ac10_no_fake_gives_no_binary_and_an_old_version_gives_version() {
     );
     assert!(rig.log().is_empty(), "the program ran");
     assert!(!rig.home.path().join("scratch").exists());
+
+    let shell = Rig::new(&[("version", b"2.1.300 (Claude Code)\n")]);
+    let launch = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true}}"#;
+    let s = shell.call("api.start-shell", json!({"launch": launch}));
+    let s = s.as_str().unwrap();
+    assert_eq!(
+        shell.wait_ended(1),
+        [format!("{s} version(2.1.300 need 2.1.330)")]
+    );
+    assert!(shell.log().is_empty(), "the shell program ran");
 }
 
 #[test]
@@ -798,7 +808,12 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
             .iter()
             .any(|p| p == "~/.gitconfig")
     );
-    for path in ["~/.claude/.credentials.json", "~/.claude/shell-snapshots"] {
+    for path in [
+        "~/.claude/.credentials.json",
+        "~/.claude/shell-snapshots",
+        "~/.claude/session-env",
+        "~/.claude/plugins/data",
+    ] {
         assert!(
             settings["sandbox"]["filesystem"]["denyRead"]
                 .as_array()
@@ -819,6 +834,16 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
             "WebFetch(domain:docs.example.org)"
         ])
     );
+    let fetch_denies: Vec<_> = settings["permissions"]["deny"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|rule| rule.starts_with("WebFetch(domain:"))
+        .collect();
+    assert_eq!(fetch_denies.len(), 93);
+    assert!(fetch_denies.contains(&"WebFetch(domain:docs.python.org)"));
+    assert!(!fetch_denies.contains(&"WebFetch(domain:example.com)"));
     assert!(
         !rig.entries("ARG")
             .iter()
@@ -835,9 +860,9 @@ fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
             .any(|v| v.starts_with("CLAUDE_CODE_OAUTH_TOKEN="))
     );
     assert!(
-        rig.entries("ENV")
+        !rig.entries("ENV")
             .iter()
-            .any(|v| v == "CLAUDE_CODE_EVAL_CONFINED=1")
+            .any(|v| v.starts_with("CLAUDE_CODE_EVAL_CONFINED="))
     );
 }
 

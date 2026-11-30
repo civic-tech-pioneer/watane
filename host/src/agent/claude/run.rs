@@ -21,6 +21,106 @@ use std::time::Duration;
 /// The oldest `claude` that the host accepts (19.3, The run: Binary).
 const MIN_VERSION: (u64, u64, u64) = (2, 1, 295);
 const NEED: &str = "2.1.295";
+const MIN_SHELL_VERSION: (u64, u64, u64) = (2, 1, 330);
+const SHELL_NEED: &str = "2.1.330";
+/// Claude Code 2.1.330's built-in preapproved WebFetch hosts, flattened from its
+/// host-and-path table. An explicit deny precedes its preapproval check. Bump this
+/// list and the CI probe with the expected Claude version (19.3, WebFetch).
+const PREAPPROVED_WEBFETCH_HOSTS_2_1_330: &[&str] = &[
+    "platform.claude.com",
+    "code.claude.com",
+    "claude.dev",
+    "www.claude.dev",
+    "claude.com",
+    "modelcontextprotocol.io",
+    "github.com",
+    "raw.githubusercontent.com",
+    "agentskills.io",
+    "docs.python.org",
+    "en.cppreference.com",
+    "docs.oracle.com",
+    "learn.microsoft.com",
+    "developer.mozilla.org",
+    "go.dev",
+    "www.php.net",
+    "docs.swift.org",
+    "kotlinlang.org",
+    "ruby-doc.org",
+    "doc.rust-lang.org",
+    "www.typescriptlang.org",
+    "react.dev",
+    "angular.io",
+    "vuejs.org",
+    "nextjs.org",
+    "expressjs.com",
+    "nodejs.org",
+    "bun.sh",
+    "jquery.com",
+    "getbootstrap.com",
+    "tailwindcss.com",
+    "d3js.org",
+    "threejs.org",
+    "redux.js.org",
+    "webpack.js.org",
+    "jestjs.io",
+    "reactrouter.com",
+    "docs.djangoproject.com",
+    "flask.palletsprojects.com",
+    "fastapi.tiangolo.com",
+    "pandas.pydata.org",
+    "numpy.org",
+    "www.tensorflow.org",
+    "pytorch.org",
+    "scikit-learn.org",
+    "matplotlib.org",
+    "requests.readthedocs.io",
+    "jupyter.org",
+    "laravel.com",
+    "symfony.com",
+    "wordpress.org",
+    "docs.spring.io",
+    "hibernate.org",
+    "tomcat.apache.org",
+    "gradle.org",
+    "maven.apache.org",
+    "asp.net",
+    "dotnet.microsoft.com",
+    "blazor.net",
+    "reactnative.dev",
+    "docs.flutter.dev",
+    "developer.apple.com",
+    "developer.android.com",
+    "keras.io",
+    "spark.apache.org",
+    "huggingface.co",
+    "www.kaggle.com",
+    "www.mongodb.com",
+    "redis.io",
+    "www.postgresql.org",
+    "dev.mysql.com",
+    "www.sqlite.org",
+    "graphql.org",
+    "prisma.io",
+    "docs.getdbt.com",
+    "docs.aws.amazon.com",
+    "cloud.google.com",
+    "kubernetes.io",
+    "www.docker.com",
+    "www.terraform.io",
+    "www.ansible.com",
+    "vercel.com",
+    "docs.stripe.com",
+    "docs.netlify.com",
+    "devcenter.heroku.com",
+    "dev.wix.com",
+    "cypress.io",
+    "selenium.dev",
+    "docs.unity.com",
+    "docs.unrealengine.com",
+    "git-scm.com",
+    "nginx.org",
+    "httpd.apache.org",
+];
 const PATH: &str = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin";
 /// The reason of a deny at once.
 const REFUSED: &str =
@@ -139,6 +239,17 @@ pub(crate) fn settings(
                 .map(|domain| format!("WebFetch(domain:{domain})"))
                 .collect::<Vec<_>>()
         );
+        // Claude's built-in preapproval comes after deny rules, so an unlisted
+        // preapproved host cannot bypass the participant's domain list.
+        settings["permissions"]["deny"]
+            .as_array_mut()
+            .expect("settings has a deny list")
+            .extend(
+                PREAPPROVED_WEBFETCH_HOSTS_2_1_330
+                    .iter()
+                    .filter(|host| !domains.iter().any(|domain| domain.as_str() == Some(**host)))
+                    .map(|host| json!(format!("WebFetch(domain:{host})"))),
+            );
         settings["permissions"]["blockReadsOutsideWorkingDirectories"] = json!(true);
         settings["sandbox"]["enabled"] = json!(true);
         settings["sandbox"]["failIfUnavailable"] = json!(true);
@@ -151,6 +262,8 @@ pub(crate) fn settings(
             "~/.config/git",
             "~/.claude/.credentials.json",
             "~/.claude/shell-snapshots",
+            "~/.claude/session-env",
+            "~/.claude/plugins/data",
         ]
         .map(str::to_owned)
         .to_vec();
@@ -175,10 +288,6 @@ pub(crate) fn environment(depth: u8, shell: bool) -> Vec<(String, String)> {
         }
     }
     env.push(("PATH".into(), PATH.into()));
-    if shell {
-        // Claude Code 2.1.330 otherwise preapproves built-in WebFetch hosts outside our list.
-        env.push(("CLAUDE_CODE_EVAL_CONFINED".into(), "1".into()));
-    }
     env.push((
         "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH".into(),
         depth.to_string(),
@@ -888,8 +997,13 @@ impl Job {
         let Some((version, found)) = parse_version(&text) else {
             return Self::failed("cannot read the version of claude");
         };
-        if version < MIN_VERSION {
-            return json!({"version": {"found": found, "need": NEED}});
+        let (minimum, need) = if self.shell {
+            (MIN_SHELL_VERSION, SHELL_NEED)
+        } else {
+            (MIN_VERSION, NEED)
+        };
+        if version < minimum {
+            return json!({"version": {"found": found, "need": need}});
         }
         // The owner may have been removed while the probe ran: a stopped start makes nothing.
         if self.session.stopped() {
@@ -1742,6 +1856,46 @@ mod tests {
     use crate::{Host, Limits, Mode};
     use serde_json::json;
     use std::process::Command;
+
+    /// CI uses the host's own settings constructor for the real-Claude probe.
+    #[test]
+    #[ignore = "real: emitted for the S220 CI probe"]
+    fn s220_emit_probe_settings() {
+        let workspace = std::env::var("S220_PROBE_WORKSPACE").expect("probe workspace path");
+        let sandbox = json!({"enabled": true, "network": {"allowedDomains": ["example.com"]}});
+        let settings = super::settings(
+            std::path::Path::new(&workspace),
+            std::env::var_os("HOME")
+                .as_deref()
+                .map(std::path::Path::new),
+            &[std::path::PathBuf::from(&workspace)],
+            Some(&sandbox),
+        );
+        println!("S220_SETTINGS_JSON={settings}");
+    }
+
+    #[test]
+    fn s220_a_listed_preapproved_host_stays_allowed() {
+        let sandbox = json!({"enabled": true, "network": {"allowedDomains": ["docs.python.org"]}});
+        let settings: serde_json::Value = serde_json::from_str(&super::settings(
+            std::path::Path::new("/tmp/s220-watane"),
+            None,
+            &[std::path::PathBuf::from("/tmp/s220-workspace")],
+            Some(&sandbox),
+        ))
+        .unwrap();
+        assert_eq!(
+            settings["permissions"]["allow"],
+            json!(["WebFetch(domain:docs.python.org)"])
+        );
+        assert!(
+            !settings["permissions"]["deny"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|rule| rule == "WebFetch(domain:docs.python.org)")
+        );
+    }
     use std::sync::Arc;
 
     #[test]
@@ -1753,11 +1907,6 @@ mod tests {
             };
             assert!(!has(environment(1, true)));
             assert!(has(environment(1, false)));
-            assert!(
-                environment(1, true)
-                    .iter()
-                    .any(|(n, v)| n == "CLAUDE_CODE_EVAL_CONFINED" && v == "1")
-            );
             return;
         }
         let out = Command::new(std::env::current_exe().expect("test binary"))
@@ -1766,10 +1915,10 @@ mod tests {
             .env("CLAUDE_CODE_OAUTH_TOKEN", "s220-token")
             .output()
             .expect("child test");
+        let stdout = String::from_utf8_lossy(&out.stdout);
         assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stdout)
+            out.status.success() && stdout.contains("1 passed"),
+            "{stdout}"
         );
     }
 
