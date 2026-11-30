@@ -365,8 +365,12 @@ is `a symbolic link; replace it with a regular file`. `PackageError::Symlink` di
 `` `<path>`: `` followed by the text for that path. A directory that was listed and is gone or no
 longer a directory when the reader opens it is rule `path` at that directory, `changed while the
 mod was read; read it again`. A child that vanishes before its listing stat gives the same rule
-at the child’s path. A child whose name starts with `.`, or that lies below a hidden directory, and that vanishes before its stat or open is skipped: such content is never packed (6.4), and a name that is gone holds no link. A `changed` violation under `wit/` skips the WIT checks; the next read reports them (#77). If listing fails before it knows the child’s name, it reports the directory
-being listed. Other I/O errors stay `ModError::Io`.
+at the child's path. A child whose name starts with `.`, or that lies below a
+hidden directory, and that vanishes before its stat or open is skipped: such
+content is never packed (6.4), and a name that is gone holds no link. A
+`changed` violation under `wit/` skips the WIT checks; the next read reports
+them (#77). If listing fails before it knows the child's name, it reports the
+directory being listed. Other I/O errors stay `ModError::Io`.
 
 ### 4.8 `add_provider` (step 2)
 
@@ -566,8 +570,8 @@ pack and decode. The package id is `blake3(all bytes)`.
    name starts with `.` only after checking it and every descendant for
    symbolic links. Hidden regular content is omitted; links under hidden
    directories (including nested hidden directories under `ui/` and `wit/`)
-   are `Symlink` with the full relative path, before mod validation. A hidden name that vanishes while being walked is skipped (4.7).
-   Refuse a symbolic link (`PackageError::Symlink`),
+   are `Symlink` with the full relative path, before mod validation. A hidden
+   name that vanishes while being walked is skipped (4.7). Refuse a symbolic link (`PackageError::Symlink`),
    anything that is not a regular file or a directory, and a name outside
    6.2 (`PackageError::Path`). Never walk outside these paths, so
    `logic/target/`, root `.git/` and root `.cargo/` are never read.

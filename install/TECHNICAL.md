@@ -265,7 +265,22 @@ Move them aside, then run this again, for example:
   mv ~/Applications/watane.app ~/Applications/watane.app.mine
 ```
 
-One `  <path>` and one `  mv <path> <path>.mine` line for each (INST-S-30). A moved or copied home whose recognised receipt consistently names another home is a known limit (#99): the run names the receipt’s home before this list, and the person moves the files aside. Rebasing a copied receipt could replace a person’s file (INST-S-35); ownership bound to content is the design if this is seen in use (S200 option C). `--status` names the receipt’s home too, without a looping `Next:` line.
+One `  <path>` and one `  mv <path> <path>.mine` line for each (INST-S-30).
+A moved or copied home whose recognised receipt consistently names another home is a
+known limit (#99). Before the foreign list, the run prints this line on stderr:
+
+```text
+watane install: the receipt was written for <old>, not for your home folder; this home was moved or copied
+```
+
+`<old>` is the absolute logical home from the receipt's `path` lines. The
+`resolved` lines may name that home or one consistent physical root, as when
+a parent is a link. `--status` prints the same line on stderr and no looping
+`Next:` line. With a moved home and a stale lock or leftover, status also
+omits the lock or leftover `Next:` advice; this is accepted risk R1.1. The
+person moves the files aside. Rebasing a copied receipt could replace a
+person's file (INST-S-35); ownership bound to content is the design if this
+is seen in use (S200 option C).
 A path that is foreign only by 8.5 rule 4 (the receipt lists it, but its
 install folder now resolves elsewhere than the receipt's `resolved` line)
 is not in that list, since its `mv` would move the person's own file through

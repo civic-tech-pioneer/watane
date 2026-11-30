@@ -891,7 +891,8 @@ confirmation after a restore ties the key to the store.
     5.12). No format changes.
 14. **Forgetting (`PEERS.md` D5).** `Log::forget(key)` removes a channel
     that no reader needs. Not before D5; until then stored channels only
-    grow (`dist` Q12). A later forget keeps the channel’s head entry and its fork rows (S200).
+    grow (`dist` Q12). A later forget keeps the channel's head entry and its
+    fork rows (S200 option B).
 15. **Invalid stored authors (L6).** `channels` cannot report an invalid
     key through `CorruptStore { author: PublicKey, .. }`. It uses `Storage`
     with an explicit corrupt-store diagnostic instead. The public error

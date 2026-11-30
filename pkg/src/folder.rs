@@ -263,14 +263,14 @@ fn open_listed(
             record_link(violations, &part);
             Ok(None)
         }
-        Err((_, e))
+        Err((part, e))
             if matches!(
                 e.kind(),
                 std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
             ) =>
         {
-            if !relative.split('/').any(|part| part.starts_with('.')) {
-                add(violations, Rule::Path, relative, CHANGED);
+            if !crate::open::hidden_path(&part) {
+                add(violations, Rule::Path, &part, CHANGED);
             }
             Ok(None)
         }
@@ -284,10 +284,7 @@ fn list_entries(
     relative: &str,
     violations: &mut Vec<Violation>,
 ) -> Result<Option<Vec<crate::open::Entry>>, ModError> {
-    match crate::open::entries_for_pack_or_read(
-        handle,
-        relative.split('/').any(|part| part.starts_with('.')),
-    ) {
+    match crate::open::entries_for_pack_or_read(handle, crate::open::hidden_path(relative)) {
         Ok(list) => Ok(Some(list)),
         Err(e) if e.source.kind() == std::io::ErrorKind::NotFound => {
             add(violations, Rule::Path, &e.relative_path(relative), CHANGED);
@@ -337,7 +334,9 @@ fn inspect(dir: &Path, violations: &mut Vec<Violation>) -> Result<Vec<String>, M
                     && relative.split('/').count() == 3
                     && relative.rsplit('/').next().is_some_and(segment))
             {
-                if !links_below(dir, &relative, violations)? {
+                if !links_below(dir, &relative, violations)?
+                    && open_listed(dir, &relative, violations)?.is_some()
+                {
                     add(violations, Rule::Path, &relative, WIT_DIRECTORY);
                 }
                 continue;
@@ -935,6 +934,68 @@ mod tests {
             "{v:?}"
         );
     }
+    #[test]
+    fn s201_child_of_hidden_dir_gone_before_stat_is_skipped() {
+        let dir = hello();
+        let child = dir.path().join("ui/.hidden/entry");
+        fs::create_dir_all(child.parent().unwrap()).unwrap();
+        fs::write(&child, b"temporary").unwrap();
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| {
+            hook.replace(Some(Box::new(move |name| {
+                if name == "entry" {
+                    let _ = fs::remove_file(&child);
+                }
+            })));
+        });
+        let result = Mod::read(dir.path());
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| hook.replace(None));
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn s201_hidden_dirs_gone_before_open_are_skipped() {
+        for relative in ["ui/.hidden", "wit/.hidden"] {
+            let dir = hello();
+            fs::create_dir_all(dir.path().join(relative)).unwrap();
+            let root = dir.path().to_path_buf();
+            BEFORE_OPEN.with(|hook| {
+                *hook.borrow_mut() = Some(Box::new(move |opened| {
+                    if opened == relative {
+                        let _ = fs::remove_dir(root.join(relative));
+                    }
+                }));
+            });
+            let result = Mod::read(dir.path());
+            BEFORE_OPEN.with(|hook| *hook.borrow_mut() = None);
+            assert!(result.is_ok(), "{relative}: {result:?}");
+        }
+    }
+
+    #[test]
+    fn s201_nonhidden_parent_gone_before_hidden_child_is_changed() {
+        let dir = hello();
+        fs::create_dir_all(dir.path().join("ui/parent/.hidden")).unwrap();
+        let root = dir.path().to_path_buf();
+        BEFORE_OPEN.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move |relative| {
+                if relative == "ui/parent/.hidden" {
+                    fs::remove_dir_all(root.join("ui/parent")).unwrap();
+                }
+            }));
+        });
+        let result = Mod::read(dir.path());
+        BEFORE_OPEN.with(|hook| *hook.borrow_mut() = None);
+        let Err(ModError::Invalid(violations)) = result else {
+            panic!("{result:?}");
+        };
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.file == "ui/parent" && v.message == CHANGED),
+            "{violations:?}"
+        );
+    }
+
     #[test]
     fn ac5_s57_inspect_entry_replaced_by_file() {
         let dir = hello();

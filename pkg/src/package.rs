@@ -384,16 +384,14 @@ fn hidden_links(root: &Path, relative: &str) -> Result<(), PackageError> {
         let dir = match open_pack_dir(root, &relative) {
             Ok(dir) => dir,
             Err(PackageError::Path {
+                path,
                 reason: crate::refusal::CHANGED,
-                ..
-            }) if relative.split('/').any(|part| part.starts_with('.')) => continue,
+            }) if crate::open::hidden_path(&path) => continue,
             Err(e) => return Err(e),
         };
-        for crate::open::Entry { name, stat, .. } in crate::open::entries_for_pack_or_read(
-            &dir,
-            relative.split('/').any(|part| part.starts_with('.')),
-        )
-        .map_err(|e| listing(root, &relative, e))?
+        for crate::open::Entry { name, stat, .. } in
+            crate::open::entries_for_pack_or_read(&dir, crate::open::hidden_path(&relative))
+                .map_err(|e| listing(root, &relative, e))?
         {
             let path = format!("{relative}/{}", name.to_string_lossy());
             match stat.kind {
@@ -435,23 +433,13 @@ impl Input {
             if listed_as_file || !allow_directory {
                 return Err(path_error(relative, crate::refusal::DIRECTORY));
             }
-            let dir = match open_pack_dir(root, relative) {
-                Ok(dir) => dir,
-                Err(PackageError::Path {
-                    reason: crate::refusal::CHANGED,
-                    ..
-                }) if relative.split('/').any(|part| part.starts_with('.')) => return Ok(()),
-                Err(e) => return Err(e),
-            };
+            let dir = open_pack_dir(root, relative)?;
             for crate::open::Entry {
                 name,
                 stat,
                 listed_as_file,
-            } in crate::open::entries_for_pack_or_read(
-                &dir,
-                relative.split('/').any(|part| part.starts_with('.')),
-            )
-            .map_err(|e| listing(root, relative, e))?
+            } in crate::open::entries_for_pack_or_read(&dir, false)
+                .map_err(|e| listing(root, relative, e))?
             {
                 if name.to_string_lossy().starts_with('.') {
                     let path = format!("{relative}/{}", name.to_string_lossy());
@@ -818,6 +806,43 @@ mod tests {
             hook.replace(Some(Box::new(move |name| {
                 if name == ".index.html.swp" {
                     fs::remove_file(&hidden).unwrap();
+                }
+            })));
+        });
+        let result = pack(tmp.path(), false);
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| hook.replace(None));
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn s201_pack_child_of_hidden_dir_gone_before_stat_is_skipped() {
+        let tmp = open_fixture();
+        for (name, bytes) in [
+            (
+                "mod.toml",
+                &include_bytes!("../tests/fixtures/hello/mod.toml")[..],
+            ),
+            (
+                "ui/index.html",
+                &include_bytes!("../tests/fixtures/hello/ui/index.html")[..],
+            ),
+            (
+                "wit/world.wit",
+                &include_bytes!("../tests/fixtures/hello/wit/world.wit")[..],
+            ),
+        ] {
+            let path = tmp.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, bytes).unwrap();
+        }
+        let child = tmp.path().join("ui/.hidden/entry");
+        fs::create_dir_all(child.parent().unwrap()).unwrap();
+        fs::write(&child, b"temporary").unwrap();
+        crate::open::BEFORE_ENTRY_STAT.with(|hook| {
+            hook.replace(Some(Box::new(move |name| {
+                if name == "entry" {
+                    let _ = fs::remove_file(&child);
                 }
             })));
         });
