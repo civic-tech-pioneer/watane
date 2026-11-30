@@ -132,7 +132,10 @@ impl LineError {
                 stderr,
                 seen,
             } => {
-                panic!("child exited {status} before expected line; stderr: {stderr}; saw {seen:?}")
+                panic!(
+                    "child exited {status} before expected line; stderr: {}; saw {seen:?}",
+                    stderr.trim_end_matches('\n')
+                )
             }
             Self::Timeout { secs, seen } => panic!("no such line within {secs} s; saw {seen:?}"),
         }
@@ -181,9 +184,18 @@ fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::Socket
 
 #[test]
 fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
-    let held = UdpSocket::bind("127.0.0.1:0").unwrap();
-    let port = held.local_addr().unwrap().port();
-    drop(TcpListener::bind(("127.0.0.1", port)).unwrap());
+    let (held, port) = (0..20)
+        .find_map(|_| {
+            let held = UdpSocket::bind("127.0.0.1:0").unwrap();
+            let port = held.local_addr().unwrap().port();
+            if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+                Some((held, port))
+            } else {
+                None
+            }
+        })
+        .expect("no port free for both UDP and TCP");
+    drop(held);
     let anchor_dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let anchor = app(anchor_dir.path());
@@ -194,11 +206,22 @@ fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
 }
 
 #[test]
-#[should_panic(expected = "stderr: watane-node:")]
 fn a_server_that_exits_before_ready_reports_its_stderr() {
     let home = tempfile::tempdir().unwrap();
     let mut server = Prog::start(home.path(), &["run", "--no-such-flag"]);
-    server.line(10, |l| l.starts_with("running as full, node "));
+    match server.line_result(10, |l| l.starts_with("running as full, node ")) {
+        Err(LineError::Exited {
+            status,
+            stderr,
+            seen,
+        }) => {
+            assert!(!status.success());
+            assert!(stderr.starts_with("watane-node:"), "{stderr}");
+            assert!(seen.is_empty(), "{seen:?}");
+        }
+        Ok(line) => panic!("unexpected readiness line: {line}"),
+        Err(error) => error.panic(),
+    }
 }
 
 /// `watane-node join` of a fresh home with `code`; the anchor says yes.
