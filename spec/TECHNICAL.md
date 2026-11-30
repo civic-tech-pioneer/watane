@@ -233,6 +233,10 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 | Node (step 8) | The participant from other machines | the caller's node key from the QUIC handshake; class from the device list only; limits in bytes before work; pull only; pairing confirmed in the app (`net/TECHNICAL.md` 6) |
 
 Not protected in the first version:
+- the maker's own binary can write a false ready line during a local preview;
+  that binary is part of the maker's trusted tools;
+- before an agent session is initialized, stopping during a consent wait can
+  leave its question open; the agent console cancels that pending consent;
 - another program of the same user. It can read the files of the home, and
   it can call the loopback addresses of the host as if it were a page;
 - a compromised operating system;

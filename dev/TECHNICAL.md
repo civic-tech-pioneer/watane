@@ -2771,12 +2771,10 @@ Each has a proposed answer, which this specification uses.
     two names to the addresses of `scripted-responses` and trusts its
     `ca_pem`; `Host::set_fake_claude` (`--fake-claude`) names the preview's
     program. dev holds no seam in the host's production path (14).
-17. **The judge's wire shape** (step 11): the request and the verdict body
-    of the judge belong to the checked provider (agentic-harness TECHNICAL
-    10), which no watane document specifies. Proposal: the fake answers the
-    verdict `{"verdict": "safe" | "unsafe" | "unsure", "reasons": [..]}` and
-    offers `Raw` for any other shape (18.3); the provider's repository fixes
-    its shape and, if it differs, scripts `Raw`.
+17. **The judge's wire shape** (step 11): the checked provider uses TypeSafe
+    System One (agentic-harness TECHNICAL 10). The fake answers with a `noul`
+    score for each scripted question in `answers`; the provider applies its
+    thresholds to those scores (18.3).
 18. **The fake's hook failure line** (step 11): the line that `claude`
     writes when a hook callback fails is not in any watane document. 18.2
     names the line `fake-claude` writes; a probe of stage B against the real
@@ -2954,7 +2952,7 @@ impl Judge {
     pub fn requests(&self) -> Vec<Recorded>;
 }
 pub enum Play {
-    Safe(Vec<String>), Unsafe(Vec<String>), Unsure(Vec<String>),   // reasons
+    Answers(Vec<(String, f64)>),   // question name and noul score, 0 to 1
     Down,                       // read the request, then reset the connection
     Slow { ms: u64, then: Box<Play> },
     Unreadable,                 // status 200, a body that is not a verdict
@@ -2971,13 +2969,19 @@ and serves until it is killed (SIGTERM). `--script` is a JSON file
 `{"token": string?, "models": [string]?, "replies": [Reply]?, "judge_key": string?, "plays": [Play]?}`
 whose `Reply`, `SseEvent` and `Play` values are the serde forms of the types
 above (externally tagged, kebab-case names; the default script is one `Sse`
-with `Delta("ok")` and `Completed`, and one `Safe([])`). The program and
+with `Delta("ok")` and `Completed`, and one `Answers` with zero scores for
+`unsafe` and `off_task`). The judge fake answers in TypeSafe System One's
+wire shape: `{"model":"jev-1.14.0","answers":{"<question>":{"type":"noul","noul":<score>}},"usage":{}}`.
+The program and
 preview validation use the same `scripted_format::Script` type and refuse unknown fields in the script and its nested objects; a key such as a comment is refused too (since S119). With `--log`, it
 writes each request it receives as `<dir>/responses/<n>.json` or
 `<dir>/judge/<n>.json` (`n` from 1: `{"method","path","headers","body_b64"}`),
 so a test reads `requests()` and `count()` as the files of the folder.
 The standalone program always starts both origins. A development preview binds
 its judge account only when the script contains at least one play (18.4).
+The ready line's `judge_origin` is the watane-side proof of the judge
+binding. The checked provider's own page and end-to-end check are specified
+and tested in agentic-harness.
 
 **Shapes** (those of OpenAI's Responses API; a test reads them as literals).
 Every response closes its connection (`connection: close`); the body of an
@@ -2994,7 +2998,7 @@ with kebab-case variant names and the field names as written above, e.g.
 - `Raw(line)`: the text as given, nothing added (the test writes its own `\n\n`). `Cut` ends the body there; later events are not sent.
 - `UsageLimit{resets_in_s}`: 429, `{"error":{"type":"usage_limit_reached","code":"usage_limit_reached","message":"The usage limit has been reached","plan_type":"plus","resets_in_seconds":<resets_in_s>}}`.
 - `Status{code,body}`: that status with `body` and `content-type: application/json`. `Raw{..}`: the status line, the headers and the body exactly as given (no length added: the close ends the body).
-- A verdict body is a JSON object such as `{"verdict":"safe","reasons":[...]}`. Clients read fields by name.
+- A judge body has `model`, `answers` with one `{"type":"noul","noul":<score>}` per question, and `usage`. Clients read fields by name.
 - The 401 of a wrong token or key, the 404 of an unknown route, and the 500 of an empty script use `application/json` with `{"error":{"message":"<text>"}}`.
 - The log of `--log` is `{"method","path","headers":[["name","value"],...],"body_b64"}` in the order received, written when the request is recorded.
 
@@ -3020,8 +3024,8 @@ a wrong method, another origin, a redirect target). `Down` reads a request
 and resets; `Slow` waits `ms` before its `then`; `Unreadable` answers
 status 200 with a body that is not JSON; `Redirect` answers 307; a test points it at the other origin of the same
 server (or at the judge's own), whose `requests()` or `count()` show that
-the host followed none. A verdict is the body
-`{"verdict": "safe" | "unsafe" | "unsure", "reasons": [...]}` (question 17).
+the host followed none. `Answers` returns the TypeSafe System One body of
+section 18.3 (question 17).
 It checks `expect_key` as the Responses origin checks its token, answers a
 wrong or missing key 401, and records the request, so a test sees that the
 key was added by the host and that the request holds no key of its own.
@@ -3039,9 +3043,9 @@ request leaves `requests()` and `judge().count()` at 0. The crate's `[dev-depend
 
 Dev records the three profile answers beside the preview. Reuse requires an
 exact match of each answer, including `none`; a changed answer restarts the
-preview while keeping its home. A record write that fails after start, an
-interrupt between start and record write, or two concurrent `serve` runs on one
-preview folder can leave earlier answers in place.
+preview while keeping its home. Before a restart, dev removes the old answer
+record, so a failed start cannot leave it as a reuse signal. Two concurrent
+`serve` runs on one preview folder can still race over the record.
 
 A preview refuses the Claude Code grants and the participant's accounts
 (W5; host 19), so a mod that uses Claude Code in a preview would stop at

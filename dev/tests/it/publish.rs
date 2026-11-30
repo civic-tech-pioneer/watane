@@ -593,7 +593,7 @@ fn ac4_accepted_fake_publish_post_answers_under_five_seconds() {
         let phases = fs::read_to_string(&timing).expect("publish phase timing was not written");
         eprintln!("accepted fake publish {args:?}: {elapsed:?}; {phases}");
         // --wait covers only POST and consent. Check and pack can be delayed by
-        // other CI tests (and take much longer for a cold logic build).
+        // other CI tests (TECHNICAL 9.7 step 5 is outside the wait).
         let post = phases
             .split("fake-host POST+answer=")
             .nth(1)

@@ -952,6 +952,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn vanished_root_and_other_errors_remain_internal() {
+        let root = tempfile::tempdir().unwrap();
+        let child = root.path().join("ui/page.html");
+        for (path, kind) in [
+            (root.path(), std::io::ErrorKind::NotFound),
+            (&child, std::io::ErrorKind::PermissionDenied),
+        ] {
+            let error = vanished(root.path(), path, std::io::Error::from(kind)).unwrap_err();
+            assert_eq!(error.code, Code::Internal);
+        }
+    }
+
+    #[test]
     fn ac1_s206_vanished_hidden_directory_is_skipped_before_listing() {
         let root = tempfile::tempdir().unwrap();
         let hidden = root.path().join("ui/.editor");

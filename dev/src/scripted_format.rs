@@ -42,12 +42,10 @@ pub enum SseEvent {
 }
 
 /// What the judge origin does with a request.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case", deny_unknown_fields)]
 pub enum Play {
-    Safe(Vec<String>),
-    Unsafe(Vec<String>),
-    Unsure(Vec<String>),
+    Answers(Vec<(String, f64)>),
     Down,
     Slow {
         ms: u64,
