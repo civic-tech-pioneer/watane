@@ -1014,6 +1014,28 @@ mod tests {
     }
 
     #[test]
+    fn retry_hidden_repeats_only_a_denied_hidden_name_on_windows() {
+        let root = Path::new("mod");
+        let denied = || std::io::Error::from(std::io::ErrorKind::PermissionDenied);
+        let tries = std::cell::Cell::new(0);
+        let call = || {
+            tries.set(tries.get() + 1);
+            Ok(())
+        };
+        for path in [root, &root.join("ui/page.html")] {
+            let error = retry_hidden(root, path, denied(), call).unwrap_err();
+            assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+        }
+        let error = std::io::Error::from(std::io::ErrorKind::NotFound);
+        let hidden = root.join("ui/.editor");
+        assert!(retry_hidden(root, &hidden, error, call).is_err());
+        assert_eq!(tries.get(), 0);
+        let result = retry_hidden(root, &hidden, denied(), call);
+        assert_eq!(result.is_ok(), cfg!(windows));
+        assert_eq!(tries.get(), usize::from(cfg!(windows)));
+    }
+
+    #[test]
     fn retry_denied_stops_on_ok_and_on_other_errors_and_gives_up_after_20() {
         fn denied<T>() -> std::io::Result<T> {
             Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
@@ -1096,9 +1118,11 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let hidden = root.path().join("ui/.editor");
         fs::create_dir_all(&hidden).unwrap();
+        let mut denied = false;
         BEFORE_READ_DIR.with(|hook| {
             *hook.borrow_mut() = Some(Box::new(move |path| {
-                if path == hidden {
+                if path == hidden && !denied {
+                    denied = true;
                     fs::remove_dir(&hidden).unwrap();
                     return Some(std::io::ErrorKind::PermissionDenied.into());
                 }
