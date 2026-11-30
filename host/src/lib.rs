@@ -436,6 +436,16 @@ impl Host {
             .filter(|e| matches!(e.change, Change::Update { .. }))
             .map(|e| e.local.clone())
             .collect();
+        // A preview's install enables the mods it was given: those that were disabled get `reload`.
+        let revived: Vec<_> = if self.is_preview() {
+            plan.entries()
+                .iter()
+                .filter(|e| self.get(&e.local).is_some_and(|m| !m.enabled))
+                .map(|e| e.local.clone())
+                .collect()
+        } else {
+            vec![]
+        };
         let updated: Vec<String> = updates
             .iter()
             .filter_map(|l| self.get(l).map(|m| m.identity))
@@ -452,8 +462,11 @@ impl Host {
         // A firing that found its mod updated kept its row, and a mod whose error cleared gets
         // its timers back: arm every row again (19.6).
         self.timers.reload(self);
-        for local in updates {
-            self.bus.send(&local, bus::RELOAD);
+        for local in &updates {
+            self.bus.send(local, bus::RELOAD);
+        }
+        for local in revived.iter().filter(|l| !updates.contains(l)) {
+            self.bus.send(local, bus::RELOAD);
         }
         self.catalog_written();
         Ok(installed

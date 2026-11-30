@@ -264,13 +264,6 @@ async fn call_response(
     if !matches!(call.args, Value::Object(_) | Value::Array(_) | Value::Null) {
         return api::error(400, "bad_request", "args must be an object, array or null");
     }
-    if call
-        .connection
-        .as_ref()
-        .is_some_and(|c| c.len() != 32 || !c.bytes().all(|b| b.is_ascii_hexdigit()))
-    {
-        return api::error(400, "bad_request", "connection must be 32 hex characters");
-    }
     if call.connection.is_some() {
         return api::error(400, "bad_request", "page connection belongs to its channel");
     }

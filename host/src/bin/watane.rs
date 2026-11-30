@@ -26,7 +26,10 @@ struct Args {
 }
 
 fn arguments() -> Result<Option<Args>, &'static str> {
-    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    parse(std::env::args_os().skip(1).collect())
+}
+
+fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
     if args.as_slice() == ["--version"] {
         return Ok(None);
     }
@@ -206,4 +209,83 @@ async fn run(args: Args) -> Result<(), watane_host::HostError> {
     tokio::select! { _ = term.recv() => (), _ = interrupt.recv() => () }
     served.shutdown().await;
     Ok(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "tests may panic")]
+mod tests {
+    use super::*;
+    use watane_host::ConsentAnswer::{Granted, Refused};
+
+    fn parse_args(
+        args: &[&str],
+    ) -> Result<Vec<(&'static str, watane_host::ConsentAnswer)>, String> {
+        parse(args.iter().map(Into::into).collect())
+            .map(|a| a.unwrap().fake_access)
+            .map_err(str::to_owned)
+    }
+
+    #[test]
+    fn ac12_each_fake_profile_answer_parses_allow_and_deny() {
+        for (option, kind) in [
+            ("--fake-profile-manager-answer", "profile-manager"),
+            ("--fake-profile-access-answer", "profile-access"),
+            ("--fake-profile-change-answer", "profile-change"),
+        ] {
+            assert_eq!(
+                parse_args(&["--preview", "h", option, "allow"]),
+                Ok(vec![(kind, Granted)])
+            );
+            assert_eq!(
+                parse_args(&["--preview", "h", option, "deny"]),
+                Ok(vec![(kind, Refused)])
+            );
+            // Given twice: both are kept, in order.
+            assert_eq!(
+                parse_args(&["--preview", "h", option, "allow", option, "deny"]),
+                Ok(vec![(kind, Granted), (kind, Refused)])
+            );
+            // A bad or missing value.
+            let usage = "fake profile answer needs allow or deny";
+            assert_eq!(
+                parse_args(&["--preview", "h", option, "maybe"]),
+                Err(usage.into())
+            );
+            assert_eq!(
+                parse_args(&["--preview", "h", option, "ALLOW"]),
+                Err(usage.into())
+            );
+            assert_eq!(parse_args(&["--preview", "h", option]), Err(usage.into()));
+            // Only a preview takes it.
+            assert_eq!(
+                parse_args(&["--home", "h", option, "allow"]),
+                Err("fake profile answers require --preview".into())
+            );
+            assert_eq!(
+                parse_args(&[option, "allow"]),
+                Err("fake profile answers require --preview".into())
+            );
+        }
+    }
+
+    #[test]
+    fn ac12_the_three_answers_together_keep_their_kinds() {
+        assert_eq!(
+            parse_args(&[
+                "--preview",
+                "h",
+                "--fake-profile-change-answer",
+                "deny",
+                "--fake-profile-manager-answer",
+                "allow",
+                "--fake-profile-access-answer",
+                "deny",
+            ]),
+            Ok(vec![
+                ("profile-change", Refused),
+                ("profile-manager", Granted),
+                ("profile-access", Refused),
+            ])
+        );
+    }
 }

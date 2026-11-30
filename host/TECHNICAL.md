@@ -691,6 +691,18 @@ A plan with `missing` entries is valid. `install` refuses it.
 8. Return the `InstalledMod` of each plan entry. If a step from 4 to 6
    fails, undo the renames in reverse order and return `internal`.
 
+**Preview install (D002).** When the mode of `home.json` is `preview` (3.1),
+step 6 also sets `enabled = true` on every entry of the plan, `Unchanged`
+ones too, in the same `installed.json` write; the write happens when any
+`enabled` flag changes even if every package is unchanged. Step 7 then sends
+`reload` to the pages of each mod that became enabled and reloads the timers,
+as `enable` does (4.4, 19.6). The state of the mod is untouched. A mod outside
+the plan keeps its flag. A failed plan or install enables nothing: the catalog
+is not written. A participant home and a manager's request (6.10) keep the
+consent path and the flag as it was; `request-enable` in a preview still fails
+`refused` ("a preview has no consent view"). Accepted cost: a re-serve ends the
+disable of every mod it supplies, providers included.
+
 ### 4.4 Enable, disable, remove, grant, revoke
 
 Each serializes its catalog write and registry swap under the catalog
@@ -1124,7 +1136,7 @@ does not parse is the failure `bad_request`.
 | Function | Kind | Does | Failures (`failure.code`) |
 |---|---|---|---|
 | `mods` | read | the `mod-info` of every installed mod, in local-name order, from `Host::mods` (2.1); the manager itself included | none |
-| `disable(local)` | reduction | `Host::disable` (4.4), after `Confirm::reduced` (12.1); a disabled mod stays disabled (ok) | `no_mod` |
+| `disable(local)` | reduction | `Host::disable` (4.4), after `Confirm::reduced` (12.1); a disabled mod stays disabled (ok), outside a preview install of its folder (4.3) | `no_mod` |
 | `withdraw(local, grant)` | reduction | `Host::revoke` (4.4), after `Confirm::reduced`; an ungranted grant stays ungranted (ok) | `no_mod`, `not_declared` |
 | `close-page(local)` | reduction | `Confirm::reduced` with `ClosePage`: the app closes the mod's window, if one is open; the host itself has nothing to close | `no_mod` |
 | `open-page(local)` | direct (Q31) | `Confirm::reduced` with `Reduction::OpenPage`: the app opens or focuses the window `mod-<local>`, and opens none while a consent request is open; the call gives no authority | `no_mod`, `bad_request` (the mod is off or has no page) |
@@ -1757,6 +1769,8 @@ On the API host only. Every request: no `Origin` header (403), body at most
 `app` is true when the host has a `Confirm`. A relative folder path is
 `bad_request`. `/api/install` runs plan and install under the install mutex
 with `Requester::LocalApi`; it waits for the confirmation (at most 600 s).
+In a preview, a successful install leaves every mod of `folders` enabled, its
+state kept (4.3, Preview install).
 Released packages do not come over the local API: the app hands them to
 `Host::plan` in process. Destructive operations and tokens have no route
 (Q7).
@@ -2027,6 +2041,28 @@ and sums the pending pushes of every chain in flight, so a mod that keeps many
 chains with many queued pushes makes every line slower, and an apply that holds
 the gate delays them; a running per-origin total of pending push bytes would
 make it constant time. A cost, not a wrong decision; not built.
+
+Also accepted, not protected (deputy decisions S103 to S126):
+a failed `timers_removed` inside a running host (a redb write fault, no crash)
+leaves timer rows that a reinstall of the same identity inherits until the next
+open sweeps them; a mod update that races a queued tool dispatch gives a
+generic error instead of `unknown-tool` (19.5; the call is still refused); a
+judge key stays in use after `claude-code` is withdrawn (it still goes only to
+its judge), and a caller that holds a key learns which granted host is its
+judge origin; a different local package with the same slug is the same
+identity (4.1), so after Storage is approved again it can recover the records
+that a `remove` kept (4.2 step 6, S118); the home lock may close just before the
+database when a thread holds the database past the host at process exit and a
+restart follows at once; a dangling `scripted-responses.json` symlink reads as
+no script, and by design (19.9) a request without `account: "openai"` to
+`api.openai.com` still goes to the real host, with no token; the response
+headers `openai-organization`, `openai-project` and `set-cookie` of
+`api.openai.com` reach the mod (account identifiers, not credentials; a mod
+cannot send `Authorization` or `Cookie`; the fix, if ever: drop them in
+`head_item`); extra request headers on `POST /v1/responses` pass (the host
+sends only the checked route; an allow list would close it); a request body can
+start OpenAI work that outlives the stream (plan usage); underscore header names
+are not refused (no proxy sits in the host's client).
 
 ## 15. Build plan
 
@@ -3060,7 +3096,9 @@ A grant revoked or a mod disabled stops the next host import of a running chain
 `page`, and `host-info.generation` returns 1.
 `timers.firing-origin` returns `none`. A `Fakes` entry under
 `watane:host/timers` overrides it. Previews (19.9, `watane --preview`) use the real host and need no
-fake. The remaining functions return ok. Each request (19.6) of a succeeded
+fake. The remaining functions return ok, except that an unfaked
+`agent-access.ask` traps with `no fake for watane:host/agent-access.ask`
+(as `src/agent/mod.rs` does). Each request (19.6) of a succeeded
 call is recorded in `Outcome.requests` as `RequestRecord { function, args }`
 in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
