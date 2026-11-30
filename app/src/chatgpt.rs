@@ -1071,6 +1071,24 @@ mod tests {
         .await
     }
 
+    /// The `chatgpt_sign_in` command's flow: the kept registration in, the account kept only
+    /// when the sign-in succeeds.
+    async fn sign_in_kept(
+        issuer: &Arc<Issuer>,
+        accounts: &crate::accounts::Accounts,
+    ) -> Result<OpenAi, crate::CmdError> {
+        let account = sign_in_once(issuer, accounts.registration()).await?;
+        accounts.keep_openai(&account)?;
+        Ok(account)
+    }
+
+    fn app_home() -> (tempfile::TempDir, crate::accounts::Accounts) {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir(home.path().join("app")).unwrap();
+        let accounts = crate::accounts::Accounts::new(home.path());
+        (home, accounts)
+    }
+
     #[tokio::test]
     async fn ac1_registration_asks_for_a_client_and_keeps_the_issued_one() {
         let issuer = Arc::new(Issuer::start());
@@ -1110,6 +1128,7 @@ mod tests {
         assert_eq!(saved["tokens"]["access_token"], "stand-in-access");
         assert_eq!(saved["tokens"]["refresh_token"], "stand-in-refresh");
         assert!(saved["tokens"]["expires_at"].as_u64().unwrap() > 1_700_000_000_000);
+        #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             let mode =
@@ -1157,11 +1176,16 @@ mod tests {
             ),
         ] {
             let issuer = Arc::new(Issuer::with_fault(fault));
-            let error = sign_in_once(&issuer, None).await.err().unwrap();
+            let (home, accounts) = app_home();
+            let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
             assert_eq!(error.message, message, "{fault:?}");
+            assert!(!home.path().join("app/accounts/openai.json").exists());
         }
         let issuer = Arc::new(Issuer::start());
-        let kept = sign_in_once(&issuer, None).await.unwrap();
+        let (home, accounts) = app_home();
+        sign_in_kept(&issuer, &accounts).await.unwrap();
+        let path = home.path().join("app/accounts/openai.json");
+        let before = std::fs::read(&path).unwrap();
         for (fault, message) in [
             (
                 TokenFault::OtherClient,
@@ -1173,12 +1197,37 @@ mod tests {
             ),
         ] {
             issuer.set_fault(fault);
-            let error = sign_in_once(&issuer, Some(kept.clone()))
-                .await
-                .err()
-                .unwrap();
+            let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
             assert_eq!(error.message, message, "{fault:?}");
+            assert_eq!(std::fs::read(&path).unwrap(), before, "{fault:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn ac6_next_sign_in_after_a_version_1_file_registers_and_replaces_it() {
+        let issuer = Arc::new(Issuer::start());
+        let (home, accounts) = app_home();
+        let path = home.path().join("app/accounts/openai.json");
+        // A first sign-in makes the private folder and file; then the file becomes version 1.
+        sign_in_kept(&issuer, &accounts).await.unwrap();
+        std::fs::write(
+            &path,
+            r#"{"version":1,"access_token":"old","refresh_token":"old","expires_at":1,"sub":"a","plan":"plus"}"#,
+        )
+        .unwrap();
+        assert_eq!(accounts.chatgpt()["signedIn"], false);
+        let account = sign_in_kept(&issuer, &accounts).await.unwrap();
+        let asked = issuer.authorize_requests().last().cloned().unwrap();
+        assert_eq!(asked["client_id"], "dynamic_agent_client");
+        assert_eq!(asked["ext_agent_host_id"], account.host_id);
+        let saved: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved["version"], 2);
+        assert_eq!(saved["client_id"], ISSUED_CLIENT);
+        assert_eq!(
+            accounts.chatgpt(),
+            serde_json::json!({"signedIn":true,"plan":"plus","error":null})
+        );
     }
 
     #[tokio::test]
