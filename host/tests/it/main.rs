@@ -21,6 +21,7 @@ mod json;
 mod kept_state;
 mod manage;
 mod mcp;
+mod preview_enable;
 mod program;
 mod r7;
 mod requests;

@@ -807,6 +807,63 @@ async fn ac85_pending_questions_end_when_client_install_or_page_channel_ends() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_a_fifth_open_question_on_one_page_channel_is_refused() {
+    let w = serve_pending_agent().await;
+    let mut page = Channel::open(&w).await;
+    for _ in 0..4 {
+        let asked = page.call("api.manage", Value::Null).await;
+        assert!(asked["value"]["ok"].is_string(), "{asked}");
+    }
+    assert_eq!(
+        page.call("api.manage", Value::Null).await["value"],
+        json!({"err":"too-many"})
+    );
+    w.served.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_a_question_for_a_disabled_origin_client_is_refused() {
+    let w = serve_pending_agent().await;
+    let mut page = Channel::open(&w).await;
+    w.host().disable(&local("relay")).unwrap();
+    assert_eq!(
+        page.call(
+            "api.allow",
+            json!({"client":"local/relay","profile":"p","reach":"read"})
+        )
+        .await["value"],
+        json!({"err":"no-mod"})
+    );
+    w.served.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_the_profile_manager_lease_ends_after_30_minutes() {
+    let w = serve_agent().await;
+    let clock = TestClock::new();
+    w.host().set_test_clock(clock.clone());
+    w.host()
+        .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
+    let mut page = Channel::open(&w).await;
+    let manager = page.call("api.manage", Value::Null).await["value"]["ok"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(agent_result(&w, &manager).await, r#"{"type":"granted"}"#);
+    assert_eq!(w.host().profile_manager_leases().len(), 1);
+    clock.advance(Duration::from_secs(1799));
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(w.host().profile_manager_leases().len(), 1);
+    clock.advance(Duration::from_secs(1));
+    assert_eq!(
+        agent_result(&w, &format!("ended/{manager}")).await,
+        "closed"
+    );
+    assert!(w.host().profile_manager_leases().is_empty());
+    w.served.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id() {
     let w = serve_relay().await;
     let mut page = Channel::open(&w).await;
