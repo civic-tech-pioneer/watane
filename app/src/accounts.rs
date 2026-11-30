@@ -1057,6 +1057,7 @@ hosts = ["judge.test"]
                 json!({"signedIn":false,"plan":null,"error":null})
             )
         };
+        #[cfg(unix)]
         fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o600)).unwrap();
         accounts.forget_tokens().unwrap();
         let kept: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
