@@ -54,6 +54,10 @@ pub enum TokenFault {
     RefreshInvalidGrant,
     /// The refresh answer holds no `refresh_token`.
     RefreshNoRotation,
+    /// `aud` is a list of the client alone (accepted).
+    AudienceList,
+    /// `aud` is a list of the client and another one (refused).
+    AudienceListExtra,
 }
 
 /// The client id the stand-in issues to a registration.
@@ -332,13 +336,20 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         | TokenFault::OtherClient
         | TokenFault::OtherSub
         | TokenFault::RefreshInvalidGrant
-        | TokenFault::RefreshNoRotation => {}
+        | TokenFault::RefreshNoRotation
+        | TokenFault::AudienceList
+        | TokenFault::AudienceListExtra => {}
         TokenFault::Issuer => issuer = "different-issuer",
         TokenFault::Audience => audience = "different-client",
         TokenFault::Nonce => nonce = "different-nonce",
         TokenFault::Expired => expiry = now - 300,
         TokenFault::Algorithm => algorithm = "HS256",
     }
+    let audience = match fault {
+        TokenFault::AudienceList => json!([audience]),
+        TokenFault::AudienceListExtra => json!([audience, "different-client"]),
+        _ => json!(audience),
+    };
     let header = URL_SAFE_NO_PAD.encode(json!({"alg": algorithm, "kid": "test-key"}).to_string());
     let claims = URL_SAFE_NO_PAD.encode(
         json!({

@@ -1255,6 +1255,7 @@ mod tests {
             (TokenFault::Signature, "invalid signature"),
             (TokenFault::Issuer, "the issuer did not match"),
             (TokenFault::Audience, "the audience did not match"),
+            (TokenFault::AudienceListExtra, "the audience did not match"),
             (TokenFault::Nonce, "the nonce did not match"),
             (TokenFault::Expired, "the token expired"),
             (
@@ -1276,6 +1277,41 @@ mod tests {
                 error.message,
                 format!("the ID token did not check: {cause}")
             );
+        }
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::AudienceList));
+        let browser = Arc::clone(&issuer);
+        run(Provider::stand_in(&issuer.url).unwrap(), None, move |url| {
+            browser.follow(url.as_str());
+            Ok(())
+        })
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn ac2_callback_may_repeat_the_kept_client() {
+        let uri = "/auth/callback?state=e&code=c&client_id=oaiapp_kept"
+            .parse()
+            .unwrap();
+        let answer = callback_code(&uri, "e", Some("oaiapp_kept")).unwrap();
+        assert_eq!(answer, ("c".into(), "oaiapp_kept".into()));
+    }
+
+    #[test]
+    fn ac1_host_ids_are_random_v4_urns() {
+        let ids: Vec<String> = (0..64).map(|_| super::new_host_id().unwrap()).collect();
+        for id in &ids {
+            let uuid = id.strip_prefix("urn:uuid:").unwrap();
+            let dashes: Vec<usize> = uuid.match_indices('-').map(|(i, _)| i).collect();
+            assert_eq!((uuid.len(), dashes), (36, vec![8, 13, 18, 23]), "{id}");
+            assert_eq!(&uuid[14..15], "4", "{id}");
+            assert!("89ab".contains(&uuid[19..20]), "{id}");
+        }
+        // The bits beside the version and the variant stay random.
+        for at in [15, 20] {
+            let seen: std::collections::HashSet<&str> =
+                ids.iter().map(|id| &id[9 + at..10 + at]).collect();
+            assert!(seen.len() > 1, "position {at} never varies");
         }
     }
 }
