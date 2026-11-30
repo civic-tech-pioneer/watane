@@ -600,7 +600,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                     end_prose_in_rerun(&mut e, &mut outcome.next, &rerun);
                 }
             }
-            if name == "serve" && outcome.next.is_none() {
+            if outcome.next.is_none() {
                 outcome.next = e.first().and_then(|problem| problem.fix.clone());
             }
             outcome.fail(e)
@@ -1594,6 +1594,18 @@ fn install_next(installed: &[serde_json::Value]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn s198_a_refusal_with_no_follow_up_takes_the_first_fix_as_next() {
+        use super::*;
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().canonicalize().unwrap();
+        let cli = Cli::try_parse_from(["watane-dev", "add", "nowhere"]).unwrap();
+        let outcome = run_command(cli, Ok(dir));
+        assert_eq!(outcome.errors[0].code, crate::outcome::Code::UsageNotAMod);
+        assert!(outcome.errors[0].fix.is_some());
+        assert_eq!(outcome.next, outcome.errors[0].fix);
+    }
+
     fn shell_path(path: impl AsRef<std::path::Path>) -> String {
         let path = path.as_ref().to_string_lossy();
         if cfg!(windows) && path.contains('\\') {

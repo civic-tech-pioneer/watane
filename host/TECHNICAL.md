@@ -1408,8 +1408,8 @@ a binary call receives no reply.
 
 The legacy `GET /events` is read-only and cannot confer a connection id on
 any call. It remains available for event consumers that do not need a page
-connection. The bus allocates and announces a connection id to track and close its
-subscriber. It is legacy framing and cannot be used by a call. Its SSE framing is:
+connection. The bus announces a legacy connection id to track and close its
+subscriber. Its SSE framing is:
 
 - If an `Origin` header is present and is not the exact mod origin: 403.
   A same-origin `EventSource` sends none (section 14, not protected).

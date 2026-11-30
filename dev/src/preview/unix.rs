@@ -59,6 +59,7 @@ fn answers_match(folder: &Path, answers: &[Option<String>; 3]) -> bool {
         .and_then(|bytes| serde_json::from_slice::<[Option<String>; 3]>(&bytes).ok())
         .is_some_and(|saved| saved == *answers)
 }
+/// The last twenty log lines, prefixed only when the log has content.
 fn log_tail(log: &Path) -> String {
     let tail = fs::read_to_string(log)
         .unwrap_or_default()
@@ -74,37 +75,6 @@ fn log_tail(log: &Path) -> String {
         String::new()
     } else {
         format!("\n{tail}")
-    }
-}
-#[cfg(test)]
-#[test]
-fn s198_empty_preview_log_adds_no_tail() {
-    let folder = tempfile::tempdir().unwrap();
-    let log = folder.path().join("watane.log");
-    fs::write(&log, "").unwrap();
-    assert_eq!(log_tail(&log), "");
-    fs::write(&log, "host failed\n").unwrap();
-    assert_eq!(log_tail(&log), "\nhost failed");
-}
-#[cfg(test)]
-#[test]
-fn regress_s172_reuse_needs_the_exact_recorded_answers() {
-    let folder = tempfile::tempdir().unwrap();
-    let none = [None, None, None];
-    let allow = [Some("allow".to_owned()), None, None];
-    let deny = [Some("deny".to_owned()), None, None];
-    let other_kind = [None, Some("allow".to_owned()), None];
-    assert!(!answers_match(folder.path(), &none));
-    fs::write(folder.path().join("profile-answers.json"), "broken").unwrap();
-    assert!(!answers_match(folder.path(), &none));
-    fs::write(
-        folder.path().join("profile-answers.json"),
-        "[\"allow\",null,null]",
-    )
-    .unwrap();
-    assert!(answers_match(folder.path(), &allow));
-    for different in [&none, &deny, &other_kind] {
-        assert!(!answers_match(folder.path(), different));
     }
 }
 /// The arguments of the preview host: `--fake-claude` after `--preview` when the fake was linked.
@@ -571,6 +541,35 @@ pub fn stop(dir: &Path, env: &Env) -> Result<Value, Vec<Problem>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn s198_empty_preview_log_adds_no_tail() {
+        let folder = tempfile::tempdir().unwrap();
+        let log = folder.path().join("watane.log");
+        fs::write(&log, "").unwrap();
+        assert_eq!(log_tail(&log), "");
+        fs::write(&log, "host failed\n").unwrap();
+        assert_eq!(log_tail(&log), "\nhost failed");
+    }
+    #[test]
+    fn regress_s172_reuse_needs_the_exact_recorded_answers() {
+        let folder = tempfile::tempdir().unwrap();
+        let none = [None, None, None];
+        let allow = [Some("allow".to_owned()), None, None];
+        let deny = [Some("deny".to_owned()), None, None];
+        let other_kind = [None, Some("allow".to_owned()), None];
+        assert!(!answers_match(folder.path(), &none));
+        fs::write(folder.path().join("profile-answers.json"), "broken").unwrap();
+        assert!(!answers_match(folder.path(), &none));
+        fs::write(
+            folder.path().join("profile-answers.json"),
+            "[\"allow\",null,null]",
+        )
+        .unwrap();
+        assert!(answers_match(folder.path(), &allow));
+        for different in [&none, &deny, &other_kind] {
+            assert!(!answers_match(folder.path(), different));
+        }
+    }
 
     #[test]
     fn s181_66_ready_parse_error_says_what_was_printed_and_what_was_expected() {

@@ -604,6 +604,24 @@ async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids() {
     .expect("a call without a readable id must close the channel");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ac85_a_binary_frame_is_ignored_and_the_channel_stays_open() {
+    let served = serve_pending_agent().await;
+    let mut page = Channel::open(&served).await;
+    let call = json!({"id":"b","fn":"api.connection","args":null}).to_string();
+    page.socket
+        .send(Message::Binary(call.into_bytes().into()))
+        .await
+        .unwrap();
+    page.send_raw(&json!({"id":"t","fn":"api.connection","args":null}).to_string())
+        .await;
+    let reply = tokio::time::timeout(Duration::from_secs(2), page.next())
+        .await
+        .expect("the channel must stay open after a binary frame");
+    assert_eq!(reply["id"], "t");
+    assert_eq!(reply["value"], page.id);
+}
+
 async fn agent_result(w: &Served, stream: &str) -> String {
     for _ in 0..200 {
         let value = w.call("api.read-result", json!({"sid":stream}), None).await;
@@ -664,6 +682,14 @@ async fn ac85_access_questions_are_bound_to_the_page_channel_and_ephemeral() {
             .await["value"],
         json!({"err":"too-large"})
     );
+    assert_eq!(
+        page.call(
+            "api.store",
+            json!({"profile":"p","text":"\u{e9}".repeat(2049)})
+        )
+        .await["value"],
+        json!({"err":"too-large"})
+    );
     for profile in ["p".repeat(65), "bad/profile".to_owned()] {
         assert_eq!(
             page.call("api.store", json!({"profile":profile,"text":"x"}))
@@ -693,6 +719,13 @@ async fn ac85_access_questions_are_bound_to_the_page_channel_and_ephemeral() {
         .set_fake_agent_access("profile-access", watane_host::ConsentAnswer::Granted);
     w.host()
         .set_fake_agent_access("profile-change", watane_host::ConsentAnswer::Refused);
+    let exact = format!("{}\u{202e}\n", "x".repeat(4092));
+    assert_eq!(exact.len(), 4096);
+    assert!(
+        page.call("api.store", json!({"profile":"p","text":exact}))
+            .await["value"]["ok"]
+            .is_string()
+    );
     let manager = page.call("api.manage", Value::Null).await["value"]["ok"]
         .as_str()
         .unwrap()
