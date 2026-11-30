@@ -35,3 +35,13 @@ Outcomes: each flake's cause named in the PR and fixed at its cause (a guard tes
 Touches: `dev/` (check, scripted judge test, TECHNICAL 18.3), `host/` (tests, TECHNICAL wording), `spec/TECHNICAL.md` (the `unsafe` line), `app/TECHNICAL.md` 10 (one line, no code), `install/TECHNICAL.md` (rewrap). Constraints: no interface, format or flag change; no weaker check. Protects: #236 and #233 *guard* (their tests guard S206 and S54), #243 *polish*. Boundary: none moves, so no adversary.
 
   Merged 2026-11-30 12:33 UTC by Deputy Rock (PR #245, rebase 6b8c7798). Digest: #233 and #243 fixed; #236 fixed in pkg at all three sites of the read walk, left open for dev's Windows retry (R3.1). Builder codex (GPT-6 Sol), reviewer claude; r1 3/2, r2 2/0 (ruled: fix the rule, r3 the cut line), F2.ci (Windows test compile), r3 0/1 approve; accepted at the cut: R3.1 (dev's Windows hidden retry, on #236) and R3.2 (timer guard under sustained load, on #233). Adversary HELD, user-sim ACCEPTED. In flight ~5.5 h.
+
+### S214: upkeep, the Windows hidden-folder scan flake (#236)
+
+Sketched 2026-11-30 by Deputy Paper: the upkeep lane (only open `upkeep`/`flaky` issue). Guard: a flake on `main`'s Windows CI. Small by the upkeep exemption. Builder claude (rule 4: Windows-only path, CI checks it), reviewer codex (GPT-6 Sol). Beside S210: no shared file (S210 edits `dev/` only in the scripted issuer). spec-check not run: no spec changes.
+
+Outcomes: (1) #236's fix as its last comment states it: in `dev/src/check.rs`'s scan, a hidden dir that reads denied is retried with `read_dir` itself, up to 20 x 1 ms; `Ok` lists the new folder, `NotFound` skips it, anything else is `internal`; the `symlink_metadata` confirm goes; (2) `check::ac1_s206_check_under_hidden_directory_churn_never_reports_internal` passes on Windows CI on three runs of the PR's head (rerun the job); (3) the PR says `Fixes #236`.
+
+Touches: `dev/src/check.rs`, its tests. Constraints: no new mechanism; the S211 cut's accepted limit (R3.1) is what this removes, nothing more.
+
+  Merged 2026-11-30 ~17:35 UTC by Deputy Scissors (PR #249, rebase 20eda5bd; builder claude, reviewer codex GPT-6 Sol; r1 1/1, r2 0/0 approve; ~2 h in flight). Digest: the Windows hidden-folder scan no longer flakes; Windows passed three runs in a row at the head (#236 closed). User-sim ACCEPTED (Linux CLI); adversary not run (no section 6 file).
