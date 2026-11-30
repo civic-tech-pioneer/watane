@@ -17,16 +17,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S206: watane guard: the CI flakes in app, dev and host, and dev's hidden-directory churn (upkeep lane, guard)
-
-Sketched 2026-11-30 by Deputy Paper. Builder codex by rule 3 (last two handed out: S205 claude, agentic-harness S204 codex). Reviewer claude. Exempt from size (upkeep); a second watane upkeep slice beside S201 because it guards `main`: #228 alone held a PR's CI for 75 minutes (README, "Time and value"). Runs beside S201 (`pkg/`, `install/`, `dist/`, `log/`); the folders are disjoint. spec-check not run: no rule changes. Gate scan: no human gate.
-
-Issues: #228 (host `streams::ac3_s50` hangs on ubuntu), #87 (host `s100_fix12_ac1`), #192 (dev `publish::ac4`), #136 (app `manage::adv_s113`), #135 (app `build_on::windows::ac5_s23`), #227 (dev `check`'s `files()` pre-scan fails `internal` on hidden-directory churn, S201 r2), #230 and #231 (S205 polish).
-
-Outcomes: each flake is found at its cause and fixed there, with a test that fails before the fix where the cause can be forced (a guard test is never ignored); a test that can hang has a bounded wait so a hang fails in seconds, not at the job's 75 min timeout; `watane-dev check` under hidden-directory churn in `ui/` exits 0 or gives `changed`, never `internal` (#227's case as a red test); #230 and #231 done; the PR body lists `Fixes #<n>` per issue; CI green on all three OSes.
-
-Touches: `host/` (tests, `src/` only at a flake's cause), `dev/` (`src/` for #227, tests, TECHNICAL wording), `app/` (tests, `src/` only at a flake's cause). Constraints: no interface, format or flag change; no edit in `pkg/`, `install/`, `dist/` or `log/` (S201); no weaker check. Protects: *guard*. Boundary: none moves, so no adversary.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
