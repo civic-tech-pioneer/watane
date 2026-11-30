@@ -934,6 +934,7 @@ mod tests {
             "{v:?}"
         );
     }
+    #[cfg(unix)]
     #[test]
     fn s201_child_of_hidden_dir_gone_before_stat_is_skipped() {
         let dir = hello();
