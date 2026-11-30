@@ -886,11 +886,17 @@ fn fake(
         }
         _ => {}
     }
-    Ok(fakes
-        .get(&format!("watane:host/{interface}"))
-        .and_then(|f| f.get(function))
-        .cloned()
-        .unwrap_or(result))
+    let fake_key = format!("watane:host/{interface}");
+    if let Some(answer) = fakes.get(&fake_key).and_then(|f| f.get(function)) {
+        return Ok(answer.clone());
+    }
+    if interface == "agent-access" {
+        return Err(CallError::new(
+            CallCode::Trap,
+            format!("no fake for {fake_key}.{function}"),
+        ));
+    }
+    Ok(result)
 }
 
 /// Whether an enabled, loaded mod has this identity, and the install generation `pkg`

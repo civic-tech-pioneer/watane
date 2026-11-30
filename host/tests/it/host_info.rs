@@ -8,6 +8,17 @@ use watane_host::{CallCode, Caller, Harness};
 use watane_pkg::Grant;
 
 #[test]
+fn regress_s198_harness_ask_without_a_fake_says_no_fake() {
+    let harness = Harness::open(&fixture("agent"), Default::default()).unwrap();
+    let message = match harness.call("api.manage", Value::Null) {
+        Ok(outcome) => panic!("expected a trap, got {}", outcome.value),
+        Err(error) => error.message,
+    };
+    assert!(!message.contains("expected string"), "{message}");
+    assert!(message.contains("no fake"), "{message}");
+}
+
+#[test]
 fn ac1_generation_is_1_at_the_first_open_and_2_after_a_close_and_a_second_open() {
     let mut rig = Rig::new(&[]);
     for _ in 0..2 {
