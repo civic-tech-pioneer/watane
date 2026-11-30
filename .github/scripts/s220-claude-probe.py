@@ -20,6 +20,10 @@ SYSTEM_READ = [
     "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc", "/System",
     "/Library", "/opt/homebrew", "/dev", "/proc", "/private/etc",
 ]
+USER_ROOTS = [
+    "/Users", "/home", "/root", "/Volumes", "/mnt", "/media",
+    "/run/media", "/srv", "/workspace", "/tmp",
+]
 
 
 def stream(block, reason):
@@ -97,7 +101,7 @@ def probe(name, tool, input_value, workspace, secret):
         "enabled": True, "failIfUnavailable": True,
         "allowUnsandboxedCommands": False,
         "network": {"allowedDomains": ["example.com"], "strictAllowlist": True},
-        "filesystem": {"denyRead": ["/", "~/.gitconfig", "~/.config/git"],
+        "filesystem": {"denyRead": USER_ROOTS + ["~/.gitconfig", "~/.config/git"],
                        "allowRead": SYSTEM_READ + [str(workspace)]},
     }
     settings = {
@@ -140,12 +144,12 @@ def probe(name, tool, input_value, workspace, secret):
 
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="s220-claude-probe-") as root:
+    with tempfile.TemporaryDirectory(prefix="s220-claude-probe-") as root, \
+         tempfile.TemporaryDirectory(prefix="s220-private-", dir=Path.home()) as private:
         root = Path(root)
         workspace = root / "workspace"
-        private = root / "private"
+        private = Path(private)
         workspace.mkdir()
-        private.mkdir()
         (workspace / "allowed.txt").write_text("s220-workspace-ok\n")
         secret = "s220-private-must-not-appear"
         (private / "secret.txt").write_text(secret + "\n")

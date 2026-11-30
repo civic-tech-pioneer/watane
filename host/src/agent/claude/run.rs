@@ -145,9 +145,22 @@ pub(crate) fn settings(
         settings["sandbox"]["network"]["strictAllowlist"] = json!(true);
         // Claude's working-directory read block re-opens global git configuration.
         // Its include rules can name credentials, so refuse the configuration itself.
-        let mut deny_read: Vec<String> = ["/", "~/.gitconfig", "~/.config/git"]
-            .map(str::to_owned)
-            .to_vec();
+        let mut deny_read: Vec<String> = [
+            "/Users",
+            "/home",
+            "/root",
+            "/Volumes",
+            "/mnt",
+            "/media",
+            "/run/media",
+            "/srv",
+            "/workspace",
+            "/tmp",
+            "~/.gitconfig",
+            "~/.config/git",
+        ]
+        .map(str::to_owned)
+        .to_vec();
         if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
             deny_read.push(PathBuf::from(xdg).join("git").display().to_string());
         }
