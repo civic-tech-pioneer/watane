@@ -22,13 +22,16 @@ fn before_inspect(path: &Path) {
 // A listed name can disappear before stat or before a queued directory is opened.
 fn vanished(root: &Path, path: &Path, error: std::io::Error) -> Result<(), Problem> {
     #[cfg(windows)]
+    // Windows can report access denied on ui itself while a hidden child is removed.
+    // Refuse that scan as changed; never accept a folder we could not inspect.
     if path != root
         && (error.kind() == std::io::ErrorKind::PermissionDenied
             || error.raw_os_error() == Some(32))
         && path.strip_prefix(root).is_ok_and(|relative| {
-            relative
-                .components()
-                .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+            relative.starts_with("ui")
+                || relative
+                    .components()
+                    .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
         })
     {
         let file = path
@@ -343,28 +346,29 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
     let scanned = files(dir).map_err(|e| vec![e])?;
     let read = Mod::read(dir).map_err(|error| {
         #[cfg(windows)]
-        if let ModError::Io { path, source } = &error {
-            if (source.kind() == std::io::ErrorKind::PermissionDenied
+        // pkg's path walk can surface the same churn as an I/O error on ui.
+        if let ModError::Io { path, source } = &error
+            && (source.kind() == std::io::ErrorKind::PermissionDenied
                 || source.raw_os_error() == Some(32))
-                && path.strip_prefix(dir).is_ok_and(|relative| {
-                    relative
+            && path.strip_prefix(dir).is_ok_and(|relative| {
+                relative.starts_with("ui")
+                    || relative
                         .components()
                         .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
-                })
-            {
-                return vec![
-                    Problem::new(
-                        Code::ModInvalid,
-                        "[path] changed while the mod was read; read it again",
-                    )
-                    .at(
-                        path.strip_prefix(dir).unwrap_or(path).to_string_lossy(),
-                        None,
-                        None,
-                    )
-                    .fix("Read the mod again"),
-                ];
-            }
+            })
+        {
+            return vec![
+                Problem::new(
+                    Code::ModInvalid,
+                    "[path] changed while the mod was read; read it again",
+                )
+                .at(
+                    path.strip_prefix(dir).unwrap_or(path).to_string_lossy(),
+                    None,
+                    None,
+                )
+                .fix("Read the mod again"),
+            ];
         }
         let slug_of = |path: &Path| {
             read_regular(path).and_then(|text| {
@@ -1023,6 +1027,14 @@ mod tests {
         .unwrap_err();
         assert_eq!(changed.code, Code::ModInvalid);
         assert!(changed.message.contains("changed"));
+        let parent = root.path().join("ui");
+        let changed = vanished(
+            root.path(),
+            &parent,
+            std::io::Error::from(std::io::ErrorKind::PermissionDenied),
+        )
+        .unwrap_err();
+        assert_eq!(changed.code, Code::ModInvalid);
         let visible = root.path().join("ui/page.html");
         assert_eq!(
             vanished(
