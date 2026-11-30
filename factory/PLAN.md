@@ -27,7 +27,7 @@ Facts (checked 2026-11-30 against main and OpenAI's pages): `app/src/chatgpt.rs`
 
 Outcomes: (1) with the stand-in issuer (`WATANE_APP_OPENAI_ISSUER`, dev's scripted issuer taught the dynamic registration), a first sign-in registers, stores the issued client id and host id, and Settings shows the plan; a second sign-in reuses them; (2) a grant without `chatgpt.tokens.use.direct`, an `access_denied`, a callback with a different client id, or a callback with no issued id writes nothing and says why in Settings; (3) refresh sends the issued client id and `resource` and keeps the rotated refresh token; (4) app TECHNICAL 19.1 and Q12 say all this (Q12 closed: no registration by the human); (5) a Mac probe by the deputy, with the human signing in: a real sign-in and one real `openai` stream reply. CI green on all three OSes.
 
-Touches: `app/src/chatgpt.rs`, `app/src/commands.rs`, the Settings group, `app/TECHNICAL.md` (19.1, Q12), new `app/tests/it/` files, `dev/` (scripted issuer). Constraints: no cloud test calls OpenAI (Human answers, 2026-11-25); the account file keeps mode 0600 and gains the issued client id and host id (a format version bump, read old files as signed out); the token stays out of logs, items and URLs; the PKCE, `state` and `nonce` checks stay. Boundary: sign-in (spec/TECHNICAL 6), so the adversary runs. Waits on the human: the fixed callback path (Waiting on the human, SIWC-PATH) before the build starts. Mac only: outcome 5, a deputy probe, no CI job (it needs the human's sign-in).
+Touches: `app/src/chatgpt.rs`, `app/src/commands.rs`, the Settings group, `app/TECHNICAL.md` (19.1, Q12), new `app/tests/it/` files, `dev/` (scripted issuer). Constraints: no cloud test calls OpenAI (Human answers, 2026-11-25); the account file keeps mode 0600 and gains the issued client id and host id (a format version bump, read old files as signed out); the token stays out of logs, items and URLs; the PKCE, `state` and `nonce` checks stay. Boundary: sign-in (spec/TECHNICAL 6), so the adversary runs. The callback is `http://127.0.0.1:<port>/auth/callback` (SIWC-PATH, Human answers 2026-11-30); PKCE, `state` and `nonce` stay. Mac only: outcome 5, a deputy probe, no CI job (it needs the human's sign-in).
 
 ### S211: watane upkeep, two flakes and S209's polish (upkeep lane)
 
@@ -62,8 +62,6 @@ that subsystem's next slice a test-cost slice.
 
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
-- **SIWC-PATH (needed by S210, now; weakens a check).** App 19.1 puts the callback on a path of 16 random bytes that only the attempt knows. OpenAI's self-serve sign-in requires the exact path `/auth/callback`, and a fixed port for the first registration. Options: (a) take `/auth/callback`, keep PKCE (S256), `state` and `nonce`; a local process that wins the port race may see the code but cannot exchange it without the verifier (rec); (b) keep the random path and give up self-serve (back to a registration by the human, which OpenAI offers only by an interest form for apps not run locally). Undo: (a) one constant.
-
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
   (budget 10%, which S96 applies to the no-write run). Options: (a) keep "durable first" (19.6) and
   accept the write run's share as N4's price (rec: a kernel batch rarely writes); (b) group commits
@@ -95,6 +93,8 @@ that subsystem's next slice a test-cost slice.
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- **2026-11-30, the human: SIWC-PATH (a).** Sign in with ChatGPT may use OpenAI's fixed callback path `/auth/callback` (and a fixed port for the first registration) in place of app 19.1's 16 random path bytes; PKCE (S256), `state` and `nonce` stay. Undo: one constant.
 
 - **2026-11-30, the human (via the sync session): after each release, a full local Mac test with the real providers**, "but it shouldn't block anything from making further progress". It goes on the list as a non-blocking item; its results are collected whenever it has run. No slice, merge or release waits for it. First one: v0.1.2.
 
