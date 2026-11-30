@@ -15,9 +15,8 @@ leads treat these as precedent, as they did under `Deputy decisions` in `PLAN.md
   then a sixth Codex review limited to them and their tests. S105-CHURN: "(a) Fail closed", built in S105's r2 answers.
 - 2026-11-23 (the human's answer on an accepted risk): "Let's park this one as a non-security risk, not something that I want to regularly revisit, so no need for it to be confronting me with this every report. I will revisit it myself at some point; it's good to keep in general certain decisions in logs that are known limitations or risks." Stays logged where it is; not in reports or status lists. The same holds for every accepted risk or limit: log it once where it belongs, never re-surface it in reports.
 - S48: dist `NothingToUnfollow { channel }` (unfollow only); DD-34: a provider base ends the reads
-  only when its stored view then holds the wanted release; host messages show `<fp>/<slug>` (the
-  JSON `missing` keeps the full key); candidates sort by natural order.
-- S45: `HostError::AmbiguousProvider { consumer, provider, candidates }`; `DistError::NotFollowed
+  only when its stored view then holds the wanted release.
+- S45: `DistError::NotFollowed
   { channel, local_only }`; dist DD-31 to 33 (hint bases in trust order, stop at the first Current
   or Behind; the no-record cache-hit link is the first base in trust order).
 - S21b: restoring the same key again is idempotent; a different key into a home that has published is refused.
