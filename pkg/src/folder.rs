@@ -972,6 +972,8 @@ mod tests {
         }
     }
 
+    // Unix's descriptor walk reports the failed parent; Windows' path walk reports the requested child.
+    #[cfg(unix)]
     #[test]
     fn s201_nonhidden_parent_gone_before_hidden_child_is_changed() {
         let dir = hello();
