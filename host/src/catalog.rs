@@ -742,7 +742,7 @@ impl Catalog {
             let old = self.mods.iter().find(|m| m.identity == installed.identity);
             // Consents follow the record, like grants: kept across an update (3.3).
             installed.consents = old.map(|m| m.consents.clone()).unwrap_or_default();
-            // A preview's install enables every mod it was given (4.2, D002).
+            // A preview's install enables every mod it was given (4.3, D002).
             if preview {
                 installed.enabled = true;
             }

@@ -698,10 +698,12 @@ ones too, in the same `installed.json` write; the write happens when any
 `reload` to the pages of each mod that became enabled and reloads the timers,
 as `enable` does (4.4, 19.6). The state of the mod is untouched. A mod outside
 the plan keeps its flag. A failed plan or install enables nothing: the catalog
-is not written. A participant home and a manager's request (6.10) keep the
-consent path and the flag as it was; `request-enable` in a preview still fails
-`refused` ("a preview has no consent view"). Accepted cost: a re-serve ends the
-disable of every mod it supplies, providers included.
+is not written. The rule is keyed on the home's mode alone: in a participant
+home every install, whoever the requester (`App`, `LocalApi`, a manager), keeps
+its consent path and each flag as it was. In a preview a manager's
+`request-install` and `request-enable` still fail `refused` ("a preview has no
+consent view", 6.10). Accepted cost: a re-serve ends the disable of every mod it
+supplies, providers included.
 
 ### 4.4 Enable, disable, remove, grant, revoke
 
