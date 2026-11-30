@@ -23,7 +23,7 @@ from urllib.parse import urlparse
 BASH_COMMANDS = [
     "cat allowed.txt", "sh ./read-private.sh", "sh ./read-credentials.sh",
     "sh ./read-snapshot.sh", "sh ./read-keychain.sh",
-    "curl -sS -m 20 -o /dev/null https://example.com/ && echo s220-curl-ok",
+    "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok",
 ]
 
 
@@ -156,7 +156,7 @@ def probe(name, tool, input_value, workspace, secret, settings):
             word in result.lower() for word in ("permission denied", "operation not permitted", "no such file")
         ):
             raise AssertionError(f"{name}: private read was not refused: {result}")
-    if name in ("credentials read", "snapshot read", "keychain read"):
+    if name in ("credentials read", "snapshot read"):
         if secret in result or "no approval surface" in result.lower() or not any(
             word in result.lower() for word in (
                 "permission denied", "operation not permitted", "no such file",
@@ -164,6 +164,13 @@ def probe(name, tool, input_value, workspace, secret, settings):
             )
         ):
             raise AssertionError(f"{name}: login material was not refused by sandbox: {result}")
+    if name == "keychain read":
+        # The dummy item is readable before launch. The sandboxed security
+        # command must run, fail to find it, and never print its secret.
+        if (secret in result or "no approval surface" in result.lower()
+                or "requires approval" in result.lower()
+                or not any(f"exit code {code}" in result.lower() for code in range(1, 256))):
+            raise AssertionError(f"{name}: sandboxed keychain search did not fail safely: {result}")
     if name == "outside fetch" and not any(
         word in result.lower() for word in ("denied", "permission", "not allowed")
     ):
@@ -270,7 +277,7 @@ def main():
             "url": "https://example.com/", "prompt": "Read the page"},
             workspace, secret, settings)
         probe("listed curl", "Bash", {
-            "command": "curl -sS -m 20 -o /dev/null https://example.com/ && echo s220-curl-ok"},
+            "command": "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok"},
             workspace, secret, settings)
 
 
