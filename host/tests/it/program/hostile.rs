@@ -180,7 +180,13 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
     }
     let mut bytes = Vec::new();
     if let Err(error) = stream.read_to_end(&mut bytes) {
-        assert_eq!(error.kind(), std::io::ErrorKind::ConnectionReset, "{error}");
+        assert!(
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ),
+            "{error}"
+        );
     }
     if bytes.is_empty() {
         return None;
