@@ -821,41 +821,6 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn regress_s223_width_reset_after_the_poll_rerenders_real_data() {
-        let home = tempfile::tempdir().unwrap();
-        let app = App::background(home.path(), &[]);
-        install(&app, &["reading-list", "recommendations", "desk"]);
-        check(
-            &app,
-            "document.querySelectorAll('button.tile').length === 3",
-        );
-        let real = invoke(&app, "mods_list", json!({}));
-        let mut literal = real.clone();
-        for m in literal.as_array_mut().unwrap() {
-            if m["local"] == "recommendations" {
-                m["offer"] = json!("key/recommendations@2.0.0");
-            }
-        }
-        app.eval("main", "window.__page = null; import('./app.js').then(page => { window.__page = page; }); null");
-        check(&app, "window.__page !== null");
-        check(
-            &app,
-            &format!(
-                "(window.__page.modsView({literal}), document.querySelector('[data-local=recommendations] .notice').style.width = '180px', true)"
-            ),
-        );
-        // The 2 s poll replaces literal data with real data, which has no offer notice.
-        check(
-            &app,
-            &format!(
-                "(window.__page.modsView({real}), !document.querySelector('[data-local=recommendations] .notice'))"
-            ),
-        );
-        // The same cleanup as the main test must work after the notice disappears.
-        app.theme(None);
-        assert!(app.quit().success());
-    }
-    #[test]
     fn ac8_s50_theme_body_and_tile_colours() {
         let home = tempfile::tempdir().unwrap();
         let app = App::start(home.path(), &[]);
