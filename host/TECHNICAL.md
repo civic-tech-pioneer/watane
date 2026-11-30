@@ -1319,7 +1319,8 @@ know that the body was too large, and no unread byte is ever read as a
 request (S91 adversary: a request hidden in the overflow is not served).
 On an uninstalled mod origin, every path answers 404 `text/plain; charset=utf-8`.
 A disabled mod answers 409 `disabled` on a valid `/call`; its pages and
-events answer 404.
+events answer 404. A missing page file of an installed mod answers 404 on any
+method.
 
 `extra_api` is merged into the API host's router. Its routes must be under
 `/api/` and must not use the paths of section 11 (axum panics on an
@@ -2045,6 +2046,8 @@ the gate delays them; a running per-origin total of pending push bytes would
 make it constant time. A cost, not a wrong decision; not built.
 
 Also accepted, not protected (deputy decisions S103 to S126):
+a picked workspace path that another same-user program changes after the last
+canonical check, while a consent waits (19.3, Protected paths);
 a failed `timers_removed` inside a running host (a redb write fault, no crash)
 leaves timer rows that a reinstall of the same identity inherits until the next
 open sweeps them; a mod update that races a queued tool dispatch gives a
