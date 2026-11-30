@@ -17,16 +17,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S201: watane upkeep, the S200 design answers for pkg, install, log and dist (upkeep lane)
-
-Sketched 2026-11-29 by Deputy Scissors. Builder codex by rule 3 (last two handed out: S200 claude, S199 codex). Reviewer claude. Exempt from size (upkeep). It builds what S200's design spike settled ([write-up](https://github.com/civic-tech-pioneer/watane/blob/63bd7f9b53b3a518f344c234d06cb6b071ef4b00/factory/spikes/S200.md), branch `slice/S200`, never merged). Each item is Door none and decided below under Deputy decisions. Runs beside S197 (`app/`) and S198 (`dev/`, `host/`); the folders are disjoint. spec-check not run: the spec lines are the write-up's, quoted there. Gate scan: no human gate.
-
-Issues: #77 (pkg: a hidden name that vanishes while the folder is read or packed is skipped; a `changed` under `wit/` hiding the WIT checks becomes a known limit; the write-up's #77 section gives the 4.7 and 6.4 lines and the tests), #99 (install: when the receipt was written for another home, the run says so in one line before the foreign list, `--status` says it too, with no looping `Next:`; the 3.4.2 known-limit line and an INST-S scenario for a renamed home; the foreign-file check unchanged), #104 (spec lines only: dist Q12 decided as a known limit until PEERS D5, and log decision 14 records that a later forget keeps the head entry and the fork rows; close #104 as not planned with those lines).
-
-Outcomes: a maker whose editor writes and removes `ui/.index.html.swp` during `watane-dev check` gets no refusal, while the same vanish on a non-hidden name still says `changed ... read it again`, for both read and pack (tests with the S108 hooks); a person who renamed their home sees the line naming the receipt's home, and every path stays untouched with exit 8; the spec lines are in; the PR body lists `Fixes #77` and `Fixes #99`, and #104 is closed as not planned; CI is green on all three OSes.
-
-Touches: `pkg/` (`src/folder.rs`, `src/package.rs`, TECHNICAL 4.7 and 6.4, tests), `install/` (`install.sh`, TECHNICAL 3.4.2 and 3.9, FUNCTIONAL scenario, tests), `dist/TECHNICAL.md` (Q12), `log/TECHNICAL.md` (decision 14). Constraints: no interface or format change; no weaker check (the foreign-file check and the link check on hidden names that exist stay as they are); no edit in `app/`, `dev/` or `host/`; #64 is not in it (Door C, after S198). Protects: *core* (#77), *polish* (#99, #104). Boundary: pkg's mod read and the installer are boundaries (spec TECHNICAL 6). The adversary runs.
-
 ### S206: watane guard: the CI flakes in app, dev and host, and dev's hidden-directory churn (upkeep lane, guard)
 
 Sketched 2026-11-30 by Deputy Paper. Builder codex by rule 3 (last two handed out: S205 claude, agentic-harness S204 codex). Reviewer claude. Exempt from size (upkeep); a second watane upkeep slice beside S201 because it guards `main`: #228 alone held a PR's CI for 75 minutes (README, "Time and value"). Runs beside S201 (`pkg/`, `install/`, `dist/`, `log/`); the folders are disjoint. spec-check not run: no rule changes. Gate scan: no human gate.
