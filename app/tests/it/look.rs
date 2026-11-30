@@ -815,9 +815,11 @@ mod windows {
                 band.replace("WRAP", "b.top >= s.bottom && b.width < r.width - 28")
             ),
         );
-        app.eval(
-            "main",
-            "document.querySelector('[data-local=recommendations] .notice').style.width = ''; null",
+        // WebKit can return an empty eval result between page updates. The width reset is
+        // idempotent, so wait for the observed style instead of requiring one eval reply.
+        check(
+            &app,
+            "(() => { const notice = document.querySelector('[data-local=recommendations] .notice'); if (!notice) return false; notice.style.width = ''; return notice.style.width === ''; })()",
         );
         app.theme(None);
         assert!(app.quit().success());
