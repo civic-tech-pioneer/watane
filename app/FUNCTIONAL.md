@@ -412,8 +412,8 @@ issuer, the participant's answer arrives on the loopback address, and
 Settings reads `Signed in with ChatGPT` with the plan.
 
 **S57 Sign out** (APP-F-81). Given S54, when the participant chooses `Sign
-out`, Settings reads `Not signed in` and `<home>/app/accounts/openai.json` is
-gone.
+out`, Settings reads `Not signed in` and `<home>/app/accounts/openai.json`
+holds no token (it keeps this install's ChatGPT client, TECHNICAL 19.1).
 
 **S58 A consent for an agent** (APP-F-82). Given a mod that asks to start
 agents in a new folder, when it asks, the consent view reads `Let <mod>
