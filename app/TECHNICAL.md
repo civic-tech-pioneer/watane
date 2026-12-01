@@ -2578,13 +2578,18 @@ cause, also on a registration.
    `code_challenge_method=S256`, and a random `state` and `nonce` of 16 bytes
    each. The app opens it in the participant's browser with `open::that`, from
    Rust.
-3. **Answer.** The listener takes the query of the one matching request and
-   shows a plain page. It accepts the answer only
-   when `state` equals the random value (compared in constant time), `code`
-   is present and the `client_id` rule above holds, and then the page says
-   `You can return to watane.`; for any other answer (`error`, another `state`,
-   another client, no code) it says `Sign-in did not finish. Return to watane to
-   see why.` Settings shows the cause. `error` ends the attempt
+3. **Answer.** The listener takes the query of the one matching request,
+   closes, and answers it with a plain page once the outcome of the whole
+   attempt is known (after steps 4 to 6; the page waits at most as long as
+   the attempt, whose exchange and JWKS requests have their own timeouts, and
+   a browser that has gone away does not fail the attempt). It accepts the
+   answer only when `state` equals the random value (compared in constant
+   time), `code` is present and the `client_id` rule above holds. The page
+   says `You can return to watane.` only when the attempt succeeded through
+   step 6; for any other end (`error`, another `state`, another client, no
+   code, and also a failure of step 4, 5 or 6) it says `Sign-in did not
+   finish. Return to watane to see why.`, never a cause. Settings shows the
+   cause. `error` ends the attempt
    `sign-in refused: <error>` (`access_denied` when the participant does not
    allow watane). It does not log the query.
 4. **Exchange.** The app posts `grant_type=authorization_code`, the code, the
