@@ -1271,6 +1271,7 @@ mod tests {
             generic
         );
         assert_eq!(fix(Rule::Path, "`repository` odd").1, generic);
+        assert_eq!(fix(Rule::Path, "`judge` odd").1, generic);
     }
 
     #[test]
