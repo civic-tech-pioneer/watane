@@ -191,7 +191,7 @@ pub fn grant_line_bound(
         ),
         Grant::ClaudeCodeShell => (
             GrantKind::ClaudeCodeShell,
-            "Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders and needed system files. Programs and WebFetch reach only domains you allow; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.".into(),
+            "Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.".into(),
         ),
         Grant::Http { host } => (GrantKind::Http, format!("Connect to {host}")),
         Grant::Call {
@@ -457,6 +457,8 @@ pub(crate) const CHATGPT_NO_PLAN_SCOPE: &str = "ChatGPT did not allow watane to 
 pub(crate) const CHATGPT_SIGNED_OUT: &str =
     "Signed out: OpenAI no longer accepts this sign-in. Sign in again.";
 pub(crate) const CHATGPT_CALLBACK_PAGE: &str = "You can return to watane.";
+pub(crate) const CHATGPT_CALLBACK_REFUSED_PAGE: &str =
+    "Sign-in did not finish. Return to watane to see why.";
 
 pub(crate) fn judge_origin(origin: &str) -> String {
     format!("The key will go only to {origin}.")
@@ -521,6 +523,15 @@ pub(crate) fn sign_denied(kind: &str, target: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ac1_shell_grant_names_the_claude_folders_and_the_preflight() {
+        assert_eq!(
+            grant_line(&Grant::ClaudeCodeShell, &Parties::new(), true, false).text,
+            "Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane."
+        );
+    }
+
     #[test]
     fn judge_origin_explains_the_canonical_destination_and_invalid_input() {
         for text in ["https://Judge.Example:443", "https://Judge.Example:443/"] {

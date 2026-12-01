@@ -48,6 +48,8 @@ pub enum TokenFault {
     BadClient,
     /// A callback for another client than the one asked for.
     OtherClient,
+    /// The authorization answer carries another `state`.
+    WrongState,
     /// An ID token for another `sub`.
     OtherSub,
     /// The refresh is refused with `invalid_grant`.
@@ -150,7 +152,12 @@ impl Issuer {
             .unwrap()
             .text()
             .unwrap();
-        assert_eq!(body, "You can return to watane.");
+        // The page of an accepted answer, or the one of a refused answer (19.1, step 3).
+        assert!(
+            body == "You can return to watane."
+                || body == "Sign-in did not finish. Return to watane to see why.",
+            "{body}"
+        );
     }
 
     pub fn set_fault(&self, fault: TokenFault) {
@@ -224,7 +231,12 @@ async fn authorize(
     };
     {
         let mut pairs = redirect.query_pairs_mut();
-        pairs.append_pair("state", &query["state"]);
+        let state = if matches!(fault, TokenFault::WrongState) {
+            "wrong-state"
+        } else {
+            &query["state"]
+        };
+        pairs.append_pair("state", state);
         match fault {
             TokenFault::AccessDenied => {
                 pairs.append_pair("error", "access_denied");
@@ -277,6 +289,14 @@ async fn token(
     }
     let auth = inner.authorization.lock().unwrap().take().unwrap();
     assert_eq!(form["grant_type"], "authorization_code");
+    if matches!(fault, TokenFault::OtherClient) && form["client_id"] != auth.issued {
+        // A first sign-in's callback named a client that this issuer did not issue.
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "invalid_client"})),
+        )
+            .into_response();
+    }
     assert_eq!(form["client_id"], auth.issued);
     assert_eq!(form["redirect_uri"], auth.query["redirect_uri"]);
     assert_eq!(form["code"], "test-code");
@@ -334,6 +354,7 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         | TokenFault::NoClient
         | TokenFault::BadClient
         | TokenFault::OtherClient
+        | TokenFault::WrongState
         | TokenFault::OtherSub
         | TokenFault::RefreshInvalidGrant
         | TokenFault::RefreshNoRotation

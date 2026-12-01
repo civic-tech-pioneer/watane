@@ -51,6 +51,10 @@ pub(crate) struct OpenAi {
     pub client_id: String,
     pub sub: String,
     pub tokens: Option<Tokens>,
+    /// `"refused"` after a refresh the issuer refused; written with `tokens: null` by that
+    /// refresh only (19.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_out: Option<String>,
 }
 
 /// A token this far ahead of its expiry is handed out without a refresh (19.1).
@@ -121,7 +125,6 @@ pub(crate) struct Accounts {
     pub sign_in: tokio::sync::Mutex<()>,
     /// Held by every refresh, and around every write of the account file (19.1).
     pub refresh: tokio::sync::Mutex<()>,
-    signed_out_note: Mutex<Option<String>>,
     reported_openai_error: Mutex<Option<String>>,
     claude: Mutex<Option<Option<ClaudeSetting>>>,
 }
@@ -132,7 +135,6 @@ impl Accounts {
             app: home.join("app"),
             sign_in: tokio::sync::Mutex::new(()),
             refresh: tokio::sync::Mutex::new(()),
-            signed_out_note: Mutex::new(None),
             reported_openai_error: Mutex::new(None),
             claude: Mutex::new(None),
         }
@@ -172,10 +174,12 @@ impl Accounts {
         match result {
             Ok(account) => {
                 *reported = None;
-                let note = self.signed_out_note.lock().expect("note lock").take();
+                // The mark lives in the file, so it survives a restart and a sign-in drops it.
+                let note = account
+                    .as_ref()
+                    .filter(|a| a.tokens.is_none() && a.signed_out.as_deref() == Some("refused"))
+                    .map(|_| crate::words::CHATGPT_SIGNED_OUT);
                 let tokens = account.and_then(|a| a.tokens);
-                // A sign-in after the refused refresh drops its note.
-                let note = note.filter(|_| tokens.is_none());
                 json!({"signedIn":tokens.is_some(),"plan":tokens.map(|t| t.plan),"error":note})
             }
             Err(error) => {
@@ -210,6 +214,7 @@ impl Accounts {
         }
         if let Some(mut account) = self.registration() {
             account.tokens = None;
+            account.signed_out = None;
             write(&path, &account).map_err(io_error)?;
         }
         remove(&path.with_extension("json.tmp")).map_err(io_error)
@@ -256,10 +261,9 @@ impl Accounts {
             .map_err(AccountError::Unavailable)?;
         let Some(refreshed) = refreshed else {
             account.tokens = None;
+            account.signed_out = Some("refused".into());
             self.keep_openai(&account)
                 .map_err(|_| unavailable("could not save the account"))?;
-            *self.signed_out_note.lock().expect("note lock") =
-                Some(crate::words::CHATGPT_SIGNED_OUT.into());
             return Err(AccountError::NoAccount);
         };
         let token = refreshed.access_token.clone();
@@ -595,6 +599,7 @@ mod tests {
                 expires_at,
                 plan: plan.into(),
             }),
+            signed_out: None,
         }
     }
 
@@ -1197,6 +1202,7 @@ hosts = ["judge.test"]
         let kept = stored(&accounts);
         assert_eq!(kept["tokens"], Value::Null);
         assert_eq!(kept["client_id"], ISSUED_CLIENT);
+        assert_eq!(kept["signed_out"], "refused");
         let status = accounts.chatgpt();
         assert_eq!(status["signedIn"], false);
         assert_eq!(
@@ -1220,6 +1226,30 @@ hosts = ["judge.test"]
             accounts.chatgpt(),
             json!({"signedIn":true,"plan":"plus","error":null})
         );
+    }
+
+    #[tokio::test]
+    async fn ac4_signed_out_cause_survives_a_restart_and_only_a_refusal_writes_it() {
+        let signed_out = "Signed out: OpenAI no longer accepts this sign-in. Sign in again.";
+        let issuer = Issuer::with_fault(TokenFault::RefreshInvalidGrant);
+        let (home, accounts) = accounts_with(fresh_in(30));
+        token_from(&accounts, &issuer).await.unwrap_err();
+        let restarted = Accounts::new(home.path());
+        assert_eq!(restarted.chatgpt()["error"], signed_out);
+        assert_eq!(restarted.chatgpt()["error"], signed_out);
+        // A manual sign-out writes no mark; a file without it reads as before.
+        let (_home, plain) = accounts_with(fresh_in(3600));
+        plain.forget_tokens().unwrap();
+        assert!(stored(&plain).get("signed_out").is_none());
+        assert_eq!(plain.chatgpt()["error"], Value::Null);
+        // A manual sign-out over a refused one, and a new sign-in, drop it.
+        restarted.forget_tokens().unwrap();
+        assert!(stored(&restarted).get("signed_out").is_none());
+        assert_eq!(restarted.chatgpt()["error"], Value::Null);
+        // A successful sign-in writes none.
+        let fresh = account("a", "r", fresh_in(3600), "plus");
+        restarted.keep_openai(&fresh).unwrap();
+        assert!(stored(&restarted).get("signed_out").is_none());
     }
 
     #[tokio::test]

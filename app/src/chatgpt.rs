@@ -240,12 +240,7 @@ fn http_json<T: DeserializeOwned>(
     action: &str,
 ) -> Result<T, CmdError> {
     // Server and transport details can carry credentials. Show only a fixed cause.
-    let refused = || {
-        CmdError::new(
-            "bad_input",
-            format!("OpenAI refused the request to {action}."),
-        )
-    };
+    let refused = || CmdError::new("bad_input", refused_text(action));
     let mut response = response.map_err(|error| match error {
         ureq::Error::StatusCode(_)
         | ureq::Error::RedirectFailed
@@ -261,6 +256,12 @@ fn http_json<T: DeserializeOwned>(
         .limit((HTTP_BODY_LIMIT + 1) as u64)
         .reader();
     read_decoded_json(reader, action)
+}
+
+const EXCHANGE: &str = "exchange the OpenID authorization code";
+
+fn refused_text(action: &str) -> String {
+    format!("OpenAI refused the request to {action}.")
 }
 
 fn issuer_unavailable(action: &str) -> CmdError {
@@ -409,6 +410,11 @@ async fn callback(State(state): State<Arc<ListenerState>>, request: Request) -> 
             "The sign-in answer was not a GET request.",
         ))
     };
+    let page = if result.is_ok() {
+        words::CHATGPT_CALLBACK_PAGE
+    } else {
+        words::CHATGPT_CALLBACK_REFUSED_PAGE
+    };
     let _ = answer.send(result);
     (
         [
@@ -416,7 +422,7 @@ async fn callback(State(state): State<Arc<ListenerState>>, request: Request) -> 
             (header::CACHE_CONTROL, "no-store"),
             (header::REFERRER_POLICY, "no-referrer"),
         ],
-        words::CHATGPT_CALLBACK_PAGE,
+        page,
     )
         .into_response()
 }
@@ -675,8 +681,9 @@ fn exchange(
     attempt: &Attempt,
     code: &str,
     client_id: &str,
+    registering: bool,
 ) -> Result<(String, Tokens), CmdError> {
-    let token: TokenResponse = http_json(
+    let token: Result<TokenResponse, CmdError> = http_json(
         agent.post(discovery.token.as_str()).send_form([
             ("grant_type", "authorization_code"),
             ("code", code),
@@ -685,8 +692,16 @@ fn exchange(
             ("resource", RESOURCE),
             ("code_verifier", attempt.verifier.as_str()),
         ]),
-        "exchange the OpenID authorization code",
-    )?;
+        EXCHANGE,
+    );
+    let token = token.map_err(|error| {
+        // The issuer refusing the client of its own callback: no issued id is kept (19.1).
+        if registering && error.message == refused_text(EXCHANGE) {
+            CmdError::new("bad_input", words::CHATGPT_OTHER_CLIENT)
+        } else {
+            error
+        }
+    })?;
     if !token
         .scope
         .split(' ')
@@ -775,7 +790,15 @@ async fn run(
     let () = opened;
     let issued = client_id.clone();
     let (sub, tokens) = tokio::task::spawn_blocking(move || {
-        exchange(&agent, &provider, &discovery, &attempt, &code, &client_id)
+        exchange(
+            &agent,
+            &provider,
+            &discovery,
+            &attempt,
+            &code,
+            &client_id,
+            registering,
+        )
     })
     .await
     .map_err(|e| CmdError::new("io", e.to_string()))??;
@@ -788,6 +811,7 @@ async fn run(
         client_id: issued,
         sub,
         tokens: Some(tokens),
+        signed_out: None,
     })
 }
 
@@ -1187,6 +1211,11 @@ mod tests {
         let path = home.path().join("app/accounts/openai.json");
         let before = std::fs::read(&path).unwrap();
         for (fault, message) in [
+            (TokenFault::WrongState, "The sign-in state did not match."),
+            (
+                TokenFault::Signature,
+                "the ID token did not check: invalid signature",
+            ),
             (
                 TokenFault::OtherClient,
                 "ChatGPT answered for another client.",
@@ -1201,6 +1230,16 @@ mod tests {
             assert_eq!(error.message, message, "{fault:?}");
             assert_eq!(std::fs::read(&path).unwrap(), before, "{fault:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn ac5_first_sign_in_refused_for_the_callbacks_client_keeps_nothing() {
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::OtherClient));
+        let (home, accounts) = app_home();
+        let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
+        assert_eq!(error.message, "ChatGPT answered for another client.");
+        assert_eq!(issuer.token_requests()[0]["client_id"], "oaiapp_other");
+        assert!(!home.path().join("app/accounts/openai.json").exists());
     }
 
     #[tokio::test]
@@ -1264,7 +1303,13 @@ mod tests {
                 .write_all(b"GET /unrelated HTTP/1.1\r\nHost: localhost\r\n")
                 .unwrap();
             let answer = client.get(url.clone()).send().await.unwrap();
-            assert_eq!(answer.text().await.unwrap(), "You can return to watane.");
+            // Only an accepted answer says all is well (19.1, step 3).
+            let page = if valid_state {
+                "You can return to watane."
+            } else {
+                "Sign-in did not finish. Return to watane to see why."
+            };
+            assert_eq!(answer.text().await.unwrap(), page);
             let result = tokio::time::timeout(Duration::from_secs(1), listener)
                 .await
                 .unwrap()
@@ -1278,6 +1323,47 @@ mod tests {
                 );
             }
             assert!(client.get(url).send().await.unwrap_err().is_connect());
+        }
+    }
+
+    #[tokio::test]
+    async fn ac3_every_refused_answer_gets_the_did_not_finish_page() {
+        let accepted = "state=s&code=c&client_id=oaiapp_x";
+        for (query, kept, shown) in [
+            (accepted, None, "You can return to watane."),
+            ("state=s&error=access_denied", None, "no"),
+            ("state=wrong&code=c&client_id=oaiapp_x", None, "no"),
+            (
+                "state=s&code=c&client_id=oaiapp_x",
+                Some("oaiapp_kept"),
+                "no",
+            ),
+            ("state=s&client_id=oaiapp_x", None, "no"),
+            ("state=s&code=c", None, "no"),
+        ] {
+            let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            let addr = socket.local_addr().unwrap();
+            let mut attempt = Attempt::new(addr.port()).unwrap();
+            attempt.state = "s".into();
+            let path = attempt.redirect.path().to_owned();
+            let listener =
+                tokio::spawn(async move { wait_for_callback(socket, &attempt, kept).await });
+            let client = Client::builder().no_proxy().build().unwrap();
+            let page = client
+                .get(format!("http://{addr}{path}?{query}"))
+                .send()
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap();
+            let shown = if shown == "no" {
+                "Sign-in did not finish. Return to watane to see why."
+            } else {
+                shown
+            };
+            assert_eq!(page, shown, "{query} {kept:?}");
+            let _ = listener.await.unwrap();
         }
     }
 
