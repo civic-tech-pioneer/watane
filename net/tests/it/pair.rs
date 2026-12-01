@@ -295,9 +295,12 @@ fn s4_devices_answers_a_trusted_caller_only_what_is_newer() {
 }
 
 fn three(fx: &Fixture) -> (Node, Node, Node) {
-    let laptop = node(MemHoldings::anchor(fx), None);
-    let server = node(MemHoldings::new(fx), None);
-    let second = node(MemHoldings::new(fx), None);
+    // After removal the old peer's keeper and the explicit probe share the
+    // unknown budget. This test checks revocation, so give those streams room.
+    let limits = roomy_limits();
+    let laptop = node(MemHoldings::anchor(fx), Some(limits.clone()));
+    let server = node(MemHoldings::new(fx), Some(limits.clone()));
+    let second = node(MemHoldings::new(fx), Some(limits));
     pair_into(&laptop, &server, Role::Full);
     pair_into(&laptop, &second, Role::Light);
     let both = laptop.net.devices().unwrap();

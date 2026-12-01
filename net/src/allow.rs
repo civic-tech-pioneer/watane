@@ -385,21 +385,30 @@ mod tests {
             assert_eq!(closed.is_ok(), !passes, "seed {seed}");
             assert_eq!(calls.load(Ordering::SeqCst), usize::from(passes));
             if passes {
+                // A new signed list that still names the peer keeps its connection.
+                net.set_role(&trusted, Role::Full).unwrap();
+                tokio::time::timeout(Duration::from_millis(250), conn.closed())
+                    .await
+                    .expect_err("a retained peer keeps its connection");
+                net.set_expiry(30).unwrap();
+                tokio::time::timeout(Duration::from_millis(250), conn.closed())
+                    .await
+                    .expect_err("a retained peer keeps its connection");
                 net.remove_device(&trusted).unwrap();
                 tokio::time::timeout(Duration::from_secs(2), conn.closed())
                     .await
                     .expect("a revoked peer keeps no protocol connection");
             }
         }
-        // A replica with a nearly expired list closes a detached handler's
-        // connection before the expiry instant, while class_of is still Trusted.
+        // A replica far from expiry keeps a detached handler's connection.
+        // Move its clock after connect so a slow bind cannot eat the test window.
         {
             let mut state = lock(&net.core.state);
             let list = state.list.as_mut().unwrap();
             list.anchor = crate::key::public_of(&[23u8; 32]);
             list.devices.push((trusted, Role::Light));
             list.expires_days = 1;
-            list.time = crate::pairing::now_ms() - 86_400_000 + 1_500;
+            list.time = crate::pairing::now_ms();
             state.anchor_seen = 0
         };
         let ep = crate::endpoint_builder(&trusted_seed, Some(lo()), &lo_services())
@@ -408,7 +417,15 @@ mod tests {
             .await
             .unwrap();
         let conn = ep.connect(addr, TEST_ALPN).await.unwrap();
-        tokio::time::timeout(Duration::from_secs(1), conn.closed())
+        tokio::time::timeout(Duration::from_millis(250), conn.closed())
+            .await
+            .expect_err("a peer far from expiry keeps its connection");
+        assert_eq!(net.class_of(&trusted), Class::Trusted);
+        // The replica test list now has only 2.5 seconds left. The gate closes its
+        // existing connection before class_of would start returning Unknown.
+        lock(&net.core.state).list.as_mut().unwrap().time =
+            crate::pairing::now_ms() - 86_400_000 + 2_500;
+        tokio::time::timeout(Duration::from_secs(2), conn.closed())
             .await
             .expect("an expiring peer keeps no protocol connection");
         assert_eq!(net.class_of(&trusted), Class::Trusted);
