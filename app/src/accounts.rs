@@ -43,6 +43,13 @@ pub(crate) struct Tokens {
     pub plan: String,
 }
 
+/// Why the account has no tokens, when the file says (19.1); an unknown value is a read error.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SignedOut {
+    Refused,
+}
+
 /// The ChatGPT account file, version 2 (19.1): the registration outlives a sign-out.
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct OpenAi {
@@ -54,7 +61,7 @@ pub(crate) struct OpenAi {
     /// `"refused"` after a refresh the issuer refused; written with `tokens: null` by that
     /// refresh only (19.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub signed_out: Option<String>,
+    pub signed_out: Option<SignedOut>,
 }
 
 /// A token this far ahead of its expiry is handed out without a refresh (19.1).
@@ -177,7 +184,7 @@ impl Accounts {
                 // The mark lives in the file, so it survives a restart and a sign-in drops it.
                 let note = account
                     .as_ref()
-                    .filter(|a| a.tokens.is_none() && a.signed_out.as_deref() == Some("refused"))
+                    .filter(|a| a.tokens.is_none() && a.signed_out == Some(SignedOut::Refused))
                     .map(|_| crate::words::CHATGPT_SIGNED_OUT);
                 let tokens = account.and_then(|a| a.tokens);
                 json!({"signedIn":tokens.is_some(),"plan":tokens.map(|t| t.plan),"error":note})
@@ -261,7 +268,7 @@ impl Accounts {
             .map_err(AccountError::Unavailable)?;
         let Some(refreshed) = refreshed else {
             account.tokens = None;
-            account.signed_out = Some("refused".into());
+            account.signed_out = Some(SignedOut::Refused);
             self.keep_openai(&account)
                 .map_err(|_| unavailable("could not save the account"))?;
             return Err(AccountError::NoAccount);
@@ -1250,6 +1257,17 @@ hosts = ["judge.test"]
         let fresh = account("a", "r", fresh_in(3600), "plus");
         restarted.keep_openai(&fresh).unwrap();
         assert!(stored(&restarted).get("signed_out").is_none());
+    }
+
+    #[test]
+    fn ac4_an_unknown_signed_out_value_is_a_read_error() {
+        let (_home, accounts) = accounts_with(fresh_in(3600));
+        let mut file = stored(&accounts);
+        file["tokens"] = Value::Null;
+        file["signed_out"] = json!("somehow");
+        write(&accounts.openai_path(), &file).unwrap();
+        assert_eq!(accounts.chatgpt()["signedIn"], false);
+        assert!(accounts.read_openai().is_err());
     }
 
     #[tokio::test]

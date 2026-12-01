@@ -258,6 +258,20 @@ fn http_json<T: DeserializeOwned>(
     read_decoded_json(reader, action)
 }
 
+/// Whether a 400 or 401 answer's JSON `error` is `invalid_client`; nothing else of the body is read.
+fn invalid_client(answer: &mut ureq::http::Response<ureq::Body>) -> bool {
+    if !matches!(answer.status().as_u16(), 400 | 401) {
+        return false;
+    }
+    let reader = answer
+        .body_mut()
+        .with_config()
+        .limit((HTTP_BODY_LIMIT + 1) as u64)
+        .reader();
+    read_decoded_json::<serde_json::Value>(reader, EXCHANGE)
+        .is_ok_and(|body| body["error"] == "invalid_client")
+}
+
 const EXCHANGE: &str = "exchange the OpenID authorization code";
 
 fn refused_text(action: &str) -> String {
@@ -683,25 +697,25 @@ fn exchange(
     client_id: &str,
     registering: bool,
 ) -> Result<(String, Tokens), CmdError> {
-    let token: Result<TokenResponse, CmdError> = http_json(
-        agent.post(discovery.token.as_str()).send_form([
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", attempt.redirect.as_str()),
-            ("client_id", client_id),
-            ("resource", RESOURCE),
-            ("code_verifier", attempt.verifier.as_str()),
-        ]),
-        EXCHANGE,
-    );
-    let token = token.map_err(|error| {
-        // The issuer refusing the client of its own callback: no issued id is kept (19.1).
-        if registering && error.message == refused_text(EXCHANGE) {
-            CmdError::new("bad_input", words::CHATGPT_OTHER_CLIENT)
-        } else {
-            error
+    let response = agent.post(discovery.token.as_str()).send_form([
+        ("grant_type", "authorization_code"),
+        ("code", code),
+        ("redirect_uri", attempt.redirect.as_str()),
+        ("client_id", client_id),
+        ("resource", RESOURCE),
+        ("code_verifier", attempt.verifier.as_str()),
+    ]);
+    let mut response = response;
+    if registering {
+        // A registration's callback client is only a claim: `invalid_client` (RFC 6749 5.2)
+        // says the issuer never issued it, and no issued id is kept (19.1).
+        if let Ok(answer) = &mut response {
+            if invalid_client(answer) {
+                return Err(CmdError::new("bad_input", words::CHATGPT_OTHER_CLIENT));
+            }
         }
-    })?;
+    }
+    let token: TokenResponse = http_json(response, EXCHANGE)?;
     if !token
         .scope
         .split(' ')
@@ -1250,6 +1264,28 @@ mod tests {
         let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
         assert_eq!(error.message, "ChatGPT answered for another client.");
         assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn ac5_only_invalid_client_names_another_client() {
+        let generic = "OpenAI refused the request to exchange the OpenID authorization code.";
+        for fault in [
+            TokenFault::ExchangeInvalidGrant,
+            TokenFault::ExchangeServerError,
+        ] {
+            let issuer = Arc::new(Issuer::with_fault(fault));
+            let (home, accounts) = app_home();
+            let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
+            assert_eq!(error.message, generic, "{fault:?} registering");
+            assert!(!home.path().join("app/accounts/openai.json").exists());
+        }
+        // A kept client's refused exchange is not a claim about another client.
+        let issuer = Arc::new(Issuer::start());
+        let (_home, accounts) = app_home();
+        sign_in_kept(&issuer, &accounts).await.unwrap();
+        issuer.set_fault(TokenFault::ExchangeInvalidGrant);
+        let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
+        assert_eq!(error.message, generic);
     }
 
     #[tokio::test]
