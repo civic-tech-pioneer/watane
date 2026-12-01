@@ -385,8 +385,12 @@ struct ListenerState {
     path: String,
     expected_state: String,
     kept_client: Option<String>,
-    answer: Mutex<Option<oneshot::Sender<Result<CallbackAnswer, CmdError>>>>,
+    answer: Mutex<Option<oneshot::Sender<Result<Accepted, CmdError>>>>,
 }
+
+/// An accepted answer, and the sender whose `()` tells the listener that the whole attempt
+/// succeeded; dropping it unsent is a failed attempt (19.1, step 3).
+type Accepted = (CallbackAnswer, oneshot::Sender<()>);
 
 struct CloseCallbackOnDrop(Arc<ListenerState>);
 
@@ -424,12 +428,23 @@ async fn callback(State(state): State<Arc<ListenerState>>, request: Request) -> 
             "The sign-in answer was not a GET request.",
         ))
     };
-    let page = if result.is_ok() {
-        words::CHATGPT_CALLBACK_PAGE
-    } else {
-        words::CHATGPT_CALLBACK_REFUSED_PAGE
+    // The page says all is well only when the whole attempt succeeded (19.1, step 3): the
+    // attempt's end, or its timeouts, drop the sender and so answer the page. A browser that
+    // has gone away only fails the write, which nothing reads.
+    let page = match result {
+        Ok(code) => {
+            let (done, outcome) = oneshot::channel();
+            if answer.send(Ok((code, done))).is_ok() && outcome.await.is_ok() {
+                words::CHATGPT_CALLBACK_PAGE
+            } else {
+                words::CHATGPT_CALLBACK_REFUSED_PAGE
+            }
+        }
+        Err(error) => {
+            let _ = answer.send(Err(error));
+            words::CHATGPT_CALLBACK_REFUSED_PAGE
+        }
     };
-    let _ = answer.send(result);
     (
         [
             (header::CONNECTION, "close"),
@@ -445,7 +460,7 @@ async fn wait_for_callback(
     listener: TcpListener,
     attempt: &Attempt,
     kept_client: Option<&str>,
-) -> Result<CallbackAnswer, CmdError> {
+) -> Result<Accepted, CmdError> {
     let (answer, receive) = oneshot::channel();
     let (finished, result) = oneshot::channel();
     let state = Arc::new(ListenerState {
@@ -456,17 +471,25 @@ async fn wait_for_callback(
     });
     let _close = CloseCallbackOnDrop(Arc::clone(&state));
     let app = Router::new().fallback(callback).with_state(state);
-    let server = axum::serve(listener, app).with_graceful_shutdown(async move {
-        if let Ok(code) = receive.await {
-            let _ = finished.send(code);
-        }
-    });
-    // Drop the listener as soon as a matching request is handled. Axum's connection
-    // tasks flush the response and shut down independently of the code exchange.
+    // The server task outlives this function: it closes the listener as soon as a matching
+    // request is handled, and ends when that request's page, which waits for the outcome of the
+    // attempt, is written.
+    let mut server = Box::pin(
+        axum::serve(listener, app)
+            .with_graceful_shutdown(async move {
+                if let Ok(code) = receive.await {
+                    let _ = finished.send(code);
+                }
+            })
+            .into_future(),
+    );
     tokio::select! {
         biased;
-        result = result => result.map_err(|_| listener_closed())?,
-        served = server => {
+        result = result => {
+            tokio::spawn(server);
+            result.map_err(|_| listener_closed())?
+        }
+        served = &mut server => {
             served.map_err(|e| CmdError::new("io", e.to_string()))?;
             Err(listener_closed())
         }
@@ -750,10 +773,22 @@ fn exchange(
     ))
 }
 
+/// An attempt without a keep, for tests.
+#[cfg(test)]
 async fn run(
     provider: Provider,
     kept: Option<OpenAi>,
     open_browser: impl FnOnce(&Url) -> Result<(), CmdError> + Send + 'static,
+) -> Result<OpenAi, CmdError> {
+    attempt(provider, kept, open_browser, async |_| Ok(())).await
+}
+
+/// Steps 1 to 6 of 19.1: `keep` is step 6, and the browser page is answered after it.
+async fn attempt(
+    provider: Provider,
+    kept: Option<OpenAi>,
+    open_browser: impl FnOnce(&Url) -> Result<(), CmdError> + Send + 'static,
+    keep: impl AsyncFnOnce(&OpenAi) -> Result<(), CmdError>,
 ) -> Result<OpenAi, CmdError> {
     let (agent, provider, discovery) = tokio::task::spawn_blocking(move || {
         let agent = agent(&provider);
@@ -790,41 +825,63 @@ async fn run(
         registering.then_some(host_id.as_str()),
         discovery.authorization.clone(),
     )?;
-    // Poll the listener while opening the browser, including test drivers that follow the URL immediately.
-    let (opened, (code, client_id)) = tokio::try_join!(
-        async {
-            tokio::task::spawn_blocking(move || open_browser(&url))
-                .await
-                .map_err(|e| CmdError::new("io", e.to_string()))?
-        },
-        wait_for_callback(listener, &attempt, kept_client),
-    )?;
-    let () = opened;
-    let issued = client_id.clone();
-    let (sub, tokens) = tokio::task::spawn_blocking(move || {
-        exchange(
-            &agent,
-            &provider,
-            &discovery,
-            &attempt,
-            &code,
-            &client_id,
-            registering,
-        )
-    })
-    .await
-    .map_err(|e| CmdError::new("io", e.to_string()))??;
-    if kept.is_some_and(|kept| kept.sub != sub) {
-        return Err(id_token_error("another ChatGPT account"));
+    // The browser opens while the listener is polled, and its call may wait for the page, which
+    // is answered only at the end of the attempt: it is joined after that.
+    let mut browser = tokio::task::spawn_blocking(move || open_browser(&url));
+    let mut opened = false;
+    let ((code, client_id), done) = {
+        let callback = wait_for_callback(listener, &attempt, kept_client);
+        tokio::pin!(callback);
+        loop {
+            tokio::select! {
+                answer = &mut callback => break answer?,
+                result = &mut browser, if !opened => {
+                    result.map_err(|e| CmdError::new("io", e.to_string()))??;
+                    opened = true;
+                }
+            }
+        }
+    };
+    let settled = async {
+        let issued = client_id.clone();
+        let (sub, tokens) = tokio::task::spawn_blocking(move || {
+            exchange(
+                &agent,
+                &provider,
+                &discovery,
+                &attempt,
+                &code,
+                &client_id,
+                registering,
+            )
+        })
+        .await
+        .map_err(|e| CmdError::new("io", e.to_string()))??;
+        if kept.is_some_and(|kept| kept.sub != sub) {
+            return Err(id_token_error("another ChatGPT account"));
+        }
+        let account = OpenAi {
+            version: 2,
+            host_id,
+            client_id: issued,
+            sub,
+            tokens: Some(tokens),
+            signed_out: None,
+        };
+        keep(&account).await?;
+        Ok(account)
     }
-    Ok(OpenAi {
-        version: 2,
-        host_id,
-        client_id: issued,
-        sub,
-        tokens: Some(tokens),
-        signed_out: None,
-    })
+    .await;
+    // The page tells the outcome: dropping `done` unsent says the attempt did not finish.
+    if settled.is_ok() {
+        let _ = done.send(());
+    } else {
+        drop(done);
+    }
+    let opened = if opened { Ok(Ok(())) } else { browser.await };
+    let account = settled?;
+    opened.map_err(|e| CmdError::new("io", e.to_string()))??;
+    Ok(account)
 }
 
 /// A refresh of the kept sign-in (19.1): the new tokens (the refresh token only when the issuer
@@ -912,14 +969,15 @@ async fn with_timeout<T>(
 }
 
 /// `kept` is the registration of this install, if there is one (19.1): without it the sign-in
-/// registers.
+/// registers. `keep` is step 6.
 pub(crate) async fn sign_in(
     kept: Option<OpenAi>,
     open_browser: impl FnOnce(&Url) -> Result<(), CmdError> + Send + 'static,
+    keep: impl AsyncFnOnce(&OpenAi) -> Result<(), CmdError>,
 ) -> Result<OpenAi, CmdError> {
     with_timeout(
         ATTEMPT_TIMEOUT,
-        run(Provider::configured()?, kept, open_browser),
+        attempt(Provider::configured()?, kept, open_browser, keep),
     )
     .await
 }
@@ -938,8 +996,8 @@ mod tests {
 
     use super::issuer_fixture::{ISSUED_CLIENT, Issuer, TokenFault};
     use super::{
-        ATTEMPT_TIMEOUT, Attempt, OpenAi, Provider, callback_code, http_json, read_decoded_json,
-        run, wait_for_callback, with_timeout,
+        ATTEMPT_TIMEOUT, Attempt, OpenAi, Provider, attempt, callback_code, http_json,
+        read_decoded_json, run, wait_for_callback, with_timeout,
     };
     use reqwest::{Client, StatusCode};
     use std::io::{self, Cursor, Read, Write};
@@ -1295,6 +1353,87 @@ mod tests {
         );
     }
 
+    /// The page a browser got for an attempt that ends in `fault` or in a failed keep.
+    async fn page_of_attempt(fault: TokenFault, keep_fails: bool) -> (String, crate::CmdError) {
+        let issuer = Arc::new(Issuer::with_fault(fault));
+        let page = Arc::new(std::sync::Mutex::new(String::new()));
+        let shown = Arc::clone(&page);
+        let error = attempt(
+            Provider::stand_in(&issuer.url).unwrap(),
+            None,
+            move |url| {
+                let body = reqwest::blocking::Client::builder()
+                    .no_proxy()
+                    .timeout(Duration::from_secs(10))
+                    .build()
+                    .unwrap()
+                    .get(url.as_str())
+                    .send()
+                    .unwrap()
+                    .text()
+                    .unwrap();
+                *shown.lock().unwrap() = body;
+                Ok(())
+            },
+            async |_| {
+                if keep_fails {
+                    Err(crate::CmdError::new("io", "keep failed"))
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .await
+        .err()
+        .unwrap();
+        let page = page.lock().unwrap().clone();
+        (page, error)
+    }
+
+    #[tokio::test]
+    async fn regress_s226_late_failures_page_does_not_say_all_is_well() {
+        let refused = "Sign-in did not finish. Return to watane to see why.";
+        for (fault, keep_fails, message) in [
+            (
+                TokenFault::Signature,
+                false,
+                "the ID token did not check: invalid signature",
+            ),
+            (
+                TokenFault::MissingScope,
+                false,
+                "ChatGPT did not allow watane to use your plan.",
+            ),
+            (TokenFault::None, true, "keep failed"),
+        ] {
+            let (page, error) = page_of_attempt(fault, keep_fails).await;
+            assert_eq!(error.message, message, "{fault:?}");
+            assert_eq!(page, refused, "{fault:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ac3_a_successful_attempt_page_says_to_return() {
+        let issuer = Arc::new(Issuer::start());
+        let page = Arc::new(std::sync::Mutex::new(String::new()));
+        let shown = Arc::clone(&page);
+        attempt(
+            Provider::stand_in(&issuer.url).unwrap(),
+            None,
+            move |url| {
+                *shown.lock().unwrap() = reqwest::blocking::get(url.as_str())
+                    .unwrap()
+                    .text()
+                    .unwrap();
+                Ok(())
+            },
+            async |_| Ok(()),
+        )
+        .await
+        .unwrap();
+        assert_eq!(*page.lock().unwrap(), "You can return to watane.");
+    }
+
     #[tokio::test]
     async fn ac5_only_invalid_client_names_another_client() {
         let generic = "OpenAI refused the request to exchange the OpenID authorization code.";
@@ -1387,25 +1526,31 @@ mod tests {
             unrelated
                 .write_all(b"GET /unrelated HTTP/1.1\r\nHost: localhost\r\n")
                 .unwrap();
-            let answer = client.get(url.clone()).send().await.unwrap();
+            let answer = tokio::spawn(client.get(url.clone()).send());
             // Only an accepted answer says all is well (19.1, step 3).
             let page = if valid_state {
                 "You can return to watane."
             } else {
                 "Sign-in did not finish. Return to watane to see why."
             };
-            assert_eq!(answer.text().await.unwrap(), page);
+            // The page waits for the outcome of the whole attempt.
+            let page_text =
+                tokio::spawn(async move { answer.await.unwrap().unwrap().text().await.unwrap() });
             let result = tokio::time::timeout(Duration::from_secs(1), listener)
                 .await
                 .unwrap()
                 .unwrap();
             if valid_state {
-                assert_eq!(result.unwrap(), ("test-code".into(), "oaiapp_x".into()));
+                let (code, done) = result.unwrap();
+                assert_eq!(code, ("test-code".into(), "oaiapp_x".into()));
+                done.send(()).unwrap();
+                assert_eq!(page_text.await.unwrap(), page);
             } else {
                 assert_eq!(
                     result.err().unwrap().message,
                     "The sign-in state did not match."
                 );
+                assert_eq!(page_text.await.unwrap(), page);
             }
             assert!(client.get(url).send().await.unwrap_err().is_connect());
         }
@@ -1434,21 +1579,18 @@ mod tests {
             let listener =
                 tokio::spawn(async move { wait_for_callback(socket, &attempt, kept).await });
             let client = Client::builder().no_proxy().build().unwrap();
-            let page = client
-                .get(format!("http://{addr}{path}?{query}"))
-                .send()
-                .await
-                .unwrap()
-                .text()
-                .await
-                .unwrap();
+            let page = tokio::spawn(client.get(format!("http://{addr}{path}?{query}")).send());
+            let answer = listener.await.unwrap();
+            if let Ok((_, done)) = answer {
+                done.send(()).unwrap();
+            }
+            let page = page.await.unwrap().unwrap().text().await.unwrap();
             let shown = if shown == "no" {
                 "Sign-in did not finish. Return to watane to see why."
             } else {
                 shown
             };
             assert_eq!(page, shown, "{query} {kept:?}");
-            let _ = listener.await.unwrap();
         }
     }
 

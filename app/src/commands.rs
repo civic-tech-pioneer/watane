@@ -76,24 +76,31 @@ pub(crate) async fn chatgpt_sign_in(
         move || Ok(accounts.registration())
     })
     .await?;
-    let account = crate::chatgpt::sign_in(kept, move |url| {
-        #[cfg(feature = "driver")]
-        if std::env::var_os("WATANE_APP_OPENAI_ISSUER").is_some() {
-            app.state::<AppState>().driver.open_url(url);
-            return Ok(());
-        }
-        let _ = app;
-        open::that(url.as_str())
-            .map_err(|_| CmdError::new("unavailable", "Could not open the browser."))
-    })
+    let kept_accounts = Arc::clone(&accounts);
+    let account = crate::chatgpt::sign_in(
+        kept,
+        move |url| {
+            #[cfg(feature = "driver")]
+            if std::env::var_os("WATANE_APP_OPENAI_ISSUER").is_some() {
+                app.state::<AppState>().driver.open_url(url);
+                return Ok(());
+            }
+            let _ = app;
+            open::that(url.as_str())
+                .map_err(|_| CmdError::new("unavailable", "Could not open the browser."))
+        },
+        async |account| {
+            let _writing = kept_accounts.refresh.lock().await;
+            let account = account.clone();
+            blocking({
+                let accounts = Arc::clone(&kept_accounts);
+                move || accounts.keep_openai(&account)
+            })
+            .await
+        },
+    )
     .await?;
     let plan = json!({"plan":account.tokens.as_ref().map(|t| &t.plan)});
-    let _writing = accounts.refresh.lock().await;
-    blocking({
-        let accounts = Arc::clone(&accounts);
-        move || accounts.keep_openai(&account)
-    })
-    .await?;
     drop(attempt);
     Ok(plan)
 }
