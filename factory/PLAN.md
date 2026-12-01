@@ -44,8 +44,6 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
-- **#262, HTTPS inside the macOS shell-grant sandbox fails certificate verification** (S244 found the likely cause: Apple curl completes the chain through the system trust service, which the sandbox does not reach). Options: (a) keep the known limit (host 19.3 records it; recommended now); (b) open the trust service to sandboxed commands in the shell grant's macOS settings, with the keychain and outside-read probes still required to hold (loosens the Sandbox boundary; undo is one setting); (c) the host supplies a CA bundle via SSL_CERT_FILE (new host mechanism, OpenSSL-style tools only). Asked 2026-12-01.
-
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
@@ -79,6 +77,8 @@ that subsystem's next slice a test-cost slice.
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- **2026-12-01 ~19:55 UTC, the human (relayed by the sync session): #262 is not (a).** "This does deserve some research. I would like to be able to do web searches and web fetches, and HTTPS is almost universal for websites... do some research on what could be the root cause there. I make some proposals for how we could fix it in a way that is simple and doesn't weaken our security model too much. And by too much, I mean also with respect to what the user configures, right? If they want to have this kind of access, we should not prevent them from having that access. It's up to them." The sync session researches the root cause and brings proposals to the human; no #262 slice until then.
 
 - **2026-12-01, the human (relayed by the sync session, to Deputy Rock): D005 narrowed; judges go through a Jev mod.** "Shouldn't this just have been handled by a judge capability with a WIT interface contract that we give a grant on?" and "I was thinking more in terms of a Jev mod, so that we didn't have to change the host than then other mods can be granted access to the Jev mod." So: a Jev mod (e.g. `mods:jev`, likely in agentic-harness beside the claude-code provider) is the only mod that holds the judge key (host account `judge`, host 19.4 unchanged) and exports a `judge` interface; consumers (deliberation now, later the checked claude-code provider) import `mods:jev/judge` with the existing `Call { interface, provider }` grant (pkg 4.5). Host unchanged. D005's `judge = true` mark stays, narrowed to the key-holding mod; S241 merges as built, the Jev mod being its non-Claude case. The collective-stack ledger (C7, D10, P11, a new Jev-mod part with its public `judge` WIT contract, Door C) is reworked by decompose.
 
