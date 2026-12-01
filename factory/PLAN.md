@@ -17,12 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S247: upkeep: app follow-ups from S238 and S241, the judge mark's narrowed meaning, the probe's exit label
-
-Sketched 2026-12-01 ~15:55 UTC by Deputy Rock. Builder claude (rule 3: S245 and S246 were codex), reviewer codex. Upkeep lane; exempt from size. Its outcomes are each issue's check. spec-check: not run (upkeep; the spec edits are the wording #304 and #314 give).
-Issues: #314 (spec: the `judge = true` mark is for the one mod that keeps a judge key, the human's D005 narrowing; pkg 4.2, app 19.4 and 16 Q13; `watane-dev check` JSON reports the mark; the AGENTS.md that `watane-dev new` writes says it is for the key holder only), #313 (judge key section tests and words for a non-Claude mod), #302, #303 (the plan diagnostic and `{plan:null}` asserts), #304 (app 19.1 step 5 records the accepted claim-name diagnostic), #317 (the probe's curl exit label; record the listener race in host 19.3). The PR body lists `Fixes #n` for each it fixes.
-Touches: `app/` (judge section, chatgpt sign-in tests), `pkg/TECHNICAL.md` 4.2, `app/TECHNICAL.md` 19.1, 19.4 and 16, `dev/` (check JSON and the `new` template's AGENTS.md), `.github/scripts/s220-claude-probe.py`, `host/TECHNICAL.md` 19.3. #262 is S266.
-
 ### S266: fix #262: a sandboxed command on macOS reaches a listed HTTPS domain
 
 Sketched 2026-12-01 ~20:25 UTC by Deputy Rock, on the human's answer (option 1, Human answers). Builder codex (rule 3: S249 codex, S265 claude), reviewer claude. Small on purpose: a guard fix the human chose that unblocks web access for agents with a shell grant. spec-check: not run (the spec edits are the answer's corrections to host 19.3).
@@ -33,7 +27,7 @@ Outcomes:
 3. With `allowedDomains` empty the sandbox settings carry no extra mach lookup.
 4. Adversary case: a trust evaluation (AIA or OCSP fetch) makes no request to a host outside the list; if it does, host 19.3 records it as a known residual the user granted (the human: "we can always narrow down the security later on").
 Change: the host adds `sandbox.network.allowMachLookup: ["com.apple.TrustEvaluationAgent"]` to the sandbox settings it writes only when `allowedDomains` is non-empty (`host/src/agent/claude/launch.rs:286`, `run.rs:232`). Correct host TECHNICAL 19.3 and the #316 wording, which name trustd as the cause. Undo: remove that one line.
-Touches: `host/src/agent/claude/`, `host/TECHNICAL.md` 19.3, `.github/scripts/s220-claude-probe.py`. Overlaps S247 (the probe script, host 19.3): hand out once S247 merges.
+Touches: `host/src/agent/claude/`, `host/TECHNICAL.md` 19.3, `.github/scripts/s220-claude-probe.py`. (S247 merged.)
 Mac-only: outcomes 1, 2, 4 run in CI `probe (macos-26)`.
 
 ## Suite time
