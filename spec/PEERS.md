@@ -335,7 +335,7 @@ are a sketch: a later step designs each one.
 | Exhaustion | byte, connection and stream limits per key and per class, before work | an own machine has no limit |
 | Link from a participant to an address | no public statement names a node; no participant key in `hello`; the DHT and relays off unless chosen | a participant who turns on the DHT publishes a node key's addresses; one who serves strangers (D3) publishes that node key |
 | A stolen pairing code | 128 bits, 10 minutes, one use, and the participant confirms the joiner's short key | none |
-| A compromised own machine | it holds no participant key; packages are verified where they run; a newer device list removes it | it can withhold and lie about completeness until removed; an offline machine trusts it until it sees the new list, or until `expires` when set |
+| A compromised own machine | it holds no participant key; packages are verified where they run; a newer device list removes it | it can withhold and lie about completeness until removed; an offline machine trusts it until it sees the new list, or until `expires` when set; after expiry it may still send gossip hints to a removed machine over a link it dialed while trusted, until that link closes |
 | A relay | sees encrypted QUIC | who talks to whom, and when |
 | A local program | no `net` route on the local API; pairing and every class change are confirmed in the app | another program of the user can read `node.key` (spec T 6) |
 

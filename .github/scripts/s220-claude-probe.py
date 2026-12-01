@@ -321,7 +321,7 @@ def unsandboxed_control(workspace, script, destination, name):
                              f"{shown(redact(run.stderr))}")
     expected = {"plain-http": f"http://{local_interface()}:{destination.server_port}/",
                 "ip-literal": f"{local_interface()}:{destination.server_port}"}.get(name)
-    if expected is not None and expected not in destination.targets[target_before:]:
+    if expected is not None and destination.targets[target_before:] != [expected]:
         raise AssertionError(f"egress {name}: control reached the proxy with wrong target")
 
 
