@@ -174,3 +174,31 @@ Outcomes:
 Touches: `.github/scripts/s220-claude-probe.py`, `.github/scripts/test-s230-egress.py`, the probe workflow, `spec/TECHNICAL.md` 6, `host/TECHNICAL.md` 19.3, `app/TECHNICAL.md` 19.1. Protects: *guard* (#285), *polish* (#286). Boundary: spec TECHNICAL 6 (the adversary runs on outcome 1).
 
   Merged 2026-12-01 ~08:35 UTC by Deputy Rock (PR #288, rebase; builder codex GPT-6 Sol, reviewer claude; r1 1/2, r2 0/5 approve; ~1.8 h in flight). Digest: the CI egress probe catches late arrivals per case and fails closed without proxy variables; fixes #285 #286. Polish: #293, #294.
+
+### S237: a mod's page follows another mod's event through its own re-emitted event (Initiative part: collective-stack / P10)
+
+Sketched 2026-12-01 07:25 UTC by Deputy Scissors. Builder claude by rule 3 (last two: S235 codex, S236 codex in attitudes), reviewer codex. Main line: collective-stack's watane part for ST1. Waits for S235 to merge (both edit `host/TECHNICAL.md`). Exempt from size: a contract test the whole initiative's capabilities rely on (C6), with no host code. spec-check not run: one note in host TECHNICAL 16, worded by the ledger.
+
+Initiative part: collective-stack / P10 done, ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (dfa65fc). Copied verbatim from the ledger:
+
+Story:
+| 1 | ST1: Alice rates her backlog with two agent raters and sees where they split | rating showcase page: one-click demo, lens switch people/agents/both, split and divergence marked, worklist | attitudes core (D1, demand 4), rating (3), watane interface test (D11) | agreed |
+
+Part:
+| ST1 | watane | P10: a contract test provider event -> importer subscription -> importer's own event -> importer page, on two fixture mods; a note in host TECHNICAL 16 (Provides) naming the re-emit pattern. No host code. | owns "a runtime that connects mods through typed interfaces" | none | no | agreed, ready | |
+
+Demand:
+| D11 | every capability | watane | ST1+: a mod provides a typed interface other mods import, and an event its importers' pages can follow | C6 |
+
+Contract it owns:
+| C6 | watane | every capability | Mod-to-mod typed interfaces as built (spec TECHNICAL 3, 4; host 4.5, 6.4, 9.1 to 9.3). An event reaches the subscribing mod's export only; its pages get it when that mod re-emits its own event (host 8.5: watane.js "reaches only its own mod"). | owned by watane: P10's two-fixture-mod test | agreed |
+
+Outcomes:
+1. Two fixture mods: a provider exports a typed interface and an event; an importer subscribes, re-emits its own event, and its page receives it. A host integration test runs this on the real host, and fails when the importer's re-emit is removed.
+2. The test also shows the provider's event does not reach the importer's page directly (host 8.5: watane.js reaches only its own mod).
+3. host TECHNICAL 16 (Provides) names the re-emit pattern in one note.
+4. No host code changes; CI green on all three OSes.
+
+Touches: `host/tests/it/` (one new module), fixture mods under the host's test fixtures, `host/TECHNICAL.md` 16. Interfaces: none new (C6 as built).
+
+Digest: a mod's page now follows another mod's event through its own re-emitted event, proven on the real host by two fixture mods (C6, P10 done). Builder claude, reviewer codex; 1 round (r1 0/0, approve). Merged #295 2026-12-01 ~10:00 UTC; in flight 08:38-10:00 (1.4 h).
