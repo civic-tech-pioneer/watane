@@ -32,32 +32,6 @@ Outcomes:
 
 Touches: `net/src/` (gossip, allow), `net/tests/it/`, `host/tests/it/program/hostile.rs` and, only if the flake's cause is there, the host code it names. Protects: *guard* (#281), *core* (#282), *polish* (#283), flake (#280). Boundary: net TECHNICAL 6; the adversary runs on outcomes 1 and 2.
 
-### S237: a mod's page follows another mod's event through its own re-emitted event (Initiative part: collective-stack / P10)
-
-Sketched 2026-12-01 07:25 UTC by Deputy Scissors. Builder claude by rule 3 (last two: S235 codex, S236 codex in attitudes), reviewer codex. Main line: collective-stack's watane part for ST1. Waits for S235 to merge (both edit `host/TECHNICAL.md`). Exempt from size: a contract test the whole initiative's capabilities rely on (C6), with no host code. spec-check not run: one note in host TECHNICAL 16, worded by the ledger.
-
-Initiative part: collective-stack / P10, ledger https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (dfa65fc). Copied verbatim from the ledger:
-
-Story:
-| 1 | ST1: Alice rates her backlog with two agent raters and sees where they split | rating showcase page: one-click demo, lens switch people/agents/both, split and divergence marked, worklist | attitudes core (D1, demand 4), rating (3), watane interface test (D11) | agreed |
-
-Part:
-| ST1 | watane | P10: a contract test provider event -> importer subscription -> importer's own event -> importer page, on two fixture mods; a note in host TECHNICAL 16 (Provides) naming the re-emit pattern. No host code. | owns "a runtime that connects mods through typed interfaces" | none | no | agreed, ready | |
-
-Demand:
-| D11 | every capability | watane | ST1+: a mod provides a typed interface other mods import, and an event its importers' pages can follow | C6 |
-
-Contract it owns:
-| C6 | watane | every capability | Mod-to-mod typed interfaces as built (spec TECHNICAL 3, 4; host 4.5, 6.4, 9.1 to 9.3). An event reaches the subscribing mod's export only; its pages get it when that mod re-emits its own event (host 8.5: watane.js "reaches only its own mod"). | owned by watane: P10's two-fixture-mod test | agreed |
-
-Outcomes:
-1. Two fixture mods: a provider exports a typed interface and an event; an importer subscribes, re-emits its own event, and its page receives it. A host integration test runs this on the real host, and fails when the importer's re-emit is removed.
-2. The test also shows the provider's event does not reach the importer's page directly (host 8.5: watane.js reaches only its own mod).
-3. host TECHNICAL 16 (Provides) names the re-emit pattern in one note.
-4. No host code changes; CI green on all three OSes.
-
-Touches: `host/tests/it/` (one new module), fixture mods under the host's test fixtures, `host/TECHNICAL.md` 16. Interfaces: none new (C6 as built).
-
 ### S238: fix, a real ChatGPT sign-in fails because the ID token carries no plan (S210 outcome 5)
 
 Sketched 2026-12-01 07:40 UTC by Deputy Scissors, from the human's real sign-in on the Mac: "the ID token did not check: the subject or plan was empty" (app/src/chatgpt.rs:685). Signature, issuer, audience, nonce and the `chatgpt.tokens.use.direct` grant all passed; the plan is display only. Builder claude (rule 4: `app/`, which the Codex cloud cannot build), reviewer codex. Exempt from size: it unblocks S210 outcome 5 and watane-factory JF1-3. Waits for S235 to merge (both edit `app/TECHNICAL.md` 19.1). Deputy decision (rung 1, cheap to undo, no check weakened): the plan is optional.
