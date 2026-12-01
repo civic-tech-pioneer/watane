@@ -206,8 +206,47 @@ impl<P: ProtocolHandler> ProtocolHandler for Gate<P> {
         // the key comes from the handshake (NET-F-4)
         let peer = NodeKey::from_bytes(*connection.remote_id().as_bytes());
         self.core.seen(&peer);
+        // Register before checking class: a concurrent list update either closes
+        // this connection or the fresh check below sees the revocation.
+        let id = self
+            .core
+            .next_connection
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        lock(&self.core.connections)
+            .entry(peer)
+            .or_default()
+            .push((id, connection.clone()));
         let class = self.core.class_of(&peer);
-        if !allowed(class, self.alpn) {
+        let cleanup = Arc::clone(&self.core);
+        let closing = connection.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = closing.closed() => break,
+                    () = tokio::time::sleep(POLL) => {
+                        if class == Class::Trusted
+                            && (cleanup.class_of(&peer) != Class::Trusted
+                                || cleanup.connection_expires_soon(&peer))
+                        {
+                            closing.close(403u32.into(), b"not allowed");
+                            break;
+                        }
+                    }
+                }
+            }
+            let mut active = lock(&cleanup.connections);
+            if let Some(connections) = active.get_mut(&peer) {
+                connections.retain(|(other, _)| *other != id);
+                if connections.is_empty() {
+                    active.remove(&peer);
+                }
+            }
+        });
+        if !allowed(class, self.alpn)
+            || (class == Class::Trusted
+                && self.alpn != wire::ALPN
+                && self.core.connection_expires_soon(&peer))
+        {
             connection.close(403u32.into(), b"not allowed");
             return Ok(());
         }
@@ -288,9 +327,9 @@ mod tests {
     #[derive(Debug)]
     struct Dummy(Arc<AtomicUsize>);
     impl ProtocolHandler for Dummy {
-        async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+        async fn accept(&self, _connection: Connection) -> Result<(), AcceptError> {
             self.0.fetch_add(1, Ordering::SeqCst);
-            connection.closed().await;
+            // Gossip's handler also hands the connection to another task and returns.
             Ok(())
         }
     }
@@ -345,7 +384,34 @@ mod tests {
             let closed = tokio::time::timeout(Duration::from_millis(500), conn.closed()).await;
             assert_eq!(closed.is_ok(), !passes, "seed {seed}");
             assert_eq!(calls.load(Ordering::SeqCst), usize::from(passes));
+            if passes {
+                net.remove_device(&trusted).unwrap();
+                tokio::time::timeout(Duration::from_secs(2), conn.closed())
+                    .await
+                    .expect("a revoked peer keeps no protocol connection");
+            }
         }
+        // A replica with a nearly expired list closes a detached handler's
+        // connection before the expiry instant, while class_of is still Trusted.
+        {
+            let mut state = lock(&net.core.state);
+            let list = state.list.as_mut().unwrap();
+            list.anchor = crate::key::public_of(&[23u8; 32]);
+            list.devices.push((trusted, Role::Light));
+            list.expires_days = 1;
+            list.time = crate::pairing::now_ms() - 86_400_000 + 1_500;
+            state.anchor_seen = 0;
+        }
+        let ep = crate::endpoint_builder(&trusted_seed, Some(lo()), &lo_services())
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let conn = ep.connect(addr, TEST_ALPN).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(1), conn.closed())
+            .await
+            .expect("an expiring peer keeps no protocol connection");
+        assert_eq!(net.class_of(&trusted), Class::Trusted);
         router.shutdown().await.unwrap();
     }
 

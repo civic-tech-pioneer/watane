@@ -466,10 +466,11 @@ fn ac4_no_answer_in_600_s_on_the_test_clock_ends_consent_refused() {
         home.app.polled.load(Ordering::SeqCst) >= 1
     });
     clock.advance(Duration::from_secs(599));
-    // Two more polls ensure ask() checked the clock at 599 s before this assertion.
+    // The first two polls may start and wake the same ask() pass. A third
+    // proves that ask() checked the clock at 599 s before this assertion.
     let n = home.app.polled.load(Ordering::SeqCst);
     wait("a clock check at 599 s", Duration::from_secs(5), || {
-        home.app.polled.load(Ordering::SeqCst) >= n + 2 || !home.ended("claude").is_empty()
+        home.app.polled.load(Ordering::SeqCst) >= n + 3 || !home.ended("claude").is_empty()
     });
     assert!(home.ended("claude").is_empty());
     clock.advance(Duration::from_secs(2));

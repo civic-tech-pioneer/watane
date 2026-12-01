@@ -188,6 +188,24 @@ impl Core {
         Class::Trusted
     }
 
+    /// Close long-lived protocol connections before their list expires.
+    /// A one-second lead covers the gate's polling interval and scheduling delay.
+    pub(crate) fn connection_expires_soon(&self, node: &NodeKey) -> bool {
+        if *node == self.key {
+            return false;
+        }
+        let state = lock(&self.state);
+        let Some(list) = &state.list else {
+            return true;
+        };
+        if list.anchor == self.key || list.expires_days == 0 {
+            return false;
+        }
+        let since = list.time.max(state.anchor_seen);
+        let until = since.saturating_add(u64::from(list.expires_days) * DAY_MS);
+        now_ms().saturating_add(1_000) >= until
+    }
+
     /// Contact with `node`, authenticated by the handshake: when it is the
     /// anchor, the expiry starts again (ND-17).
     pub(crate) fn seen(&self, node: &NodeKey) {
@@ -206,8 +224,22 @@ impl Core {
     /// Store a verified list: the file first, then the memory.
     fn store(&self, state: &mut DevState, bytes: &[u8], list: DeviceList) -> Result<(), NetError> {
         write_atomic(&self.dir, "devices", bytes)?;
-        state.list = Some(list.clone());
+        let previous = state.list.replace(list.clone());
         state.bytes = bytes.to_vec();
+        // Close already admitted connections in the same list transition.
+        // Inner blob and gossip handlers may keep using a connection after accept returns.
+        let mut connections = lock(&self.connections);
+        for (peer, active) in connections.iter_mut() {
+            if previous
+                .as_ref()
+                .is_some_and(|old| old.devices.iter().any(|(key, _)| key == peer))
+                && !list.devices.iter().any(|(key, _)| key == peer)
+            {
+                for (_, connection) in active {
+                    connection.close(403u32.into(), b"not allowed");
+                }
+            }
+        }
         self.emit(Event::DevicesChanged(list));
         Ok(())
     }

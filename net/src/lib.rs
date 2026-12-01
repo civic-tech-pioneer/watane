@@ -26,12 +26,14 @@ pub use watane_log::{Entry, EntryId, PublicKey};
 pub use wire::{Hello, Limits};
 
 use iroh::address_lookup::AddrFilter;
+use iroh::endpoint::Connection;
 use iroh::endpoint::{PortmapperConfig, presets};
 use iroh::protocol::Router;
 use iroh::{Endpoint, NetReportConfig, RelayMode};
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use zeroize::Zeroizing;
 
@@ -180,6 +182,8 @@ pub(crate) struct Core {
     subscribers: Mutex<Vec<mpsc::Sender<Event>>>,
     /// The budget of the unknown peers (4.2).
     pub(crate) pool: Arc<allow::Pool>,
+    pub(crate) connections: Mutex<HashMap<NodeKey, Vec<(u64, Connection)>>>,
+    pub(crate) next_connection: AtomicU64,
     /// The running endpoint, for the calls a handler makes.
     pub(crate) endpoint: Mutex<Option<Endpoint>>,
     /// The kept connections, one per own machine (5.2).
@@ -371,6 +375,8 @@ impl Net {
                 joins: Mutex::new(HashMap::new()),
                 subscribers: Mutex::new(Vec::new()),
                 pool: Arc::new(allow::Pool::default()),
+                connections: Mutex::new(HashMap::new()),
+                next_connection: AtomicU64::new(0),
                 endpoint: Mutex::new(None),
                 links: Mutex::new(HashMap::new()),
                 syncs: Mutex::new(HashMap::new()),
