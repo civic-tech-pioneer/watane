@@ -2259,13 +2259,12 @@ Each answer is the one this spec uses.
     say the judge key is entered on the manager page of "that checked
     provider", but gave no mark by which the app can tell a checked provider
     from an unchecked one: both are `mods:claude-code` and hold a Claude Code
-    grant. Answer (S241, collective-stack P11): the mark is `judge = true` in
-    `mod.toml` (pkg 4.2). A mod with the mark and at least one `Http` grant
-    gets the section, whatever agent it uses, so a mod that is not a Claude
-    Code provider can hold a judge key. The earlier rule stays beside it: a
-    mod that holds `Grant::ClaudeCode` or `Grant::ClaudeCodeShell` and at
-    least one `Http` grant also gets the section, so providers made before
-    the mark keep it. A section on a mod that never asks for the `judge`
+    grant. Answer (S241, collective-stack P11, D005): the mark is a top-level
+    `judge = true` in `mod.toml` (pkg 4.2). The rule of 19.4 is
+    `can_enter_or_replace = granted_http && (declared_judge || granted_claude)`
+    and `show_section = kept_key || can_enter_or_replace`, so a mod that is
+    not a Claude Code provider can hold a judge key, and providers made
+    before the mark keep the section. A section on a mod that never asks for the `judge`
     account (host 19.4) widens nothing the participant did not enter.
 
 ## 17. Step 10: a mod as manager (stage J)
@@ -2842,17 +2841,25 @@ The key of a checked provider's judge is entered on the page that the manager
 shows for that provider, never in the provider's own page (agentic-harness 5;
 N10).
 
-- **Which mods.** A mod can enter or replace a key when it holds at least
-  one `Http` grant and either declares a judge (`judge = true` in its
-  installed `mod.toml`, pkg 4.2, read with `Mod::judge`; S241) or holds
-  `Grant::ClaudeCode` or `Grant::ClaudeCodeShell` (section 16, Q13). A mod
-  with a kept key always has the section. A mod with neither the mark nor a
-  Claude Code grant, or with no `Http` grant, has no section unless a key is
-  kept. `ModView.judge` is `null` when no condition applies. Otherwise it is
-  `{kept: bool, origin: string | null, hosts: [string], declared: bool}`:
-  whether a key is kept, its origin when it is, the granted `Http` hosts
-  when it can enter or replace a key, and whether its `mod.toml` declares a
-  judge. An empty `hosts` list means the page offers removal only.
+- **Which mods.** One eligibility rule (S241, D005), with `granted_http`
+  (the mod holds at least one `Http` grant), `declared_judge` (its installed
+  `mod.toml` has `judge = true`, pkg 4.2, read with `Mod::judge`),
+  `granted_claude` (it holds `Grant::ClaudeCode` or `Grant::ClaudeCodeShell`,
+  section 16, Q13) and `kept_key` (a key file exists for it):
+  `can_enter_or_replace = granted_http && (declared_judge || granted_claude)`;
+  `show_section = kept_key || can_enter_or_replace`. `judge_set` checks the
+  same `can_enter_or_replace` before it stores a key. A `judge` key that is
+  absent or `false` is no declaration; it revokes nothing: an update that
+  drops the mark deletes no kept key, and the section stays while the key is
+  kept. `ModView.judge` is `null` when `show_section` is false. Otherwise it
+  is `{kept: bool, origin: string | null, hosts: [string], declared: bool}`:
+  whether a key is kept, its origin when it is, the granted `Http` hosts when
+  `can_enter_or_replace` holds (else empty), and `declared_judge`. An empty
+  `hosts` list means the page offers removal only.
+  Reader compatibility: the mark is a new `mod.toml` key, and app and dev
+  versions before S241 refuse a `mod.toml` with `judge` (unknown key, pkg
+  4.2); a mod that declares a judge needs an app and a `watane-dev` from S241
+  on.
   The section sits in the details of 5.3.4, after `Agents`, headed `Judge key`.
 - **Entering.** Two fields, `Judge origin` (text, `https://host[:port]`) and
   `Key` (password type, `autocomplete=off`), and the button `Save key`. The
@@ -2898,14 +2905,16 @@ N10).
   `Save key` replaces the file. Entering the key is the participant's consent for
   that provider and origin: no consent request is asked (agentic-harness 8).
 - **Showing.** The page shows `A key is kept for <origin>.` and `Remove key`
-  even after a grant is withdrawn. While the required grants are held, it also
-  shows `Replace key`. Otherwise the page shows `To replace the key, this
-  provider needs <missing permissions>.` It lists only the permissions
-  missing from the mod's current grants, among `permission to use Claude
-  Code` and `permission to connect to a judge`; for a mod that declares a
-  judge (`declared`), only `permission to connect to a judge` can be missing. `ModView.judge` holds
-  `kept`, `origin` and `hosts`. When both permissions are held but `hosts`
-  is empty, it shows `No judge address is available for this provider.`
+  even after a grant is withdrawn. It also shows `Replace key` when
+  `can_enter_or_replace` holds. Otherwise the page
+  shows `To replace the key, this provider needs <missing permissions>.` It
+  lists only what the eligibility rule misses: `permission to connect to a
+  judge` when `granted_http` is false, and `permission to use Claude Code`
+  when both `declared` and `granted_claude` are false. For a mod with
+  `declared` true, only `permission to connect to a judge` can be missing.
+  `ModView.judge` holds `kept`, `origin`, `hosts` and `declared`. When
+  `can_enter_or_replace` holds but `hosts` is empty, it shows `No judge
+  address is available for this provider.`
   Commands and views keep the key private.
 - **Removing.** `judge_remove({local})` deletes the file, then tells the host
   that the account changed with `Host::account_changed(&Account::Judge {
@@ -3021,13 +3030,15 @@ Scenarios of `tests/it/agent.rs`:
 - **S63b Judge key for a declared judge** (APP-F-86; S241). A fixture mod
   that imports `https-stream` but no Claude Code interface, with
   `judge = true` and `[http] hosts = ["judge.test"]`, shows the `Judge key`
-  section with empty fields and, with `Http` withdrawn, names only
-  `permission to connect to a judge` as missing. The same fixture without the
-  mark, and one with the mark and no `Http` grant, show no section. After
-  `Save key` against dev's `ScriptedResponses` judge origin (19.9 of host),
-  one `POST` with `account: "judge"` from the mod reaches the scripted judge
-  with `Authorization: Bearer <key>`, added by the host; the mod's state,
-  page and views never hold the key.
+  section with empty fields. Two states without `Http` differ: with a kept
+  key and `Http` withdrawn, the section stays, shows the origin and `Remove
+  key`, and names only `permission to connect to a judge` as missing; with
+  no `Http` grant and no key, there is no section. The same fixture without
+  the mark, with `Http` and no key, shows no section. After `Save key`
+  against dev's `ScriptedResponses` judge origin (19.9 of host), one `POST`
+  with `account: "judge"` from the mod reaches the scripted judge with
+  `Authorization: Bearer <key>`, added by the host; the mod's state, page and
+  views never hold the key.
 - **S64 Never prefilled** (APP-F-86). A provider whose state and `Http`
   grants name `https://judge.example` still shows an empty origin field; the
   fixture's page cannot change it (it has no command, section 14).
