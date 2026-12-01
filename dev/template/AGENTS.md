@@ -55,7 +55,7 @@ Keep `[workspace]` empty and `[lib] crate-type = ["cdylib"]`.
 
 ## The page
 
-Use script files in ui/, with no inline script, CDN or other site.
+Use script files in ui/, with no inline script, CDN or other site; style with ui/drift.css and its rules.
 Load `/watane.js` before app.js. `watane.call("<iface>.<fn>", args)`
 returns a promise for the value or rejects with `code` and `message`.
 For a call without arguments, omit args or pass null.
@@ -64,24 +64,6 @@ Records are JSON objects; option is null or the value; variants are
 `watane.on(handler)` opens the event stream. The handler gets `{type: 'changed'}` when the stream opens
 and after a call that changed data, plus the mod's own events as `{type: 'event', ...}`.
 Re-read on `changed`, as ui/app.js does: `watane.on((message) => { if (message.type === 'changed') read(); });`
-
-## The look
-
-The page uses Drift, the watane house style, from ui/drift.css: keep the link to it and build
-with its tokens (`var(--accent)`, `var(--r)`, ...) and classes (`card`, `pri`, `quiet`, `field`,
-`chip`, `badge`, `track`, `role="switch"`), not new colours or fonts. Change the style only when
-the person asks for a different look; then edit ui/drift.css, which is this mod's own copy.
-
-- One `pri` button per view. A button says what it does: "Remove Reading list", not "OK".
-- Undo over "Are you sure?": apply a change at once and offer Undo. Ask first only for what
-  cannot be undone, and name what is lost.
-- Use the person's words. Keep ids, hashes and versions behind a `<details>` "Technical details".
-- Never colour alone: a switch says On or Off, a badge has a word, an error has words and a fix.
-- Text keeps 4.5:1 contrast and control edges 3:1, in light and dark: use the tokens as they are.
-- Targets are at least 32px high. Every control is a real `button`, `input`, `select` or `a`.
-- Numbers, versions and keys use `class="num"` (Space Mono). One key value per view may use `class="mk"`.
-- Do not draw the app's consent look (an ink double ring with two device words): only the app asks
-  for consent.
 
 ## Try the page without a browser
 

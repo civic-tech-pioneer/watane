@@ -772,6 +772,7 @@ After the replacement no `{{` may remain; a unit test checks this.
 | `ui/index.html` | `template/ui/index.html` |
 | `ui/app.js` | `template/ui/app.js` |
 | `ui/drift.css` | `template/ui/drift.css`: the house style, 4.2 |
+| `ui/fonts/*` | `template/ui/fonts/`: Geist and Space Mono and their licences, 4.2 |
 | `tests/counter.json` (S4) | `template/tests/counter.json` |
 
 `new` writes no `deps.json` (absent means no provider) and no
@@ -964,7 +965,8 @@ with these sections in this order (section 10 joins with its slice):
    that re-reads on `changed`. The JSON form of WIT values (the table of host
    `TECHNICAL.md` 6.9: records as objects, `option` as null or the value,
    variants as `"case"` or `{"case": payload}`, `result` as `{"ok": v}` or
-   `{"err": e}`). A section **The look** follows it (4.2).
+   `{"err": e}`). The same line says to style with `ui/drift.css` and its
+   rules (4.2).
 7. **Try the page without a browser**: use `result.pages[i].url` from
    `serve --json` for `POST /call` with its exact `Origin`, JSON content
    type and `fn`/`args`; responses are `value` or `error`. A headless
@@ -1005,26 +1007,30 @@ and again inside `@media (prefers-color-scheme: dark)` with their dark
 values; the base (ground, aurora, headings, focus ring); the parts (`card`,
 buttons with `pri`, `quiet`, `danger`, `sm`, `field`, `role="switch"`,
 `chip`, `badge`, `track`, `kbd`, `.trails`). The token names and values are
-the ones of `drift.css`; nowhere else repeats them. The sheet names no URL,
-no `@import` and no `@font-face`: the page CSP (host `TECHNICAL.md` 8)
-allows styles and fonts only from the mod's own origin, so the families
-`Geist` and `Space Mono` fall back to the system faces until a mod ships
-the files.
+the ones of `drift.css`; nowhere else repeats them. The page CSP (host
+`TECHNICAL.md` 8) allows styles and fonts only from the mod's own origin,
+so the sheet names no `@import` and no other site: its `@font-face` rules
+load `ui/fonts/Geist.woff2` (variable, 100 to 900), `SpaceMono-Regular.woff2`
+and `SpaceMono-Bold.woff2`, the Latin subsets as Google Fonts serves them,
+with their licences `Geist-OFL.txt` and `SpaceMono-OFL.txt` (SIL OFL 1.1).
+dev writes the fonts byte for byte (`include_bytes!`); other scripts fall
+back to the system faces.
 
 The sheet holds no consent treatment (F-LOOK-4). The new mod owns its copy:
 dev never rewrites `ui/drift.css` after `new`, so a maker may change the
 look (F-LOOK-1).
 
-The template's `AGENTS.md` section **The look** tells the agent to keep the
-link, build with the tokens and classes, change the sheet only when the
-person asks for another look, and keep the rules of F-LOOK-2 and F-LOOK-3:
-one primary button per view, undo over a confirmation, the person's words,
-never colour alone, 32 px targets, numbers in the mono face, no consent
-look.
+The comment at the top of `drift.css` holds the rules the agent keeps, and
+the first line of the template's `AGENTS.md` section The page points to it, within its
+150 lines (4.1): build with the tokens and classes, change the sheet only
+when the person asks for another look, one primary button per view, undo
+over a confirmation, the person's words, never colour alone (F-LOOK-2),
+32 px targets, numbers in the mono face, no consent look (F-LOOK-4).
 
 `tests/it/drift.rs` parses both token blocks and checks each text pair at
 4.5:1 and each control edge at 3:1, and the secondary text on a glass card
-over each aurora colour (F-LOOK-2).
+over each aurora colour (F-LOOK-2), and that each `url()` of the sheet
+names a template font that starts with the `wOF2` signature.
 
 ## 5. Check
 

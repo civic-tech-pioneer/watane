@@ -79,3 +79,16 @@ fn f_look_2_contrast_floors_hold_in_light_and_dark() {
         }
     }
 }
+
+#[test]
+fn f_look_1_every_font_the_sheet_names_ships_in_the_template() {
+    let mut urls = 0;
+    for part in CSS.split("url(\"").skip(1) {
+        let name = &part[..part.find('"').expect("closing quote")];
+        let path = format!("{}/template/ui/{name}", env!("CARGO_MANIFEST_DIR"));
+        let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+        assert_eq!(&bytes[..4], b"wOF2", "{name} is not woff2");
+        urls += 1;
+    }
+    assert_eq!(urls, 3, "Geist, Space Mono regular and bold");
+}

@@ -1,6 +1,19 @@
 /* Drift, the watane house style (dev TECHNICAL 4.2; spec FUNCTIONAL 2.12).
-   Tokens first, then the base and the parts a page uses most. Change it freely: it is your mod's copy.
-   Fonts: Geist and Space Mono when they are installed, else the system faces below. */
+   Tokens first, then the base and the parts a page uses most. It is this mod's own copy: change it
+   only when the person asks for another look. Build with its tokens (var(--accent), var(--r), ...)
+   and classes (card, pri, quiet, danger, field, chip, badge, track, role="switch"), and keep these:
+   - One pri button per view. A button says what it does: "Remove Reading list", not "OK".
+   - Undo over "Are you sure?": apply at once, offer Undo; ask first only for what cannot be undone.
+   - The person's words. Ids, hashes and versions go behind <details> "Technical details".
+   - Never colour alone: a switch says On or Off, a badge has a word, an error has words and a fix.
+   - Text 4.5:1, control edges 3:1, in light and dark: use the tokens as they are.
+   - Targets at least 32px high; real button, input, select and a elements.
+   - Numbers, versions and keys in class="num"; one key value per view may use class="mk".
+   - Do not draw the app's consent look (an ink double ring with two device words).
+   Fonts: Geist and Space Mono (SIL OFL, ui/fonts/), Latin only; other scripts use the system faces. */
+@font-face { font-family: "Geist"; src: url("fonts/Geist.woff2") format("woff2"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "Space Mono"; src: url("fonts/SpaceMono-Regular.woff2") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: "Space Mono"; src: url("fonts/SpaceMono-Bold.woff2") format("woff2"); font-weight: 700; font-style: normal; font-display: swap; }
 :root {
   --bg: #F3F4F8; --surface: #FFFFFF; --surface-2: #ECEEF4;
   --ink: #121528; --muted: #4C5268; --line: #DCDFE8; --line-strong: #7A8096;
