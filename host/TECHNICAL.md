@@ -3311,10 +3311,13 @@ roots, then asks the mach service `com.apple.TrustEvaluationAgent` to complete
 evaluation. For a shell grant with a nonempty `allowedDomains`, the host writes
 `sandbox.network.allowMachLookup: ["com.apple.TrustEvaluationAgent"]`. With an
 empty list it writes no extra mach lookup. The CI probe requires verified HTTPS
-to `example.com` to return 200. Trust evaluation may make AIA or OCSP requests;
-whether those requests stay within the participant's domain list is an accepted
-residual risk of granting the trust evaluation service (S266, #262). The
-darwin-only `listed curl diagnostics` case still prints evidence on each run.
+to `example.com` to return 200. The S266 macOS probe (run 46750114850) also
+evaluated a leaf with an absent issuer through `security verify-cert` inside
+the sandbox. Its AIA `caIssuers` and OCSP URLs named a token-bearing path on
+an unlisted local-interface listener; that listener saw no token-bearing
+request. This holds for the tested `macos-26` trust path, not every possible
+certificate or trust-service behavior. The darwin-only `listed curl
+diagnostics` case still prints evidence on each run.
 The CI probe also runs two negative cases on both systems. `unlisted curl`
 (A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
 omits, must not complete a TLS handshake with that host (no `SSL connection

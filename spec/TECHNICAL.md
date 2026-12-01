@@ -285,10 +285,9 @@ Not protected in the first version:
   until the host's list and the CI pin are bumped (A3.1); Claude follows a
   redirect between hosts that differ only by a leading `www.` (A3.2); the
   refusal of an unlisted host for a sandboxed command rests on a CI probe
-  (A3.4, host 19.3); whether a
-  macOS trust evaluation through `com.apple.TrustEvaluationAgent` makes AIA or
-  OCSP requests outside the listed domains when the list is nonempty (S266);
-  whether a
+  (A3.4, host 19.3); the S266 macOS probe's trust evaluation of an incomplete
+  chain with AIA and OCSP URLs naming an unlisted local listener sent it no
+  token-bearing request (run 46750114850, host 19.3); whether a
   subagent prompt that starts with `/` runs a skill (not probed, V26); a
   duplicate key nested in an ask's `input` is read last-wins, so the ask
   shows the call that will run only while the host serializes the item
