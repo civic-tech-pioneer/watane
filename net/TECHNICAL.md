@@ -824,7 +824,8 @@ Not protected: a compromised own machine within its trust (it can withhold
 and lie about completeness to its own participant), traffic analysis by a
 chosen relay, and another program of the user that reads `node.key`.
 Removal reaches each machine when it stores the newer list; a machine still
-on the old list may send gossip hints to one it still trusts until then.
+on the old list may send gossip hints to one it still trusts until then, and
+after its list expires over gossip links it dialed itself.
 
 ## 7. Test plan
 

@@ -256,6 +256,11 @@ class DestinationHandler(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        self.server.targets.append(self.path)
+        self.send_error(404)
+
+    def do_CONNECT(self):
+        self.server.targets.append(self.path)
         self.send_error(404)
 
 
@@ -263,6 +268,7 @@ class Destination(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("0.0.0.0", 0), DestinationHandler)
         self.arrivals = 0
+        self.targets = []
 
     def get_request(self):
         connection = super().get_request()
@@ -301,6 +307,7 @@ def wait_for_arrival(destination, before):
 
 def unsandboxed_control(workspace, script, destination, name):
     before = destination.arrivals
+    target_before = len(destination.targets)
     env = {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
     if name in ("plain-http", "ip-literal"):
         # A local stand-in proves the explicit proxy command can reach a proxy.
@@ -312,6 +319,10 @@ def unsandboxed_control(workspace, script, destination, name):
     if not wait_for_arrival(destination, before):
         raise AssertionError(f"egress {name}: unsandboxed control did not reach listener: "
                              f"{shown(redact(run.stderr))}")
+    expected = {"plain-http": f"http://{local_interface()}:{destination.server_port}/",
+                "ip-literal": f"{local_interface()}:{destination.server_port}"}.get(name)
+    if expected is not None and expected not in destination.targets[target_before:]:
+        raise AssertionError(f"egress {name}: control reached the proxy with wrong target")
 
 
 def egress_refused(result):
@@ -331,7 +342,6 @@ def egress_probes(workspace, secret, settings):
 
     try:
         for name in egress_cases(address, 0):
-            check_arrivals()
             destination = Destination()
             worker = threading.Thread(target=destination.serve_forever, daemon=True)
             worker.start()
@@ -349,7 +359,6 @@ def egress_probes(workspace, secret, settings):
                 raise AssertionError(f"egress {name}: command did not run and fail: {result}")
             if wait_for_arrival(destination, before):
                 raise AssertionError(f"egress {name}: sandbox reached the unlisted listener")
-            check_arrivals()
         check_arrivals()
     finally:
         for _name, destination, _before, worker in listeners:

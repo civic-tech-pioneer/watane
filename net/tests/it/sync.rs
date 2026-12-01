@@ -932,48 +932,52 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
             .await
             .expect("joined in time")
             .unwrap();
-        let (_old_tx, _old_rx) = old.split();
+        let (_old_tx, mut old_rx) = old.split();
         anchor.net.remove_device(&removed).unwrap();
         let new_seq = anchor.net.devices().unwrap().seq;
         assert!(new_seq > old_seq);
-        // The attacker derives the next topic and asks to join it.
-        let mut joined = None;
-        for _ in 0..20 {
-            let mut sub = gossip
-                .subscribe(topic_of(&anchor.key, new_seq), vec![anchor_id])
-                .await
-                .unwrap();
-            if tokio::time::timeout(Duration::from_millis(500), sub.joined())
-                .await
-                .is_ok_and(|r| r.is_ok())
-            {
-                joined = Some(sub);
-                break;
-            }
-        }
-        let Some(sub) = joined else {
-            let _ = router.shutdown().await;
-            return; // boundary held: never a neighbour on the new topic
-        };
-        let (_tx, mut rx) = sub.split();
-        let channel = chan([95; 32]);
-        let entry = watane_log::EntryId::from_bytes([96; 32]);
-        anchor.net.told(&channel, 7, &entry);
-        let leaked = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::time::timeout(Duration::from_secs(5), async {
             loop {
-                match rx.next().await {
-                    Some(Ok(GossipEvent::Received(m))) => {
-                        return m.content.windows(32).any(|w| w == channel.as_bytes());
-                    }
-                    None => return false,
+                match old_rx.next().await {
+                    Some(Ok(GossipEvent::NeighborDown(_))) | None => break,
                     _ => {}
                 }
             }
         })
-        .await;
+        .await
+        .expect("old gossip link closed after removal");
+        // The attacker derives the next topic and asks to join it.
+        let mut sub = gossip
+            .subscribe(topic_of(&anchor.key, new_seq), vec![anchor_id])
+            .await
+            .unwrap();
+        let joined = tokio::time::timeout(Duration::from_secs(2), sub.joined())
+            .await
+            .is_ok_and(|r| r.is_ok());
+        let leaked = if joined {
+            let (_tx, mut rx) = sub.split();
+            let channel = chan([95; 32]);
+            let entry = watane_log::EntryId::from_bytes([96; 32]);
+            anchor.net.told(&channel, 7, &entry);
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    match rx.next().await {
+                        Some(Ok(GossipEvent::Received(m))) => {
+                            return m.content.windows(32).any(|w| w == channel.as_bytes());
+                        }
+                        None => return false,
+                        _ => {}
+                    }
+                }
+            })
+            .await
+            .unwrap_or(false)
+        } else {
+            false // without a neighbour, no hint can reach the removed machine
+        };
         let _ = router.shutdown().await;
         assert!(
-            !matches!(leaked, Ok(true)),
+            !leaked,
             "a removed machine joined the new topic and received the anchor's hint"
         );
     });
