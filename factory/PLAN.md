@@ -17,19 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S230: guard, the shell grant's unlisted egress variants and the ChatGPT browser flake (#275, #273)
-
-Sketched 2026-12-01 03:50 UTC by Deputy Paper. Builder codex by rule 3 (last two: S228 claude, S229 codex), reviewer claude. Exempt from size: a probe of a possible egress bypass (spec 6) does not wait for the next upkeep slice. Runs beside S229 and shares no file with it. Spec text changes only on a bypass, which goes to the human first, so no spec-check now.
-
-Issues, guards first: #275 (S226 RISK 4: no_proxy, SOCKS, plain http, IP literal, other SNI, other port), #273 (flaky `chatgpt::tests::ac3_a_browser_gone_before_its_page_does_not_fail_or_hold_the_attempt`, Linux).
-
-Outcomes:
-1. In CI on macOS and Linux, a sandboxed command under the shell grant tries an unlisted host by each of the six variants, and each fails without reaching that host (a listener the job controls proves no connection arrived). A variant that reaches it: the PR says so and the slice comes back `BLOCKED` (spec 6; the human decides).
-2. #273's cause is named in the PR and fixed at its cause, or, if it protects polish only, ignored with its cause after one diagnosis (factory/README.md, "Time and value").
-3. The PR body lists `Fixes #275` and `Fixes #273`; CI green on all three OSes.
-
-Touches: `.github/scripts/s220-claude-probe.py`, `.github/workflows/s220-claude-probe.yml`, `app/src/chatgpt.rs` (its tests, and the cause if it lives there). Not `net/`, `host/tests/it/consent.rs` (S229). Protects: *guard* (#275), *polish* or *core* (#273, by its cause). Boundary: spec TECHNICAL 6: the adversary runs on outcome 1.
-
 ### S233: guard, a removed machine stops getting gossip; trusted bytes leave the unknown bucket; the hostile-body flake (#281, #282, #283, #280, #279)
 
 Sketched 2026-12-01 06:05 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S231 claude, S232 codex), reviewer claude. Exempt from size: #281 is a guard on a boundary (net TECHNICAL 6) and does not wait. Runs beside S230 and shares no file with it (S230: `.github/scripts/`, `app/src/`). No spec text change planned, so no spec-check; a limit that must be written into net TECHNICAL 6 instead of fixed comes to the deputy first.
@@ -129,6 +116,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-01 06:19 (Deputy Scissors, S230 r2, rung 1): RISK 4 settled by the probe: all six egress variants refused in CI (Linux, macOS). Accepted R1.1 (the allowlist names a host, not port, SNI or Host; nothing reached the listener) and R1.2 (a half-close right after the sign-in callback waits for the timeout): both are existing behaviour, no check weakened, cheap to undo; spec lines via #286. The probe's late-arrival gap (adversary) is guard #285.
 - 2026-12-01 05:10 (Deputy Paper, S229 r1, rung 1): accepted R1.2 (outgoing wire connections are not in the Gate's registry; data stays protected by the per-request check; same limit as net TECHNICAL 6 "Bounded work") and R1.3 (a long-lived anchor connection may close near list expiry and redials; availability only). Not accepted: R1.1, a removed gossip neighbour keeps receiving own-machine hints (net TECHNICAL 6 protects it): guard issue #281.
 - 2026-12-01 03:43 (Deputy Paper, S226 r1 merge, rung 1): accepted: app/src/chatgpt.rs:874 can show the success page and save the account when a browser opener completes the callback and then returns a late error (needs both; app TECHNICAL 19.1). Not accepted: RISK 4's unprobed egress variants (no_proxy, SOCKS, plain http, IP literal, other SNI or port) to an unlisted host. They stay unrecorded and are probed first (#275, guard); a bypass, or recording them as Not protected, goes to the human. S226 changed no egress code, so the merge adds no exposure.
 - 2026-11-30 23:45 (Deputy Rock, S220 r3 merge): accepted the reviewer's four proposed risks. A3.1: preapproved WebFetch hosts that Claude Code adds after 2.1.330 stay reachable until the host list and the CI pin are bumped. A3.2: Claude follows a `www.` redirect between hosts that are otherwise the same. A3.3: macOS hard links into the workspace are unproven, and the probe runs first in line (#267; a printed secret goes to the human). A3.4: there is no unlisted-curl probe yet (#267). The spec 6 and host 19.3 wording goes with #267. Polish #268.
