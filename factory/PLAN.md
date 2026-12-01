@@ -72,6 +72,18 @@ Outcomes:
 
 Touches: `host/tests/it/` (one new module), fixture mods under the host's test fixtures, `host/TECHNICAL.md` 16. Interfaces: none new (C6 as built).
 
+### S238: fix, a real ChatGPT sign-in fails because the ID token carries no plan (S210 outcome 5)
+
+Sketched 2026-12-01 07:40 UTC by Deputy Scissors, from the human's real sign-in on the Mac: "the ID token did not check: the subject or plan was empty" (app/src/chatgpt.rs:685). Signature, issuer, audience, nonce and the `chatgpt.tokens.use.direct` grant all passed; the plan is display only. Builder claude (rule 4: `app/`, which the Codex cloud cannot build), reviewer codex. Exempt from size: it unblocks S210 outcome 5 and watane-factory JF1-3. Waits for S235 to merge (both edit `app/TECHNICAL.md` 19.1). Deputy decision (rung 1, cheap to undo, no check weakened): the plan is optional.
+
+Outcomes:
+1. With the scripted issuer, an ID token whose `https://api.openai.com/auth` object lacks `chatgpt_plan_type`, or which has no such object, signs in: the account is kept and Settings shows ChatGPT signed in with no plan line. An empty `sub` still fails the check, as do every other check of step 5.
+2. When the plan is missing, the app's local log names the keys present in the verified claims and in the auth object, names only, never a value; no token or claim value reaches a log, item or page (a test shows it).
+3. app TECHNICAL 19.1 step 5 and the Settings words say the plan is shown when the verified claims carry it.
+4. CI green on all three OSes. The deputy then asks the human for a second real sign-in.
+
+Touches: `app/src/chatgpt.rs`, `app/src/words.rs`, the Settings group, `app/tests/it/` (the sign-in tests), `dev/` scripted issuer if it cannot leave out the plan, `app/TECHNICAL.md` 19.1. Protects: *core* (the main line's real sign-in).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -156,6 +168,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-01 07:40 (Deputy Scissors, rung 1): a ChatGPT sign-in whose verified ID token carries no `chatgpt_plan_type` is kept, and Settings shows no plan; `sub` and every check of app 19.1 step 5 stay. Why: the human's real sign-in failed only on the missing plan, which is display only. Undo: require it again. Built by S238.
 - 2026-12-01 06:19 (Deputy Scissors, S230 r2, rung 1): RISK 4 settled by the probe: all six egress variants refused in CI (Linux, macOS). Accepted R1.1 (the allowlist names a host, not port, SNI or Host; nothing reached the listener) and R1.2 (a half-close right after the sign-in callback waits for the timeout): both are existing behaviour, no check weakened, cheap to undo; spec lines via #286. The probe's late-arrival gap (adversary) is guard #285.
 - 2026-12-01 05:10 (Deputy Paper, S229 r1, rung 1): accepted R1.2 (outgoing wire connections are not in the Gate's registry; data stays protected by the per-request check; same limit as net TECHNICAL 6 "Bounded work") and R1.3 (a long-lived anchor connection may close near list expiry and redials; availability only). Not accepted: R1.1, a removed gossip neighbour keeps receiving own-machine hints (net TECHNICAL 6 protects it): guard issue #281.
 - 2026-12-01 03:43 (Deputy Paper, S226 r1 merge, rung 1): accepted: app/src/chatgpt.rs:874 can show the success page and save the account when a browser opener completes the callback and then returns a late error (needs both; app TECHNICAL 19.1). Not accepted: RISK 4's unprobed egress variants (no_proxy, SOCKS, plain http, IP literal, other SNI or port) to an unlisted host. They stay unrecorded and are probed first (#275, guard); a bypass, or recording them as Not protected, goes to the human. S226 changed no egress code, so the merge adds no exposure.
