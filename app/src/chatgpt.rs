@@ -1439,12 +1439,13 @@ mod tests {
     #[tokio::test]
     async fn ac3_a_browser_gone_before_its_page_does_not_fail_or_hold_the_attempt() {
         let issuer = Arc::new(Issuer::start());
+        let seen = Arc::clone(&issuer);
         let account = tokio::time::timeout(
             Duration::from_secs(10),
             attempt(
                 Provider::stand_in(&issuer.url).unwrap(),
                 None,
-                |url| {
+                move |url| {
                     let redirect = reqwest::blocking::Client::builder()
                         .no_proxy()
                         .redirect(reqwest::redirect::Policy::none())
@@ -1463,6 +1464,13 @@ mod tests {
                     let mut socket = std::net::TcpStream::connect(host).unwrap();
                     let target = format!("{}?{}", callback.path(), callback.query().unwrap());
                     write!(socket, "GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+                    // Go away only once the attempt has taken the answer (its token
+                    // exchange reached the issuer), as a real browser waits for its page.
+                    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+                    while seen.token_requests().is_empty() {
+                        assert!(std::time::Instant::now() < deadline, "no token exchange");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
                     socket.shutdown(std::net::Shutdown::Both).unwrap();
                     Ok(())
                 },
