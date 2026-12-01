@@ -30,6 +30,19 @@ Outcomes:
 
 Touches: `net/tests/it/pair.rs`, `net/src/` only where #272's cause lives, `host/tests/it/consent.rs`. Protects: *guard* (#272, trust of a removed machine), *polish* (#271). Boundary: spec TECHNICAL 6 only if #272's cause is in the trust path; then the adversary runs on outcome 1.
 
+### S230: guard, the shell grant's unlisted egress variants and the ChatGPT browser flake (#275, #273)
+
+Sketched 2026-12-01 03:50 UTC by Deputy Paper. Builder codex by rule 3 (last two: S228 claude, S229 codex), reviewer claude. Exempt from size: a probe of a possible egress bypass (spec 6) does not wait for the next upkeep slice. Runs beside S229 and shares no file with it. Spec text changes only on a bypass, which goes to the human first, so no spec-check now.
+
+Issues, guards first: #275 (S226 RISK 4: no_proxy, SOCKS, plain http, IP literal, other SNI, other port), #273 (flaky `chatgpt::tests::ac3_a_browser_gone_before_its_page_does_not_fail_or_hold_the_attempt`, Linux).
+
+Outcomes:
+1. In CI on macOS and Linux, a sandboxed command under the shell grant tries an unlisted host by each of the six variants, and each fails without reaching that host (a listener the job controls proves no connection arrived). A variant that reaches it: the PR says so and the slice comes back `BLOCKED` (spec 6; the human decides).
+2. #273's cause is named in the PR and fixed at its cause, or, if it protects polish only, ignored with its cause after one diagnosis (factory/README.md, "Time and value").
+3. The PR body lists `Fixes #275` and `Fixes #273`; CI green on all three OSes.
+
+Touches: `.github/scripts/s220-claude-probe.py`, `.github/workflows/s220-claude-probe.yml`, `app/src/chatgpt.rs` (its tests, and the cause if it lives there). Not `net/`, `host/tests/it/consent.rs` (S229). Protects: *guard* (#275), *polish* or *core* (#273, by its cause). Boundary: spec TECHNICAL 6: the adversary runs on outcome 1.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
