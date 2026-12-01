@@ -330,6 +330,12 @@ A `mod.invalid` from a pkg `mod-toml` violation whose message starts with
 https URL of the mod's git repository (for example
 https://github.com/<owner>/<slug>), or remove the line`; when the mod's own slug is
 readable from `wit/world.wit`, `<slug>` is that slug.
+A `mod.invalid` from a pkg `mod-toml` violation whose message starts with
+`` `judge` `` (pkg 4.2, S241) gets the fix `Set judge in mod.toml to true only
+for a mod that calls a judge with the account judge and lists its host under
+[http] hosts, or remove the line`. A valid `judge = true` is accepted by
+`check`, `test`, `serve`, `install` and `publish` with no problem, and dev
+keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 
 Warning codes (step 5 first; step 6 adds `new.fork_unavailable`,
 `new.fork_differs` and `publish.fork_unavailable`, 10.4.2): `new.prebuilt_renamed` (a renamed derivative
