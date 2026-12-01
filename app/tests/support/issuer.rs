@@ -66,6 +66,14 @@ pub enum TokenFault {
     AudienceList,
     /// `aud` is a list of the client and another one (refused).
     AudienceListExtra,
+    /// The auth object has no `chatgpt_plan_type`.
+    NoPlan,
+    /// The ID token has no auth object.
+    NoAuth,
+    /// The auth object's `chatgpt_plan_type` is `""`.
+    EmptyPlan,
+    /// The ID token's `sub` is `""`.
+    EmptySub,
 }
 
 /// The client id the stand-in issues to a registration.
@@ -367,10 +375,10 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         now + 300,
         "RS256",
     );
-    let sub = if matches!(fault, TokenFault::OtherSub) {
-        "stand-in-bob"
-    } else {
-        "stand-in-alice"
+    let sub = match fault {
+        TokenFault::OtherSub => "stand-in-bob",
+        TokenFault::EmptySub => "",
+        _ => "stand-in-alice",
     };
     match fault {
         TokenFault::Signature => {}
@@ -388,7 +396,11 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         | TokenFault::RefreshInvalidGrant
         | TokenFault::RefreshNoRotation
         | TokenFault::AudienceList
-        | TokenFault::AudienceListExtra => {}
+        | TokenFault::AudienceListExtra
+        | TokenFault::NoPlan
+        | TokenFault::NoAuth
+        | TokenFault::EmptyPlan
+        | TokenFault::EmptySub => {}
         TokenFault::Issuer => issuer = "different-issuer",
         TokenFault::Audience => audience = "different-client",
         TokenFault::Nonce => nonce = "different-nonce",
@@ -401,14 +413,21 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         _ => json!(audience),
     };
     let header = URL_SAFE_NO_PAD.encode(json!({"alg": algorithm, "kid": "test-key"}).to_string());
-    let claims = URL_SAFE_NO_PAD.encode(
-        json!({
-            "iss": issuer, "aud": audience, "nonce": nonce, "exp": expiry,
-            "sub": sub,
-            "https://api.openai.com/auth": {"chatgpt_plan_type": "plus"},
-        })
-        .to_string(),
-    );
+    let mut claims = json!({
+        "iss": issuer, "aud": audience, "nonce": nonce, "exp": expiry,
+        "sub": sub,
+    });
+    match fault {
+        TokenFault::NoAuth => {}
+        TokenFault::NoPlan => {
+            claims["https://api.openai.com/auth"] = json!({"chatgpt_account_id": "acct"});
+        }
+        TokenFault::EmptyPlan => {
+            claims["https://api.openai.com/auth"] = json!({"chatgpt_plan_type": ""});
+        }
+        _ => claims["https://api.openai.com/auth"] = json!({"chatgpt_plan_type": "plus"}),
+    }
+    let claims = URL_SAFE_NO_PAD.encode(claims.to_string());
     let signed = format!("{header}.{claims}");
     // Publicly committed test fixture key, generated for this stand-in only.
     let key = signature::RsaKeyPair::from_pkcs8(include_bytes!("issuer-test-key.der")).unwrap();

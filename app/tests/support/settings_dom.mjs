@@ -69,6 +69,10 @@ assert.equal(nodes['chatgpt-status'].textContent, 'Signed in with ChatGPT · plu
 refreshed();
 await third;
 
+// A sign-in with no plan shows no separator and no null (S238).
+agentSettingsView({ ...view, chatgpt: { signedIn: true, plan: null, error: null } });
+assert.equal(nodes['chatgpt-status'].textContent, 'Signed in with ChatGPT');
+
 // A sign-out that works lets the view model's error show again.
 current = { ...view, chatgpt: { ...view.chatgpt, error: 'the account file is not private' } };
 const out = nodes['chatgpt-sign-out'].onclick();
