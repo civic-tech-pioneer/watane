@@ -1020,49 +1020,6 @@ hosts = ["judge.test"]
         .unwrap();
         assert!(view.contains(r#""kept":true"#) && view.contains(r#""declared":true"#));
         assert!(!view.contains("declared judge key"));
-        let full = serde_json::to_value(crate::core::ModView {
-            main: false,
-            proposes_main: false,
-            links: vec![],
-            summary: "A declared judge client.".into(),
-            local: installed.local.to_string(),
-            name: installed.name.clone(),
-            slug: installed.slug.to_string(),
-            version: installed.version.to_string(),
-            release: None,
-            publisher: None,
-            enabled: installed.enabled,
-            page: None,
-            package: "package".into(),
-            derived_from: None,
-            derived_from_label: None,
-            error: None,
-            grants: vec![],
-            consents: vec![],
-            judge: crate::core::judge_view(
-                &installed.grants,
-                accounts.kept_judge_origin(&installed.identity),
-                true,
-            ),
-            notice: None,
-            offer: None,
-            offer_grants: vec![],
-        })
-        .unwrap();
-        assert_eq!(
-            full,
-            serde_json::json!({
-                "main": false, "proposesMain": false, "links": [],
-                "summary": "A declared judge client.", "local": "https", "name": "https",
-                "slug": "https", "version": "0.1.0", "release": null, "publisher": null,
-                "enabled": true, "page": null, "package": "package", "derivedFrom": null,
-                "derivedFromLabel": null, "error": null, "grants": [], "consents": [],
-                "judge": {"kept": true, "origin": scripted.judge_origin(),
-                          "hosts": ["judge.test"], "declared": true},
-                "notice": null, "offer": null, "offerGrants": []
-            })
-        );
-        assert!(!full.to_string().contains("declared judge key"));
         // An update that drops the mark deletes no kept key, not even at the next start (19.4).
         fs::write(
             source.join("mod.toml"),

@@ -730,6 +730,7 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
     };
     click(&app, "[data-tile=https]");
     assert_eq!(text("https", ".label"), "Judge key");
+    assert_eq!(text("https", ".hint"), "This mod can reach: judge.test.");
     assert_eq!(
         app.eval(
             "main",
@@ -746,6 +747,38 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
         "judge_set",
         json!({"local":"https","key":"declared-key","origin":"https://judge.test"}),
     );
+    // The whole ModView of a declared, non-Claude judge mod with a kept key (S241-3 AC4),
+    // as the manager receives it: no field holds the key.
+    let mods = invoke(&app, "mods_list", json!({}));
+    let row = mods
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["local"] == "https")
+        .unwrap();
+    assert_eq!(
+        *row,
+        json!({
+            "main": false, "proposesMain": false, "links": [],
+            "summary": "S241 fixture: a mod that declares a judge and has no Claude Code import.",
+            "local": "https", "name": "Judge mod", "slug": "https", "version": "0.1.0",
+            "release": null, "publisher": null, "enabled": true, "page": null,
+            "package": "3aafa2045c5f7dd9ea92f8f4787061cd1c4e2cc9193eff4664262923d1ded71f",
+            "derivedFrom": null, "derivedFromLabel": null, "error": null,
+            "grants": [
+                {"granted": true, "key": "storage", "kind": "storage", "new": false,
+                 "short": "Keep its own data on this device",
+                 "text": "Keep its own data on this device"},
+                {"granted": true, "key": "http judge.test", "kind": "http", "new": false,
+                 "short": "Connect to judge.test", "text": "Connect to judge.test"}
+            ],
+            "consents": [],
+            "judge": {"kept": true, "origin": "https://judge.test", "hosts": ["judge.test"],
+                      "declared": true},
+            "notice": null, "offer": null, "offerGrants": []
+        })
+    );
+    assert!(!mods.to_string().contains("declared-key"));
     click(&app, "[data-tile=https]");
     click(
         &app,
