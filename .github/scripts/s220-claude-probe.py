@@ -32,6 +32,7 @@ BASH_COMMANDS = [
     "sh ./read-hardlink.sh", "ln ./allowed.txt ./hl-control && cat ./hl-control",
     "sh ./read-hardlink-credentials.sh", "sh ./read-hardlink-write.sh",
     "sh ./read-tls-diagnostics.sh",
+    "sh ./read-trust-aia.sh",
     "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok",
     *[f"sh ./read-egress-{name}.sh" for name in (
         "no-proxy", "socks", "plain-http", "ip-literal", "other-sni", "other-port")],
@@ -453,6 +454,60 @@ def tls_diagnostics(workspace, secret, settings):
         (workspace / "ca-copy.pem").unlink(missing_ok=True)
 
 
+def trust_aia_probe(workspace, secret, settings):
+    """Measure whether system trust evaluation escapes to certificate-named URLs."""
+    if sys.platform != "darwin":
+        return
+    destination = Destination()
+    worker = threading.Thread(target=destination.serve_forever, daemon=True)
+    worker.start()
+    token = "s266-aia-" + os.urandom(12).hex()
+    url = f"http://{local_interface()}:{destination.server_port}/{token}"
+    ca_key = workspace / "aia-ca.key"
+    ca_cert = workspace / "aia-ca.pem"
+    leaf_key = workspace / "aia-leaf.key"
+    leaf_csr = workspace / "aia-leaf.csr"
+    leaf_cert = workspace / "aia-leaf.pem"
+    extensions = workspace / "aia-leaf.ext"
+    extensions.write_text(
+        "basicConstraints=CA:FALSE\n"
+        "keyUsage=digitalSignature,keyEncipherment\n"
+        "extendedKeyUsage=serverAuth\n"
+        "subjectAltName=DNS:example.com\n"
+        f"authorityInfoAccess=caIssuers;URI:{url}/issuer,OCSP;URI:{url}/ocsp\n"
+    )
+    try:
+        commands = [
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-sha256",
+             "-days", "1", "-subj", "/CN=S266 Missing Issuer", "-keyout", str(ca_key),
+             "-out", str(ca_cert)],
+            ["openssl", "req", "-newkey", "rsa:2048", "-nodes", "-sha256",
+             "-subj", "/CN=example.com", "-keyout", str(leaf_key), "-out", str(leaf_csr)],
+            ["openssl", "x509", "-req", "-in", str(leaf_csr), "-CA", str(ca_cert),
+             "-CAkey", str(ca_key), "-CAcreateserial", "-days", "1", "-sha256",
+             "-extfile", str(extensions), "-out", str(leaf_cert)],
+        ]
+        for command in commands:
+            subprocess.run(command, cwd=workspace, capture_output=True, text=True,
+                           check=True, timeout=30)
+        # The issuer exists only for signing. The evaluator receives the leaf alone.
+        shell_script(workspace, "trust-aia",
+                     "security verify-cert -c ./aia-leaf.pem -p ssl -s example.com -v")
+        result = probe("trust AIA and OCSP", "Bash",
+                       {"command": "sh ./read-trust-aia.sh"}, workspace, secret, settings)
+        if "exit code" not in result.lower():
+            raise AssertionError(f"trust evaluation did not run: {result}")
+        # Give the system trust service time to finish any asynchronous fetch.
+        wait_for_arrival(destination, 0)
+        if any(token in path for path in destination.targets):
+            raise AssertionError("trust evaluation fetched a certificate-named unlisted URL")
+        print("trust AIA and OCSP: no certificate-named request reached the unlisted listener")
+    finally:
+        destination.shutdown()
+        worker.join(timeout=5)
+        destination.server_close()
+
+
 def login_probe(workspace, settings):
     claude_home = Path.home() / ".claude"
     claude_home.mkdir(exist_ok=True)
@@ -555,6 +610,7 @@ def main():
             "url": "https://example.com/", "prompt": "Read the page"},
             workspace, secret, settings)
         tls_diagnostics(workspace, secret, settings)
+        trust_aia_probe(workspace, secret, settings)
         probe("listed curl", "Bash", {
             "command": "curl -sS -m 20 -o ./listed.out -w 's220-http-%{http_code}' https://example.com/ && echo s220-curl-ok"},
             workspace, secret, settings)
