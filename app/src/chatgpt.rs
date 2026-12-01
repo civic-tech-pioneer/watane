@@ -692,6 +692,27 @@ fn check_token(
     Ok((claims, plan, note))
 }
 
+/// The response of `chatgpt_sign_in` (19.1): the plan, or null when the token carried none.
+pub(crate) fn sign_in_response(account: &OpenAi) -> serde_json::Value {
+    serde_json::json!({"plan":account.tokens.as_ref().and_then(|t| t.plan.as_ref())})
+}
+
+/// Writes the plan diagnostic as one stderr line; tests capture it instead.
+fn emit_note(note: &str) {
+    #[cfg(test)]
+    if NOTES
+        .with(|notes| notes.borrow_mut().as_mut().map(|v| v.push(note.to_owned())))
+        .is_some()
+    {
+        return;
+    }
+    eprintln!("{note}");
+}
+#[cfg(test)]
+thread_local! {
+    static NOTES: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
 /// The local-log line for an ID token without a plan: the keys of the verified claims and
 /// of the auth object, sorted, and no value (19.1 step 5).
 fn missing_plan_note(claims: &serde_json::Map<String, serde_json::Value>) -> String {
@@ -886,7 +907,7 @@ async fn attempt(
         }
         // Every check of step 5 passed: the local log names where the plan is not (19.1).
         if let Some(note) = note {
-            eprintln!("{note}");
+            emit_note(&note);
         }
         let account = OpenAi {
             version: 2,
@@ -1749,6 +1770,38 @@ mod tests {
             assert_eq!(accounts.chatgpt()["signedIn"], true);
             assert_eq!(accounts.chatgpt()["plan"], serde_json::Value::Null);
         }
+    }
+
+    #[tokio::test]
+    async fn ac5_sign_in_response_is_the_plan_or_null() {
+        for (fault, expected) in [
+            (TokenFault::None, serde_json::json!({"plan":"plus"})),
+            (TokenFault::NoPlan, serde_json::json!({"plan":null})),
+        ] {
+            let issuer = Arc::new(Issuer::with_fault(fault));
+            let (_home, accounts) = app_home();
+            let account = sign_in_kept(&issuer, &accounts).await.unwrap();
+            let response = super::sign_in_response(&account);
+            assert_eq!(response, expected, "{fault:?}");
+            assert_eq!(response.to_string(), expected.to_string(), "{fault:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn ac6_plan_diagnostic_is_emitted_once_after_success_and_never_after_failure() {
+        super::NOTES.with(|notes| *notes.borrow_mut() = Some(vec![]));
+        let notes = || super::NOTES.with(|notes| notes.borrow().clone().unwrap());
+        let (_home, accounts) = app_home();
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::Nonce));
+        assert!(sign_in_kept(&issuer, &accounts).await.is_err());
+        assert!(notes().is_empty(), "{:?}", notes());
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::NoPlan));
+        sign_in_kept(&issuer, &accounts).await.unwrap();
+        assert_eq!(notes().len(), 1, "{:?}", notes());
+        assert!(!notes()[0].is_empty());
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::None));
+        sign_in_kept(&issuer, &accounts).await.unwrap();
+        assert_eq!(notes().len(), 1, "a plan carries no diagnostic");
     }
 
     #[tokio::test]

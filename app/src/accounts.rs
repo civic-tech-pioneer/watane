@@ -1020,6 +1020,49 @@ hosts = ["judge.test"]
         .unwrap();
         assert!(view.contains(r#""kept":true"#) && view.contains(r#""declared":true"#));
         assert!(!view.contains("declared judge key"));
+        let full = serde_json::to_value(crate::core::ModView {
+            main: false,
+            proposes_main: false,
+            links: vec![],
+            summary: "A declared judge client.".into(),
+            local: installed.local.to_string(),
+            name: installed.name.clone(),
+            slug: installed.slug.to_string(),
+            version: installed.version.to_string(),
+            release: None,
+            publisher: None,
+            enabled: installed.enabled,
+            page: None,
+            package: "package".into(),
+            derived_from: None,
+            derived_from_label: None,
+            error: None,
+            grants: vec![],
+            consents: vec![],
+            judge: crate::core::judge_view(
+                &installed.grants,
+                accounts.kept_judge_origin(&installed.identity),
+                true,
+            ),
+            notice: None,
+            offer: None,
+            offer_grants: vec![],
+        })
+        .unwrap();
+        assert_eq!(
+            full,
+            serde_json::json!({
+                "main": false, "proposesMain": false, "links": [],
+                "summary": "A declared judge client.", "local": "https", "name": "https",
+                "slug": "https", "version": "0.1.0", "release": null, "publisher": null,
+                "enabled": true, "page": null, "package": "package", "derivedFrom": null,
+                "derivedFromLabel": null, "error": null, "grants": [], "consents": [],
+                "judge": {"kept": true, "origin": scripted.judge_origin(),
+                          "hosts": ["judge.test"], "declared": true},
+                "notice": null, "offer": null, "offerGrants": []
+            })
+        );
+        assert!(!full.to_string().contains("declared judge key"));
         // An update that drops the mark deletes no kept key, not even at the next start (19.4).
         fs::write(
             source.join("mod.toml"),
@@ -1041,6 +1084,113 @@ hosts = ["judge.test"]
             accounts.kept_judge_origin(&updated.identity),
             Some(scripted.judge_origin())
         );
+    }
+
+    #[tokio::test]
+    async fn ac3_s247_judge_set_saves_for_an_eligible_declared_mod_and_refuses_otherwise() {
+        use std::pin::Pin;
+        use watane_host::{
+            AccountSource, Answer, Confirm, Host, InstallRequest, Limits, LocalName, Mode,
+            Requester,
+        };
+
+        struct JudgeConfirm(Arc<Accounts>);
+        impl Confirm for JudgeConfirm {
+            fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+                Box::pin(async { Answer::Approve { withhold: vec![] } })
+            }
+            fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
+                Some(Arc::new(Source(Arc::clone(&self.0))))
+            }
+        }
+
+        let origin = "https://judge.test";
+        let local = LocalName::parse("https").unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
+        // (mark line, withdraw Http, the refusal or None when the key is saved)
+        let cases = [
+            ("judge = true\n", false, None),
+            (
+                "judge = true\n",
+                true,
+                Some("This mod cannot use a judge key: it needs permission to connect to a judge."),
+            ),
+            (
+                "",
+                false,
+                Some(
+                    "This mod cannot use a judge key: it needs a judge mark (judge = true in its mod.toml) or permission to use Claude Code.",
+                ),
+            ),
+            (
+                "",
+                true,
+                Some(
+                    "This mod cannot use a judge key: it needs a judge mark (judge = true in its mod.toml) or permission to use Claude Code and permission to connect to a judge.",
+                ),
+            ),
+        ];
+        for (mark, withdraw, refusal) in cases {
+            let home = tempfile::tempdir().unwrap();
+            let accounts = Arc::new(Accounts::new(home.path()));
+            let workspace = tempfile::tempdir().unwrap();
+            let source = workspace.path().join("https");
+            fs::create_dir_all(source.join("wit/deps/watane-host")).unwrap();
+            for file in [
+                "logic.wasm",
+                "wit/world.wit",
+                "wit/deps/watane-host/host.wit",
+            ] {
+                fs::copy(fixture.join(file), source.join(file)).unwrap();
+            }
+            fs::write(
+                source.join("mod.toml"),
+                format!(
+                    "name = \"https\"\nsummary = \"A judge client.\"\n{mark}\n[http]\nhosts = [\"judge.test\"]\n"
+                ),
+            )
+            .unwrap();
+            let host = Host::open(
+                home.path(),
+                Mode::Home {
+                    app: Some(Arc::new(JudgeConfirm(Arc::clone(&accounts)))),
+                },
+                Limits::default(),
+            )
+            .unwrap();
+            fs::create_dir(home.path().join("app")).unwrap();
+            let plan = host
+                .plan(vec![watane_host::Source::Folder(source)])
+                .unwrap();
+            host.install(plan, Requester::App).await.unwrap();
+            if withdraw {
+                let grant = host
+                    .get(&local)
+                    .unwrap()
+                    .grants
+                    .into_iter()
+                    .find(|g| matches!(g.grant, watane_host::watane_pkg::Grant::Http { .. }))
+                    .unwrap()
+                    .grant;
+                host.revoke(&local, &grant).unwrap();
+            }
+            let identity = host.get(&local).unwrap().identity;
+            let file = home.path().join("app/accounts/judge/local__https.json");
+            let result = crate::core::store_judge(&host, &accounts, &local, "the key", origin);
+            match refusal {
+                None => {
+                    result.unwrap();
+                    assert!(file.exists(), "{mark:?} {withdraw}");
+                    assert_eq!(accounts.kept_judge_origin(&identity), Some(origin.into()));
+                }
+                Some(words) => {
+                    let error = result.unwrap_err();
+                    assert_eq!((error.code, error.message.as_str()), ("bad_input", words));
+                    assert!(!file.exists(), "{mark:?} {withdraw}");
+                }
+            }
+        }
     }
 
     #[tokio::test]

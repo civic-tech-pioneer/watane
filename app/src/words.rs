@@ -3,6 +3,7 @@
 
 use crate::consent::{AgentWhat, Asker, ConsentLine, GrantKind, GrantLine, Party};
 use std::collections::BTreeMap;
+use watane_host::GrantState;
 use watane_host::watane_pkg::{Grant, Provider};
 #[derive(Default)]
 pub struct Parties {
@@ -518,6 +519,21 @@ pub(crate) fn sign_denied(kind: &str, target: &str) -> String {
         _ => unreachable!("known signing command"),
     };
     format!("You denied {verb} {target}; nothing was signed.")
+}
+
+/// What a mod lacks to enter or replace a judge key, in order, joined with ` and ` (19.4);
+/// empty when it lacks nothing. The page builds the same list.
+pub fn judge_missing(grants: &[GrantState], declared: bool) -> String {
+    let granted = |test: fn(&Grant) -> bool| grants.iter().any(|g| g.granted && test(&g.grant));
+    let mut missing = Vec::new();
+    if !declared && !granted(|g| matches!(g, Grant::ClaudeCode | Grant::ClaudeCodeShell)) {
+        missing
+            .push("a judge mark (judge = true in its mod.toml) or permission to use Claude Code");
+    }
+    if !granted(|g| matches!(g, Grant::Http { .. })) {
+        missing.push("permission to connect to a judge");
+    }
+    missing.join(" and ")
 }
 
 #[cfg(test)]

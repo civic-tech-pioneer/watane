@@ -517,7 +517,7 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
     assert_eq!(refusal["code"], "bad_input");
     assert_eq!(
         refusal["message"],
-        "This provider cannot reach https://unlisted.test. Choose one of the addresses this provider can reach (judge.test). The port must match too."
+        "This mod cannot reach https://unlisted.test. Choose one of the addresses this mod can reach (judge.test). The port must match too."
     );
     assert_eq!(
         refuse_save("claude", "https://judge.test")["code"],
@@ -564,7 +564,7 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
         &app,
         "main",
         &format!(
-            "({query})('.judge-feedback').textContent === 'This provider cannot reach https://judge.test:8443. Choose one of the addresses this provider can reach (judge.test). The port must match too.'"
+            "({query})('.judge-feedback').textContent === 'This mod cannot reach https://judge.test:8443. Choose one of the addresses this mod can reach (judge.test). The port must match too.'"
         ),
     );
     assert_eq!(evaluate("q('.judge-save').disabled"), true);
@@ -649,18 +649,18 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
             "main",
             &format!(
                 "({query})('.hint')?.textContent === {}",
-                json!(format!(
-                    "To replace the key, this provider needs {permission}."
-                ))
+                json!(format!("To replace the key, this mod needs {permission}."))
             ),
         );
     };
-    missing("permission to use Claude Code");
+    missing("a judge mark (judge = true in its mod.toml) or permission to use Claude Code");
     click(
         &app,
         r#"section[data-local=judge-provider] [data-key="http judge.test"] .sw"#,
     );
-    missing("permission to use Claude Code and permission to connect to a judge");
+    missing(
+        "a judge mark (judge = true in its mod.toml) or permission to use Claude Code and permission to connect to a judge",
+    );
     click(
         &app,
         "section[data-local=judge-provider] [data-key=claude-code] .sw",
@@ -759,7 +759,7 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
     until(
         &app,
         "main",
-        "document.querySelector('section[data-local=https] .judge .hint')?.textContent === 'To replace the key, this provider needs permission to connect to a judge.'",
+        "document.querySelector('section[data-local=https] .judge .hint')?.textContent === 'To replace the key, this mod needs permission to connect to a judge.'",
     );
     assert_eq!(
         text("https", ".judge-kept"),

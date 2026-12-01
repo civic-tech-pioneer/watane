@@ -102,7 +102,7 @@ pub(crate) async fn chatgpt_sign_in(
         },
     )
     .await?;
-    let plan = json!({"plan":account.tokens.as_ref().and_then(|t| t.plan.as_ref())});
+    let plan = crate::chatgpt::sign_in_response(&account);
     drop(attempt);
     Ok(plan)
 }
