@@ -9,7 +9,7 @@ blind_agree: true
 rounds: 1
 codex: local
 outcome: concluded
-human: pending
+human: narrowed
 ---
 
 # D005: the pkg manifest mark for a mod that declares a judge (S241, collective-stack P11)
@@ -120,3 +120,12 @@ Positions: blind: claude O1, codex O1; r1: not run (blind agreement, each other 
 
 # Outcome
 Concluded O1. Corrections to the S241 draft (Codex): eligibility exactly `can_enter_or_replace = granted_http && (declared_judge || granted_claude)`, `show_section = kept_key || can_enter_or_replace`, applied to saving keys too; absent or false is no declaration and revokes nothing; pkg must not claim identical release bodies (manifest bytes change the package id and size), only an unchanged release schema and existing golden fixtures; S63b separates Http withdrawn with a kept key (removal and missing permission shown) from no Http and no key (no section); 19.4's showing contract uses `declared` consistently and states reader compatibility.
+
+
+# Human (2026-12-01, relayed by the sync session to Deputy Rock)
+
+Veto of the general mark, narrowed. The human: "Shouldn't this just have been handled by a judge capability with a WIT interface contract that we give a grant on?" and "I was thinking more in terms of a Jev mod, so that we didn't have to change the host than then other mods can be granted access to the Jev mod."
+
+The mark `judge = true` stays, but only means "this mod keeps a judge key, show its key section". It is for the one key-holding judge mod (the Jev mod), grants nothing, and no consumer carries it. Consumers import `mods:jev/judge` and get the `Call { interface, provider }` grant (pkg 4.5): shown at install, withdrawable; they hold no key and no account. Host unchanged.
+
+Root cause noted by the sync session: the ledger part P11 stated a mechanism ("a pkg manifest mark", "Host unchanged") instead of the demand, and this frame quoted it as a clause, which anchored both sides.
