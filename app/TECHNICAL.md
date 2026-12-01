@@ -175,7 +175,7 @@ no interface, host or provider.
 | Grant | `kind` | `text` |
 |---|---|---|
 | claude-code (step 11) | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
-| claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders and needed system files. Programs and WebFetch reach only domains you allow; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
+| claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
 
 - `{host}` is the host name as `mod.toml` writes it.
 - `{interface}` is the interface as `pkg` writes it, for example
@@ -2526,7 +2526,9 @@ and HTTP dependency set. `reqwest` 0.12 remains a test dependency.
 
 Settings gets a group `ChatGPT` (5.3). It shows `Not signed in` and a button
 `Sign in with ChatGPT`, or `Signed in with ChatGPT` with the plan and a button
-`Sign out`. The sign-in is the OpenID Connect code flow, for a native app, of a
+`Sign out`. While an attempt runs the status reads `Finish signing in in your
+browser.` and no earlier error shows; an attempt that ends in an error shows the
+error with `Not signed in`, never beside the waiting line. The sign-in is the OpenID Connect code flow, for a native app, of a
 client that OpenAI issues to this install on its first sign-in: OpenAI's
 self-serve registration for locally run open-source apps (developers.openai.com,
 "Sign in with ChatGPT", token sharing for open-source apps). Nobody registers
@@ -2549,7 +2551,10 @@ another `client_id` ends the attempt `ChatGPT answered for another client.` and
 writes nothing; one with none uses the kept id. The issued id belongs to the
 ChatGPT account that registered it (`sub`): an ID token for another `sub` ends
 the attempt `the ID token did not check: another ChatGPT account` (one ChatGPT
-account per install, a known limit).
+account per install, a known limit). On a registration the callback's `client_id` is
+only a claim: when the token endpoint refuses the exchange for it, the attempt ends
+`ChatGPT answered for another client.` too, and the file stays as it was (absent, or
+byte for byte): no issued id is kept.
 
 1. **Start** (`chatgpt_sign_in`, one attempt at a time; a second call while one
    runs is `unavailable`). The app reads OpenAI's discovery document (the
@@ -2570,9 +2575,12 @@ account per install, a known limit).
    each. The app opens it in the participant's browser with `open::that`, from
    Rust.
 3. **Answer.** The listener takes the query of the one matching request and
-   shows a plain page, `You can return to watane.` It accepts the answer only
+   shows a plain page. It accepts the answer only
    when `state` equals the random value (compared in constant time), `code`
-   is present and the `client_id` rule above holds; `error` ends the attempt
+   is present and the `client_id` rule above holds, and then the page says
+   `You can return to watane.`; for any other answer (`error`, another `state`,
+   another client, no code) it says `Sign-in did not finish. Return to watane to
+   see why.` Settings shows the cause. `error` ends the attempt
    `sign-in refused: <error>` (`access_denied` when the participant does not
    allow watane). It does not log the query.
 4. **Exchange.** The app posts `grant_type=authorization_code`, the code, the
@@ -2604,8 +2612,14 @@ account per install, a known limit).
               "expires_at": 1795305600000, "plan": "plus" } }
 ```
 
+After a refused refresh the file reads
+`{ "version": 2, "host_id": "...", "client_id": "...", "sub": "...", "tokens": null,
+"signed_out": "refused" }`.
+
 `expires_at` is ms since the Unix epoch, from the token answer. `tokens` is
-`null` when signed out: the registration (`host_id`, `client_id`, `sub`) outlives
+`null` when signed out; `signed_out` is optional, `"refused"` only, written with
+`tokens: null` by a refresh the issuer refused and by nothing else (a sign-out
+and a sign-in write none; a file without it reads as before). The registration (`host_id`, `client_id`, `sub`) outlives
 a sign-out. A file with an unknown `version` (also a version 1 file of an
 earlier watane, which has no registration), bad JSON or a mode wider than 0600
 is not used: the account reads `Not signed in` and the cause shows in Settings
@@ -2623,8 +2637,9 @@ to check), writes the new file as above before it returns the token, and keeps
 the old refresh token when the answer holds none (OpenAI rotates it: the new one
 replaces the old). So two calls never refresh twice and never use a refresh
 token twice. A refresh the issuer refuses (`invalid_grant`) sets `tokens` to
-`null`, and the account reads `Signed out: OpenAI no longer accepts this sign-in.
-Sign in again.`; the call returns `AccountError::NoAccount`. A network error
+`null` and `signed_out` to `"refused"`, and the account reads `Signed out: OpenAI no
+longer accepts this sign-in. Sign in again.` until the next sign-in or sign-out, also
+after the app restarts; the call returns `AccountError::NoAccount`. A network error
 keeps the file and fails that call only, with the error `unavailable` (never
 `no-account`, which means no sign-in): the call returns host's `AccountError::Unavailable(<cause>)`, and the host ends that stream `failed("account unavailable: <m>")` (host 19.4).
 A mod reads `<cause>` (it is in the stream's outcome), so it names only the kind of failure (a

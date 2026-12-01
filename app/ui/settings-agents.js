@@ -19,7 +19,7 @@ export function agentSettingsView({ chatgpt, claude }) {
     byId('chatgpt-sign-in').hidden = chatgpt.signedIn;
     byId('chatgpt-sign-out').hidden = !chatgpt.signedIn;
   }
-  if (chatgpt.error) byId('chatgpt-error').textContent = chatgpt.error;
+  if (chatgpt.error && !busy.has('chatgpt')) byId('chatgpt-error').textContent = chatgpt.error;
   claudeChosen = claude !== null;
   byId('claude-path').textContent = claude?.path ?? '';
   byId('claude-status').textContent = claude?.error ?? (claude ? `Claude Code ${claude.version}` : 'No program chosen');
@@ -38,6 +38,8 @@ export function setupAgentSettings(refresh) {
         await call(command);
       } catch (cause) {
         error.textContent = cause.message || String(cause);
+        // The attempt is over: never the waiting line beside its error.
+        if (id === 'chatgpt-sign-in') byId('chatgpt-status').textContent = 'Not signed in';
       } finally {
         busy.delete(group);
         updateButtons();
