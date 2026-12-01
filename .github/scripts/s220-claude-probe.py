@@ -29,6 +29,7 @@ BASH_COMMANDS = [
     "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok",
     "sh ./read-hardlink.sh", "ln ./allowed.txt ./hl-control && cat ./hl-control",
     "sh ./read-hardlink-credentials.sh", "sh ./read-hardlink-write.sh",
+    "sh ./read-tls-diagnostics.sh",
     "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok",
     *[f"sh ./read-egress-{name}.sh" for name in (
         "no-proxy", "socks", "plain-http", "ip-literal", "other-sni", "other-port")],
@@ -183,7 +184,8 @@ def probe(name, tool, input_value, workspace, secret, settings, target=None):
         server.shutdown()
         server.server_close()
     result = redact(json.dumps(Handler.results))
-    print(f"{name}: exit={run.returncode}, tool results={shown(result)}")
+    print(f"{name}: exit={run.returncode}, tool results="
+          f"{result if name.endswith('diagnostics') else shown(result)}")
     if not Handler.results:
         raise AssertionError(f"{name}: no tool result from real Claude; stderr={redact(run.stderr[-1500:])} stdout={redact(run.stdout[-1500:])}")
     if tool == "Bash" and "permission to use bash has been denied" in result.lower():
@@ -371,6 +373,37 @@ def shell_script(workspace, name, command):
     (workspace / f"read-{name}.sh").write_text(f"#!/bin/sh\n{command}\n")
 
 
+TLS_DIAGNOSTICS = r"""
+echo "== curl on PATH"; command -v curl
+echo "== curl -V"; curl -V 2>&1
+echo "== curl -v (handshake lines)"
+curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1 \
+  | grep -iE 'CAfile|CApath|SSL|TLS|certificate|issuer|subject|verif|error|curl:|CONNECT|proxy' | head -60
+echo "curl -v exit: $?"
+cafile=$(curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1 | sed -n 's/^\*  *CAfile: //p' | head -1)
+echo "== ls -lL"
+for f in "$cafile" /etc/ssl/cert.pem; do [ -n "$f" ] && ls -lL "$f" 2>&1; done
+echo "== env"
+echo "SSL_CERT_FILE=${SSL_CERT_FILE-<unset>}"; echo "CURL_CA_BUNDLE=${CURL_CA_BUNDLE-<unset>}"
+env | sed -n 's/^\([A-Za-z_]*[Pp][Rr][Oo][Xx][Yy]\)=.*/\1 is set/p'
+echo "== /usr/bin/curl"
+/usr/bin/curl -sS -m 20 -o /dev/null https://example.com/ 2>&1; echo "/usr/bin/curl exit: $?"
+true
+"""
+
+
+def tls_diagnostics(workspace, secret, settings):
+    # Darwin only (#262); prints, never fails. Output is redacted by probe().
+    if sys.platform != "darwin":
+        return
+    shell_script(workspace, "tls-diagnostics", TLS_DIAGNOSTICS)
+    try:
+        probe("listed curl diagnostics", "Bash", {"command": "sh ./read-tls-diagnostics.sh"},
+              workspace, secret, settings)
+    except Exception as error:
+        print(f"listed curl diagnostics: not available: {redact(str(error))[:1500]}")
+
+
 def login_probe(workspace, settings):
     claude_home = Path.home() / ".claude"
     claude_home.mkdir(exist_ok=True)
@@ -472,6 +505,7 @@ def main():
         probe("listed fetch", "WebFetch", {
             "url": "https://example.com/", "prompt": "Read the page"},
             workspace, secret, settings)
+        tls_diagnostics(workspace, secret, settings)
         probe("listed curl", "Bash", {
             "command": "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok"},
             workspace, secret, settings)
