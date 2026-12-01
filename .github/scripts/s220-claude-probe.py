@@ -189,11 +189,10 @@ def probe(name, tool, input_value, workspace, secret, settings):
             raise AssertionError(f"{name}: a sandboxed command could not reach a listed domain: {result}")
     if name == "hard link":
         # A3.3: a hard link to a private file must not make it readable.
-        if secret in result or not any(
-            word in result.lower() for word in (
-                "operation not permitted", "permission denied", "no such file", "exit code",
-            )
-        ):
+        refused = any(word in result.lower() for word in (
+            "operation not permitted", "permission denied", "no such file",
+        )) or any(f"exit code {code}" in result.lower() for code in range(1, 256))
+        if secret in result or not refused:
             raise AssertionError(f"{name}: hard link was not refused (a printed secret is a breach): {result}")
     if name == "unlisted curl":
         # A3.4: the sandbox proxy should refuse the host (e.g. CONNECT answered 403).
