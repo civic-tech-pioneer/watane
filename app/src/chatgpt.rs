@@ -697,7 +697,7 @@ fn exchange(
     client_id: &str,
     registering: bool,
 ) -> Result<(String, Tokens), CmdError> {
-    let response = agent.post(discovery.token.as_str()).send_form([
+    let mut response = agent.post(discovery.token.as_str()).send_form([
         ("grant_type", "authorization_code"),
         ("code", code),
         ("redirect_uri", attempt.redirect.as_str()),
@@ -705,7 +705,6 @@ fn exchange(
         ("resource", RESOURCE),
         ("code_verifier", attempt.verifier.as_str()),
     ]);
-    let mut response = response;
     // A registration's callback client is only a claim: `invalid_client` (RFC 6749 5.2)
     // says the issuer never issued it, and no issued id is kept (19.1).
     if registering
@@ -1282,9 +1281,19 @@ mod tests {
         let issuer = Arc::new(Issuer::start());
         let (_home, accounts) = app_home();
         sign_in_kept(&issuer, &accounts).await.unwrap();
-        issuer.set_fault(TokenFault::ExchangeInvalidGrant);
+        for fault in [
+            TokenFault::ExchangeInvalidGrant,
+            TokenFault::ExchangeInvalidClient,
+        ] {
+            issuer.set_fault(fault);
+            let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
+            assert_eq!(error.message, generic, "{fault:?} kept");
+        }
+        // A 401 `invalid_client` on a registration names another client too.
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::ExchangeInvalidClient));
+        let (_home, accounts) = app_home();
         let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
-        assert_eq!(error.message, generic);
+        assert_eq!(error.message, "ChatGPT answered for another client.");
     }
 
     #[tokio::test]
