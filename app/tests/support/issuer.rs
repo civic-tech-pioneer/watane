@@ -52,6 +52,8 @@ pub enum TokenFault {
     ExchangeInvalidGrant,
     /// The token endpoint answers a first sign-in's exchange with a 500.
     ExchangeServerError,
+    /// The token endpoint refuses any exchange with a 401 `invalid_client`.
+    ExchangeInvalidClient,
     /// The authorization answer carries another `state`.
     WrongState,
     /// An ID token for another `sub`.
@@ -304,6 +306,13 @@ async fn token(
         TokenFault::ExchangeServerError => {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
+        TokenFault::ExchangeInvalidClient => {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(json!({"error": "invalid_client"})),
+            )
+                .into_response();
+        }
         _ => {}
     }
     if matches!(fault, TokenFault::OtherClient) && form["client_id"] != auth.issued {
@@ -374,6 +383,7 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         | TokenFault::WrongState
         | TokenFault::ExchangeInvalidGrant
         | TokenFault::ExchangeServerError
+        | TokenFault::ExchangeInvalidClient
         | TokenFault::OtherSub
         | TokenFault::RefreshInvalidGrant
         | TokenFault::RefreshNoRotation
