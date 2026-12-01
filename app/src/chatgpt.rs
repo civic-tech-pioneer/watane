@@ -1463,9 +1463,11 @@ mod tests {
                     let mut socket = std::net::TcpStream::connect(host).unwrap();
                     let target = format!("{}?{}", callback.path(), callback.query().unwrap());
                     write!(socket, "GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
-                    // The request has been written; close before waiting for its page.
-                    // The attempt must still consume the callback and finish sign-in.
-                    let _ = socket.shutdown(std::net::Shutdown::Both);
+                    // Half-close after sending the callback. On Windows, shutting down
+                    // both directions can reset a socket whose response has not arrived,
+                    // discarding the request before the listener handles it. The browser
+                    // still leaves before the page; the attempt must finish sign-in.
+                    socket.shutdown(std::net::Shutdown::Write).unwrap();
                     Ok(())
                 },
                 async |_| Ok(()),
