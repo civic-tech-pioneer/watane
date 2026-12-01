@@ -17,20 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S226: guard, the shell grant's open sandbox probes and S220's polish (#267, #268, #255)
-
-Sketched 2026-11-30 23:58 UTC by Deputy Rock. Builder claude by rule 3 (last two: S225 codex, S224 claude), reviewer codex. Exempt from size: a probe of a possible secret leak (outcome 2 of S220, spec 6) does not wait for the next upkeep slice. It runs beside S225 and shares no file with it.
-
-Issues, guards first: #267 (A3.3, macOS hard link out of the workspace; A3.4, unlisted curl; the A3.1 and A3.2 wording in spec 6 "Not protected" and host 19.3), #268 (S220 r3 polish P3.1 to P3.4), #255 (S210 sign-in error and status wording).
-
-Outcomes:
-1. In CI on macOS and Linux, a sandboxed `sh -c 'ln <private>/secret.txt ./hl && cat ./hl'` fails without printing the secret. If it prints the secret, the PR says so and the slice comes back `BLOCKED`: that goes to the human (spec 6).
-2. In CI, a sandboxed `curl` to an unlisted host fails without TLS reaching that host, on both OSes.
-3. Spec 6 "Not protected" and host 19.3 name A3.1, A3.2 and A3.4, as the S220 Deputy decision words them.
-4. The work of #268 and #255 is done. The PR body lists `Fixes #267`, `Fixes #268` and `Fixes #255`, and CI is green on all three OSes.
-
-Touches: `.github/scripts/s220-claude-probe.py` and the probe jobs, `spec/TECHNICAL.md` 6, `host/TECHNICAL.md` 19.3, `host/src/agent/claude/` (tests), `app/src/words.rs`, `app/FUNCTIONAL.md`, `app/TECHNICAL.md`, `app/tests/it/agent.rs` (outside `host/tests/it/consent.rs` and `app/tests/it/look.rs`, which S225 edits). Protects: *guard* (#267), *polish* (#268, #255). Boundary: spec TECHNICAL 6. The adversary runs on outcomes 1 and 2.
-
 ### S229: upkeep, the pair trust flake and the consent clock check (#272, #271)
 
 Sketched 2026-12-01 03:45 UTC by Deputy Paper. Builder codex by rule 3 (last two: S226 claude, S228 claude), reviewer claude. Exempt from size: upkeep lane. Runs beside S226 and shares no file with it; #273 (`app/src` chatgpt test) waits, since S226 edits `app/src`. No spec text changes, so no spec-check.
@@ -128,6 +114,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-01 03:43 (Deputy Paper, S226 r1 merge, rung 1): accepted: app/src/chatgpt.rs:874 can show the success page and save the account when a browser opener completes the callback and then returns a late error (needs both; app TECHNICAL 19.1). Not accepted: RISK 4's unprobed egress variants (no_proxy, SOCKS, plain http, IP literal, other SNI or port) to an unlisted host. They stay unrecorded and are probed first (#275, guard); a bypass, or recording them as Not protected, goes to the human. S226 changed no egress code, so the merge adds no exposure.
 - 2026-11-30 23:45 (Deputy Rock, S220 r3 merge): accepted the reviewer's four proposed risks. A3.1: preapproved WebFetch hosts that Claude Code adds after 2.1.330 stay reachable until the host list and the CI pin are bumped. A3.2: Claude follows a `www.` redirect between hosts that are otherwise the same. A3.3: macOS hard links into the workspace are unproven, and the probe runs first in line (#267; a printed secret goes to the human). A3.4: there is no unlisted-curl probe yet (#267). The spec 6 and host 19.3 wording goes with #267. Polish #268.
 
 - 2026-11-30 (Deputy Paper, S218 merge, rung 1): accepted (test-only, needs two losses together): the causes guards keep a test-chosen port with one bind retry, so a double loss stays possible; piped stderr is read after the child exits (doc comment says so). Undo: a port from the server itself.
