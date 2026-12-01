@@ -771,6 +771,7 @@ After the replacement no `{{` may remain; a unit test checks this.
 | `logic/src/lib.rs` | `template/logic/src/lib.rs` |
 | `ui/index.html` | `template/ui/index.html` |
 | `ui/app.js` | `template/ui/app.js` |
+| `ui/drift.css` | `template/ui/drift.css`: the house style, 4.2 |
 | `tests/counter.json` (S4) | `template/tests/counter.json` |
 
 `new` writes no `deps.json` (absent means no provider) and no
@@ -963,7 +964,7 @@ with these sections in this order (section 10 joins with its slice):
    that re-reads on `changed`. The JSON form of WIT values (the table of host
    `TECHNICAL.md` 6.9: records as objects, `option` as null or the value,
    variants as `"case"` or `{"case": payload}`, `result` as `{"ok": v}` or
-   `{"err": e}`).
+   `{"err": e}`). A section **The look** follows it (4.2).
 7. **Try the page without a browser**: use `result.pages[i].url` from
    `serve --json` for `POST /call` with its exact `Origin`, JSON content
    type and `fn`/`args`; responses are `value` or `error`. A headless
@@ -993,6 +994,37 @@ with these sections in this order (section 10 joins with its slice):
    "read `errors[].fix`; for `build.compile` read `file` and `line`".
 12. **Rules**: do not ask questions; finish with a passing
     `watane-dev test --json`, then `watane-dev serve --json`.
+
+### 4.2 The house style
+
+Realises: F-LOOK-1, F-LOOK-2, F-LOOK-3, F-LOOK-4 (for a new mod), F-MAKE-1.
+
+`template/ui/drift.css` is Drift, the house style, and `ui/index.html` links
+it. It holds, in this order: the tokens on `:root` with their light values
+and again inside `@media (prefers-color-scheme: dark)` with their dark
+values; the base (ground, aurora, headings, focus ring); the parts (`card`,
+buttons with `pri`, `quiet`, `danger`, `sm`, `field`, `role="switch"`,
+`chip`, `badge`, `track`, `kbd`, `.trails`). The token names and values are
+the ones of `drift.css`; nowhere else repeats them. The sheet names no URL,
+no `@import` and no `@font-face`: the page CSP (host `TECHNICAL.md` 8)
+allows styles and fonts only from the mod's own origin, so the families
+`Geist` and `Space Mono` fall back to the system faces until a mod ships
+the files.
+
+The sheet holds no consent treatment (F-LOOK-4). The new mod owns its copy:
+dev never rewrites `ui/drift.css` after `new`, so a maker may change the
+look (F-LOOK-1).
+
+The template's `AGENTS.md` section **The look** tells the agent to keep the
+link, build with the tokens and classes, change the sheet only when the
+person asks for another look, and keep the rules of F-LOOK-2 and F-LOOK-3:
+one primary button per view, undo over a confirmation, the person's words,
+never colour alone, 32 px targets, numbers in the mono face, no consent
+look.
+
+`tests/it/drift.rs` parses both token blocks and checks each text pair at
+4.5:1 and each control edge at 3:1, and the secondary text on a glass card
+over each aurora colour (F-LOOK-2).
 
 ## 5. Check
 

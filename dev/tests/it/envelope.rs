@@ -52,6 +52,7 @@ fn ac1_new_counter_template_envelope() {
         "mod.toml",
         "tests/counter.json",
         "ui/app.js",
+        "ui/drift.css",
         "ui/index.html",
         "wit/deps/watane-host/host.wit",
         "wit/world.wit",
@@ -228,6 +229,7 @@ fn ac1_ac3_public_reports_are_typed() {
             "mod.toml",
             "tests/counter.json",
             "ui/app.js",
+            "ui/drift.css",
             "ui/index.html",
             "wit/deps/watane-host/host.wit",
             "wit/world.wit"

@@ -24,6 +24,7 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../template/tests/counter.json"),
     ),
     ("ui/app.js", include_str!("../template/ui/app.js")),
+    ("ui/drift.css", include_str!("../template/ui/drift.css")),
     ("ui/index.html", include_str!("../template/ui/index.html")),
     ("wit/deps/watane-host/host.wit", watane_host::HOST_WIT),
     ("wit/world.wit", include_str!("../template/wit/world.wit")),
