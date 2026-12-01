@@ -286,6 +286,9 @@ Not protected in the first version:
   redirect between hosts that differ only by a leading `www.` (A3.2); the
   refusal of an unlisted host for a sandboxed command rests on a CI probe
   (A3.4, host 19.3); whether a
+  macOS trust evaluation through `com.apple.TrustEvaluationAgent` makes AIA or
+  OCSP requests outside the listed domains when the list is nonempty (S266);
+  whether a
   subagent prompt that starts with `/` runs a skill (not probed, V26); a
   duplicate key nested in an ask's `input` is read last-wins, so the ask
   shows the call that will run only while the host serializes the item

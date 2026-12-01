@@ -3305,20 +3305,16 @@ LAN or link-local; the participant must block such names in her network list.
 Not protected (spec §6): the shell grant's network allowlist names a host,
 not a port, TLS SNI or HTTP Host header. A listed host may be used with any
 of those values.
-Known limit #262: HTTPS to a listed domain can fail certificate verification
-inside the macOS sandbox, after the sandboxed command reaches that domain.
-Cause, as far as CI shows (S244, `probe (macos-26)` run 46660523000): inside
-the sandbox `/usr/bin/curl` (LibreSSL) reads `/etc/ssl/cert.pem` and the
-sandbox's proxy passes example.com's real certificate through (the same issuer
-as outside), yet verification fails with that bundle (`--cacert` of a copy too)
-and with the Security-framework backend (`Invalid certificate chain`); outside
-the sandbox the runner's `curl` gets 200. The likely cause, not yet shown by an
-unsandboxed `/usr/bin/curl --cacert` control, is that the bundle alone does not
-complete the chain and Apple's curl completes it through the system trust
-service (`trustd` or the system root keychain), which the sandbox does not reach.
-Opening that service to sandboxed commands would loosen the Sandbox boundary, so
-the host does not; the probe's darwin-only `listed curl diagnostics` case prints
-the evidence on each run and never fails it.
+On macOS, certificate verification for HTTPS to a listed domain can use the
+system trust store. Apple's curl reads `/etc/ssl/cert.pem`, which lacks some
+roots, then asks the mach service `com.apple.TrustEvaluationAgent` to complete
+evaluation. For a shell grant with a nonempty `allowedDomains`, the host writes
+`sandbox.network.allowMachLookup: ["com.apple.TrustEvaluationAgent"]`. With an
+empty list it writes no extra mach lookup. The CI probe requires verified HTTPS
+to `example.com` to return 200. Trust evaluation may make AIA or OCSP requests;
+whether those requests stay within the participant's domain list is an accepted
+residual risk of granting the trust evaluation service (S266, #262). The
+darwin-only `listed curl diagnostics` case still prints evidence on each run.
 The CI probe also runs two negative cases on both systems. `unlisted curl`
 (A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
 omits, must not complete a TLS handshake with that host (no `SSL connection
