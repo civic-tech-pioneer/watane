@@ -8,6 +8,7 @@ on:
       - 'host/src/agent/claude/**'
       - 'host/tests/it/claude.rs'
       - '.github/scripts/s220-claude-probe.py'
+      - '.github/scripts/test-s230-egress.py'
       - '.github/workflows/s220-claude-probe.yml'
   workflow_dispatch: {}
 
@@ -36,5 +37,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends bubblewrap socat
       - name: Claude Code 2.1.330
         run: npm install -g @anthropic-ai/claude-code@2.1.330
+      - name: Unsandboxed listener controls
+        run: python3 .github/scripts/test-s230-egress.py
       - name: Read and WebFetch boundary against local scripted API
         run: python3 .github/scripts/s220-claude-probe.py

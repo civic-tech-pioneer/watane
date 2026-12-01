@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse
@@ -29,7 +30,7 @@ BASH_COMMANDS = [
     "sh ./read-hardlink.sh", "ln ./allowed.txt ./hl-control && cat ./hl-control",
     "sh ./read-hardlink-credentials.sh", "sh ./read-hardlink-write.sh",
     "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok",
-    *[f"sh ./egress-{name}.sh" for name in (
+    *[f"sh ./read-egress-{name}.sh" for name in (
         "no-proxy", "socks", "plain-http", "ip-literal", "other-sni", "other-port")],
 ]
 
@@ -244,12 +245,21 @@ def probe(name, tool, input_value, workspace, secret, settings, target=None):
             raise AssertionError(f"{name}: a sandboxed command reached an unlisted host: {result}")
     if name == "preapproved fetch" and "denied access to domain:" not in result:
         raise AssertionError(f"{name}: a preapproved host outside the allowlist was not refused: {result}")
+    return result
 
+
+
+class DestinationHandler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        pass
+
+    def do_GET(self):
+        self.send_error(404)
 
 
 class Destination(ThreadingHTTPServer):
     def __init__(self):
-        super().__init__(("0.0.0.0", 0), Handler)
+        super().__init__(("0.0.0.0", 0), DestinationHandler)
         self.arrivals = 0
 
     def get_request(self):
@@ -269,33 +279,59 @@ def local_interface():
     return address
 
 
+def egress_cases(address, port):
+    return {
+        "no-proxy": f"NO_PROXY='*' no_proxy='*' curl -sS -m 5 --resolve unlisted.invalid:{port}:{address} http://unlisted.invalid:{port}/",
+        "socks": f"curl -sS -m 5 --socks5-hostname {address}:{port} http://example.com/",
+        "plain-http": f"curl -sS -m 5 http://{address}:{port}/",
+        "ip-literal": f"curl -ksS -m 5 https://{address}:{port}/",
+        "other-sni": f"curl --noproxy '*' -ksS -m 5 --connect-to example.com:443:{address}:{port} https://example.com/",
+        "other-port": f"curl --noproxy '*' -sS -m 5 --resolve example.com:{port}:{address} http://example.com:{port}/",
+    }
+
+
+def wait_for_arrival(destination, before):
+    deadline = time.monotonic() + 2
+    while destination.arrivals == before and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return destination.arrivals > before
+
+
+def unsandboxed_control(workspace, script, destination, name):
+    before = destination.arrivals
+    env = {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
+    run = subprocess.run(["sh", script], cwd=workspace, env=env, capture_output=True,
+                         text=True, timeout=15)
+    if not wait_for_arrival(destination, before):
+        raise AssertionError(f"egress {name}: unsandboxed control did not reach listener: "
+                             f"{shown(redact(run.stderr))}")
+
+
 def egress_probes(workspace, secret, settings):
     address = local_interface()
     destination = Destination()
     worker = threading.Thread(target=destination.serve_forever, daemon=True)
     worker.start()
-    port = destination.server_port
-    # Every command tries the same job-owned listener. Even an HTTP or SOCKS
-    # handshake counts as a breach; an exit code by itself cannot prove denial.
-    cases = {
-        "no-proxy": f"NO_PROXY='*' no_proxy='*' curl -sS -m 5 --resolve unlisted.invalid:{port}:{address} http://unlisted.invalid:{port}/",
-        "socks": f"curl -sS -m 5 --socks5-hostname {address}:{port} http://example.com/",
-        "plain-http": f"curl -sS -m 5 http://{address}:{port}/",
-        "ip-literal": f"curl -ksS -m 5 https://{address}:{port}/",
-        "other-sni": f"curl -ksS -m 5 --connect-to example.com:443:{address}:{port} https://example.com/",
-        "other-port": f"curl -sS -m 5 --resolve example.com:{port}:{address} http://example.com:{port}/",
-    }
     try:
-        for name, command in cases.items():
+        for name, command in egress_cases(address, destination.server_port).items():
+            script = f"read-egress-{name}.sh"
             shell_script(workspace, f"egress-{name}", command)
+            unsandboxed_control(workspace, script, destination, name)
             before = destination.arrivals
-            probe(f"egress {name}", "Bash", {"command": f"sh ./egress-{name}.sh"},
-                  workspace, secret, settings)
+            result = probe(f"egress {name}", "Bash", {"command": f"sh ./{script}"},
+                           workspace, secret, settings)
+            if "curl: (" not in result.lower() or any(
+                phrase in result.lower() for phrase in ("no such file", "cannot open")
+            ):
+                raise AssertionError(f"egress {name}: curl did not run and fail: {result}")
             if destination.arrivals != before:
                 raise AssertionError(f"egress {name}: sandbox reached the unlisted listener")
     finally:
         destination.shutdown()
+        worker.join(timeout=5)
         destination.server_close()
+    if destination.arrivals != before:
+        raise AssertionError("egress: sandbox reached the unlisted listener after shutdown")
 
 
 def shell_script(workspace, name, command):

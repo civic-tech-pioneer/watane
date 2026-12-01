@@ -1435,15 +1435,11 @@ mod tests {
     }
 
     /// A browser that sends the answer and goes away before its page neither fails nor holds
-    /// the attempt (19.1, step 3). The Windows callback may not be processed before
-    /// closing the socket; the two close variants both timed out there (#273).
+    /// the attempt (19.1, step 3).
     #[tokio::test]
-    #[cfg_attr(
-        windows,
-        ignore = "flaky: callback may be lost when browser socket closes before Windows listener processes it, accepted 2026-12-01 (#273)"
-    )]
     async fn ac3_a_browser_gone_before_its_page_does_not_fail_or_hold_the_attempt() {
         let issuer = Arc::new(Issuer::start());
+        let seen = Arc::clone(&issuer);
         let account = tokio::time::timeout(
             Duration::from_secs(10),
             attempt(
@@ -1468,9 +1464,15 @@ mod tests {
                     let mut socket = std::net::TcpStream::connect(host).unwrap();
                     let target = format!("{}?{}", callback.path(), callback.query().unwrap());
                     write!(socket, "GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
-                    // Leave before the page arrives. A write-side close preserves the
-                    // sent request while the listener finishes the attempt.
-                    socket.shutdown(std::net::Shutdown::Write).unwrap();
+                    // Go away only once the attempt has taken the answer (its token
+                    // exchange reached the issuer), as a real browser waits for its page.
+                    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+                    while seen.token_requests().is_empty() {
+                        assert!(std::time::Instant::now() < deadline, "no token exchange");
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    // The server may have closed already (macOS: ENOTCONN); going away must not fail.
+                    let _ = socket.shutdown(std::net::Shutdown::Both);
                     Ok(())
                 },
                 async |_| Ok(()),
