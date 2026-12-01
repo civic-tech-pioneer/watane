@@ -307,6 +307,12 @@ def unsandboxed_control(workspace, script, destination, name):
                              f"{shown(redact(run.stderr))}")
 
 
+def egress_refused(result):
+    low = result.lower()
+    return (not any(phrase in low for phrase in ("no such file", "cannot open"))
+            and ("curl: (" in low or "deny network-outbound" in low))
+
+
 def egress_probes(workspace, secret, settings):
     address = local_interface()
     destination = Destination()
@@ -320,10 +326,8 @@ def egress_probes(workspace, secret, settings):
             before = destination.arrivals
             result = probe(f"egress {name}", "Bash", {"command": f"sh ./{script}"},
                            workspace, secret, settings)
-            if "curl: (" not in result.lower() or any(
-                phrase in result.lower() for phrase in ("no such file", "cannot open")
-            ):
-                raise AssertionError(f"egress {name}: curl did not run and fail: {result}")
+            if not egress_refused(result):
+                raise AssertionError(f"egress {name}: command did not run and fail: {result}")
             if destination.arrivals != before:
                 raise AssertionError(f"egress {name}: sandbox reached the unlisted listener")
     finally:
