@@ -2554,9 +2554,11 @@ writes nothing; one with none uses the kept id. The issued id belongs to the
 ChatGPT account that registered it (`sub`): an ID token for another `sub` ends
 the attempt `the ID token did not check: another ChatGPT account` (one ChatGPT
 account per install, a known limit). On a registration the callback's `client_id` is
-only a claim: when the token endpoint refuses the exchange for it, the attempt ends
+only a claim: when the token endpoint answers the exchange 400 or 401 with the JSON
+`error` `invalid_client` (RFC 6749 5.2; no other field of the body is read), the attempt ends
 `ChatGPT answered for another client.` too, and the file stays as it was (absent, or
-byte for byte): no issued id is kept.
+byte for byte): no issued id is kept. Any other refusal of the exchange keeps its generic
+cause, also on a registration.
 
 1. **Start** (`chatgpt_sign_in`, one attempt at a time; a second call while one
    runs is `unavailable`). The app reads OpenAI's discovery document (the

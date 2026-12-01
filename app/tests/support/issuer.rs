@@ -48,6 +48,10 @@ pub enum TokenFault {
     BadClient,
     /// A callback for another client than the one asked for.
     OtherClient,
+    /// The token endpoint refuses a first sign-in's exchange with `invalid_grant`.
+    ExchangeInvalidGrant,
+    /// The token endpoint answers a first sign-in's exchange with a 500.
+    ExchangeServerError,
     /// The authorization answer carries another `state`.
     WrongState,
     /// An ID token for another `sub`.
@@ -289,6 +293,19 @@ async fn token(
     }
     let auth = inner.authorization.lock().unwrap().take().unwrap();
     assert_eq!(form["grant_type"], "authorization_code");
+    match fault {
+        TokenFault::ExchangeInvalidGrant => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"error": "invalid_grant", "error_description": "private detail"})),
+            )
+                .into_response();
+        }
+        TokenFault::ExchangeServerError => {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        _ => {}
+    }
     if matches!(fault, TokenFault::OtherClient) && form["client_id"] != auth.issued {
         // A first sign-in's callback named a client that this issuer did not issue.
         return (
@@ -355,6 +372,8 @@ fn signed_token(issuer: &str, auth: &Authorization, fault: TokenFault) -> String
         | TokenFault::BadClient
         | TokenFault::OtherClient
         | TokenFault::WrongState
+        | TokenFault::ExchangeInvalidGrant
+        | TokenFault::ExchangeServerError
         | TokenFault::OtherSub
         | TokenFault::RefreshInvalidGrant
         | TokenFault::RefreshNoRotation
