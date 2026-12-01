@@ -982,16 +982,18 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
             control_joined.is_some(),
             "inconclusive: the trusted control peer did not join the new topic in the window"
         );
-        let leaked = if let Some(sub) = joined {
+        let channel = chan([95; 32]);
+        let entry = watane_log::EntryId::from_bytes([96; 32]);
+        let hint_in = move |sub: Option<iroh_gossip::api::GossipTopic>| async move {
+            let Some(sub) = sub else { return false };
             let (_tx, mut rx) = sub.split();
-            let channel = chan([95; 32]);
-            let entry = watane_log::EntryId::from_bytes([96; 32]);
-            anchor.net.told(&channel, 7, &entry);
             tokio::time::timeout(Duration::from_secs(5), async {
                 loop {
                     match rx.next().await {
-                        Some(Ok(GossipEvent::Received(m))) => {
-                            return m.content.windows(32).any(|w| w == channel.as_bytes());
+                        Some(Ok(GossipEvent::Received(m)))
+                            if m.content.windows(32).any(|w| w == channel.as_bytes()) =>
+                        {
+                            return true;
                         }
                         None => return false,
                         _ => {}
@@ -1000,11 +1002,17 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
             })
             .await
             .unwrap_or(false)
-        } else {
-            false // without a neighbour, no hint can reach the removed machine
         };
+        let waiting =
+            tokio::spawn(async move { tokio::join!(hint_in(joined), hint_in(control_joined)) });
+        anchor.net.told(&channel, 7, &entry);
+        let (leaked, control_got) = waiting.await.unwrap();
         let _ = router.shutdown().await;
         let _ = control_router.shutdown().await;
+        assert!(
+            control_got,
+            "inconclusive: the trusted control peer did not receive the anchor's hint in the window"
+        );
         assert!(
             !leaked,
             "a removed machine joined the new topic and received the anchor's hint"
