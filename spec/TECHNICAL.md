@@ -276,14 +276,14 @@ Not protected in the first version:
   `install`, `add`, `ci`, `uv pip`, `sync`, ...) runs the project's own scripts, and an
   allowed command's own options (`git -c`, GNU `sed`'s `e`) or a first word
   that the allow list misses can run others, inside the shell grant's
-  sandbox only; an allowlisted domain may resolve to loopback, LAN or
+  sandbox only, and only for a profile the participant made or adopted with
+  that allow rule; an allowlisted domain may resolve to loopback, LAN or
   link-local addresses (V27), and the participant owns that network list;
   preapproved WebFetch hosts that Claude Code adds after 2.1.330 stay reachable
   until the host's list and the CI pin are bumped (A3.1); Claude follows a
   redirect between hosts that differ only by a leading `www.` (A3.2); the
   refusal of an unlisted host for a sandboxed command rests on a CI probe
-  (A3.4, host 19.3); only for
-  a profile the participant made or adopted with that allow rule; whether a
+  (A3.4, host 19.3); whether a
   subagent prompt that starts with `/` runs a skill (not probed, V26); a
   duplicate key nested in an ask's `input` is read last-wins, so the ask
   shows the call that will run only while the host serializes the item
