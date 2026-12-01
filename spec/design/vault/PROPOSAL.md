@@ -15,9 +15,11 @@ mark `judge = true` that S241 shipped.
 The host's two accounts (`openai`, `judge`) become a general store of
 secrets, the vault:
 
-1. **Values stay in the host.** A mod names a secret; it never reads one.
-   This keeps "no mod sees a credential" (section 6) and system-one's
-   "never a key in a mod: the host keeps it".
+1. **Values stay in the host by default.** A mod names a secret and the
+   host applies it; the mod does not read it. This keeps "no mod sees a
+   credential" (section 6) and system-one's "never a key in a mod: the
+   host keeps it". Reading is not ruled out forever (the human: "There is
+   just a preferred route"): a read grant waits for a case (Later).
 2. **A secret carries its binding**, confirmed by the participant: a
    header pattern for named origins and methods (today's judge account,
    generalised), or a sealed operation (HMAC, signature) whose result
@@ -28,17 +30,18 @@ secrets, the vault:
    P13, collective-stack C8) is the first one.
 4. **Grants**: a mod declares `[vault] uses = ["jev.key"]`; each becomes a
    grant `Secret { key }`, shown at install, withdrawable, checked at each
-   use.
+   use, together with the mod's `Http` grant for the destination.
 5. **Sources**: the app; `WATANE_VAULT_<NAME>` at host start, mapped as
    Spring Boot's relaxed binding does (`WATANE_VAULT_JEV_KEY` is
    `jev.key`); a value `${VARIABLE}` resolved at each use. The
    environment wins, and the app shows it read-only.
-6. **Mod writes**: under `mods.<slug>.` only, write-only; the binding
-   waits for the participant.
+6. **Mod writes**: under the prefix of the mod's identity only,
+   write-only, never expanding `${...}`; the binding waits for the
+   participant; removal of the mod deletes them.
 7. **Rotation and audit**: a new value applies from the next use; removal,
    a changed binding or a withdrawn grant ends live uses (`gone`); each
    use is recorded without the value.
-8. **The vault mod**, `mods:vault`: the page; the only importer of a
+8. **The vault mod**, pinned by publisher identity: the page; the only importer of a
    reserved admin interface (as `agent-access` is `mods:agent`'s); it reads
    names, sources, bindings, grants and the record, and requests every
    change, which the participant decides in the consent view.
@@ -59,8 +62,8 @@ enrich a request; the question is how much it must understand.
 | B | `{{vault:k}}` placeholder anywhere: header, query, body | no: a service that echoes input (an LLM repeats its prompt) hands the value back to the mod |
 | C | sealed operations: HMAC, signature | yes |
 | D | adapter mods offering typed interfaces | yes (no host change) |
-| E | a mod reads a secret if its whole egress is the secret's binding | later, when a case needs it (FUNCTIONAL Later) |
-| F | a plain "may read" grant | no: any granted host can receive the value |
+| E | a mod reads a secret if its whole egress is the secret's binding | later, as one form of a read grant (FUNCTIONAL Later) |
+| F | a plain "may read" grant | later, shown as stronger than a use; not the default route |
 
 **Mod or host.** A pure mod that stores values and serves them under
 `Call` grants needs no host change, but puts values in mods' memory
@@ -101,3 +104,13 @@ human deferred it: no secret in a session's environment for now.
   through adapter mods and toolsets until the deferred case is taken up.
 - Deputy work on judge keys and secrets waits for the slice that builds
   this.
+
+## After review (2026-12-01)
+
+An independent review and spec-check (Codex confirming) found: a mod could
+store `${AWS_SECRET_ACCESS_KEY}` as its own token and have the host send it
+out (now: mod values never expand); previews would have read real secrets
+(now: fixtures only); the slug-only reservation let any publisher ship
+`vault` (now: pinned identity); a `Secret` grant could reach an origin the
+mod had no `Http` grant for (now: both); and V5's "never reads" contradicted
+the Later read grant (the human: reading allowed, injection preferred).

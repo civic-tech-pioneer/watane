@@ -232,7 +232,7 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 | Manager (step 10) | Mods and the participant from a managing mod | the `Manage` grant checked at each function and before each effect; reads, three reductions (disable, withdraw a grant, close a page) and opening a page only; every install, update, enable, grant and removal is a request that the app decides in the consent view, which names the manager, one open at a time; effects only when the manager's call succeeds; no signature, no consent answer, no identity (W35; host 6.10, app 17) |
 | Install (step 7) | The participant's machine from a tampered download | TLS to GitHub; the SHA-256 of the archive from the `SHA256SUMS` of the same release, checked before any file is written; the version checked against a pattern before it reaches a URL; removals only of paths that watane installs, whatever the receipt says; no root; the toolchain only after a typed yes; a release built with a read-only token and no cache (`install/TECHNICAL.md` 3.2, 5, 7, 8.5, 10) |
 | Agent layer (step 11) | The participant, their folders and accounts, and other mods, from agents and from the mods that run them | the properties of agentic-harness 14 that watane files hold: a mod cannot widen `claude` past its launch (one argument per value, fixed flags, the host owns stdin, `initialize` and `init` checked); a mod cannot run a denied skill by name (a message that starts with `/` is refused, `slash-command`); a failing check cannot let a tool run (`onFailure: block` confirmed); a check answers `none` or `deny`, never `allow`; writes cannot plant code that runs later (protected paths); no mod sees a credential (tokens and keys stay with the app and the host; MCP tokens on fd 3; handle names, not handles; `claude`'s file tools denied the credential files and any `allow` answer outside the workspaces); a plan token goes only to OpenAI's agent endpoints and a judge key only to its judge (account binding, no redirects, `POST`, the origin of the provider's `[http]`); a mod in the middle gains no authority (consents per origin client, carried by identity and checked at apply, and no timer left carrying a removed mod; a mod can read the resolved origin client only during its own timer firing, and that read confers no authority (host 19.6); a subscriber is its own origin client; a toolset consent covers only the functions it named, less those of a removed mod or a new manager; the providers' `sessions` refuse any caller but the kernel); a session is private (one consumer, owner checks by `caller.identity`); a repeated call changes nothing (keys, numbered items); an ask shows the call that will run (the host builds each `ask`, `check` and `ask-resolved` item itself) (W38, W39; host 19, app 19) |
-| Vault (decided 2026-12-01, not built; section 9) | The participant's secrets from mods, from the hosts that a mod may reach, and from agents | values only in the host and the app; a mod names a secret and never reads it, the vault mod included (F-VAULT-1); the host checks the mod's `Secret` grant and the secret's binding at the call and again at apply, before a byte leaves; a binding is a header pattern for named origins and methods (no redirects), or a sealed operation (HMAC, signature) whose result alone returns, never a placeholder that the host fills into a body or query; a mod writes only under `mods.<slug>.`, cannot read back, and the binding it sets waits for the participant's confirmation; the reserved admin interface is importable only by `mods:vault`, and every change it asks is decided in the consent view; no secret in a Claude Code session's environment; each use recorded without the value |
+| Vault (decided 2026-12-01, not built; section 9) | The participant's secrets from mods, from the hosts that a mod may reach, and from agents | values only in the host and the app, typed only in an app view; a mod names a secret and does not read it, the vault mod included, and the first version has no read grant (F-VAULT-1); the host checks the mod's `Secret` grant, its `Http` grant for the destination and the secret's binding at the call and again at apply, before a byte leaves; a binding is a header pattern for named origins, methods and an optional path prefix (no redirects), or a sealed operation from a closed list, the secret always the key, whose result alone returns; never a value in a body or query; no value with CR or LF; a mod writes only under its identity's prefix, cannot read back, its values never expand `${...}`, its binding waits for the participant's confirmation, and its secrets go with its removal; the admin interface is importable only by the identity that the app pins for the vault mod, and every change it asks is decided in the consent view; a preview gets fixture secrets only, never the app's or the environment's; no secret in a Claude Code session's environment; each use recorded without the value |
 | Node (step 8) | The participant from other machines | the caller's node key from the QUIC handshake; class from the device list only; limits in bytes before work; pull only; pairing confirmed in the app (`net/TECHNICAL.md` 6) |
 
 For the step 11 shell grant, the host sets
@@ -462,15 +462,21 @@ The human fixed these for the vault on
 2026-12-01 (`spec/design/vault/PROPOSAL.md`, a record), and the design
 keeps them: values only in the host and the app (section 6, Vault); a
 mod declares the secrets it uses in `mod.toml`, each a grant `Secret {
-key }` shown at install and withdrawable (pkg 4.5); bindings of two
-kinds, a header pattern and a sealed operation; names dotted, from the
-app, from `WATANE_VAULT_*` at start and `${VARIABLE}` at use, the
-environment winning; mod writes write-only under `mods.<slug>.`; the
-admin interface reserved to `mods:vault`, as `agent-access` is to
-`mods:agent` (pkg 4.5). The same slice retires the account `judge` (host
-19.4, app 19.4) and the mark `judge = true` (pkg 4.2, app 16 Q13, dev 2.2):
-the app moves a kept judge key, once, to a secret bound to its origin,
-`POST` and `Authorization: Bearer`, and the Jev mod declares that secret.
+key }` shown at install and withdrawable (pkg 4.5), used only with the
+`Http` grant of its destination; bindings of two kinds, a header pattern
+and a sealed operation, whose closed list (for example HMAC-SHA256,
+Ed25519, ES256) the slice sets; names dotted, from the app, from
+`WATANE_VAULT_*` at start and `${VARIABLE}` at use, the environment
+winning; mod writes write-only under the prefix of the mod's identity;
+the admin interface reserved to the identity that the app pins for the
+vault mod (by publisher, not only by slug, unlike `agent-access` in
+pkg 4.5). The same slice retires the account `judge` (host 19.4, app
+19.4) and the mark `judge = true` (pkg 4.2, app 16 Q13, dev 2.2): the app
+moves each kept judge key (one per provider, `accounts/judge/<provider
+id>.json`), once and idempotently, to a secret under that provider's
+prefix, bound to its origin, `POST` and `Authorization: Bearer`, and
+granted to that provider only. A published mod with `judge = true` keeps
+parsing until the Jev mod is republished without it.
 The account `openai` stays: it is a login that the app refreshes, not a
 kept value.
 
