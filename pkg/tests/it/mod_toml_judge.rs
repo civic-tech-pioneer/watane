@@ -87,3 +87,16 @@ fn ac4_judge_needs_http() {
         )]
     );
 }
+
+#[test]
+fn both_rules_apply_only_the_first_is_given() {
+    let dir = build("judge = 'yes'\n");
+    assert_eq!(
+        violations(dir.path()),
+        [(
+            Rule::ModToml,
+            "mod.toml".to_string(),
+            "`judge` must be true or false".to_string()
+        )]
+    );
+}
