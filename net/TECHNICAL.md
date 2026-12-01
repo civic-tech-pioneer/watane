@@ -497,7 +497,13 @@ sees the connection; it counts the connection's bytes (polled from
 against the peer's byte budget, and closes the connection when the budget
 is spent on a protocol that cannot answer `over_budget` (iroh-blobs,
 iroh-gossip). N2 builds `Gate` around `watane/1`; N3 puts the iroh-blobs
-and iroh-gossip handlers in it.
+and iroh-gossip handlers in it. The Gate tracks accepted connections even
+when an inner handler returns after handing work to another task. Storing a
+new verified list closes the connections of peers removed from the preceding
+list in that transition; a list change that retains a peer keeps its
+connections. For a replica with an expiring list, the Gate closes an admitted
+connection and refuses a new non-`watane/1` connection in the final second
+before the list expires. The connection monitor checks about every 100 ms.
 
 Every connection and request goes through, in order: the peer's
 allowance for its ALPN, the peer's budget (`over_budget`), size
@@ -510,7 +516,9 @@ budget. The budget of a protocol that iroh-blobs or iroh-gossip serves cannot be
 counted in the handler: the wrapper polls `Connection::stats()` while the
 inner handler runs (N2 builds it) and closes the connection when its bytes
 exceed the peer's budget. Reads answer only what the holder holds; `net` never fetches for a
-caller and never forwards (NET-F-17).
+caller and never forwards (NET-F-17). The `watane/1` server re-checks
+`class_of` as it decodes and handles each request, so a connection admitted
+before a device-list change does not keep its old class for later requests.
 
 ### 5.5 Pairing and the device list
 
@@ -527,7 +535,8 @@ On the anchor (`holdings.is_anchor()`):
 3. On yes: add the node with the code's role, seq + 1, sign, store, answer
    the `pair` request with the list, and send it with `devices` to every
    reachable own machine. `remove_device`, `set_role` and `set_expiry` sign
-   a new list the same way.
+   a new list the same way. On storing that list, the Gate closes already
+   admitted connections of removed peers as described in 5.4.
 
 On the joining machine, `join(code, replace)`: refuse with `HasAnchor`
 when an anchor is stored and `replace` is false. Dial the code's key with

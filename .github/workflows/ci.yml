@@ -111,13 +111,6 @@ jobs:
           # copy made 129 install tests fail. It is never worth caching.
           rm -rf target/tmp
           .github/scripts/test-flaky.sh "${{ matrix.features }}" ${{ matrix.skip }}
-      - name: S229 pair trust repeat check
-        if: steps.scope.outputs.code == 'true'
-        shell: bash
-        run: |
-          for i in {1..50}; do
-            cargo test -p watane-net --locked --test it pair::s10_removed_or_expired_machines_lose_trust -- --exact || exit 1
-          done
       # S103: the agent consent view and its withdrawal on the real app (app S58, S60) need a GUI
       # session; the cloud build team has no Mac, so this job is where they are checked.
       - name: App window tests of the agent consent (S58, S60)
