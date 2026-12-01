@@ -244,7 +244,8 @@ domain and has no permission prompt surface. The host sets one
 `permissions.deny` rule for each Claude Code 2.1.330 built-in
 preapproved WebFetch host absent from the participant's list; deny wins over
 Claude's preapproval. A redirect to a different host requires a fresh
-matching rule. `WebSearch` runs on Anthropic's server-side
+matching rule, except that Claude follows a redirect between hosts that differ only
+by a leading `www.` (A3.2). `WebSearch` runs on Anthropic's server-side
 backend and reaches no host from the participant's machine. No host egress
 component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
@@ -276,7 +277,12 @@ Not protected in the first version:
   allowed command's own options (`git -c`, GNU `sed`'s `e`) or a first word
   that the allow list misses can run others, inside the shell grant's
   sandbox only; an allowlisted domain may resolve to loopback, LAN or
-  link-local addresses (V27), and the participant owns that network list; only for
+  link-local addresses (V27), and the participant owns that network list;
+  preapproved WebFetch hosts that Claude Code adds after 2.1.330 stay reachable
+  until the host's list and the CI pin are bumped (A3.1); Claude follows a
+  redirect between hosts that differ only by a leading `www.` (A3.2); the
+  refusal of an unlisted host for a sandboxed command rests on a CI probe
+  (A3.4, host 19.3); only for
   a profile the participant made or adopted with that allow rule; whether a
   subagent prompt that starts with `/` runs a skill (not probed, V26); a
   duplicate key nested in an ask's `input` is read last-wins, so the ask

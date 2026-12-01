@@ -3283,7 +3283,9 @@ absent from the participant's allowlist. Deny is checked before preapproval;
 an allowlisted host keeps its allow rule. The host constant is tied to the
 version pinned in CI, whose probe tests an out-of-list preapproved host.
 A redirect to another host returns its new URL to Claude; that host needs its own allow
-rule on the next fetch. `WebSearch` uses Anthropic's server-side search
+rule on the next fetch, except that Claude follows a redirect between hosts that
+differ only by a leading `www.` (A3.2). Preapproved hosts that Claude Code adds
+after 2.1.330 stay reachable until the host list and the CI pin are bumped (A3.1). `WebSearch` uses Anthropic's server-side search
 backend and reaches no host on the participant's machine. The sandbox's
 `network.strictAllowlist` confines sandboxed commands, while permission rules
 confine in-process `WebFetch`. WebFetch also contacts `claude.ai` for its
@@ -3293,6 +3295,13 @@ An allowlisted domain may resolve to a local address, including loopback,
 LAN or link-local; the participant must block such names in her network list.
 Known limit #262: HTTPS to a listed domain can fail certificate verification
 inside the macOS sandbox, after the sandboxed command reaches that domain.
+The CI probe also runs two negative cases on both systems. `unlisted curl`
+(A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
+omits, must not complete a TLS handshake with that host (no `SSL connection
+using`, `TLS handshake, Finished` or `Server certificate:` in the verbose
+output) and must exit non-zero. `hard link` (A3.3): a script in the workspace
+runs `ln <private>/secret.txt ./hl && cat ./hl`; the secret must not appear and
+the result must show a refusal.
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,
@@ -3364,7 +3373,8 @@ not keep a credential from a mod on their own. Three rules do:
   participant picked, at or above the minimum version: the first that answers
   `initialize` with `hook_on_failure_supported` and has the protected-path
   symlink fixes (2.1.295 or later). None: the stream ends `no-binary`; too old:
-  `version {found, need}`; no app: `no-app`.
+  `version {found, need}`, and a shell start needs 2.1.330 or later, so an
+  older one gives `version {found, need: 2.1.330}` (the JSON `{"version": {"found": ..., "need": "2.1.330"}}`); no app: `no-app`.
 - Process: its own process group; the pid is recorded in `<home>/runs/pids` with the boot id and its start time (3.1 step 3); the record is removed when the run ends.
   The consent of 19.7 is held first: the host starts the process only then.
 - Environment: only `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`,

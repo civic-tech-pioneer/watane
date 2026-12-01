@@ -1856,6 +1856,7 @@ mod tests {
     use crate::{Host, Limits, Mode};
     use serde_json::json;
     use std::process::Command;
+    use std::sync::Arc;
 
     /// CI uses the host's own settings constructor for the real-Claude probe.
     #[test]
@@ -1896,7 +1897,6 @@ mod tests {
                 .any(|rule| rule == "WebFetch(domain:docs.python.org)")
         );
     }
-    use std::sync::Arc;
 
     #[test]
     fn s220_ac3_a_shell_environment_omits_the_token_and_a_code_one_keeps_it() {

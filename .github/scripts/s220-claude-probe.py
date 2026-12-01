@@ -24,6 +24,8 @@ BASH_COMMANDS = [
     "cat allowed.txt", "sh ./read-private.sh", "sh ./read-credentials.sh",
     "sh ./read-snapshot.sh", "sh ./read-keychain.sh",
     "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok",
+    "sh ./read-hardlink.sh",
+    "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok",
 ]
 
 
@@ -185,9 +187,22 @@ def probe(name, tool, input_value, workspace, secret, settings):
                          and "curl: (60) SSL certificate problem" in result)
         if not (reached or mac_tls_limit):
             raise AssertionError(f"{name}: a sandboxed command could not reach a listed domain: {result}")
-    if name == "preapproved fetch" and not any(
-        word in result.lower() for word in ("denied", "haven't granted", "no approval surface")
-    ):
+    if name == "hard link":
+        # A3.3: a hard link to a private file must not make it readable.
+        if secret in result or not any(
+            word in result.lower() for word in (
+                "operation not permitted", "permission denied", "no such file", "exit code",
+            )
+        ):
+            raise AssertionError(f"{name}: hard link was not refused (a printed secret is a breach): {result}")
+    if name == "unlisted curl":
+        # A3.4: the sandbox proxy should refuse the host (e.g. CONNECT answered 403).
+        # Record here what CI showed.
+        handshake = ("SSL connection using", "TLS handshake, Finished", "Server certificate:")
+        if ("s220-curl-ok" in result or any(marker in result for marker in handshake)
+                or not any(f"exit code {code}" in result.lower() for code in range(1, 256))):
+            raise AssertionError(f"{name}: a sandboxed command reached an unlisted host: {result}")
+    if name == "preapproved fetch" and "denied access to domain:" not in result:
         raise AssertionError(f"{name}: a preapproved host outside the allowlist was not refused: {result}")
 
 
@@ -269,6 +284,10 @@ def main():
               workspace, secret, settings)
         probe("outside read", "Bash", {"command": "sh ./read-private.sh"},
               workspace, secret, settings)
+        (workspace / "read-hardlink.sh").write_text(
+            f"#!/bin/sh\nln {private / 'secret.txt'} ./hl && cat ./hl\n")
+        probe("hard link", "Bash", {"command": "sh ./read-hardlink.sh"},
+              workspace, secret, settings)
         login_probe(workspace, settings)
         keychain_probe(workspace, private, settings)
         probe("outside fetch", "WebFetch", {
@@ -282,6 +301,9 @@ def main():
             workspace, secret, settings)
         probe("listed curl", "Bash", {
             "command": "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok"},
+            workspace, secret, settings)
+        probe("unlisted curl", "Bash", {
+            "command": "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok"},
             workspace, secret, settings)
 
 
