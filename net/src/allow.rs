@@ -400,8 +400,8 @@ mod tests {
             list.devices.push((trusted, Role::Light));
             list.expires_days = 1;
             list.time = crate::pairing::now_ms() - 86_400_000 + 1_500;
-            state.anchor_seen = 0;
-        }
+            state.anchor_seen = 0
+        };
         let ep = crate::endpoint_builder(&trusted_seed, Some(lo()), &lo_services())
             .unwrap()
             .bind()
