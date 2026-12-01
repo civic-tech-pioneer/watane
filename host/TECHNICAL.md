@@ -3307,14 +3307,18 @@ not a port, TLS SNI or HTTP Host header. A listed host may be used with any
 of those values.
 Known limit #262: HTTPS to a listed domain can fail certificate verification
 inside the macOS sandbox, after the sandboxed command reaches that domain.
-Cause (S244, CI `probe (macos-26)`): the sandbox passes example.com's real
-certificate through its proxy and lets `/usr/bin/curl` read `/etc/ssl/cert.pem`, but that bundle
-alone does not complete the chain; outside the sandbox Apple's curl completes it
-through the system trust service (`trustd`), which the sandbox does not reach
-(the Security-framework backend fails with `Invalid certificate chain`). Opening
-that service to sandboxed commands would loosen the Sandbox boundary, so the
-host does not; the probe's darwin-only `listed curl diagnostics` case records
-the evidence on each run.
+Cause, as far as CI shows (S244, `probe (macos-26)` run 46660523000): inside
+the sandbox `/usr/bin/curl` (LibreSSL) reads `/etc/ssl/cert.pem` and the
+sandbox's proxy passes example.com's real certificate through (the same issuer
+as outside), yet verification fails with that bundle (`--cacert` of a copy too)
+and with the Security-framework backend (`Invalid certificate chain`); outside
+the sandbox the runner's `curl` gets 200. The likely cause, not yet shown by an
+unsandboxed `/usr/bin/curl --cacert` control, is that the bundle alone does not
+complete the chain and Apple's curl completes it through the system trust
+service (`trustd` or the system root keychain), which the sandbox does not reach.
+Opening that service to sandboxed commands would loosen the Sandbox boundary, so
+the host does not; the probe's darwin-only `listed curl diagnostics` case prints
+the evidence on each run and never fails it.
 The CI probe also runs two negative cases on both systems. `unlisted curl`
 (A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
 omits, must not complete a TLS handshake with that host (no `SSL connection
@@ -3329,8 +3333,9 @@ credentials`: the same on the dummy `~/.claude/.credentials.json` to `./hc`.
 `hard link protected write`: `ln Makefile ./mk && echo s220-planted >> ./mk`;
 `Makefile` (write-protected by the deny rules below) must hold exactly its
 fixed content afterwards. The probe's printed line shows the first and last 700
-characters of the tool results, with `srt.<token>` and `Proxy-Authorization:`
-values replaced by `<redacted>`.
+characters of the tool results (the diagnostics case: all of them), with
+`srt.<token>`, a proxy URL's user part and `Proxy-Authorization:` values
+replaced by `<redacted>`.
 The probe sees listener arrivals until it shuts down.
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
