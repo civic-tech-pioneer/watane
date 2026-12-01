@@ -2525,7 +2525,8 @@ and HTTP dependency set. `reqwest` 0.12 remains a test dependency.
 ### 19.1 Sign in with ChatGPT
 
 Settings gets a group `ChatGPT` (5.3). It shows `Not signed in` and a button
-`Sign in with ChatGPT`, or `Signed in with ChatGPT` with the plan and a button
+`Sign in with ChatGPT`, or `Signed in with ChatGPT` with the plan (` · <plan>`,
+only when the verified claims carry one; a missing plan is no failure) and a button
 `Sign out`. While an attempt runs the status reads `Finish signing in in your
 browser.` and no earlier error shows; an attempt that ends in an error shows the
 error with the status from before the attempt (a failed attempt changes no account),
@@ -2608,10 +2609,16 @@ cause, also on a registration.
    signature (RS256, the key named by `kid`; the JWKS is fetched again once
    when the `kid` is unknown), `iss` equal to the issuer, `aud` equal to the
    client id of step 4, `exp` ahead (60 s of leeway), `nonce` equal to the
-   random value, and `sub` as in Registration. Any failure ends the attempt
-   `the ID token did not check: <cause>` and writes nothing. The plan comes
-   from the verified claims only: `chatgpt_plan_type` of the claim object
-   `https://api.openai.com/auth`.
+   random value, and `sub` non-empty and as in Registration. Any failure ends
+   the attempt `the ID token did not check: <cause>` and writes nothing; the
+   causes include `the subject was empty`. The plan comes from the verified
+   claims only: `chatgpt_plan_type` of the claim object
+   `https://api.openai.com/auth`. It is display only and optional: a token
+   with no auth object, no `chatgpt_plan_type` or an empty one signs in with
+   no plan (`plan` `null` in the view model and in `chatgpt_sign_in`). Then,
+   after every check passed, the app prints one stderr line (the local log,
+   section 1) naming the keys of the claims and of the auth object, sorted,
+   never a value.
 6. **Keep.** `<home>/app/accounts/openai.json`, mode 0600, written to
    `openai.json.tmp` with that mode, `sync_all`, renamed over, the folder
    synced, as `<home>/app/main` and host's `installed.json` are
@@ -2623,6 +2630,8 @@ cause, also on a registration.
   "tokens": { "access_token": "...", "refresh_token": "...",
               "expires_at": 1795305600000, "plan": "plus" } }
 ```
+
+`plan` is left out of `tokens` when the ID token carried none.
 
 After a refused refresh the file reads
 `{ "version": 2, "host_id": "...", "client_id": "...", "sub": "...", "tokens": null,
@@ -2916,7 +2925,7 @@ log (the arguments `key` of `judge_set` are logged as `<redacted>`).
 
 | Command | Arguments | Result |
 |---|---|---|
-| `chatgpt_sign_in` | none | `{plan}` after the whole flow (the call stays open until it ends, at most 5 minutes) |
+| `chatgpt_sign_in` | none | `{plan}` (`null` when the ID token carried none) after the whole flow (the call stays open until it ends, at most 5 minutes) |
 | `chatgpt_sign_out` | none | `null` |
 | `claude_binary_pick` | none | `{path, version}`, or `null` when the dialog is cancelled |
 | `claude_binary_clear` | none | `null` |

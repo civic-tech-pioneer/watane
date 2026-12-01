@@ -40,7 +40,8 @@ pub(crate) struct Tokens {
     pub access_token: String,
     pub refresh_token: String,
     pub expires_at: u64,
-    pub plan: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
 }
 
 /// Why the account has no tokens, when the file says (19.1); an unknown value is a read error.
@@ -604,10 +605,27 @@ mod tests {
                 access_token: access.into(),
                 refresh_token: refresh.into(),
                 expires_at,
-                plan: plan.into(),
+                plan: Some(plan.into()),
             }),
             signed_out: None,
         }
+    }
+
+    #[test]
+    fn ac2_an_account_without_a_plan_reads_signed_in_and_writes_no_plan_key() {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir(home.path().join("app")).unwrap();
+        let accounts = Accounts::new(home.path());
+        let mut no_plan = account("a", "r", 1, "plus");
+        no_plan.tokens.as_mut().unwrap().plan = None;
+        accounts.keep_openai(&no_plan).unwrap();
+        let saved: serde_json::Value =
+            serde_json::from_slice(&fs::read(accounts.openai_path()).unwrap()).unwrap();
+        assert!(saved["tokens"].is_object() && saved["tokens"].get("plan").is_none());
+        assert_eq!(
+            accounts.chatgpt(),
+            json!({"signedIn":true,"plan":null,"error":null})
+        );
     }
 
     #[test]
@@ -1364,7 +1382,7 @@ hosts = ["judge.test"]
         let tmp = accounts.openai_path().with_extension("json.tmp");
         symlink(&outside, &tmp).unwrap();
 
-        account.tokens.as_mut().unwrap().plan = "pro".into();
+        account.tokens.as_mut().unwrap().plan = Some("pro".into());
         accounts.keep_openai(&account).unwrap();
         assert_eq!(accounts.chatgpt()["plan"], "pro");
         assert_eq!(fs::read_to_string(outside).unwrap(), "leave this alone");

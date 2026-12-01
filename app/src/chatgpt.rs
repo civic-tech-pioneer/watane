@@ -612,7 +612,7 @@ fn check_token(
     nonce: &str,
     token: &str,
     now: Duration,
-) -> Result<(Claims, String), CmdError> {
+) -> Result<(Claims, Option<String>), CmdError> {
     let (signed, encoded_signature) = token
         .rsplit_once('.')
         .ok_or_else(|| id_token_error("invalid format"))?;
@@ -659,7 +659,10 @@ fn check_token(
     )
     .map_err(|_| id_token_error("invalid signature"))?;
 
-    let claims: Claims = decode_claim(encoded_claims, "invalid claims")?;
+    let raw: serde_json::Map<String, serde_json::Value> =
+        decode_claim(encoded_claims, "invalid claims")?;
+    let claims: Claims = serde_json::from_value(serde_json::Value::Object(raw.clone()))
+        .map_err(|_| id_token_error("invalid claims"))?;
     if claims.iss != provider.issuer_id {
         return Err(id_token_error("the issuer did not match"));
     }
@@ -677,15 +680,37 @@ fn check_token(
     if !bool::from(claims.nonce.as_bytes().ct_eq(nonce.as_bytes())) {
         return Err(id_token_error("the nonce did not match"));
     }
+    if claims.sub.is_empty() {
+        return Err(id_token_error("the subject was empty"));
+    }
     let plan = claims
         .auth
         .as_ref()
         .and_then(|auth| auth.chatgpt_plan_type.clone())
-        .unwrap_or_default();
-    if claims.sub.is_empty() || plan.is_empty() {
-        return Err(id_token_error("the subject or plan was empty"));
+        .filter(|plan| !plan.is_empty());
+    if plan.is_none() {
+        eprintln!("{}", missing_plan_note(&raw));
     }
     Ok((claims, plan))
+}
+
+/// The local-log line for an ID token without a plan: the keys of the verified claims and
+/// of the auth object, sorted, and no value (19.1 step 5).
+fn missing_plan_note(claims: &serde_json::Map<String, serde_json::Value>) -> String {
+    let keys = |map: &serde_json::Map<String, serde_json::Value>| {
+        let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        keys.join(", ")
+    };
+    let auth = match claims.get("https://api.openai.com/auth") {
+        Some(serde_json::Value::Object(auth)) => format!("auth object keys: [{}]", keys(auth)),
+        Some(_) => "the auth claim is not an object".to_owned(),
+        None => "no auth object".to_owned(),
+    };
+    format!(
+        "ChatGPT ID token carries no plan; claim keys: [{}]; {auth}",
+        keys(claims)
+    )
 }
 
 fn clock_error(error: SystemTimeError) -> CmdError {
@@ -997,7 +1022,7 @@ mod tests {
     use super::issuer_fixture::{ISSUED_CLIENT, Issuer, TokenFault};
     use super::{
         ATTEMPT_TIMEOUT, Attempt, OpenAi, Provider, attempt, callback_code, http_json,
-        read_decoded_json, run, wait_for_callback, with_timeout,
+        missing_plan_note, read_decoded_json, run, wait_for_callback, with_timeout,
     };
     use reqwest::{Client, StatusCode};
     use std::io::{self, Cursor, Read, Write};
@@ -1147,7 +1172,7 @@ mod tests {
         .unwrap();
         let tokens = result.tokens.unwrap();
         assert_eq!(result.sub, "stand-in-alice");
-        assert_eq!(tokens.plan, "plus");
+        assert_eq!(tokens.plan.as_deref(), Some("plus"));
         assert_eq!(tokens.access_token, "stand-in-access");
         assert_eq!(tokens.refresh_token, "stand-in-refresh");
         assert_eq!(issuer.jwks_hits(), 2);
@@ -1698,6 +1723,84 @@ mod tests {
         })
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn ac1_no_plan_still_signs_in_without_a_plan() {
+        for fault in [
+            TokenFault::NoPlan,
+            TokenFault::NoAuth,
+            TokenFault::EmptyPlan,
+        ] {
+            let issuer = Arc::new(Issuer::with_fault(fault));
+            let (home, accounts) = app_home();
+            let account = sign_in_kept(&issuer, &accounts).await.unwrap();
+            assert_eq!(account.sub, "stand-in-alice", "{fault:?}");
+            assert_eq!(account.tokens.as_ref().unwrap().plan, None, "{fault:?}");
+            let saved: serde_json::Value = serde_json::from_slice(
+                &std::fs::read(home.path().join("app/accounts/openai.json")).unwrap(),
+            )
+            .unwrap();
+            assert!(saved["tokens"].is_object(), "{fault:?}");
+            assert!(saved["tokens"].get("plan").is_none(), "{fault:?}");
+            assert_eq!(accounts.chatgpt()["signedIn"], true);
+            assert_eq!(accounts.chatgpt()["plan"], serde_json::Value::Null);
+        }
+    }
+
+    #[tokio::test]
+    async fn ac3_empty_subject_ends_the_attempt_and_writes_nothing() {
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::EmptySub));
+        let (home, accounts) = app_home();
+        let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
+        assert_eq!(error.code, "bad_input");
+        assert_eq!(
+            error.message,
+            "the ID token did not check: the subject was empty"
+        );
+        assert!(!home.path().join("app/accounts/openai.json").exists());
+    }
+
+    #[test]
+    fn ac5_missing_plan_note_names_keys_and_no_values() {
+        let claims = serde_json::json!({
+            "sub": "SECRET-SUB", "iss": "SECRET-ISS", "zeta": {"inner-key": "SECRET-NEST"},
+            "list": ["SECRET-ITEM"],
+            "https://api.openai.com/auth": {
+                "chatgpt_account_id": "SECRET-ACCT", "a_nested": {"deep": "SECRET-DEEP"},
+                "arr": ["SECRET-ARR"]
+            },
+        });
+        let note = missing_plan_note(claims.as_object().unwrap());
+        for key in [
+            "sub",
+            "iss",
+            "zeta",
+            "list",
+            "chatgpt_account_id",
+            "a_nested",
+            "arr",
+        ] {
+            assert!(note.contains(key), "{note}");
+        }
+        for hidden in ["SECRET", "inner-key", "deep"] {
+            assert!(!note.contains(hidden), "{note}");
+        }
+        assert!(
+            note.contains("[a_nested, arr, chatgpt_account_id]"),
+            "{note}"
+        );
+        assert!(
+            note.contains("[https://api.openai.com/auth, iss, list, sub, zeta]"),
+            "{note}"
+        );
+        let bare = missing_plan_note(
+            serde_json::json!({"sub": "SECRET-SUB"})
+                .as_object()
+                .unwrap(),
+        );
+        assert!(bare.contains("no auth object"), "{bare}");
+        assert!(!bare.contains("SECRET"), "{bare}");
     }
 
     #[test]

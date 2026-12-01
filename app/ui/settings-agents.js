@@ -16,7 +16,7 @@ function updateButtons() {
 export function agentSettingsView({ chatgpt, claude }) {
   if (!busy.has('chatgpt')) {
     byId('chatgpt-status').textContent = chatgpt.signedIn
-      ? `Signed in with ChatGPT · ${chatgpt.plan}`
+      ? `Signed in with ChatGPT${chatgpt.plan ? ` · ${chatgpt.plan}` : ''}`
       : 'Not signed in';
     byId('chatgpt-sign-in').hidden = chatgpt.signedIn;
     byId('chatgpt-sign-out').hidden = !chatgpt.signedIn;
