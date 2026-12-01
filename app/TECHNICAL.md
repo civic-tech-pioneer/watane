@@ -2266,6 +2266,10 @@ Each answer is the one this spec uses.
     not a Claude Code provider can hold a judge key, and providers made
     before the mark keep the section. A section on a mod that never asks for the `judge`
     account (host 19.4) widens nothing the participant did not enter.
+    Narrowed by the human (D005, 2026-12-01): the mark is for the one mod
+    that keeps a judge key (a judge mod, such as the Jev mod); a mod that
+    uses a judge carries no mark, holds no key and calls the judge mod's
+    interface with a `Call` grant (pkg 4.5). The host is unchanged.
 
 ## 17. Step 10: a mod as manager (stage J)
 
@@ -2619,7 +2623,11 @@ cause, also on a registration.
    no plan (`plan` `null` in the view model and in `chatgpt_sign_in`). Then,
    after every check passed, the app prints one stderr line (the local log,
    section 1) naming the keys of the claims and of the auth object, sorted,
-   never a value.
+   never a value; a failed attempt prints none. Accepted risk (S238, deputy):
+   the claim names come from the issuer's signed token, so a compromised
+   issuer could put sensitive text in a claim name and it would reach this
+   local log; no attacker of the Agent layer boundary short of the issuer
+   controls those names.
 6. **Keep.** `<home>/app/accounts/openai.json`, mode 0600, written to
    `openai.json.tmp` with that mode, `sync_all`, renamed over, the folder
    synced, as `<home>/app/main` and host's `installed.json` are
@@ -2845,10 +2853,15 @@ N10).
   (the mod holds at least one `Http` grant), `declared_judge` (its installed
   `mod.toml` has `judge = true`, pkg 4.2, read with `Mod::judge`),
   `granted_claude` (it holds `Grant::ClaudeCode` or `Grant::ClaudeCodeShell`,
-  section 16, Q13) and `kept_key` (a key file exists for it):
+  section 16, Q13) and `kept_key` (a key file exists for it). The mark is
+  for the one mod that keeps the judge key (pkg 4.2, D005 as narrowed on
+  2026-12-01); a mod that uses a judge calls that mod's interface with a
+  `Call` grant and gets no section of its own:
   `can_enter_or_replace = granted_http && (declared_judge || granted_claude)`;
   `show_section = kept_key || can_enter_or_replace`. `judge_set` checks the
-  same `can_enter_or_replace` before it stores a key. A `judge` key that is
+  same `can_enter_or_replace` before it stores a key; when it fails, the
+  error is `bad_input` `This mod cannot use a judge key: it needs <missing>.`,
+  with `<missing>` the list of Showing below. A `judge` key that is
   absent or `false` is no declaration; it revokes nothing: an update that
   drops the mark deletes no kept key, and the section stays while the key is
   kept. `ModView.judge` is `null` when `show_section` is false. Otherwise it
@@ -2874,9 +2887,11 @@ N10).
   or fragment.` If the check itself fails without a message, the editor
   shows `Could not check the judge origin.`
   The list of granted addresses is shown as
-  `This provider can reach: <hosts>.` An origin whose address does not match
-  that list shows `This provider cannot reach <origin>. Choose one of the
-  addresses this provider can reach (<hosts>). The port must match too.`
+  `This mod can reach: <hosts>.` An origin whose address does not match
+  that list shows `This mod cannot reach <origin>. Choose one of the
+  addresses this mod can reach (<hosts>). The port must match too.` (S247:
+  the section's words say "this mod", since a judge mod need not be a
+  Claude Code provider.)
   `Save key` is disabled until the origin and key are both ready.
 - **Origin parse.** One parse, the one host 19.4 uses for the same check:
   scheme `https`, no userinfo, no path other than a lone trailing `/` (any other path, a query or a
@@ -2907,14 +2922,15 @@ N10).
 - **Showing.** The page shows `A key is kept for <origin>.` and `Remove key`
   even after a grant is withdrawn. It also shows `Replace key` when
   `can_enter_or_replace` holds. Otherwise the page
-  shows `To replace the key, this provider needs <missing permissions>.` It
-  lists only what the eligibility rule misses: `permission to connect to a
-  judge` when `granted_http` is false, and `permission to use Claude Code`
-  when both `declared` and `granted_claude` are false. For a mod with
+  shows `To replace the key, this mod needs <missing>.` It
+  lists only what the eligibility rule misses, joined with ` and `: `a judge
+  mark (judge = true in its mod.toml) or permission to use Claude Code` when
+  both `declared` and `granted_claude` are false, then `permission to
+  connect to a judge` when `granted_http` is false. For a mod with
   `declared` true, only `permission to connect to a judge` can be missing.
   `ModView.judge` holds `kept`, `origin`, `hosts` and `declared`. When
   `can_enter_or_replace` holds but `hosts` is empty, it shows `No judge
-  address is available for this provider.`
+  address is available for this mod.`
   Commands and views keep the key private.
 - **Removing.** `judge_remove({local})` deletes the file, then tells the host
   that the account changed with `Host::account_changed(&Account::Judge {

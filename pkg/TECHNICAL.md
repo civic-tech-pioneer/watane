@@ -179,9 +179,14 @@ the app decides. A TOML boolean; any other value is refused with
 Both are rule `mod-toml`, file `mod.toml`. `Mod::main()` gives the value,
 `false` when the key is absent. The release body does not carry it: the
 app reads it from the installed mod.
-`judge` (S241, collective-stack P11): the mod declares that it calls a
-judge with the host's account `judge` (host 19.4), so the app offers it the
-`Judge key` section on its manager page (app 19.4). It is only a mark: it
+`judge` (S241, collective-stack P11; narrowed by the human, D005, 2026-12-01):
+the mod keeps a judge key, so the app shows it the `Judge key` section on its
+manager page (app 19.4), and the mod calls the judge with the host's account
+`judge` (host 19.4). The mark is meant for the one mod that keeps the key (a
+judge mod, such as agentic-harness's Jev mod). No mod that uses a judge
+carries it: such a mod imports the judge mod's interface with a `Call` grant
+(4.5), shown at install and withdrawable, and holds no key and no account.
+It is only a mark: it
 gives no grant, carries no origin and widens nothing by itself, since a key
 is used only after the participant enters it and its origin there. A TOML
 boolean; any other value is refused with `` `judge` must be true or false ``.

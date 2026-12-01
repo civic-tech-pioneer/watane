@@ -428,7 +428,7 @@ fails, the error names the requested path and the cause. S2 `next`: `Edit wit/wo
 **check** (also the `check` field of `test`)
 ```json
 {"slug": "reading-list", "version": "0.1.0", "name": "Reading list",
- "page": true, "logic": true,
+ "page": true, "logic": true, "judge": false,
  "grants": ["storage"],
  "exports": ["mods:reading-list/api@0.1.0"],
  "events": ["mods:reading-list/changes@0.1.0"],
@@ -436,6 +436,7 @@ fails, the error names the requested path and the cause. S2 `next`: `Edit wit/wo
  "calls": [], "subscriptions": [],
  "providers": [{"slug": "a", "publisher": null, "path": "../a"}]}
 ```
+`judge` is `Mod::judge()` (pkg 4.2): the mod keeps a judge key (S247).
 `grants` are the `Display` texts of `watane_pkg::Grant`. The five lists
 are the fields of `watane_pkg::World` (`collects` are the outlets whose
 function returns a list). `path` is the value recorded for
