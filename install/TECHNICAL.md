@@ -1075,6 +1075,8 @@ on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+*']
   workflow_dispatch: {}      # no inputs: a hand run is always a dry run
+  pull_request:
+    branches: [main]           # Linux archive and gate only
 permissions: {}              # nothing at the top; each job names its own
 ```
 
@@ -1085,8 +1087,8 @@ write to the repository:
 |---|---|---|---|
 | `package-macos` | `macos-15` (Apple silicon) | `contents: read` | steps 1 to 7 of 7.2; uploads the archive, `SHA256SUMS` and `install.sh` as a workflow artifact |
 | `package-linux` | `ubuntu-latest` | `contents: read` | builds the three CLI programs and packages the Linux archive without an app |
-| `test-linux-archive` | `ubuntu-latest` | `contents: read` | downloads the Linux archive on a fresh runner, verifies its checksum, then runs its `watane-dev doctor` and `watane-dev test` on attitudes at main |
-| `release` | `ubuntu-latest` | `contents: write`, `environment: release` (Q16) | only on a tag push, after both packages and the Linux gate; no checkout, no `cargo`, no script of the repository: it downloads both artifacts, combines checksums and publishes both archives |
+| `test-linux-archive` | `ubuntu-latest` | `contents: read` | downloads the Linux archive on a fresh runner for PRs and hand runs, verifies its checksum, then runs its `watane-dev doctor` and `watane-dev test` on attitudes at main; skipped for tag pushes |
+| `release` | `ubuntu-latest` | `contents: write`, `environment: release` (Q16) | only on a tag push, after both packages; no checkout, no `cargo`, no script of the repository: it downloads both artifacts, combines checksums and publishes both archives |
 
 Why: the build compiles every dependency's build script, `tauri-cli` and
 the vendored crates; any of them that is hostile runs with the job's token
@@ -1095,8 +1097,7 @@ and, by default, the checkout's persisted credentials. With
 or replace release assets. So the build job's checkout sets
 `persist-credentials: false`, and its token can only read.
 
-A `workflow_dispatch` run is the first job only (a dry run: no release);
-it has no input that turns the release on. Actions are pinned to full
+A `workflow_dispatch` run executes both package jobs and the Linux archive gate (a dry run: no release); it has no input that turns the release on. A pull request executes only `contents: read` jobs: `package-linux` and `test-linux-archive`; macOS packaging and the publisher are skipped. A tag push executes both package jobs and the publisher, without running attitudes code in the archive gate. Actions are pinned to full
 commit SHAs, each with its release tag as a trailing comment: `actions/checkout`
 v7.0.1, `actions/upload-artifact` v7.0.2 and `actions/download-artifact` v8.0.2,
 all of which run on `node24` (their `action.yml` says `using: node24`), so a run
@@ -1142,7 +1143,8 @@ tag ruleset and the `release` environment's required reviewer (IN-28).
    `watane-dev --version`, `watane-node --version`, `otool -L`. The
    runner has no terminal, so the toolchain is not installed; the runner's own rustup is hidden by the
    `PATH` of the test.
-8. Release (the `release` job, tag runs only): `gh release create v<version>
+8. Linux: `package-linux` builds the three programs with `--release --locked` and packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at main. On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
+9. Release (the `release` job, tag runs only): `gh release create v<version>
    --draft --title "watane <version>" --notes <text> <archive>
    SHA256SUMS install.sh` (`GITHUB_TOKEN`, `--repo "$GITHUB_REPOSITORY"` since
    there is no checkout), where `<text>` is the one-line command of 3.1, the
@@ -1152,9 +1154,7 @@ tag ruleset and the `release` environment's required reviewer (IN-28).
    never serves a release with missing files. A failure before that leaves
    a draft, which no URL serves.
 
-No job writes a cache or a secret into the archive, uses a secret but
-`GITHUB_TOKEN`, or runs a step from a pull request (it triggers only on
-tags and by hand). INST-S-29 checks the file `release.yml` for these rules
+No job writes a cache or a secret into the archive, or uses a secret but `GITHUB_TOKEN`. Pull requests trigger only read-only Linux jobs, with no secrets or publisher. The publisher runs only on tag pushes and uses artifacts from the two package jobs. INST-S-29 checks the file `release.yml` for these rules
 in `cargo test`.
 
 `tests/it/workflow.rs` (INST-S-29) uses job-scoped line rules, without a YAML
@@ -1480,7 +1480,7 @@ Q14.
 | The home is never deleted without a typed `delete`, and never when it is `/`, `$HOME` or a folder above it | 8.4 | INST-S-15 to 17, 28 |
 | The version cannot steer the download to another path or repository | the version check of 3.2 | INST-S-26 |
 | An uninstall or upgrade removes only what watane installs, whatever the receipt says | the rule of 8.5 | INST-S-27 |
-| No code of the build holds a token that can write to the repository; a release restores no cache; a hand run publishes nothing; a tag off `main` publishes nothing | two jobs, `persist-credentials: false`, no cache, no dispatch input; the ancestor check against `refs/remotes/origin/main` (7.1, 7.2) for mistakes, and Q16's tag ruleset and `release` reviewer against a person who may push a tag | INST-S-29; Q16 is a setting, not testable here |
+| No code of the build holds a token that can write to the repository; a release restores no cache; a hand run publishes nothing; a tag off `main` publishes nothing | four jobs, `persist-credentials: false`, no cache, no dispatch input; pull requests run only read-only package and gate jobs, while the tag publisher never runs attitudes code; the ancestor check against `refs/remotes/origin/main` (7.1, 7.2) for mistakes, and Q16's tag ruleset and `release` reviewer against a person who may push a tag | INST-S-29; Q16 is a setting, not testable here |
 | The programs run only what is in the person's own folders | the archive's tree (4.2) | package test; 12.4 `otool` |
 
 **Trust in the download.** TLS to `github.com` (certificate checked by
