@@ -58,7 +58,9 @@ REFUSALS = ("operation not permitted", "permission denied", "no such file")
 
 def redact(text):
     # The sandbox proxy's credential (`srt.<token>`, and the Proxy-Authorization
-    # value that carries it) must not reach the CI log or an error message.
+    # value that carries it) must not reach the CI log or an error message;
+    # nor the password after it in a proxy URL (`http://srt.<token>:<password>@`).
+    text = re.sub(r"(://)[^/@\s'\"\\]+@", r"\1<redacted>@", text)
     text = re.sub(r"srt\.[A-Za-z0-9._~+/=-]+", "<redacted>", text)
     return re.sub(r"(?i)(Proxy-Authorization:)[^\\\"\n]*", r"\1 <redacted>", text)
 
