@@ -361,9 +361,10 @@ fn ac4_chunked_and_declared_oversized_bodies_never_change_state() {
         origin(&preview, "counter")
     );
     let mut chunked = format!("{prefix}Transfer-Encoding: chunked\r\n\r\n").into_bytes();
-    // A valid mutating call padded to 2 MiB, split into 16 KiB chunks.
+    // Cross the 1 MiB limit by one byte. Sending another MiB races the
+    // server's close on Windows and can discard the 413 before it is read.
     let mut body = br#"{"fn":"api.add","args":null}"#.to_vec();
-    body.resize(2 << 20, b' ');
+    body.resize((1 << 20) + 1, b' ');
     for chunk in body.chunks(16 << 10) {
         chunked.extend_from_slice(format!("{:x}\r\n", chunk.len()).as_bytes());
         chunked.extend_from_slice(chunk);

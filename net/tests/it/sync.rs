@@ -586,6 +586,7 @@ fn ac6_unknown_nodes_get_nothing_on_blobs_and_gossip() {
     let topic = {
         let mut input = b"watane/own/1\0".to_vec();
         input.extend(target.key.as_bytes());
+        input.extend(target.net.devices().unwrap().seq.to_be_bytes());
         TopicId::from_bytes(*blake3::hash(&input).as_bytes())
     };
     let package = vec![5u8; 1000];
@@ -663,6 +664,7 @@ fn ac4_a_gossip_message_that_is_not_a_hint_reaches_nobody() {
     let topic = {
         let mut input = b"watane/own/1\0".to_vec();
         input.extend(anchor.as_bytes());
+        input.extend(target.net.devices().unwrap().seq.to_be_bytes());
         iroh_gossip::TopicId::from_bytes(*blake3::hash(&input).as_bytes())
     };
     let rt = runtime();
@@ -812,4 +814,75 @@ fn ac2_close_and_turn_off_are_fast_with_kept_connections_open() {
     assert!(wait_for(5, || ec
         .try_iter()
         .any(|e| matches!(e, Event::PeerDown(k) if k == a.key))));
+}
+
+/// A removed gossip neighbour keeps its old subscription, but no hint from
+/// the anchor may reach that subscription after the list transition.
+#[test]
+fn ac6_removed_gossip_neighbour_receives_no_new_hint() {
+    use iroh::address_lookup::memory::MemoryLookup;
+    use iroh_gossip::Gossip;
+    use iroh_gossip::api::Event as GossipEvent;
+    use n0_future::StreamExt;
+
+    let seed = [91u8; 32];
+    let removed = node_key_of_seed(seed);
+    let anchor = node_trusting(holding(&[], true), vec![removed], None);
+    let mut topic_bytes = b"watane/own/1\0".to_vec();
+    topic_bytes.extend(anchor.key.as_bytes());
+    topic_bytes.extend(anchor.net.devices().unwrap().seq.to_be_bytes());
+    let topic = iroh_gossip::TopicId::from_bytes(*blake3::hash(&topic_bytes).as_bytes());
+    let rt = runtime();
+    rt.block_on(async {
+        let ep = builder(seed).bind().await.unwrap();
+        let lookup = MemoryLookup::new();
+        ep.address_lookup().unwrap().add(lookup.clone());
+        let to = iroh::EndpointAddr::from_parts(
+            iroh::EndpointId::from_bytes(anchor.key.as_bytes()).unwrap(),
+            anchor.net.addrs().into_iter().map(iroh::TransportAddr::Ip),
+        );
+        lookup.add_endpoint_info(to.clone());
+        let gossip = Gossip::builder().spawn(ep.clone());
+        let router = iroh::protocol::Router::builder(ep.clone())
+            .accept(iroh_gossip::ALPN, gossip.clone())
+            .spawn();
+        anchor.net.add_addrs(&removed, &[ep.bound_sockets()[0]]);
+        let mut sub = gossip.subscribe(topic, vec![]).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), sub.joined())
+            .await
+            .expect("joined in time")
+            .unwrap();
+        let (_sender, mut rx) = sub.split();
+        let channel = chan([92; 32]);
+        let entry = watane_log::EntryId::from_bytes([93; 32]);
+        anchor.net.told(&channel, 1, &entry);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match rx.next().await {
+                    Some(Ok(GossipEvent::Received(_))) => break,
+                    None => panic!("gossip subscription ended before the first hint"),
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("first hint reached the neighbour");
+        anchor.net.remove_device(&removed).unwrap();
+        anchor.net.told(&channel, 2, &entry);
+        let leaked = tokio::time::timeout(Duration::from_millis(750), async {
+            loop {
+                match rx.next().await {
+                    Some(Ok(GossipEvent::Received(_))) => return true,
+                    None => return false,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        assert!(
+            !matches!(leaked, Ok(true)),
+            "removed neighbour received a hint"
+        );
+        let _ = router.shutdown().await;
+    });
 }

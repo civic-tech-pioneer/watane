@@ -26,10 +26,11 @@ pub(crate) struct Hint {
     pub(crate) id: [u8; 32],
 }
 
-pub(crate) fn topic_id(anchor: &NodeKey) -> TopicId {
+pub(crate) fn topic_id(anchor: &NodeKey, list_seq: u64) -> TopicId {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"watane/own/1\0");
     hasher.update(anchor.as_bytes());
+    hasher.update(&list_seq.to_be_bytes());
     TopicId::from_bytes(*hasher.finalize().as_bytes())
 }
 
@@ -102,13 +103,22 @@ impl Hub {
             active: None,
         }
     }
+
+    /// Stop sending on a superseded list's topic before returning from the
+    /// list transition. The keeper joins the next topic on its next tick.
+    pub(crate) fn retire(&mut self, anchor: &NodeKey, list_seq: u64) {
+        let current = topic_id(anchor, list_seq);
+        if self.active.as_ref().is_some_and(|a| a.id != current) {
+            self.active = None;
+        }
+    }
 }
 
 /// Join the topic of the newest list, and again when the list or the
 /// reachable machines change.
 pub(crate) async fn maintain(core: &Arc<Core>) {
     let Some(list) = core.devices() else { return };
-    let want = topic_id(&list.anchor);
+    let want = topic_id(&list.anchor, list.seq);
     let peers: BTreeSet<NodeKey> = list
         .devices
         .iter()
@@ -194,7 +204,16 @@ pub(crate) async fn maintain(core: &Arc<Core>) {
         neighbors,
         task,
     };
-    if let Some(hub) = lock(&core.gossip).as_mut() {
+    // Keep the list lock through installation: a removal may have happened
+    // while subscribe was awaiting the gossip actor. Store takes these locks
+    // in the same order and retires the superseded topic.
+    let state = lock(&core.state);
+    if state
+        .list
+        .as_ref()
+        .is_some_and(|latest| latest.anchor == list.anchor && latest.seq == list.seq)
+        && let Some(hub) = lock(&core.gossip).as_mut()
+    {
         hub.active = Some(active);
     }
 }
@@ -297,10 +316,12 @@ mod tests {
         let anchor = NodeKey::from_bytes([5; 32]);
         let mut input = b"watane/own/1\0".to_vec();
         input.extend([5u8; 32]);
+        input.extend(7u64.to_be_bytes());
         assert_eq!(
-            topic_id(&anchor),
+            topic_id(&anchor, 7),
             TopicId::from_bytes(*blake3::hash(&input).as_bytes())
         );
+        assert_ne!(topic_id(&anchor, 7), topic_id(&anchor, 8));
     }
 
     #[test]

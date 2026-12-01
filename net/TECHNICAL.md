@@ -603,9 +603,11 @@ machine is still answered.
 
 ### 5.7 Hints over gossip
 
-Every own machine joins one iroh-gossip topic: `BLAKE3("watane/own/1\0" ‖
-anchor node key)`, bootstrapped from the reachable machines of the device
-list. `told(channel, seq, id)` broadcasts `[channel, seq, id]` (CBOR, 72
+Every own machine joins the current list's iroh-gossip topic:
+`BLAKE3("watane/own/1\0" ‖ anchor node key ‖ list seq as big-endian u64)`,
+bootstrapped from the reachable machines of the device list. On a list
+transition the old topic is retired before further hints are sent. A removed
+machine cannot receive hints on the new topic. `told(channel, seq, id)` broadcasts `[channel, seq, id]` (CBOR, 72
 bytes). The holder's caller (`node`) calls `told` after an own append and
 after an ingest that raised a head. A received message is a hint: when it
 decodes exactly (a message of any other shape is dropped), comes from a
