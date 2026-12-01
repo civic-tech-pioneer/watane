@@ -3337,6 +3337,11 @@ characters of the tool results (the diagnostics case: all of them), with
 `srt.<token>`, a proxy URL's user part and `Proxy-Authorization:` values
 replaced by `<redacted>`.
 The probe sees listener arrivals until it shuts down.
+Accepted risk (S244 review R1.2, deputy): each egress case first runs its
+command unsandboxed and waits a fixed time for the listener to count an
+arrival; if the runner delays accepting or handling that connection past the
+wait, the control fails and the probe fails falsely (never passes falsely).
+A rerun tells the two apart.
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,
