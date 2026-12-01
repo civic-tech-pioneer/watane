@@ -1434,6 +1434,47 @@ mod tests {
         assert_eq!(*page.lock().unwrap(), "You can return to watane.");
     }
 
+    /// A browser that sends the answer and goes away before its page neither fails nor holds
+    /// the attempt (19.1, step 3).
+    #[tokio::test]
+    async fn ac3_a_browser_gone_before_its_page_does_not_fail_or_hold_the_attempt() {
+        let issuer = Arc::new(Issuer::start());
+        let account = tokio::time::timeout(
+            Duration::from_secs(10),
+            attempt(
+                Provider::stand_in(&issuer.url).unwrap(),
+                None,
+                |url| {
+                    let redirect = reqwest::blocking::Client::builder()
+                        .no_proxy()
+                        .redirect(reqwest::redirect::Policy::none())
+                        .build()
+                        .unwrap()
+                        .get(url.as_str())
+                        .send()
+                        .unwrap();
+                    let callback = redirect.headers()["location"].to_str().unwrap();
+                    let callback = tauri::Url::parse(callback).unwrap();
+                    let host = format!(
+                        "{}:{}",
+                        callback.host_str().unwrap(),
+                        callback.port().unwrap()
+                    );
+                    let mut socket = std::net::TcpStream::connect(host).unwrap();
+                    let target = format!("{}?{}", callback.path(), callback.query().unwrap());
+                    write!(socket, "GET {target} HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+                    socket.shutdown(std::net::Shutdown::Both).unwrap();
+                    Ok(())
+                },
+                async |_| Ok(()),
+            ),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert!(account.tokens.is_some());
+    }
+
     #[tokio::test]
     async fn ac5_only_invalid_client_names_another_client() {
         let generic = "OpenAI refused the request to exchange the OpenID authorization code.";

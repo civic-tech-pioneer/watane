@@ -90,11 +90,13 @@ pub(crate) async fn chatgpt_sign_in(
                 .map_err(|_| CmdError::new("unavailable", "Could not open the browser."))
         },
         async |account| {
-            let _writing = kept_accounts.refresh.lock().await;
             let account = account.clone();
-            blocking({
-                let accounts = Arc::clone(&kept_accounts);
-                move || accounts.keep_openai(&account)
+            let accounts = Arc::clone(&kept_accounts);
+            // The lock is taken on the writing thread: the attempt's timeout may drop this
+            // future, and the write must still finish under it.
+            blocking(move || {
+                let _writing = accounts.refresh.blocking_lock();
+                accounts.keep_openai(&account)
             })
             .await
         },
