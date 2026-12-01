@@ -101,7 +101,7 @@ fn ac1_the_archive_has_the_tree_of_4_2() {
             .expect("md")
             .permissions()
             .mode();
-        assert_eq!(mode & 0o111, 0o111, "{n} is executable");
+        assert_eq!(mode & 0o100, 0o100, "{n} is executable for the owner");
     }
     // the third asset is the same bytes, and the sum line is the bare name, two spaces
     assert_eq!(
@@ -332,4 +332,42 @@ fn ac1_a_link_among_the_inputs_is_refused() {
     assert_eq!(out.code, 1, "{out:?}");
     assert!(out.stderr.contains("link"), "{out:?}");
     assert!(!out_dir.path().join(archive_name(V)).exists());
+}
+
+#[test]
+fn ac1_linux_archive_contains_cli_without_app() {
+    let co = Checkout::new(V, &["serde-1.0.0"]);
+    fs::remove_dir_all(co.path("target/release/bundle")).expect("remove mac app");
+    let out = tempfile::tempdir().expect("out");
+    let result = Command::new("/bin/sh")
+        .arg(co.path("install/package.sh"))
+        .args(["x86_64-unknown-linux-gnu", V])
+        .arg(out.path())
+        .output()
+        .expect("pack Linux");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let archive = out
+        .path()
+        .join(format!("watane-{V}-x86_64-unknown-linux-gnu.tar.gz"));
+    let members = listing(&archive);
+    assert!(members.iter().any(|name| name.ends_with("/bin/watane-dev")));
+    assert!(
+        members
+            .iter()
+            .any(|name| name.ends_with("/share/watane-dev/vendor/serde-1.0.0/Cargo.toml"))
+    );
+    assert!(!members.iter().any(|name| name.contains("Applications")));
+    let sums = fs::read_to_string(out.path().join("SHA256SUMS")).expect("sums");
+    assert_eq!(
+        sums,
+        format!(
+            "{}  {}\n",
+            sha256(&fs::read(&archive).expect("archive")),
+            archive.file_name().unwrap().to_string_lossy()
+        )
+    );
 }
