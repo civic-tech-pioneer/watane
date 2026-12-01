@@ -2445,6 +2445,11 @@ HOST-F-42 and HOST-F-43, which stages 5 and 8 meet.
 | `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
+For the mods of other capabilities (C6 of the collective-stack ledger): an event reaches the
+subscribing mod's subscription export only, never that mod's pages (9.2 step 5, 8.5). For its
+pages to follow the event, the subscriber re-emits an event of its own from that export. The
+fixtures `beacon` and `follow` and `tests/it/follow.rs` show it.
+
 ## 17. Needs from other subsystems
 
 From `pkg`, as `../pkg/TECHNICAL.md` sections 3 to 8 give it; the host

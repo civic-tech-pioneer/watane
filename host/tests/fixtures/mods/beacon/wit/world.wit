@@ -1,0 +1,4 @@
+package mods:beacon@0.1.0;
+interface api { ring: func(note: string); }
+interface events { rang: func(note: string); }
+world beacon { import events; export api; }
