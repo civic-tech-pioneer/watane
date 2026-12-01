@@ -111,6 +111,18 @@ jobs:
           # copy made 129 install tests fail. It is never worth caching.
           rm -rf target/tmp
           .github/scripts/test-flaky.sh "${{ matrix.features }}" ${{ matrix.skip }}
+      - name: S233 hostile body, 20 Windows runs
+        if: runner.os == 'Windows' && github.head_ref == 'slice/S233'
+        shell: bash
+        env:
+          WATANE_HOME: ${{ runner.temp }}/watane-home-s233
+        run: |
+          mkdir -p "$WATANE_HOME"
+          for attempt in {1..20}; do
+            echo "S233 hostile body run $attempt of 20"
+            cargo test --locked -p watane-host --test it \
+              program::hostile::ac4_chunked_and_declared_oversized_bodies_never_change_state -- --exact
+          done
       # S103: the agent consent view and its withdrawal on the real app (app S58, S60) need a GUI
       # session; the cloud build team has no Mac, so this job is where they are checked.
       - name: App window tests of the agent consent (S58, S60)

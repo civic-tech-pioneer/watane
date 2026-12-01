@@ -190,8 +190,13 @@ impl<P> std::fmt::Debug for Gate<P> {
 /// Poll the connection's bytes; close it when the budget is spent and the
 /// protocol cannot say `over_budget`. Never returns otherwise.
 async fn watch(core: &Core, connection: &Connection, close_when_spent: bool) {
+    let peer = NodeKey::from_bytes(*connection.remote_id().as_bytes());
     loop {
         tokio::time::sleep(POLL).await;
+        if core.class_of(&peer) == Class::Trusted {
+            lock(&core.pool.state).conns.remove(&connection.stable_id());
+            continue;
+        }
         let limits = core.limits();
         core.pool.poll(connection, &limits);
         if close_when_spent && core.pool.over_bytes(&limits) {
@@ -263,7 +268,13 @@ impl<P: ProtocolHandler> ProtocolHandler for Gate<P> {
             r = self.inner.accept(connection.clone()) => r,
             () = watch(&self.core, &connection, !can_answer) => Ok(()),
         };
-        self.core.pool.poll(&connection, &self.core.limits());
+        if self.core.class_of(&peer) == Class::Trusted {
+            lock(&self.core.pool.state)
+                .conns
+                .remove(&connection.stable_id());
+        } else {
+            self.core.pool.poll(&connection, &self.core.limits());
+        }
         drop(guard);
         result
     }
@@ -416,7 +427,7 @@ mod tests {
             .bind()
             .await
             .unwrap();
-        let conn = ep.connect(addr, TEST_ALPN).await.unwrap();
+        let conn = ep.connect(addr.clone(), TEST_ALPN).await.unwrap();
         tokio::time::timeout(Duration::from_millis(250), conn.closed())
             .await
             .expect_err("a peer far from expiry keeps its connection");
@@ -429,6 +440,69 @@ mod tests {
             .await
             .expect("an expiring peer keeps no protocol connection");
         assert_eq!(net.class_of(&trusted), Class::Trusted);
+        // A fresh non-watane connection is refused in the final second too.
+        lock(&net.core.state).list.as_mut().unwrap().time =
+            crate::pairing::now_ms() - 86_400_000 + 800;
+        let near = ep.connect(addr, TEST_ALPN).await.unwrap();
+        tokio::time::timeout(Duration::from_millis(500), near.closed())
+            .await
+            .expect("a fresh protocol connection near expiry was kept");
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        router.shutdown().await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_promoted_connection_leaves_the_unknown_pool_at_next_poll() {
+        let dir = tempfile::tempdir().unwrap();
+        let net = Net::open(
+            &dir.path().join("net"),
+            Arc::new(Anchor),
+            Options::default(),
+        )
+        .unwrap();
+        let core = Arc::clone(&net.core);
+        let server = crate::endpoint_builder(&[41u8; 32], Some(lo()), &lo_services())
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let server_key = NodeKey::from_bytes(*server.id().as_bytes());
+        let addr = EndpointAddr::from_parts(
+            server.id(),
+            server.bound_sockets().into_iter().map(TransportAddr::Ip),
+        );
+        let router = Router::builder(server)
+            .accept(TEST_ALPN, Dummy(Arc::new(AtomicUsize::new(0))))
+            .spawn();
+        let client = crate::endpoint_builder(&[42u8; 32], Some(lo()), &lo_services())
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let conn = client.connect(addr, TEST_ALPN).await.unwrap();
+        let guard = core.pool.admit(server_key, &conn, &core.limits()).unwrap();
+        let id = conn.stable_id();
+        assert!(lock(&core.pool.state).conns.contains_key(&id));
+        let watcher = tokio::spawn({
+            let core = Arc::clone(&core);
+            let conn = conn.clone();
+            async move { watch(&core, &conn, false).await }
+        });
+        core.sign_next(|list| {
+            list.devices.push((server_key, Role::Light));
+            Ok(())
+        })
+        .unwrap();
+        tokio::time::timeout(Duration::from_millis(500), async {
+            while lock(&core.pool.state).conns.contains_key(&id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("watcher kept charging trusted bytes");
+        assert!(!lock(&core.pool.state).conns.contains_key(&id));
+        watcher.abort();
+        drop(guard);
         router.shutdown().await.unwrap();
     }
 

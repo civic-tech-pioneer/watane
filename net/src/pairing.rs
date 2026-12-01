@@ -226,6 +226,9 @@ impl Core {
         write_atomic(&self.dir, "devices", bytes)?;
         let previous = state.list.replace(list.clone());
         state.bytes = bytes.to_vec();
+        if let Some(hub) = lock(&self.gossip).as_mut() {
+            hub.retire(&list.anchor, list.seq);
+        }
         // Close already admitted connections in the same list transition.
         // Inner blob and gossip handlers may keep using a connection after accept returns.
         let mut connections = lock(&self.connections);
