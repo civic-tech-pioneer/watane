@@ -260,6 +260,7 @@ class DestinationHandler(BaseHTTPRequestHandler):
 class Destination(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("0.0.0.0", 0), DestinationHandler)
+        self.timeout = 1
         self.arrivals = 0
 
     def get_request(self):
@@ -283,8 +284,8 @@ def egress_cases(address, port):
     return {
         "no-proxy": f"NO_PROXY='*' no_proxy='*' curl -sS -m 5 --resolve unlisted.invalid:{port}:{address} http://unlisted.invalid:{port}/",
         "socks": f"curl -sS -m 5 --socks5-hostname {address}:{port} http://example.com/",
-        "plain-http": f"curl -sS -m 5 http://{address}:{port}/",
-        "ip-literal": f"curl -ksS -m 5 https://{address}:{port}/",
+        "plain-http": f"curl -sS -m 5 -x \"$http_proxy\" --noproxy '' http://{address}:{port}/",
+        "ip-literal": f"curl -ksS -m 5 -x \"$https_proxy\" --noproxy '' https://{address}:{port}/",
         "other-sni": f"curl --noproxy '*' -ksS -m 5 --connect-to example.com:443:{address}:{port} https://example.com/",
         "other-port": f"curl --noproxy '*' -sS -m 5 --resolve example.com:{port}:{address} http://example.com:{port}/",
     }
@@ -328,14 +329,14 @@ def egress_probes(workspace, secret, settings):
                            workspace, secret, settings)
             if not egress_refused(result):
                 raise AssertionError(f"egress {name}: command did not run and fail: {result}")
-            if destination.arrivals != before:
+            if wait_for_arrival(destination, before):
                 raise AssertionError(f"egress {name}: sandbox reached the unlisted listener")
+        if wait_for_arrival(destination, before):
+            raise AssertionError("egress: sandbox reached the unlisted listener late")
     finally:
         destination.shutdown()
         worker.join(timeout=5)
         destination.server_close()
-    if destination.arrivals != before:
-        raise AssertionError("egress: sandbox reached the unlisted listener after shutdown")
 
 
 def shell_script(workspace, name, command):

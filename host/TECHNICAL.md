@@ -3293,6 +3293,9 @@ own domain-safety preflight, independent of the participant's list. No host
 egress component is added (V27).
 An allowlisted domain may resolve to a local address, including loopback,
 LAN or link-local; the participant must block such names in her network list.
+Not protected (spec §6): the shell grant's network allowlist names a host,
+not a port, TLS SNI or HTTP Host header. A listed host may be used with any
+of those values.
 Known limit #262: HTTPS to a listed domain can fail certificate verification
 inside the macOS sandbox, after the sandboxed command reaches that domain.
 The CI probe also runs two negative cases on both systems. `unlisted curl`
