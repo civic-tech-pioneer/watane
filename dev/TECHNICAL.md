@@ -332,8 +332,9 @@ https://github.com/<owner>/<slug>), or remove the line`; when the mod's own slug
 readable from `wit/world.wit`, `<slug>` is that slug.
 A `mod.invalid` from a pkg `mod-toml` violation whose message starts with
 `` `judge` `` (pkg 4.2, S241) gets the fix `Set judge in mod.toml to true only
-for a mod that calls a judge with the account judge and lists its host under
-[http] hosts, or remove the line`. A valid `judge = true` is accepted by
+for the mod that keeps the judge key, with its host under [http] hosts; a mod
+that uses a judge does not carry it: remove the line and import the judge
+mod's interface (watane-dev add)` (D005 as narrowed, S247). A valid `judge = true` is accepted by
 `check`, `test`, `serve`, `install` and `publish` with no problem, and dev
 keeps the line wherever it rewrites `mod.toml` (`share`, `new --from`).
 

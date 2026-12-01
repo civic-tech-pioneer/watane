@@ -503,7 +503,7 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
 
 #[test]
 fn ac2_s241_wrong_judge_marks_get_pkg_message_and_the_fix() {
-    let fix = "Set judge in mod.toml to true only for a mod that calls a judge with the account judge and lists its host under [http] hosts, or remove the line";
+    let fix = "Set judge in mod.toml to true only for the mod that keeps the judge key, with its host under [http] hosts; a mod that uses a judge does not carry it: remove the line and import the judge mod's interface (watane-dev add)";
     let t = tempfile::tempdir().unwrap();
     let m = judge_mod(t.path(), "judge = \"yes\"\n");
     for (extra, msg) in [
