@@ -188,9 +188,13 @@ boolean; any other value is refused with `` `judge` must be true or false ``.
 A mod with `judge = true` and no `[http]` table is refused with
 `` `judge` needs [http] hosts ``. Both are rule `mod-toml`, file `mod.toml`,
 and when both apply only the first is given. `judge = false` is the same as no key.
-`Mod::judge()` gives the value, `false` when the key is absent. Like `main`,
-the release body does not carry it and the version rule ignores it: the app
-reads it from the installed mod.
+`Mod::judge()` gives the value, `false` when the key is absent; absent or
+`false` is no declaration. Like `main`, the release schema does not carry it
+and the version rule ignores it: the app reads it from the installed mod.
+The mark is part of `mod.toml`, so a marked mod's package bytes, id and size
+differ from an unmarked one's; the release schema (7) and every existing
+golden fixture are unchanged. Readers before S241 (pkg, so app and dev)
+refuse a `mod.toml` with `judge` as an unknown key.
 The message for an unknown key `slug` or `version` is: "`<key>` is not a
 mod.toml key: the slug and the version come from the package line of
 wit/world.wit".
@@ -998,7 +1002,7 @@ expected value.
 | `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): one world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no `https-stream` or `outgoing-handler` import is refused with rule `http`; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
 | `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 84 grants are accepted and 85 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
 | `mod_toml_main` (W36) | A28, A29: `main = true` with a page gives `Mod::main()` true; absent gives false; `main = "yes"` and `main = true` without `ui/index.html` give the exact messages of 4.2 | literal texts |
-| `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; a release body and its golden bytes are the same with and without the mark | literal texts |
+| `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; `release_golden` and every existing golden fixture are unchanged (the release schema has no field for the mark) | literal texts |
 | `mod_toml_repository` (step 6) | accepted: `https://github.com/alice/reading-list`, `https://git.example.org:8443/a/b-c.d_e~f%20`, `https://h`, a 256-byte URL; refused, with the exact message of 4.2: `http://github.com/a/b`, `https://user@github.com/a/b`, `https://user:pw@h/x`, `https://`, `https:///a`, a 257-byte URL, `https://h/a b`, `https://h/a?b=c`, `https://h/#x`, a non-string value; `Mod::repository()` gives the text back; a package of a mod with `repository` unpacks and reads it back | literal texts |
 | `grants` | A1, A2, A3; ordering of 5.1; JSON forms of 5.1 | the table of 4.5 and the literals of 5.1 |
 | `rules` | one fixture for each line of 4.7; `rule` and `file` as expected (A4–A7) | the table of 4.7 |
