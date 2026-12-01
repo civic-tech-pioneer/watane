@@ -389,9 +389,10 @@ TLS_DIAGNOSTICS = r"""
 echo "== curl on PATH"; command -v curl
 echo "== curl -V"; curl -V 2>&1
 echo "== curl -v (handshake lines)"
-curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1 \
+out=$(curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1); rc=$?
+printf '%s\n' "$out" \
   | grep -iE 'CAfile|CApath|SSL|TLS|certificate|issuer|subject|verif|error|curl:|CONNECT|proxy' | head -60
-echo "curl -v exit: $?"
+echo "curl -v exit: $rc"
 cafile=$(curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1 | sed -n 's/^\*  *CAfile: //p' | head -1)
 echo "== ls -lL"
 for f in "$cafile" /etc/ssl/cert.pem; do [ -n "$f" ] && ls -lL "$f" 2>&1; done
