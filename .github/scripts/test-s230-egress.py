@@ -34,8 +34,8 @@ class EgressControls(unittest.TestCase):
 
     def test_http_and_ip_literal_choose_proxy(self):
         cases = probe.egress_cases("10.1.0.86", 46371)
-        self.assertIn('-x "$http_proxy" --noproxy \'\'', cases["plain-http"])
-        self.assertIn('-x "$https_proxy" --noproxy \'\'', cases["ip-literal"])
+        self.assertIn('-x "${http_proxy:?sandbox proxy missing}" --noproxy \'\'', cases["plain-http"])
+        self.assertIn('-x "${https_proxy:?sandbox proxy missing}" --noproxy \'\'', cases["ip-literal"])
 
     def test_late_sandboxed_arrival_fails_probe(self):
         original_control, original_probe = probe.unsandboxed_control, probe.probe
@@ -68,6 +68,108 @@ class EgressControls(unittest.TestCase):
             probe.unsandboxed_control, probe.probe = original_control, original_probe
             for worker in late_threads:
                 worker.join(timeout=3)
+
+    def test_late_arrival_fails_its_own_case(self):
+        original_control, original_probe = probe.unsandboxed_control, probe.probe
+        address, port, late = probe.local_interface(), [None], []
+
+        def control(workspace, script, destination, name):
+            port[0] = destination.server_port
+            original_control(workspace, script, destination, name)
+
+        def late_probe(name, *_):
+            if name == "egress no-proxy":
+                def connect():
+                    time.sleep(0.3)
+                    socket.create_connection((address, port[0]), timeout=2).close()
+                worker = threading.Thread(target=connect)
+                worker.start()
+                late.append(worker)
+            return "Exit code 7\ncurl: (7) Couldn't connect to server"
+
+        probe.unsandboxed_control, probe.probe = control, late_probe
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                with self.assertRaisesRegex(AssertionError, "^egress no-proxy: sandbox reached"):
+                    probe.egress_probes(Path(root), "secret", {})
+        finally:
+            probe.unsandboxed_control, probe.probe = original_control, original_probe
+            for worker in late:
+                worker.join(timeout=3)
+
+    def test_arrival_during_next_control_is_not_absorbed(self):
+        original_control, original_probe = probe.unsandboxed_control, probe.probe
+        address = probe.local_interface()
+        port, calls = [None], [0]
+        go, landed = threading.Event(), threading.Event()
+        late = []
+
+        def connect():
+            go.wait(10)
+            with socket.create_connection((address, port[0]), timeout=2):
+                pass
+            time.sleep(0.2)
+            landed.set()
+
+        def fake_probe(_name, *_):
+            calls[0] += 1
+            if calls[0] == 1:
+                worker = threading.Thread(target=connect)
+                worker.start()
+                late.append(worker)
+            return "Exit code 7\ncurl: (7) Couldn't connect to server"
+
+        def control(workspace, script, destination, name):
+            if calls[0] == 0:
+                port[0] = destination.server_port
+            if calls[0] == 1:
+                go.set()
+                self.assertTrue(landed.wait(5))
+            original_control(workspace, script, destination, name)
+
+        probe.unsandboxed_control, probe.probe = control, fake_probe
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                with self.assertRaisesRegex(AssertionError, "egress no-proxy: sandbox reached"):
+                    probe.egress_probes(Path(root), "secret", {})
+        finally:
+            probe.unsandboxed_control, probe.probe = original_control, original_probe
+            go.set()
+            for worker in late:
+                worker.join(timeout=5)
+
+    def test_late_arrival_cannot_replace_failed_control(self):
+        original_probe, original_cases = probe.probe, probe.egress_cases
+        address, calls, late, holder = probe.local_interface(), [0], [], {}
+
+        def fake_probe(_name, *_):
+            calls[0] += 1
+            if calls[0] == 1:
+                def connect():
+                    time.sleep(2.3)
+                    with socket.create_connection((address, holder["port"]), timeout=2):
+                        pass
+                worker = threading.Thread(target=connect)
+                worker.start()
+                late.append(worker)
+            return "Exit code 7\ncurl: (7) Couldn't connect to server"
+
+        def cases(addr, port):
+            if port:
+                holder.setdefault("port", port)
+            commands = original_cases(addr, port)
+            commands["socks"] = "sleep 0.5; curl -sS -m 1 http://127.0.0.1:1/"
+            return commands
+
+        probe.probe, probe.egress_cases = fake_probe, cases
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                with self.assertRaisesRegex(AssertionError, "egress (no-proxy: sandbox reached|socks: unsandboxed control)"):
+                    probe.egress_probes(Path(root), "secret", {})
+        finally:
+            probe.probe, probe.egress_cases = original_probe, original_cases
+            for worker in late:
+                worker.join(timeout=5)
 
     def test_every_variant_reaches_listener_without_sandbox(self):
         destination = probe.Destination()
