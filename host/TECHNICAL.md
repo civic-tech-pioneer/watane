@@ -3307,6 +3307,14 @@ not a port, TLS SNI or HTTP Host header. A listed host may be used with any
 of those values.
 Known limit #262: HTTPS to a listed domain can fail certificate verification
 inside the macOS sandbox, after the sandboxed command reaches that domain.
+Cause (S244, CI `probe (macos-26)`): the sandbox serves example.com's real
+certificate and lets `/usr/bin/curl` read `/etc/ssl/cert.pem`, but that bundle
+alone does not complete the chain; outside the sandbox Apple's curl completes it
+through the system trust service (`trustd`), which the sandbox does not reach
+(the Security-framework backend fails with `Invalid certificate chain`). Opening
+that service to sandboxed commands would loosen the Sandbox boundary, so the
+host does not; the probe's darwin-only `listed curl diagnostics` case records
+the evidence on each run.
 The CI probe also runs two negative cases on both systems. `unlisted curl`
 (A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
 omits, must not complete a TLS handshake with that host (no `SSL connection
