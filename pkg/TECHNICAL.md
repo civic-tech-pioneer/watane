@@ -130,6 +130,7 @@ name = "Reading list"                  # required; 1..=64 chars
 summary = "Keep a list of books."      # required; 1..=280 chars
 repository = "https://github.com/alice/reading-list"   # optional (step 6)
 main = true                            # optional (W36); a boolean; only with ui/
+judge = true                           # optional (S241); a boolean; only with [http]
 
 [http]                                 # optional
 hosts = ["api.openlibrary.org"]        # 1..=16 HttpHost, no duplicates
@@ -178,6 +179,18 @@ the app decides. A TOML boolean; any other value is refused with
 Both are rule `mod-toml`, file `mod.toml`. `Mod::main()` gives the value,
 `false` when the key is absent. The release body does not carry it: the
 app reads it from the installed mod.
+`judge` (S241, collective-stack P11): the mod declares that it calls a
+judge with the host's account `judge` (host 19.4), so the app offers it the
+`Judge key` section on its manager page (app 19.4). It is only a mark: it
+gives no grant, carries no origin and widens nothing by itself, since a key
+is used only after the participant enters it and its origin there. A TOML
+boolean; any other value is refused with `` `judge` must be true or false ``.
+A mod with `judge = true` and no `[http]` table is refused with
+`` `judge` needs [http] hosts ``. Both are rule `mod-toml`, file `mod.toml`,
+and when both apply only the first is given. `judge = false` is the same as no key.
+`Mod::judge()` gives the value, `false` when the key is absent. Like `main`,
+the release body does not carry it and the version rule ignores it: the app
+reads it from the installed mod.
 The message for an unknown key `slug` or `version` is: "`<key>` is not a
 mod.toml key: the slug and the version come from the package line of
 wit/world.wit".
@@ -798,6 +811,7 @@ impl Mod {
     pub fn origin(&self) -> Option<&ReleaseRef>;
     pub fn repository(&self) -> Option<&str>;        // step 6, 4.2
     pub fn main(&self) -> bool;                      // W36, 4.2
+    pub fn judge(&self) -> bool;                     // S241, 4.2
     pub fn deps(&self) -> &Deps;
     pub fn world(&self) -> &World;
     pub fn page(&self) -> Option<PathBuf>;        // <dir>/ui
@@ -984,6 +998,7 @@ expected value.
 | `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): one world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no `https-stream` or `outgoing-handler` import is refused with rule `http`; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
 | `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 84 grants are accepted and 85 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
 | `mod_toml_main` (W36) | A28, A29: `main = true` with a page gives `Mod::main()` true; absent gives false; `main = "yes"` and `main = true` without `ui/index.html` give the exact messages of 4.2 | literal texts |
+| `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; a release body and its golden bytes are the same with and without the mark | literal texts |
 | `mod_toml_repository` (step 6) | accepted: `https://github.com/alice/reading-list`, `https://git.example.org:8443/a/b-c.d_e~f%20`, `https://h`, a 256-byte URL; refused, with the exact message of 4.2: `http://github.com/a/b`, `https://user@github.com/a/b`, `https://user:pw@h/x`, `https://`, `https:///a`, a 257-byte URL, `https://h/a b`, `https://h/a?b=c`, `https://h/#x`, a non-string value; `Mod::repository()` gives the text back; a package of a mod with `repository` unpacks and reads it back | literal texts |
 | `grants` | A1, A2, A3; ordering of 5.1; JSON forms of 5.1 | the table of 4.5 and the literals of 5.1 |
 | `rules` | one fixture for each line of 4.7; `rule` and `file` as expected (A4–A7) | the table of 4.7 |
@@ -1036,6 +1051,7 @@ fmt --check` green.
 | 8 (step 6) | `repository` in `meta.rs` (4.2), `Mod::repository` | `mod_toml_repository` passes | dev `publish --push`, `new --from` (step 6) |
 | 9 (step 9) | the outlet-function rule and `World::collects` in `world.rs` (4.5) | `outlet_functions` passes (A26, A27) | host collect and cycle check, dev contract fakes (step 9) |
 | 10 (W36) | `main` in `meta.rs` (4.2), `Mod::main` | `mod_toml_main` passes (A28, A29) | app stage I |
+| 10b (S241) | `judge` in `meta.rs` (4.2), `Mod::judge` | `mod_toml_judge` passes | app 19.4 (the key section), dev 2.2 (its fix) |
 | 11 (step 10) | `Grant::Manage` (5.1), `World::manage` and the 4.5 row in `world.rs`, the grant `[4]` and the limit 82 in `release.rs` (7.2) | `grant_manage` passes (A30, A31); every earlier golden byte unchanged | host stage 11, dev stage 13, app stage J |
 | 12 (step 11) | `Grant::ClaudeCode` and `Grant::ClaudeCodeShell` (5.1), the rows of the agent layer (the `host-info` row is added by S99, built with host's `host-info`) and the three host-only exports (`World::host_exports`) in `world.rs` (4.5) and their logic part in `folder.rs` (4.6), `https-stream` in rule `http` and `World::http`, the grants `[5]` and `[6]` and the limit 84 in `release.rs` (7.2) | `grant_claude_code`, `agent_layer_world`, `release_agent_grants` pass (A32 to A35); every earlier golden byte unchanged | host stages A1 to A5 (host 19); app stage L |
 
