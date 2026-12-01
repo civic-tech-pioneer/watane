@@ -426,8 +426,14 @@ mod tests {
         })
         .await
         .unwrap();
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(lock(&core.pool.state).tokens < core.limits().unknown_bytes_per_sec as f64);
+        let spent = core.limits().unknown_bytes_per_sec as f64 - 4096.0;
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while lock(&core.pool.state).tokens > spent {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the fast unknown request was not charged");
         router.shutdown().await.unwrap();
     }
 

@@ -945,16 +945,24 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
             }
         })
         .await
-        .expect("old gossip link closed after removal");
-        // The attacker derives the next topic and asks to join it.
-        let mut sub = gossip
-            .subscribe(topic_of(&anchor.key, new_seq), vec![anchor_id])
-            .await
-            .unwrap();
-        let joined = tokio::time::timeout(Duration::from_secs(2), sub.joined())
-            .await
-            .is_ok_and(|r| r.is_ok());
-        let leaked = if joined {
+        .expect("old topic retired after removal");
+        // Retiring the old topic does not prove that the anchor closed its
+        // dialed link. Retry the new topic while the anchor switches topics.
+        let mut joined = None;
+        for _ in 0..4 {
+            let mut sub = gossip
+                .subscribe(topic_of(&anchor.key, new_seq), vec![anchor_id])
+                .await
+                .unwrap();
+            if tokio::time::timeout(Duration::from_millis(500), sub.joined())
+                .await
+                .is_ok_and(|r| r.is_ok())
+            {
+                joined = Some(sub);
+                break;
+            }
+        }
+        let leaked = if let Some(sub) = joined {
             let (_tx, mut rx) = sub.split();
             let channel = chan([95; 32]);
             let entry = watane_log::EntryId::from_bytes([96; 32]);

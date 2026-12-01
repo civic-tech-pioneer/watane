@@ -54,6 +54,36 @@ class EgressControls(unittest.TestCase):
             worker.join(timeout=5)
             destination.server_close()
 
+    def test_proxy_control_rejects_wrong_connect_authority(self):
+        destination = probe.Destination()
+        worker = threading.Thread(target=destination.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                workspace = Path(root)
+                probe.shell_script(workspace, "egress-ip-literal",
+                                   'curl -ksS -m 5 -x "${https_proxy}" --noproxy \'\' https://wrong.invalid/')
+                with self.assertRaisesRegex(AssertionError, "wrong target"):
+                    probe.unsandboxed_control(workspace, "read-egress-ip-literal.sh",
+                                              destination, "ip-literal")
+        finally:
+            destination.shutdown()
+            worker.join(timeout=5)
+            destination.server_close()
+
+    def test_regress_s242_silent_connection_is_closed_within_a_second(self):
+        destination = probe.Destination()
+        worker = threading.Thread(target=destination.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with socket.create_connection((probe.local_interface(), destination.server_port), timeout=2) as connection:
+                connection.settimeout(2)
+                self.assertEqual(connection.recv(1), b"")
+        finally:
+            destination.shutdown()
+            worker.join(timeout=5)
+            destination.server_close()
+
     def test_late_sandboxed_arrival_fails_probe(self):
         original_control, original_probe = probe.unsandboxed_control, probe.probe
         address = probe.local_interface()
@@ -113,6 +143,36 @@ class EgressControls(unittest.TestCase):
             probe.unsandboxed_control, probe.probe = original_control, original_probe
             for worker in late:
                 worker.join(timeout=3)
+
+    def test_prior_arrival_during_last_case_fails_after_all_cases(self):
+        original_control, original_probe, original_cases = (
+            probe.unsandboxed_control, probe.probe, probe.egress_cases)
+        address = probe.local_interface()
+        first_port = [None]
+
+        def cases(addr, port):
+            all_cases = original_cases(addr, port)
+            return {name: all_cases[name] for name in ("no-proxy", "socks")}
+
+        def control(workspace, script, destination, name):
+            if name == "no-proxy":
+                first_port[0] = destination.server_port
+            original_control(workspace, script, destination, name)
+
+        def fake_probe(name, *_):
+            if name == "egress socks":
+                with socket.create_connection((address, first_port[0]), timeout=2):
+                    pass
+            return "Exit code 7\ncurl: (7) Couldn't connect to server"
+
+        probe.unsandboxed_control, probe.probe, probe.egress_cases = control, fake_probe, cases
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                with self.assertRaisesRegex(AssertionError, "egress no-proxy: sandbox reached"):
+                    probe.egress_probes(Path(root), "secret", {})
+        finally:
+            probe.unsandboxed_control, probe.probe, probe.egress_cases = (
+                original_control, original_probe, original_cases)
 
     def test_arrival_during_next_control_is_not_absorbed(self):
         original_control, original_probe = probe.unsandboxed_control, probe.probe

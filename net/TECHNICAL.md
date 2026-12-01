@@ -506,7 +506,8 @@ connection and refuses a new non-`watane/1` connection in the final second
 before the list expires. The connection monitor checks about every 100 ms.
 A connection admitted as unknown whose peer becomes trusted leaves the unknown
 pool at the next check; its byte baseline remains tracked if trust later expires.
-The endpoint also tracks gossip's own dials and closes them on removal.
+The endpoint also tracks gossip's own dials and closes them on removal
+(not on expiry; section 6).
 
 Every connection and request goes through, in order: the peer's
 allowance for its ALPN, the peer's budget (`over_budget`), size
@@ -652,7 +653,9 @@ cannot join it.
 Known test gap: the guard against installing a topic after a concurrent list
 change has no deterministic race test; it needs a hook in `subscribe`.
 Removal reaches each machine when it stores the newer list, so a machine still
-on the old list can continue sending hints on the old topic until then.
+on the old list can continue sending hints on the old topic until then. After
+its list expires, it may still send hints to the removed machine over a gossip
+link it dialed while it trusted it, until that link closes (section 6).
 
 ### 5.8 Blobs
 
@@ -824,8 +827,9 @@ Not protected: a compromised own machine within its trust (it can withhold
 and lie about completeness to its own participant), traffic analysis by a
 chosen relay, and another program of the user that reads `node.key`.
 Removal reaches each machine when it stores the newer list; a machine still
-on the old list may send gossip hints to one it still trusts until then, and
-after its list expires over gossip links it dialed itself.
+on the old list may send gossip hints to one it still trusts until then. After
+its list expires, it may still send hints to the removed machine over a gossip
+link it dialed while it trusted it, until that link closes.
 
 ## 7. Test plan
 

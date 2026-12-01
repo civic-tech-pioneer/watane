@@ -167,7 +167,7 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     stream
-        .set_write_timeout(Some(Duration::from_secs(10)))
+        .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     if let Err(error) = stream.write_all(request) {
         assert!(
@@ -191,7 +191,15 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
     if bytes.is_empty() {
         return None;
     }
-    let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+    let end = bytes
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .unwrap_or_else(|| {
+            panic!(
+                "reply cut short (reset?): {:?}",
+                String::from_utf8_lossy(&bytes)
+            )
+        });
     let head = std::str::from_utf8(&bytes[..end]).unwrap();
     let mut lines = head.split("\r\n");
     let status = lines
@@ -401,7 +409,8 @@ fn chunked_oversize(port: u16, path: &str, extra: &str, size: usize) -> Vec<u8> 
 }
 
 // The oversize request alone, nothing after it: the host must answer 413 with
-// `connection: close`, on every OS.
+// `connection: close`. host TECHNICAL 8.1 allows a reset before the 413
+// reaches a client still writing; cross the limit by only one byte here.
 fn assert_chunked_oversize_gets_413_close(preview: &Preview, path: &str, extra: &str, size: usize) {
     let request = chunked_oversize(preview.ready.port, path, extra, size);
     let reply = raw(preview, "127.0.0.1", &request).expect("a 413 response");
@@ -426,7 +435,7 @@ fn assert_pipelined_request_not_served(preview: &Preview, path: &str, extra: &st
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     stream
-        .set_write_timeout(Some(Duration::from_secs(10)))
+        .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     match stream.write_all(&bytes) {
         Ok(()) => {}
@@ -452,7 +461,7 @@ fn assert_pipelined_request_not_served(preview: &Preview, path: &str, extra: &st
 #[test]
 fn ac1_chunked_oversize_api_body_gets_413_close_and_pipelined_request_is_not_served() {
     let (_home, preview) = setup();
-    assert_chunked_oversize_gets_413_close(&preview, "/api/plan", "", 128 << 10);
+    assert_chunked_oversize_gets_413_close(&preview, "/api/plan", "", (64 << 10) + 1);
     assert_pipelined_request_not_served(&preview, "/api/plan", "", 128 << 10);
     counter_call(&preview, "api.get", 0);
 }
@@ -464,7 +473,7 @@ fn ac2_chunked_oversize_mcp_body_gets_413_close_and_pipelined_request_is_not_ser
         "Authorization: Bearer {}\r\n",
         preview.ready.token.as_ref().unwrap()
     );
-    assert_chunked_oversize_gets_413_close(&preview, "/mcp/preview", &extra, 2 << 20);
+    assert_chunked_oversize_gets_413_close(&preview, "/mcp/preview", &extra, (1 << 20) + 1);
     assert_pipelined_request_not_served(&preview, "/mcp/preview", &extra, 2 << 20);
 }
 
