@@ -1471,7 +1471,8 @@ mod tests {
                         assert!(std::time::Instant::now() < deadline, "no token exchange");
                         std::thread::sleep(Duration::from_millis(10));
                     }
-                    socket.shutdown(std::net::Shutdown::Both).unwrap();
+                    // The server may have closed already (macOS: ENOTCONN); going away must not fail.
+                    let _ = socket.shutdown(std::net::Shutdown::Both);
                     Ok(())
                 },
                 async |_| Ok(()),
