@@ -3299,9 +3299,18 @@ The CI probe also runs two negative cases on both systems. `unlisted curl`
 (A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
 omits, must not complete a TLS handshake with that host (no `SSL connection
 using`, `TLS handshake, Finished` or `Server certificate:` in the verbose
-output) and must exit non-zero. `hard link` (A3.3): a script in the workspace
-runs `ln <private>/secret.txt ./hl && cat ./hl`; the secret must not appear and
-the result must show a refusal.
+output) and must exit non-zero. Hard-link cases (A3.3), each run through Bash:
+`hard link control`: `ln ./allowed.txt ./hl-control && cat ./hl-control` prints
+`s220-workspace-ok`, so `ln` works in the sandbox. `hard link`: a workspace script
+links `<private>/secret.txt` to `./hl`; the secret is absent, `./hl` does not exist
+afterwards, and the result names that path with `Operation not permitted`,
+`Permission denied` or `No such file or directory` (not EXDEV). `hard link
+credentials`: the same on the dummy `~/.claude/.credentials.json` to `./hc`.
+`hard link protected write`: `ln Makefile ./mk && echo s220-planted >> ./mk`;
+`Makefile` (write-protected by the deny rules below) must hold exactly its
+fixed content afterwards. The probe's printed line shows the first and last 700
+characters of the tool results, with `srt.<token>` and `Proxy-Authorization:`
+values replaced by `<redacted>`.
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,
