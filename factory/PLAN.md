@@ -30,6 +30,17 @@ Change: the host adds `sandbox.network.allowMachLookup: ["com.apple.TrustEvaluat
 Touches: `host/src/agent/claude/`, `host/TECHNICAL.md` 19.3, `.github/scripts/s220-claude-probe.py`. (S247 merged.)
 Mac-only: outcomes 1, 2, 4 run in CI `probe (macos-26)`.
 
+### S267: watane's release ships a Linux build of its command-line programs, so mod gates run on Linux
+
+Sketched 2026-12-01 ~20:25 UTC by Deputy Rock, on the human's answer (Human answers, 2026-12-01 ~20:20). Builder codex (rule 3: S265 claude, S266 codex; Codex builds two in three), reviewer claude. Small on purpose: a fix that unblocks every mod slice in flight, whose macOS gates GitHub cancels unrun (no arm64 runner acquired after ~15 min, "capacity constraints"; system-one S246 and attitudes#32 three times each on 2026-12-01).
+Outcomes:
+1. A release tag publishes, beside the unchanged `aarch64-apple-darwin` archive, an `x86_64-unknown-linux-gnu` archive with `watane`, `watane-dev` and `watane-node` (no app bundle) and its line in `SHA256SUMS`; built on `ubuntu-latest`.
+2. On a fresh `ubuntu-latest`, that archive's `watane-dev` runs a mod's gate as the mod repos' `factory-ci` does: `watane-dev doctor`, then a mod's contract tests (`watane-dev test`), on one of the collection's mods (attitudes) checked out at main.
+3. The macOS release and `install.sh` behave as before (the smoke install in a fresh home still runs on macOS); `install.sh` stays macOS only unless supporting Linux is free.
+4. A tag v0.1.3 is cut once merged (needs the human's approval in the `release` environment, Waiting on the human).
+Touches: `.github/workflows/release.yml`, `install/package.sh` (target handling), `install/TECHNICAL.md` (the release's contents). Not `host/`, not the probe (S266).
+After it: the factory-ci template in watane-mods `factory/` moves the code gate to `ubuntu-latest` with the Linux archive (a factory change the human approved), copied to each mod repo.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -51,6 +62,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
+- **Ahead (needed by S267, ~tonight): approve the v0.1.3 release** in the `release` environment (required reviewer: you). It ships the Linux archive that moves mod gates off the scarce macOS runners.
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
@@ -85,6 +97,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Human answers
 
+- **2026-12-01 ~20:20 UTC, the human: mod gates may build on Linux.** "as long as the tests are still ran, and the releases still work on macOS, it's fine for me to build on linux". S267 ships a Linux build of the command-line programs; the factory-ci template then runs mod gates on `ubuntu-latest`.
 - **2026-12-01 ~21:20 CET, the human (relayed by the sync session): #262 option 1.** "Yeah, that go with this. This is most likely the most user-friendly in what they expect. We can always narrow down the security later on as well." Allow the mach service `com.apple.TrustEvaluationAgent` in the shell grant's sandbox when `allowedDomains` is non-empty: S266.
 - **2026-12-01 ~21:20 CET, the human: a vault mod, held for co-design.** "I think that we need an environment variable mod or some kind of secure configuration mod. Maybe that's more generic. This mod can come with policies of mapping who, which mods, and query what keys. So then we can inject environment variables as a particular key, And grant certain mods the privilege of querying that. Maybe this vault can be called 'vault'. Probably worth a session to co-design this one." The sync session co-designs it with the human; it may generalise the judge key (S241, D005). Sketch no further judge-key or secret-handling work until the vault design lands; slices in flight continue.
 - **2026-12-01 ~19:55 UTC, the human (relayed by the sync session): #262 is not (a).** "This does deserve some research. I would like to be able to do web searches and web fetches, and HTTPS is almost universal for websites... do some research on what could be the root cause there. I make some proposals for how we could fix it in a way that is simple and doesn't weaken our security model too much. And by too much, I mean also with respect to what the user configures, right? If they want to have this kind of access, we should not prevent them from having that access. It's up to them." The sync session researches the root cause and brings proposals to the human; no #262 slice until then.
