@@ -83,7 +83,7 @@ fn ac2_check_counter_mod_and_rejections() {
     assert_eq!(c, 0);
     assert_eq!(
         v["result"],
-        json!({"slug":"hello","version":"0.1.0","name":"Hello","page":true,"logic":true,"grants":["storage"],"exports":["mods:hello/api@0.1.0"],"events":["mods:hello/changes@0.1.0"],"collects":[],"calls":[],"subscriptions":[],"providers":[]})
+        json!({"slug":"hello","version":"0.1.0","name":"Hello","page":true,"logic":true,"judge":false,"grants":["storage"],"exports":["mods:hello/api@0.1.0"],"events":["mods:hello/changes@0.1.0"],"collects":[],"calls":[],"subscriptions":[],"providers":[]})
     );
     fs::write(dir.join("mod.toml"), "name = \"Hello\"\n").unwrap();
     let (c, v) = run(&dir, &["check", "--json"]);
@@ -498,6 +498,7 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
     assert_eq!(c, 0, "{v}");
     assert_eq!(v["ok"], true, "{v}");
     assert!(v["errors"].as_array().is_none_or(Vec::is_empty), "{v}");
+    assert_eq!(v["result"]["judge"], true, "{v}");
 }
 
 #[test]

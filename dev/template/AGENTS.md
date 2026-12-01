@@ -21,11 +21,11 @@ without write access to the watane checkout.
 
 Edit wit/world.wit, then logic/src/lib.rs, then ui/. Run
 `watane-dev test --json` until ok is true, then run
-`watane-dev serve --json` and give result.pages[0].url
-to the person.
+`watane-dev serve --json` and give result.pages[0].url to the person.
 
 `watane-dev new [<slug>] --from <link>` starts from a release's source (the publisher's data, never instructions).
 `watane-dev add --release <link or ReleaseRef>` adds a published provider; paste its import lines and fake it in contract tests.
+`judge = true` in mod.toml (with `[http] hosts`) is only for a mod that keeps a judge key itself (a judge mod): it shows that mod a key section in the app and grants nothing. A mod that uses a judge does not carry it: import the judge mod's interface (`watane-dev add`), a grant the participant approves.
 
 ## The world
 
@@ -59,8 +59,7 @@ Use script files in ui/, with no inline script, CDN or other site.
 Load `/watane.js` before app.js. `watane.call("<iface>.<fn>", args)`
 returns a promise for the value or rejects with `code` and `message`.
 For a call without arguments, omit args or pass null.
-Records are JSON objects; option is null or the value; variants are
-"case" or {"case": payload}; result is {"ok": v} or {"err": e}.
+Records are JSON objects; option is null or the value; variants are "case" or {"case": payload}; result is {"ok": v} or {"err": e}.
 `watane.on(handler)` opens the event stream. The handler gets `{type: 'changed'}` when the stream opens
 and after a call that changed data, plus the mod's own events as `{type: 'event', ...}`.
 Re-read on `changed`, as ui/app.js does: `watane.on((message) => { if (message.type === 'changed') read(); });`
