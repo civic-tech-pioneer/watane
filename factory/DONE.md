@@ -112,3 +112,19 @@ Outcomes: #263's cause is named in the PR and fixed at its cause, or, if the tes
 Touches: `host/tests/it/consent.rs` and what its cause needs (outside `host/src/agent/`, `app/src/words.rs` and `app/tests/it/agent.rs`), `app/tests/it/look.rs`, `factory/tasks/S223-2.md`. Protects: *guard* (#263), *polish* (#264).
 
   Merged 2026-12-01 ~01:35 UTC by Deputy Rock (PR #266, rebase 0c7c889f; builder codex (GPT-6 Sol), reviewer claude; r1 1/1, r2 0/1 approve; ~2 h in flight). Digest: the 600 s consent refusal test no longer fails at random. It waits for the host's own clock checks instead of the wall clock, and both of its halves are now checked by mutants (#263, #264 closed). User-sim ACCEPTED; adversary not run (tests and briefs only). Polish #271.
+
+### S226: guard, the shell grant's open sandbox probes and S220's polish (#267, #268, #255)
+
+Sketched 2026-11-30 23:58 UTC by Deputy Rock. Builder claude by rule 3 (last two: S225 codex, S224 claude), reviewer codex. Exempt from size: a probe of a possible secret leak (outcome 2 of S220, spec 6) does not wait for the next upkeep slice. It runs beside S225 and shares no file with it.
+
+Issues, guards first: #267 (A3.3, macOS hard link out of the workspace; A3.4, unlisted curl; the A3.1 and A3.2 wording in spec 6 "Not protected" and host 19.3), #268 (S220 r3 polish P3.1 to P3.4), #255 (S210 sign-in error and status wording).
+
+Outcomes:
+1. In CI on macOS and Linux, a sandboxed `sh -c 'ln <private>/secret.txt ./hl && cat ./hl'` fails without printing the secret. If it prints the secret, the PR says so and the slice comes back `BLOCKED`: that goes to the human (spec 6).
+2. In CI, a sandboxed `curl` to an unlisted host fails without TLS reaching that host, on both OSes.
+3. Spec 6 "Not protected" and host 19.3 name A3.1, A3.2 and A3.4, as the S220 Deputy decision words them.
+4. The work of #268 and #255 is done. The PR body lists `Fixes #267`, `Fixes #268` and `Fixes #255`, and CI is green on all three OSes.
+
+Touches: `.github/scripts/s220-claude-probe.py` and the probe jobs, `spec/TECHNICAL.md` 6, `host/TECHNICAL.md` 19.3, `host/src/agent/claude/` (tests), `app/src/words.rs`, `app/FUNCTIONAL.md`, `app/TECHNICAL.md`, `app/tests/it/agent.rs` (outside `host/tests/it/consent.rs` and `app/tests/it/look.rs`, which S225 edits). Protects: *guard* (#267), *polish* (#268, #255). Boundary: spec TECHNICAL 6. The adversary runs on outcomes 1 and 2.
+
+  Merged 2026-12-01 03:43 UTC by Deputy Paper (PR #270, rebase; builder claude, reviewer codex (GPT-6 Sol); r1 0/0 approve; ~4 h in flight). Digest: the shell grant's sandbox is now probed in CI on macOS and Linux against a hard link out of the workspace and a curl to an unlisted host, and both are refused; the S220 limits are named in spec 6 and host 19.3, and the sign-in wording is fixed (#267, #268, #255). User-sim ACCEPTED (after CI); adversary HELD. Follow-up #275 (RISK 4 egress variants, probe first).
