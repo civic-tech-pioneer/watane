@@ -886,3 +886,95 @@ fn ac6_removed_gossip_neighbour_receives_no_new_hint() {
         let _ = router.shutdown().await;
     });
 }
+
+/// A removed machine computes the next list's topic itself and joins it over
+/// the gossip connection the anchor dialed to it while it was trusted: that
+/// outbound connection never passes the Gate and is not closed by `store`.
+#[test]
+fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
+    use iroh::address_lookup::memory::MemoryLookup;
+    use iroh_gossip::Gossip;
+    use iroh_gossip::api::Event as GossipEvent;
+    use n0_future::StreamExt;
+
+    fn topic_of(anchor: &NodeKey, seq: u64) -> iroh_gossip::TopicId {
+        let mut b = b"watane/own/1\0".to_vec();
+        b.extend(anchor.as_bytes());
+        b.extend(seq.to_be_bytes());
+        iroh_gossip::TopicId::from_bytes(*blake3::hash(&b).as_bytes())
+    }
+
+    let seed = [94u8; 32];
+    let removed = node_key_of_seed(seed);
+    let anchor = node_trusting(holding(&[], true), vec![removed], None);
+    let old_seq = anchor.net.devices().unwrap().seq;
+    let rt = runtime();
+    rt.block_on(async {
+        let ep = builder(seed).bind().await.unwrap();
+        let lookup = MemoryLookup::new();
+        ep.address_lookup().unwrap().add(lookup.clone());
+        let anchor_id = iroh::EndpointId::from_bytes(anchor.key.as_bytes()).unwrap();
+        lookup.add_endpoint_info(iroh::EndpointAddr::from_parts(
+            anchor_id,
+            anchor.net.addrs().into_iter().map(iroh::TransportAddr::Ip),
+        ));
+        let gossip = Gossip::builder().spawn(ep.clone());
+        let router = iroh::protocol::Router::builder(ep.clone())
+            .accept(iroh_gossip::ALPN, gossip.clone())
+            .spawn();
+        anchor.net.add_addrs(&removed, &[ep.bound_sockets()[0]]);
+        // While trusted: the anchor dials this machine for the old topic.
+        let mut old = gossip
+            .subscribe(topic_of(&anchor.key, old_seq), vec![])
+            .await
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), old.joined())
+            .await
+            .expect("joined in time")
+            .unwrap();
+        let (_old_tx, _old_rx) = old.split();
+        anchor.net.remove_device(&removed).unwrap();
+        let new_seq = anchor.net.devices().unwrap().seq;
+        assert!(new_seq > old_seq);
+        // The attacker derives the next topic and asks to join it.
+        let mut joined = None;
+        for _ in 0..20 {
+            let mut sub = gossip
+                .subscribe(topic_of(&anchor.key, new_seq), vec![anchor_id])
+                .await
+                .unwrap();
+            if tokio::time::timeout(Duration::from_millis(500), sub.joined())
+                .await
+                .is_ok_and(|r| r.is_ok())
+            {
+                joined = Some(sub);
+                break;
+            }
+        }
+        let Some(sub) = joined else {
+            let _ = router.shutdown().await;
+            return; // boundary held: never a neighbour on the new topic
+        };
+        let (_tx, mut rx) = sub.split();
+        let channel = chan([95; 32]);
+        let entry = watane_log::EntryId::from_bytes([96; 32]);
+        anchor.net.told(&channel, 7, &entry);
+        let leaked = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match rx.next().await {
+                    Some(Ok(GossipEvent::Received(m))) => {
+                        return m.content.windows(32).any(|w| w == channel.as_bytes());
+                    }
+                    None => return false,
+                    _ => {}
+                }
+            }
+        })
+        .await;
+        let _ = router.shutdown().await;
+        assert!(
+            !matches!(leaked, Ok(true)),
+            "a removed machine joined the new topic and received the anchor's hint"
+        );
+    });
+}

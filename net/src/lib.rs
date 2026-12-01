@@ -26,7 +26,7 @@ pub use watane_log::{Entry, EntryId, PublicKey};
 pub use wire::{Hello, Limits};
 
 use iroh::address_lookup::AddrFilter;
-use iroh::endpoint::{Connection, PortmapperConfig, presets};
+use iroh::endpoint::{Connection, PortmapperConfig, WeakConnectionHandle, presets};
 use iroh::protocol::Router;
 use iroh::{Endpoint, NetReportConfig, RelayMode};
 use std::collections::{HashMap, HashSet};
@@ -198,6 +198,8 @@ pub(crate) struct Core {
     /// Where gossip looks for a node.
     lookup: Mutex<Option<iroh::address_lookup::memory::MemoryLookup>>,
     pub(crate) gossip: Mutex<Option<gossip::Hub>>,
+    /// Handshake-complete gossip links, including dials that bypass Gate.
+    pub(crate) gossip_connections: Mutex<HashMap<NodeKey, Vec<WeakConnectionHandle>>>,
     /// The channels pulled for queries in the current window (5.9).
     pub(crate) pulls: Mutex<light::Window>,
 }
@@ -385,6 +387,7 @@ impl Net {
                 dropped: Mutex::new(HashSet::new()),
                 lookup: Mutex::new(None),
                 gossip: Mutex::new(None),
+                gossip_connections: Mutex::new(HashMap::new()),
                 pulls: Mutex::new(light::Window::default()),
             }),
             shared: Arc::new(Shared {
@@ -507,13 +510,12 @@ impl Net {
                     })?;
                 relay = Some((addr, server));
             }
-            let builder =
-                endpoint_builder(&self.core.seed, options.bind, &services).map_err(|cause| {
-                    NetError::Io {
-                        path: self.core.dir.clone(),
-                        cause,
-                    }
-                })?;
+            let builder = endpoint_builder(&self.core.seed, options.bind, &services)
+                .map_err(|cause| NetError::Io {
+                    path: self.core.dir.clone(),
+                    cause,
+                })?
+                .hooks(gossip::ConnectionHook::new(Arc::downgrade(&self.core)));
             let core = Arc::clone(&self.core);
             let blobs_dir = self.core.dir.join("blobs");
             let (router, store, tasks) = self
