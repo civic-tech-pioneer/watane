@@ -202,3 +202,34 @@ Outcomes:
 Touches: `host/tests/it/` (one new module), fixture mods under the host's test fixtures, `host/TECHNICAL.md` 16. Interfaces: none new (C6 as built).
 
 Digest: a mod's page now follows another mod's event through its own re-emitted event, proven on the real host by two fixture mods (C6, P10 done). Builder claude, reviewer codex; 1 round (r1 0/0, approve). Merged #295 2026-12-01 ~10:00 UTC; in flight 08:38-10:00 (1.4 h).
+
+### S233: guard, a removed machine stops getting gossip; trusted bytes leave the unknown bucket; the hostile-body flake (#281, #282, #283, #280, #279)
+
+Sketched 2026-12-01 06:05 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S231 claude, S232 codex), reviewer claude. Exempt from size: #281 is a guard on a boundary (net TECHNICAL 6) and does not wait. Runs beside S230 and shares no file with it (S230: `.github/scripts/`, `app/src/`). No spec text change planned, so no spec-check; a limit that must be written into net TECHNICAL 6 instead of fixed comes to the deputy first.
+
+Issues, guards first: #281 (guard: a removed iroh-gossip neighbour keeps receiving own-machine hints), #282 (core: a connection admitted as unknown keeps charging trusted sync bytes to the unknown pool), #283 (polish: no test for the final-second refusal in `Gate::accept`), #280 and #279 (one flake: `program::hostile::ac4_chunked_and_declared_oversized_bodies_never_change_state`, Windows, `hostile.rs:194` unwrap on None).
+
+Outcomes:
+1. Once the server applies a removal, the removed machine receives no further own-machine hint over gossip (channel key, seq, entry id); a test with a removed gossip neighbour shows it, and fails on main.
+2. After a peer becomes trusted, its sync bytes on an earlier unknown-admitted connection are no longer charged to the unknown pool; a test shows it.
+3. #283's test from the S229 r2 review is in, and the two mutants it names are caught.
+4. #280's cause is named in the PR and fixed at its cause; the test passes 20 runs in a row on Windows in CI. Both #280 and #279 close.
+5. The PR body lists `Fixes` for #281, #282, #283, #280, #279; CI green on all three OSes.
+
+Touches: `net/src/` (gossip, allow), `net/tests/it/`, `host/tests/it/program/hostile.rs` and, only if the flake's cause is there, the host code it names. Protects: *guard* (#281), *core* (#282), *polish* (#283), flake (#280). Boundary: net TECHNICAL 6; the adversary runs on outcomes 1 and 2.
+
+Digest: a removed machine stops getting gossip hints: topic ids carry the list seq and removed peers' gossip links close on the list change (guard #281-#283, flakes #279 #280). Builder codex, reviewer claude; 2 rounds (r1 1/6, r2 0/4); R1.2 R1.3 R2.1 accepted. Merged #289 2026-12-01 ~10:25 UTC; in flight 06:10-10:25 (4.3 h). Polish #297-#301.
+
+### S238: fix, a real ChatGPT sign-in fails because the ID token carries no plan (S210 outcome 5)
+
+Sketched 2026-12-01 07:40 UTC by Deputy Scissors, from the human's real sign-in on the Mac: "the ID token did not check: the subject or plan was empty" (app/src/chatgpt.rs:685). Signature, issuer, audience, nonce and the `chatgpt.tokens.use.direct` grant all passed; the plan is display only. Builder claude (rule 4: `app/`, which the Codex cloud cannot build), reviewer codex. Exempt from size: it unblocks S210 outcome 5 and watane-factory JF1-3. Waits for S235 to merge (both edit `app/TECHNICAL.md` 19.1). Deputy decision (rung 1, cheap to undo, no check weakened): the plan is optional.
+
+Outcomes:
+1. With the scripted issuer, an ID token whose `https://api.openai.com/auth` object lacks `chatgpt_plan_type`, or which has no such object, signs in: the account is kept and Settings shows ChatGPT signed in with no plan line. An empty `sub` still fails the check, as do every other check of step 5.
+2. When the plan is missing, the app's local log names the keys present in the verified claims and in the auth object, names only, never a value; no token or claim value reaches a log, item or page (a test shows it).
+3. app TECHNICAL 19.1 step 5 and the Settings words say the plan is shown when the verified claims carry it.
+4. CI green on all three OSes. The deputy then asks the human for a second real sign-in.
+
+Touches: `app/src/chatgpt.rs`, `app/src/words.rs`, the Settings group, `app/tests/it/` (the sign-in tests), `dev/` scripted issuer if it cannot leave out the plan, `app/TECHNICAL.md` 19.1. Protects: *core* (the main line's real sign-in).
+
+Digest: a real ChatGPT sign-in no longer fails when the ID token carries no plan; the plan is optional and a diagnostic names the claim keys. Builder claude, reviewer codex; 1 round (r1 0/2); user-sim by Claude (Codex env lacks glib). Merged #296 2026-12-01 ~10:25 UTC; in flight 08:38-10:25 (1.8 h). Polish #302-#304. Waiting on the human: one real ChatGPT sign-in on the Mac (S210 outcome 5).
