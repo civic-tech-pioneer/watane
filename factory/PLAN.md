@@ -17,16 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S225: upkeep, the consent clock flake and S223's polish (#263, #264)
-
-Sketched 2026-11-30 23:20 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S224 claude, S223 codex), reviewer claude. Exempt from size (upkeep). Beside S220: no shared file (#255 and #262 wait for S220: `app/src/words.rs`, `host/src/agent/`).
-
-Issues, guards first: #263 (`consent::ac4_no_answer_in_600_s_on_the_test_clock_ends_consent_refused` failed once on macOS at 93af1f2c and passed on a rerun), #264 (drop the S223 regression test that pins nothing).
-
-Outcomes: #263's cause is named in the PR and fixed at its cause, or, if the test protects polish only, ignored with its cause after one diagnosis (factory/README.md, "Time and value"); #264 done; the PR body lists `Fixes #263` and `Fixes #264`; CI green on all three OSes.
-
-Touches: `host/tests/it/consent.rs` and what its cause needs (outside `host/src/agent/`, `app/src/words.rs` and `app/tests/it/agent.rs`), `app/tests/it/look.rs`, `factory/tasks/S223-2.md`. Protects: *guard* (#263), *polish* (#264).
-
 ### S226: guard, the shell grant's open sandbox probes and S220's polish (#267, #268, #255)
 
 Sketched 2026-11-30 23:58 UTC by Deputy Rock. Builder claude by rule 3 (last two: S225 codex, S224 claude), reviewer codex. Exempt from size: a probe of a possible secret leak (outcome 2 of S220, spec 6) does not wait for the next upkeep slice. It runs beside S225 and shares no file with it.

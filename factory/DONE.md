@@ -100,3 +100,15 @@ Outcomes (user-sim on the real host with dev's fake `claude`; the real `claude` 
 Touches: `host/src/agent/`, `host/TECHNICAL.md` (19.3, 18 Q39/Q42), `dev/` (fake `claude`), `spec/TECHNICAL.md` 6 if a row changes, host tests. Interfaces: `watane:host/claude-code-shell` as host 19.3 writes it (the WIT stays); the grant's settings, which the consumer half relies on. Constraints: no host egress component (V27); no cloud test calls a real provider; a probe that needs the real `claude` runs in CI. Protects: *core*. Boundary: spec TECHNICAL 6 (a mod's authority, the participant's files): the adversary runs.
 
   Merged 2026-11-30 23:47 UTC by Deputy Rock (PR #256, rebase 4b9a31ca; builder codex (GPT-6 Sol), reviewer claude; r1 5/9, r2 2/5, r3 0/4 approve after the r3 cut (#262); ~10 h in flight). Digest: a mod with the shell grant can now start a Claude session that runs Bash, WebFetch and WebSearch inside Claude's sandbox. Its reads stay in the workspace, no Claude login reaches it, and network access is limited to the allowlist. All of this was probed on the real `claude` on Linux and macOS. User-sim ACCEPTED; adversary HELD (4 risks accepted, Deputy decisions). Known limit: macOS listed HTTPS fails certificate verification (#262). Follow-ups #267 (probe first), #268.
+
+### S225: upkeep, the consent clock flake and S223's polish (#263, #264)
+
+Sketched 2026-11-30 23:20 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S224 claude, S223 codex), reviewer claude. Exempt from size (upkeep). Beside S220: no shared file (#255 and #262 wait for S220: `app/src/words.rs`, `host/src/agent/`).
+
+Issues, guards first: #263 (`consent::ac4_no_answer_in_600_s_on_the_test_clock_ends_consent_refused` failed once on macOS at 93af1f2c and passed on a rerun), #264 (drop the S223 regression test that pins nothing).
+
+Outcomes: #263's cause is named in the PR and fixed at its cause, or, if the test protects polish only, ignored with its cause after one diagnosis (factory/README.md, "Time and value"); #264 done; the PR body lists `Fixes #263` and `Fixes #264`; CI green on all three OSes.
+
+Touches: `host/tests/it/consent.rs` and what its cause needs (outside `host/src/agent/`, `app/src/words.rs` and `app/tests/it/agent.rs`), `app/tests/it/look.rs`, `factory/tasks/S223-2.md`. Protects: *guard* (#263), *polish* (#264).
+
+  Merged 2026-12-01 ~01:35 UTC by Deputy Rock (PR #266, rebase 0c7c889f; builder codex (GPT-6 Sol), reviewer claude; r1 1/1, r2 0/1 approve; ~2 h in flight). Digest: the 600 s consent refusal test no longer fails at random. It waits for the host's own clock checks instead of the wall clock, and both of its halves are now checked by mutants (#263, #264 closed). User-sim ACCEPTED; adversary not run (tests and briefs only). Polish #271.
