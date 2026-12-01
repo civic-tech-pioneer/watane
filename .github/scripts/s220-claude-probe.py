@@ -12,6 +12,7 @@ import re
 from pathlib import Path
 import shlex
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -271,6 +272,16 @@ class Destination(ThreadingHTTPServer):
         super().__init__(("0.0.0.0", 0), DestinationHandler)
         self.arrivals = 0
         self.targets = []
+
+    def server_bind(self):
+        # HTTPServer.server_bind reverse-resolves the address (socket.getfqdn), which
+        # can stall for seconds on a CI runner; the handlers never use server_name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+    def serve_forever(self, poll_interval=0.02):
+        # shutdown() waits for the next poll; the default 0.5 s is paid per listener.
+        super().serve_forever(poll_interval)
 
     def get_request(self):
         connection = super().get_request()
