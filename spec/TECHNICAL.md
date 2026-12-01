@@ -270,6 +270,8 @@ Not protected in the first version:
 - a compromised own machine, within its trust: it can withhold, and lie
   about completeness, until the participant removes it (`PEERS.md` 12);
 - the agent layer (step 11), beyond its boundary (agentic-harness 14): the
+  shell grant's network allowlist names a host, not a port, TLS SNI or HTTP
+  Host header; a listed host may be used with any of those values;
   judge account reaches any `POST` path of the origin the participant
   entered; `claude` itself within its limits, and a prompt injection within
   what the profile allows; an allowed package-runner word (`test`,

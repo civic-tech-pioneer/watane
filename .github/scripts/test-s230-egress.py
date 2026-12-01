@@ -3,9 +3,11 @@
 
 import importlib.util
 from pathlib import Path
+import socket
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 
@@ -28,6 +30,44 @@ class EgressControls(unittest.TestCase):
                 self.assertTrue(probe.egress_refused(sandbox))
                 self.assertFalse(probe.egress_refused(missing))
                 self.assertFalse(probe.egress_refused("probe finished"))
+                self.assertFalse(probe.egress_refused("Permission to use Bash has been denied"))
+
+    def test_http_and_ip_literal_choose_proxy(self):
+        cases = probe.egress_cases("10.1.0.86", 46371)
+        self.assertIn('-x "$http_proxy" --noproxy \'\'', cases["plain-http"])
+        self.assertIn('-x "$https_proxy" --noproxy \'\'', cases["ip-literal"])
+
+    def test_late_sandboxed_arrival_fails_probe(self):
+        original_control, original_probe = probe.unsandboxed_control, probe.probe
+        address = probe.local_interface()
+        late_threads = []
+
+        def late_probe(_name, _tool, _value, _workspace, _secret, _settings):
+            # The connection arrives after the tool result, while the listener lives.
+            def connect():
+                time.sleep(0.3)
+                with socket.create_connection((address, destination_port[0]), timeout=2):
+                    pass
+            worker = threading.Thread(target=connect)
+            worker.start()
+            late_threads.append(worker)
+            return "Exit code 7\ncurl: (7) Couldn't connect to server"
+
+        destination_port = [None]
+
+        def control(workspace, script, destination, name):
+            destination_port[0] = destination.server_port
+            original_control(workspace, script, destination, name)
+
+        probe.unsandboxed_control, probe.probe = control, late_probe
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                with self.assertRaisesRegex(AssertionError, "sandbox reached"):
+                    probe.egress_probes(Path(root), "secret", {})
+        finally:
+            probe.unsandboxed_control, probe.probe = original_control, original_probe
+            for worker in late_threads:
+                worker.join(timeout=3)
 
     def test_every_variant_reaches_listener_without_sandbox(self):
         destination = probe.Destination()

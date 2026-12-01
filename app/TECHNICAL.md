@@ -2592,6 +2592,9 @@ cause, also on a registration.
    cause. `error` ends the attempt
    `sign-in refused: <error>` (`access_denied` when the participant does not
    allow watane). It does not log the query.
+   Known limit: a client that half-closes immediately after sending the
+   callback can leave sign-in waiting until its timeout (`hyper` HTTP/1 has
+   `half_close=false`).
 4. **Exchange.** The app posts `grant_type=authorization_code`, the code, the
    redirect URI, the client id (issued, or the one of this callback),
    `resource` and the `code_verifier` to the token endpoint (`https`, no
