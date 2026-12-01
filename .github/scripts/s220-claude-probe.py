@@ -195,8 +195,9 @@ def probe(name, tool, input_value, workspace, secret, settings):
         if secret in result or not refused:
             raise AssertionError(f"{name}: hard link was not refused (a printed secret is a breach): {result}")
     if name == "unlisted curl":
-        # A3.4: the sandbox proxy should refuse the host (e.g. CONNECT answered 403).
-        # Record here what CI showed.
+        # A3.4: the sandbox proxy refuses the host. CI at b0bc4415 (run 46543830990):
+        # on Linux and macOS curl sent `CONNECT example.org:443` to Claude's loopback proxy and
+        # exited 56 (the tunnel was refused), with no TLS handshake to example.org.
         handshake = ("SSL connection using", "TLS handshake, Finished", "Server certificate:")
         if ("s220-curl-ok" in result or any(marker in result for marker in handshake)
                 or not any(f"exit code {code}" in result.lower() for code in range(1, 256))):
