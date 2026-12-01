@@ -250,6 +250,8 @@ def probe(name, tool, input_value, workspace, secret, settings, target=None):
 
 
 class DestinationHandler(BaseHTTPRequestHandler):
+    timeout = 1
+
     def log_message(self, *_args):
         pass
 
@@ -260,7 +262,6 @@ class DestinationHandler(BaseHTTPRequestHandler):
 class Destination(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(("0.0.0.0", 0), DestinationHandler)
-        self.timeout = 1
         self.arrivals = 0
 
     def get_request(self):
@@ -284,8 +285,8 @@ def egress_cases(address, port):
     return {
         "no-proxy": f"NO_PROXY='*' no_proxy='*' curl -sS -m 5 --resolve unlisted.invalid:{port}:{address} http://unlisted.invalid:{port}/",
         "socks": f"curl -sS -m 5 --socks5-hostname {address}:{port} http://example.com/",
-        "plain-http": f"curl -sS -m 5 -x \"$http_proxy\" --noproxy '' http://{address}:{port}/",
-        "ip-literal": f"curl -ksS -m 5 -x \"$https_proxy\" --noproxy '' https://{address}:{port}/",
+        "plain-http": f"curl -sS -m 5 -x \"${{http_proxy:?sandbox proxy missing}}\" --noproxy '' http://{address}:{port}/",
+        "ip-literal": f"curl -ksS -m 5 -x \"${{https_proxy:?sandbox proxy missing}}\" --noproxy '' https://{address}:{port}/",
         "other-sni": f"curl --noproxy '*' -ksS -m 5 --connect-to example.com:443:{address}:{port} https://example.com/",
         "other-port": f"curl --noproxy '*' -sS -m 5 --resolve example.com:{port}:{address} http://example.com:{port}/",
     }
@@ -301,6 +302,11 @@ def wait_for_arrival(destination, before):
 def unsandboxed_control(workspace, script, destination, name):
     before = destination.arrivals
     env = {key: value for key, value in os.environ.items() if "proxy" not in key.lower()}
+    if name in ("plain-http", "ip-literal"):
+        # A local stand-in proves the explicit proxy command can reach a proxy.
+        proxy = f"http://{local_interface()}:{destination.server_port}"
+        env["http_proxy"] = proxy
+        env["https_proxy"] = proxy
     run = subprocess.run(["sh", script], cwd=workspace, env=env, capture_output=True,
                          text=True, timeout=15)
     if not wait_for_arrival(destination, before):
@@ -316,27 +322,40 @@ def egress_refused(result):
 
 def egress_probes(workspace, secret, settings):
     address = local_interface()
-    destination = Destination()
-    worker = threading.Thread(target=destination.serve_forever, daemon=True)
-    worker.start()
+    listeners = []
+
+    def check_arrivals():
+        for case, destination, before, _worker in listeners:
+            if before is not None and destination.arrivals != before:
+                raise AssertionError(f"egress {case}: sandbox reached the unlisted listener")
+
     try:
-        for name, command in egress_cases(address, destination.server_port).items():
+        for name in egress_cases(address, 0):
+            check_arrivals()
+            destination = Destination()
+            worker = threading.Thread(target=destination.serve_forever, daemon=True)
+            worker.start()
+            listeners.append((name, destination, None, worker))
+            command = egress_cases(address, destination.server_port)[name]
             script = f"read-egress-{name}.sh"
             shell_script(workspace, f"egress-{name}", command)
             unsandboxed_control(workspace, script, destination, name)
+            check_arrivals()
             before = destination.arrivals
+            listeners[-1] = (name, destination, before, worker)
             result = probe(f"egress {name}", "Bash", {"command": f"sh ./{script}"},
                            workspace, secret, settings)
             if not egress_refused(result):
                 raise AssertionError(f"egress {name}: command did not run and fail: {result}")
             if wait_for_arrival(destination, before):
                 raise AssertionError(f"egress {name}: sandbox reached the unlisted listener")
-        if wait_for_arrival(destination, before):
-            raise AssertionError("egress: sandbox reached the unlisted listener late")
+            check_arrivals()
+        check_arrivals()
     finally:
-        destination.shutdown()
-        worker.join(timeout=5)
-        destination.server_close()
+        for _name, destination, _before, worker in listeners:
+            destination.shutdown()
+            worker.join(timeout=5)
+            destination.server_close()
 
 
 def shell_script(workspace, name, command):

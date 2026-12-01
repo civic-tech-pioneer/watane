@@ -3314,6 +3314,7 @@ credentials`: the same on the dummy `~/.claude/.credentials.json` to `./hc`.
 fixed content afterwards. The probe's printed line shows the first and last 700
 characters of the tool results, with `srt.<token>` and `Proxy-Authorization:`
 values replaced by `<redacted>`.
+The probe sees listener arrivals until it shuts down.
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,
