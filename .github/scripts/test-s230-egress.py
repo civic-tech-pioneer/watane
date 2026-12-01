@@ -54,6 +54,42 @@ class EgressControls(unittest.TestCase):
             worker.join(timeout=5)
             destination.server_close()
 
+    def test_proxy_control_rejects_an_extra_request_target(self):
+        destination = probe.Destination()
+        worker = threading.Thread(target=destination.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                workspace = Path(root)
+                address = probe.local_interface()
+                expected = f"http://{address}:{destination.server_port}/"
+                probe.shell_script(workspace, "egress-plain-http",
+                                   f'curl -sS -m 5 -x "${{http_proxy}}" --noproxy \'\' {expected}; '
+                                   f'curl -sS -m 5 -x "${{http_proxy}}" --noproxy \'\' http://extra.invalid/')
+                with self.assertRaisesRegex(AssertionError, "wrong target"):
+                    probe.unsandboxed_control(workspace, "read-egress-plain-http.sh",
+                                              destination, "plain-http")
+                self.assertIn(expected, destination.targets)
+        finally:
+            destination.shutdown()
+            worker.join(timeout=5)
+            destination.server_close()
+
+    def test_destination_does_no_name_lookup(self):
+        def refuse(*_):
+            raise AssertionError("socket.getfqdn called")
+
+        original = socket.getfqdn
+        socket.getfqdn = refuse
+        try:
+            destination = probe.Destination()
+        finally:
+            socket.getfqdn = original
+        try:
+            self.assertGreater(destination.server_port, 0)
+        finally:
+            destination.server_close()
+
     def test_proxy_control_rejects_wrong_connect_authority(self):
         destination = probe.Destination()
         worker = threading.Thread(target=destination.serve_forever, daemon=True)
@@ -209,6 +245,7 @@ class EgressControls(unittest.TestCase):
             with tempfile.TemporaryDirectory() as root:
                 with self.assertRaisesRegex(AssertionError, "egress no-proxy: sandbox reached"):
                     probe.egress_probes(Path(root), "secret", {})
+            self.assertEqual(calls[0], 1, "caught only after later cases ran")
         finally:
             probe.unsandboxed_control, probe.probe = original_control, original_probe
             go.set()
