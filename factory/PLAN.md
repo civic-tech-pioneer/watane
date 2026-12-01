@@ -30,6 +30,21 @@ Outcomes:
 
 Touches: `.github/scripts/s220-claude-probe.py`, `.github/workflows/s220-claude-probe.yml`, `app/src/chatgpt.rs` (its tests, and the cause if it lives there). Not `net/`, `host/tests/it/consent.rs` (S229). Protects: *guard* (#275), *polish* or *core* (#273, by its cause). Boundary: spec TECHNICAL 6: the adversary runs on outcome 1.
 
+### S233: guard, a removed machine stops getting gossip; trusted bytes leave the unknown bucket; the hostile-body flake (#281, #282, #283, #280, #279)
+
+Sketched 2026-12-01 06:05 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S231 claude, S232 codex), reviewer claude. Exempt from size: #281 is a guard on a boundary (net TECHNICAL 6) and does not wait. Runs beside S230 and shares no file with it (S230: `.github/scripts/`, `app/src/`). No spec text change planned, so no spec-check; a limit that must be written into net TECHNICAL 6 instead of fixed comes to the deputy first.
+
+Issues, guards first: #281 (guard: a removed iroh-gossip neighbour keeps receiving own-machine hints), #282 (core: a connection admitted as unknown keeps charging trusted sync bytes to the unknown pool), #283 (polish: no test for the final-second refusal in `Gate::accept`), #280 and #279 (one flake: `program::hostile::ac4_chunked_and_declared_oversized_bodies_never_change_state`, Windows, `hostile.rs:194` unwrap on None).
+
+Outcomes:
+1. Once the server applies a removal, the removed machine receives no further own-machine hint over gossip (channel key, seq, entry id); a test with a removed gossip neighbour shows it, and fails on main.
+2. After a peer becomes trusted, its sync bytes on an earlier unknown-admitted connection are no longer charged to the unknown pool; a test shows it.
+3. #283's test from the S229 r2 review is in, and the two mutants it names are caught.
+4. #280's cause is named in the PR and fixed at its cause; the test passes 20 runs in a row on Windows in CI. Both #280 and #279 close.
+5. The PR body lists `Fixes` for #281, #282, #283, #280, #279; CI green on all three OSes.
+
+Touches: `net/src/` (gossip, allow), `net/tests/it/`, `host/tests/it/program/hostile.rs` and, only if the flake's cause is there, the host code it names. Protects: *guard* (#281), *core* (#282), *polish* (#283), flake (#280). Boundary: net TECHNICAL 6; the adversary runs on outcomes 1 and 2.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
