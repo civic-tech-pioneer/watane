@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 import shlex
+import shutil
 import socket
 import socketserver
 import subprocess
@@ -399,8 +400,38 @@ echo "SSL_CERT_FILE=${SSL_CERT_FILE-<unset>}"; echo "CURL_CA_BUNDLE=${CURL_CA_BU
 env | sed -n 's/^\([A-Za-z_]*[Pp][Rr][Oo][Xx][Yy]\)=.*/\1 is set/p'
 echo "== /usr/bin/curl"
 /usr/bin/curl -sS -m 20 -o /dev/null https://example.com/ 2>&1; echo "/usr/bin/curl exit: $?"
+echo "== CA file readable?"
+wc -c < /etc/ssl/cert.pem 2>&1; echo "wc exit: $?"
+head -c 64 /etc/ssl/cert.pem 2>&1 | head -1; echo "head exit: $?"
+echo "== curl -k certificate"
+curl -k -v -sS -m 20 -o /dev/null https://example.com/ 2>&1 \
+  | grep -iE 'subject:|issuer:|expire|SSL connection using' | head -8
+echo "== --cacert copy"
+curl --cacert ./ca-copy.pem -sS -m 20 -o /dev/null https://example.com/ 2>&1; echo "cacert exit: $?"
+echo "== secure-transport backend"
+CURL_SSL_BACKEND=secure-transport curl -sS -m 20 -o /dev/null https://example.com/ 2>&1; echo "secure-transport exit: $?"
 true
 """
+
+
+def tls_control(workspace):
+    # The same requests outside the sandbox, to compare with the sandboxed ones.
+    lines = []
+    for label, args in (
+        ("status", ["-sS", "-m", "20", "-o", "/dev/null", "-w", "%{http_code}"]),
+        ("certificate", ["-k", "-v", "-sS", "-m", "20", "-o", "/dev/null"]),
+    ):
+        try:
+            run = subprocess.run(["curl", *args, "https://example.com/"], cwd=workspace,
+                                 text=True, capture_output=True, timeout=40)
+            text = run.stdout + run.stderr
+            if label == "certificate":
+                text = " | ".join(line.strip() for line in text.splitlines() if re.search(
+                    r"subject:|issuer:|expire|SSL connection using", line, re.I))
+            lines.append(f"{label} exit={run.returncode} {text.strip()[:600]}")
+        except Exception as error:
+            lines.append(f"{label} failed: {error}")
+    return redact("; ".join(lines))
 
 
 def tls_diagnostics(workspace, secret, settings):
@@ -408,6 +439,11 @@ def tls_diagnostics(workspace, secret, settings):
     if sys.platform != "darwin":
         return
     shell_script(workspace, "tls-diagnostics", TLS_DIAGNOSTICS)
+    try:
+        shutil.copyfile("/etc/ssl/cert.pem", workspace / "ca-copy.pem")
+    except OSError as error:
+        print(f"listed curl diagnostics: no CA copy: {error}")
+    print("unsandboxed control:", tls_control(workspace))
     try:
         probe("listed curl diagnostics", "Bash", {"command": "sh ./read-tls-diagnostics.sh"},
               workspace, secret, settings)
