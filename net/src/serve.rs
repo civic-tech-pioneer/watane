@@ -49,7 +49,7 @@ impl ProtocolHandler for Serve {
             tokio::spawn(async move {
                 match budget {
                     Some(guard) => {
-                        stream(core, caller, class, send, recv).await;
+                        stream(core, caller, send, recv).await;
                         drop(guard);
                     }
                     None => {
@@ -73,18 +73,9 @@ async fn reply(deadline: Duration, mut send: SendStream, _recv: RecvStream, answ
     }
 }
 
-async fn stream(
-    core: Arc<Core>,
-    caller: NodeKey,
-    class: Class,
-    send: SendStream,
-    mut recv: RecvStream,
-) {
+async fn stream(core: Arc<Core>, caller: NodeKey, send: SendStream, mut recv: RecvStream) {
     let limits = core.limits();
-    let read = tokio::time::timeout(
-        limits.deadline,
-        read_request(&core, caller, class, &mut recv),
-    );
+    let read = tokio::time::timeout(limits.deadline, read_request(&core, caller, &mut recv));
     let request = match read.await {
         Ok(Ok(request)) => request,
         Ok(Err(Some(answer))) => return reply(limits.deadline, send, recv, answer).await,
@@ -101,8 +92,7 @@ async fn stream(
     } else {
         limits.deadline
     };
-    let answer = match tokio::time::timeout(deadline, respond(&core, caller, class, request)).await
-    {
+    let answer = match tokio::time::timeout(deadline, respond(&core, caller, request)).await {
         Ok(answer) => answer,
         Err(_) => wire::err_answer(Code::Busy, "the request took longer than its deadline"),
     };
@@ -113,7 +103,6 @@ async fn stream(
 async fn read_request(
     core: &Arc<Core>,
     caller: NodeKey,
-    class: Class,
     recv: &mut RecvStream,
 ) -> Result<Request, Option<Vec<u8>>> {
     let limits = core.limits();
@@ -132,7 +121,7 @@ async fn read_request(
         .map_err(|code| Some(wire::err_answer(code, "the request does not decode")))?;
     // an unknown caller has `hello` and `pair` only (4.2)
     let open = matches!(request, Request::Hello { .. } | Request::Pair { .. });
-    if !open && class != Class::Trusted {
+    if !open && core.class_of(&caller) != Class::Trusted {
         return Err(Some(wire::err_answer(
             Code::NotAllowed,
             &format!("node {} may not call {}", caller.short(), request.op()),
@@ -141,7 +130,12 @@ async fn read_request(
     Ok(request)
 }
 
-async fn respond(core: &Arc<Core>, caller: NodeKey, class: Class, request: Request) -> Vec<u8> {
+async fn respond(core: &Arc<Core>, caller: NodeKey, request: Request) -> Vec<u8> {
+    // A device list can revoke a caller after its stream was accepted.
+    let class = core.class_of(&caller);
+    if class != Class::Trusted && !matches!(request, Request::Hello { .. } | Request::Pair { .. }) {
+        return wire::err_answer(Code::NotAllowed, "the node is no longer trusted");
+    }
     match request {
         Request::Pair { secret } => return pairing::handle_pair(core, caller, secret).await,
         Request::Devices { seq } => {
@@ -177,12 +171,16 @@ async fn respond(core: &Arc<Core>, caller: NodeKey, class: Class, request: Reque
         _ => {}
     }
     let core = Arc::clone(core);
-    let work = tokio::task::spawn_blocking(move || run(&core, class, request));
+    let work = tokio::task::spawn_blocking(move || run(&core, caller, request));
     work.await
         .unwrap_or_else(|_| wire::err_answer(Code::Busy, "the holder failed"))
 }
 
-fn run(core: &Core, class: Class, request: Request) -> Vec<u8> {
+fn run(core: &Core, caller: NodeKey, request: Request) -> Vec<u8> {
+    let class = core.class_of(&caller);
+    if class != Class::Trusted && !matches!(request, Request::Hello { .. } | Request::Pair { .. }) {
+        return wire::err_answer(Code::NotAllowed, "the node is no longer trusted");
+    }
     let limits = core.limits();
     match request {
         Request::Hello { .. } => {

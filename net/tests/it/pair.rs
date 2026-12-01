@@ -331,7 +331,9 @@ fn s10_removed_or_expired_machines_lose_trust() {
     let list = laptop.net.remove_device(&second.key).unwrap();
     assert_eq!(list.seq, seq + 4);
     assert!(list.devices.iter().all(|(k, _)| *k != second.key));
-    assert!(wait_for(5, || server.net.devices().unwrap().seq == list.seq));
+    // The server must have applied the revocation before we probe the old
+    // connection: accepting that connection earlier must not pin trust.
+    assert!(wait_for(5, || server.net.devices().as_ref() == Some(&list)));
     assert_eq!(server.net.class_of(&second.key), Class::Unknown);
     match second.net.heads_of(&server.key, &[fx.c1]) {
         Err(NetError::Refused { code, .. }) => assert_eq!(code.as_str(), "not_allowed"),
