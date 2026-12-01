@@ -16,6 +16,19 @@ spec.loader.exec_module(probe)
 
 
 class EgressControls(unittest.TestCase):
+    def test_refusal_result_for_every_variant(self):
+        curl = "curl: (7) Failed to connect"
+        sandbox = ("Connection blocked by network allowlist\n"
+                   "<sandbox_violations>deny network-outbound 10.1.0.86:46371 "
+                   "(host is not on the allow list)</sandbox_violations>")
+        missing = "sh: cannot open ./read-egress-no-proxy.sh: No such file"
+        for name in probe.egress_cases("10.1.0.86", 46371):
+            with self.subTest(name=name):
+                self.assertTrue(probe.egress_refused(curl))
+                self.assertTrue(probe.egress_refused(sandbox))
+                self.assertFalse(probe.egress_refused(missing))
+                self.assertFalse(probe.egress_refused("probe finished"))
+
     def test_every_variant_reaches_listener_without_sandbox(self):
         destination = probe.Destination()
         worker = threading.Thread(target=destination.serve_forever, daemon=True)
