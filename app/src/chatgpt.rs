@@ -1240,6 +1240,16 @@ mod tests {
         assert_eq!(error.message, "ChatGPT answered for another client.");
         assert_eq!(issuer.token_requests()[0]["client_id"], "oaiapp_other");
         assert!(!home.path().join("app/accounts/openai.json").exists());
+        // A registration over an unusable (version 1) file leaves it byte for byte.
+        let issuer = Arc::new(Issuer::start());
+        sign_in_kept(&issuer, &accounts).await.unwrap();
+        let path = home.path().join("app/accounts/openai.json");
+        std::fs::write(&path, r#"{"version":1,"sub":"a"}"#).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        issuer.set_fault(TokenFault::OtherClient);
+        let error = sign_in_kept(&issuer, &accounts).await.err().unwrap();
+        assert_eq!(error.message, "ChatGPT answered for another client.");
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
     #[tokio::test]

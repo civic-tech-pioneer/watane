@@ -2528,7 +2528,9 @@ Settings gets a group `ChatGPT` (5.3). It shows `Not signed in` and a button
 `Sign in with ChatGPT`, or `Signed in with ChatGPT` with the plan and a button
 `Sign out`. While an attempt runs the status reads `Finish signing in in your
 browser.` and no earlier error shows; an attempt that ends in an error shows the
-error with `Not signed in`, never beside the waiting line. The sign-in is the OpenID Connect code flow, for a native app, of a
+error with the status from before the attempt (a failed attempt changes no account),
+never beside the waiting line, and the view model's error does not replace it until
+the next attempt. The sign-in is the OpenID Connect code flow, for a native app, of a
 client that OpenAI issues to this install on its first sign-in: OpenAI's
 self-serve registration for locally run open-source apps (developers.openai.com,
 "Sign in with ChatGPT", token sharing for open-source apps). Nobody registers

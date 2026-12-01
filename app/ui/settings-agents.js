@@ -3,6 +3,8 @@ import { call } from './ipc.js';
 const byId = id => document.getElementById(id);
 const busy = new Set();
 let claudeChosen = false;
+// The error of the last ChatGPT attempt wins over the view model's until the next attempt.
+let attemptFailed = false;
 
 function updateButtons() {
   byId('chatgpt-sign-in').disabled = busy.has('chatgpt');
@@ -19,7 +21,7 @@ export function agentSettingsView({ chatgpt, claude }) {
     byId('chatgpt-sign-in').hidden = chatgpt.signedIn;
     byId('chatgpt-sign-out').hidden = !chatgpt.signedIn;
   }
-  if (chatgpt.error && !busy.has('chatgpt')) byId('chatgpt-error').textContent = chatgpt.error;
+  if (chatgpt.error && !busy.has('chatgpt') && !attemptFailed) byId('chatgpt-error').textContent = chatgpt.error;
   claudeChosen = claude !== null;
   byId('claude-path').textContent = claude?.path ?? '';
   byId('claude-status').textContent = claude?.error ?? (claude ? `Claude Code ${claude.version}` : 'No program chosen');
@@ -31,6 +33,8 @@ export function setupAgentSettings(refresh) {
     byId(id).onclick = async () => {
       const error = byId(`${group}-error`);
       error.textContent = '';
+      if (group === 'chatgpt') attemptFailed = false;
+      const status = byId('chatgpt-status').textContent;
       busy.add(group);
       updateButtons();
       if (id === 'chatgpt-sign-in') byId('chatgpt-status').textContent = 'Finish signing in in your browser.';
@@ -38,8 +42,9 @@ export function setupAgentSettings(refresh) {
         await call(command);
       } catch (cause) {
         error.textContent = cause.message || String(cause);
-        // The attempt is over: never the waiting line beside its error.
-        if (id === 'chatgpt-sign-in') byId('chatgpt-status').textContent = 'Not signed in';
+        if (group === 'chatgpt') attemptFailed = true;
+        // A failed attempt changes no account: never the waiting line beside its error.
+        if (id === 'chatgpt-sign-in') byId('chatgpt-status').textContent = status;
       } finally {
         busy.delete(group);
         updateButtons();
