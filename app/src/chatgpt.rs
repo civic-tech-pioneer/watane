@@ -612,7 +612,7 @@ fn check_token(
     nonce: &str,
     token: &str,
     now: Duration,
-) -> Result<(Claims, Option<String>), CmdError> {
+) -> Result<(Claims, Option<String>, Option<String>), CmdError> {
     let (signed, encoded_signature) = token
         .rsplit_once('.')
         .ok_or_else(|| id_token_error("invalid format"))?;
@@ -688,10 +688,8 @@ fn check_token(
         .as_ref()
         .and_then(|auth| auth.chatgpt_plan_type.clone())
         .filter(|plan| !plan.is_empty());
-    if plan.is_none() {
-        eprintln!("{}", missing_plan_note(&raw));
-    }
-    Ok((claims, plan))
+    let note = plan.is_none().then(|| missing_plan_note(&raw));
+    Ok((claims, plan, note))
 }
 
 /// The local-log line for an ID token without a plan: the keys of the verified claims and
@@ -735,7 +733,7 @@ fn expiry_ms(now: Duration, expires_in: u64) -> Result<u64, CmdError> {
         .ok_or_else(|| CmdError::new("bad_input", "The OpenID token expiry is out of range."))
 }
 
-/// The tokens and the `sub` of a code exchange (19.1, steps 4 and 5).
+/// The tokens, the `sub` and the missing-plan note of a code exchange (19.1, steps 4 and 5).
 fn exchange(
     agent: &ureq::Agent,
     provider: &Provider,
@@ -744,7 +742,7 @@ fn exchange(
     code: &str,
     client_id: &str,
     registering: bool,
-) -> Result<(String, Tokens), CmdError> {
+) -> Result<(String, Tokens, Option<String>), CmdError> {
     let mut response = agent.post(discovery.token.as_str()).send_form([
         ("grant_type", "authorization_code"),
         ("code", code),
@@ -778,7 +776,7 @@ fn exchange(
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(clock_error)?;
-    let (claims, plan) = check_token(
+    let (claims, plan, note) = check_token(
         agent,
         provider,
         &discovery.jwks,
@@ -795,6 +793,7 @@ fn exchange(
             expires_at: expiry_ms(now, token.expires_in)?,
             plan,
         },
+        note,
     ))
 }
 
@@ -869,7 +868,7 @@ async fn attempt(
     };
     let settled = async {
         let issued = client_id.clone();
-        let (sub, tokens) = tokio::task::spawn_blocking(move || {
+        let (sub, tokens, note) = tokio::task::spawn_blocking(move || {
             exchange(
                 &agent,
                 &provider,
@@ -884,6 +883,10 @@ async fn attempt(
         .map_err(|e| CmdError::new("io", e.to_string()))??;
         if kept.is_some_and(|kept| kept.sub != sub) {
             return Err(id_token_error("another ChatGPT account"));
+        }
+        // Every check of step 5 passed: the local log names where the plan is not (19.1).
+        if let Some(note) = note {
+            eprintln!("{note}");
         }
         let account = OpenAi {
             version: 2,
