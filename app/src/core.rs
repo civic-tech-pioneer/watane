@@ -80,7 +80,11 @@ fn judge_may_store(grants: &[GrantState], declared: bool, origin: &str) -> Resul
     Ok(())
 }
 
-fn judge_view(grants: &[GrantState], origin: Option<String>, declared: bool) -> Option<JudgeView> {
+pub(crate) fn judge_view(
+    grants: &[GrantState],
+    origin: Option<String>,
+    declared: bool,
+) -> Option<JudgeView> {
     let hosts = judge_hosts(grants, declared);
     if hosts.is_none() && origin.is_none() {
         return None;
@@ -1339,15 +1343,6 @@ fn follow_installed_links(
         |link| node.follow_derived(link).map(|_| ()),
         failures,
     );
-}
-
-#[cfg(test)]
-pub(crate) fn judge_view_for_test(
-    grants: &[GrantState],
-    origin: Option<String>,
-    declared: bool,
-) -> Option<JudgeView> {
-    judge_view(grants, origin, declared)
 }
 
 #[cfg(test)]

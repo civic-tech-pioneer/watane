@@ -800,5 +800,15 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
     installed(&app, "https");
     click(&app, "[data-tile=https]");
     assert_eq!(present("https"), false);
+    // `judge_set` reads the mark from the installed mod.toml, as the view does: no mark, no key.
+    app.eval("main", "window.__result = null; window.__TAURI_INTERNALS__.invoke('judge_set', {local:'https',key:'k',origin:'https://judge.test'}).then(value => window.__result = {ok:value}, error => window.__result = {error}); null");
+    until(&app, "main", "window.__result !== null");
+    assert!(app.eval("main", "window.__result").get("error").is_some());
+    assert!(
+        !home
+            .path()
+            .join("app/accounts/judge/local__https.json")
+            .exists()
+    );
     assert!(app.quit().success());
 }

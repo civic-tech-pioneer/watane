@@ -971,7 +971,7 @@ hosts = ["judge.test"]
         .unwrap();
         fs::create_dir(home.path().join("app")).unwrap();
         let plan = host
-            .plan(vec![watane_host::Source::Folder(source)])
+            .plan(vec![watane_host::Source::Folder(source.clone())])
             .unwrap();
         host.install(plan, Requester::App).await.unwrap();
         let installed = host.get(&local).unwrap();
@@ -1012,7 +1012,7 @@ hosts = ["judge.test"]
                 .any(|(name, value)| name.eq_ignore_ascii_case("authorization")
                     && value == "Bearer declared judge key")
         );
-        let view = serde_json::to_string(&crate::core::judge_view_for_test(
+        let view = serde_json::to_string(&crate::core::judge_view(
             &installed.grants,
             accounts.kept_judge_origin(&installed.identity),
             true,
@@ -1020,6 +1020,27 @@ hosts = ["judge.test"]
         .unwrap();
         assert!(view.contains(r#""kept":true"#) && view.contains(r#""declared":true"#));
         assert!(!view.contains("declared judge key"));
+        // An update that drops the mark deletes no kept key, not even at the next start (19.4).
+        fs::write(
+            source.join("mod.toml"),
+            "name = \"https\"\nsummary = \"No longer a judge.\"\n\n[http]\nhosts = [\"judge.test\"]\n",
+        )
+        .unwrap();
+        let plan = host
+            .plan(vec![watane_host::Source::Folder(source)])
+            .unwrap();
+        host.install(plan, Requester::App).await.unwrap();
+        let updated = host.get(&local).unwrap();
+        assert!(
+            !watane_host::watane_pkg::Mod::read(&home.path().join("mods/https"))
+                .unwrap()
+                .judge()
+        );
+        accounts.prune_judges([updated.identity.as_str()]).unwrap();
+        assert_eq!(
+            accounts.kept_judge_origin(&updated.identity),
+            Some(scripted.judge_origin())
+        );
     }
 
     #[tokio::test]
