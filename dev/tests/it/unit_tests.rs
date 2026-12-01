@@ -335,6 +335,8 @@ fn ac6_template_contract_and_agent_guide() {
     let guide = fs::read_to_string(f.dir.join("AGENTS.md")).unwrap();
     assert!(guide.lines().count() <= 150);
     assert!(guide.contains("## Tests"));
+    assert!(guide.contains("is only for a mod that keeps a judge key itself"));
+    assert!(guide.contains("import the judge mod's interface"));
     assert!(guide.contains("WebAssembly"));
     for title in ["Order of work", "Rules"] {
         let section = guide
