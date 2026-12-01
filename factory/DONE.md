@@ -128,3 +128,18 @@ Outcomes:
 Touches: `.github/scripts/s220-claude-probe.py` and the probe jobs, `spec/TECHNICAL.md` 6, `host/TECHNICAL.md` 19.3, `host/src/agent/claude/` (tests), `app/src/words.rs`, `app/FUNCTIONAL.md`, `app/TECHNICAL.md`, `app/tests/it/agent.rs` (outside `host/tests/it/consent.rs` and `app/tests/it/look.rs`, which S225 edits). Protects: *guard* (#267), *polish* (#268, #255). Boundary: spec TECHNICAL 6. The adversary runs on outcomes 1 and 2.
 
   Merged 2026-12-01 03:43 UTC by Deputy Paper (PR #270, rebase; builder claude, reviewer codex (GPT-6 Sol); r1 0/0 approve; ~4 h in flight). Digest: the shell grant's sandbox is now probed in CI on macOS and Linux against a hard link out of the workspace and a curl to an unlisted host, and both are refused; the S220 limits are named in spec 6 and host 19.3, and the sign-in wording is fixed (#267, #268, #255). User-sim ACCEPTED (after CI); adversary HELD. Follow-up #275 (RISK 4 egress variants, probe first).
+
+### S229: upkeep, the pair trust flake and the consent clock check (#272, #271)
+
+Sketched 2026-12-01 03:45 UTC by Deputy Paper. Builder codex by rule 3 (last two: S226 claude, S228 claude), reviewer claude. Exempt from size: upkeep lane. Runs beside S226 and shares no file with it; #273 (`app/src` chatgpt test) waits, since S226 edits `app/src`. No spec text changes, so no spec-check.
+
+Issues, guards first: #272 (flaky `pair::s10_removed_or_expired_machines_lose_trust`, Windows), #271 (S225 P2.1, the consent 599 s check waits n + 3 polls).
+
+Outcomes:
+1. #272's cause is found and named in the PR. If a removed or expired machine can keep trust for any window, that is fixed at its cause (guard); if only the test races, the test is fixed. The test passes 50 runs in a row on Windows, Linux and macOS in CI.
+2. `host/tests/it/consent.rs` waits for `n + 3` polls with the review's comment, and a widened-window mutant (WAIT=598 s) fails it.
+3. The PR body lists `Fixes #272` and `Fixes #271`; CI green on all three OSes.
+
+Touches: `net/tests/it/pair.rs`, `net/src/` only where #272's cause lives, `host/tests/it/consent.rs`. Protects: *guard* (#272, trust of a removed machine), *polish* (#271). Boundary: spec TECHNICAL 6 only if #272's cause is in the trust path; then the adversary runs on outcome 1.
+
+  Merged 2026-12-01 06:03 UTC by Deputy Scissors (PR #278, rebase; builder codex (GPT-6 Sol), reviewer claude; r1 1/5, r2 0/3 approve; ~2.3 h in flight). Digest: a machine that is removed or expires loses trust without a window (#272: the test shared the unknown-peer budget with the removed peer's keeper; fixed at the test's limits, trust path held by the adversary), and the consent clock check waits n + 3 polls (#271). User-sim ACCEPTED; adversary HELD. Follow-ups #281 (guard), #282, #283 (polish).

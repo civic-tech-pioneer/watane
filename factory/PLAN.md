@@ -17,19 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S229: upkeep, the pair trust flake and the consent clock check (#272, #271)
-
-Sketched 2026-12-01 03:45 UTC by Deputy Paper. Builder codex by rule 3 (last two: S226 claude, S228 claude), reviewer claude. Exempt from size: upkeep lane. Runs beside S226 and shares no file with it; #273 (`app/src` chatgpt test) waits, since S226 edits `app/src`. No spec text changes, so no spec-check.
-
-Issues, guards first: #272 (flaky `pair::s10_removed_or_expired_machines_lose_trust`, Windows), #271 (S225 P2.1, the consent 599 s check waits n + 3 polls).
-
-Outcomes:
-1. #272's cause is found and named in the PR. If a removed or expired machine can keep trust for any window, that is fixed at its cause (guard); if only the test races, the test is fixed. The test passes 50 runs in a row on Windows, Linux and macOS in CI.
-2. `host/tests/it/consent.rs` waits for `n + 3` polls with the review's comment, and a widened-window mutant (WAIT=598 s) fails it.
-3. The PR body lists `Fixes #272` and `Fixes #271`; CI green on all three OSes.
-
-Touches: `net/tests/it/pair.rs`, `net/src/` only where #272's cause lives, `host/tests/it/consent.rs`. Protects: *guard* (#272, trust of a removed machine), *polish* (#271). Boundary: spec TECHNICAL 6 only if #272's cause is in the trust path; then the adversary runs on outcome 1.
-
 ### S230: guard, the shell grant's unlisted egress variants and the ChatGPT browser flake (#275, #273)
 
 Sketched 2026-12-01 03:50 UTC by Deputy Paper. Builder codex by rule 3 (last two: S228 claude, S229 codex), reviewer claude. Exempt from size: a probe of a possible egress bypass (spec 6) does not wait for the next upkeep slice. Runs beside S229 and shares no file with it. Spec text changes only on a bypass, which goes to the human first, so no spec-check now.
