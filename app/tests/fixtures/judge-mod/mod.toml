@@ -1,0 +1,6 @@
+name = "Judge mod"
+summary = "S241 fixture: a mod that declares a judge and has no Claude Code import."
+judge = true
+
+[http]
+hosts = ["judge.test"]

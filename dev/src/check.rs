@@ -333,6 +333,10 @@ fn mod_problems_for_slug(
                     && v.message.starts_with("`repository`")
                 {
                     format!("Set repository in mod.toml to the https URL of the mod's git repository (for example https://github.com/<owner>/{}), or remove the line", own_slug.map_or("<slug>", |s| s.as_str()))
+                } else if v.rule == watane_pkg::Rule::ModToml
+                    && v.message.starts_with("`judge`")
+                {
+                    "Set judge in mod.toml to true only for a mod that calls a judge with the account judge and lists its host under [http] hosts, or remove the line".into()
                 } else {
                     format!("Correct {} according to the reported rule", v.file)
                 };
@@ -1267,6 +1271,27 @@ mod tests {
             generic
         );
         assert_eq!(fix(Rule::Path, "`repository` odd").1, generic);
+        assert_eq!(fix(Rule::Path, "`judge` odd").1, generic);
+    }
+
+    #[test]
+    fn ac2_judge_violation_gets_its_own_fix() {
+        use watane_pkg::{Rule, Violation};
+        let want = "Set judge in mod.toml to true only for a mod that calls a judge with the account judge and lists its host under [http] hosts, or remove the line";
+        for m in [
+            "`judge` must be true or false",
+            "`judge` needs [http] hosts",
+        ] {
+            let p = mod_problems(ModError::Invalid(vec![Violation {
+                rule: Rule::ModToml,
+                file: "mod.toml".into(),
+                message: m.into(),
+            }]));
+            assert_eq!(p.len(), 1);
+            assert_eq!(p[0].code, Code::ModInvalid);
+            assert_eq!(p[0].message, format!("[mod-toml] {m}"));
+            assert_eq!(p[0].fix.as_deref(), Some(want));
+        }
     }
 
     #[test]

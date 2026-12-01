@@ -40,12 +40,15 @@ pub(crate) struct JudgeView {
     kept: bool,
     origin: Option<String>,
     hosts: Vec<String>,
+    declared: bool,
 }
 
-fn judge_hosts(grants: &[GrantState]) -> Option<Vec<String>> {
-    if !grants.iter().any(|state| {
+/// The granted `Http` hosts when `can_enter_or_replace` holds (19.4), else `None`.
+fn judge_hosts(grants: &[GrantState], declared: bool) -> Option<Vec<String>> {
+    let claude = grants.iter().any(|state| {
         state.granted && matches!(state.grant, Grant::ClaudeCode | Grant::ClaudeCodeShell)
-    }) {
+    });
+    if !declared && !claude {
         return None;
     }
     let hosts: Vec<_> = grants
@@ -58,8 +61,31 @@ fn judge_hosts(grants: &[GrantState]) -> Option<Vec<String>> {
     (!hosts.is_empty()).then_some(hosts)
 }
 
-fn judge_view(grants: &[GrantState], origin: Option<String>) -> Option<JudgeView> {
-    let hosts = judge_hosts(grants);
+/// The check `judge_set` makes before it stores a key (19.4, Storing).
+fn judge_may_store(grants: &[GrantState], declared: bool, origin: &str) -> Result<(), CmdError> {
+    let hosts = judge_hosts(grants, declared)
+        .ok_or_else(|| CmdError::new("bad_input", "This mod cannot use a judge key."))?;
+    if !hosts
+        .iter()
+        .any(|host| origin.strip_prefix("https://") == Some(host))
+    {
+        return Err(CmdError::new(
+            "bad_input",
+            format!(
+                "This provider cannot reach {origin}. Choose one of the addresses this provider can reach ({}). The port must match too.",
+                hosts.join(", ")
+            ),
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn judge_view(
+    grants: &[GrantState],
+    origin: Option<String>,
+    declared: bool,
+) -> Option<JudgeView> {
+    let hosts = judge_hosts(grants, declared);
     if hosts.is_none() && origin.is_none() {
         return None;
     }
@@ -67,6 +93,7 @@ fn judge_view(grants: &[GrantState], origin: Option<String>) -> Option<JudgeView
         kept: origin.is_some(),
         origin,
         hosts: hosts.unwrap_or_default(),
+        declared,
     })
 }
 
@@ -441,7 +468,11 @@ impl Core {
             .iter()
             .map(|c| words::consent_line(c, &m.name, &self.parties))
             .collect();
-        let judge = judge_view(&m.grants, self.accounts.kept_judge_origin(&m.identity));
+        let judge = judge_view(
+            &m.grants,
+            self.accounts.kept_judge_origin(&m.identity),
+            metadata.as_ref().is_some_and(|m| m.judge()),
+        );
         ModView {
             judge,
             main: self.main.get().as_deref() == Some(m.local.as_ref()),
@@ -604,20 +635,11 @@ impl Core {
             .host
             .get(&name)
             .ok_or_else(|| watane_host::HostError::NoSuchMod(local.into()))?;
-        let hosts = judge_hosts(&provider.grants)
-            .ok_or_else(|| CmdError::new("bad_input", "This mod cannot use a judge key."))?;
-        if !hosts
-            .iter()
-            .any(|host| origin.strip_prefix("https://") == Some(host))
-        {
-            return Err(CmdError::new(
-                "bad_input",
-                format!(
-                    "This provider cannot reach {origin}. Choose one of the addresses this provider can reach ({}). The port must match too.",
-                    hosts.join(", ")
-                ),
-            ));
-        }
+        let declared = watane_host::watane_pkg::Mod::read(
+            &self.host.home().join("mods").join(provider.local.as_ref()),
+        )
+        .is_ok_and(|m| m.judge());
+        judge_may_store(&provider.grants, declared, &origin)?;
         self.accounts
             .save_judge(&self.host, provider.identity, key, &origin)
     }
@@ -1348,15 +1370,65 @@ mod tests {
         ];
         let origin = Some("https://judge.test".to_owned());
         assert_eq!(
-            serde_json::to_value(judge_view(&grants, origin.clone())).unwrap(),
-            serde_json::json!({"kept": true, "origin": "https://judge.test", "hosts": ["judge.test"]})
+            serde_json::to_value(judge_view(&grants, origin.clone(), false)).unwrap(),
+            serde_json::json!({"kept": true, "origin": "https://judge.test", "hosts": ["judge.test"], "declared": false})
         );
         grants[0].granted = false;
         assert_eq!(
-            serde_json::to_value(judge_view(&grants, origin)).unwrap(),
-            serde_json::json!({"kept": true, "origin": "https://judge.test", "hosts": []})
+            serde_json::to_value(judge_view(&grants, origin, false)).unwrap(),
+            serde_json::json!({"kept": true, "origin": "https://judge.test", "hosts": [], "declared": false})
         );
-        assert!(judge_view(&grants, None).is_none());
+        assert!(judge_view(&grants, None, false).is_none());
+    }
+
+    fn state(grant: Grant, granted: bool) -> GrantState {
+        GrantState { grant, granted }
+    }
+    fn http(granted: bool) -> GrantState {
+        state(
+            Grant::Http {
+                host: "judge.test".parse().unwrap(),
+            },
+            granted,
+        )
+    }
+
+    #[test]
+    fn ac1_judge_view_follows_the_eligibility_rule() {
+        let origin = || Some("https://judge.test".to_owned());
+        for (declared, claude, http_granted) in
+            [(true, false, true), (false, true, true), (true, true, true)]
+        {
+            let grants = [state(Grant::ClaudeCode, claude), http(http_granted)];
+            let view = serde_json::to_value(judge_view(&grants, None, declared)).unwrap();
+            assert_eq!(
+                view,
+                serde_json::json!({"kept": false, "origin": null, "hosts": ["judge.test"], "declared": declared}),
+                "{declared} {claude}"
+            );
+        }
+        for (declared, claude, http_granted) in [
+            (true, false, false),
+            (false, false, true),
+            (false, true, false),
+        ] {
+            let grants = [state(Grant::ClaudeCode, claude), http(http_granted)];
+            assert!(judge_view(&grants, None, declared).is_none());
+            assert_eq!(
+                serde_json::to_value(judge_view(&grants, origin(), declared)).unwrap(),
+                serde_json::json!({"kept": true, "origin": "https://judge.test", "hosts": [], "declared": declared})
+            );
+        }
+    }
+
+    #[test]
+    fn ac2_judge_may_store_checks_the_same_rule() {
+        let origin = "https://judge.test";
+        let claude = state(Grant::ClaudeCode, false);
+        judge_may_store(&[claude.clone(), http(true)], true, origin).unwrap();
+        assert!(judge_may_store(&[claude.clone(), http(true)], false, origin).is_err());
+        assert!(judge_may_store(&[claude, http(false)], true, origin).is_err());
+        assert!(judge_may_store(&[http(true)], true, "https://other.test").is_err());
     }
 
     #[test]

@@ -612,6 +612,9 @@ impl Mod {
     pub fn main(&self) -> bool {
         self.meta.main
     }
+    pub fn judge(&self) -> bool {
+        self.meta.judge
+    }
     pub fn http_hosts(&self) -> &[HttpHost] {
         &self.meta.http_hosts
     }

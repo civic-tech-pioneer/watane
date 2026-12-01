@@ -418,6 +418,13 @@ fn join_commands(
     }
     commands
 }
+/// `mod.toml` text with `repository` set; every other line the maker wrote stays.
+fn with_repository(text: &str, repository: &str) -> Result<String, Problem> {
+    let mut table = text.parse::<toml::Table>().map_err(Problem::internal)?;
+    table.insert("repository".into(), toml::Value::String(repository.into()));
+    toml::to_string(&table).map_err(Problem::internal)
+}
+
 fn join(dir: &Path, repository: &str) -> Result<(), Problem> {
     let new = !dir.join(".git").exists();
     let refs = if new {
@@ -565,14 +572,10 @@ pub fn prepare_mod(
                 checked(&git(dir, &["branch", "-m", "watane"])).map_err(|e| vec![e])?;
             }
             let path = dir.join("mod.toml");
-            let mut table = fs::read_to_string(&path)
-                .map_err(|e| vec![Problem::internal(e)])?
-                .parse::<toml::Table>()
-                .map_err(|e| vec![Problem::internal(e)])?;
-            table.insert("repository".into(), toml::Value::String(repository.clone()));
+            let text = fs::read_to_string(&path).map_err(|e| vec![Problem::internal(e)])?;
             fs::write(
                 path,
-                toml::to_string(&table).map_err(|e| vec![Problem::internal(e)])?,
+                with_repository(&text, &repository).map_err(|e| vec![e])?,
             )
             .map_err(|e| vec![Problem::internal(e)])?;
             repository
@@ -771,6 +774,19 @@ pub fn push(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ac3_with_repository_keeps_the_judge_line() {
+        let text =
+            "name = \"Rater\"\nsummary = \"S\"\njudge = true\n[http]\nhosts = [\"judge.test\"]\n";
+        let out = with_repository(text, "https://github.com/o/rater").unwrap();
+        let table = out.parse::<toml::Table>().unwrap();
+        assert_eq!(table["judge"], toml::Value::Boolean(true));
+        assert_eq!(
+            table["repository"].as_str(),
+            Some("https://github.com/o/rater")
+        );
+        assert_eq!(table["http"]["hosts"][0].as_str(), Some("judge.test"));
+    }
     #[test]
     fn ac1_text_omits_transfer_guard_but_argv_keeps_it() {
         for sub in ["push", "fetch", "ls-remote"] {
