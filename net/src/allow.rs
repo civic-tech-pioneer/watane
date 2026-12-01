@@ -349,17 +349,87 @@ mod tests {
         }
     }
 
-    #[derive(Debug)]
-    struct Dummy(Arc<AtomicUsize>);
+    struct Dummy(Arc<AtomicUsize>, Option<Arc<Core>>);
+    impl std::fmt::Debug for Dummy {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("Dummy")
+        }
+    }
     impl ProtocolHandler for Dummy {
-        async fn accept(&self, _connection: Connection) -> Result<(), AcceptError> {
+        async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
             self.0.fetch_add(1, Ordering::SeqCst);
+            if let Some(core) = &self.1 {
+                assert!(core.track_gossip_connection(&connection));
+            }
             // Gossip's handler also hands the connection to another task and returns.
             Ok(())
         }
     }
 
     const TEST_ALPN: &[u8] = b"watane/test";
+
+    #[derive(Debug)]
+    struct FastReply(Arc<AtomicUsize>);
+    impl ProtocolHandler for FastReply {
+        async fn accept(&self, connection: Connection) -> Result<(), AcceptError> {
+            let (mut send, mut receive) = connection.open_bi().await.unwrap();
+            send.write_all(&[7; 4096]).await.unwrap();
+            send.finish().unwrap();
+            let mut ack = [0];
+            receive.read_exact(&mut ack).await.unwrap();
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fast_unknown_request_is_charged_before_the_gate_returns() {
+        let dir = tempfile::tempdir().unwrap();
+        let net = Net::open(
+            &dir.path().join("net"),
+            Arc::new(Anchor),
+            Options::default(),
+        )
+        .unwrap();
+        let core = Arc::clone(&net.core);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let server = crate::endpoint_builder(&[31; 32], Some(lo()), &lo_services())
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let addr = EndpointAddr::from_parts(
+            server.id(),
+            server.bound_sockets().into_iter().map(TransportAddr::Ip),
+        );
+        let router = Router::builder(server)
+            .accept(
+                wire::ALPN,
+                Gate::new(Arc::clone(&core), FastReply(Arc::clone(&calls)), wire::ALPN),
+            )
+            .spawn();
+        let client = crate::endpoint_builder(&[32; 32], Some(lo()), &lo_services())
+            .unwrap()
+            .bind()
+            .await
+            .unwrap();
+        let conn = client.connect(addr, wire::ALPN).await.unwrap();
+        let (mut send, mut receive) = conn.accept_bi().await.unwrap();
+        let reply = receive.read_to_end(4096).await.unwrap();
+        assert_eq!(reply.len(), 4096);
+        send.write_all(&[1]).await.unwrap();
+        send.finish().unwrap();
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while calls.load(Ordering::SeqCst) == 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(lock(&core.pool.state).tokens < core.limits().unknown_bytes_per_sec as f64);
+        router.shutdown().await.unwrap();
+    }
 
     /// AC9: an unknown peer is closed before the inner handler of another
     /// protocol is called; a trusted one reaches it.
@@ -395,7 +465,11 @@ mod tests {
         let router = Router::builder(server)
             .accept(
                 TEST_ALPN,
-                Gate::new(core, Dummy(Arc::clone(&calls)), TEST_ALPN),
+                Gate::new(
+                    Arc::clone(&core),
+                    Dummy(Arc::clone(&calls), Some(core)),
+                    TEST_ALPN,
+                ),
             )
             .spawn();
 
@@ -412,6 +486,7 @@ mod tests {
             if passes {
                 // A new signed list that still names the peer keeps its connection.
                 net.set_role(&trusted, Role::Full).unwrap();
+                assert!(lock(&net.core.gossip_connections).contains_key(&trusted));
                 tokio::time::timeout(Duration::from_millis(250), conn.closed())
                     .await
                     .expect_err("a retained peer keeps its connection");
@@ -486,7 +561,7 @@ mod tests {
             server.bound_sockets().into_iter().map(TransportAddr::Ip),
         );
         let router = Router::builder(server)
-            .accept(TEST_ALPN, Dummy(Arc::new(AtomicUsize::new(0))))
+            .accept(TEST_ALPN, Dummy(Arc::new(AtomicUsize::new(0)), None))
             .spawn();
         let client = crate::endpoint_builder(&[42u8; 32], Some(lo()), &lo_services())
             .unwrap()
@@ -531,11 +606,12 @@ mod tests {
         {
             let total = bytes_of(&conn);
             assert!(total >= 100);
+            let mut state = lock(&core.state);
             let mut pool = lock(&core.pool.state);
             pool.conns.get_mut(&id).unwrap().charged = total - 100;
-            pool.tokens = limits.unknown_bytes_per_sec as f64
+            pool.tokens = limits.unknown_bytes_per_sec as f64;
+            state.list.as_mut().unwrap().time = crate::pairing::now_ms() - 86_400_000 - 1
         };
-        lock(&core.state).list.as_mut().unwrap().time = crate::pairing::now_ms() - 86_400_000 - 1;
         assert_eq!(core.class_of(&server_key), Class::Unknown);
         tokio::time::timeout(Duration::from_millis(500), async {
             loop {

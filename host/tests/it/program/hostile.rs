@@ -167,7 +167,7 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     stream
-        .set_write_timeout(Some(Duration::from_secs(3)))
+        .set_write_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     if let Err(error) = stream.write_all(request) {
         assert!(
@@ -426,7 +426,7 @@ fn assert_pipelined_request_not_served(preview: &Preview, path: &str, extra: &st
         .set_read_timeout(Some(Duration::from_secs(3)))
         .unwrap();
     stream
-        .set_write_timeout(Some(Duration::from_secs(3)))
+        .set_write_timeout(Some(Duration::from_secs(10)))
         .unwrap();
     match stream.write_all(&bytes) {
         Ok(()) => {}

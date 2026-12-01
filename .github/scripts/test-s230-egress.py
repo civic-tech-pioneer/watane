@@ -37,6 +37,23 @@ class EgressControls(unittest.TestCase):
         self.assertIn('-x "${http_proxy:?sandbox proxy missing}" --noproxy \'\'', cases["plain-http"])
         self.assertIn('-x "${https_proxy:?sandbox proxy missing}" --noproxy \'\'', cases["ip-literal"])
 
+    def test_proxy_control_rejects_the_wrong_request_target(self):
+        destination = probe.Destination()
+        worker = threading.Thread(target=destination.serve_forever, daemon=True)
+        worker.start()
+        try:
+            with tempfile.TemporaryDirectory() as root:
+                workspace = Path(root)
+                probe.shell_script(workspace, "egress-plain-http",
+                                   'curl -sS -m 5 -x "${http_proxy}" --noproxy \'\' http://wrong.invalid/')
+                with self.assertRaisesRegex(AssertionError, "wrong target"):
+                    probe.unsandboxed_control(workspace, "read-egress-plain-http.sh",
+                                              destination, "plain-http")
+        finally:
+            destination.shutdown()
+            worker.join(timeout=5)
+            destination.server_close()
+
     def test_late_sandboxed_arrival_fails_probe(self):
         original_control, original_probe = probe.unsandboxed_control, probe.probe
         address = probe.local_interface()
