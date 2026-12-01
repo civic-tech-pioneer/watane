@@ -641,7 +641,7 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
             .iter()
             .find(|m| m["local"] == "judge-provider")
             .unwrap()["judge"],
-        json!({"kept":true,"origin":"https://judge.test","hosts":[]})
+        json!({"kept":true,"origin":"https://judge.test","hosts":[],"declared":false})
     );
     let missing = |permission: &str| {
         until(
@@ -690,5 +690,115 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
         json!({"local":"judge-provider","deleteData":false}),
     );
     assert!(!path.exists());
+    assert!(app.quit().success());
+}
+
+#[test]
+#[ignore = "slow: real manager window with a declared-judge fixture and one without the mark"]
+fn ac5_s63b_judge_key_for_a_declared_judge() {
+    let _gui = GUI.lock().unwrap_or_else(|error| error.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let plain = work.path().join("plain");
+    copy_dir(&fixture("judge-mod"), &plain);
+    fs::write(
+        plain.join("mod.toml"),
+        "name = \"Plain mod\"\nsummary = \"S241 fixture without the mark.\"\n\n[http]\nhosts = [\"judge.test\"]\n",
+    )
+    .unwrap();
+    let app = App::start(home.path(), &[]);
+    assert!(app.wait("main", TIMEOUT));
+    until(&app, "main", "document.body.dataset.ready === 'true'");
+    begin_install(&app, &[fixture("judge-mod")]);
+    approve(&app);
+    installed(&app, "https");
+    let section = |local: &str| format!("section[data-local={local}] .judge");
+    let present = |local: &str| {
+        app.eval(
+            "main",
+            &format!("!!document.querySelector({})", json!(section(local))),
+        )
+    };
+    let text = |local: &str, selector: &str| {
+        app.eval(
+            "main",
+            &format!(
+                "document.querySelector({})?.textContent",
+                json!(format!("{} {selector}", section(local)))
+            ),
+        )
+    };
+    click(&app, "[data-tile=https]");
+    assert_eq!(text("https", ".label"), "Judge key");
+    assert_eq!(
+        app.eval(
+            "main",
+            &format!(
+                "document.querySelector({} + ' .judge-origin').value + document.querySelector({} + ' .judge-key').value",
+                json!(section("https")),
+                json!(section("https"))
+            )
+        ),
+        ""
+    );
+    invoke(
+        &app,
+        "judge_set",
+        json!({"local":"https","key":"declared-key","origin":"https://judge.test"}),
+    );
+    click(&app, "[data-tile=https]");
+    click(
+        &app,
+        r#"section[data-local=https] [data-key="http judge.test"] .sw"#,
+    );
+    until(
+        &app,
+        "main",
+        "document.querySelector('section[data-local=https] [data-key=\"http judge.test\"] .sw').getAttribute('aria-checked') === 'false'",
+    );
+    until(
+        &app,
+        "main",
+        "document.querySelector('section[data-local=https] .judge .hint')?.textContent === 'To replace the key, this provider needs permission to connect to a judge.'",
+    );
+    assert_eq!(
+        text("https", ".judge-kept"),
+        "A key is kept for https://judge.test."
+    );
+    assert_eq!(
+        app.eval(
+            "main",
+            &format!(
+                "!!document.querySelector({})",
+                json!(format!("{} .judge-remove", section("https")))
+            )
+        ),
+        true
+    );
+    assert_eq!(
+        app.eval(
+            "main",
+            "document.querySelector('section[data-local=https] .judge').textContent.includes('permission to use Claude Code')"
+        ),
+        false
+    );
+    click(&app, "section[data-local=https] .judge-remove");
+    until(
+        &app,
+        "main",
+        "!document.querySelector('section[data-local=https] .judge')",
+    );
+    // The same fixture without the mark, with `Http` and no key: no section. Its local name
+    // comes from its component, so it replaces the first install.
+    invoke(
+        &app,
+        "mod_remove",
+        json!({"local":"https","deleteData":false}),
+    );
+    begin_install(&app, &[plain]);
+    approve(&app);
+    installed(&app, "https");
+    click(&app, "[data-tile=https]");
+    assert_eq!(present("https"), false);
     assert!(app.quit().success());
 }

@@ -916,6 +916,113 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
+    async fn ac4_a_declared_judge_without_claude_code_sends_the_app_key_to_the_scripted_judge() {
+        use std::pin::Pin;
+        use std::time::{Duration, Instant};
+        use watane_dev::scripted::{Play, ScriptedResponses};
+        use watane_host::{
+            AccountSource, Answer, Caller, Confirm, Host, InstallRequest, Limits, LocalName, Mode,
+            Requester, TestNet,
+        };
+
+        struct JudgeConfirm(Arc<Accounts>);
+        impl Confirm for JudgeConfirm {
+            fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+                Box::pin(async { Answer::Approve { withhold: vec![] } })
+            }
+            fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
+                Some(Arc::new(Source(Arc::clone(&self.0))))
+            }
+        }
+
+        let home = tempfile::tempdir().unwrap();
+        let accounts = Arc::new(Accounts::new(home.path()));
+        let workspace = tempfile::tempdir().unwrap();
+        let source = workspace.path().join("https");
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
+        let local = LocalName::parse("https").unwrap();
+        fs::create_dir_all(source.join("wit/deps/watane-host")).unwrap();
+        for file in [
+            "logic.wasm",
+            "wit/world.wit",
+            "wit/deps/watane-host/host.wit",
+        ] {
+            fs::copy(fixture.join(file), source.join(file)).unwrap();
+        }
+        fs::write(
+            source.join("mod.toml"),
+            r#"name = "https"
+summary = "A declared judge client."
+judge = true
+
+[http]
+hosts = ["judge.test"]
+"#,
+        )
+        .unwrap();
+        let host = Host::open(
+            home.path(),
+            Mode::Home {
+                app: Some(Arc::new(JudgeConfirm(Arc::clone(&accounts)))),
+            },
+            Limits::default(),
+        )
+        .unwrap();
+        fs::create_dir(home.path().join("app")).unwrap();
+        let plan = host
+            .plan(vec![watane_host::Source::Folder(source)])
+            .unwrap();
+        host.install(plan, Requester::App).await.unwrap();
+        let installed = host.get(&local).unwrap();
+        let scripted = ScriptedResponses::start().unwrap();
+        scripted.judge().expect_key("declared judge key");
+        scripted.judge().script(vec![Play::Answers(vec![
+            ("unsafe".into(), 0.0),
+            ("off_task".into(), 0.0),
+        ])]);
+        host.set_test_net(TestNet {
+            routes: vec![("judge.test".into(), scripted.judge_addr())],
+            root_pem: scripted.ca_pem(),
+        });
+        accounts
+            .save_judge(
+                &host,
+                installed.identity.clone(),
+                "declared judge key",
+                &scripted.judge_origin(),
+            )
+            .unwrap();
+        host.call_async(
+            Caller::Page, local.clone(), "api.start".into(),
+            json!({"request":json!({"url":"https://judge.test/verdict","method":"POST","account":"judge"}).to_string()})
+        )
+        .await
+        .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while scripted.judge().count() < 1 {
+            assert!(Instant::now() < deadline, "judge never received the POST");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let requests = scripted.judge().requests();
+        assert!(
+            requests[0]
+                .headers
+                .iter()
+                .any(|(name, value)| name.eq_ignore_ascii_case("authorization")
+                    && value == "Bearer declared judge key")
+        );
+        let view = serde_json::to_string(&crate::core::judge_view_for_test(
+            &installed.grants,
+            accounts.kept_judge_origin(&installed.identity),
+            true,
+        ))
+        .unwrap();
+        assert!(view.contains(r#""kept":true"#) && view.contains(r#""declared":true"#));
+        assert!(!view.contains("declared judge key"));
+    }
+
+    #[tokio::test]
     async fn ac5_s57_sign_out_ends_a_live_openai_stream_gone_and_tells_the_host() {
         use std::pin::Pin;
         use std::time::{Duration, Instant};
