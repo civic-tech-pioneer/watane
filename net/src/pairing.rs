@@ -8,6 +8,7 @@ use crate::key::{NodeKey, zbase32};
 use crate::ticket::{Hint, PairCode};
 use crate::wire::{self, Request};
 use crate::{Class, Core, DeviceList, Event, Role, client, lock};
+use iroh::endpoint::Connection;
 use std::fs;
 #[cfg(unix)]
 use std::fs::{File, OpenOptions};
@@ -168,10 +169,13 @@ impl Core {
     /// The class of a node: in the newest verified list and not expired
     /// (5.3); the own node always.
     pub(crate) fn class_of(&self, node: &NodeKey) -> Class {
+        self.class_in(&lock(&self.state), node)
+    }
+
+    fn class_in(&self, state: &DevState, node: &NodeKey) -> Class {
         if *node == self.key {
             return Class::Trusted;
         }
-        let state = lock(&self.state);
         let Some(list) = &state.list else {
             return Class::Unknown;
         };
@@ -186,6 +190,22 @@ impl Core {
             }
         }
         Class::Trusted
+    }
+
+    /// The state lock stays held until the weak gossip link is registered.
+    /// Store takes the same locks in the same order, so a concurrent removal
+    /// either closes the link or makes the handshake fail.
+    pub(crate) fn track_gossip_connection(&self, conn: &Connection) -> bool {
+        let peer = NodeKey::from_bytes(*conn.remote_id().as_bytes());
+        let state = lock(&self.state);
+        if self.class_in(&state, &peer) != Class::Trusted {
+            return false;
+        }
+        let mut links = lock(&self.gossip_connections);
+        let active = links.entry(peer).or_default();
+        active.retain(|handle| handle.upgrade().is_some_and(|c| c.close_reason().is_none()));
+        active.push(conn.weak_handle());
+        true
     }
 
     /// Close long-lived protocol connections before their list expires.
@@ -229,6 +249,19 @@ impl Core {
         if let Some(hub) = lock(&self.gossip).as_mut() {
             hub.retire(&list.anchor, list.seq);
         }
+        let mut gossip_links = lock(&self.gossip_connections);
+        gossip_links.retain(|peer, links| {
+            if !list.devices.iter().any(|(key, _)| key == peer) {
+                for link in links.iter() {
+                    if let Some(conn) = link.upgrade() {
+                        conn.close(403u32.into(), b"not allowed");
+                    }
+                }
+                return false;
+            }
+            links.retain(|link| link.upgrade().is_some_and(|c| c.close_reason().is_none()));
+            !links.is_empty()
+        });
         // Close already admitted connections in the same list transition.
         // Inner blob and gossip handlers may keep using a connection after accept returns.
         let mut connections = lock(&self.connections);

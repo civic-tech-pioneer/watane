@@ -504,6 +504,9 @@ list in that transition; a list change that retains a peer keeps its
 connections. For a replica with an expiring list, the Gate closes an admitted
 connection and refuses a new non-`watane/1` connection in the final second
 before the list expires. The connection monitor checks about every 100 ms.
+A connection admitted as unknown whose peer becomes trusted leaves the unknown
+pool at the next check; its byte baseline remains tracked if trust later expires.
+The endpoint also tracks gossip's own dials and closes them on removal.
 
 Every connection and request goes through, in order: the peer's
 allowance for its ALPN, the peer's budget (`over_budget`), size
@@ -607,10 +610,14 @@ Every own machine joins the current list's iroh-gossip topic:
 `BLAKE3("watane/own/1\0" ‖ anchor node key ‖ list seq as big-endian u64)`,
 bootstrapped from the reachable machines of the device list. On a list
 transition the old topic is retired before further hints are sent. A removed
-machine cannot receive hints on the new topic. `told(channel, seq, id)` broadcasts `[channel, seq, id]` (CBOR, 72
-bytes). The holder's caller (`node`) calls `told` after an own append and
-after an ingest that raised a head. A received message is a hint: when it
-decodes exactly (a message of any other shape is dropped), comes from a
+machine cannot receive hints on the new topic: the endpoint closes its
+gossip connections to removed peers, including its own dials. A machine
+running a build before S233 shares no topic with a newer build; connect sync
+and the timer still deliver. `told(channel, seq, id)` broadcasts
+`[channel, seq, id]` (CBOR, 72 bytes). The holder's caller (`node`) calls
+`told` after an own append and after an ingest that raised a head. A
+received message is a hint when it decodes exactly (a message of any other
+shape is dropped), comes from a
 trusted machine, and its seq is above the holder's head for that channel,
 run step 2 of 5.6 for that channel with the machine that delivered it, else
 drop it (NET-F-20). The rule by role (answers node Q3): a full machine acts
@@ -641,6 +648,11 @@ beyond what the machines asked really have); the connect sync and the 10-minute 
 channel replaces the one waiting. Only peers whose
 allowance includes the topic can connect on the gossip ALPN, so a stranger
 cannot join it.
+
+Known test gap: the guard against installing a topic after a concurrent list
+change has no deterministic race test; it needs a hook in `subscribe`.
+Removal reaches each machine when it stores the newer list, so a machine still
+on the old list can continue sending hints on the old topic until then.
 
 ### 5.8 Blobs
 
@@ -811,6 +823,8 @@ head only after the participant does (F-APP-6, NET-F-30).
 Not protected: a compromised own machine within its trust (it can withhold
 and lie about completeness to its own participant), traffic analysis by a
 chosen relay, and another program of the user that reads `node.key`.
+Removal reaches each machine when it stores the newer list; a machine still
+on the old list may send gossip hints to one it still trusts until then.
 
 ## 7. Test plan
 

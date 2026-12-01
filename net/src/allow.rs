@@ -26,6 +26,8 @@ struct Conn {
     peer: NodeKey,
     /// UDP bytes in and out already charged.
     charged: u64,
+    /// Trusted traffic retains a baseline but uses no unknown allowance.
+    unknown: bool,
 }
 
 struct State {
@@ -105,8 +107,13 @@ impl Pool {
         limits: &crate::Limits,
     ) -> Option<ConnGuard> {
         let mut state = lock(&self.state);
-        let mine = state.conns.values().filter(|c| c.peer == peer).count();
-        if mine >= limits.unknown_conns_per_peer || state.conns.len() >= limits.unknown_conns {
+        let mine = state
+            .conns
+            .values()
+            .filter(|c| c.unknown && c.peer == peer)
+            .count();
+        let all_unknown = state.conns.values().filter(|c| c.unknown).count();
+        if mine >= limits.unknown_conns_per_peer || all_unknown >= limits.unknown_conns {
             return None;
         }
         let id = connection.stable_id();
@@ -115,12 +122,22 @@ impl Pool {
             Conn {
                 peer,
                 charged: bytes_of(connection),
+                unknown: true,
             },
         );
         Some(ConnGuard {
             pool: Arc::clone(self),
             id,
         })
+    }
+
+    /// Keep a trusted connection's baseline current without spending unknown
+    /// tokens or occupying an unknown connection slot.
+    pub(crate) fn trusted(&self, connection: &Connection) {
+        if let Some(conn) = lock(&self.state).conns.get_mut(&connection.stable_id()) {
+            conn.charged = bytes_of(connection);
+            conn.unknown = false;
+        }
     }
 
     /// Charge what a counted connection moved since the last poll.
@@ -132,6 +149,7 @@ impl Pool {
         };
         let delta = total.saturating_sub(conn.charged);
         conn.charged = total;
+        conn.unknown = true;
         state.refill(limits.unknown_bytes_per_sec);
         let floor = -(limits.unknown_bytes_per_sec as f64);
         state.tokens = (state.tokens - delta as f64).max(floor);
@@ -194,7 +212,7 @@ async fn watch(core: &Core, connection: &Connection, close_when_spent: bool) {
     loop {
         tokio::time::sleep(POLL).await;
         if core.class_of(&peer) == Class::Trusted {
-            lock(&core.pool.state).conns.remove(&connection.stable_id());
+            core.pool.trusted(connection);
             continue;
         }
         let limits = core.limits();
@@ -268,11 +286,7 @@ impl<P: ProtocolHandler> ProtocolHandler for Gate<P> {
             r = self.inner.accept(connection.clone()) => r,
             () = watch(&self.core, &connection, !can_answer) => Ok(()),
         };
-        if self.core.class_of(&peer) == Class::Trusted {
-            lock(&self.core.pool.state)
-                .conns
-                .remove(&connection.stable_id());
-        } else {
+        if self.core.class_of(&peer) != Class::Trusted {
             self.core.pool.poll(&connection, &self.core.limits());
         }
         drop(guard);
@@ -452,7 +466,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn a_promoted_connection_leaves_the_unknown_pool_at_next_poll() {
+    async fn adv_s233_a_promoted_then_expired_connection_escapes_the_byte_budget() {
         let dir = tempfile::tempdir().unwrap();
         let net = Net::open(
             &dir.path().join("net"),
@@ -493,14 +507,51 @@ mod tests {
             Ok(())
         })
         .unwrap();
+        {
+            let mut state = lock(&core.state);
+            let list = state.list.as_mut().unwrap();
+            list.anchor = NodeKey::from_bytes([43; 32]);
+            list.expires_days = 1;
+            state.anchor_seen = 0
+        };
         tokio::time::timeout(Duration::from_millis(500), async {
-            while lock(&core.pool.state).conns.contains_key(&id) {
+            while lock(&core.pool.state)
+                .conns
+                .get(&id)
+                .is_some_and(|conn| conn.unknown)
+            {
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         })
         .await
         .expect("watcher kept charging trusted bytes");
-        assert!(!lock(&core.pool.state).conns.contains_key(&id));
+        assert!(lock(&core.pool.state).conns.contains_key(&id));
+        assert_eq!(core.class_of(&server_key), Class::Trusted);
+        let limits = core.limits();
+        {
+            let total = bytes_of(&conn);
+            assert!(total >= 100);
+            let mut pool = lock(&core.pool.state);
+            pool.conns.get_mut(&id).unwrap().charged = total - 100;
+            pool.tokens = limits.unknown_bytes_per_sec as f64
+        };
+        lock(&core.state).list.as_mut().unwrap().time = crate::pairing::now_ms() - 86_400_000 - 1;
+        assert_eq!(core.class_of(&server_key), Class::Unknown);
+        tokio::time::timeout(Duration::from_millis(500), async {
+            loop {
+                let spent = {
+                    let pool = lock(&core.pool.state);
+                    pool.conns.get(&id).is_some_and(|conn| conn.unknown)
+                        && pool.tokens < limits.unknown_bytes_per_sec as f64
+                };
+                if spent {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the expired connection escaped the unknown byte budget");
         watcher.abort();
         drop(guard);
         router.shutdown().await.unwrap();

@@ -5,18 +5,57 @@ use crate::cbor::{self, Item, Reader};
 use crate::key::NodeKey;
 use crate::sync::{self, Want};
 use crate::{Core, EntryId, HeadInfo, Role, lock};
+use iroh::endpoint::{AfterHandshakeOutcome, Connection, EndpointHooks};
 use iroh_gossip::api::{Event as GossipEvent, GossipSender};
 use iroh_gossip::{Gossip, TopicId};
 use n0_future::StreamExt;
 use std::collections::BTreeSet;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 use watane_log::PublicKey;
 
 /// How long `told` waits for a neighbor on the topic before it gives up (the
 /// connect sync and the timer still deliver).
 const TOLD_WAIT: Duration = Duration::from_secs(20);
+
+/// Register gossip links at the endpoint, including iroh-gossip's own dials
+/// that never pass the protocol Gate. A weak Core avoids an endpoint cycle.
+pub(crate) struct ConnectionHook {
+    core: Weak<Core>,
+}
+
+impl ConnectionHook {
+    pub(crate) fn new(core: Weak<Core>) -> Self {
+        Self { core }
+    }
+}
+
+impl std::fmt::Debug for ConnectionHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GossipConnectionHook")
+    }
+}
+
+impl EndpointHooks for ConnectionHook {
+    async fn after_handshake(&self, conn: &Connection) -> AfterHandshakeOutcome {
+        if conn.alpn() != iroh_gossip::ALPN {
+            return AfterHandshakeOutcome::Accept;
+        }
+        if self
+            .core
+            .upgrade()
+            .is_some_and(|core| core.track_gossip_connection(conn))
+        {
+            AfterHandshakeOutcome::Accept
+        } else {
+            AfterHandshakeOutcome::Reject {
+                error_code: 403u32.into(),
+                reason: b"not allowed".to_vec(),
+            }
+        }
+    }
+}
 
 /// What a hint says.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,7 +116,6 @@ pub(crate) fn acts_on(role: Role, hint: &Hint, own: Option<HeadInfo>, listed: bo
 
 struct Active {
     id: TopicId,
-    list_seq: u64,
     peers: BTreeSet<NodeKey>,
     sender: GossipSender,
     neighbors: Arc<AtomicUsize>,
@@ -133,10 +171,7 @@ pub(crate) async fn maintain(core: &Arc<Core>) {
     let (gossip, keep) = {
         let hub = lock(&core.gossip);
         let Some(hub) = hub.as_ref() else { return };
-        let keep = hub
-            .active
-            .as_ref()
-            .is_some_and(|a| a.id == want && a.list_seq == list.seq);
+        let keep = hub.active.as_ref().is_some_and(|a| a.id == want);
         (hub.gossip.clone(), keep)
     };
     if keep {
@@ -198,7 +233,6 @@ pub(crate) async fn maintain(core: &Arc<Core>) {
     };
     let active = Active {
         id: want,
-        list_seq: list.seq,
         peers,
         sender,
         neighbors,
