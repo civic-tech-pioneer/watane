@@ -471,3 +471,57 @@ fn ac2_check_returns_on_link_to_fifo_deps_world_wit() {
     std::os::unix::fs::symlink(&fifo, dir.join("wit/deps/books/world.wit")).unwrap();
     check_returns_with_error(&dir, &fifo);
 }
+
+fn judge_mod(dir: &Path, toml_extra: &str) -> std::path::PathBuf {
+    assert_eq!(run(dir, &["new", "rater", "--json"]).0, 0);
+    let m = dir.join("rater");
+    fs::write(
+        m.join("mod.toml"),
+        format!("name = \"Rater\"\nsummary = \"Rates\"\n{toml_extra}"),
+    )
+    .unwrap();
+    m
+}
+
+#[test]
+fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
+    let t = tempfile::tempdir().unwrap();
+    let m = judge_mod(t.path(), "judge = true\n[http]\nhosts = [\"judge.test\"]\n");
+    let world = fs::read_to_string(m.join("wit/world.wit")).unwrap();
+    let world = world.replacen(
+        "world rater {",
+        "world rater {\n    import watane:host/https-stream@0.1.0;",
+        1,
+    );
+    fs::write(m.join("wit/world.wit"), world).unwrap();
+    let (c, v) = run(&m, &["check", "--json"]);
+    assert_eq!(c, 0, "{v}");
+    assert_eq!(v["ok"], true, "{v}");
+    assert!(v["errors"].as_array().is_none_or(Vec::is_empty), "{v}");
+}
+
+#[test]
+fn ac2_s241_wrong_judge_marks_get_pkg_message_and_the_fix() {
+    let fix = "Set judge in mod.toml to true only for a mod that calls a judge with the account judge and lists its host under [http] hosts, or remove the line";
+    let t = tempfile::tempdir().unwrap();
+    let m = judge_mod(t.path(), "judge = \"yes\"\n");
+    for (extra, msg) in [
+        (
+            "judge = \"yes\"\n",
+            "[mod-toml] `judge` must be true or false",
+        ),
+        ("judge = true\n", "[mod-toml] `judge` needs [http] hosts"),
+    ] {
+        fs::write(
+            m.join("mod.toml"),
+            format!("name = \"Rater\"\nsummary = \"Rates\"\n{extra}"),
+        )
+        .unwrap();
+        let (c, v) = run(&m, &["check", "--json"]);
+        assert_eq!(c, 1, "{v}");
+        let e = &v["errors"][0];
+        assert_eq!(e["code"], "mod.invalid", "{v}");
+        assert_eq!(e["message"], msg, "{v}");
+        assert_eq!(e["fix"], fix, "{v}");
+    }
+}

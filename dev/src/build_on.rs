@@ -386,26 +386,9 @@ pub(crate) fn new_from_in(
                 Err(e) => return Err(Problem::internal(e)),
             }
         }
-        let mut meta: toml::Table =
-            toml::from_str(&fs::read_to_string(dir.join("mod.toml")).map_err(Problem::internal)?)
-                .map_err(Problem::internal)?;
-        meta.remove("repository");
-        meta.insert(
-            "name".into(),
-            toml::Value::String(template::render("{{title}}", &slug)),
-        );
-        meta.insert(
-            "origin".into(),
-            toml::Value::Table(toml::Table::from_iter([(
-                "release".into(),
-                toml::Value::String(release.to_string()),
-            )])),
-        );
-        fs::write(
-            dir.join("mod.toml"),
-            toml::to_string(&meta).map_err(Problem::internal)?,
-        )
-        .map_err(Problem::internal)?;
+        let text = fs::read_to_string(dir.join("mod.toml")).map_err(Problem::internal)?;
+        fs::write(dir.join("mod.toml"), derived_meta(&text, &slug, &release)?)
+            .map_err(Problem::internal)?;
         if slug != release.slug {
             let path = dir.join("wit/world.wit");
             let mut text = fs::read_to_string(&path).map_err(Problem::internal)?;
@@ -487,8 +470,44 @@ pub(crate) fn exists(dir: &Path) -> Problem {
         .fix("Choose another slug, or pass --dir <new folder>")
 }
 
+/// `mod.toml` text of a derivative: renamed, `origin.release` set, `repository` dropped;
+/// every other line (`judge`, `[http]`) stays.
+fn derived_meta(text: &str, slug: &Slug, release: &ReleaseRef) -> Result<String, Problem> {
+    let mut meta: toml::Table = toml::from_str(text).map_err(Problem::internal)?;
+    meta.remove("repository");
+    meta.insert(
+        "name".into(),
+        toml::Value::String(template::render("{{title}}", slug)),
+    );
+    meta.insert(
+        "origin".into(),
+        toml::Table::from_iter([("release".into(), toml::Value::String(release.to_string()))])
+            .into(),
+    );
+    toml::to_string(&meta).map_err(Problem::internal)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ac3_derived_meta_keeps_the_judge_line() {
+        let text = "name = \"Rater\"\nsummary = \"S\"\njudge = true\nrepository = \"https://github.com/o/rater\"\n[http]\nhosts = [\"judge.test\"]\n";
+        let slug: Slug = "my-rater".parse().unwrap();
+        let key = "y".repeat(52);
+        let release: ReleaseRef = format!("{key}/rater@0.1.0").parse().unwrap();
+        let table = super::derived_meta(text, &slug, &release)
+            .unwrap()
+            .parse::<toml::Table>()
+            .unwrap();
+        assert_eq!(table["judge"], toml::Value::Boolean(true));
+        assert!(!table.contains_key("repository"));
+        assert_eq!(
+            table["origin"]["release"].as_str(),
+            Some(format!("{key}/rater@0.1.0").as_str())
+        );
+        assert_eq!(table["http"]["hosts"][0].as_str(), Some("judge.test"));
+    }
+
     #[test]
     fn ac3_dependent_slug_is_cut_without_trailing_dash() {
         let long = "a".repeat(40);
