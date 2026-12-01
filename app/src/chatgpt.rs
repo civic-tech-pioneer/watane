@@ -706,14 +706,13 @@ fn exchange(
         ("code_verifier", attempt.verifier.as_str()),
     ]);
     let mut response = response;
-    if registering {
-        // A registration's callback client is only a claim: `invalid_client` (RFC 6749 5.2)
-        // says the issuer never issued it, and no issued id is kept (19.1).
-        if let Ok(answer) = &mut response {
-            if invalid_client(answer) {
-                return Err(CmdError::new("bad_input", words::CHATGPT_OTHER_CLIENT));
-            }
-        }
+    // A registration's callback client is only a claim: `invalid_client` (RFC 6749 5.2)
+    // says the issuer never issued it, and no issued id is kept (19.1).
+    if registering
+        && let Ok(answer) = &mut response
+        && invalid_client(answer)
+    {
+        return Err(CmdError::new("bad_input", words::CHATGPT_OTHER_CLIENT));
     }
     let token: TokenResponse = http_json(response, EXCHANGE)?;
     if !token
