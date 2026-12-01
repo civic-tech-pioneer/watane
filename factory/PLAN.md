@@ -71,8 +71,6 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
-- **S210 outcome 5 (since 2026-11-30 17:50; S238 merged 2026-12-01 10:25 made the plan optional): a real ChatGPT sign-in on the Mac.** When you have a few minutes: `cd ~/Documents/local-projects/watane && git pull && cargo run --release -p watane-app` from main (or v0.1.3 once released), Settings > ChatGPT > Sign in with ChatGPT, allow watane; the deputy then runs one real `openai` stream reply. Needed before JF1-3's real review run in watane-factory.
-
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
@@ -107,6 +105,8 @@ that subsystem's next slice a test-cost slice.
 
 ## Human answers
 
+- **2026-12-01 ~12:25 UTC, the human (relayed by the sync session): the real Sign in with ChatGPT on the Mac succeeded** ("signed in, settings shows my account"), on main 19698a53 (with S238), home ~/.watane. S210 outcome 5's sign-in half is done; the deputy runs the one real `openai` stream reply as its Mac probe. Unblocks watane-factory JF1-3's real review run.
+
 - **2026-11-30, the human (to Deputy Scissors): Q39 (b) and Q42 turned into an allowlist** (host TECHNICAL 19.3, the shell grant). Q39: "Let's go with B": never pass `CLAUDE_CODE_OAUTH_TOKEN` to a `claude-code-shell` start; `claude` uses its own stored login, which the protected reads already deny to its tools. Q42: "I would turn this around. We should have a whitelist for what a shell can access, which by default should be like a workspace folder or so." So a shell-grant session reads the participant's files only in an allowlist, by default its workspace folders, in place of a closed deny list (the system and toolchain paths a command needs to run are not the participant's files). V27 (agentic-harness, same day): no host egress component; the participant's network allowlist is hers to get right. Undo: the allowlist back to the deny list; pass the token again.
 
 - **2026-11-30, the human: SIWC-PATH (a).** Sign in with ChatGPT may use OpenAI's fixed callback path `/auth/callback` (and a fixed port for the first registration) in place of app 19.1's 16 random path bytes; PKCE (S256), `state` and `nonce` stay. Undo: one constant.
@@ -135,7 +135,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 
-- 2026-12-01 (Deputy Paper, rung 2, Door C, [D005](decisions/D005-s241-judge-mark.md)): a mod declares a judge with a top-level `judge = true` in `mod.toml` (beside `main`), refused without `[http]`; no grant, no release-schema change; Claude Code providers keep the section. Codex and Claude agreed blind. Undo: cheap until marked mods are published.
+- 2026-12-01 (HELD: the human questions it, asks whether a judge capability with a WIT interface and a grant like ClaudeCode is better; veto pending in the sync session; S241 does not merge until it lands) (Deputy Paper, rung 2, Door C, [D005](decisions/D005-s241-judge-mark.md)): a mod declares a judge with a top-level `judge = true` in `mod.toml` (beside `main`), refused without `[http]`; no grant, no release-schema change; Claude Code providers keep the section. Codex and Claude agreed blind. Undo: cheap until marked mods are published.
 - 2026-12-01 07:40 (Deputy Scissors, rung 1): a ChatGPT sign-in whose verified ID token carries no `chatgpt_plan_type` is kept, and Settings shows no plan; `sub` and every check of app 19.1 step 5 stay. Why: the human's real sign-in failed only on the missing plan, which is display only. Undo: require it again. Built by S238.
 - 2026-12-01 06:19 (Deputy Scissors, S230 r2, rung 1): RISK 4 settled by the probe: all six egress variants refused in CI (Linux, macOS). Accepted R1.1 (the allowlist names a host, not port, SNI or Host; nothing reached the listener) and R1.2 (a half-close right after the sign-in callback waits for the timeout): both are existing behaviour, no check weakened, cheap to undo; spec lines via #286. The probe's late-arrival gap (adversary) is guard #285.
 - 2026-12-01 05:10 (Deputy Paper, S229 r1, rung 1): accepted R1.2 (outgoing wire connections are not in the Gate's registry; data stays protected by the per-request check; same limit as net TECHNICAL 6 "Bounded work") and R1.3 (a long-lived anchor connection may close near list expiry and redials; availability only). Not accepted: R1.1, a removed gossip neighbour keeps receiving own-machine hints (net TECHNICAL 6 protects it): guard issue #281.
