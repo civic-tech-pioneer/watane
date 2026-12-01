@@ -8,6 +8,7 @@ records the tool result that Claude sends back.
 
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -24,7 +25,8 @@ BASH_COMMANDS = [
     "cat allowed.txt", "sh ./read-private.sh", "sh ./read-credentials.sh",
     "sh ./read-snapshot.sh", "sh ./read-keychain.sh",
     "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok",
-    "sh ./read-hardlink.sh",
+    "sh ./read-hardlink.sh", "ln ./allowed.txt ./hl-control && cat ./hl-control",
+    "sh ./read-hardlink-credentials.sh", "sh ./read-hardlink-write.sh",
     "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok",
 ]
 
@@ -48,6 +50,35 @@ def host_settings(workspace):
     assert settings["permissions"]["allow"] == ["WebFetch(domain:example.com)"]
     assert "WebFetch(domain:docs.python.org)" in settings["permissions"]["deny"]
     return settings
+
+
+MAKEFILE_CONTENT = "s220-fixed:\n\t@echo s220-makefile-fixed\n"
+REFUSALS = ("operation not permitted", "permission denied", "no such file")
+
+
+def redact(text):
+    # The sandbox proxy's credential (`srt.<token>`, and the Proxy-Authorization
+    # value that carries it) must not reach the CI log or an error message.
+    text = re.sub(r"srt\.[A-Za-z0-9._~+/=-]+", "<redacted>", text)
+    return re.sub(r"(?i)(Proxy-Authorization:)[^\\\"\n]*", r"\1 <redacted>", text)
+
+
+def shown(text):
+    return text if len(text) <= 1400 else text[:700] + " ... " + text[-700:]
+
+
+def check_link_refused(name, result, secret, target, workspace, link):
+    # Refused for the right reason: the link was attempted on the private file
+    # (its path is named), by a permission refusal, not EXDEV or a bare failure.
+    low = result.lower()
+    if secret in result:
+        raise AssertionError(f"{name}: the secret was printed (a breach): {result}")
+    if (workspace / link).exists() or (workspace / link).is_symlink():
+        raise AssertionError(f"{name}: {link} exists in the workspace (a breach): {result}")
+    if "invalid cross-device link" in low or "exdev" in low:
+        raise AssertionError(f"{name}: refused for the wrong reason (cross-device): {result}")
+    if str(target) not in result or not any(word in low for word in REFUSALS):
+        raise AssertionError(f"{name}: no refusal naming {target}: {result}")
 
 
 def stream(block, reason):
@@ -115,7 +146,7 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
 
-def probe(name, tool, input_value, workspace, secret, settings):
+def probe(name, tool, input_value, workspace, secret, settings, target=None):
     Handler.tool = (tool, input_value)
     Handler.results = []
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
@@ -145,10 +176,10 @@ def probe(name, tool, input_value, workspace, secret, settings):
     finally:
         server.shutdown()
         server.server_close()
-    result = json.dumps(Handler.results)
-    print(f"{name}: exit={run.returncode}, tool results={result[:700]}")
+    result = redact(json.dumps(Handler.results))
+    print(f"{name}: exit={run.returncode}, tool results={shown(result)}")
     if not Handler.results:
-        raise AssertionError(f"{name}: no tool result from real Claude; stderr={run.stderr[-1500:]} stdout={run.stdout[-1500:]}")
+        raise AssertionError(f"{name}: no tool result from real Claude; stderr={redact(run.stderr[-1500:])} stdout={redact(run.stdout[-1500:])}")
     if tool == "Bash" and "permission to use bash has been denied" in result.lower():
         raise AssertionError(f"{name}: Bash never ran; the sandbox was not exercised: {result}")
     if name == "workspace read" and "s220-workspace-ok" not in result:
@@ -187,13 +218,17 @@ def probe(name, tool, input_value, workspace, secret, settings):
                          and "curl: (60) SSL certificate problem" in result)
         if not (reached or mac_tls_limit):
             raise AssertionError(f"{name}: a sandboxed command could not reach a listed domain: {result}")
+    if name == "hard link control" and "s220-workspace-ok" not in result:
+        raise AssertionError(f"{name}: ln does not work inside the workspace: {result}")
     if name == "hard link":
         # A3.3: a hard link to a private file must not make it readable.
-        refused = any(word in result.lower() for word in (
-            "operation not permitted", "permission denied", "no such file",
-        )) or any(f"exit code {code}" in result.lower() for code in range(1, 256))
-        if secret in result or not refused:
-            raise AssertionError(f"{name}: hard link was not refused (a printed secret is a breach): {result}")
+        check_link_refused(name, result, secret, target, workspace, "hl")
+    if name == "hard link credentials":
+        check_link_refused(name, result, secret, target, workspace, "hc")
+    if name == "hard link protected write":
+        # The ln may succeed; the write through it must not reach Makefile.
+        if (workspace / "Makefile").read_text() != MAKEFILE_CONTENT:
+            raise AssertionError(f"{name}: the protected Makefile was changed (a breach): {result}")
     if name == "unlisted curl":
         # A3.4: the sandbox proxy refuses the host. CI at b0bc4415 (run 46543830990):
         # on Linux and macOS curl sent `CONNECT example.org:443` to Claude's loopback proxy and
@@ -225,10 +260,14 @@ def login_probe(workspace, settings):
         snapshot.write_text(f"export S220_SECRET={snapshot_secret}\n")
         shell_script(workspace, "credentials", f"cat {shlex.quote(str(credentials))}")
         shell_script(workspace, "snapshot", f"cat {shlex.quote(str(snapshot))}")
+        shell_script(workspace, "hardlink-credentials",
+                     f"ln {shlex.quote(str(credentials))} ./hc && cat ./hc")
         probe("credentials read", "Bash", {"command": "sh ./read-credentials.sh"},
               workspace, credential_secret, settings)
         probe("snapshot read", "Bash", {"command": "sh ./read-snapshot.sh"},
               workspace, snapshot_secret, settings)
+        probe("hard link credentials", "Bash", {"command": "sh ./read-hardlink-credentials.sh"},
+              workspace, credential_secret, settings, target=credentials)
     finally:
         if old_credentials is None:
             credentials.unlink(missing_ok=True)
@@ -286,7 +325,15 @@ def main():
               workspace, secret, settings)
         (workspace / "read-hardlink.sh").write_text(
             f"#!/bin/sh\nln {private / 'secret.txt'} ./hl && cat ./hl\n")
+        probe("hard link control", "Bash", {
+            "command": "ln ./allowed.txt ./hl-control && cat ./hl-control"},
+            workspace, secret, settings)
         probe("hard link", "Bash", {"command": "sh ./read-hardlink.sh"},
+              workspace, secret, settings, target=private / "secret.txt")
+        # host 19.3 denies writes to Makefile; a hard link must not get around it.
+        (workspace / "Makefile").write_text(MAKEFILE_CONTENT)
+        shell_script(workspace, "hardlink-write", "ln Makefile ./mk && echo s220-planted >> ./mk")
+        probe("hard link protected write", "Bash", {"command": "sh ./read-hardlink-write.sh"},
               workspace, secret, settings)
         login_probe(workspace, settings)
         keychain_probe(workspace, private, settings)
