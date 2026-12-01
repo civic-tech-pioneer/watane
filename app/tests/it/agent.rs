@@ -845,3 +845,65 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
     );
     assert!(app.quit().success());
 }
+
+#[test]
+#[ignore = "slow: the installed webview command reaches Core::judge_set"]
+fn ac3_s247_judge_set_saves_for_a_declared_mod_and_refuses_without_http() {
+    // S247-2 AC3 through the `judge_set` command (Core::judge_set), not the helper.
+    let _gui = GUI.lock().unwrap_or_else(|error| error.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("app/accounts/judge/local__https.json");
+    let app = App::start(home.path(), &[]);
+    assert!(app.wait("main", TIMEOUT));
+    until(&app, "main", "document.body.dataset.ready === 'true'");
+    begin_install(&app, &[fixture("judge-mod")]);
+    approve(&app);
+    installed(&app, "https");
+    let set = || {
+        let args = json!({"local":"https","key":"declared-key","origin":"https://judge.test"});
+        app.eval("main", &format!("window.__judge = null; window.__TAURI_INTERNALS__.invoke('judge_set', {args}).then(value => window.__judge = {{ok:value}}, error => window.__judge = {{error}}); null"));
+        until(&app, "main", "window.__judge !== null");
+        app.eval("main", "window.__judge")
+    };
+    // Eligible: `judge = true`, Http granted, no Claude Code grant.
+    assert_eq!(set(), json!({"ok": null}));
+    assert!(file.exists());
+    invoke(&app, "judge_remove", json!({"local":"https"}));
+    assert!(!file.exists());
+    invoke(
+        &app,
+        "grant_withdraw",
+        json!({"local":"https","key":"http judge.test"}),
+    );
+    assert_eq!(
+        set(),
+        json!({"error": {"code": "bad_input",
+            "message": "This mod cannot use a judge key: it needs permission to connect to a judge."}})
+    );
+    assert!(!file.exists());
+    assert!(app.quit().success());
+}
+
+#[test]
+#[ignore = "slow: the installed webview command answers the sign-in"]
+fn ac5_s247_chatgpt_sign_in_command_answers_the_plan_or_null() {
+    // S247-2 AC5 through the `chatgpt_sign_in` command's own response.
+    for (fault, expected) in [
+        (issuer::TokenFault::None, json!({"plan": "plus"})),
+        (issuer::TokenFault::NoPlan, json!({"plan": null})),
+    ] {
+        let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+        let issuer = issuer::Issuer::with_fault(fault);
+        let home = tempfile::tempdir().unwrap();
+        let app = settings(home.path(), &[("WATANE_APP_OPENAI_ISSUER", &issuer.url)]);
+        app.eval(
+            "main",
+            "window.__signIn = null; window.__TAURI_INTERNALS__.invoke('chatgpt_sign_in').then(value => window.__signIn = {ok:value}, error => window.__signIn = {error}); null",
+        );
+        let url = stand_in_browser(&app);
+        issuer.follow(&url);
+        until(&app, "main", "window.__signIn !== null");
+        assert_eq!(app.eval("main", "window.__signIn"), json!({"ok": expected}));
+        assert!(app.quit().success());
+    }
+}
