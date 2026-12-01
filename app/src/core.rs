@@ -63,8 +63,15 @@ fn judge_hosts(grants: &[GrantState], declared: bool) -> Option<Vec<String>> {
 
 /// The check `judge_set` makes before it stores a key (19.4, Storing).
 fn judge_may_store(grants: &[GrantState], declared: bool, origin: &str) -> Result<(), CmdError> {
-    let hosts = judge_hosts(grants, declared)
-        .ok_or_else(|| CmdError::new("bad_input", "This mod cannot use a judge key."))?;
+    let hosts = judge_hosts(grants, declared).ok_or_else(|| {
+        CmdError::new(
+            "bad_input",
+            format!(
+                "This mod cannot use a judge key: it needs {}.",
+                words::judge_missing(grants, declared)
+            ),
+        )
+    })?;
     if !hosts
         .iter()
         .any(|host| origin.strip_prefix("https://") == Some(host))
@@ -72,12 +79,31 @@ fn judge_may_store(grants: &[GrantState], declared: bool, origin: &str) -> Resul
         return Err(CmdError::new(
             "bad_input",
             format!(
-                "This provider cannot reach {origin}. Choose one of the addresses this provider can reach ({}). The port must match too.",
+                "This mod cannot reach {origin}. Choose one of the addresses this mod can reach ({}). The port must match too.",
                 hosts.join(", ")
             ),
         ));
     }
     Ok(())
+}
+
+/// The body of `judge_set` under the judge lock: the mark is read from the installed
+/// `mod.toml`, the rule of 19.4 is checked, then the key is stored.
+pub(crate) fn store_judge(
+    host: &Host,
+    accounts: &crate::accounts::Accounts,
+    name: &LocalName,
+    key: &str,
+    origin: &str,
+) -> Result<(), CmdError> {
+    let provider = host
+        .get(name)
+        .ok_or_else(|| watane_host::HostError::NoSuchMod(name.to_string()))?;
+    let declared =
+        watane_host::watane_pkg::Mod::read(&host.home().join("mods").join(provider.local.as_ref()))
+            .is_ok_and(|m| m.judge());
+    judge_may_store(&provider.grants, declared, origin)?;
+    accounts.save_judge(host, provider.identity, key, origin)
 }
 
 pub(crate) fn judge_view(
@@ -631,17 +657,7 @@ impl Core {
             .judge_changes
             .lock()
             .expect("judge account changes lock");
-        let provider = self
-            .host
-            .get(&name)
-            .ok_or_else(|| watane_host::HostError::NoSuchMod(local.into()))?;
-        let declared = watane_host::watane_pkg::Mod::read(
-            &self.host.home().join("mods").join(provider.local.as_ref()),
-        )
-        .is_ok_and(|m| m.judge());
-        judge_may_store(&provider.grants, declared, &origin)?;
-        self.accounts
-            .save_judge(&self.host, provider.identity, key, &origin)
+        store_judge(&self.host, &self.accounts, &name, key, &origin)
     }
 
     pub fn judge_remove(&self, local: &str) -> Result<(), CmdError> {
