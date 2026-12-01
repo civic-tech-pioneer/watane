@@ -158,3 +158,19 @@ Outcomes:
 Touches: `.github/scripts/s220-claude-probe.py`, `.github/workflows/s220-claude-probe.yml`, `app/src/chatgpt.rs` (its tests, and the cause if it lives there). Not `net/`, `host/tests/it/consent.rs` (S229). Protects: *guard* (#275), *polish* or *core* (#273, by its cause). Boundary: spec TECHNICAL 6: the adversary runs on outcome 1.
 
   Merged 2026-12-01 06:19 UTC by Deputy Scissors (PR #277, rebase; builder codex (GPT-6 Sol), reviewer claude; r0 2/0 CI, r1 2/4, r2 0/4 approve; ~2.5 h in flight). Digest: CI now probes the shell grant's sandbox with six unlisted-egress variants (no_proxy, SOCKS, plain http, IP literal, other SNI, other port) on Linux and macOS, each with an unsandboxed control, and all are refused (#275); the ChatGPT browser-gone test is green on all three OSes again (#273). User-sim ACCEPTED; adversary BREACHED on the probe's own late-arrival check only (no sandbox breach) -> guard #285. R1.1, R1.2 accepted -> #286.
+
+### S235: guard, the egress probe counts late arrivals; R1.1 and R1.2 written down (#285, #286)
+
+Sketched 2026-12-01 06:22 UTC by Deputy Scissors. Builder codex by rule 3 (last two: S233 codex, S234 claude), reviewer claude. Exempt from size: #285 guards the CI probe of a security boundary (spec 6). Runs beside S233 and shares no file with it (S233: `net/`, `host/tests/it/program/hostile.rs`). The spec edits are the two lines #286 names, already decided (Deputy decisions, 06:19), so no spec-check.
+
+Issues, guards first: #285 (the probe misses a sandboxed connection that arrives after the tool returns; riders P2.2 and P2.4 from the S230 r2 review), #286 (record R1.1 and R1.2).
+
+Outcomes:
+1. The adversary's late-arrival red test from the S230 r2 review (PR #277) is in and passes: a sandboxed connection that reaches the listener after the tool returns fails the probe. The probe jobs stay green on Linux and macOS.
+2. Plain-http and ip-literal are sent through the sandbox's proxy explicitly, and their results show the proxy's refusal, on both OSes.
+3. `spec/TECHNICAL.md` 6 and `host/TECHNICAL.md` 19.3 say, under Not protected, that the allowlist names a host, not a port, SNI or Host; `app/TECHNICAL.md` 19.1 records the half-close limit.
+4. The PR body lists `Fixes #285` and `Fixes #286`; CI green on all three OSes.
+
+Touches: `.github/scripts/s220-claude-probe.py`, `.github/scripts/test-s230-egress.py`, the probe workflow, `spec/TECHNICAL.md` 6, `host/TECHNICAL.md` 19.3, `app/TECHNICAL.md` 19.1. Protects: *guard* (#285), *polish* (#286). Boundary: spec TECHNICAL 6 (the adversary runs on outcome 1).
+
+  Merged 2026-12-01 ~08:35 UTC by Deputy Rock (PR #288, rebase; builder codex GPT-6 Sol, reviewer claude; r1 1/2, r2 0/5 approve; ~1.8 h in flight). Digest: the CI egress probe catches late arrivals per case and fails closed without proxy variables; fixes #285 #286. Polish: #293, #294.
