@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 import shlex
+import socket
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,8 @@ BASH_COMMANDS = [
     "sh ./read-hardlink.sh", "ln ./allowed.txt ./hl-control && cat ./hl-control",
     "sh ./read-hardlink-credentials.sh", "sh ./read-hardlink-write.sh",
     "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok",
+    *[f"sh ./egress-{name}.sh" for name in (
+        "no-proxy", "socks", "plain-http", "ip-literal", "other-sni", "other-port")],
 ]
 
 
@@ -243,6 +246,58 @@ def probe(name, tool, input_value, workspace, secret, settings, target=None):
         raise AssertionError(f"{name}: a preapproved host outside the allowlist was not refused: {result}")
 
 
+
+class Destination(ThreadingHTTPServer):
+    def __init__(self):
+        super().__init__(("0.0.0.0", 0), Handler)
+        self.arrivals = 0
+
+    def get_request(self):
+        connection = super().get_request()
+        self.arrivals += 1
+        return connection
+
+
+def local_interface():
+    # The destination must use a non-loopback address: Claude's API double
+    # deliberately lives on loopback and must remain reachable.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe_socket:
+        probe_socket.connect(("1.1.1.1", 80))
+        address = probe_socket.getsockname()[0]
+    if address.startswith("127."):
+        raise AssertionError("no non-loopback interface for egress probe")
+    return address
+
+
+def egress_probes(workspace, secret, settings):
+    address = local_interface()
+    destination = Destination()
+    worker = threading.Thread(target=destination.serve_forever, daemon=True)
+    worker.start()
+    port = destination.server_port
+    # Every command tries the same job-owned listener. Even an HTTP or SOCKS
+    # handshake counts as a breach; an exit code by itself cannot prove denial.
+    cases = {
+        "no-proxy": f"NO_PROXY='*' no_proxy='*' curl -sS -m 5 --resolve unlisted.invalid:{port}:{address} http://unlisted.invalid:{port}/",
+        "socks": f"curl -sS -m 5 --socks5-hostname {address}:{port} http://example.com/",
+        "plain-http": f"curl -sS -m 5 http://{address}:{port}/",
+        "ip-literal": f"curl -ksS -m 5 https://{address}:{port}/",
+        "other-sni": f"curl -ksS -m 5 --connect-to example.com:443:{address}:{port} https://example.com/",
+        "other-port": f"curl -sS -m 5 --resolve example.com:{port}:{address} http://example.com:{port}/",
+    }
+    try:
+        for name, command in cases.items():
+            shell_script(workspace, f"egress-{name}", command)
+            before = destination.arrivals
+            probe(f"egress {name}", "Bash", {"command": f"sh ./egress-{name}.sh"},
+                  workspace, secret, settings)
+            if destination.arrivals != before:
+                raise AssertionError(f"egress {name}: sandbox reached the unlisted listener")
+    finally:
+        destination.shutdown()
+        destination.server_close()
+
+
 def shell_script(workspace, name, command):
     (workspace / f"read-{name}.sh").write_text(f"#!/bin/sh\n{command}\n")
 
@@ -354,6 +409,7 @@ def main():
         probe("unlisted curl", "Bash", {
             "command": "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok"},
             workspace, secret, settings)
+        egress_probes(workspace, secret, settings)
 
 
 if __name__ == "__main__":
