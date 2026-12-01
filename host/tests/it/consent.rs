@@ -27,6 +27,7 @@ struct App {
     asked: Mutex<Vec<ConsentRequest>>,
     held: Mutex<Vec<Option<Held>>>,
     dropped: AtomicUsize,
+    polled: AtomicUsize,
     /// `false`: the default `Confirm::consent` body.
     asks: bool,
 }
@@ -76,14 +77,21 @@ impl Confirm for Asking {
         request: ConsentRequest,
     ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
         let app = &self.0;
-        let (tx, rx) = tokio::sync::oneshot::channel();
+        let (tx, mut rx) = tokio::sync::oneshot::channel();
         // `held` before `asked`: a test that sees a question may answer it at once (S118).
         app.held.lock().unwrap().push(Some(tx));
         app.asked.lock().unwrap().push(request);
         let guard = Drop1(Arc::clone(app));
+        let polled = Arc::clone(app);
         Box::pin(async move {
             let _guard = guard;
-            rx.await.unwrap_or(ConsentAnswer::Refused)
+            // Count each poll, including the ones after the host checks its clock.
+            std::future::poll_fn(|cx| {
+                polled.polled.fetch_add(1, Ordering::SeqCst);
+                Pin::new(&mut rx).poll(cx)
+            })
+            .await
+            .unwrap_or(ConsentAnswer::Refused)
         })
     }
 }
@@ -452,8 +460,17 @@ fn ac4_no_answer_in_600_s_on_the_test_clock_ends_consent_refused() {
     let (_dir, f) = folder();
     let s = home.start(&launch(&f));
     home.wait_asked(1);
+    // The request is recorded before ask() sets its deadline. A polled future
+    // proves that deadline is in place before the test moves the hub clock.
+    wait("consent poll", Duration::from_secs(5), || {
+        home.app.polled.load(Ordering::SeqCst) >= 1
+    });
     clock.advance(Duration::from_secs(599));
-    std::thread::sleep(Duration::from_millis(300));
+    // Two more polls ensure ask() checked the clock at 599 s before this assertion.
+    let n = home.app.polled.load(Ordering::SeqCst);
+    wait("a clock check at 599 s", Duration::from_secs(5), || {
+        home.app.polled.load(Ordering::SeqCst) >= n + 2 || !home.ended("claude").is_empty()
+    });
     assert!(home.ended("claude").is_empty());
     clock.advance(Duration::from_secs(2));
     let w = what("local/claude", &f);
