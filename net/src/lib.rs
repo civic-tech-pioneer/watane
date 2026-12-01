@@ -26,8 +26,7 @@ pub use watane_log::{Entry, EntryId, PublicKey};
 pub use wire::{Hello, Limits};
 
 use iroh::address_lookup::AddrFilter;
-use iroh::endpoint::Connection;
-use iroh::endpoint::{PortmapperConfig, presets};
+use iroh::endpoint::{Connection, PortmapperConfig, presets};
 use iroh::protocol::Router;
 use iroh::{Endpoint, NetReportConfig, RelayMode};
 use std::collections::{HashMap, HashSet};
