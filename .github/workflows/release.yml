@@ -120,7 +120,7 @@ jobs:
           test -n "$bundle"
           git clone --depth 1 --branch main https://github.com/civic-tech-pioneer/attitudes.git attitudes
           cd attitudes
-          rustup target add wasm32-wasip2
+          rustup target add wasm32-wasip2 --toolchain stable
           "$GITHUB_WORKSPACE/$bundle/bin/watane-dev" doctor
           "$GITHUB_WORKSPACE/$bundle/bin/watane-dev" test
 

@@ -48,6 +48,7 @@ fn ac1_release_builds_both_archives_and_publishes_only_after_gates() {
     assert!(linux.contains("install/package.sh x86_64-unknown-linux-gnu"));
     assert!(gate.contains("needs: package-linux"));
     assert!(gate.contains("sha256sum --check SHA256SUMS"));
+    assert!(gate.contains("rustup target add wasm32-wasip2 --toolchain stable"));
     assert!(gate.contains("civic-tech-pioneer/attitudes.git attitudes"));
     assert!(gate.contains("/bin/watane-dev\" doctor"));
     assert!(gate.contains("/bin/watane-dev\" test"));
