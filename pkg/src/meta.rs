@@ -23,6 +23,10 @@ pub(crate) struct Meta {
     main_raw: Option<toml::Value>,
     #[serde(skip)]
     pub main: bool,
+    #[serde(default, rename = "judge")]
+    judge_raw: Option<toml::Value>,
+    #[serde(skip)]
+    pub judge: bool,
     #[serde(skip)]
     pub http_hosts: Vec<HttpHost>,
     #[serde(skip)]
@@ -119,6 +123,14 @@ pub(crate) fn read(dir: &Path) -> Result<Meta, ModError> {
         meta.main = value
             .as_bool()
             .ok_or_else(|| bad("`main` must be true or false".into()))?;
+    }
+    if let Some(value) = meta.judge_raw.take() {
+        meta.judge = value
+            .as_bool()
+            .ok_or_else(|| bad("`judge` must be true or false".into()))?;
+        if meta.judge && meta.http.is_none() {
+            return Err(bad("`judge` needs [http] hosts".into()));
+        }
     }
     if let Some(http) = meta.http.take() {
         let hosts: BTreeSet<_> = http.hosts.iter().cloned().collect();

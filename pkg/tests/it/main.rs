@@ -12,6 +12,7 @@ mod folder;
 mod grant_claude_code;
 mod grant_manage;
 mod grants;
+mod mod_toml_judge;
 mod mod_toml_main;
 mod mod_toml_repository;
 mod names;
