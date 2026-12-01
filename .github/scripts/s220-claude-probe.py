@@ -449,6 +449,9 @@ def tls_diagnostics(workspace, secret, settings):
               workspace, secret, settings)
     except Exception as error:
         print(f"listed curl diagnostics: not available: {redact(str(error))[:1500]}")
+    finally:
+        # The copy only serves this case; later cases see the workspace without it.
+        (workspace / "ca-copy.pem").unlink(missing_ok=True)
 
 
 def login_probe(workspace, settings):
