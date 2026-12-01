@@ -3034,11 +3034,13 @@ Scenarios of `tests/it/agent.rs`:
   key and `Http` withdrawn, the section stays, shows the origin and `Remove
   key`, and names only `permission to connect to a judge` as missing; with
   no `Http` grant and no key, there is no section. The same fixture without
-  the mark, with `Http` and no key, shows no section. After `Save key`
+  the mark, with `Http` and no key, shows no section, and `judge_set` on it
+  is refused with no file written. The judged request is checked in process
+  (the app's window build cannot route `judge.test`): after `save_judge`
   against dev's `ScriptedResponses` judge origin (19.9 of host), one `POST`
-  with `account: "judge"` from the mod reaches the scripted judge with
-  `Authorization: Bearer <key>`, added by the host; the mod's state, page and
-  views never hold the key.
+  with `account: "judge"` from the same component reaches the scripted judge
+  with `Authorization: Bearer <key>`, added by the host; the mod's views
+  never hold the key.
 - **S64 Never prefilled** (APP-F-86). A provider whose state and `Http`
   grants name `https://judge.example` still shows an empty origin field; the
   fixture's page cannot change it (it has no command, section 14).
