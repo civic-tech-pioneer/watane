@@ -46,7 +46,8 @@ without an operator and without blind trust.
   static host that the maker chooses.
 - **V5 Safe by default.** A person can run a stranger's mod without risk to
   their data or their other mods. Each authority is explicit, minimal and
-  visible, and the person can withdraw it.
+  visible, and the person can withdraw it. A mod uses the person's secrets
+  only where the person allowed, and never reads them.
 - **V6 Chosen trust.** Trust comes from the people that each person
   chooses. No global authority decides what is good.
 - **V7 Path to explicit collective rationality.** watane keeps the way open
