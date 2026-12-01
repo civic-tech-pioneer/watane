@@ -2,9 +2,9 @@
 # to main and every push to main (factory/README.md, "Two feedback loops"). The same steps as
 # factory/check-main.sh. Default tests only: slow, journey, front, timing and real tests are
 # #[ignore]d and stay out. fmt and cargo deny do not depend on the OS, so they run once, on Linux.
-# A change to planning files only (PLAN.md, DONE.md, decisions) skips build and tests but still
-# reports every required check. A test that fails and then passes on a rerun is flaky: it opens an
-# issue instead of failing the job (.github/scripts/test-flaky.sh).
+# A change to planning files only (PLAN.md, DONE.md, decisions) skips build and tests and books no
+# macOS or Windows runner, but still reports every required check (the human, 2026-12-01). A test
+# that fails and then passes on a rerun is flaky: it opens an issue instead of failing the job (.github/scripts/test-flaky.sh).
 name: CI
 
 on:
@@ -27,29 +27,12 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  test:
-    name: test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          # app's `driver` (window) tests need a GUI session: macOS runners have one. Linux runs
-          # them in Docker with Xvfb (app/scripts/linux-test.sh); Windows has no driver yet.
-          - os: ubuntu-latest
-            features: watane-dev/fake-host
-            # A fake of macOS's `open` for the clean-Mac guest bridge, which only ever runs on a
-            # Mac; on Linux its FIFO handshake misses the echoed request (install, S94's to weigh).
-            skip: --skip clean_mac::ac3_guest_bridge_streams_driver_and_reports_open_failure
-          - os: macos-26  # nearest to the Mac (macOS 27): macos-15 lacks /dev/full and signs differently
-            features: watane-app/driver,watane-dev/fake-host
-          - os: windows-latest
-            features: watane-dev/fake-host
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - name: Planning files only?
         id: scope
         shell: bash
@@ -70,30 +53,58 @@ jobs:
           fi
           echo "code=$code" >>"$GITHUB_OUTPUT"
           echo "code changed: $code"
+
+  test:
+    name: test (${{ matrix.os }})
+    needs: scope
+    # Planning files only: every required check still reports, from Linux with no real steps.
+    # A failed scope job means "code": the tests run in full, never skip.
+    if: ${{ !cancelled() }}
+    runs-on: ${{ needs.scope.outputs.code != 'false' && matrix.os || 'ubuntu-latest' }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # app's `driver` (window) tests need a GUI session: macOS runners have one. Linux runs
+          # them in Docker with Xvfb (app/scripts/linux-test.sh); Windows has no driver yet.
+          - os: ubuntu-latest
+            features: watane-dev/fake-host
+            # A fake of macOS's `open` for the clean-Mac guest bridge, which only ever runs on a
+            # Mac; on Linux its FIFO handshake misses the echoed request (install, S94's to weigh).
+            skip: --skip clean_mac::ac3_guest_bridge_streams_driver_and_reports_open_failure
+          - os: macos-26  # nearest to the Mac (macOS 27): macos-15 lacks /dev/full and signs differently
+            features: watane-app/driver,watane-dev/fake-host
+          - os: windows-latest
+            features: watane-dev/fake-host
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Linux packages (Tauri's WebKitGTK)
-        if: runner.os == 'Linux' && steps.scope.outputs.code == 'true'
+        if: runner.os == 'Linux' && needs.scope.outputs.code != 'false'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev
       - name: Toolchain (rust-toolchain.toml)
-        if: steps.scope.outputs.code == 'true'
+        if: needs.scope.outputs.code != 'false'
         run: rustup show active-toolchain || rustup toolchain install
       # Saved from every ref: a PR's fix push reuses its own cache; main's serves every new PR.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.scope.outputs.code == 'true'
+        if: needs.scope.outputs.code != 'false'
         with:
           cache-on-failure: ${{ runner.os == 'Windows' }}
       - name: dev's vendor folder (git-ignored; dev's build tests need it)
-        if: steps.scope.outputs.code == 'true'
+        if: needs.scope.outputs.code != 'false'
         shell: bash
         run: dev/scripts/vendor.sh
       - name: Build
-        if: steps.scope.outputs.code == 'true'
+        if: needs.scope.outputs.code != 'false'
         shell: bash
         # --keep-going: every crate that does not compile shows up in one run (Windows).
         run: cargo build --workspace --locked --keep-going --features "${{ matrix.features }}"
       - name: Test
-        if: steps.scope.outputs.code == 'true'
+        if: needs.scope.outputs.code != 'false'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -114,13 +125,13 @@ jobs:
       # S103: the agent consent view and its withdrawal on the real app (app S58, S60) need a GUI
       # session; the cloud build team has no Mac, so this job is where they are checked.
       - name: App window tests of the agent consent (S58, S60)
-        if: runner.os == 'macOS' && steps.scope.outputs.code == 'true'
+        if: runner.os == 'macOS' && needs.scope.outputs.code != 'false'
         shell: bash
         run: |
           export WATANE_HOME="$RUNNER_TEMP/watane-home-s103"; mkdir -p "$WATANE_HOME"
           cargo test -p watane-app --locked --features watane-app/driver --test it -- --ignored s58_ s60_
       - name: Clippy
-        if: steps.scope.outputs.code == 'true'
+        if: needs.scope.outputs.code != 'false'
         shell: bash
         run: cargo clippy --workspace --all-targets --locked --features "${{ matrix.features }}" -- -D warnings
 
