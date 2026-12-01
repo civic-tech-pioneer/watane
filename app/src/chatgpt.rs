@@ -1264,6 +1264,37 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
+    /// S226 user-sim: a first sign-in that the exchange refuses for another client is a refused
+    /// attempt (APP-F-80), yet the browser page said all was well.
+    #[tokio::test]
+    async fn regress_s226_first_sign_in_for_another_client_page_does_not_say_all_is_well() {
+        let issuer = Arc::new(Issuer::with_fault(TokenFault::OtherClient));
+        let page = Arc::new(std::sync::Mutex::new(String::new()));
+        let shown = Arc::clone(&page);
+        let error = run(Provider::stand_in(&issuer.url).unwrap(), None, move |url| {
+            let body = reqwest::blocking::Client::builder()
+                .no_proxy()
+                .timeout(Duration::from_secs(10))
+                .build()
+                .unwrap()
+                .get(url.as_str())
+                .send()
+                .unwrap()
+                .text()
+                .unwrap();
+            *shown.lock().unwrap() = body;
+            Ok(())
+        })
+        .await
+        .err()
+        .unwrap();
+        assert_eq!(error.message, "ChatGPT answered for another client.");
+        assert_eq!(
+            *page.lock().unwrap(),
+            "Sign-in did not finish. Return to watane to see why."
+        );
+    }
+
     #[tokio::test]
     async fn ac5_only_invalid_client_names_another_client() {
         let generic = "OpenAI refused the request to exchange the OpenID authorization code.";
