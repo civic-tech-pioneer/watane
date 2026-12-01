@@ -906,7 +906,9 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
 
     let seed = [94u8; 32];
     let removed = node_key_of_seed(seed);
-    let anchor = node_trusting(holding(&[], true), vec![removed], None);
+    let control_seed = [97u8; 32];
+    let control = node_key_of_seed(control_seed);
+    let anchor = node_trusting(holding(&[], true), vec![removed, control], None);
     let old_seq = anchor.net.devices().unwrap().seq;
     let rt = runtime();
     rt.block_on(async {
@@ -914,13 +916,27 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
         let lookup = MemoryLookup::new();
         ep.address_lookup().unwrap().add(lookup.clone());
         let anchor_id = iroh::EndpointId::from_bytes(anchor.key.as_bytes()).unwrap();
-        lookup.add_endpoint_info(iroh::EndpointAddr::from_parts(
+        let anchor_addr = iroh::EndpointAddr::from_parts(
             anchor_id,
             anchor.net.addrs().into_iter().map(iroh::TransportAddr::Ip),
-        ));
+        );
+        lookup.add_endpoint_info(anchor_addr.clone());
         let gossip = Gossip::builder().spawn(ep.clone());
         let router = iroh::protocol::Router::builder(ep.clone())
             .accept(iroh_gossip::ALPN, gossip.clone())
+            .spawn();
+        // A machine the anchor still trusts: it must join the new topic in the
+        // same window, or a slow join would pass this test for the wrong reason.
+        let control_ep = builder(control_seed).bind().await.unwrap();
+        let control_lookup = MemoryLookup::new();
+        control_ep
+            .address_lookup()
+            .unwrap()
+            .add(control_lookup.clone());
+        control_lookup.add_endpoint_info(anchor_addr);
+        let control_gossip = Gossip::builder().spawn(control_ep.clone());
+        let control_router = iroh::protocol::Router::builder(control_ep.clone())
+            .accept(iroh_gossip::ALPN, control_gossip.clone())
             .spawn();
         anchor.net.add_addrs(&removed, &[ep.bound_sockets()[0]]);
         // While trusted: the anchor dials this machine for the old topic.
@@ -948,20 +964,24 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
         .expect("old topic retired after removal");
         // Retiring the old topic does not prove that the anchor closed its
         // dialed link. Retry the new topic while the anchor switches topics.
-        let mut joined = None;
-        for _ in 0..4 {
-            let mut sub = gossip
-                .subscribe(topic_of(&anchor.key, new_seq), vec![anchor_id])
-                .await
-                .unwrap();
-            if tokio::time::timeout(Duration::from_millis(500), sub.joined())
-                .await
-                .is_ok_and(|r| r.is_ok())
-            {
-                joined = Some(sub);
-                break;
+        let new_topic = topic_of(&anchor.key, new_seq);
+        let attempts = |gossip: Gossip| async move {
+            for _ in 0..4 {
+                let mut sub = gossip.subscribe(new_topic, vec![anchor_id]).await.unwrap();
+                if tokio::time::timeout(Duration::from_millis(500), sub.joined())
+                    .await
+                    .is_ok_and(|r| r.is_ok())
+                {
+                    return Some(sub);
+                }
             }
-        }
+            None
+        };
+        let (joined, control_joined) = tokio::join!(attempts(gossip), attempts(control_gossip));
+        assert!(
+            control_joined.is_some(),
+            "inconclusive: the trusted control peer did not join the new topic in the window"
+        );
         let leaked = if let Some(sub) = joined {
             let (_tx, mut rx) = sub.split();
             let channel = chan([95; 32]);
@@ -984,6 +1004,7 @@ fn adv_s233_removed_machine_joins_the_next_topic_over_the_anchors_dial() {
             false // without a neighbour, no hint can reach the removed machine
         };
         let _ = router.shutdown().await;
+        let _ = control_router.shutdown().await;
         assert!(
             !leaked,
             "a removed machine joined the new topic and received the anchor's hint"
