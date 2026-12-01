@@ -233,3 +233,11 @@ Outcomes:
 Touches: `app/src/chatgpt.rs`, `app/src/words.rs`, the Settings group, `app/tests/it/` (the sign-in tests), `dev/` scripted issuer if it cannot leave out the plan, `app/TECHNICAL.md` 19.1. Protects: *core* (the main line's real sign-in).
 
 Digest: a real ChatGPT sign-in no longer fails when the ID token carries no plan; the plan is optional and a diagnostic names the claim keys. Builder claude, reviewer codex; 1 round (r1 0/2); user-sim by Claude (Codex env lacks glib). Merged #296 2026-12-01 ~10:25 UTC; in flight 08:38-10:25 (1.8 h). Polish #302-#304. Waiting on the human: one real ChatGPT sign-in on the Mac (S210 outcome 5).
+
+### S242: upkeep: guard and flake first, then net polish from S233
+
+Sketched 2026-12-01 10:35 UTC by Deputy Paper. Builder codex, reviewer claude. Upkeep lane; exempt from size. Its outcomes are each issue's check.
+Issues, guards and flakes first: #291 (flaky, Windows: find the cause), #297, #298, #299 (net core), then #300, #301 (spec line), #293, #294 (S235 egress probe and its macOS time). The PR body lists `Fixes #n` for each.
+Touches: `net/`, `.github/scripts/`, the flaky test's module, net TECHNICAL 6. Not `app/` (S241).
+
+Digest: guard and flake upkeep: the Windows 413 flake (#291) fixed in the test with one-byte-over checks that also pin the limits; the removed-peer gossip test (#300) now fails without the close; egress probe controls pinned (#293); net polish #297-#299, #301. Builder codex, reviewer claude; 2 rounds (r1 3/5, r2 0/4); R2.1 accepted (precedent S233, net TECHNICAL 6). Polish #308-#310; #294 stays open. Merged #306 2026-12-01 ~13:20 UTC.

@@ -44,12 +44,6 @@ Outcomes:
 Touches: `app/` (the key section), `pkg/` (manifest mark, its schema), `dev/` (accepts the mark), `spec`: app and pkg TECHNICAL. Interfaces: the pkg manifest mark (public, a format on disk: Door C, the foreman writes it to the deputy before code); C7 as written. Host unchanged.
 Not in this slice: issues #302-#304 (app polish, upkeep).
 
-### S242: upkeep: guard and flake first, then net polish from S233
-
-Sketched 2026-12-01 10:35 UTC by Deputy Paper. Builder codex, reviewer claude. Upkeep lane; exempt from size. Its outcomes are each issue's check.
-Issues, guards and flakes first: #291 (flaky, Windows: find the cause), #297, #298, #299 (net core), then #300, #301 (spec line), #293, #294 (S235 egress probe and its macOS time). The PR body lists `Fixes #n` for each.
-Touches: `net/`, `.github/scripts/`, the flaky test's module, net TECHNICAL 6. Not `app/` (S241).
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
