@@ -17,19 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S266: fix #262: a sandboxed command on macOS reaches a listed HTTPS domain
-
-Sketched 2026-12-01 ~20:25 UTC by Deputy Rock, on the human's answer (option 1, Human answers). Builder codex (rule 3: S249 codex, S265 claude), reviewer claude. Small on purpose: a guard fix the human chose that unblocks web access for agents with a shell grant. spec-check: not run (the spec edits are the answer's corrections to host 19.3).
-Root cause (the sync session, reproduced on the Mac with sandbox-exec): Apple's curl checks `/etc/ssl/cert.pem` (123 roots, lacks e.g. "SSL.com TLS ECC Root CA 2022", example.com's root), then falls back to the system trust store through the mach service `com.apple.TrustEvaluationAgent` (not trustd), which the Claude Code Seatbelt profile does not allow. Allowing only that service gives 200; trustd, trustd.agent, SecurityServer, securityd.xpc or ocspd do not.
-Outcomes:
-1. On macOS, a sandboxed `Bash` command in a shell grant with a non-empty `allowedDomains` completes `curl https://example.com/` (verification on) with 200: the S220 probe's `listed curl` over https, unchanged (CI `probe (macos-26)`; Fixes #262).
-2. The keychain, outside-read and unlisted-fetch refusals of the same probe still hold.
-3. With `allowedDomains` empty the sandbox settings carry no extra mach lookup.
-4. Adversary case: a trust evaluation (AIA or OCSP fetch) makes no request to a host outside the list; if it does, host 19.3 records it as a known residual the user granted (the human: "we can always narrow down the security later on").
-Change: the host adds `sandbox.network.allowMachLookup: ["com.apple.TrustEvaluationAgent"]` to the sandbox settings it writes only when `allowedDomains` is non-empty (`host/src/agent/claude/launch.rs:286`, `run.rs:232`). Correct host TECHNICAL 19.3 and the #316 wording, which name trustd as the cause. Undo: remove that one line.
-Touches: `host/src/agent/claude/`, `host/TECHNICAL.md` 19.3, `.github/scripts/s220-claude-probe.py`. (S247 merged.)
-Mac-only: outcomes 1, 2, 4 run in CI `probe (macos-26)`.
-
 ### S267: watane's release ships a Linux build of its command-line programs, so mod gates run on Linux
 
 Sketched 2026-12-01 ~20:25 UTC by Deputy Rock, on the human's answer (Human answers, 2026-12-01 ~20:20). Builder codex (rule 3: S265 claude, S266 codex; Codex builds two in three), reviewer claude. Small on purpose: a fix that unblocks every mod slice in flight, whose macOS gates GitHub cancels unrun (no arm64 runner acquired after ~15 min, "capacity constraints"; system-one S246 and attitudes#32 three times each on 2026-12-01).
