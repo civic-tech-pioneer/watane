@@ -429,10 +429,11 @@ reads `Reading <n> channels…` (`1 channel`; with no followed channel,
 `Checking…`); then `Checked just now`.
 
 **Dropping** (APP-F-79): while files are dragged over the main window,
-`#drop-target` covers the manager view: 10 px inset, a 2 px dashed
-`--accent` border, radius 18, `--bg` at 85 %, centred a 56 px accent icon
-with a down arrow, `Drop to install` (20 px, 700) and `watane reads the
-mod in this folder and asks before it gets anything.` Tauri's drag-drop
+`#drop-target` covers the whole viewport with `--bg` at 85 % (solid `--bg`
+under reduced transparency), a 2 px dashed `--accent` ring 10 px in, radius
+`--r-lg`, and centred on an opaque `--surface` card a 56 px accent icon with a
+down arrow, `Drop to install` (20 px, 700) and `watane reads the mod in
+this folder and asks before it gets anything.` Tauri's drag-drop
 handler stays in Rust (5.3): on `Enter` it evaluates
 `document.body.classList.add('dropping')` in `main`, on `Leave` and
 `Drop` `remove('dropping')`; constant scripts only, no path reaches the
