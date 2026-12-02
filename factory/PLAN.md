@@ -17,17 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S267: watane's release ships a Linux build of its command-line programs, so mod gates run on Linux
-
-Sketched 2026-12-01 ~20:25 UTC by Deputy Rock, on the human's answer (Human answers, 2026-12-01 ~20:20). Builder codex (rule 3: S265 claude, S266 codex; Codex builds two in three), reviewer claude. Small on purpose: a fix that unblocks every mod slice in flight, whose macOS gates GitHub cancels unrun (no arm64 runner acquired after ~15 min, "capacity constraints"; system-one S246 and attitudes#32 three times each on 2026-12-01).
-Outcomes:
-1. A release tag publishes, beside the unchanged `aarch64-apple-darwin` archive, an `x86_64-unknown-linux-gnu` archive with `watane`, `watane-dev` and `watane-node` (no app bundle) and its line in `SHA256SUMS`; built on `ubuntu-latest`.
-2. On a fresh `ubuntu-latest`, that archive's `watane-dev` runs a mod's gate as the mod repos' `factory-ci` does: `watane-dev doctor`, then a mod's contract tests (`watane-dev test`), on one of the collection's mods (attitudes) checked out at main.
-3. The macOS release and `install.sh` behave as before (the smoke install in a fresh home still runs on macOS); `install.sh` stays macOS only unless supporting Linux is free.
-4. A tag v0.1.3 is cut once merged (needs the human's approval in the `release` environment, Waiting on the human).
-Touches: `.github/workflows/release.yml`, `install/package.sh` (target handling), `install/TECHNICAL.md` (the release's contents). Not `host/`, not the probe (S266).
-After it: the factory-ci template in watane-mods `factory/` moves the code gate to `ubuntu-latest` with the Linux archive (a factory change the human approved), copied to each mod repo.
-
 ### S270: a mod re-emits another mod's event to its own page, pinned by a contract test; plus host upkeep (Initiative part: collective-stack / P10)
 
 Sketched 2026-12-02 ~02:15 UTC by Deputy Rock. Builder codex (rule 3: S268 Claude, S269 Codex; Codex builds two in three), reviewer claude. P10 alone is small, so the watane upkeep that touches none of S267's files rides with it.
