@@ -161,7 +161,7 @@ jobs:
 
           The Linux archive is CLI only, for mod CI; it has no Linux installer.
 
-          This version:
+          This version (macOS, Apple silicon):
 
           \`\`\`sh
           curl -fsSL https://github.com/civic-tech-pioneer/watane/releases/download/v${version}/install.sh | sh
