@@ -272,6 +272,19 @@ Then `set_focus()` and
 `WindowEvent::Destroyed` of `consent` while its request is open, the app
 answers `Deny` (APP-F-18).
 
+**The consent view's reserved look** (F-LOOK-4). `consent.html` carries
+the class `consent-view` on its `<html>` element; no other page and no
+script of `ui/` uses that class, and `drift.css` (which every mod
+copies) has neither it nor a `double` border. Its rules in `style.css` are
+under `html.consent-view` only, and no other rule draws a double ring. The
+view is solid: `--surface` ground, no glass (no `backdrop-filter`, no
+translucent `color-mix`), no aurora (`body::before` is `display: none`).
+An ink double ring (`5px double var(--ink)`, radius `--r`) surrounds the
+view, and the consent mark is set in Space Mono bold. A mod page cannot
+draw this look: Drift has no such ring and the sheet that does is not
+served to mods. The mark's words, the buttons and their behaviour are
+unchanged.
+
 ### 5.3 Main window
 
 `tauri://localhost/index.html`, 1000 × 720 (the first start fits without scrolling), title `watane`. One page with
@@ -307,58 +320,87 @@ chrome, so that the consent view stands out.
 
 #### 5.3.1 Tokens, type and themes
 
-`ui/style.css` defines the tokens on `:root` and redefines them under
-`@media (prefers-color-scheme: dark)`; nothing else switches the theme
-(the boards' Tweaks toggle is the designer's preview of the same thing).
-`consent.html` uses the same stylesheet, so it follows the same theme;
-its layout is not part of this slice.
+The app wears Drift, the house style of the mods the person makes (F-LOOK-1;
+dev TECHNICAL 4.2). The source of truth for Drift's own tokens, fonts and
+base rules is `dev/template/ui/drift.css`; `ui/style.css` starts with the
+same three `@font-face` rules, then Drift's header comment, then declares
+every Drift token with the same value on `:root` (light) and under
+`@media (prefers-color-scheme: dark)` (dark); nothing else switches the
+theme. The app copies, it does not invent other values: a test reads
+`drift.css` and compares each token in both themes. The UX and
+accessibility rules are the header comment of `drift.css` (one `pri`
+button per view, never colour alone, text 4.5:1, control edges 3:1,
+targets at least 32 px); this section does not repeat them.
+`consent.html` loads the same sheet and follows the same theme; its
+reserved look is in 5.2.
+
+Tokens the app adds to Drift (the only ones; a view that needs a tint
+uses these, never a literal colour):
 
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--bg` | `#F6F6F4` | `#111113` | page |
-| `--panel` | `#FFFFFF` | `#19191C` | tiles, cards, the details panel, fields |
-| `--ink` | `#18181B` | `#EDEDEF` | text |
-| `--muted` | `#5D5E66` | `#A3A3AC` | secondary text, labels |
-| `--line` | `#E3E3DF` | `#2B2B30` | borders, separators |
-| `--hover` | `#EFEFEC` | `#222226` | hover of buttons and tabs |
-| `--accent` | `#3355D6` | `#8EA4FF` | primary button, selection, links, focus ring, switch on |
-| `--accent-ink` | `#FFFFFF` | `#0D1330` | text on accent |
-| `--accent-weak` | `#ECF0FD` | `#1D2340` | Update badge, selection halo, update notice |
-| `--warn`, `--warn-bg` | `#8A5300`, `#FFF3DC` | `#F2B65A`, `#2B2112` | dependency warning, a new grant, a channel that could not be read |
-| `--bad`, `--bad-bg` | `#B42318`, `#FDECEA` | `#FF8A80`, `#2E1615` | Problem badge, withdrawal or compromise, Remove, errors |
-| `--ok` | `#1B7346` | `#6FD39E` | "signature verified" shield, an index that reads |
-| `--off`, `--off-bg` | `#5D5E66`, `#ECECE9` | `#A3A3AC`, `#26262A` | Off and local badges |
+| `--accent-weak` | `#E8EBFD` | `#232A55` | Update badge, update notice, the icon tile of a first-start card; text on it is `--accent` |
+| `--warn-bg` | `#FFF0DF` | `#35260F` | dependency warning, a new grant, a channel that could not be read; text `--warn` |
+| `--danger-bg` | `#FDEBEA` | `#3B1B1D` | Problem badge, a withdrawal or compromise, `.blocked`, `#error`; text `--danger` |
 
-- Type: `system-ui, sans-serif` (rule wins: the boards load Inter from
-  Google Fonts, and the CSP of section 14 allows only `'self'`; no font
-  file is bundled). Sizes: body 14 px; small 13 px; labels 12 px,
-  weight 600, upper case, letter spacing .04em, `--muted`; view title
-  (`h1`) 26 px, weight 700; details name 20 px; tile name 15 px,
-  weight 600.
-- Shapes: buttons, fields and tabs 36 px high with radius 9 px; pills 30 px
-  with radius 15 px; tiles and cards radius 14 px; badges 22 px with
-  radius 6 px, 12 px weight 600.
-- Buttons: `.btn` (`--panel`, `--line` border), `.btn.primary`
-  (`--accent`, `--accent-ink`), `.btn.danger` (text `--bad`), `.btn.quiet` (no fill and no border
-  until hover, then `--hover`). Focus:
-  2 px `--accent` outline, offset 2 px, on every control.
+Drift's names replace the earlier app names: `--panel` is `--surface`,
+`--bad` is `--danger`, `--hover` and `--off-bg` are `--surface-2`, `--off`
+is `--muted`. A test (`tests/it/contrast.rs`) holds the floors of
+`dev/tests/it/drift.rs` on these tokens as `style.css` declares them, in
+both themes, and the tints above: text 4.5:1, control edges and focus 3:1,
+`--muted` on glass over each aurora colour 4.5:1.
+
+- Fonts: Geist for text and Space Mono for labels, numbers, versions and
+  the consent mark, as `--f-text` and `--f-mono` of Drift (system faces
+  for other scripts). Both are bundled same-origin in `ui/fonts/`
+  (byte-identical copies of the template's `Geist.woff2`,
+  `SpaceMono-Regular.woff2`, `SpaceMono-Bold.woff2` and the two OFL
+  texts) and loaded by `@font-face` with a relative `url("fonts/...")`.
+  The CSP of section 14 stays `style-src 'self'`: no `@import`, no
+  other-origin URL, no `https:`, `http:` or `//` in the sheet. Sizes:
+  body 15 px; small 13 px; labels 12 px mono, weight 500, upper case,
+  `.06em`, `--muted`; view title (`h1`) 32 px, weight 600; details name 22 px;
+  tile name 15 px, weight 600.
+- Ground: `html` is `--bg` with Drift's slow aurora behind everything
+  (`body::before`, fixed, blurred). Under `prefers-reduced-motion: reduce`
+  the aurora and every turning glyph (`.spin`) stop; the words carry the
+  state either way.
+- Glass: tiles, cards, find results, update cards, the details panel,
+  toasts and start rows are glass: `--surface` at `--glass-a` over a
+  `--blur` backdrop, a lit top edge (`--sheen`), a 1 px `--ring` and
+  Drift's `--glow` (15%). The selected tile gets Drift's selected-card
+  treatment: a gradient edge (`--grad-1` to `--grad-3`) and a halo, with
+  `aria-pressed="true"`. Under `prefers-reduced-transparency: reduce`
+  every glass surface is solid `--surface` with no `backdrop-filter`. Menus
+  and panels that float (`#add-menu`, `#confirm-panel`, dialogs) are always
+  solid. Under `forced-colors: active` edges stay as `CanvasText`.
+- Shapes: cards, tiles and panels `--r` (12 px); buttons, fields, tabs and
+  chips `--r-sm` (8 px); pills, badges and switch tracks `--r-pill`.
+- Buttons: `.btn` (`--surface`, a ring), `.btn.primary` (`--accent`,
+  `--accent-ink`), `.btn.danger` (text `--danger`), `.btn.quiet` (no fill
+  until hover, then `--surface-2`). Every button, tab, pill, field and
+  switch is at least 32 px high (buttons, tabs and fields 36). Focus: a
+  2 px `--accent` outline, offset 2 px, on every control
+  (`:focus-visible`). A press scales to .96; hover changes colour only.
+- Switches (`.sw`, `role="switch"`, `aria-checked`): a 36 by 22 px track
+  and thumb drawn by the sheet and the word `On` or `Off` in Space Mono
+  beside it, so the state is never colour alone.
 - **Monogram**: a square with the first letter of the mod's name in upper
   case, white, weight 600, on one of eight colours `#475569`, `#3355D6`,
   `#0F766E`, `#7C3AED`, `#C2410C`, `#B45309`, `#0E7490`, `#9F1239`,
   chosen by the sum of the UTF-16 code units of the slug, modulo 8, so a
   mod keeps its colour in every view and home. As classes `.mono-0` to
   `.mono-7` in `style.css` (the CSP has no `'unsafe-inline'` for style
-  attributes). Sizes: tile 44 px (radius 12), details 56 px (radius 15),
-  find result 48 px, update card 44 px, list row 28 px, chip 24 px.
-  A monogram is `aria-hidden`; the name is always beside it in text.
+  attributes). Each keeps white at 4.5:1 (checked). Sizes: tile 44 px (radius
+  12), details 56 px (radius 15), find result 48 px, update card 44 px, list
+  row 28 px, chip 24 px. A monogram is `aria-hidden`; the name is always
+  beside it in text.
 - **Mark** (rule wins): the boards draw the consent mark as three coloured
   shapes; the mark is the two words of 6.4, because the consent view must
-  show the same mark. In the header it is the two words in a 1 px `--line`
-  box with radius 9, `aria-label` `Consent mark of this home` and the
+  show the same mark. In the header it is the two words in Space Mono
+  bold in a 1 px `--line-strong` box with radius 8, `aria-label` `Consent mark of this home` and the
   `title` `Your consent mark. The consent view always shows it; a page
   that asks for consent without it is not watane.`
-- Motion: a glyph that turns while work runs stops under
-  `prefers-reduced-motion: reduce`; the words carry the state either way.
 
 #### 5.3.2 Header
 
@@ -367,11 +409,11 @@ narrow window: the title `Mods` with the four-squares glyph of the boards
 (16 px, weight 700); the tabs `Library` (`#mods`), `Find` (`#find`) and
 `Updates` (`#updates`, with `#updates-count`: the number of shown "Needs
 you" cards, an accent pill, hidden at 0); a spacer; the view's own
-controls (below); the mark. A tab is 36 px with radius 9; the current one
-has `aria-current="page"`, `--panel` and a 1 px `--line` ring. The link row
+controls (below); the mark. A tab is 36 px with radius 8; the current one
+has `aria-current="page"`, `--surface` and a 1 px `--line-strong` ring. The link row
 `Mods | Settings` above the tabs is gone: Settings is reached by
 `Settings…` in the menu (5.4), as on the Shell board. `#error` sits under
-the header as a `--bad-bg` band, hidden when empty.
+the header as a `--danger-bg` band, hidden when empty.
 
 View controls: Library: the filter `#library-filter` (240 px, a search
 glyph, placeholder `Filter your mods`) and `Install a mod` (primary, plus
@@ -426,8 +468,8 @@ fingerprint, or local> · <version>`; for the main mod, under that,
 
 The main mark is not a badge, so a main mod with a badge shows both.
 
-The selected tile has an `--accent` border and a 3 px `--accent-weak`
-halo. Clicking a tile selects it; arrow keys move between tiles. On
+The selected tile has Drift's selected-card edge (a gradient border) and a 3 px
+halo of `--grad-2` at 18%. Clicking a tile selects it; arrow keys move between tiles. On
 opening, and when the selected mod disappears, the first shown tile is
 selected. When the filter hides every mod, `#no-matches` reads `No mod
 matches. Look in Find` (the link goes to `#find`), and the panel is empty.
@@ -437,8 +479,8 @@ Library shows `#first-start` instead of the count, pills, grid and panel,
 and the header hides the filter, `Install a mod` and the Updates tab:
 the four-squares picture, `<h1>Install your first mod</h1>`, `watane is
 empty until you install mods. Each one asks before it gets anything.`, and
-three cards in a grid of `minmax(260px, 1fr)` (h1 30 px, the line under
-it 16 px; in this view buttons and fields are 40 px with radius 10, as the
+three cards in a grid of `minmax(260px, 1fr)` (h1 32 px, the line under
+it 16 px; in this view buttons and fields are 40 px with radius 8, as the
 Empty board draws them), each with a 40 px accent
 icon, a heading, a line, and its control:
 
@@ -455,7 +497,7 @@ once a mod is installed or any Updates list is not empty.
 `install_link`, `install_folders`, `install_paths` or `install_release`,
 called from this window, returns with a mod that is new, the view
 switches to Library, clears the filter, selects that mod, and shows
-`#installed-note` (`role="status"`) above the grid: a `.toast` (`--panel`,
+`#installed-note` (`role="status"`) above the grid: a `.toast` (glass,
 1 px `--line` border, radius 12, a soft shadow) with a `--ok` check glyph,
 `<name> is installed.` (600) and, in `--muted`, ` It adds to <A>.` or
 ` It adds to <A> and <B>.` when it has `Adds to` connections; at the right
@@ -477,7 +519,7 @@ or empty array leaves the note unchanged.
 
 #### 5.3.4 Details
 
-`aside#mod-details` beside the grid (380 to 460 px wide, `--panel`, a
+`aside#mod-details` beside the grid (380 to 460 px wide, `--surface` glass, a
 `--line` border on its left, padding 28 × 24; below 940 px of window
 width it wraps under the grid). It holds one `section.mod-details` with
 `data-local="<local>"` per installed mod, every one but the selected one
@@ -493,7 +535,7 @@ entry; the panel is the details. In order:
    this device`.
 2. The summary in `--muted`.
 3. The notice band, when there is a notice, an error, an offer or a
-   `Turned off by …` line (17): `--bad-bg`/`--bad` for a Problem,
+   `Turned off by …` line (17): `--danger-bg`/`--danger` for a Problem,
    `--accent-weak`/`--accent` otherwise, radius 12, with its text and, at
    the right, the offer button (9.5: `release_install`; in this band
    labelled `Install <v>…` when the offer asks for new grants, else
@@ -522,7 +564,7 @@ entry; the panel is the details. In order:
 5. The confirmation, inline in place of the action buttons (the start row
    stays, as the Main board draws it; rule wins over the
    old modal dialogs; APP-F-24 and APP-F-67 still hold):
-   `div#confirm-panel[role=group]` on `--bg`, radius 14, with the title
+   `div#confirm-panel[role=group]` on `--bg`, radius 12, with the title
    `Disable <name>?` or `Remove <name>?`; when there is anything to say,
    `#dependency-warning` in `--warn` on `--warn-bg` with the warning
    glyph and one line each, in this order (APP-F-67): `These mods use it:
@@ -577,7 +619,7 @@ details; no command is added.
 
 The view is a column of at most 920 px, centred, padding 36 × 24, gap 22:
 
-1. One search box `#search-text`, 52 px high, radius 14, 16 px text, a
+1. One search box `#search-text`, 52 px high, radius 12, 16 px text, a
    20 px search glyph, placeholder `Search by words, publisher or
    interface`; Enter or `#search` (a `Search` button at its right end)
    searches. The page reads the words: one that parses as an interface
@@ -589,7 +631,7 @@ The view is a column of at most 920 px, centred, padding 36 × 24, gap 22:
    `By Ivy` and/or `Offering <interface>`. `#search-publisher` and
    `#search-interface` are gone; the command `search` is unchanged.
 2. `Searching` (label) and one chip `.ix[data-channel=<key>]` per chosen
-   index (32 px, radius 16): a dot (`--ok`, or `--bad` when failed or
+   index (32 px, pill): a dot (`--ok`, or `--danger` when failed or
    compromised), `<name, else fingerprint> · <n> mods` (`1 mod`), or
    `· could not be read` or `· compromised`, and a `×` button
    `button.drop-index` with `aria-label` `Stop using <name> as index`
@@ -601,7 +643,7 @@ The view is a column of at most 920 px, centred, padding 36 × 24, gap 22:
    `#no-index` stays as the hint when no index is chosen.
 3. The count: `<n> mods found`, `1 mod found`, or `No mods found`
    (APP-F-43).
-4. `#results`: one `article.result` card per hit (radius 14, padding 18):
+4. `#results`: one `article.result` card per hit (radius 12, padding 18):
    the 48 px monogram (opacity .5 when compromised); the name (16 px,
    weight 600), the version, and a tag: `You have <version>` (accent)
    when another version of it is installed, `Compromised` (bad); the
@@ -612,7 +654,7 @@ The view is a column of at most 920 px, centred, padding 36 × 24, gap 22:
    `button.install-release`), `Installed` (a link that selects it in
    Library; also when another version is installed, beside the `You have`
    tag, as the Find board draws it: updates go through Updates), or for a compromised result no button and, under the line,
-   `.blocked` in 13 px `--bad` on `--bad-bg`, radius 10: `Can't install:
+   `.blocked` in 13 px `--danger` on `--danger-bg`, radius 8: `Can't install:
    <publisher>'s channel no longer matches what it said before, so watane
    can't trust it. Ask <publisher> for the link to a new channel.`
    (APP-F-44; the fingerprint stands in for a missing name). The board's
@@ -638,7 +680,7 @@ A column of at most 860 px, centred, `<h1>Updates</h1>`, then three
 sections with a label each, in the order of APP-F-69:
 
 1. `Needs you` (`#update-offers`): one `.card[data-local]` per offer of
-   `updateOffers` (radius 14, padding 16 × 18, wrapping):
+   `updateOffers` (radius 12, padding 16 × 18, wrapping):
    - a new grant: the 44 px monogram; `<name>` and `<installed> →
      <offer version>` in `--muted`; `Asks for something new:` and one chip
      per `offerGrants` line (glyph and `short`, `--warn` on `--warn-bg`);
@@ -646,13 +688,13 @@ sections with a label each, in the order of APP-F-69:
      this until the offer changes or watane restarts.`; `Not now`
      (`button.not-now`) and `Review…` (primary, the offer button of 9.5:
      `release_install`, which opens the consent view);
-   - a withdrawal: a `--bad` border; `<name> <version>`; the notice in
-     `--bad`; in `--muted`, `<A> uses it.` / `<A> and <B> use it.` when
+   - a withdrawal: a `--danger` border; `<name> <version>`; the notice in
+     `--danger`; in `--muted`, `<A> uses it.` / `<A> and <B> use it.` when
      `dependents` is not empty, and `<version> is the newest version that
      is not withdrawn` followed by ` and asks for nothing new.` when
      `offerGrants` is empty, else `.`; the offer button (`Install
      <version>`, `offerLabel`) when there is an offer;
-   - a compromised channel: a `--bad` border and the notice; no button.
+   - a compromised channel: a `--danger` border and the notice; no button.
    `Not now` hides that card until its offer changes or the page reloads
    (page memory only; nothing is stored) and lowers `#updates-count`; the
    tile keeps its badge. With no card: `Nothing needs you.`
@@ -1924,7 +1966,7 @@ real approval gate. No production security check changes.
 | `words::tests` (K, W37) | `grant_short` of each grant kind: `Call books of Reading list by Alice`, `Receive the events of Reading list (local)` (interface `events`), a bound provider, `you`, a provider not installed (slug); storage, http and manage equal `text` | literal strings |
 | `ui/words.js` in `gui_shell` (K) | `ago(ms, now)`: 30 s `just now`, 3 min `3 min ago`, 2 h `2 h ago`, 1 day, 2 days; `when(ms, now)`: same day `today, HH:MM`, the day before `yesterday`, else the date; the count words `1 mod`, `6 mods`, `1 mod found`, `No mods found` | literal strings; fixed `now` |
 | `tests/it/static_style.rs` (K) | `ui/style.css` defines every token of 5.3.1 on `:root` with the light value and again inside `@media (prefers-color-scheme: dark)` with the dark value; it names no URL other than `'self'`-relative ones and no `@import` or `@font-face` of another origin; `.mono-0` to `.mono-7` carry the eight colours in order; no `style=` attribute in `ui/*.html` | the table of 5.3.1 as literals in the test; a text parse of the CSS |
-| `tests/it/look.rs` (K, W37) | S49, S52, S53; quiet window tests on the real fixtures; a state that needs dist (an offer, a withdrawal, a compromised result, a failed channel, a found result) may instead be rendered by the page's own render code, given literal command results through `eval` (S84: `WATANE_APP_FAKE` no longer exists): (1) Library: one `button.tile[data-tile]` per mod in the order of 5.3.3 (main, Problem, Update, by name) with monogram, name and `<publisher> · <version>`; the badge table of 5.3.3 for a disabled, a withdrawn and an offered mod, one badge each, in that priority, and the main mod's `.main-mark` `Opens at start` beside its badge; the count; the pills filter with the words; `No mod matches. Look in Find`; (2) details: one `section.mod-details[data-local]` each, only the selected one visible; a tile click selects; the order of 5.3.4; `Open` is the only primary and `Remove` is last with `.quiet`; the start row only for a mod with a page, its three hints, and its switch calling `main_set` with the local name or `null`; the grant switch's class, `aria-checked` and `title` (the full text) and a click that withdraws then gives back; the connection rows and chips, a chip selecting its mod and focusing its `h2`; `Technical details` closed with its five labels; (3) the inline confirm: disable with a dependent shows `#confirm-panel` with the warning naming it and focus on `#confirm-cancel`; Escape closes it with both mods enabled; remove shows `#keep-data` checked and `Cancel` focused; the title `Disable <name>?` and the use and extend lines with mod names; disabling the main mod with nothing using it opens the panel with `Until you enable it, the manager opens at start.`; `#delete-data` turns `#confirm-continue` into `Remove and delete data`; disabling a mod nothing uses opens no panel; (4) first start: an empty home shows `#first-start` with `Install your first mod`, its three cards and words, no filter, no `Install a mod`, no Updates tab; a folder installed through `#first-folder`'s command leaves it; (5) Find: one `#search-text`; `book ivy` with a chosen index named Ivy calls `search` with Ivy's key as `publisher` and `book` as `text`; an interface word goes to `interface`; index chips with counts and `×`; the count line; `Install…`, `Installed`, a compromised result's `.blocked` words with no button, and `You have <version>`; the channels section present; (6) Updates: the three labels in order; an offer card's grant chips and its `Not now keeps …` line, `Not now` hiding it and lowering `#updates-count`, `Review…` opening the consent view; a withdrawal card's dependents and newest-version line; a failed channel card with `Couldn't read <name>'s channel`, its line, `Cause: <cause>` and `Try again`; `Checked <ago>` and `Check now`, which reads `Checking…` and is disabled until `channels_refresh` returns, with `Reading <n> channels…` meanwhile; (7) the header: no `Mods \| Settings` row; the popover's `#install-link`, `#install-from-link` and `#install`; the mark's two words and its `title`; (8) after `install_release` from Find returns a new mod: Library shown, the filter cleared, that mod selected, `#installed-note` with `<name> is installed.`, and `✕`, another tile or the next install removing it; an install over `POST /api/install` leaves the selection and shows no note; (9) the drag-drop handler's two constant scripts, run through the driver's `eval`, show and hide `#drop-target` with its words | the DOM through the driver's `eval`; the driver's command log (which command, which arguments); the 5.3 words as literals; `getComputedStyle` only for `hidden`/`display` and the selected tile's border colour against `--accent` |
+| `tests/it/look.rs` (K, W37) | S49, S52, S53; quiet window tests on the real fixtures; a state that needs dist (an offer, a withdrawal, a compromised result, a failed channel, a found result) may instead be rendered by the page's own render code, given literal command results through `eval` (S84: `WATANE_APP_FAKE` no longer exists): (1) Library: one `button.tile[data-tile]` per mod in the order of 5.3.3 (main, Problem, Update, by name) with monogram, name and `<publisher> · <version>`; the badge table of 5.3.3 for a disabled, a withdrawn and an offered mod, one badge each, in that priority, and the main mod's `.main-mark` `Opens at start` beside its badge; the count; the pills filter with the words; `No mod matches. Look in Find`; (2) details: one `section.mod-details[data-local]` each, only the selected one visible; a tile click selects; the order of 5.3.4; `Open` is the only primary and `Remove` is last with `.quiet`; the start row only for a mod with a page, its three hints, and its switch calling `main_set` with the local name or `null`; the grant switch's class, `aria-checked` and `title` (the full text) and a click that withdraws then gives back; the connection rows and chips, a chip selecting its mod and focusing its `h2`; `Technical details` closed with its five labels; (3) the inline confirm: disable with a dependent shows `#confirm-panel` with the warning naming it and focus on `#confirm-cancel`; Escape closes it with both mods enabled; remove shows `#keep-data` checked and `Cancel` focused; the title `Disable <name>?` and the use and extend lines with mod names; disabling the main mod with nothing using it opens the panel with `Until you enable it, the manager opens at start.`; `#delete-data` turns `#confirm-continue` into `Remove and delete data`; disabling a mod nothing uses opens no panel; (4) first start: an empty home shows `#first-start` with `Install your first mod`, its three cards and words, no filter, no `Install a mod`, no Updates tab; a folder installed through `#first-folder`'s command leaves it; (5) Find: one `#search-text`; `book ivy` with a chosen index named Ivy calls `search` with Ivy's key as `publisher` and `book` as `text`; an interface word goes to `interface`; index chips with counts and `×`; the count line; `Install…`, `Installed`, a compromised result's `.blocked` words with no button, and `You have <version>`; the channels section present; (6) Updates: the three labels in order; an offer card's grant chips and its `Not now keeps …` line, `Not now` hiding it and lowering `#updates-count`, `Review…` opening the consent view; a withdrawal card's dependents and newest-version line; a failed channel card with `Couldn't read <name>'s channel`, its line, `Cause: <cause>` and `Try again`; `Checked <ago>` and `Check now`, which reads `Checking…` and is disabled until `channels_refresh` returns, with `Reading <n> channels…` meanwhile; (7) the header: no `Mods \| Settings` row; the popover's `#install-link`, `#install-from-link` and `#install`; the mark's two words and its `title`; (8) after `install_release` from Find returns a new mod: Library shown, the filter cleared, that mod selected, `#installed-note` with `<name> is installed.`, and `✕`, another tile or the next install removing it; an install over `POST /api/install` leaves the selection and shows no note; (9) the drag-drop handler's two constant scripts, run through the driver's `eval`, show and hide `#drop-target` with its words | the DOM through the driver's `eval`; the driver's command log (which command, which arguments); the 5.3 words as literals; `getComputedStyle` only for `hidden`/`display`, the page ground against Drift's `--bg`, the glass of a tile (not the solid `--surface`, a `backdrop-filter`) and the selected tile's gradient edge |
 | `tests/it/look.rs` dark (K) | S50: the main window under a dark appearance: `getComputedStyle(document.body).backgroundColor` is `rgb(17, 17, 19)` and a tile's is `rgb(25, 25, 28)`; light gives `rgb(246, 246, 244)` and `rgb(255, 255, 255)` | the driver op `theme` (section 10), no system change; if the platform gives no dark appearance the test fails, not skips, and `NOTES.md` records it |
 | `tests/it/manager.rs` (K, W37) | S51: `watane-dev install` of `desk` (`main = true`) into a running app with no main, approved in the consent view (which shows the start-window line), writes `<home>/app/main` = `desk\n`, and a restart opens `mod-desk` only; an update of `desk` after the start switch is turned off leaves the file absent; S39 (W37): the app submenu's items and separators in the order of 5.4, and the `Edit` and `Window` submenus | `<home>/app/main` with `std::fs`; the consent DOM text; the driver's `windows`; the driver op `menu_items` |
 | Changed window tests (K) | selectors only, same facts: `[data-local=X] details` → `[data-local=X]` (the panel section) in `manager.rs`, `build_on.rs`, `manage.rs`, and `.open = true` → a click on `[data-tile=X]`; `#dependency-dialog`/`-cancel`/`-continue` and `#remove-dialog` → `#confirm-panel`, `#confirm-cancel`, `#confirm-continue` in `j2.rs` and `manager.rs` (`.open` → `!hidden`; j2's removal now checks the radios and that `#confirm-cancel` has the focus, where it checked two buttons and `#keep-data` focused: Keep is still the default, now as the checked radio); `'Disabled'` in `j2.rs` → the `Off` badge; S40's `Uses: reading-list` → the `uses` row holding the chip `[data-target=reading-list]` named `Reading list`; `build_on.rs`'s `Made from …` → the `Made from` value of `Technical details`; `tests/support`'s `#refresh-find` → `#refresh-channels` | as before |
