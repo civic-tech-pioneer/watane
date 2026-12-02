@@ -472,10 +472,11 @@ fn ac1_hidden_screen_loads_evaluates_and_runs_timers() {
     let consent = windows.iter().find(|w| w["label"] == "consent").unwrap();
     assert_eq!(consent["visible"], false);
     assert_eq!(consent["focused"], false);
-    // Probe the WKWebView scheduler independently of the intentional focus gate.
-    app.eval("consent", "window.__timerProbe = null; const begin = performance.now(); setTimeout(() => { window.__timerProbe = performance.now() - begin; }, 800); null");
-    until(&app, "consent", "window.__timerProbe !== null");
-    let elapsed = app.eval("consent", "window.__timerProbe").as_f64().unwrap();
+    // Only main disables background throttling; consent keeps WebKit's default policy.
+    // Probe the hidden main scheduler independently of the consent focus gate.
+    app.eval("main", "window.__timerProbe = null; const begin = performance.now(); setTimeout(() => { window.__timerProbe = performance.now() - begin; }, 800); null");
+    until(&app, "main", "window.__timerProbe !== null");
+    let elapsed = app.eval("main", "window.__timerProbe").as_f64().unwrap();
     assert!(
         (750.0..2000.0).contains(&elapsed),
         "hidden timer took {elapsed} ms"

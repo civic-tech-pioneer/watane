@@ -1937,8 +1937,9 @@ screen passes early with the stderr line
 `front test skipped: the screen is locked (CGSSessionScreenIsLocked)`,
 visible even without `--nocapture`.
 
-The hidden shell probe checks page loads, native eval, an 800 ms timer's
-latency, visibility, focus and the actual Accessory policy. Isolation tests
+The hidden shell probe checks page loads and native eval in main and consent,
+an 800 ms timer's latency in main (which disables background throttling),
+visibility, focus and the actual Accessory policy. Isolation tests
 exercise the hostile page's timer-driven poll loop hidden. Record the
 observations and any tests requiring background due to hidden WKWebView
 scheduling in `NOTES.md`. The consent page intentionally keeps approval

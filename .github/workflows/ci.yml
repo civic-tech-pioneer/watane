@@ -157,3 +157,28 @@ jobs:
           n=$(wc -l < factory/PLAN.md)
           echo "factory/PLAN.md: $n lines"
           [ "$n" -le 500 ] || { echo "::error file=factory/PLAN.md::$n lines, over 500: move history to DONE.md, upkeep to issues, settled decisions to their spec"; exit 1; }
+
+  # S295 (#346): dispatch on the PR branch to repeat the hidden GUI timer guard.
+  # The workflow is already present on main, so workflow_dispatch can run this branch.
+  gui-timer-repeat:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build app and driver
+        run: cargo build -p watane-app --locked --features driver
+      - name: Run hidden timer guard 20 times
+        shell: bash
+        run: |
+          for n in {1..20}; do
+            echo "::group::hidden timer guard $n/20"
+            cargo test -p watane-app --locked --features driver --test it \
+              -- gui_shell::ac1_hidden_screen_loads_evaluates_and_runs_timers --exact
+            echo "::endgroup::"
+          done
