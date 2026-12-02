@@ -86,10 +86,6 @@ header { background: color-mix(in oklab, var(--surface) var(--glass-a), transpar
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--grad-2) 18%, transparent), var(--glow); }
 #mod-details { border-radius: 0; border-width: 0 0 0 1px; border-color: var(--line); box-shadow: inset 1px 0 0 var(--sheen); padding: 28px 24px; }
 #add-menu, #confirm-panel, dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: inset 0 1px 0 var(--sheen), 0 12px 32px -8px var(--drop); }
-@media (prefers-reduced-transparency: reduce) {
-  .card, button.tile, #mod-details, article.result, .update-card, .channel-card, .toast, .start-row, #update-done:has(.done-row), header { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
-  #drop-target { background: var(--bg); }
-}
 @media (forced-colors: active) { .card, button.tile, article.result, .update-card, .channel-card, .toast, .start-row, button, .btn, #mod-details, #add-menu, #confirm-panel { border-color: CanvasText; } .tile[aria-pressed=true] { outline: 3px solid Highlight; } }
 
 /* Controls. At least 32 px high; the press scales, the hover changes colour only. */
@@ -204,7 +200,7 @@ button.sw { min-height: 32px; padding: 4px; gap: 8px; border: 0; background: non
 .connection-targets { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
 .connection-row .hint { display: block; }
 button.chip { min-height: 32px; border-radius: var(--r-sm); padding: 0 10px 0 4px; background: var(--surface-2); margin: 0; font-size: 13px; gap: 8px; }
-.technical summary { color: var(--muted); cursor: pointer; font-size: 13px; }
+.technical summary { color: var(--muted); cursor: pointer; font-size: 13px; min-height: 32px; display: flex; align-items: center; }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; }
 dt { color: var(--muted); font: 500 12px var(--f-mono); }
 dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
@@ -352,3 +348,12 @@ html.consent-view label { display: block; margin: .75rem 0; }
 html.consent-view footer { margin-top: 1.5rem; }
 html.consent-view button { margin: .5rem; }
 html.consent-view :is(button, input, select) { line-height: 1.5; }
+
+/* A label that holds or precedes a checkbox or radio is a 32 px row. */
+label:is(:has(input:is([type=checkbox], [type=radio])), :has(+ input:is([type=checkbox], [type=radio]))) { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+
+/* Last, so that nothing above overrides it. */
+@media (prefers-reduced-transparency: reduce) {
+  .card, button.tile, #mod-details, article.result, .update-card, .channel-card, .toast, .start-row, #update-done:has(.done-row), header { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  #drop-target { background: var(--bg); }
+}
