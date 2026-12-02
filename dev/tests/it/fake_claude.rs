@@ -1101,8 +1101,10 @@ fn regress_s100_answer_to_no_written_request_exits_70() {
     // The bad answer is fatal on its own. Sending again races the child's exit
     // and can fail with EPIPE before we get to assert its status and log.
     assert_eq!(s.status(), 70);
-    assert!(f.log().last().unwrap()["error"]
-        .as_str()
-        .unwrap()
-        .contains("no step awaits"));
+    assert!(
+        f.log().last().unwrap()["error"]
+            .as_str()
+            .unwrap()
+            .contains("no step awaits")
+    );
 }
