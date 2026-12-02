@@ -28,6 +28,23 @@ Outcomes:
 Touches: `.github/workflows/release.yml`, `install/package.sh` (target handling), `install/TECHNICAL.md` (the release's contents). Not `host/`, not the probe (S266).
 After it: the factory-ci template in watane-mods `factory/` moves the code gate to `ubuntu-latest` with the Linux archive (a factory change the human approved), copied to each mod repo.
 
+### S270: a mod re-emits another mod's event to its own page, pinned by a contract test; plus host upkeep (Initiative part: collective-stack / P10)
+
+Sketched 2026-12-02 ~02:15 UTC by Deputy Rock. Builder codex (rule 3: S268 Claude, S269 Codex; Codex builds two in three), reviewer claude. P10 alone is small, so the watane upkeep that touches none of S267's files rides with it.
+Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (c68eed6). Part P10, verbatim:
+| ST1 | watane | P10: a contract test provider event -> importer subscription -> importer's own event -> importer page, on two fixture mods; a note in host TECHNICAL 16 (Provides) naming the re-emit pattern. No host code. | owns "a runtime that connects mods through typed interfaces" | none | no | agreed, ready | |
+Story ST1 (its other parts P1, P2, P9, P12 are done: attitudes, rating S248, agentic-harness): this is ST1's last part.
+
+Outcomes:
+1. A contract test with two fixture mods: the provider emits an event, the importer's subscription receives it, the importer emits its own event, and the importer's page receives that; the importer's page never subscribes to the provider directly. It runs in the host's integration tests and with `watane-dev test`.
+2. host TECHNICAL 16 (Provides) names the re-emit pattern for mod makers, citing the test. No host code changes for P10.
+3. #319: host TECHNICAL states whether calls into one mod instance are serialized (from the code as it is), and a test pins it; if calls can interleave, the section says so for mod makers.
+4. Flakes #315, #323, #329, #330, #331, #332, #333: each fixed at its cause, or closed with the commit that fixed it on main; `Fixes #<n>` for each in the PR body.
+
+Touches: `host/tests/` and its fixture mods, `host/TECHNICAL.md` (16 and the section on calls into a mod), the flaky tests' own files (`net/` causes, `app/` manager, `dev/` fake claude, `claude_bin`). Not `install/` or `.github/workflows/release.yml` (S267).
+Interfaces: none new; the host's event and subscription contract as it is.
+Constraints: no host behaviour change for P10; a flake fix that needs one names the guard it protects.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
