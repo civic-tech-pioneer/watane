@@ -351,3 +351,26 @@ fn regress_s275_technical_details_summary_is_a_32px_target() {
         "no 32 px floor for the details panel's `Technical details` summary"
     );
 }
+
+/// S275 (F-LOOK-2): a label that wraps or precedes a checkbox or radio is a 32 px flex row.
+#[test]
+fn ac3_checkbox_and_radio_labels_are_32px_rows() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
+    let (_, body) = rules(&css)
+        .into_iter()
+        .find(|(sel, _)| {
+            sel.starts_with("label:is(")
+                && sel.contains("[type=checkbox]")
+                && sel.contains("[type=radio]")
+                && sel.contains(":has(+")
+        })
+        .expect("a rule for labels holding or preceding a checkbox or radio");
+    let decls: Vec<String> = body
+        .split(';')
+        .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    for want in ["display: flex", "align-items: center", "min-height: 32px"] {
+        assert!(decls.iter().any(|d| d == want), "missing {want}: {body}");
+    }
+}

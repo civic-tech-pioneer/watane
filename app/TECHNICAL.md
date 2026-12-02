@@ -380,8 +380,9 @@ both themes, and the tints above: text 4.5:1, control edges and focus 3:1,
   chips `--r-sm` (8 px); pills, badges and switch tracks `--r-pill`.
 - Buttons: `.btn` (`--surface`, a ring), `.btn.primary` (`--accent`,
   `--accent-ink`), `.btn.danger` (text `--danger`), `.btn.quiet` (no fill
-  until hover, then `--surface-2`). Every button, tab, pill, field and
-  switch is at least 32 px high (buttons, tabs and fields 36). Focus: a
+  until hover, then `--surface-2`). Every button, tab, pill, field,
+  switch, `summary` and label holding or preceding a checkbox or radio is
+  at least 32 px high (buttons, tabs and fields 36). Focus: a
   2 px `--accent` outline, offset 2 px, on every control
   (`:focus-visible`). A press scales to .96; hover changes colour only.
 - Switches (`.sw`, `role="switch"`, `aria-checked`): a 36 by 22 px track
