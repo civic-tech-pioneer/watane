@@ -280,9 +280,11 @@ under `html.consent-view` only, and no other rule draws a double ring. The
 view is solid: `--surface` ground, no glass (no `backdrop-filter`, no
 translucent `color-mix`), no aurora (`body::before` is `display: none`).
 An ink double ring (`5px double var(--ink)`, radius `--r`) surrounds the
-view, and the consent mark is set in Space Mono bold. A mod page cannot
-draw this look: Drift has no such ring and the sheet that does is not
-served to mods. The mark's words, the buttons and their behaviour are
+view, and the consent mark is set in Space Mono bold. Drift does not
+offer this look (F-LOOK-4), and the sheet that draws it is not served to
+mods; a mod can still draw it by hand (its CSP allows its own styles),
+so the look is a cue, not a proof: the consent mark is the proof
+(F-APP-4, 6.4). The mark's words, the buttons and their behaviour are
 unchanged.
 
 ### 5.3 Main window
