@@ -235,7 +235,9 @@ dd { margin: 0; font-size: 12px; overflow-wrap: anywhere; }
 .first-cards p { color: var(--muted); margin: 0; flex: 1; }
 .folder-card { border-style: dashed; border-color: var(--line-strong); }
 .ico { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border-radius: var(--r-sm); background: var(--accent-weak); color: var(--accent); font-size: 24px; }
-#drop-target { display: none; position: fixed; inset: 10px; z-index: 10; border: 2px dashed var(--accent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--bg) 85%, transparent); flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; }
+#drop-target { display: none; position: fixed; inset: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 85%, transparent); flex-direction: column; align-items: center; justify-content: center; gap: 10px; pointer-events: none; }
+#drop-target::before { content: ""; position: absolute; inset: 10px; border: 2px dashed var(--accent); border-radius: var(--r-lg); }
+#drop-target::after { content: ""; position: absolute; z-index: -1; top: 50%; left: 50%; width: min(560px, 90%); height: 200px; transform: translate(-50%, -50%); border-radius: var(--r-lg); background: var(--surface); box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 1px var(--ring), var(--glow); }
 #drop-target .ico { width: 56px; height: 56px; border-radius: var(--r); }
 #drop-target strong { font-size: 20px; }
 #drop-target > span:last-child { font-size: 14px; color: var(--muted); }
@@ -243,11 +245,11 @@ body.dropping:not(.settings) #drop-target { display: flex; }
 
 /* Settings. */
 #settings { max-width: 1000px; margin: auto; padding: 28px 0; }
-#settings > section { padding: 0 24px; }
 #settings, #distribution { display: flex; flex-direction: column; gap: 24px; }
 #settings :is(p, div):empty:not([aria-live]) { display: none; }
 #settings-header .mark { margin-left: auto; }
 #settings > section:not(#distribution), #distribution > section { padding: 20px 24px; margin: 0 24px; border-radius: var(--r); background: var(--surface); box-shadow: inset 0 1px 0 var(--sheen), 0 0 0 1px var(--ring), var(--glow); }
+#identity h1 { font-size: 22px; }
 #settings :is(#identity-controls, #confirm-own, #site, #agents, #chatgpt, #claude, #machines, .settings-fields) { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 #settings :is(h1, h2, h3, p, details, summary), #settings :is(#releases, #own-hints, #tools, #toolsets, #tokens, #machine-list, #relay-list, #machine-problems) { flex-basis: 100%; }
 #settings label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }

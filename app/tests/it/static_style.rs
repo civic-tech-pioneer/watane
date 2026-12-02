@@ -404,3 +404,80 @@ fn regress_s275_technical_details_summary_keeps_its_disclosure_marker() {
         "`.technical summary` leaves list-item without drawing a marker: Technical details shows no open/closed triangle"
     );
 }
+
+/// The declared value of `prop` in the last rule whose selector list names `sel`.
+fn declared(css: &str, sel: &str, prop: &str) -> Option<String> {
+    let key = format!("{prop}:");
+    rules(css)
+        .iter()
+        .rev()
+        .filter(|(s, _)| s.split(',').any(|s| s.trim() == sel))
+        .find_map(|(_, body)| {
+            body.split(';')
+                .find_map(|d| d.trim().strip_prefix(key.as_str()).map(|v| v.trim().to_owned()))
+        })
+}
+
+/// S275-fix3 AC1: the `#distribution` wrapper adds no horizontal padding or margin, so `#identity`
+/// and `#site` line up with the other cards (each card carries its own 24 px margin).
+#[test]
+fn ac1_s275_settings_cards_share_one_left_edge() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
+    let all = rules(&css);
+    for (sel, body) in &all {
+        let hits_wrapper = sel.split(',').any(|s| {
+            let s = s.trim();
+            s == "#distribution" || s == "#settings > section"
+        });
+        if hits_wrapper {
+            for d in body.split(';') {
+                let d = d.trim();
+                assert!(
+                    !(d.starts_with("padding") || d.starts_with("margin")),
+                    "`{sel}` pads or offsets the #distribution wrapper: {d}"
+                );
+            }
+        }
+    }
+}
+
+/// S275-fix3 AC2: every settings heading is the h2 size, `#identity h1` included.
+#[test]
+fn ac2_s275_identity_heading_is_the_h2_size() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
+    assert_eq!(declared(&css, "h2", "font-size").as_deref(), Some("22px"));
+    assert_eq!(
+        declared(&css, "#identity h1", "font-size").as_deref(),
+        Some("22px")
+    );
+}
+
+/// S275-fix3 AC3: the drop scrim reaches the viewport edge, the message sits on an opaque card,
+/// and the dashed ring is drawn inside the scrim.
+#[test]
+fn ac3_s275_drop_message_on_a_solid_card_inside_a_full_scrim() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
+    assert_eq!(declared(&css, "#drop-target", "inset").as_deref(), Some("0"));
+    assert_eq!(
+        declared(&css, "#drop-target", "border"),
+        None,
+        "the ring is not the scrim's own border"
+    );
+    assert!(
+        declared(&css, "#drop-target::before", "border")
+            .is_some_and(|b| b.contains("dashed")),
+        "the dashed ring is drawn by #drop-target::before"
+    );
+    assert!(
+        declared(&css, "#drop-target::before", "inset").is_some_and(|v| v == "10px"),
+        "the ring sits 10px in"
+    );
+    assert_eq!(
+        declared(&css, "#drop-target::after", "background").as_deref(),
+        Some("var(--surface)"),
+        "an opaque card behind the message"
+    );
+}
