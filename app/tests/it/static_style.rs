@@ -295,3 +295,59 @@ fn ac4_the_consent_look_is_reserved() {
             .all(|(_, body)| !body.contains("double"))
     );
 }
+
+/// S275 (F-LOOK-3): under reduced transparency the drop target must be solid. The solid rule sits
+/// inside the `@media (prefers-reduced-transparency: reduce)` block, but the base `#drop-target`
+/// rule (85% `--bg`) comes later in the sheet with the same specificity, so it wins and the
+/// Library shows through.
+#[test]
+fn regress_s275_drop_target_solid_under_reduced_transparency() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = strip_comments(&fs::read_to_string(root.join("ui/style.css")).unwrap());
+    let block = css
+        .find("@media (prefers-reduced-transparency: reduce)")
+        .expect("reduced-transparency block");
+    let solid = block
+        + css[block..]
+            .find("#drop-target { background: var(--bg); }")
+            .expect("solid drop target under reduced transparency");
+    let mut at = 0;
+    while let Some(i) = css[at..].find("#drop-target {") {
+        let pos = at + i;
+        let body = &css[pos..pos + css[pos..].find('}').unwrap()];
+        if pos != solid && body.contains("background:") {
+            assert!(
+                pos < solid,
+                "a later #drop-target background overrides the reduced-transparency one: {body}"
+            );
+        }
+        at = pos + 1;
+    }
+}
+
+/// S275 (F-LOOK-2): every control is at least 32 px high. The details panel's
+/// `Technical details` disclosure (`.technical summary`) renders 20 px high; only
+/// `#settings summary` has a 32 px floor.
+#[test]
+fn regress_s275_technical_details_summary_is_a_32px_target() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
+    let sized = rules(&css).iter().any(|(sel, body)| {
+        sel.split(',').any(|s| {
+            matches!(
+                s.trim(),
+                "summary" | ".technical summary" | "details > summary"
+            )
+        }) && body.split(';').any(|d| {
+            d.trim()
+                .strip_prefix("min-height:")
+                .and_then(|v| v.trim().strip_suffix("px"))
+                .and_then(|v| v.parse::<f64>().ok())
+                .is_some_and(|px| px >= 32.0)
+        })
+    });
+    assert!(
+        sized,
+        "no 32 px floor for the details panel's `Technical details` summary"
+    );
+}
