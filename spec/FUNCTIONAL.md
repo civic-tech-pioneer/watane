@@ -39,6 +39,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 | index | A channel that lists mods, also of other participants, and that a participant chose to search. |
 | own machine | A machine of the participant, paired with the home that holds the identity. It holds no identity of its own. (step 8) |
 | full machine | An own machine that keeps everything that any own machine holds. (step 8) |
+| house style | Drift: the one look that the app and a new mod share, with its colours for a light and a dark theme, its type, its shapes and its rules. |
 | light machine | An own machine that keeps only what it uses, and asks a full machine for the rest. (step 8) |
 
 ## 2. Requirements
@@ -151,6 +152,13 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-QUAL-1** Every function works offline, except reading a channel or an index from its web host, and reaching another machine (step 8).
 - **F-QUAL-2** watane runs on macOS first and on Linux second.
 - **F-QUAL-3** watane never hides a failed verification. It names the cause.
+
+### 2.12 Look
+
+- **F-LOOK-1** The app and every mod that the maker tools create start in the house style, in a light and a dark theme that follow the participant's system setting. A maker may change the look of their own mod. (V1, V3)
+- **F-LOOK-2** In the house style, text keeps a contrast of 4.5:1 and control edges and focus rings 3:1, in both themes (WCAG 2.2 AA). No state is shown by colour alone. Controls are at least 32 px high, and each has a visible focus ring. (inferred)
+- **F-LOOK-3** When the participant's system asks for reduced motion, nothing in the house style moves on its own; when it asks for reduced transparency, every surface is solid. (inferred)
+- **F-LOOK-4** The house style keeps one treatment for the consent view that it does not offer to mods. The consent mark stays the proof (F-APP-4). (V5)
 
 ## 3. Journeys
 

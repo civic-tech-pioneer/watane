@@ -55,7 +55,7 @@ Keep `[workspace]` empty and `[lib] crate-type = ["cdylib"]`.
 
 ## The page
 
-Use script files in ui/, with no inline script, CDN or other site.
+Use script files in ui/, with no inline script, CDN or other site; style with ui/drift.css and its rules.
 Load `/watane.js` before app.js. `watane.call("<iface>.<fn>", args)`
 returns a promise for the value or rejects with `code` and `message`.
 For a call without arguments, omit args or pass null.
