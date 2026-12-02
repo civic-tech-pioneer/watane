@@ -2458,7 +2458,11 @@ world exports the provider's `mods:<provider>/events` interface (a subscription,
 interface (an outlet). No state write is needed for the event to reach its pages; the fixture
 writes state only so its test can wait for `changed` (9.2 step 6). The fixtures `beacon` and
 `follow`, `tests/it/follow.rs`, and `tests/fixtures/mods/follow/tests/reemit.json` show it;
-the JSON contract also runs with `watane-dev test`.
+the JSON contract also runs with `watane-dev test`. The host integration test pins the full
+provider-to-importer-to-page path. The `watane-dev test` contract pins only the importer's
+subscription delivery and re-emission: its single-mod harness injects the provider event and
+does not serve a page. A multi-mod/page contract runner would require a new public dev interface;
+this pattern does not require one.
 
 ## 17. Needs from other subsystems
 
