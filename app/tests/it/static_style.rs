@@ -360,12 +360,12 @@ fn ac3_checkbox_and_radio_labels_are_32px_rows() {
     let (_, body) = rules(&css)
         .into_iter()
         .find(|(sel, _)| {
-            sel.starts_with("label:is(")
+            sel.starts_with("label:not(:has(p)):is(")
                 && sel.contains("[type=checkbox]")
                 && sel.contains("[type=radio]")
                 && sel.contains(":has(+")
         })
-        .expect("a rule for labels holding or preceding a checkbox or radio");
+        .expect("a rule for labels holding or preceding a checkbox or radio, never one that holds a `p` (the consent pick view stacks block content)");
     let decls: Vec<String> = body
         .split(';')
         .map(|d| d.split_whitespace().collect::<Vec<_>>().join(" "))

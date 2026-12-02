@@ -350,7 +350,7 @@ html.consent-view button { margin: .5rem; }
 html.consent-view :is(button, input, select) { line-height: 1.5; }
 
 /* A label that holds or precedes a checkbox or radio is a 32 px row. */
-label:is(:has(input:is([type=checkbox], [type=radio])), :has(+ input:is([type=checkbox], [type=radio]))) { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+label:not(:has(p)):is(:has(input:is([type=checkbox], [type=radio])), :has(+ input:is([type=checkbox], [type=radio]))) { display: flex; align-items: center; gap: 8px; min-height: 32px; }
 
 /* Last, so that nothing above overrides it. */
 @media (prefers-reduced-transparency: reduce) {
