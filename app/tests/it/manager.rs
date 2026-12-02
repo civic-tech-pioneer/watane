@@ -83,7 +83,10 @@ fn ac3_s39_menu_and_last_window_exit() {
     // settled registry before closing the manager too.
     let deadline = std::time::Instant::now() + TIMEOUT;
     while app.windows().iter().any(|w| w["label"] == "mod-desk") {
-        assert!(std::time::Instant::now() < deadline, "mod window stayed registered");
+        assert!(
+            std::time::Instant::now() < deadline,
+            "mod window stayed registered"
+        );
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert!(app.close_last("main").success());
