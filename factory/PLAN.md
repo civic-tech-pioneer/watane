@@ -47,7 +47,6 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
-- **Now: approve the v0.1.3 release** (tag pushed 2026-12-02 03:2x, run 46800509561 waits in the `release` environment; required reviewer: you). It ships the Linux archive that moves mod gates off the scarce macOS runners.
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
