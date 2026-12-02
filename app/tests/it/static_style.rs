@@ -413,8 +413,11 @@ fn declared(css: &str, sel: &str, prop: &str) -> Option<String> {
         .rev()
         .filter(|(s, _)| s.split(',').any(|s| s.trim() == sel))
         .find_map(|(_, body)| {
-            body.split(';')
-                .find_map(|d| d.trim().strip_prefix(key.as_str()).map(|v| v.trim().to_owned()))
+            body.split(';').find_map(|d| {
+                d.trim()
+                    .strip_prefix(key.as_str())
+                    .map(|v| v.trim().to_owned())
+            })
         })
 }
 
@@ -460,15 +463,17 @@ fn ac2_s275_identity_heading_is_the_h2_size() {
 fn ac3_s275_drop_message_on_a_solid_card_inside_a_full_scrim() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
-    assert_eq!(declared(&css, "#drop-target", "inset").as_deref(), Some("0"));
+    assert_eq!(
+        declared(&css, "#drop-target", "inset").as_deref(),
+        Some("0")
+    );
     assert_eq!(
         declared(&css, "#drop-target", "border"),
         None,
         "the ring is not the scrim's own border"
     );
     assert!(
-        declared(&css, "#drop-target::before", "border")
-            .is_some_and(|b| b.contains("dashed")),
+        declared(&css, "#drop-target::before", "border").is_some_and(|b| b.contains("dashed")),
         "the dashed ring is drawn by #drop-target::before"
     );
     assert!(
