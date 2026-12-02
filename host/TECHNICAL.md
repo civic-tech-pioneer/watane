@@ -1034,9 +1034,10 @@ nested calls:
    collect links are acyclic (4.2 step 8), so lock waits follow the link
    order and cannot deadlock. Calls into the same installed mod instance are
    serialized through return and state commit, including page calls and
-   subscription deliveries. A second call cannot interleave with a first
-   call's load, nested call, and save; see
-   `src/runtime/mod.rs::tests::ac6_concurrent_calls_into_one_mod_do_not_interleave`.
+   subscription deliveries. A second call cannot enter while the instance
+   mutex is held; `src/runtime/mod.rs::tests::ac6_wall_time_bounds_waiting_for_the_mod_lock`
+   pins this lock wait. Mod makers can rely on a load, nested call, and save
+   staying in one call before another call into that instance begins.
 3. New store; `set_fuel(ctx.fuel)`; deadline callback; instantiate from the
    `InstancePre`; call; `post_return`.
 4. On success: read the fuel left; commit the state transaction; append
