@@ -485,4 +485,9 @@ fn ac3_s275_drop_message_on_a_solid_card_inside_a_full_scrim() {
         Some("var(--surface)"),
         "an opaque card behind the message"
     );
+    assert_eq!(
+        declared(&css, "#drop-target::after", "z-index").as_deref(),
+        Some("-1"),
+        "the card paints under the message, not over it"
+    );
 }
