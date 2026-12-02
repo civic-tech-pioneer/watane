@@ -17,14 +17,6 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S274: upkeep: the S270 polish (#337 to #340)
-Sketched 2026-12-02 ~06:00 UTC by Deputy Scissors. Upkeep lane (watane has no slice in flight); exempt from the size rule. Builder codex (rule 3: S272 codex, S273 claude), reviewer claude. spec-check: spec-lint 0 errors on the diff since 12ddd934 (S270), no spec item changed since, 0 pairs judged.
-Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes an issue already fixed on main with its commit):
-1. #338 (core, first): the fake_claude unknown request_id test fails within a bounded time instead of hanging.
-2. #337: the app manager test uses `support::manage::no_window` instead of a duplicate.
-3. #339: host TECHNICAL 6.6 step 2 says only what the code serializes; the lock wait counts against wall time, as the code does.
-4. #340: host TECHNICAL 16's re-emit note names the pattern without planning prose.
-Touches: `host/` (TECHNICAL 6.6 and 16, the fake_claude test), `app/` tests, `tests/` support. No interface change.
 
 ## Suite time
 
