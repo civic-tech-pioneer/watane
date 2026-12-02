@@ -1145,11 +1145,15 @@ tag ruleset and the `release` environment's required reviewer (IN-28).
    `PATH` of the test.
 8. Linux: `package-linux` builds the three programs with `--release --locked` and packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at main. On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
 9. Release (the `release` job, tag runs only): `gh release create v<version>
-   --draft --title "watane <version>" --notes <text> <archive>
-   SHA256SUMS install.sh` (`GITHUB_TOKEN`, `--repo "$GITHUB_REPOSITORY"` since
-   there is no checkout), where `<text>` is the one-line command of 3.1, the
-   pinned line for this version, and a link to `install/TECHNICAL.md` 6.2 for
-   the Gatekeeper step, then `gh release edit
+   --draft --title "watane <version>" --notes-file release-notes.md
+   watane-<version>-aarch64-apple-darwin.tar.gz
+   watane-<version>-x86_64-unknown-linux-gnu.tar.gz SHA256SUMS install.sh`
+   (`GITHUB_TOKEN`, `--repo "$GITHUB_REPOSITORY"` since there is no checkout).
+   The macOS `SHA256SUMS` file receives the Linux archive's checksum line before
+   publication, so it holds exactly two lines, macOS first. The notes file has
+   the latest and pinned macOS install commands, the sentence that the Linux
+   archive is CLI only for mod CI and has no installer, and a link to
+   `install/TECHNICAL.md` 6.2 for the Gatekeeper step. Then `gh release edit
    v<version> --draft=false` as the last step, so that `latest/download`
    never serves a release with missing files. A failure before that leaves
    a draft, which no URL serves.
@@ -1481,6 +1485,7 @@ Q14.
 | The version cannot steer the download to another path or repository | the version check of 3.2 | INST-S-26 |
 | An uninstall or upgrade removes only what watane installs, whatever the receipt says | the rule of 8.5 | INST-S-27 |
 | No code of the build holds a token that can write to the repository; a release restores no cache; a hand run publishes nothing; a tag off `main` publishes nothing | four jobs, `persist-credentials: false`, no cache, no dispatch input; pull requests run only read-only package and gate jobs, while the tag publisher never runs attitudes code; the ancestor check against `refs/remotes/origin/main` (7.1, 7.2) for mistakes, and Q16's tag ruleset and `release` reviewer against a person who may push a tag | INST-S-29; Q16 is a setting, not testable here |
+| Not protected: a deliberate edit of `release.yml` that keeps the rule's text | INST-S-29 is a line check; Q16 reviews the workflow and controls tags and release approval | Q16; review of the workflow change |
 | The programs run only what is in the person's own folders | the archive's tree (4.2) | package test; 12.4 `otool` |
 
 **Trust in the download.** TLS to `github.com` (certificate checked by
