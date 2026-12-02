@@ -83,7 +83,7 @@ fn ac2_check_counter_mod_and_rejections() {
     assert_eq!(c, 0);
     assert_eq!(
         v["result"],
-        json!({"slug":"hello","version":"0.1.0","name":"Hello","page":true,"logic":true,"grants":["storage"],"exports":["mods:hello/api@0.1.0"],"events":["mods:hello/changes@0.1.0"],"collects":[],"calls":[],"subscriptions":[],"providers":[]})
+        json!({"slug":"hello","version":"0.1.0","name":"Hello","page":true,"logic":true,"judge":false,"grants":["storage"],"exports":["mods:hello/api@0.1.0"],"events":["mods:hello/changes@0.1.0"],"collects":[],"calls":[],"subscriptions":[],"providers":[]})
     );
     fs::write(dir.join("mod.toml"), "name = \"Hello\"\n").unwrap();
     let (c, v) = run(&dir, &["check", "--json"]);
@@ -498,11 +498,12 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
     assert_eq!(c, 0, "{v}");
     assert_eq!(v["ok"], true, "{v}");
     assert!(v["errors"].as_array().is_none_or(Vec::is_empty), "{v}");
+    assert_eq!(v["result"]["judge"], true, "{v}");
 }
 
 #[test]
 fn ac2_s241_wrong_judge_marks_get_pkg_message_and_the_fix() {
-    let fix = "Set judge in mod.toml to true only for a mod that calls a judge with the account judge and lists its host under [http] hosts, or remove the line";
+    let fix = "Set judge in mod.toml to true only for the mod that keeps the judge key, with its host under [http] hosts; a mod that uses a judge does not carry it: remove the line and import the judge mod's interface (watane-dev add)";
     let t = tempfile::tempdir().unwrap();
     let m = judge_mod(t.path(), "judge = \"yes\"\n");
     for (extra, msg) in [

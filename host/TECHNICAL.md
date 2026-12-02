@@ -1032,7 +1032,15 @@ nested calls:
 1. If `ctx.depth > limits.depth`: `limit`/`depth`.
 2. Lock the mod's call mutex (one call per mod at a time). The call and
    collect links are acyclic (4.2 step 8), so lock waits follow the link
-   order and cannot deadlock.
+   order and cannot deadlock. Calls into the same installed mod instance are
+   serialized through return and state commit, including page calls and
+   subscription deliveries. A second call cannot enter while the instance
+   mutex is held. The lock wait counts against the caller's wall-time limit.
+   `src/runtime/mod.rs::tests::ac6_wall_time_bounds_waiting_for_the_mod_lock`
+   pins the bounded wait; `tests/it/program/events.rs::ac1_validator_concurrent_commits_keep_page_order`
+   pins page order through the state commits. Mod makers can rely on a load,
+   nested call, and save staying in one call before another call into that
+   instance begins.
 3. New store; `set_fuel(ctx.fuel)`; deadline callback; instantiate from the
    `InstancePre`; call; `post_return`.
 4. On success: read the fuel left; commit the state transaction; append
@@ -2445,14 +2453,19 @@ HOST-F-42 and HOST-F-43, which stages 5 and 8 meet.
 | `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
-For the mods of other capabilities (C6 of the collective-stack ledger): an event reaches the
-subscribing mod's subscription export only, never that mod's pages (9.2 step 5, 8.5). For its
+The re-emit pattern for mods of other capabilities (C6 of the collective-stack
+ledger): an event reaches the subscribing mod's subscription export only,
+never that mod's pages (9.2 step 5, 8.5). For its
 pages to follow the event, the subscriber re-emits an event of its own from that export. Its
 world exports the provider's `mods:<provider>/events` interface (a subscription, with
 `deps.json` naming the provider and the `Subscribe` grant) and imports its own `events`
 interface (an outlet). No state write is needed for the event to reach its pages; the fixture
 writes state only so its test can wait for `changed` (9.2 step 6). The fixtures `beacon` and
-`follow` and `tests/it/follow.rs` show it.
+`follow`, `tests/it/follow.rs`, and `tests/fixtures/mods/follow/tests/reemit.json` show it;
+the JSON contract also runs with `watane-dev test`. The host integration test pins the full
+provider-to-importer-to-page path. The `watane-dev test` contract pins only the importer's
+subscription delivery and re-emission: its single-mod harness injects the provider event and
+does not serve a page.
 
 ## 17. Needs from other subsystems
 
@@ -3305,20 +3318,22 @@ LAN or link-local; the participant must block such names in her network list.
 Not protected (spec §6): the shell grant's network allowlist names a host,
 not a port, TLS SNI or HTTP Host header. A listed host may be used with any
 of those values.
-Known limit #262: HTTPS to a listed domain can fail certificate verification
-inside the macOS sandbox, after the sandboxed command reaches that domain.
-Cause, as far as CI shows (S244, `probe (macos-26)` run 46660523000): inside
-the sandbox `/usr/bin/curl` (LibreSSL) reads `/etc/ssl/cert.pem` and the
-sandbox's proxy passes example.com's real certificate through (the same issuer
-as outside), yet verification fails with that bundle (`--cacert` of a copy too)
-and with the Security-framework backend (`Invalid certificate chain`); outside
-the sandbox the runner's `curl` gets 200. The likely cause, not yet shown by an
-unsandboxed `/usr/bin/curl --cacert` control, is that the bundle alone does not
-complete the chain and Apple's curl completes it through the system trust
-service (`trustd` or the system root keychain), which the sandbox does not reach.
-Opening that service to sandboxed commands would loosen the Sandbox boundary, so
-the host does not; the probe's darwin-only `listed curl diagnostics` case prints
-the evidence on each run and never fails it.
+On macOS, certificate verification for HTTPS to a listed domain can use the
+system trust store. Apple's curl reads `/etc/ssl/cert.pem`, which lacks some
+roots, then asks the mach service `com.apple.TrustEvaluationAgent` to complete
+evaluation. For a shell grant with a nonempty `allowedDomains`, the host writes
+`sandbox.network.allowMachLookup: ["com.apple.TrustEvaluationAgent"]`. With an
+empty list it writes no extra mach lookup; the setting has no effect on Linux.
+The CI probe requires verified HTTPS to `example.com` to return 200. The
+darwin-only `listed curl diagnostics` case still prints evidence on each run.
+Not protected (spec §6, unmeasured): with a nonempty domain list, the system
+trust service `com.apple.TrustEvaluationAgent` runs outside the Seatbelt
+profile and sandbox proxy. It may fetch AIA `caIssuers` and OCSP URLs named in
+a certificate it evaluates. Such a URL can name any host, not only a CA host;
+the participant's domain list may not confine that fetch. The human accepted
+this residual for #262 on 2026-12-01. The S266 `security verify-cert` probe
+did not measure it: inside the sandbox that command failed with -26276 before
+completing trust evaluation.
 The CI probe also runs two negative cases on both systems. `unlisted curl`
 (A3.4): sandboxed `curl` to `https://example.org/`, which the probe's list
 omits, must not complete a TLS handshake with that host (no `SSL connection
@@ -3337,6 +3352,11 @@ characters of the tool results (the diagnostics case: all of them), with
 `srt.<token>`, a proxy URL's user part and `Proxy-Authorization:` values
 replaced by `<redacted>`.
 The probe sees listener arrivals until it shuts down.
+Accepted risk (S244 review R1.2, deputy): each egress case first runs its
+command unsandboxed and waits a fixed time for the listener to count an
+arrival; if the runner delays accepting or handling that connection past the
+wait, the control fails and the probe fails falsely (never passes falsely).
+A rerun tells the two apart.
 
 **Protected paths.** The host's `--settings=` denies `Edit`, `Write` and
 `NotebookEdit` on Claude Code's own protected list and on `.git/**`,

@@ -123,7 +123,7 @@ function judgeView(mod, entry) {
   const section = element('div', '', entry, 'grants judge');
   element('div', 'Judge key', section, 'label');
   const {kept, hosts} = mod.judge;
-  if (hosts.length) element('p', `This provider can reach: ${hosts.join(', ')}.`, section, 'hint');
+  if (hosts.length) element('p', `This mod can reach: ${hosts.join(', ')}.`, section, 'hint');
   if (kept) {
     element('p', `A key is kept for ${mod.judge.origin}.`, section, 'judge-kept');
     if (hosts.length) button(section, 'Replace key', 'judge-replace', () => { editor.hidden = false; origin.focus(); });
@@ -132,10 +132,10 @@ function judgeView(mod, entry) {
   if (!hosts.length) {
     const hasClaude = mod.grants.some(grant => grant.granted && ['claude-code', 'claude-code-shell'].includes(grant.kind));
     const hasHttp = mod.grants.some(grant => grant.granted && grant.kind === 'http');
-    const missing = [!mod.judge.declared && !hasClaude && 'permission to use Claude Code', !hasHttp && 'permission to connect to a judge'].filter(Boolean);
+    const missing = [!mod.judge.declared && !hasClaude && 'a judge mark (judge = true in its mod.toml) or permission to use Claude Code', !hasHttp && 'permission to connect to a judge'].filter(Boolean);
     element('p', missing.length
-      ? `To replace the key, this provider needs ${missing.join(' and ')}.`
-      : 'No judge address is available for this provider.', section, 'hint');
+      ? `To replace the key, this mod needs ${missing.join(' and ')}.`
+      : 'No judge address is available for this mod.', section, 'hint');
     return;
   }
 
@@ -187,7 +187,7 @@ function judgeView(mod, entry) {
       if (current !== revision) return;
       const host = result.origin.slice('https://'.length);
       if (!hosts.includes(host)) {
-        feedback.textContent = `This provider cannot reach ${result.origin}. Choose one of the addresses this provider can reach (${hosts.join(', ')}). The port must match too.`;
+        feedback.textContent = `This mod cannot reach ${result.origin}. Choose one of the addresses this mod can reach (${hosts.join(', ')}). The port must match too.`;
         return;
       }
       parsed = result.origin;

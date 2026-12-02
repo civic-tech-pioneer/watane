@@ -209,6 +209,21 @@ fn prebuilt_recommendations() -> Fixture {
 }
 
 #[test]
+fn s270_importer_reemit_contract_runs_with_watane_dev_test() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/follow");
+    let (code, report) = in_process::dev(
+        &dir,
+        &["test", "--json"],
+        &[("WATANE_DEV_CACHE", Some(temp.path().as_os_str()))],
+    );
+    assert_eq!(code, 0, "{report}");
+    assert_eq!(report["result"]["contract"]["files"], 1);
+    assert_eq!(report["result"]["contract"]["passed"], 1);
+    assert_eq!(report["result"]["contract"]["failed"], 0);
+}
+
+#[test]
 fn ac1_s11_fake_answers_provider_call() {
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");

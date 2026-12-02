@@ -4,11 +4,18 @@ on:
   push:
     tags: ['v[0-9]+.[0-9]+.[0-9]+*']
   workflow_dispatch: {}
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
 jobs:
   package-macos:
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: macos-15
     permissions:
       contents: read
@@ -69,9 +76,62 @@ jobs:
           path: dist-out/
           if-no-files-found: error
 
+  package-linux:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      RUSTUP_TOOLCHAIN: stable
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build programs
+        run: cargo build --release --locked -p watane-host -p watane-dev -p watane-node
+      - name: Package Linux archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("host/Cargo.toml", "rb"))["package"]["version"])')
+          install/package.sh x86_64-unknown-linux-gnu "$version" dist-linux/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-release
+          path: dist-linux/
+          if-no-files-found: error
+
+  test-linux-archive:
+    if: ${{ github.event_name != 'push' }}
+    runs-on: ubuntu-latest
+    needs: package-linux
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-release
+          path: dist-linux/
+      - name: Run attitudes gate from release archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist-linux
+          sha256sum --check SHA256SUMS
+          archive=$(find . -maxdepth 1 -name 'watane-*-x86_64-unknown-linux-gnu.tar.gz' -print -quit)
+          test -n "$archive"
+          tar -xzf "$archive"
+          cd ..
+          bundle=$(find dist-linux -maxdepth 1 -type d -name 'watane-*-x86_64-unknown-linux-gnu' -print -quit)
+          test -n "$bundle"
+          git clone --depth 1 --branch main https://github.com/civic-tech-pioneer/attitudes.git attitudes
+          cd attitudes
+          rustup target add wasm32-wasip2 --toolchain stable
+          "$GITHUB_WORKSPACE/$bundle/bin/watane-dev" doctor
+          "$GITHUB_WORKSPACE/$bundle/bin/watane-dev" test
+
   release:
     runs-on: ubuntu-latest
-    needs: package-macos
+    needs: [package-macos, package-linux]
     if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}
     environment: release
     permissions:
@@ -81,6 +141,10 @@ jobs:
         with:
           name: macos-release
           path: dist-out/
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-release
+          path: dist-linux/
       - name: Upload draft and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -95,7 +159,9 @@ jobs:
           curl -fsSL https://github.com/civic-tech-pioneer/watane/releases/latest/download/install.sh | sh
           \`\`\`
 
-          This version:
+          The Linux archive is CLI only, for mod CI; it has no Linux installer.
+
+          This version (macOS, Apple silicon):
 
           \`\`\`sh
           curl -fsSL https://github.com/civic-tech-pioneer/watane/releases/download/v${version}/install.sh | sh
@@ -103,11 +169,13 @@ jobs:
 
           [Opening the app with Gatekeeper](https://github.com/civic-tech-pioneer/watane/blob/v${version}/install/TECHNICAL.md#62-the-text).
           EOF
+          cat dist-linux/SHA256SUMS >> dist-out/SHA256SUMS
           prerelease=false
           [[ $version != *-* ]] || prerelease=true
           gh release create "$GITHUB_REF_NAME" \
             --repo "$GITHUB_REPOSITORY" --draft --title "watane $version" \
             --notes-file release-notes.md --prerelease="$prerelease" \
             "dist-out/watane-$version-aarch64-apple-darwin.tar.gz" \
+            "dist-linux/watane-$version-x86_64-unknown-linux-gnu.tar.gz" \
             dist-out/SHA256SUMS dist-out/install.sh
           gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false

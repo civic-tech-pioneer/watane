@@ -24,9 +24,33 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../template/tests/counter.json"),
     ),
     ("ui/app.js", include_str!("../template/ui/app.js")),
+    ("ui/drift.css", include_str!("../template/ui/drift.css")),
+    (
+        "ui/fonts/Geist-OFL.txt",
+        include_str!("../template/ui/fonts/Geist-OFL.txt"),
+    ),
+    (
+        "ui/fonts/SpaceMono-OFL.txt",
+        include_str!("../template/ui/fonts/SpaceMono-OFL.txt"),
+    ),
     ("ui/index.html", include_str!("../template/ui/index.html")),
     ("wit/deps/watane-host/host.wit", watane_host::HOST_WIT),
     ("wit/world.wit", include_str!("../template/wit/world.wit")),
+];
+/// The house style's fonts, copied byte for byte (TECHNICAL 4.2).
+const FONTS: &[(&str, &[u8])] = &[
+    (
+        "ui/fonts/Geist.woff2",
+        include_bytes!("../template/ui/fonts/Geist.woff2"),
+    ),
+    (
+        "ui/fonts/SpaceMono-Bold.woff2",
+        include_bytes!("../template/ui/fonts/SpaceMono-Bold.woff2"),
+    ),
+    (
+        "ui/fonts/SpaceMono-Regular.woff2",
+        include_bytes!("../template/ui/fonts/SpaceMono-Regular.woff2"),
+    ),
 ];
 pub fn render(text: &str, slug: &Slug) -> String {
     let title = slug.to_string().replace('-', " ");
@@ -90,6 +114,9 @@ pub fn new_mod(dir: &Path, slug: &str) -> Result<NewReport, Problem> {
             fs::create_dir_all(path.parent().expect("template paths have a parent"))?;
             fs::write(path, render(text, &slug))?;
         }
+        for (name, bytes) in FONTS {
+            fs::write(dir.join(name), bytes)?;
+        }
         Ok(())
     };
     if let Err(e) = write() {
@@ -99,7 +126,16 @@ pub fn new_mod(dir: &Path, slug: &str) -> Result<NewReport, Problem> {
     Ok(NewReport {
         slug: slug.to_string(),
         dir: dir.canonicalize().map_err(Problem::internal)?,
-        files: FILES.iter().map(|(name, _)| (*name).to_string()).collect(),
+        files: {
+            let mut files: Vec<String> = FILES
+                .iter()
+                .map(|(name, _)| *name)
+                .chain(FONTS.iter().map(|(name, _)| *name))
+                .map(str::to_string)
+                .collect();
+            files.sort();
+            files
+        },
     })
 }
 /// Install dev-owned instructions alongside a release's data.

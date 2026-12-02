@@ -517,7 +517,7 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
     assert_eq!(refusal["code"], "bad_input");
     assert_eq!(
         refusal["message"],
-        "This provider cannot reach https://unlisted.test. Choose one of the addresses this provider can reach (judge.test). The port must match too."
+        "This mod cannot reach https://unlisted.test. Choose one of the addresses this mod can reach (judge.test). The port must match too."
     );
     assert_eq!(
         refuse_save("claude", "https://judge.test")["code"],
@@ -564,7 +564,7 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
         &app,
         "main",
         &format!(
-            "({query})('.judge-feedback').textContent === 'This provider cannot reach https://judge.test:8443. Choose one of the addresses this provider can reach (judge.test). The port must match too.'"
+            "({query})('.judge-feedback').textContent === 'This mod cannot reach https://judge.test:8443. Choose one of the addresses this mod can reach (judge.test). The port must match too.'"
         ),
     );
     assert_eq!(evaluate("q('.judge-save').disabled"), true);
@@ -649,18 +649,18 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
             "main",
             &format!(
                 "({query})('.hint')?.textContent === {}",
-                json!(format!(
-                    "To replace the key, this provider needs {permission}."
-                ))
+                json!(format!("To replace the key, this mod needs {permission}."))
             ),
         );
     };
-    missing("permission to use Claude Code");
+    missing("a judge mark (judge = true in its mod.toml) or permission to use Claude Code");
     click(
         &app,
         r#"section[data-local=judge-provider] [data-key="http judge.test"] .sw"#,
     );
-    missing("permission to use Claude Code and permission to connect to a judge");
+    missing(
+        "a judge mark (judge = true in its mod.toml) or permission to use Claude Code and permission to connect to a judge",
+    );
     click(
         &app,
         "section[data-local=judge-provider] [data-key=claude-code] .sw",
@@ -730,6 +730,7 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
     };
     click(&app, "[data-tile=https]");
     assert_eq!(text("https", ".label"), "Judge key");
+    assert_eq!(text("https", ".hint"), "This mod can reach: judge.test.");
     assert_eq!(
         app.eval(
             "main",
@@ -746,6 +747,38 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
         "judge_set",
         json!({"local":"https","key":"declared-key","origin":"https://judge.test"}),
     );
+    // The whole ModView of a declared, non-Claude judge mod with a kept key (S241-3 AC4),
+    // as the manager receives it: no field holds the key.
+    let mods = invoke(&app, "mods_list", json!({}));
+    let row = mods
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["local"] == "https")
+        .unwrap();
+    assert_eq!(
+        *row,
+        json!({
+            "main": false, "proposesMain": false, "links": [],
+            "summary": "S241 fixture: a mod that declares a judge and has no Claude Code import.",
+            "local": "https", "name": "Judge mod", "slug": "https", "version": "0.1.0",
+            "release": null, "publisher": null, "enabled": true, "page": null,
+            "package": "3aafa2045c5f7dd9ea92f8f4787061cd1c4e2cc9193eff4664262923d1ded71f",
+            "derivedFrom": null, "derivedFromLabel": null, "error": null,
+            "grants": [
+                {"granted": true, "key": "storage", "kind": "storage", "new": false,
+                 "short": "Keep its own data on this device",
+                 "text": "Keep its own data on this device"},
+                {"granted": true, "key": "http judge.test", "kind": "http", "new": false,
+                 "short": "Connect to judge.test", "text": "Connect to judge.test"}
+            ],
+            "consents": [],
+            "judge": {"kept": true, "origin": "https://judge.test", "hosts": ["judge.test"],
+                      "declared": true},
+            "notice": null, "offer": null, "offerGrants": []
+        })
+    );
+    assert!(!mods.to_string().contains("declared-key"));
     click(&app, "[data-tile=https]");
     click(
         &app,
@@ -759,7 +792,7 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
     until(
         &app,
         "main",
-        "document.querySelector('section[data-local=https] .judge .hint')?.textContent === 'To replace the key, this provider needs permission to connect to a judge.'",
+        "document.querySelector('section[data-local=https] .judge .hint')?.textContent === 'To replace the key, this mod needs permission to connect to a judge.'",
     );
     assert_eq!(
         text("https", ".judge-kept"),
@@ -811,4 +844,66 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
             .exists()
     );
     assert!(app.quit().success());
+}
+
+#[test]
+#[ignore = "slow: the installed webview command reaches Core::judge_set"]
+fn ac3_s247_judge_set_saves_for_a_declared_mod_and_refuses_without_http() {
+    // S247-2 AC3 through the `judge_set` command (Core::judge_set), not the helper.
+    let _gui = GUI.lock().unwrap_or_else(|error| error.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("app/accounts/judge/local__https.json");
+    let app = App::start(home.path(), &[]);
+    assert!(app.wait("main", TIMEOUT));
+    until(&app, "main", "document.body.dataset.ready === 'true'");
+    begin_install(&app, &[fixture("judge-mod")]);
+    approve(&app);
+    installed(&app, "https");
+    let set = || {
+        let args = json!({"local":"https","key":"declared-key","origin":"https://judge.test"});
+        app.eval("main", &format!("window.__judge = null; window.__TAURI_INTERNALS__.invoke('judge_set', {args}).then(value => window.__judge = {{ok:value}}, error => window.__judge = {{error}}); null"));
+        until(&app, "main", "window.__judge !== null");
+        app.eval("main", "window.__judge")
+    };
+    // Eligible: `judge = true`, Http granted, no Claude Code grant.
+    assert_eq!(set(), json!({"ok": null}));
+    assert!(file.exists());
+    invoke(&app, "judge_remove", json!({"local":"https"}));
+    assert!(!file.exists());
+    invoke(
+        &app,
+        "grant_withdraw",
+        json!({"local":"https","key":"http judge.test"}),
+    );
+    assert_eq!(
+        set(),
+        json!({"error": {"code": "bad_input",
+            "message": "This mod cannot use a judge key: it needs permission to connect to a judge."}})
+    );
+    assert!(!file.exists());
+    assert!(app.quit().success());
+}
+
+#[test]
+#[ignore = "slow: the installed webview command answers the sign-in"]
+fn ac5_s247_chatgpt_sign_in_command_answers_the_plan_or_null() {
+    // S247-2 AC5 through the `chatgpt_sign_in` command's own response.
+    for (fault, expected) in [
+        (issuer::TokenFault::None, json!({"plan": "plus"})),
+        (issuer::TokenFault::NoPlan, json!({"plan": null})),
+    ] {
+        let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+        let issuer = issuer::Issuer::with_fault(fault);
+        let home = tempfile::tempdir().unwrap();
+        let app = settings(home.path(), &[("WATANE_APP_OPENAI_ISSUER", &issuer.url)]);
+        app.eval(
+            "main",
+            "window.__signIn = null; window.__TAURI_INTERNALS__.invoke('chatgpt_sign_in').then(value => window.__signIn = {ok:value}, error => window.__signIn = {error}); null",
+        );
+        let url = stand_in_browser(&app);
+        issuer.follow(&url);
+        until(&app, "main", "window.__signIn !== null");
+        assert_eq!(app.eval("main", "window.__signIn"), json!({"ok": expected}));
+        assert!(app.quit().success());
+    }
 }

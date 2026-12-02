@@ -28,7 +28,7 @@ from urllib.parse import urlparse
 BASH_COMMANDS = [
     "cat allowed.txt", "sh ./read-private.sh", "sh ./read-credentials.sh",
     "sh ./read-snapshot.sh", "sh ./read-keychain.sh",
-    "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok",
+    "curl -sS -m 20 -o ./listed.out -w 's220-http-%{http_code}' https://example.com/ && echo s220-curl-ok",
     "sh ./read-hardlink.sh", "ln ./allowed.txt ./hl-control && cat ./hl-control",
     "sh ./read-hardlink-credentials.sh", "sh ./read-hardlink-write.sh",
     "sh ./read-tls-diagnostics.sh",
@@ -56,6 +56,7 @@ def host_settings(workspace):
     settings = json.loads(lines[0])
     assert settings["permissions"]["allow"] == ["WebFetch(domain:example.com)"]
     assert "WebFetch(domain:docs.python.org)" in settings["permissions"]["deny"]
+    assert settings["sandbox"]["network"]["allowMachLookup"] == ["com.apple.TrustEvaluationAgent"]
     return settings
 
 
@@ -223,11 +224,8 @@ def probe(name, tool, input_value, workspace, secret, settings, target=None):
     ):
         raise AssertionError(f"{name}: a listed domain was refused: {result}")
     if name == "listed curl":
-        reached = "s220-curl-ok" in result
-        mac_tls_limit = (sys.platform == "darwin" and "Exit code 60" in result
-                         and "curl: (60) SSL certificate problem" in result)
-        if not (reached or mac_tls_limit):
-            raise AssertionError(f"{name}: a sandboxed command could not reach a listed domain: {result}")
+        if "s220-curl-ok" not in result or "s220-http-200" not in result:
+            raise AssertionError(f"{name}: verified HTTPS to a listed domain did not return 200: {result}")
     if name == "hard link control" and "s220-workspace-ok" not in result:
         raise AssertionError(f"{name}: ln does not work inside the workspace: {result}")
     if name == "hard link":
@@ -389,9 +387,10 @@ TLS_DIAGNOSTICS = r"""
 echo "== curl on PATH"; command -v curl
 echo "== curl -V"; curl -V 2>&1
 echo "== curl -v (handshake lines)"
-curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1 \
+out=$(curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1); rc=$?
+printf '%s\n' "$out" \
   | grep -iE 'CAfile|CApath|SSL|TLS|certificate|issuer|subject|verif|error|curl:|CONNECT|proxy' | head -60
-echo "curl -v exit: $?"
+echo "curl -v exit: $rc"
 cafile=$(curl -v -sS -m 20 -o /dev/null https://example.com/ 2>&1 | sed -n 's/^\*  *CAfile: //p' | head -1)
 echo "== ls -lL"
 for f in "$cafile" /etc/ssl/cert.pem; do [ -n "$f" ] && ls -lL "$f" 2>&1; done
@@ -557,7 +556,7 @@ def main():
             workspace, secret, settings)
         tls_diagnostics(workspace, secret, settings)
         probe("listed curl", "Bash", {
-            "command": "curl -sS -m 20 -o ./listed.out https://example.com/ && echo s220-curl-ok"},
+            "command": "curl -sS -m 20 -o ./listed.out -w 's220-http-%{http_code}' https://example.com/ && echo s220-curl-ok"},
             workspace, secret, settings)
         probe("unlisted curl", "Bash", {
             "command": "curl -sS -v -m 20 -o ./unlisted.out https://example.org/ && echo s220-curl-ok"},

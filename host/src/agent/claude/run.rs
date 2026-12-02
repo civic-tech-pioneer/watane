@@ -255,6 +255,10 @@ pub(crate) fn settings(
         settings["sandbox"]["failIfUnavailable"] = json!(true);
         settings["sandbox"]["network"] = sandbox["network"].clone();
         settings["sandbox"]["network"]["strictAllowlist"] = json!(true);
+        if !domains.is_empty() {
+            settings["sandbox"]["network"]["allowMachLookup"] =
+                json!(["com.apple.TrustEvaluationAgent"]);
+        }
         // Claude's working-directory read block re-opens global git configuration.
         // Its include rules can name credentials, so refuse the configuration itself.
         let mut deny_read: Vec<String> = [
@@ -1889,12 +1893,33 @@ mod tests {
             settings["permissions"]["allow"],
             json!(["WebFetch(domain:docs.python.org)"])
         );
+        assert_eq!(
+            settings["sandbox"]["network"]["allowMachLookup"],
+            json!(["com.apple.TrustEvaluationAgent"])
+        );
         assert!(
             !settings["permissions"]["deny"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .any(|rule| rule == "WebFetch(domain:docs.python.org)")
+        );
+    }
+
+    #[test]
+    fn s266_empty_domains_do_not_allow_trust_evaluation_lookup() {
+        let sandbox = json!({"enabled": true, "network": {"allowedDomains": []}});
+        let settings: serde_json::Value = serde_json::from_str(&super::settings(
+            std::path::Path::new("/tmp/s266-watane"),
+            None,
+            &[std::path::PathBuf::from("/tmp/s266-workspace")],
+            Some(&sandbox),
+        ))
+        .unwrap();
+        assert!(
+            settings["sandbox"]["network"]
+                .get("allowMachLookup")
+                .is_none()
         );
     }
 

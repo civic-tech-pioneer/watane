@@ -17,11 +17,14 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 
-### S247: upkeep: app follow-ups from S238 and S241, the judge mark's narrowed meaning, the probe's exit label
-
-Sketched 2026-12-01 ~15:55 UTC by Deputy Rock. Builder claude (rule 3: S245 and S246 were codex), reviewer codex. Upkeep lane; exempt from size. Its outcomes are each issue's check. spec-check: not run (upkeep; the spec edits are the wording #304 and #314 give).
-Issues: #314 (spec: the `judge = true` mark is for the one mod that keeps a judge key, the human's D005 narrowing; pkg 4.2, app 19.4 and 16 Q13; `watane-dev check` JSON reports the mark; the AGENTS.md that `watane-dev new` writes says it is for the key holder only), #313 (judge key section tests and words for a non-Claude mod), #302, #303 (the plan diagnostic and `{plan:null}` asserts), #304 (app 19.1 step 5 records the accepted claim-name diagnostic), #317 (the probe's curl exit label; record the listener race in host 19.3). The PR body lists `Fixes #n` for each it fixes.
-Touches: `app/` (judge section, chatgpt sign-in tests), `pkg/TECHNICAL.md` 4.2, `app/TECHNICAL.md` 19.1, 19.4 and 16, `dev/` (check JSON and the `new` template's AGENTS.md), `.github/scripts/s220-claude-probe.py`, `host/TECHNICAL.md` 19.3. #262 is not in it: it waits on the human.
+### S274: upkeep: the S270 polish (#337 to #340)
+Sketched 2026-12-02 ~06:00 UTC by Deputy Scissors. Upkeep lane (watane has no slice in flight); exempt from the size rule. Builder codex (rule 3: S272 codex, S273 claude), reviewer claude. spec-check: spec-lint 0 errors on the diff since 12ddd934 (S270), no spec item changed since, 0 pairs judged.
+Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes an issue already fixed on main with its commit):
+1. #338 (core, first): the fake_claude unknown request_id test fails within a bounded time instead of hanging.
+2. #337: the app manager test uses `support::manage::no_window` instead of a duplicate.
+3. #339: host TECHNICAL 6.6 step 2 says only what the code serializes; the lock wait counts against wall time, as the code does.
+4. #340: host TECHNICAL 16's re-emit note names the pattern without planning prose.
+Touches: `host/` (TECHNICAL 6.6 and 16, the fake_claude test), `app/` tests, `tests/` support. No interface change.
 
 ## Suite time
 
@@ -44,8 +47,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
-- **#262, HTTPS inside the macOS shell-grant sandbox fails certificate verification** (S244 found the likely cause: Apple curl completes the chain through the system trust service, which the sandbox does not reach). Options: (a) keep the known limit (host 19.3 records it; recommended now); (b) open the trust service to sandboxed commands in the shell grant's macOS settings, with the keychain and outside-read probes still required to hold (loosens the Sandbox boundary; undo is one setting); (c) the host supplies a CA bundle via SSL_CERT_FILE (new host mechanism, OpenSSL-style tools only). Asked 2026-12-01.
-
+- **Now: approve the v0.1.3 release** (tag pushed 2026-12-02 03:2x, run 46800509561 waits in the `release` environment; required reviewer: you). It ships the Linux archive that moves mod gates off the scarce macOS runners.
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
@@ -79,6 +81,11 @@ that subsystem's next slice a test-cost slice.
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+
+- **2026-12-01 ~20:20 UTC, the human: mod gates may build on Linux.** "as long as the tests are still ran, and the releases still work on macOS, it's fine for me to build on linux". S267 ships a Linux build of the command-line programs; the factory-ci template then runs mod gates on `ubuntu-latest`.
+- **2026-12-01 ~21:20 CET, the human (relayed by the sync session): #262 option 1.** "Yeah, that go with this. This is most likely the most user-friendly in what they expect. We can always narrow down the security later on as well." Allow the mach service `com.apple.TrustEvaluationAgent` in the shell grant's sandbox when `allowedDomains` is non-empty: S266.
+- **2026-12-01 ~21:20 CET, the human: a vault mod, held for co-design.** "I think that we need an environment variable mod or some kind of secure configuration mod. Maybe that's more generic. This mod can come with policies of mapping who, which mods, and query what keys. So then we can inject environment variables as a particular key, And grant certain mods the privilege of querying that. Maybe this vault can be called 'vault'. Probably worth a session to co-design this one." The sync session co-designs it with the human; it may generalise the judge key (S241, D005). Sketch no further judge-key or secret-handling work until the vault design lands; slices in flight continue.
+- **2026-12-01 ~19:55 UTC, the human (relayed by the sync session): #262 is not (a).** "This does deserve some research. I would like to be able to do web searches and web fetches, and HTTPS is almost universal for websites... do some research on what could be the root cause there. I make some proposals for how we could fix it in a way that is simple and doesn't weaken our security model too much. And by too much, I mean also with respect to what the user configures, right? If they want to have this kind of access, we should not prevent them from having that access. It's up to them." The sync session researches the root cause and brings proposals to the human; no #262 slice until then.
 
 - **2026-12-01, the human (relayed by the sync session, to Deputy Rock): D005 narrowed; judges go through a Jev mod.** "Shouldn't this just have been handled by a judge capability with a WIT interface contract that we give a grant on?" and "I was thinking more in terms of a Jev mod, so that we didn't have to change the host than then other mods can be granted access to the Jev mod." So: a Jev mod (e.g. `mods:jev`, likely in agentic-harness beside the claude-code provider) is the only mod that holds the judge key (host account `judge`, host 19.4 unchanged) and exports a `judge` interface; consumers (deliberation now, later the checked claude-code provider) import `mods:jev/judge` with the existing `Call { interface, provider }` grant (pkg 4.5). Host unchanged. D005's `judge = true` mark stays, narrowed to the key-holding mod; S241 merges as built, the Jev mod being its non-Claude case. The collective-stack ledger (C7, D10, P11, a new Jev-mod part with its public `judge` WIT contract, Door C) is reworked by decompose.
 

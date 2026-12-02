@@ -333,3 +333,89 @@ fn ac1_a_link_among_the_inputs_is_refused() {
     assert!(out.stderr.contains("link"), "{out:?}");
     assert!(!out_dir.path().join(archive_name(V)).exists());
 }
+
+#[test]
+fn ac1_linux_archive_contains_cli_without_app() {
+    let co = Checkout::new(V, &["serde-1.0.0"]);
+    fs::remove_dir_all(co.path("target/release/bundle")).expect("remove mac app");
+    let out = tempfile::tempdir().expect("out");
+    let result = Command::new("/bin/sh")
+        .arg(co.path("install/package.sh"))
+        .args(["x86_64-unknown-linux-gnu", V])
+        .arg(out.path())
+        .output()
+        .expect("pack Linux");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let archive = out
+        .path()
+        .join(format!("watane-{V}-x86_64-unknown-linux-gnu.tar.gz"));
+    let top = format!("watane-{V}-x86_64-unknown-linux-gnu");
+    let mut expected = [
+        "",
+        "/VERSION",
+        "/bin",
+        "/bin/watane",
+        "/bin/watane-dev",
+        "/bin/watane-node",
+        "/share",
+        "/share/watane",
+        "/share/watane/VERSION",
+        "/share/watane/install.sh",
+        "/share/watane-dev",
+        "/share/watane-dev/vendor",
+        "/share/watane-dev/vendor/serde-1.0.0",
+        "/share/watane-dev/vendor/serde-1.0.0/Cargo.toml",
+    ]
+    .iter()
+    .map(|suffix| format!("{top}{suffix}"))
+    .collect::<Vec<_>>();
+    expected.sort();
+    assert_eq!(listing(&archive), expected);
+    let extracted = tempfile::tempdir().expect("extracted");
+    extract(&archive, extracted.path());
+    let tree = extracted.path().join(top);
+    assert_eq!(
+        fs::read_to_string(tree.join("VERSION")).expect("top version"),
+        format!("{V}\n")
+    );
+    assert_eq!(
+        fs::read_to_string(tree.join("share/watane/VERSION")).expect("share version"),
+        format!("{V}\n")
+    );
+    for name in ["watane", "watane-dev", "watane-node"] {
+        let mode = fs::metadata(tree.join("bin").join(name))
+            .expect("binary")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o111, 0o111, "{name} is executable");
+    }
+    let sums = fs::read_to_string(out.path().join("SHA256SUMS")).expect("sums");
+    assert_eq!(
+        sums,
+        format!(
+            "{}  {}\n",
+            sha256(&fs::read(&archive).expect("archive")),
+            archive.file_name().unwrap().to_string_lossy()
+        )
+    );
+}
+
+#[test]
+fn ac2_unknown_package_target_is_refused_without_archive() {
+    let co = Checkout::new(V, &["serde-1.0.0"]);
+    let out = tempfile::tempdir().expect("out");
+    let destination = out.path().join("release");
+    let result = Command::new("/bin/sh")
+        .arg(co.path("install/package.sh"))
+        .args(["x86_64-unknown-freebsd", V])
+        .arg(&destination)
+        .output()
+        .expect("pack unsupported target");
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("x86_64-unknown-freebsd"));
+    assert!(!destination.exists());
+}

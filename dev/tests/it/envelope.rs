@@ -52,6 +52,12 @@ fn ac1_new_counter_template_envelope() {
         "mod.toml",
         "tests/counter.json",
         "ui/app.js",
+        "ui/drift.css",
+        "ui/fonts/Geist-OFL.txt",
+        "ui/fonts/Geist.woff2",
+        "ui/fonts/SpaceMono-Bold.woff2",
+        "ui/fonts/SpaceMono-OFL.txt",
+        "ui/fonts/SpaceMono-Regular.woff2",
         "ui/index.html",
         "wit/deps/watane-host/host.wit",
         "wit/world.wit",
@@ -78,7 +84,7 @@ fn ac1_new_counter_template_envelope() {
     walk(&root, &root, &mut actual);
     actual.sort();
     assert_eq!(actual, files);
-    for file in &actual {
+    for file in actual.iter().filter(|f| !f.ends_with(".woff2")) {
         assert!(!fs::read_to_string(root.join(file)).unwrap().contains("{{"));
     }
     assert_eq!(
@@ -228,6 +234,12 @@ fn ac1_ac3_public_reports_are_typed() {
             "mod.toml",
             "tests/counter.json",
             "ui/app.js",
+            "ui/drift.css",
+            "ui/fonts/Geist-OFL.txt",
+            "ui/fonts/Geist.woff2",
+            "ui/fonts/SpaceMono-Bold.woff2",
+            "ui/fonts/SpaceMono-OFL.txt",
+            "ui/fonts/SpaceMono-Regular.woff2",
             "ui/index.html",
             "wit/deps/watane-host/host.wit",
             "wit/world.wit"

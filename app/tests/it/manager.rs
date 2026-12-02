@@ -78,6 +78,10 @@ fn ac3_s39_menu_and_last_window_exit() {
     assert!(app.wait("main", TIMEOUT));
     until(&app, "main", "location.hash === '#mods'");
     app.close("mod-desk");
+    // The driver's close reply follows Destroyed, which can precede Tauri's
+    // removal of the window from its registry. Let quit_if_last see the
+    // settled registry before closing the manager too.
+    support::manage::no_window(&app, "mod-desk");
     assert!(app.close_last("main").success());
 }
 #[test]

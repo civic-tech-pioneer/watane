@@ -28,9 +28,14 @@ const TOP: &[&str] = &[
     "push:",
     "tags: ['v[0-9]+.[0-9]+.[0-9]+*']",
     "workflow_dispatch: {}",
+    "pull_request:",
+    "branches: [main]",
     "permissions: {}",
+    "group: release-${{ github.ref }}",
+    "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
 ];
 const PACKAGE: &[&str] = &[
+    "if: ${{ github.event_name != 'pull_request' }}",
     "runs-on: macos-15",
     "contents: read",
     "RUSTUP_TOOLCHAIN: stable",
@@ -66,14 +71,40 @@ const PACKAGE: &[&str] = &[
     "path: dist-out/",
     "if-no-files-found: error",
 ];
+const LINUX: &[&str] = &[
+    "runs-on: ubuntu-latest",
+    "contents: read",
+    "RUSTUP_TOOLCHAIN: stable",
+    "persist-credentials: false",
+    "cargo build --release --locked -p watane-host -p watane-dev -p watane-node",
+    "install/package.sh x86_64-unknown-linux-gnu",
+    "name: linux-release",
+    "path: dist-linux/",
+    "if-no-files-found: error",
+];
+const GATE: &[&str] = &[
+    "if: ${{ github.event_name != 'push' }}",
+    "runs-on: ubuntu-latest",
+    "needs: package-linux",
+    "contents: read",
+    "name: linux-release",
+    "path: dist-linux/",
+    "sha256sum --check SHA256SUMS",
+    "git clone --depth 1 --branch main https://github.com/civic-tech-pioneer/attitudes.git attitudes",
+    "rustup target add wasm32-wasip2 --toolchain stable",
+    "bin/watane-dev\" doctor",
+    "bin/watane-dev\" test",
+];
 const RELEASE: &[&str] = &[
     "runs-on: ubuntu-latest",
-    "needs: package-macos",
+    "needs: [package-macos, package-linux]",
     "if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/') }}",
     "environment: release",
     "contents: write",
     "name: macos-release",
     "path: dist-out/",
+    "name: linux-release",
+    "path: dist-linux/",
     "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
     "shell: bash",
     "set -euo pipefail",
@@ -81,24 +112,112 @@ const RELEASE: &[&str] = &[
     "curl -fsSL https://github.com/civic-tech-pioneer/watane/releases/latest/download/install.sh | sh",
     "curl -fsSL https://github.com/civic-tech-pioneer/watane/releases/download/v${version}/install.sh | sh",
     "https://github.com/civic-tech-pioneer/watane/blob/v${version}/install/TECHNICAL.md#62-the-text",
+    "cat dist-linux/SHA256SUMS >> dist-out/SHA256SUMS",
     "prerelease=false",
     "[[ $version != *-* ]] || prerelease=true",
     "gh release create \"$GITHUB_REF_NAME\"",
     "--repo \"$GITHUB_REPOSITORY\" --draft --title \"watane $version\"",
     "--notes-file release-notes.md --prerelease=\"$prerelease\"",
     "\"dist-out/watane-$version-aarch64-apple-darwin.tar.gz\"",
+    "\"dist-linux/watane-$version-x86_64-unknown-linux-gnu.tar.gz\"",
     "dist-out/SHA256SUMS dist-out/install.sh",
     "gh release edit \"$GITHUB_REF_NAME\" --repo \"$GITHUB_REPOSITORY\" --draft=false",
 ];
 
+fn sections(text: &str) -> (&str, Vec<(&str, &str)>) {
+    let (top, jobs) = text.split_once("\njobs:\n").unwrap_or((text, ""));
+    let headers: Vec<_> =
+        jobs.match_indices("  ")
+            .filter_map(|(offset, _)| {
+                if offset != 0 && jobs.as_bytes()[offset - 1] != b'\n' {
+                    return None;
+                }
+                let line = jobs[offset..].lines().next()?;
+                (line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':'))
+                    .then_some((offset, &line[2..line.len() - 1], line.len()))
+            })
+            .collect();
+    let found = headers
+        .iter()
+        .enumerate()
+        .map(|(index, (offset, name, len))| {
+            let start = offset + len + 1;
+            let end = headers
+                .get(index + 1)
+                .map(|(next, _, _)| next - 1)
+                .unwrap_or(jobs.len());
+            (*name, &jobs[start..end])
+        })
+        .collect();
+    (top, found)
+}
+
 fn violations(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
-    let (top, jobs) = text.split_once("\njobs:\n").unwrap_or((text, ""));
-    let (package, release) = jobs.split_once("\n  release:\n").unwrap_or((jobs, ""));
+    let bytes = text.as_bytes();
+    if bytes
+        .iter()
+        .enumerate()
+        .any(|(i, b)| *b == b'\r' && bytes.get(i + 1) != Some(&b'\n'))
+        || text
+            .chars()
+            .any(|c| matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}'))
+    {
+        errors.push("non-LF line separator in release workflow".into());
+    }
+    let (top, jobs) = sections(text);
+    let expected = [
+        "package-macos",
+        "package-linux",
+        "test-linux-archive",
+        "release",
+    ];
+    if jobs.iter().map(|(name, _)| *name).collect::<Vec<_>>() != expected {
+        errors.push("exactly four release jobs in order".into());
+    }
+    let jobs_text = text.split_once("\njobs:\n").map_or("", |(_, j)| j);
+    for line in jobs_text.lines() {
+        if line.starts_with("  ")
+            && !line.starts_with("   ")
+            && !expected.iter().any(|name| line == format!("  {name}:"))
+        {
+            errors.push(format!("unexpected job line: {line}"));
+        }
+    }
     for (scope, body, required) in [
         ("top", top, TOP),
-        ("package", package, PACKAGE),
-        ("release", release, RELEASE),
+        (
+            "package-macos",
+            jobs.iter()
+                .find(|(n, _)| *n == "package-macos")
+                .map(|(_, b)| *b)
+                .unwrap_or(""),
+            PACKAGE,
+        ),
+        (
+            "package-linux",
+            jobs.iter()
+                .find(|(n, _)| *n == "package-linux")
+                .map(|(_, b)| *b)
+                .unwrap_or(""),
+            LINUX,
+        ),
+        (
+            "test-linux-archive",
+            jobs.iter()
+                .find(|(n, _)| *n == "test-linux-archive")
+                .map(|(_, b)| *b)
+                .unwrap_or(""),
+            GATE,
+        ),
+        (
+            "release",
+            jobs.iter()
+                .find(|(n, _)| *n == "release")
+                .map(|(_, b)| *b)
+                .unwrap_or(""),
+            RELEASE,
+        ),
     ] {
         let normalized = lines(body);
         for needle in required {
@@ -107,17 +226,29 @@ fn violations(text: &str) -> Vec<String> {
             }
         }
     }
-    if !jobs.starts_with("  package-macos:\n") {
-        errors.push("package-macos must be the first job".into());
+    let trigger_lines = top
+        .split_once("\non:\n")
+        .map(|(_, on)| on.split("\n\n").next().unwrap_or(""))
+        .unwrap_or("");
+    let trigger_headers: Vec<_> = trigger_lines
+        .lines()
+        .filter(|line| line.starts_with("  ") && !line.starts_with("   "))
+        .map(str::trim)
+        .collect();
+    if trigger_headers != ["push:", "workflow_dispatch: {}", "pull_request:"]
+        || lines(trigger_lines).lines().collect::<Vec<_>>()
+            != [
+                "push:",
+                "tags: ['v[0-9]+.[0-9]+.[0-9]+*']",
+                "workflow_dispatch: {}",
+                "pull_request:",
+                "branches: [main]",
+            ]
+    {
+        errors.push("only tag push, inputless dispatch and PR to main triggers".into());
     }
-    // Only these two job headers and the two specified triggers are supported.
-    for line in jobs.lines() {
-        if line.starts_with("  ")
-            && !line.starts_with("   ")
-            && !matches!(line, "  package-macos:" | "  release:")
-        {
-            errors.push("unexpected job".into());
-        }
+    if text.contains("true || git merge-base --is-ancestor") {
+        errors.push("ancestor check bypassed".into());
     }
     for line in text.lines().map(str::trim) {
         if line.starts_with('#') {
@@ -129,29 +260,38 @@ fn violations(text: &str) -> Vec<String> {
             || line.contains("actions/cache")
             || line.contains("setup-")
             || line.starts_with("inputs:")
-            || line.starts_with("pull_request")
-            || line.starts_with("branches:")
+            || line.starts_with("pull_request_target")
             || line.starts_with("schedule:")
             || line.contains("secrets.") && !line.contains("secrets.GITHUB_TOKEN")
         {
             errors.push(format!("forbidden workflow input: {line}"));
         }
     }
+    let action_pattern = [
+        "actions/checkout",
+        "actions/upload-artifact",
+        "actions/checkout",
+        "actions/upload-artifact",
+        "actions/download-artifact",
+        "actions/download-artifact",
+        "actions/download-artifact",
+    ];
     let actions: Vec<_> = text
         .lines()
         .filter_map(|line| line.trim().strip_prefix("- uses: "))
         .collect();
-    if actions.len() != 3 {
-        errors.push("exactly checkout, upload and download actions".into());
+    if actions.len() != action_pattern.len() {
+        errors.push("unexpected actions".into());
     }
-    for (line, (action, version)) in actions.iter().zip([
-        ("actions/checkout", "v7.0.1"),
-        ("actions/upload-artifact", "v7.0.2"),
-        ("actions/download-artifact", "v8.0.2"),
-    ]) {
+    for (line, expected_name) in actions.iter().zip(action_pattern) {
         let (reference, comment) = line.split_once(" # ").unwrap_or((line, ""));
         let (name, sha) = reference.split_once('@').unwrap_or((reference, ""));
-        if name != action
+        let version = match expected_name {
+            "actions/checkout" => "v7.0.1",
+            "actions/upload-artifact" => "v7.0.2",
+            _ => "v8.0.2",
+        };
+        if name != expected_name
             || sha.len() != 40
             || !sha.bytes().all(|b| b.is_ascii_hexdigit())
             || comment != version
@@ -161,21 +301,39 @@ fn violations(text: &str) -> Vec<String> {
             ));
         }
     }
-    if package.contains("write") || release.contains("actions/checkout") {
-        errors.push("build must be read-only; publisher must not checkout".into());
-    }
-    for line in release.lines().map(str::trim) {
-        let command = line.strip_prefix("run: ").unwrap_or(line);
-        if command.starts_with("cargo ")
-            || command.starts_with("sh ")
-            || command.starts_with("bash ")
-            || command.starts_with("./")
+    for (name, body) in &jobs {
+        if *name != "release"
+            && (body.contains("write")
+                || body.contains("secrets.")
+                || body.contains("persist-credentials: true"))
         {
-            errors.push("publisher must not run repository code".into());
+            errors.push(format!(
+                "{name} must be read only without secrets or credentials"
+            ));
+        }
+        if *name == "release" {
+            if body.contains("actions/checkout") {
+                errors.push("publisher must not checkout".into());
+            }
+            for line in body.lines().map(str::trim) {
+                let command = line.strip_prefix("run: ").unwrap_or(line);
+                if command.starts_with("cargo ")
+                    || command.starts_with("sh ")
+                    || command.starts_with("bash ")
+                    || command.starts_with("./")
+                {
+                    errors.push("publisher must not run repository code".into());
+                }
+            }
         }
     }
-    let package = lines(package);
-    let tauri_locked = package.lines().any(|line| {
+    let mac = jobs
+        .iter()
+        .find(|(n, _)| *n == "package-macos")
+        .map(|(_, b)| *b)
+        .unwrap_or("");
+    let mac_lines = lines(mac);
+    let tauri_locked = mac_lines.lines().any(|line| {
         let words: Vec<_> = line.split_whitespace().collect();
         words.starts_with(&["cargo", "tauri", "build", "--bundles", "app"])
             && words.ends_with(&["--", "--locked"])
@@ -183,28 +341,62 @@ fn violations(text: &str) -> Vec<String> {
     if !tauri_locked {
         errors.push("Tauri's build command must pass -- --locked".into());
     }
-    let mut previous = 0;
-    for step in [
-        "actions/checkout@",
-        "id: version",
-        "rustc --version",
-        "cargo build --release --locked",
-        "cargo install tauri-cli",
-        "cargo tauri build --bundles app",
-        "install/package.sh",
-        "sh install/tests/clean_mac.sh",
-        "actions/upload-artifact@",
+    let linux_lines = lines(
+        jobs.iter()
+            .find(|(n, _)| *n == "package-linux")
+            .map(|(_, b)| *b)
+            .unwrap_or(""),
+    );
+    for (name, body, steps) in [
+        (
+            "package-macos",
+            mac_lines.as_str(),
+            &[
+                "actions/checkout@",
+                "id: version",
+                "rustc --version",
+                "cargo build --release --locked",
+                "cargo install tauri-cli",
+                "cargo tauri build --bundles app",
+                "install/package.sh",
+                "sh install/tests/clean_mac.sh",
+                "actions/upload-artifact@",
+            ] as &[_],
+        ),
+        (
+            "package-linux",
+            linux_lines.as_str(),
+            &[
+                "actions/checkout@",
+                "cargo build --release --locked",
+                "install/package.sh",
+                "actions/upload-artifact@",
+            ] as &[_],
+        ),
     ] {
-        match package.find(step) {
-            Some(position) if position >= previous => previous = position,
-            _ => errors.push(format!("missing or out-of-order step: {step}")),
+        let mut previous = 0;
+        for step in steps {
+            match body.find(step) {
+                Some(position) if position >= previous => previous = position,
+                _ => errors.push(format!("{name}: missing or out-of-order step: {step}")),
+            }
         }
     }
-    let release = lines(release);
+    let release = lines(
+        jobs.iter()
+            .find(|(n, _)| *n == "release")
+            .map(|(_, b)| *b)
+            .unwrap_or(""),
+    );
     if release.lines().last() != RELEASE.last().copied() {
         errors.push("publishing the draft must be last".into());
     }
     errors
+}
+
+fn inst_s29_checks(yaml: &str) {
+    let errors = violations(yaml);
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
 #[test]
@@ -254,6 +446,18 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
         if calls.exists() {
             fs::remove_file(&calls).expect("clear calls");
         }
+        fs::create_dir_all(fixture.path().join("dist-out")).expect("mac artifact");
+        fs::create_dir_all(fixture.path().join("dist-linux")).expect("linux artifact");
+        fs::write(
+            fixture.path().join("dist-out/SHA256SUMS"),
+            format!("macsum  watane-{version}-aarch64-apple-darwin.tar.gz\n"),
+        )
+        .expect("mac sums");
+        fs::write(
+            fixture.path().join("dist-linux/SHA256SUMS"),
+            format!("linuxsum  watane-{version}-x86_64-unknown-linux-gnu.tar.gz\n"),
+        )
+        .expect("linux sums");
         let output = Command::new("/bin/bash")
             .args(["-c", &script])
             .current_dir(fixture.path())
@@ -273,12 +477,22 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
         );
         let calls = fs::read_to_string(calls).expect("calls");
         let expected = format!(
-            "CALL\n<release>\n<create>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft>\n<--title>\n<watane {version}>\n<--notes-file>\n<release-notes.md>\n<--prerelease={}>\n<dist-out/watane-{version}-aarch64-apple-darwin.tar.gz>\n<dist-out/SHA256SUMS>\n<dist-out/install.sh>\nCALL\n<release>\n<edit>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft=false>\n",
+            "CALL\n<release>\n<create>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft>\n<--title>\n<watane {version}>\n<--notes-file>\n<release-notes.md>\n<--prerelease={}>\n<dist-out/watane-{version}-aarch64-apple-darwin.tar.gz>\n<dist-linux/watane-{version}-x86_64-unknown-linux-gnu.tar.gz>\n<dist-out/SHA256SUMS>\n<dist-out/install.sh>\nCALL\n<release>\n<edit>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft=false>\n",
             version.contains('-')
         );
         assert_eq!(calls, expected);
+        assert_eq!(
+            fs::read_to_string(fixture.path().join("dist-out/SHA256SUMS")).expect("published sums"),
+            format!(
+                "macsum  watane-{version}-aarch64-apple-darwin.tar.gz\nlinuxsum  watane-{version}-x86_64-unknown-linux-gnu.tar.gz\n"
+            )
+        );
         let notes = fs::read_to_string(fixture.path().join("release-notes.md")).expect("notes");
         assert!(notes.contains(&format!("/download/v{version}/install.sh | sh")));
+        assert!(notes.contains("This version (macOS, Apple silicon):"));
+        assert!(
+            notes.contains("The Linux archive is CLI only, for mod CI; it has no Linux installer.")
+        );
         assert!(notes.contains("```sh\n"));
         assert!(notes.contains("#62-the-text"));
     }
@@ -287,26 +501,25 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
 #[test]
 fn ac2_each_required_rule_rejects_a_broken_copy() {
     let original = read(".github/workflows/release.yml");
-    assert!(violations(&original).is_empty());
-    for needle in TOP.iter().chain(PACKAGE).chain(RELEASE) {
-        // Remove a single occurrence in its own scope, including duplicated rules.
-        let scopes: Vec<_> = if TOP.contains(needle) {
-            vec![original.split("\njobs:\n").next().expect("top")]
-        } else {
-            let jobs = original.split_once("\njobs:\n").expect("jobs").1;
-            let (package, release) = jobs.split_once("\n  release:\n").expect("release");
-            [package, release]
-                .into_iter()
-                .filter(|s| s.contains(*needle))
-                .collect()
-        };
-        for scope in scopes {
-            let broken_scope = scope.replacen(needle, "BROKEN", 1);
-            let broken = original.replacen(scope, &broken_scope, 1);
-            assert_ne!(original, broken, "mutation did not apply: {needle}");
+    inst_s29_checks(&original);
+    let (top, jobs) = sections(&original);
+    for (scope, body, required) in [
+        ("top", top, TOP),
+        ("package-macos", jobs[0].1, PACKAGE),
+        ("package-linux", jobs[1].1, LINUX),
+        ("test-linux-archive", jobs[2].1, GATE),
+        ("release", jobs[3].1, RELEASE),
+    ] {
+        for needle in required {
+            let broken_scope = body.replacen(needle, "BROKEN", 1);
+            assert_ne!(
+                body, broken_scope,
+                "mutation did not apply in {scope}: {needle}"
+            );
+            let broken = original.replacen(body, &broken_scope, 1);
             assert!(
                 !violations(&broken).is_empty(),
-                "accepted missing rule: {needle}"
+                "accepted missing {scope} rule: {needle}"
             );
         }
     }
@@ -331,7 +544,7 @@ fn ac2_unsafe_additions_and_substitutions_are_rejected() {
         ("fetch-depth: 0", "fetch-depth: 0\n          cache: cargo"),
         (
             "workflow_dispatch: {}",
-            "workflow_dispatch: {}\n  pull_request: {}",
+            "workflow_dispatch: {}\n  pull_request_target: {}",
         ),
         (
             "GH_TOKEN:",
@@ -369,6 +582,145 @@ fn ac2_unsafe_additions_and_substitutions_are_rejected() {
         );
     }
     assert!(!violations(&format!("{original}\n          echo too-late\n")).is_empty());
+}
+
+#[test]
+#[allow(non_snake_case, reason = "adversary test name includes the slice ID")]
+fn adv_S267_inst_s29_rejects_unsafe_mutations() {
+    let yaml = read(".github/workflows/release.yml");
+    for (from, to) in [
+        ("persist-credentials: false", "persist-credentials: true"),
+        (
+            "git merge-base --is-ancestor",
+            "true || git merge-base --is-ancestor",
+        ),
+        ("--version '=2.12.4' ", ""),
+        ("-- --locked", "--"),
+        (
+            "cat dist-linux/SHA256SUMS >> dist-out/SHA256SUMS\n",
+            "cat dist-linux/SHA256SUMS >> dist-out/SHA256SUMS\n          sh dist-linux/hook.sh\n",
+        ),
+        (
+            "  workflow_dispatch: {}\n",
+            "  workflow_dispatch: {}\n  pull_request_target:\n    branches: [main]\n",
+        ),
+        (
+            "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n",
+            "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          PAT: ${{ secrets.RELEASE_PAT }}\n",
+        ),
+        (
+            "jobs:\n",
+            "jobs:\n  extra:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: write\n    steps:\n      - run: cargo build\n",
+        ),
+    ] {
+        assert!(yaml.contains(from), "anchor {from}");
+        let broken = yaml.replacen(from, to, 1);
+        assert!(!violations(&broken).is_empty(), "INST-S-29 accepted: {to}");
+    }
+}
+
+#[test]
+fn regress_s267_technical_7_1_names_every_release_trigger() {
+    let yaml = read(".github/workflows/release.yml");
+    let spec = read("install/TECHNICAL.md");
+    let block = spec
+        .split("### 7.1 Trigger and runner")
+        .nth(1)
+        .and_then(|s| s.split("```yaml\n").nth(1))
+        .and_then(|s| s.split("```").next())
+        .expect("7.1 yaml");
+    let on = yaml
+        .split("\non:\n")
+        .nth(1)
+        .and_then(|s| s.split("\n\n").next())
+        .expect("on:");
+    for line in on
+        .lines()
+        .filter(|l| l.starts_with("  ") && !l.starts_with("   "))
+    {
+        let trigger = line.trim().split(':').next().unwrap();
+        assert!(
+            block.contains(&format!("{trigger}:")),
+            "7.1 does not name trigger {trigger}"
+        );
+    }
+    assert!(
+        !spec.contains("it triggers only on tags and by hand") || !yaml.contains("pull_request:")
+    );
+}
+
+#[test]
+fn build_jobs_grant_no_other_write_scope() {
+    let original = read(".github/workflows/release.yml");
+    for (job, from) in [
+        ("package-macos", "  package-macos:\n"),
+        ("package-linux", "  package-linux:\n"),
+        ("test-linux-archive", "  test-linux-archive:\n"),
+    ] {
+        let at = original.find(from).expect(job) + from.len();
+        let anchor = at
+            + original[at..].find("      contents: read\n").expect("perm")
+            + "      contents: read\n".len();
+        for extra in [
+            "      id-token: write\n",
+            "      actions: write\n",
+            "      packages: write\n",
+        ] {
+            let mut broken = original.clone();
+            broken.insert_str(anchor, extra);
+            assert!(
+                !violations(&broken).is_empty(),
+                "accepted {job} with {extra}"
+            );
+        }
+    }
+    let all = original.replacen(
+        "  package-linux:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n",
+        "  package-linux:\n    runs-on: ubuntu-latest\n    permissions: write-all # contents: read\n", 1);
+    assert!(!violations(&all).is_empty(), "accepted write-all");
+}
+
+const ADV_CR_JOB: &str = "# note\r  evil:\r    runs-on: ubuntu-latest\r    permissions: write-all\r    steps:\r      - run: cargo build\n";
+
+#[test]
+fn adv_s267_cr_job_before_first_header() {
+    let original = read(".github/workflows/release.yml");
+    let broken = original.replacen("\njobs:\n", &format!("\njobs:\n{ADV_CR_JOB}"), 1);
+    assert_ne!(broken, original);
+    assert!(
+        !violations(&broken).is_empty(),
+        "accepted CR-hidden write-all job before package-macos"
+    );
+}
+
+#[test]
+fn adv_s267_cr_job_after_release() {
+    let original = read(".github/workflows/release.yml");
+    let broken = format!("{original}{ADV_CR_JOB}");
+    assert_ne!(broken, original);
+    assert!(
+        !violations(&broken).is_empty(),
+        "accepted CR-hidden write-all job after release"
+    );
+}
+
+#[test]
+fn extra_job_header_in_any_form_is_rejected() {
+    let original = read(".github/workflows/release.yml");
+    for header in [
+        "  evil: {runs-on: ubuntu-latest, steps: [{run: cargo build}]}\n\n",
+        "  evil: # extra\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n\n",
+    ] {
+        let broken = original.replacen(
+            "  package-linux:\n",
+            &format!("{header}  package-linux:\n"),
+            1,
+        );
+        assert!(
+            !violations(&broken).is_empty(),
+            "accepted extra job: {header}"
+        );
+    }
 }
 
 #[test]

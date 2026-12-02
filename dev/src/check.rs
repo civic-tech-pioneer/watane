@@ -238,6 +238,7 @@ pub struct CheckReport {
     pub name: String,
     pub page: bool,
     pub logic: bool,
+    pub judge: bool,
     pub grants: Vec<String>,
     pub exports: Vec<String>,
     pub events: Vec<String>,
@@ -336,7 +337,7 @@ fn mod_problems_for_slug(
                 } else if v.rule == watane_pkg::Rule::ModToml
                     && v.message.starts_with("`judge`")
                 {
-                    "Set judge in mod.toml to true only for a mod that calls a judge with the account judge and lists its host under [http] hosts, or remove the line".into()
+                    "Set judge in mod.toml to true only for the mod that keeps the judge key, with its host under [http] hosts; a mod that uses a judge does not carry it: remove the line and import the judge mod's interface (watane-dev add)".into()
                 } else {
                     format!("Correct {} according to the reported rule", v.file)
                 };
@@ -497,6 +498,7 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
         name: m.name().to_string(),
         page: m.page().is_some(),
         logic: m.logic().is_some(),
+        judge: m.judge(),
         grants: m.grants().iter().map(ToString::to_string).collect(),
         exports: strings(&w.exports),
         events: strings(&w.events),
@@ -1277,7 +1279,7 @@ mod tests {
     #[test]
     fn ac2_judge_violation_gets_its_own_fix() {
         use watane_pkg::{Rule, Violation};
-        let want = "Set judge in mod.toml to true only for a mod that calls a judge with the account judge and lists its host under [http] hosts, or remove the line";
+        let want = "Set judge in mod.toml to true only for the mod that keeps the judge key, with its host under [http] hosts; a mod that uses a judge does not carry it: remove the line and import the judge mod's interface (watane-dev add)";
         for m in [
             "`judge` must be true or false",
             "`judge` needs [http] hosts",
@@ -1291,6 +1293,12 @@ mod tests {
             assert_eq!(p[0].code, Code::ModInvalid);
             assert_eq!(p[0].message, format!("[mod-toml] {m}"));
             assert_eq!(p[0].fix.as_deref(), Some(want));
+            let fix = p[0].fix.as_deref().unwrap();
+            assert!(
+                fix.contains("only for the mod that keeps the judge key"),
+                "{fix}"
+            );
+            assert!(!fix.contains("calls a judge"), "{fix}");
         }
     }
 
