@@ -23,6 +23,7 @@ fn ac1_fixtures_are_components() {
     }
     let page = std::fs::read_to_string(fixture("follow").join("ui/index.html")).unwrap();
     assert!(page.contains(r#"<script src="/watane.js"></script>"#));
+    assert!(!page.contains("beacon"), "the importer page must not subscribe to the provider");
 }
 
 /// Reads `data:` messages of an `/events` stream until `done` accepts the list so far.

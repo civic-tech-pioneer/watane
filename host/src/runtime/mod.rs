@@ -302,7 +302,7 @@ impl Compiled {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn ac6_wall_time_bounds_waiting_for_the_mod_lock() {
+    fn ac6_same_mod_calls_are_serialized() {
         use crate::{CallCode, Caller, Host, Limit, Limits, LocalName};
         use std::sync::{Arc, Mutex, mpsc};
         use std::time::Duration;
