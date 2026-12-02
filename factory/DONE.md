@@ -41,3 +41,21 @@ Outcomes:
 Touches: `.github/workflows/release.yml`, `install/package.sh` (target handling), `install/TECHNICAL.md` (the release's contents). Not `host/`, not the probe (S266).
 After it: the factory-ci template in watane-mods `factory/` moves the code gate to `ubuntu-latest` with the Linux archive (a factory change the human approved), copied to each mod repo.
 Done 2026-12-02 ~02:40 UTC, PR #327 (rebase, 15457116). A release now also ships an x86_64 Linux archive of watane, watane-dev and watane-node, so mod gates can run on ubuntu-latest; the macOS release and install.sh are unchanged. Builder codex, reviewer claude; r1 1/3, r2 1/2 (stalled), r3 0/2 approve but the adversary breached (a lone CR hid a job, a regression), r4 0/0 approve (lone CR, NEL, LS, PS refused). Deliberate YAML text hiding is a recorded limit (install TECHNICAL 10). Outcome 4: release PR #336 (0.1.3), then the tag waits on the human's approval in env 'release'. ~6 h in flight.
+
+### S270: a mod re-emits another mod's event to its own page, pinned by a contract test; plus host upkeep (Initiative part: collective-stack / P10: done)
+
+Sketched 2026-12-02 ~02:15 UTC by Deputy Rock. Builder codex (rule 3: S268 Claude, S269 Codex; Codex builds two in three), reviewer claude. P10 alone is small, so the watane upkeep that touches none of S267's files rides with it.
+Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (c68eed6). Part P10, verbatim:
+| ST1 | watane | P10: a contract test provider event -> importer subscription -> importer's own event -> importer page, on two fixture mods; a note in host TECHNICAL 16 (Provides) naming the re-emit pattern. No host code. | owns "a runtime that connects mods through typed interfaces" | none | no | agreed, ready | |
+Story ST1 (its other parts P1, P2, P9, P12 are done: attitudes, rating S248, agentic-harness): this is ST1's last part.
+
+Outcomes:
+1. A contract test with two fixture mods: the provider emits an event, the importer's subscription receives it, the importer emits its own event, and the importer's page receives that; the importer's page never subscribes to the provider directly. It runs in the host's integration tests and with `watane-dev test`.
+2. host TECHNICAL 16 (Provides) names the re-emit pattern for mod makers, citing the test. No host code changes for P10.
+3. #319: host TECHNICAL states whether calls into one mod instance are serialized (from the code as it is), and a test pins it; if calls can interleave, the section says so for mod makers.
+4. Flakes #315, #323, #329, #330, #331, #332, #333: each fixed at its cause, or closed with the commit that fixed it on main; `Fixes #<n>` for each in the PR body.
+
+Touches: `host/tests/` and its fixture mods, `host/TECHNICAL.md` (16 and the section on calls into a mod), the flaky tests' own files (`net/` causes, `app/` manager, `dev/` fake claude, `claude_bin`). Not `install/` or `.github/workflows/release.yml` (S267).
+Interfaces: none new; the host's event and subscription contract as it is.
+Constraints: no host behaviour change for P10; a flake fix that needs one names the guard it protects.
+Done 2026-12-02 ~02:58 UTC, PR #335 (rebase, 12ddd934). A mod re-emits another mod's event to its own page: the host integration test pins the full beacon -> follow -> page path, a single-mod watane-dev contract pins the importer's delivery and re-emission, and host TECHNICAL 16 names the re-emit pattern; host upkeep #315, #319, #323, #329-#333 rode along. Builder codex, reviewer claude; one BLOCKED (composite coverage, deputy ruling), r1 0/4 approve. Polish #337-#340. ~2.5 h in flight.
