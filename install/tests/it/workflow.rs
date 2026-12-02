@@ -154,6 +154,17 @@ fn sections(text: &str) -> (&str, Vec<(&str, &str)>) {
 
 fn violations(text: &str) -> Vec<String> {
     let mut errors = Vec::new();
+    let bytes = text.as_bytes();
+    if bytes
+        .iter()
+        .enumerate()
+        .any(|(i, b)| *b == b'\r' && bytes.get(i + 1) != Some(&b'\n'))
+        || text
+            .chars()
+            .any(|c| matches!(c, '\u{85}' | '\u{2028}' | '\u{2029}'))
+    {
+        errors.push("non-LF line separator in release workflow".into());
+    }
     let (top, jobs) = sections(text);
     let expected = [
         "package-macos",
@@ -478,6 +489,10 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
         );
         let notes = fs::read_to_string(fixture.path().join("release-notes.md")).expect("notes");
         assert!(notes.contains(&format!("/download/v{version}/install.sh | sh")));
+        assert!(notes.contains("This version (macOS, Apple silicon):"));
+        assert!(
+            notes.contains("The Linux archive is CLI only, for mod CI; it has no Linux installer.")
+        );
         assert!(notes.contains("```sh\n"));
         assert!(notes.contains("#62-the-text"));
     }
@@ -665,12 +680,36 @@ fn build_jobs_grant_no_other_write_scope() {
     assert!(!violations(&all).is_empty(), "accepted write-all");
 }
 
+const ADV_CR_JOB: &str = "# note\r  evil:\r    runs-on: ubuntu-latest\r    permissions: write-all\r    steps:\r      - run: cargo build\n";
+
+#[test]
+fn adv_s267_cr_job_before_first_header() {
+    let original = read(".github/workflows/release.yml");
+    let broken = original.replacen("\njobs:\n", &format!("\njobs:\n{ADV_CR_JOB}"), 1);
+    assert_ne!(broken, original);
+    assert!(
+        !violations(&broken).is_empty(),
+        "accepted CR-hidden write-all job before package-macos"
+    );
+}
+
+#[test]
+fn adv_s267_cr_job_after_release() {
+    let original = read(".github/workflows/release.yml");
+    let broken = format!("{original}{ADV_CR_JOB}");
+    assert_ne!(broken, original);
+    assert!(
+        !violations(&broken).is_empty(),
+        "accepted CR-hidden write-all job after release"
+    );
+}
+
 #[test]
 fn extra_job_header_in_any_form_is_rejected() {
     let original = read(".github/workflows/release.yml");
     for header in [
-        "  evil: {runs-on: ubuntu-latest, permissions: write-all, steps: [{run: cargo build}]}\n\n",
-        "  evil: # extra\n    runs-on: ubuntu-latest\n    permissions: write-all\n    steps:\n      - run: echo hi\n\n",
+        "  evil: {runs-on: ubuntu-latest, steps: [{run: cargo build}]}\n\n",
+        "  evil: # extra\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n\n",
     ] {
         let broken = original.replacen(
             "  package-linux:\n",

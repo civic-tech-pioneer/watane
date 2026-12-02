@@ -1485,7 +1485,7 @@ Q14.
 | The version cannot steer the download to another path or repository | the version check of 3.2 | INST-S-26 |
 | An uninstall or upgrade removes only what watane installs, whatever the receipt says | the rule of 8.5 | INST-S-27 |
 | No code of the build holds a token that can write to the repository; a release restores no cache; a hand run publishes nothing; a tag off `main` publishes nothing | four jobs, `persist-credentials: false`, no cache, no dispatch input; pull requests run only read-only package and gate jobs, while the tag publisher never runs attitudes code; the ancestor check against `refs/remotes/origin/main` (7.1, 7.2) for mistakes, and Q16's tag ruleset and `release` reviewer against a person who may push a tag | INST-S-29; Q16 is a setting, not testable here |
-| Not protected: a deliberate edit of `release.yml` that keeps the rule's text | INST-S-29 is a line check; Q16 reviews the workflow and controls tags and release approval | Q16; review of the workflow change |
+| Not protected: a deliberate edit of `release.yml` that keeps the rule's text or hides text from a line check (YAML escapes) | INST-S-29 is a line check; Q16 reviews the workflow and controls tags and release approval | Q16; review of the workflow change |
 | The programs run only what is in the person's own folders | the archive's tree (4.2) | package test; 12.4 `otool` |
 
 **Trust in the download.** TLS to `github.com` (certificate checked by
