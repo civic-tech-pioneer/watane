@@ -1035,9 +1035,12 @@ nested calls:
    order and cannot deadlock. Calls into the same installed mod instance are
    serialized through return and state commit, including page calls and
    subscription deliveries. A second call cannot enter while the instance
-   mutex is held; `src/runtime/mod.rs::tests::ac6_wall_time_bounds_waiting_for_the_mod_lock`
-   pins this lock wait. Mod makers can rely on a load, nested call, and save
-   staying in one call before another call into that instance begins.
+   mutex is held. The lock wait counts against the caller's wall-time limit.
+   `src/runtime/mod.rs::tests::ac6_wall_time_bounds_waiting_for_the_mod_lock`
+   pins the bounded wait; `tests/it/program/events.rs::ac1_validator_concurrent_commits_keep_page_order`
+   pins page order through the state commits. Mod makers can rely on a load,
+   nested call, and save staying in one call before another call into that
+   instance begins.
 3. New store; `set_fuel(ctx.fuel)`; deadline callback; instantiate from the
    `InstancePre`; call; `post_return`.
 4. On success: read the fuel left; commit the state transaction; append
@@ -2450,8 +2453,9 @@ HOST-F-42 and HOST-F-43, which stages 5 and 8 meet.
 | `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
-For the mods of other capabilities (C6 of the collective-stack ledger): an event reaches the
-subscribing mod's subscription export only, never that mod's pages (9.2 step 5, 8.5). For its
+The re-emit pattern for mods of other capabilities (C6 of the collective-stack
+ledger): an event reaches the subscribing mod's subscription export only,
+never that mod's pages (9.2 step 5, 8.5). For its
 pages to follow the event, the subscriber re-emits an event of its own from that export. Its
 world exports the provider's `mods:<provider>/events` interface (a subscription, with
 `deps.json` naming the provider and the `Subscribe` grant) and imports its own `events`
@@ -2461,8 +2465,7 @@ writes state only so its test can wait for `changed` (9.2 step 6). The fixtures 
 the JSON contract also runs with `watane-dev test`. The host integration test pins the full
 provider-to-importer-to-page path. The `watane-dev test` contract pins only the importer's
 subscription delivery and re-emission: its single-mod harness injects the provider event and
-does not serve a page. A multi-mod/page contract runner would require a new public dev interface;
-this pattern does not require one.
+does not serve a page.
 
 ## 17. Needs from other subsystems
 
