@@ -1036,7 +1036,7 @@ nested calls:
    serialized through return and state commit, including page calls and
    subscription deliveries. A second call cannot interleave with a first
    call's load, nested call, and save; see
-   `src/runtime/mod.rs::tests::ac6_same_mod_calls_are_serialized`.
+   `src/runtime/mod.rs::tests::ac6_concurrent_calls_into_one_mod_do_not_interleave`.
 3. New store; `set_fuel(ctx.fuel)`; deadline callback; instantiate from the
    `InstancePre`; call; `post_return`.
 4. On success: read the fuel left; commit the state transaction; append
