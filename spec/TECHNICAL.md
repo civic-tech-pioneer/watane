@@ -375,7 +375,7 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 
 ## 9. Not designed yet
 
-- F-LOOK-1 and F-LOOK-4 for the app: not designed yet. The app's `ui/style.css` and its tokens (`app/TECHNICAL.md` 5.3) move to the house style in the slice that designs it; `dev/template/ui/drift.css` (`dev/TECHNICAL.md` 4.2) holds the values. The font files of Geist and Space Mono are in `dev/template/ui/fonts/` (`dev/TECHNICAL.md` 4.2); the app copies them.
+- F-LOOK-1 and F-LOOK-4 for the app are designed (`app/TECHNICAL.md` 5.3.1 and 5.2). Not designed yet: the menu of stage I beyond its tokens, and mod windows.
 
 Steps 1 to 3 are designed in the documents of the subsystems: the builder
 allowlist and the contract test form in `dev`, the grant words in `app`,

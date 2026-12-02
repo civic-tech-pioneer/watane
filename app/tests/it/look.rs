@@ -627,7 +627,7 @@ mod windows {
         );
         check(
             &app,
-            "(() => { const hex = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); const rgb = 'rgb(' + [1,3,5].map(i => parseInt(hex.slice(i,i+2),16)).join(', ') + ')'; return getComputedStyle(document.querySelector('[data-tile=reading-list]')).borderTopColor === rgb; })()",
+            "(() => { const on = getComputedStyle(document.querySelector('[data-tile=reading-list]')); return document.querySelector('[data-tile=reading-list]').getAttribute('aria-pressed') === 'true' && on.backgroundImage.includes('linear-gradient') && on.boxShadow !== 'none'; })()",
         );
         click(
             &app,
@@ -825,16 +825,12 @@ mod windows {
         let home = tempfile::tempdir().unwrap();
         let app = App::start(home.path(), &[]);
         install(&app, &["reading-list"]);
-        for (theme, body, tile) in [
-            ("light", "rgb(246, 246, 244)", "rgb(255, 255, 255)"),
-            ("dark", "rgb(17, 17, 19)", "rgb(25, 25, 28)"),
-        ] {
+        for (theme, ground) in [("light", "rgb(243, 244, 248)"), ("dark", "rgb(11, 13, 24)")] {
             app.theme(Some(theme));
             check(
                 &app,
                 &format!(
-                    "getComputedStyle(document.body).backgroundColor === '{}' && getComputedStyle(document.querySelector('.tile')).backgroundColor === '{}'",
-                    body, tile
+                    "getComputedStyle(document.documentElement).backgroundColor === '{ground}' && (() => {{ const tile = getComputedStyle(document.querySelector('.tile')); const filter = tile.backdropFilter || tile.webkitBackdropFilter || 'none'; return !['rgb(255, 255, 255)', 'rgb(21, 24, 41)'].includes(tile.backgroundColor) && filter !== 'none'; }})()"
                 ),
             );
         }
