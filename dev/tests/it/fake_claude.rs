@@ -1098,7 +1098,8 @@ fn regress_s100_answer_to_no_written_request_exits_70() {
     s.initialize(false);
     let bad = answer(&json!("nobody"), &json!({"behavior":"deny","message":"x"}));
     s.send(&bad);
-    s.user("hello");
+    // The bad answer is fatal on its own. Sending again races the child's exit
+    // and can fail with EPIPE before we get to assert its status and log.
     assert_eq!(s.child.wait().unwrap().code(), Some(70));
     assert!(f.log().last().unwrap()["error"].is_string());
 }
