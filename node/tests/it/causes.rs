@@ -165,7 +165,9 @@ fn free_port() -> u16 {
 }
 
 fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::SocketAddr) {
-    for attempt in 0..2 {
+    // On a loaded Windows runner, another process can take a probed port, and
+    // opening the home can take longer than ten seconds. Retry only bind races.
+    for attempt in 0..5 {
         let port = if attempt == 0 {
             first_port.unwrap_or_else(free_port)
         } else {
@@ -173,10 +175,10 @@ fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::Socket
         };
         let bind = format!("127.0.0.1:{port}");
         let mut server = Prog::start(home, &["run", "--bind", &bind]);
-        match server.line_result(10, |l| l.starts_with("running as full, node ")) {
+        match server.line_result(45, |l| l.starts_with("running as full, node ")) {
             Ok(_) => return (server, bind.parse().unwrap()),
             Err(LineError::Exited { ref stderr, .. })
-                if attempt == 0 && stderr.contains("Failed to bind sockets") =>
+                if attempt < 4 && stderr.contains("Failed to bind sockets") =>
             {
                 // A UDP port can be taken between the probe and the child's QUIC bind.
             }
