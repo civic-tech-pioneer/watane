@@ -2,13 +2,14 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 #[cfg(unix)]
 use std::{
     io::{ErrorKind, Read},
     os::fd::OwnedFd,
     os::unix::{fs::PermissionsExt, net::UnixStream, process::CommandExt},
     process::{Command, Stdio},
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 use crate::{CmdError, words};
@@ -24,6 +25,10 @@ pub(crate) struct ClaudeStatus {
 }
 
 pub(crate) fn validate(path: &Path) -> Result<ClaudeStatus, CmdError> {
+    validate_with_timeout(path, Duration::from_secs(5))
+}
+
+fn validate_with_timeout(path: &Path, timeout: Duration) -> Result<ClaudeStatus, CmdError> {
     let not_program = |path: &Path| {
         CmdError::new(
             "bad_input",
@@ -34,7 +39,7 @@ pub(crate) fn validate(path: &Path) -> Result<ClaudeStatus, CmdError> {
     if !is_program(&path) {
         return Err(not_program(&path));
     }
-    let version = version(&path).map_err(|_cause| {
+    let version = version(&path, timeout).map_err(|_cause| {
         #[cfg(test)]
         eprintln!("Claude Code version check for {path:?}: {_cause:?}");
         CmdError::new(
@@ -75,13 +80,13 @@ fn is_program(_: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn version(_: &Path) -> io::Result<(u64, u64, u64)> {
+fn version(_: &Path, _: Duration) -> io::Result<(u64, u64, u64)> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
 #[cfg(unix)]
-fn version(path: &Path) -> io::Result<(u64, u64, u64)> {
-    let line = probe(path, Duration::from_secs(5))?;
+fn version(path: &Path, timeout: Duration) -> io::Result<(u64, u64, u64)> {
+    let line = probe(path, timeout)?;
     let line = std::str::from_utf8(&line).map_err(io::Error::other)?;
     line.split(|c: char| !c.is_ascii_digit() && c != '.')
         .find_map(|word| {
@@ -195,7 +200,7 @@ fn read_first_line(mut stdout: UnixStream, deadline: Instant) -> io::Result<Vec<
 #[cfg(all(test, unix))]
 #[expect(clippy::unwrap_used, reason = "test fixtures must open and run")]
 mod tests {
-    use super::{probe, read_first_line, validate};
+    use super::{probe, read_first_line, validate, validate_with_timeout};
     use std::io::Write;
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::os::unix::net::UnixStream;
@@ -224,6 +229,9 @@ mod tests {
 
     #[test]
     fn ac3_minimum_is_numeric_and_the_chosen_path_is_canonical() {
+        // This checks path and version semantics, not the five-second timeout.
+        // A loaded CI runner can delay several fresh shell starts past five seconds.
+        let validate = |path: &Path| validate_with_timeout(path, Duration::from_secs(30));
         let dir = tempfile::tempdir().unwrap();
         let minimum = program(
             dir.path(),
