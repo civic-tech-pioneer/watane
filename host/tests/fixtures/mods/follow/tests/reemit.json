@@ -1,0 +1,1 @@
+{"steps":[{"deliver":"events.rang","args":{"note":"hello"},"emits":[{"event":"events.followed","args":{"note":"hello"}}]}]}

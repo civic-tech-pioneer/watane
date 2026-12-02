@@ -1032,7 +1032,11 @@ nested calls:
 1. If `ctx.depth > limits.depth`: `limit`/`depth`.
 2. Lock the mod's call mutex (one call per mod at a time). The call and
    collect links are acyclic (4.2 step 8), so lock waits follow the link
-   order and cannot deadlock.
+   order and cannot deadlock. Calls into the same installed mod instance are
+   serialized through return and state commit, including page calls and
+   subscription deliveries. A second call cannot interleave with a first
+   call's load, nested call, and save; see
+   `src/runtime/mod.rs::tests::ac6_same_mod_calls_are_serialized`.
 3. New store; `set_fuel(ctx.fuel)`; deadline callback; instantiate from the
    `InstancePre`; call; `post_return`.
 4. On success: read the fuel left; commit the state transaction; append
@@ -2452,7 +2456,8 @@ world exports the provider's `mods:<provider>/events` interface (a subscription,
 `deps.json` naming the provider and the `Subscribe` grant) and imports its own `events`
 interface (an outlet). No state write is needed for the event to reach its pages; the fixture
 writes state only so its test can wait for `changed` (9.2 step 6). The fixtures `beacon` and
-`follow` and `tests/it/follow.rs` show it.
+`follow`, `tests/it/follow.rs`, and `tests/fixtures/mods/follow/tests/reemit.json` show it;
+the JSON contract also runs with `watane-dev test`.
 
 ## 17. Needs from other subsystems
 
