@@ -374,3 +374,33 @@ fn ac3_checkbox_and_radio_labels_are_32px_rows() {
         assert!(decls.iter().any(|d| d == want), "missing {want}: {body}");
     }
 }
+
+/// S275-fix1: `display: flex` on `.technical summary` drops the summary's list-item marker, so the
+/// details panel's `Technical details` no longer shows the triangle that says it opens and whether
+/// it is open (`#settings summary` keeps it). A summary that leaves `list-item` must draw its own
+/// marker.
+#[test]
+fn regress_s275_technical_details_summary_keeps_its_disclosure_marker() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
+    let all = rules(&css);
+    let names = |sel: &str, want: &str| sel.split(',').any(|s| s.trim() == want);
+    let not_list_item = all.iter().any(|(sel, body)| {
+        names(sel, ".technical summary")
+            && body.split(';').any(|d| {
+                d.trim()
+                    .strip_prefix("display:")
+                    .is_some_and(|v| v.trim() != "list-item")
+            })
+    });
+    let own_marker = all.iter().any(|(sel, body)| {
+        sel.split(',').any(|s| {
+            let s = s.trim();
+            s.starts_with(".technical summary::") || s.starts_with(".technical summary:")
+        }) && body.contains("content:")
+    });
+    assert!(
+        !not_list_item || own_marker,
+        "`.technical summary` leaves list-item without drawing a marker: Technical details shows no open/closed triangle"
+    );
+}
