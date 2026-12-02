@@ -2,6 +2,19 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-02: vault and gateway, after a second independent review and spec-check
+
+The human, on how watane recognises a call to a vault: "Watane doesn't have to recognize this; that was your own suggestion."
+
+The human chose: a mod may set its own credential headers on `https-stream` to its granted hosts; the V5 sentence as written.
+
+- retired: F-VAULT-3 (watane showing a vault call as a stronger grant: my suggestion, not the human's)
+- F-VAULT-1: the vault mod's private state named as the exception (inferred, review N1)
+- F-VAULT-4: scope and call grant decided together; bound to the provider; a changed scope is a new grant; another provider asks again; text set apart in the consent view (inferred, review B1, S4, S5)
+- F-VAULT-5: prefix grammar, host variables never given, matching names shown, previews get fixtures (inferred, review S1, N3)
+- spec/TECHNICAL 6: the agent layer row and W39, and host TECHNICAL 14, narrowed to "no mod sees a credential that the app or the host holds" (inferred, review S6)
+- spec/TECHNICAL 9: credential headers on `https-stream` (said); release-body field, Env as an import, process environment, a gateway's fixed hosts (inferred); inferred items marked (review S7)
+
 ## 2026-12-02: vault and gateway as mods on a minimal host (replaces the host vault of 2026-12-01)
 
 The human (relayed by the sync session, on #328): "I'm considering splitting this into a vault and a gateway. The gateway would then do the credential injections by reading from the vault. The ideology then becomes that _very_ few apps should have access to the vault, and that most have enough by using the gateway. We should then be able to set a dependency in our mod on a gateway or vault, including a spec of what exact path/details you're requesting a grant to."
@@ -12,7 +25,7 @@ The human: "Absolutes are only rarely practical/useful. The more nuanced answer 
 
 Answers: vault read access for "Any mod who is granted access"; env source by a tiny host grant; the request spec as an opaque block shown at install; rewrite #328.
 
-- V5 sentence replaced: "Where a safer route exists, watane shows it and steers toward it, such as a mod that uses a secret without reading it; it leaves the stronger grant to the person." (proposed from the human's words; replaces the two V5 sentences of 2026-12-01, which never reached main)
+- V5 sentence replaced: "Where a safer route exists, watane shows it and steers toward it, such as a mod that uses a secret without reading it; it leaves the stronger grant to the person." (proposed from the human's words; answer: yes, 2026-12-02; replaces the two V5 sentences of 2026-12-01, which never reached main)
 - terms secret, vault redefined as mods; gateway, request scope added (said)
 - F-VAULT-1 to F-VAULT-5 redefined (should for F-VAULT-2, said "dissuade"; the rest said); they never reached main
 - retired: F-VAULT-6 F-VAULT-7 F-VAULT-8 (the host vault, superseded before merge)

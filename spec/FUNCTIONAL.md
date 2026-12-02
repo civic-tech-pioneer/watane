@@ -166,11 +166,10 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 ### 2.13 Vault and gateway (after step 11; serves V5)
 
-- **F-VAULT-1** The host keeps no secret for mods, beyond the accounts of step 11. A vault mod keeps the participant's secrets; a mod reads one only through a call to the vault that the participant granted.
+- **F-VAULT-1** The host keeps no secret for mods beyond the accounts of step 11, except as a vault mod's private state, which the host does not read. A vault mod keeps the participant's secrets; a mod reads one only through a call to the vault that the participant granted.
 - **F-VAULT-2** A mod that needs a credential to reach a service should reach it through a gateway mod: the gateway adds the credential, and the calling mod does not read it.
-- **F-VAULT-3** When a mod asks for a grant that lets it read secrets (a call to a vault, or the host's environment), watane shows it as a stronger grant, says that the mod can send what it reads to any host it can reach, and names a gateway as the safer route where one fits. The participant can still grant it.
-- **F-VAULT-4** A mod can state a request scope for each interface that it calls. watane shows the scope with the call grant, at install and in the manager; the provider reads, for each call, the scope that the participant approved for that caller, and nothing else. A provider that the participant granted is trusted to honour the scope: watane does not check it.
-- **F-VAULT-5** A mod can be granted the host's environment variables whose names start with a stated prefix, such as `WATANE_VAULT_` for a vault. It gets only those, read at each call. A preview never gets the host's environment.
+- **F-VAULT-4** A mod can state a request scope for each interface that it calls. watane shows the scope, as the mod's text and set apart from the app's own, with the call grant at install and in the manager; the participant grants or withholds the two together. The provider reads, for each call, the scope that the participant approved for that caller and that provider, and nothing else; a caller with no approved scope gives none. A changed scope is a new grant (F-INST-7), and picking another provider (F-BUILD-3) asks again. A provider that the participant granted is trusted to honour the scope: watane does not check it.
+- **F-VAULT-5** A mod can be granted the host's environment variables whose names start with a stated prefix, such as `WATANE_VAULT_` for a vault. A prefix is capital letters, digits and `_`, at least three characters before a final `_`. The mod never gets a variable that the host itself uses (its own `WATANE_` settings outside that prefix, and the variables of a Claude Code start). watane shows the names that match at install. A preview gets fixture variables only, never the host's environment.
 
 ## 3. Journeys
 
