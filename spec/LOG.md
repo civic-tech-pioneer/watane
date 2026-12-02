@@ -2,6 +2,27 @@
 
 Append-only, newest first. A record: never cite it as a rule.
 
+## 2026-12-02: vault and gateway as mods on a minimal host (replaces the host vault of 2026-12-01)
+
+The human (relayed by the sync session, on #328): "I'm considering splitting this into a vault and a gateway. The gateway would then do the credential injections by reading from the vault. The ideology then becomes that _very_ few apps should have access to the vault, and that most have enough by using the gateway. We should then be able to set a dependency in our mod on a gateway or vault, including a spec of what exact path/details you're requesting a grant to."
+
+The human: "Make the host an unprotected gateway that mods are granted access to when their user wants them to allow network access without any identity/credentials. Then the gateway becomes a mod that facilitates identity/credential injection into network requests that it reads from the vault, through configuration (e.g. host/path => header name + vault key, etc.). The secure gateway mod is then what other mods use to obtain network access that includes identification."
+
+The human: "Absolutes are only rarely practical/useful. The more nuanced answer is that we should dissuade people from using or granting that access, and show them safer routes. But there are cases where such a direct grant is the best route or only viable route, and where it doesn't have to hinder safety." and "The general design principle is to have the minimal host surface, and have mods do most of the work so that it becomes easy to plug and play on the same thin app shell."
+
+Answers: vault read access for "Any mod who is granted access"; env source by a tiny host grant; the request spec as an opaque block shown at install; rewrite #328.
+
+- V5 sentence replaced: "Where a safer route exists, watane shows it and steers toward it, such as a mod that uses a secret without reading it; it leaves the stronger grant to the person." (proposed from the human's words; replaces the two V5 sentences of 2026-12-01, which never reached main)
+- terms secret, vault redefined as mods; gateway, request scope added (said)
+- F-VAULT-1 to F-VAULT-5 redefined (should for F-VAULT-2, said "dissuade"; the rest said); they never reached main
+- retired: F-VAULT-6 F-VAULT-7 F-VAULT-8 (the host vault, superseded before merge)
+- F-RUN-7: the grant kind for the host's environment by prefix (said)
+- F-MAKE-4: a preview gets no host environment (inferred)
+- FUNCTIONAL Later: shell-session secrets kept; the read grant item removed (reads are now allowed by grant)
+- spec/TECHNICAL 6 row "Vault and gateway" and a Not protected item; 9 entry (said; "pkg and the host check only its size and form" inferred)
+- deferred: the vault and gateway mods are designed in their own repositories (inferred from "minimal host surface")
+- record: spec/design/vault/PROPOSAL.md rewritten; the host vault is kept there as the alternative
+
 ## 2026-12-01: the vault, after an independent review and spec-check
 
 The human, on reading a secret: "There might be legitimate routes where reading the key is the best way forward. I don't mean to block those from ever happening. There is just a preferred route where the mod doesn't read it and we manage to inject it where required."

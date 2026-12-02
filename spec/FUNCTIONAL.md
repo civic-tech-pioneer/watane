@@ -30,8 +30,10 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 | judge | A service that the participant chose, which reads an agent step and says whether it is safe. (step 11) |
 | workspace | A folder in which agents may read and change files: one that the participant picked for a client mod, or the scratch folder of one session. (step 11) |
 | origin client | The mod, or its page, at the start of a chain of calls that ends in an agent. A consent names it. (step 11) |
-| secret | A value that the host keeps for the participant, such as an API key, under a dotted name (`jev.key`), with a binding: where the host may use it. By default no mod reads it. (vault) |
-| vault | The host's store of secrets, with their bindings, grants and record of use; and the vault mod, the page where the participant sees and changes them, published under one identity that the app pins. (vault) |
+| secret | A value, such as an API key, that the participant keeps in a vault under a dotted name (`jev.key`). (vault) |
+| vault | A mod that keeps the participant's secrets and gives each to the mods that the participant granted a call for it. (vault) |
+| gateway | A mod that sends network requests for the mods that call it, and adds to each the credentials that its configuration maps to it, read from a vault. (vault) |
+| request scope | What a mod asks of a provider that it calls, written in that provider's terms, such as a method, a URL and a credential for a gateway. watane shows it and passes it on, and does not interpret it. (vault) |
 | participant | A person with an identity in watane. |
 | identity | A key pair that signs the statements of the participant. |
 | channel | The public, ordered, append-only record of the signed statements of one participant. |
@@ -41,6 +43,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 | index | A channel that lists mods, also of other participants, and that a participant chose to search. |
 | own machine | A machine of the participant, paired with the home that holds the identity. It holds no identity of its own. (step 8) |
 | full machine | An own machine that keeps everything that any own machine holds. (step 8) |
+| house style | Drift: the one look that the app and a new mod share, with its colours for a light and a dark theme, its type, its shapes and its rules. |
 | light machine | An own machine that keeps only what it uses, and asks a full machine for the rest. (step 8) |
 
 ## 2. Requirements
@@ -50,7 +53,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-MAKE-1** The maker tools create a complete mod from a template: a page, a logic part, its interface and its tests.
 - **F-MAKE-2** The maker tools check a mod against the watane constraints, build it and run its tests.
 - **F-MAKE-3** The tests include contract tests, which use a fake for each interface that the mod imports.
-- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the participant's secrets: the maker tools offer a fake `claude` instead (step 11, stage B), a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15), and fixture secrets (vault). A preview reads no secret from the app or from the environment.
+- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
 - **F-MAKE-5** Each command of the maker tools gives a result that a coding agent can read and act on.
 - **F-MAKE-6** The maker tools hold no key and need no account.
 
@@ -62,7 +65,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
 - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
-- **F-RUN-7** The grant kinds are: private storage, network access to named hosts, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, and (vault) the use of a named secret.
+- **F-RUN-7** The grant kinds are: private storage, network access to named hosts, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, and (vault) reading the host's environment variables whose names start with a stated prefix.
 - **F-RUN-8** Each mod has private state. A failed call changes no state.
 - **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
 
@@ -154,16 +157,20 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-QUAL-2** watane runs on macOS first and on Linux second.
 - **F-QUAL-3** watane never hides a failed verification. It names the cause.
 
-### 2.12 Vault (after step 11; serves V5)
+### 2.12 Look
 
-- **F-VAULT-1** The host keeps the participant's secrets. A value leaves the host only in a use that its binding allows. By default no mod reads a value, the vault mod included; the first version has no grant to read one (Later).
-- **F-VAULT-2** A secret has a binding, which the participant confirms in the app before any use. A binding is one of: a header that the host adds (a name and a form, such as `Authorization: Bearer <value>`) for named origins, methods and, optionally, a path prefix, with no redirects; or a sealed operation from the closed list of `TECHNICAL.md`, with the secret as its key, of which the mod gets only the result. The host never puts a value in a body or a query.
-- **F-VAULT-3** A mod uses a secret only if it declared the secret, the participant granted that use, and the mod holds the network grant for each origin where the host sends the value. The host checks the grant, the network grant and the binding at the call and again before a byte leaves.
-- **F-VAULT-4** The participant types a value in the app, in a view that no mod can cover (F-APP-4), never on a mod's page. The host also takes values from its environment at start: `WATANE_VAULT_<NAME>` sets the secret whose name, upper-cased with each `.` as `_`, is `<NAME>` (`WATANE_VAULT_JEV_KEY` sets `jev.key`). A value of the form `${VARIABLE}`, set in the app or the environment, is read from the host's environment at each use; an undefined variable fails the use as if no value were set. A value from the environment wins over one set in the app; the app shows its source and does not change the value, and its binding is confirmed in the app as for any secret. A name is lower-case letters and digits in parts joined by `.`. Two variables that give one name, and a value with a carriage return or a line feed, are refused at start or when entered.
-- **F-VAULT-5** A mod can store a secret under a prefix named by its identity (publisher and slug), such as a token that it obtained. It cannot read the value back, and the host never reads `${...}` in it. Its binding takes effect only after the participant confirms it, and a use of it needs a grant like any other secret. Removing the mod deletes its secrets and every grant to use them.
-- **F-VAULT-6** A new value applies from the next use. Removing a secret, changing its binding, or withdrawing a grant ends each use in progress that depends on it.
-- **F-VAULT-7** The host records each use of a secret: the secret, the mod, the destination or operation, the time and the outcome, never the value. The participant sees the last use of each grant and the record of the last 30 days (assumed).
-- **F-VAULT-8** The vault mod shows the names, sources, bindings and grants of the secrets and the record of use, never a value, and asks for each change. The participant decides each request in the consent view (F-AGENT-4), and types any new value there. Only a mod with the identity that the app pins for the vault mod can make these requests.
+- **F-LOOK-1** The app and every mod that the maker tools create start in the house style, in a light and a dark theme that follow the participant's system setting. A maker may change the look of their own mod. (V1, V3)
+- **F-LOOK-2** In the house style, text keeps a contrast of 4.5:1 and control edges and focus rings 3:1, in both themes (WCAG 2.2 AA). No state is shown by colour alone. Controls are at least 32 px high, and each has a visible focus ring. (inferred)
+- **F-LOOK-3** When the participant's system asks for reduced motion, nothing in the house style moves on its own; when it asks for reduced transparency, every surface is solid. (inferred)
+- **F-LOOK-4** The house style keeps one treatment for the consent view that it does not offer to mods. The consent mark stays the proof (F-APP-4). (V5)
+
+### 2.13 Vault and gateway (after step 11; serves V5)
+
+- **F-VAULT-1** The host keeps no secret for mods, beyond the accounts of step 11. A vault mod keeps the participant's secrets; a mod reads one only through a call to the vault that the participant granted.
+- **F-VAULT-2** A mod that needs a credential to reach a service should reach it through a gateway mod: the gateway adds the credential, and the calling mod does not read it.
+- **F-VAULT-3** When a mod asks for a grant that lets it read secrets (a call to a vault, or the host's environment), watane shows it as a stronger grant, says that the mod can send what it reads to any host it can reach, and names a gateway as the safer route where one fits. The participant can still grant it.
+- **F-VAULT-4** A mod can state a request scope for each interface that it calls. watane shows the scope with the call grant, at install and in the manager; the provider reads, for each call, the scope that the participant approved for that caller, and nothing else. A provider that the participant granted is trusted to honour the scope: watane does not check it.
+- **F-VAULT-5** A mod can be granted the host's environment variables whose names start with a stated prefix, such as `WATANE_VAULT_` for a vault. It gets only those, read at each call. A preview never gets the host's environment.
 
 ## 3. Journeys
 
@@ -298,6 +305,4 @@ These are not in the first version (see `VISION.md`):
 - finding mods through the search of a code host, such as a GitHub topic;
 - secrets for the programs that an agent runs in a Claude Code shell session
   (`gh`, `aws`): the agent could read any value in that session's
-  environment, so no secret goes there until a story needs it (vault);
-- a grant to read a secret, shown as stronger than a use, for a case that
-  neither the host's uses of F-VAULT-2 nor an adapter mod serves (vault).
+  environment, so none goes there until a story needs it (vault).
