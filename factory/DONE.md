@@ -30,3 +30,14 @@ Touches: `host/src/agent/claude/`, `host/TECHNICAL.md` 19.3, `.github/scripts/s2
 Mac-only: outcomes 1, 2, 4 run in CI `probe (macos-26)`.
 Done 2026-12-02 ~00:05 UTC, PR #326 (rebase, 7925a140). On macOS a sandboxed command with a listed domain reaches it over HTTPS (curl 200); the keychain, outside-read and unlisted refusals still hold. Builder codex, reviewer claude; r1 1/0, r2 1/2 (stalled: the egress probe was vacuous), r3 0/0 approve. Outcome 4 by its fallback: AIA/OCSP fetches by com.apple.TrustEvaluationAgent to any host a certificate names are an unmeasured accepted risk (host 19.3, spec 6; deputy ruling, human may veto). ~3.5 h in flight.
 
+### S267: watane's release ships a Linux build of its command-line programs, so mod gates run on Linux
+
+Sketched 2026-12-01 ~20:25 UTC by Deputy Rock, on the human's answer (Human answers, 2026-12-01 ~20:20). Builder codex (rule 3: S265 claude, S266 codex; Codex builds two in three), reviewer claude. Small on purpose: a fix that unblocks every mod slice in flight, whose macOS gates GitHub cancels unrun (no arm64 runner acquired after ~15 min, "capacity constraints"; system-one S246 and attitudes#32 three times each on 2026-12-01).
+Outcomes:
+1. A release tag publishes, beside the unchanged `aarch64-apple-darwin` archive, an `x86_64-unknown-linux-gnu` archive with `watane`, `watane-dev` and `watane-node` (no app bundle) and its line in `SHA256SUMS`; built on `ubuntu-latest`.
+2. On a fresh `ubuntu-latest`, that archive's `watane-dev` runs a mod's gate as the mod repos' `factory-ci` does: `watane-dev doctor`, then a mod's contract tests (`watane-dev test`), on one of the collection's mods (attitudes) checked out at main.
+3. The macOS release and `install.sh` behave as before (the smoke install in a fresh home still runs on macOS); `install.sh` stays macOS only unless supporting Linux is free.
+4. A tag v0.1.3 is cut once merged (needs the human's approval in the `release` environment, Waiting on the human).
+Touches: `.github/workflows/release.yml`, `install/package.sh` (target handling), `install/TECHNICAL.md` (the release's contents). Not `host/`, not the probe (S266).
+After it: the factory-ci template in watane-mods `factory/` moves the code gate to `ubuntu-latest` with the Linux archive (a factory change the human approved), copied to each mod repo.
+Done 2026-12-02 ~02:40 UTC, PR #327 (rebase, 15457116). A release now also ships an x86_64 Linux archive of watane, watane-dev and watane-node, so mod gates can run on ubuntu-latest; the macOS release and install.sh are unchanged. Builder codex, reviewer claude; r1 1/3, r2 1/2 (stalled), r3 0/2 approve but the adversary breached (a lone CR hid a job, a regression), r4 0/0 approve (lone CR, NEL, LS, PS refused). Deliberate YAML text hiding is a recorded limit (install TECHNICAL 10). Outcome 4: release PR #336 (0.1.3), then the tag waits on the human's approval in env 'release'. ~6 h in flight.
