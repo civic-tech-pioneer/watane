@@ -31,6 +31,8 @@ const TOP: &[&str] = &[
     "pull_request:",
     "branches: [main]",
     "permissions: {}",
+    "group: release-${{ github.ref }}",
+    "cancel-in-progress: ${{ github.event_name == 'pull_request' }}",
 ];
 const PACKAGE: &[&str] = &[
     "if: ${{ github.event_name != 'pull_request' }}",
@@ -162,6 +164,15 @@ fn violations(text: &str) -> Vec<String> {
     if jobs.iter().map(|(name, _)| *name).collect::<Vec<_>>() != expected {
         errors.push("exactly four release jobs in order".into());
     }
+    let jobs_text = text.split_once("\njobs:\n").map_or("", |(_, j)| j);
+    for line in jobs_text.lines() {
+        if line.starts_with("  ")
+            && !line.starts_with("   ")
+            && !expected.iter().any(|name| line == format!("  {name}:"))
+        {
+            errors.push(format!("unexpected job line: {line}"));
+        }
+    }
     for (scope, body, required) in [
         ("top", top, TOP),
         (
@@ -281,7 +292,7 @@ fn violations(text: &str) -> Vec<String> {
     }
     for (name, body) in &jobs {
         if *name != "release"
-            && (body.contains("contents: write")
+            && (body.contains("write")
                 || body.contains("secrets.")
                 || body.contains("persist-credentials: true"))
         {
@@ -621,6 +632,56 @@ fn regress_s267_technical_7_1_names_every_release_trigger() {
     assert!(
         !spec.contains("it triggers only on tags and by hand") || !yaml.contains("pull_request:")
     );
+}
+
+#[test]
+fn build_jobs_grant_no_other_write_scope() {
+    let original = read(".github/workflows/release.yml");
+    for (job, from) in [
+        ("package-macos", "  package-macos:\n"),
+        ("package-linux", "  package-linux:\n"),
+        ("test-linux-archive", "  test-linux-archive:\n"),
+    ] {
+        let at = original.find(from).expect(job) + from.len();
+        let anchor = at
+            + original[at..].find("      contents: read\n").expect("perm")
+            + "      contents: read\n".len();
+        for extra in [
+            "      id-token: write\n",
+            "      actions: write\n",
+            "      packages: write\n",
+        ] {
+            let mut broken = original.clone();
+            broken.insert_str(anchor, extra);
+            assert!(
+                !violations(&broken).is_empty(),
+                "accepted {job} with {extra}"
+            );
+        }
+    }
+    let all = original.replacen(
+        "  package-linux:\n    runs-on: ubuntu-latest\n    permissions:\n      contents: read\n",
+        "  package-linux:\n    runs-on: ubuntu-latest\n    permissions: write-all # contents: read\n", 1);
+    assert!(!violations(&all).is_empty(), "accepted write-all");
+}
+
+#[test]
+fn extra_job_header_in_any_form_is_rejected() {
+    let original = read(".github/workflows/release.yml");
+    for header in [
+        "  evil: {runs-on: ubuntu-latest, permissions: write-all, steps: [{run: cargo build}]}\n\n",
+        "  evil: # extra\n    runs-on: ubuntu-latest\n    permissions: write-all\n    steps:\n      - run: echo hi\n\n",
+    ] {
+        let broken = original.replacen(
+            "  package-linux:\n",
+            &format!("{header}  package-linux:\n"),
+            1,
+        );
+        assert!(
+            !violations(&broken).is_empty(),
+            "accepted extra job: {header}"
+        );
+    }
 }
 
 #[test]
