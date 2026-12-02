@@ -302,7 +302,7 @@ impl Compiled {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn ac6_same_mod_calls_are_serialized() {
+    fn ac6_wall_time_bounds_waiting_for_the_mod_lock() {
         use crate::{CallCode, Caller, Host, Limit, Limits, LocalName};
         use std::sync::{Arc, Mutex, mpsc};
         use std::time::Duration;
@@ -352,5 +352,84 @@ mod tests {
                 .code,
             CallCode::Limit(Limit::Time)
         );
+    }
+
+    #[test]
+    fn ac6_concurrent_calls_into_one_mod_do_not_interleave() {
+        use crate::{Caller, Host, Limit, Limits, LocalName};
+        use std::sync::{Arc, Mutex, mpsc};
+        use std::time::{Duration, Instant};
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(
+            home.path(),
+            crate::Mode::Preview,
+            Limits {
+                time: Duration::from_secs(3),
+                ..Limits::default()
+            },
+        )
+        .unwrap();
+        host.install_folders(
+            &[std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/hog")],
+            0,
+        )
+        .unwrap();
+        let lock: Arc<Mutex<()>> = Arc::clone(
+            host.call_locks
+                .lock()
+                .unwrap()
+                .entry("local/hog".into())
+                .or_default(),
+        );
+        let spinner_host = Arc::clone(&host);
+        let spinner = std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                spinner_host.call(
+                    &Caller::Page,
+                    &LocalName::parse("hog").unwrap(),
+                    "api.spin",
+                    serde_json::Value::Null,
+                )
+            })
+            .unwrap();
+
+        // Wait until the first actual call holds the instance lock.
+        let started = Instant::now();
+        while let Ok(guard) = lock.try_lock() {
+            drop(guard);
+            assert!(
+                started.elapsed() < Duration::from_secs(1),
+                "spin call never entered"
+            );
+            std::thread::yield_now();
+        }
+        let (tx, rx) = mpsc::channel();
+        let ping_host = Arc::clone(&host);
+        let ping = std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                tx.send(ping_host.call(
+                    &Caller::Page,
+                    &LocalName::parse("hog").unwrap(),
+                    "api.ping",
+                    serde_json::Value::Null,
+                ))
+                .unwrap();
+            })
+            .unwrap();
+        assert!(
+            matches!(
+                rx.recv_timeout(Duration::from_millis(100)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            ),
+            "a second call entered while the first call held the mod instance"
+        );
+        assert_eq!(
+            spinner.join().unwrap().unwrap_err().code,
+            crate::CallCode::Limit(Limit::Time)
+        );
+        ping.join().unwrap();
     }
 }

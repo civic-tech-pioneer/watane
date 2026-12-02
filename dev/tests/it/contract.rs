@@ -211,8 +211,7 @@ fn prebuilt_recommendations() -> Fixture {
 #[test]
 fn s270_importer_reemit_contract_runs_with_watane_dev_test() {
     let temp = tempfile::tempdir().unwrap();
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../host/tests/fixtures/mods/follow");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/follow");
     let (code, report) = in_process::dev(
         &dir,
         &["test", "--json"],
