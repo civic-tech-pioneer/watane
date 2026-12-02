@@ -73,3 +73,13 @@ Outcomes:
 Touches: `app/ui/fonts/` (new), `app/TECHNICAL.md` 5.2, 5.3, `app/ui/style.css`, `app/ui/consent.html`, `app/ui/index.html` (markup only if a class is missing), `app/tests/it/static_style.rs` and a new `app/tests/it/<contrast>.rs`, `spec/TECHNICAL.md` 9, `spec/design/manager/screens/`. `app/ui/app.js` only if a class must be added. S274 touches other `app/` tests; `app/tests/it/main.rs` only gains a line at its end.
 Leaves out: mod windows; the menu (stage I) beyond its tokens.
 Done 2026-12-02 ~08:45 UTC, PR #345 (rebase). Every view of the app is in Drift in light and dark (Geist and Space Mono shipped under `app/ui/fonts/`); the consent view keeps its own solid look under `html.consent-view` with an ink double ring and the mark in mono. Builder claude (cloud), user-sim ACCEPTED after 2 rounds, adversary HELD. The deputy's screenshot check sent back three gaps (Settings cards misaligned, uneven headings, see-through drop view), fixed in S275-fix3. Decisions: the app adds only `--accent-weak`, `--warn-bg`, `--danger-bg` to Drift's tokens; app 5.2 says the consent look is a cue and the mark is the proof. Adversary RISK for the human: the consent mark is 2 words of 64 (4096 values), and F-APP-4's anti-imitation now rests on it alone. Friction: a cold cloud build took over 2 h; the S84 screenshot harness was not kept. ~2 h in flight.
+
+### S274: upkeep: the S270 polish (#337 to #340)
+Sketched 2026-12-02 ~06:00 UTC by Deputy Scissors. Upkeep lane (watane has no slice in flight); exempt from the size rule. Builder codex (rule 3: S272 codex, S273 claude), reviewer claude. spec-check: spec-lint 0 errors on the diff since 12ddd934 (S270), no spec item changed since, 0 pairs judged.
+Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes an issue already fixed on main with its commit):
+1. #338 (core, first): the fake_claude unknown request_id test fails within a bounded time instead of hanging.
+2. #337: the app manager test uses `support::manage::no_window` instead of a duplicate.
+3. #339: host TECHNICAL 6.6 step 2 says only what the code serializes; the lock wait counts against wall time, as the code does.
+4. #340: host TECHNICAL 16's re-emit note names the pattern without planning prose.
+Touches: `host/` (TECHNICAL 6.6 and 16, the fake_claude test), `app/` tests, `tests/` support. No interface change.
+Digest: upkeep after S270 (#337-#340): the fake-claude regression fails instead of hanging, the manager test uses the shared helper, host TECHNICAL 6.6 and 16 match the code. Builder codex, reviewer claude; r0 rustfmt fix, r1 0/1 approve; merged 2026-12-02 ~06:45 UTC (PR #342), ~40 min in flight. Polish -> issue.
