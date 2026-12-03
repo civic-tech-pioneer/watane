@@ -18,6 +18,16 @@ names the same interface in its sketch and fakes it until this one merges.
 
 
 
+### S302: watane upkeep, hidden-window timing guards (S295 follow-ups)
+
+Sketched 2026-12-03 02:22 UTC by Deputy Rock. Upkeep lane, exempt from the size rule. Builder claude (rule 3: S300 and S301 are Codex), reviewer codex. spec-check: not rerun (guards and a doc refill; no spec rule changes).
+Issues, guards first: #353 (guard: the hostile-page isolation tests that time a timer in a hidden mod window carry #346's throttling risk; move each timing bound to the hidden main window or widen it, as S295 did), #352 (guard: the gui-timer-repeat CI loop passes when `--exact` matches 0 tests; every iteration must show `1 passed`), #351 (polish: refill host/TECHNICAL.md 2456-2469 and app/TECHNICAL.md 1940-1943, words unchanged). Not #89 (a removal-timeout error code is an interface change; it waits for a spec decision).
+Outcomes:
+1. No isolation test bounds a timer's time in a hidden mod window more tightly than the throttled case allows; each one the build finds is moved or widened, with its name in the PR body (#353; guard).
+2. Renaming the repeated gui_shell test makes the CI loop fail, not pass: shown by a run or a dry-run of the loop's check on a 0-test filter (#352; guard).
+3. The two paragraphs are refilled with their words unchanged (#351). The PR body lists `Fixes #n` per issue closed.
+Touches: `app/tests/` (or wherever the isolation tests live), `.github/workflows/ci.yml`, `host/TECHNICAL.md`, `app/TECHNICAL.md`, `factory/tasks/`. Interfaces: none. Mac-only: the hidden-window timing runs in CI's macOS job; the review reads that job.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
