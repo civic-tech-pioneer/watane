@@ -1,5 +1,6 @@
 use crate::oracle;
 use watane_log::{DecodeError as D, Entry, KeyTextError};
+/// Requirements: LOG-F-11, LOG-F-12.
 #[test]
 fn ac5_golden_vectors_and_independent_signed_entry() {
     for (hex, len, seq, prev, time, kind, body, id) in [
@@ -52,6 +53,7 @@ fn ac5_golden_vectors_and_independent_signed_entry() {
 fn refusal(bytes: Vec<u8>, expected: D) {
     assert_eq!(Entry::decode(&bytes), Err(expected));
 }
+/// Requirements: LOG-F-12.
 #[test]
 fn ac6_codec_refusals_and_first_failed_check() {
     refusal(vec![0; 65729], D::TooLarge(65729));

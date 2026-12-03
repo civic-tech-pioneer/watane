@@ -1,5 +1,6 @@
 use crate::oracle;
 use watane_log::{Error, Log};
+/// Requirements: LOG-F-20.
 #[test]
 fn ac3_corrupt_row_fails_every_read() {
     let d = oracle::directory();

@@ -12,6 +12,7 @@ fn fixture() -> (oracle::Directory, Log, PublicKey, Vec<Entry>) {
         .collect();
     (d, l, a, es)
 }
+/// Requirements: LOG-F-14, LOG-F-15, LOG-F-19.
 #[test]
 fn ac2_shuffled_gaps_and_author_mismatch() {
     let (_d, l, a, e) = fixture();
@@ -43,6 +44,7 @@ fn ac2_shuffled_gaps_and_author_mismatch() {
     ));
     assert_eq!(l.entries(&a, 0, 100).unwrap(), before);
 }
+/// Requirements: LOG-F-16, LOG-F-18.
 #[test]
 fn ac2_forks_persist_and_freeze() {
     for wrong_prev in [false, true] {
@@ -62,6 +64,7 @@ fn ac2_forks_persist_and_freeze() {
         assert_eq!(Log::open(d.path()).unwrap().status(&a).unwrap(), r.status);
     }
 }
+/// Requirements: LOG-F-17.
 #[test]
 fn ac2_compromised_own_refuses_append() {
     let d = oracle::directory();

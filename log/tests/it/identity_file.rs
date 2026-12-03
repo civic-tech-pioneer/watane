@@ -7,6 +7,7 @@ use watane_log::{Error, Log};
 fn mode(p: &std::path::Path) -> u32 {
     fs::metadata(p).unwrap().permissions().mode() & 0o777
 }
+/// Requirements: LOG-F-1, LOG-F-2.
 #[test]
 fn ac1_create_and_reopen_identity() {
     let temp = tempfile::tempdir().unwrap();
@@ -25,6 +26,7 @@ fn ac1_create_and_reopen_identity() {
         format!("Log {{ identity: {} }}", log.identity().unwrap())
     );
 }
+/// Requirements: LOG-F-3.
 #[test]
 fn ac2_refuse_exposed_symlink_and_corrupt_unchanged() {
     let temp = tempfile::tempdir().unwrap();

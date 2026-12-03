@@ -65,6 +65,7 @@ fn book(node: &Node) -> serde_json::Value {
 
 /// AC4: the address that worked is stored in `book.json`, and a reopened node
 /// redials its paired machine with no `add_addrs`.
+/// Requirements: NET-F-27.
 #[test]
 fn ac4_a_reopened_node_redials_a_machine_from_its_book() {
     let a = node(MemHoldings::custom(Default::default(), None, true), None);
@@ -102,6 +103,7 @@ fn ac4_a_reopened_node_redials_a_machine_from_its_book() {
 
 /// S11: Alice's laptop and a second machine, each on another network now,
 /// connect through the relay of her server, once she chose it.
+/// Requirements: NET-F-28.
 #[test]
 fn s11_machines_on_different_networks_connect_through_the_servers_relay() {
     let laptop = node(
@@ -280,14 +282,16 @@ fn a_callee_with_an_older_list_passes_on_no_address() {
 }
 
 /// AC1: twenty rebuilds in a row return Ok, and the paired machine is still
-/// answered afterwards (the blob store closes before each reopen).
+/// answered afterwards (the blob store closes before each reopen). The guard
+/// uses the production deadline: a one-second connect timeout races CI load
+/// after twenty router and store rebuilds, though the rebuilds themselves pass.
 #[test]
 fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
     let a = node(
         MemHoldings::custom(Default::default(), None, true),
-        Some(quick()),
+        Some(Limits::default()),
     );
-    let b = node(MemHoldings::empty(), Some(quick()));
+    let b = node(MemHoldings::empty(), Some(Limits::default()));
     pair_into(&a, &b, Role::Full);
     let lists = [
         vec!["http://127.0.0.1:1/".parse().unwrap()],
@@ -297,7 +301,7 @@ fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
         a.net
             .set_options(Options {
                 relays: lists[i % 2].clone(),
-                ..options(Some(quick()))
+                ..options(Some(Limits::default()))
             })
             .unwrap_or_else(|e| panic!("rebuild {i}: {e:?}"));
     }

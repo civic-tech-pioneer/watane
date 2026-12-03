@@ -175,6 +175,7 @@ fn shared() -> Fixture {
 
 /// S8: Alice's second laptop (light) searches and installs through the
 /// server (a full replica), not through her anchor laptop.
+/// Requirements: NET-F-25, NET-F-26.
 #[test]
 fn s8_a_light_laptop_searches_and_installs_through_the_server() {
     let f = shared();
@@ -310,6 +311,7 @@ fn ac3_with_no_full_machine_reachable_there_is_none() {
 }
 
 /// With net off: `Off`, the own hits only, no restore hint.
+/// Requirements: NET-F-31.
 #[test]
 fn ac3_with_net_off_need_is_off() {
     let z = chan([73u8; 32]);
@@ -329,6 +331,7 @@ fn ac3_with_net_off_need_is_off() {
 
 /// S12: a restored laptop (the new anchor) learns where its head is from the
 /// server as a hint; nothing is stored until it asks.
+/// Requirements: NET-F-30.
 #[test]
 fn s12_a_restored_laptop_learns_its_head_as_a_hint() {
     let alice = [77u8; 32];
@@ -368,6 +371,7 @@ fn s12_a_restored_laptop_learns_its_head_as_a_hint() {
 
 /// NET-F-21: the anchor keeps what its holder asks for, as a light machine
 /// does: it follows the channel it holds and takes no other.
+/// Requirements: NET-F-21.
 #[test]
 fn ac4_the_anchor_keeps_only_what_its_holder_asks_for() {
     let (x, y) = ([78u8; 32], [79u8; 32]);
@@ -428,6 +432,7 @@ fn ac12_a_package_over_the_limit_gets_a_cause_and_no_transfer() {
 }
 
 /// NET-F-32 (c): every error that names a node names its short key.
+/// Requirements: NET-F-32.
 #[test]
 fn ac12_every_error_that_names_a_node_has_its_short_key() {
     let n = node_key_of_seed([80; 32]);

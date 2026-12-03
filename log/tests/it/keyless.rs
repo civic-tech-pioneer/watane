@@ -23,6 +23,7 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (u32, Vec<u8>)> {
         .collect()
 }
 
+/// Requirements: LOG-F-21, LOG-F-22.
 #[test]
 fn ac1_keyless_creates_store_and_reads_oracle_chain() {
     let temp = oracle::directory();
@@ -54,6 +55,7 @@ fn ac1_keyless_creates_store_and_reads_oracle_chain() {
     assert!(!dir.join("identity.key").exists());
 }
 
+/// Requirements: LOG-F-23.
 #[test]
 fn ac2_keyless_refuses_every_form_of_key_unchanged() {
     // The last two fixtures exercise POSIX symlinks.
@@ -97,6 +99,7 @@ fn ac2_keyless_refuses_every_form_of_key_unchanged() {
     }
 }
 
+/// Requirements: LOG-F-24.
 #[test]
 fn ac3_keyless_refuses_identity_operations_without_changes() {
     let dir = oracle::directory();
@@ -131,6 +134,7 @@ fn ac3_keyless_refuses_identity_operations_without_changes() {
     }
 }
 
+/// Requirements: LOG-F-25.
 #[test]
 fn ac4_drop_unused_identity_and_preserve_used_identity() {
     for own_entry in [false, true] {
@@ -185,6 +189,7 @@ fn ac4_drop_unused_identity_and_preserve_used_identity() {
     }
 }
 
+/// Requirements: LOG-F-26.
 #[test]
 fn ac5_channels_are_distinct_sorted_and_own_requires_entry() {
     for keyless in [false, true] {

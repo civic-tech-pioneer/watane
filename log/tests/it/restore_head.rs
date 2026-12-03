@@ -1,5 +1,6 @@
 use crate::oracle;
 use watane_log::{Error, Log};
+/// Requirements: LOG-F-8.
 #[test]
 fn ac7_restore_requires_own_head_confirmation() {
     let d = oracle::directory();
