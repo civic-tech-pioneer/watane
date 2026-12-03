@@ -36,6 +36,18 @@ Touches: `spec/design/grants/` (new), `spec/FUNCTIONAL.md`, `spec/TECHNICAL.md`,
 Constraints: nothing statement-specific in the host (C9); no signing (P17, waits on the human); no change to an existing check. Minimal host (vault principles, 2026-12-02): coarse capabilities in the host, policy in mods. Review: the reviewer checks consistency with the chain and the security section; the deputy then classifies each grant (Door C, or Door H if the security test says yes) and reports it before the build slice.
 spec-check: not run before this sketch (the slice's own output is the spec diff; the reviewer checks it against the chain).
 
+### S317 watane upkeep: one flaky guard, net, node and log ids pinned (upkeep lane)
+
+Sketched 2026-12-03 12:45 UTC by Deputy Scissors. Upkeep lane; exempt from the size rule. Builder codex, reviewer claude.
+Outcomes (each issue's check):
+1. #358 (guard): `reach::ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers` is fixed at its cause, which the PR names, and passes 20 runs in a row on Linux CI; or, after one diagnosis, it is ignored with the cause and the date, as `factory/README.md` "Time and value" allows. Fixes #358.
+2. #367: each NET-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why. Fixes #367.
+3. #368: the same for each NODE-F id. Fixes #368.
+4. #366: the same for each LOG-F id. Fixes #366.
+Touches: `net/`, `node/`, `log/` (tests; source only for #358's cause). No interface changes. S312 touches only `spec/design/grants/`, so there is no overlap.
+Constraints: no behaviour change except #358's fix; a test is renamed only to name its id, never weakened. The ids the PR reports as not built come back to the deputy, who places them (sketch at their rank, or propose `Later`).
+spec-check: not run (no spec text changes).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -57,7 +69,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
-- S312 R2.2 (Door H, asked 2026-12-03 10:27 UTC): a mod granted a picked folder can write files that other programs run (git config and hooks, build scripts), and that code runs as you. Options: A (rec) the picker offers only a new, empty folder it makes for the mod, naming the small residual risk; B any folder, naming the risk and dropping "identity, account files" from Protected; C B plus a host deny list of run-on-open paths (never complete). Blocks S312's merge.
+- S312 R2.2 (Door H, asked 2026-12-03 10:27 UTC): a mod granted a picked folder can write files that other programs run (git config and hooks, build scripts), and that code runs as you. Options: A (rec) the picker offers only a new, empty folder it makes for the mod, naming the small residual risk; B any folder, naming the risk and dropping "identity, account files" from Protected; C B plus a host deny list of run-on-open paths (never complete). Blocks S312's merge. Since the R3.1 cut (2026-12-03) it no longer blocks S312: it opens the folder-grant design follow-up (from `spec/design/grants/FOLDER-DRAFT.md`).
 
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
