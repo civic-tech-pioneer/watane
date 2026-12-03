@@ -55,3 +55,16 @@ A maker-specified path could steer a participant to a sensitive folder; adding o
 - F1.9 — fixed in 5524fb6a: two new grant variants are appended with JSON, text, CBOR and 86-grant limit; HTTP encoding stays unchanged. `pkg::general_grants` must also update the existing S96 limit assertion from 84/85 to 86/87 and preserve old golden bytes. Disagree with the read/write duplicate test: no write tag exists.
 - F1.10 — fixed in 5524fb6a: host 6.11 now gives WIT signatures, errors, a portable path grammar, reparse and special-file rules, and root removal refusal.
 - AR1–AR4 — accepted as limits in 5524fb6a: all four appear under `Not protected` in the proposed spec 6 patch.
+
+## Review round 2 disposition
+
+- F2.1 — fixed in df5a2dfd: the new empty root is strictly inside the user home; the shared protected-root list, workspace overlap in both directions, and catalog-lock recheck are specified. The user's home and `/` are forbidden picks, not forbidden ancestors.
+- F2.2 — fixed in df5a2dfd as the deputy's option A, pending the human's Door H call: a new empty directory reduces exposure to an existing project, the remaining planted-code route is named under `Not protected`, and writes create a 0600 file without inherited execute bits.
+- F2.3 — fixed in df5a2dfd: app owns the picker, `FolderChoice` rides approval or app-only give-back, the catalog and `InstalledMod` hold the binding, and app 6.3 and 17 define the unchecked line, gate, withdrawal and manager limit.
+- F2.4 — fixed in df5a2dfd: `write` creates parents, `remove` takes an empty directory, `rename` refuses replacement, errors map to conditions, and an ungranted W9 call fails the whole call.
+- F2.5 — fixed in df5a2dfd: the source maps `ChannelView.channel`, `base: Option<String>` and `status` into the WIT fields without inventing fields.
+- F2.6 — fixed in df5a2dfd: preview root is outside its home; the fixture flag and setter are in host 2.1, 3.1 and 12.2, with dev wiring.
+- AR5 and AR6 — accepted in df5a2dfd: root identity reuse and bind-mount aliasing are stated under `Not protected`.
+- P2.1–P2.6 — addressed in df5a2dfd where applicable: pkg limit test, WIT list, kind names, caller list, placement, words, refusal messages, glyphs and Windows device names.
+
+Checks for this design-only round: `git apply --check` passed; `factory/check.sh` for pkg passed; the app gate failed because this Linux environment lacks GLib development libraries; the two focused app DOM files passed under `node --test`. No implementation or existing test source changed.
