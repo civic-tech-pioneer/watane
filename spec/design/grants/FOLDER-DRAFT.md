@@ -12,7 +12,7 @@
 
 **Candidate start from the lead:** the host makes each root itself under one fixed parent and keeps the path. No page or picker supplies a path. Test this against the human's Door H answer before treating it as a contract.
 
-Accepted limits AR1, AR2, AR5 and AR6 belong to this deferred folder design. AR3 and AR4 remain relevant to the network and followed-keys design in S312.
+Accepted limits AR1’s folder half (the rename race), AR2, AR5 and AR6 belong to this deferred folder design. AR1’s `Http` half, AR3 and AR4 remain relevant to the network and followed-keys design in S312.
 
 ## Snapshot: proposal at 7dabe725
 

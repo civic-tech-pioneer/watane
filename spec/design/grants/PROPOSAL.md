@@ -20,7 +20,7 @@ A preview gets only an explicit fixture, empty by default; it never reads the pa
 
 ## Accepted limits and alternatives
 
-AR3: a granted hostname may resolve to loopback or LAN. AR4: a followed base may be private or LAN. Both stay as `Not protected` lines in proposed spec 6. AR1, AR2, AR5 and AR6 were accepted for the deferred folder design and are preserved in [FOLDER-DRAFT.md](FOLDER-DRAFT.md); S312 gives no folder authority. WIT imports, grant tags and consent words are Door C; FollowedKeys disclosure is Door H. The host interprets no statement format and does not depend on dist.
+AR1 (Http): a `wasi:http` request or body already under way may finish after withdrawal; new requests are refused. AR3: a granted hostname may resolve to loopback or LAN. AR4: a followed base may be private or LAN. These stay as `Not protected` lines in proposed spec 6. Only AR1’s folder half (the rename race), AR2, AR5 and AR6 were accepted for the deferred folder design and are preserved in [FOLDER-DRAFT.md](FOLDER-DRAFT.md); S312 gives no folder authority. WIT imports, grant tags and consent words are Door C; FollowedKeys disclosure is Door H. The host interprets no statement format and does not depend on dist.
 
 A mod could receive keys from a provider mod through `Call`, but that would make this first general capability depend on a particular provider. An app-supplied snapshot preserves the current host dependency direction. A later source can replace that snapshot without changing the mod WIT. The participant can revoke the direct grant; a caller that receives keys from a provider relies on that provider's choices.
 
