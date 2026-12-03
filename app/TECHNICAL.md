@@ -1939,13 +1939,15 @@ visible even without `--nocapture`.
 
 The hidden shell probe checks page loads and native eval in main and consent,
 an 800 ms timer's latency in main (which disables background throttling),
-visibility, focus and the actual Accessory policy. Isolation tests
-exercise the hostile page's timer-driven poll loop hidden. Record the
-observations and any tests requiring background due to hidden WKWebView
-scheduling in `NOTES.md`. The consent page intentionally keeps approval
-disabled without document focus: the hidden field/withhold test enables
-the button through native eval; only the ignored front test proves the
-real approval gate. No production security check changes.
+visibility, focus and the actual Accessory policy. Isolation tests exercise the
+hostile page's timer-driven poll loop hidden. A test that waits on a timer in a
+hidden mod window (which keeps the default throttling) uses
+`HIDDEN_MOD_TIMEOUT`, 90 s, never the generic 30 s, and asserts no upper bound
+on that timer's latency. Record the observations and any tests requiring
+background due to hidden WKWebView scheduling in `NOTES.md`. The consent page
+intentionally keeps approval disabled without document focus: the hidden
+field/withhold test enables the button through native eval; only the ignored
+front test proves the real approval gate. No production security check changes.
 
 | Test | Checks | Oracle |
 |---|---|---|

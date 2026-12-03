@@ -5,8 +5,14 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 pub const TIMEOUT: Duration = Duration::from_secs(30);
+/// Deadline for a page timer in a hidden mod window: mod windows keep WebKit's default
+/// background throttling (app/TECHNICAL 5), which can stretch each timer well past its delay.
+pub const HIDDEN_MOD_TIMEOUT: Duration = Duration::from_secs(90);
 pub fn until(app: &App, label: &str, js: &str) {
-    let end = Instant::now() + TIMEOUT;
+    until_within(app, label, js, TIMEOUT);
+}
+pub fn until_within(app: &App, label: &str, js: &str, timeout: Duration) {
+    let end = Instant::now() + timeout;
     loop {
         if app.is_true(label, js) {
             return;

@@ -732,7 +732,13 @@ fn ac9_s36_hostile_stage_g_commands_are_all_refused() {
     installed(&app, "hostile");
     invoke(&app, "mod_open", json!({"local":"hostile"}));
     assert!(app.wait("mod-hostile", TIMEOUT));
-    until(&app, "mod-hostile", "window.__report?.done === true");
+    // Hidden mod windows keep default background throttling, which stretches the fixture's timers.
+    until_within(
+        &app,
+        "mod-hostile",
+        "window.__report?.done === true",
+        HIDDEN_MOD_TIMEOUT,
+    );
     let report = app.eval("mod-hostile", "window.__report");
     for command in [
         "machines",
