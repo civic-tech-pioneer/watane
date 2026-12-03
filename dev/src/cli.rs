@@ -1612,16 +1612,14 @@ mod tests {
     #[test]
     fn p16_fixture_cannot_be_combined_with_stop() {
         use clap::Parser;
-        assert!(
-            super::Cli::try_parse_from([
-                "watane-dev",
-                "serve",
-                "--stop",
-                "--followed-keys-fixture",
-                "keys.json"
-            ])
-            .is_err()
-        );
+        super::Cli::try_parse_from([
+            "watane-dev",
+            "serve",
+            "--stop",
+            "--followed-keys-fixture",
+            "keys.json",
+        ])
+        .unwrap_err();
     }
     #[test]
     fn profile_answer_args_preserve_kind_order() {

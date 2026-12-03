@@ -379,7 +379,7 @@ impl<T> Drop for ManageTask<T> {
 }
 impl Confirm for HostConfirm {
     fn followed_keys(&self) -> Option<Arc<dyn watane_host::FollowedKeySource>> {
-        Some(Arc::new(AppFollowedKeys(self.core.get()?.clone())))
+        Some(Arc::new(AppFollowedKeys(Weak::clone(self.core.get()?))))
     }
     fn accounts(&self) -> Option<Arc<dyn watane_host::AccountSource>> {
         Some(Arc::new(crate::accounts::Source(Arc::clone(

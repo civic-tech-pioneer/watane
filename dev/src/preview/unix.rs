@@ -358,12 +358,14 @@ pub(crate) fn serve_with_fixture(
         let (running, cached) = running_preview(&folder)?;
         let cached = cached.filter(|ready| {
             answers_match(&folder, &answers)
-                && fs::read(folder.join("followed-keys-fixture.json"))
-                    .ok()
-                    .and_then(|bytes| {
+                && match fs::read(folder.join("followed-keys-fixture.json")) {
+                    Ok(bytes) => {
                         serde_json::from_slice::<Option<(PathBuf, String)>>(&bytes).ok()
-                    })
-                    == Some(fixture.clone())
+                            == Some(fixture.clone())
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => fixture.is_none(),
+                    Err(_) => false,
+                }
                 && {
                     if let Some(reason) = openai
                         .as_ref()
@@ -514,6 +516,11 @@ fn stop_home(home: &Path) -> Result<bool, Problem> {
     let Some(run) = RunInfo::read(home).ok().flatten() else {
         return Ok(false);
     };
+    if run.pid == std::process::id() {
+        return Err(Problem::internal(
+            "refusing to stop the current process as a preview",
+        ));
+    }
     let status = Command::new("/bin/kill")
         .arg("-TERM")
         .arg(run.pid.to_string())
