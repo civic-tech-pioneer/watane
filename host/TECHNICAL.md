@@ -2454,14 +2454,14 @@ HOST-F-42 and HOST-F-43, which stages 5 and 8 meet.
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
 The re-emit pattern for mods of other capabilities (C6 of the collective-stack
-ledger): an event reaches the subscribing mod's subscription export only,
-never that mod's pages (9.2 step 5, 8.5). For its pages to follow the event,
-the subscriber re-emits an event of its own from that export. Its world exports
-the provider's `mods:<provider>/events` interface (a subscription, with
-`deps.json` naming the provider and the `Subscribe` grant) and imports its own
-`events` interface (an outlet). No state write is needed for the event to reach
-its pages; the fixture writes state only so its test can wait for `changed`
-(9.2 step 6). The fixtures `beacon` and `follow`, `tests/it/follow.rs`, and
+ledger): an event reaches the subscribing mod's subscription export only, never
+that mod's pages (9.2 step 5, 8.5). For its pages to follow the event, the
+subscriber re-emits an event of its own from that export. Its world exports the
+provider's `mods:<provider>/events` interface (a subscription, with `deps.json`
+naming the provider and the `Subscribe` grant) and imports its own `events`
+interface (an outlet). No state write is needed for the event to reach its
+pages; the fixture writes state only so its test can wait for `changed` (9.2
+step 6). The fixtures `beacon` and `follow`, `tests/it/follow.rs`, and
 `tests/fixtures/mods/follow/tests/reemit.json` show it; the JSON contract also
 runs with `watane-dev test`. The host integration test pins the full
 provider-to-importer-to-page path. The `watane-dev test` contract pins only the
