@@ -30,6 +30,22 @@ Touches: `net/`, `node/`, `log/` (tests; source only for #358's cause). No inter
 Constraints: no behaviour change except #358's fix; a test is renamed only to name its id, never weakened. The ids the PR reports as not built come back to the deputy, who places them (sketch at their rank, or propose `Later`).
 spec-check: not run (no spec text changes).
 
+### S319: a mod reads the keys of the channels you follow, with your grant (P16 build)
+
+Initiative part: collective-stack / P16 ([ledger](https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md), ST5), its build half after the S312 design (`spec/design/grants/`). Contract C9 (watane provides, attitudes P18 consumes), verbatim: "Need-level only, the watane deputy designs it: P16 (granted folder read/write, granted network write, granted read of followed channels' keys) and P17 (sign bytes after an in-app confirmation, purpose-labelled; read own public key). No statement format in the host". Its contract tests, verbatim: "watane contract tests on two fixture mods: a mod without the grant is refused; the folder and keys a granted mod reads are the ones the person chose; a signature is made only after the confirmation and verifies against the read public key". This slice carries the keys half of the second test and the first test; the folder half waits on R2.2, the signature on P17.
+
+Sketched 2026-12-03 13:20 UTC by Deputy Scissors. Main line (ST5). Builder codex (rule 3 override: weekly usage 94% until 00:00 UTC), reviewer claude. Adversary: yes (a new grant, spec 6 rows).
+Story: Alice installs a mod that asks to read whom she follows. Her install plan says what it will learn; she grants it; the mod lists her followed channels' keys and locations; she withdraws it in the manager and the next read is refused. A network grant now says truthfully that it can send her data.
+Outcomes (a user-sim checks each on the real programs, with two fixture mods):
+1. The spec is the rule: `spec/design/grants/SPEC.diff` is applied to the contracts it names (F-RUN-7, F-RUN-10, F-RUN-11, F-MAKE-4, spec 6 rows and "Not protected" lines AR1 Http, AR3, AR4, the host, pkg, app and dev TECHNICAL sections), and #372's gaps are written into host and dev TECHNICAL first (the `FollowedKeySource` signature and its delivery, the linker row, the second-check outcome, test rows, the `host.wit` fixture and plan-hash note, the fake's JSON shape, the preview reuse match and error row). Fixes #372.
+2. A mod that imports `watane:host/followed-keys` shows the FollowedKeys line in the install plan and the manager in the proposal's words; granted, it reads exactly the followed channels of `Dist::followed()` (keys, optional locations, compromised flags; never the own identity or merely listed channels); without the grant, or after a withdrawal, the call is refused (F-RUN-7, F-RUN-11, F-INST-1, F-INST-2, F-INST-5, F-APP-5).
+3. The `Http` grant's words in the plan and manager say it can send data and receive; every existing mod and release behaves as before (`legacy_http_grant_post_still_allowed`) (F-RUN-10).
+4. In a preview the mod gets only the fixture given to `watane-dev serve --followed-keys-fixture`, empty by default, and never the participant's follows; a bad fixture fails with `preview.followed_keys_fixture`; `Harness` fakes the import (F-MAKE-4).
+5. The C9 contract tests run on two fixture mods: one without the grant is refused; one with it reads the keys the person follows.
+Touches: `spec/` (FUNCTIONAL, TECHNICAL), `host/`, `pkg/`, `app/`, `dev/` and their TECHNICAL documents, WIT. S317 touches only `net/`, `node/`, `log/`: no overlap.
+Constraints: nothing statement-specific in the host (C9); no folder grant (FOLDER-DRAFT.md, waits on R2.2); no signing (P17); no change to an existing check; the host interprets no statement format and does not depend on dist (the app supplies the snapshot).
+spec-check: not run before this sketch; the S312 review checked SPEC.diff against the chain over four rounds.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
