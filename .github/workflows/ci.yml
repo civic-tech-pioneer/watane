@@ -176,9 +176,13 @@ jobs:
       - name: Run hidden timer guard 20 times
         shell: bash
         run: |
+          set -o pipefail
           for n in {1..20}; do
             echo "::group::hidden timer guard $n/20"
             cargo test -p watane-app --locked --features driver --test it \
-              -- gui_shell::ac1_hidden_screen_loads_evaluates_and_runs_timers --exact
+              -- gui_shell::ac1_hidden_screen_loads_evaluates_and_runs_timers --exact \
+              | tee guard.log
+            # a renamed test runs 0 tests and still exits 0
+            grep -q "test result: ok. 1 passed" guard.log
             echo "::endgroup::"
           done

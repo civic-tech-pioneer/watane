@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use support::driver::App;
-use support::journey::{approve, begin_install, copy_dir, installed};
+use support::journey::{HIDDEN_MOD_TIMEOUT, approve, begin_install, copy_dir, installed};
 use support::pages::Listener;
 
 use crate::support::GUI;
@@ -19,7 +19,11 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const MOD: &str = "mod-hostile";
 
 fn until(app: &App, label: &str, js: &str) {
-    let deadline = Instant::now() + TIMEOUT;
+    until_for(app, label, js, TIMEOUT);
+}
+
+fn until_for(app: &App, label: &str, js: &str, timeout: Duration) {
+    let deadline = Instant::now() + timeout;
     loop {
         if app.is_true(label, js) {
             return;
@@ -120,10 +124,12 @@ fn ac1_consent_stays_above_hostile_and_takes_focus() {
 }
 
 fn report(app: &App) -> Value {
-    until(
+    // Hidden mod windows keep default background throttling, which stretches the fixture's timers.
+    until_for(
         app,
         MOD,
         "window.__report?.done === true && window.__report?.navTried === true",
+        HIDDEN_MOD_TIMEOUT,
     );
     app.eval(MOD, "window.__report")
 }
