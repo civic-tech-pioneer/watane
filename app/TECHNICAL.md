@@ -551,8 +551,8 @@ entry; the panel is the details. In order:
    only when the panel is too narrow. For an offer without a notice or
    error the text names the version and what it asks for, from `offer`'s
    version and the `short` words of `offerGrants` (first letter lower case,
-   joined by `, ` and ` and `): `Version 0.4.0 asks to connect to
-   openlibrary.org.`, or `Version <v> is available.` when it asks for
+   joined by `, ` and ` and `): `Version 0.4.0 asks to send data to openlibrary.org and receive
+   from it; requests can carry your data there.`, or `Version <v> is available.` when it asks for
    nothing new (S84, as the Main board).
 4. The actions: `Open` (`button.open`, primary, the row's widest; only
    when enabled with a page), `Disable` or `Enable` (`button.disable`,
