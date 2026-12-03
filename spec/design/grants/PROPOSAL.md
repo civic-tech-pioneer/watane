@@ -41,3 +41,17 @@ The network word change touches `app/src/words.rs` (`grant_line_bound` and `gran
 ## Alternatives and undo
 
 A maker-specified path could steer a participant to a sensitive folder; adding one later needs a fresh consent review. A general WASI preopen would ease filesystem calls but weaken this design's checked path and revocation boundary; it requires a new proof. A separate read-only HTTP grant is deferred until a consumer needs it; it can be added under a new tag without changing `[1,host]`. A dist interface directly imported into host would invert the subsystem dependency; replacing the app's snapshot later leaves the mod WIT stable.
+
+## Review round 1 disposition
+
+- F1.1 — fixed in 5524fb6a: legacy `[1, host]` permits the same methods; the new consent sentence states it can send data. The affected callers and tests, including the legacy POST pin, are listed above.
+- F1.2 — fixed in 5524fb6a: protected and overlapping roots are refused by file identity; hard-linked leaves are refused and writes replace by atomic rename.
+- F1.3 — fixed in 5524fb6a: the HTTP line says requests can carry data; GET bodies remain allowed under the unchanged grant, and no local-address check is claimed. Disagree with `host::read_grant_get_with_body_refused`: there is no read-only grant in this slice.
+- F1.4 — fixed in 5524fb6a: the app supplies `ChannelView.key` and `base`, including derived follows and compromised records; the words name the follow graph and installed publishers. Disagree with exclusion test; `app::followed_keys_includes_derived_follow` pins the chosen disclosure.
+- F1.5 — fixed in 5524fb6a: manager WIT gains both new grants; no write bit exists; `request-grant(picked-folder)` opens the native picker and `mods()` does not expose its path.
+- F1.6 — fixed in 5524fb6a through the F1.1 ruling: there is no additional network authority to withhold in part. Disagree with `host::withhold_write_keeps_read`, which assumes a new write grant.
+- F1.7 — fixed in 5524fb6a: app picker and host binding ownership, approval order, cancellation, API/CLI absence, update and removal rules are specified.
+- F1.8 — fixed in 5524fb6a: proposed section 6 states retained reads and provider relay; the third fixture tests relay.
+- F1.9 — fixed in 5524fb6a: two new grant variants are appended with JSON, text, CBOR and 86-grant limit; HTTP encoding stays unchanged. `pkg::general_grants` must also update the existing S96 limit assertion from 84/85 to 86/87 and preserve old golden bytes. Disagree with the read/write duplicate test: no write tag exists.
+- F1.10 — fixed in 5524fb6a: host 6.11 now gives WIT signatures, errors, a portable path grammar, reparse and special-file rules, and root removal refusal.
+- AR1–AR4 — accepted as limits in 5524fb6a: all four appear under `Not protected` in the proposed spec 6 patch.
