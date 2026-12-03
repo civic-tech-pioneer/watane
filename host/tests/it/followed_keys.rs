@@ -1,11 +1,118 @@
 //! P16 preview fixture validation and isolation (TECHNICAL 6.11).
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 use serde_json::json;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use watane_host::watane_pkg::Grant;
-use watane_host::{CallCode, Caller, Fakes, Harness, Host, Limits, LocalName, Mode};
+use watane_host::{
+    Answer, CallCode, Caller, Confirm, Fakes, FollowedKey, FollowedKeyError, FollowedKeySource,
+    Harness, Host, InstallRequest, Limits, LocalName, Mode, Requester, Source,
+};
 
 fn fixture() -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/keys")
+}
+
+#[test]
+fn regress_s319_linker_table_has_followed_keys_row() {
+    let doc =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/TECHNICAL.md")).unwrap();
+    let table = doc
+        .split("| Import | Linked to |")
+        .nth(1)
+        .unwrap()
+        .split("\n\n")
+        .next()
+        .unwrap();
+    assert!(
+        table.contains("followed-keys"),
+        "6.4 linker table has no followed-keys row"
+    );
+    let allowed = doc
+        .split("Allowed imports:")
+        .nth(1)
+        .unwrap()
+        .split("Allowed exports:")
+        .next()
+        .unwrap();
+    assert!(
+        allowed.contains("followed-keys"),
+        "allowed-import list has no followed-keys entry"
+    );
+}
+
+#[derive(Default)]
+struct HomeSource {
+    mode: AtomicUsize,
+    host: Mutex<Weak<Host>>,
+}
+impl FollowedKeySource for HomeSource {
+    fn list(&self) -> Result<Vec<FollowedKey>, FollowedKeyError> {
+        match self.mode.load(Ordering::SeqCst) {
+            2 => return Err(FollowedKeyError::Unavailable),
+            3 => {
+                let host = self.host.lock().unwrap().upgrade().unwrap();
+                host.revoke(&LocalName::parse("keys").unwrap(), &Grant::FollowedKeys)
+                    .unwrap();
+            }
+            _ => {}
+        }
+        Ok(vec![
+            FollowedKey {
+                key: "k1".into(),
+                location: None,
+                compromised: true,
+            },
+            FollowedKey {
+                key: "k2".into(),
+                location: Some("https://k2.example".into()),
+                compromised: false,
+            },
+        ])
+    }
+}
+struct HomeApp(Arc<HomeSource>);
+impl Confirm for HomeApp {
+    fn followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>> {
+        (self.0.mode.load(Ordering::SeqCst) != 1)
+            .then(|| Arc::clone(&self.0) as Arc<dyn FollowedKeySource>)
+    }
+    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    }
+}
+
+#[test]
+fn home_reads_the_app_source_and_checks_the_grant_after_the_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Arc::new(HomeSource::default());
+    let host = Arc::new(
+        Host::open(
+            dir.path(),
+            Mode::Home {
+                app: Some(Arc::new(HomeApp(Arc::clone(&source)))),
+            },
+            Limits::default(),
+        )
+        .unwrap(),
+    );
+    *source.host.lock().unwrap() = Arc::downgrade(&host);
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let plan = host.plan(vec![Source::Folder(fixture())]).unwrap();
+    rt.block_on(host.install(plan, Requester::App)).unwrap();
+    let local = LocalName::parse("keys").unwrap();
+    let call = || host.call(&Caller::Page, &local, "api.read", json!({}));
+    assert_eq!(
+        call().unwrap(),
+        json!("k1||true,k2|https://k2.example|false")
+    );
+    source.mode.store(1, Ordering::SeqCst);
+    assert!(call().unwrap().as_str().unwrap().contains("no-app"));
+    source.mode.store(2, Ordering::SeqCst);
+    assert!(call().unwrap().as_str().unwrap().contains("unavailable"));
+    source.mode.store(3, Ordering::SeqCst);
+    assert_eq!(call().unwrap_err().code, CallCode::NotGranted);
 }
 
 #[test]

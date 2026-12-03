@@ -137,15 +137,15 @@ impl Code {
             | Self::UsageNotAMod
             | Self::UsageSlug
             | Self::UsageExists
-            | Self::UsageProvider => Class::Usage,
+            | Self::UsageProvider
+            | Self::PreviewFollowedKeysFixture => Class::Usage,
             Self::EnvWataneMissing
             | Self::EnvHostNotRunning
             | Self::EnvPreviewStart
             | Self::EnvToolchain
             | Self::EnvNoWasmTarget
             | Self::EnvAllowlist => Class::Env,
-            Self::PreviewFollowedKeysFixture
-            | Self::ModReleaseProviderMissing
+            Self::ModReleaseProviderMissing
             | Self::PublishVersionExists
             | Self::PublishLocalDependency
             | Self::ModInvalid

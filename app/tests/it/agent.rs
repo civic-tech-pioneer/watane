@@ -763,7 +763,7 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
             "summary": "S241 fixture: a mod that declares a judge and has no Claude Code import.",
             "local": "https", "name": "Judge mod", "slug": "https", "version": "0.1.0",
             "release": null, "publisher": null, "enabled": true, "page": null,
-            "package": "3aafa2045c5f7dd9ea92f8f4787061cd1c4e2cc9193eff4664262923d1ded71f",
+            "package": "a417b19c754790bdda028a276932545a1ef44404458bd1a9873376f7f066a0f2",
             "derivedFrom": null, "derivedFromLabel": null, "error": null,
             "grants": [
                 {"granted": true, "key": "storage", "kind": "storage", "new": false,

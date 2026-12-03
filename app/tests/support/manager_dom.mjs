@@ -183,6 +183,7 @@ if (which === 'look') {
   assert.equal(entry('a').hidden,true); tile('a').click(); await tick(); assert.equal(entry('a').hidden,false);
   const grant=entry('a').querySelector('[data-key=storage]'); assert.equal(grant.querySelector('.grant-text').title,'Exact full words'); assert.equal(grant.querySelector('.grant-text').textContent,'Short words');
   assert.equal(grant.querySelector('.sw').getAttribute('aria-checked'),'true'); grant.querySelector('.withdraw').click(); await tick(); assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),{cmd:'grant_withdraw',args:{local:'a',key:'storage'}});
+  assert.equal(entry('a').querySelector('.grants .hint').textContent,'A change here takes effect now. Withdrawing stops new access; what a mod already read stays with it. A mod that asks for more goes through the consent view.');
   assert.deepEqual(entry('a').children.map(n=>n.className),['detail-head','summary','actions','start-row','grants','connections','derived','technical']);
   assert.deepEqual(entry('a').querySelectorAll('.technical dt').map(n=>n.textContent),['Made from','Page origin','Package','Release','Publisher key']);
   assert.equal(entry('a').querySelectorAll('.actions .primary').length,1);
