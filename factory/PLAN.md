@@ -57,6 +57,8 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
+- S312 R2.2 (Door H, asked 2026-12-03 10:27 UTC): a mod granted a picked folder can write files that other programs run (git config and hooks, build scripts), and that code runs as you. Options: A (rec) the picker offers only a new, empty folder it makes for the mod, naming the small residual risk; B any folder, naming the risk and dropping "identity, account files" from Protected; C B plus a host deny list of run-on-open paths (never complete). Blocks S312's merge.
+
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
