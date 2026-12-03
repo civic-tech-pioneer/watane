@@ -30,6 +30,10 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 | judge | A service that the participant chose, which reads an agent step and says whether it is safe. (step 11) |
 | workspace | A folder in which agents may read and change files: one that the participant picked for a client mod, or the scratch folder of one session. (step 11) |
 | origin client | The mod, or its page, at the start of a chain of calls that ends in an agent. A consent names it. (step 11) |
+| secret | A value, such as an API key, that the participant keeps in a vault under a dotted name (`jev.key`). (vault) |
+| vault | A mod that keeps the participant's secrets and gives each to the mods that the participant granted a call for it. (vault) |
+| gateway | A mod that sends network requests for the mods that call it, and adds to each the credentials that its configuration maps to it, read from a vault. (vault) |
+| request scope | What a mod asks of a provider that it calls, written in that provider's terms, such as a method, a URL and a credential for a gateway. watane shows it and passes it on, and does not interpret it. (vault) |
 | participant | A person with an identity in watane. |
 | identity | A key pair that signs the statements of the participant. |
 | channel | The public, ordered, append-only record of the signed statements of one participant. |
@@ -49,7 +53,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-MAKE-1** The maker tools create a complete mod from a template: a page, a logic part, its interface and its tests.
 - **F-MAKE-2** The maker tools check a mod against the watane constraints, build it and run its tests.
 - **F-MAKE-3** The tests include contract tests, which use a fake for each interface that the mod imports.
-- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants and the participant's accounts: the maker tools offer a fake `claude` instead (step 11, stage B), and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
+- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
 - **F-MAKE-5** Each command of the maker tools gives a result that a coding agent can read and act on.
 - **F-MAKE-6** The maker tools hold no key and need no account.
 
@@ -61,7 +65,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
 - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
-- **F-RUN-7** The grant kinds are: private storage, network access to named hosts, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web.
+- **F-RUN-7** The grant kinds are: private storage, network access to named hosts, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, and (vault) reading the host's environment variables whose names start with a stated prefix.
 - **F-RUN-8** Each mod has private state. A failed call changes no state.
 - **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
 
@@ -97,7 +101,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-AGENT-2** An agent uses a toolset only with a token. The host gives a token only when the participant asks for one, or when the participant consents to a toolset for a client mod (an agent's handle; step 11, agentic-harness 6 and 8), and the participant can end it.
 - **F-AGENT-3** Each tool has a name that identifies its mod, so no mod can hide or replace a tool of another mod.
 - **F-AGENT-4** **The confirmation floor.** No agent, tool or command installs a mod, approves a grant, or signs a statement without the confirmation of the participant in the app.
-- **F-AGENT-5** With the participant's consent, a mod can run agent sessions on the participant's own Claude or ChatGPT subscription. watane holds no key and runs no service for it. (agent layer)
+- **F-AGENT-5** With the participant's consent, a mod can run agent sessions on the participant's own Claude or ChatGPT subscription. watane holds no key of its own and runs no service for it. (agent layer)
 - **F-AGENT-6** An agent session is private to the client that started it. The client may publish what it chooses.
 - **F-AGENT-7** The participant decides, for each client mod, the folders, the plan and the toolsets its agents may use, sees them, and withdraws each one.
 - **F-AGENT-8** The participant defines the profiles of agents. A client can only narrow a profile.
@@ -159,6 +163,13 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-LOOK-2** In the house style, text keeps a contrast of 4.5:1 and control edges and focus rings 3:1, in both themes (WCAG 2.2 AA). No state is shown by colour alone. Controls are at least 32 px high, and each has a visible focus ring. (inferred)
 - **F-LOOK-3** When the participant's system asks for reduced motion, nothing in the house style moves on its own; when it asks for reduced transparency, every surface is solid. (inferred)
 - **F-LOOK-4** The house style keeps one treatment for the consent view that it does not offer to mods. The consent mark stays the proof (F-APP-4). (V5)
+
+### 2.13 Vault and gateway (after step 11; serves V5)
+
+- **F-VAULT-1** The host keeps no secret for mods beyond the accounts of step 11, except as a vault mod's private state, which the host does not read. A vault mod keeps the participant's secrets; a mod reads one only through a call to the vault that the participant granted.
+- **F-VAULT-2** A mod that needs a credential to reach a service should reach it through a gateway mod: the gateway adds the credential, and the calling mod does not read it.
+- **F-VAULT-4** A mod can state a request scope for each interface that it calls. watane shows the scope, as the mod's text and set apart from the app's own, with the call grant at install and in the manager; the participant grants or withholds the two together. The provider reads, for each call, the scope that the participant approved for that caller and that provider, and nothing else; a caller with no approved scope gives none. A changed scope is a new grant (F-INST-7), and picking another provider (F-BUILD-3) asks again. A provider that the participant granted is trusted to honour the scope: watane does not check it.
+- **F-VAULT-5** A mod can be granted the host's environment variables whose names start with a stated prefix, such as `WATANE_VAULT_` for a vault. A prefix is capital letters, digits and `_`, at least three characters before a final `_`. The mod never gets a variable that the host itself uses (its own `WATANE_` settings outside that prefix, and the variables of a Claude Code start). watane shows the names that match at install. A preview gets fixture variables only, never the host's environment.
 
 ## 3. Journeys
 
@@ -290,4 +301,7 @@ These are not in the first version (see `VISION.md`):
 - direct transfer between friends and strangers, and helper services (`PEERS.md` 10);
 - the factory, and statements between participants;
 - recovery of a lost identity without a backup;
-- finding mods through the search of a code host, such as a GitHub topic.
+- finding mods through the search of a code host, such as a GitHub topic;
+- secrets for the programs that an agent runs in a Claude Code shell session
+  (`gh`, `aws`): the agent could read any value in that session's
+  environment, so none goes there until a story needs it (vault).

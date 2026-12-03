@@ -46,7 +46,9 @@ without an operator and without blind trust.
   static host that the maker chooses.
 - **V5 Safe by default.** A person can run a stranger's mod without risk to
   their data or their other mods. Each authority is explicit, minimal and
-  visible, and the person can withdraw it.
+  visible, and the person can withdraw it. Where a safer route exists,
+  watane shows it and steers toward it, such as a mod that uses a secret
+  without reading it; it leaves the stronger grant to the person.
 - **V6 Chosen trust.** Trust comes from the people that each person
   chooses. No global authority decides what is good.
 - **V7 Path to explicit collective rationality.** watane keeps the way open
@@ -65,7 +67,7 @@ later step needs waits until that step is next.
 5. **Build on.** A maker builds on an existing package.
 - **Agent layer (step 11).** Mods run agent sessions on the participant's
   own Claude or ChatGPT plan, each with the participant's consent for the
-  folders, the plan and the toolsets it uses. watane holds no key and runs
+  folders, the plan and the toolsets it uses. watane holds no key of its own and runs
   no service for it. The agent layer is a layer of mods on the host, and the
   factory builds on it. It comes before step 6, because the factory needs it
   (agentic-harness VISION; N3).

@@ -231,7 +231,8 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 | Confirmation floor | The participant from agents and tools | each install, grant, signature and pick of a provider needs a confirmation in the app (F-AGENT-4) |
 | Manager (step 10) | Mods and the participant from a managing mod | the `Manage` grant checked at each function and before each effect; reads, three reductions (disable, withdraw a grant, close a page) and opening a page only; every install, update, enable, grant and removal is a request that the app decides in the consent view, which names the manager, one open at a time; effects only when the manager's call succeeds; no signature, no consent answer, no identity (W35; host 6.10, app 17) |
 | Install (step 7) | The participant's machine from a tampered download | TLS to GitHub; the SHA-256 of the archive from the `SHA256SUMS` of the same release, checked before any file is written; the version checked against a pattern before it reaches a URL; removals only of paths that watane installs, whatever the receipt says; no root; the toolchain only after a typed yes; a release built with a read-only token and no cache (`install/TECHNICAL.md` 3.2, 5, 7, 8.5, 10) |
-| Agent layer (step 11) | The participant, their folders and accounts, and other mods, from agents and from the mods that run them | the properties of agentic-harness 14 that watane files hold: a mod cannot widen `claude` past its launch (one argument per value, fixed flags, the host owns stdin, `initialize` and `init` checked); a mod cannot run a denied skill by name (a message that starts with `/` is refused, `slash-command`); a failing check cannot let a tool run (`onFailure: block` confirmed); a check answers `none` or `deny`, never `allow`; writes cannot plant code that runs later (protected paths); no mod sees a credential (tokens and keys stay with the app and the host; MCP tokens on fd 3; handle names, not handles; `claude`'s file tools denied the credential files and any `allow` answer outside the workspaces); a plan token goes only to OpenAI's agent endpoints and a judge key only to its judge (account binding, no redirects, `POST`, the origin of the provider's `[http]`); a mod in the middle gains no authority (consents per origin client, carried by identity and checked at apply, and no timer left carrying a removed mod; a mod can read the resolved origin client only during its own timer firing, and that read confers no authority (host 19.6); a subscriber is its own origin client; a toolset consent covers only the functions it named, less those of a removed mod or a new manager; the providers' `sessions` refuse any caller but the kernel); a session is private (one consumer, owner checks by `caller.identity`); a repeated call changes nothing (keys, numbered items); an ask shows the call that will run (the host builds each `ask`, `check` and `ask-resolved` item itself) (W38, W39; host 19, app 19) |
+| Agent layer (step 11) | The participant, their folders and accounts, and other mods, from agents and from the mods that run them | the properties of agentic-harness 14 that watane files hold: a mod cannot widen `claude` past its launch (one argument per value, fixed flags, the host owns stdin, `initialize` and `init` checked); a mod cannot run a denied skill by name (a message that starts with `/` is refused, `slash-command`); a failing check cannot let a tool run (`onFailure: block` confirmed); a check answers `none` or `deny`, never `allow`; writes cannot plant code that runs later (protected paths); no mod sees a credential that the app or the host holds (tokens and keys stay with the app and the host; MCP tokens on fd 3; handle names, not handles; `claude`'s file tools denied the credential files and any `allow` answer outside the workspaces); a plan token goes only to OpenAI's agent endpoints and a judge key only to its judge (account binding, no redirects, `POST`, the origin of the provider's `[http]`); a mod in the middle gains no authority (consents per origin client, carried by identity and checked at apply, and no timer left carrying a removed mod; a mod can read the resolved origin client only during its own timer firing, and that read confers no authority (host 19.6); a subscriber is its own origin client; a toolset consent covers only the functions it named, less those of a removed mod or a new manager; the providers' `sessions` refuse any caller but the kernel); a session is private (one consumer, owner checks by `caller.identity`); a repeated call changes nothing (keys, numbered items); an ask shows the call that will run (the host builds each `ask`, `check` and `ask-resolved` item itself) (W38, W39; host 19, app 19) |
+| Vault and gateway (decided 2026-12-02, not built; section 9) | The participant's secrets from the mods that the participant did not grant them | the host keeps no secret for mods (F-VAULT-1); a mod reads a secret only through a granted call to a vault, or the grant `Env { prefix }`, which never yields a variable that the host uses and shows the matching names; a request scope reaches only the provider it was approved for, only for that caller, unchanged, and a changed scope is a new grant; a preview gets fixture variables only |
 | Node (step 8) | The participant from other machines | the caller's node key from the QUIC handshake; class from the device list only; limits in bytes before work; pull only; pairing confirmed in the app (`net/TECHNICAL.md` 6) |
 
 For the step 11 shell grant, the host sets
@@ -259,6 +260,10 @@ Not protected in the first version:
 - another program of the same user. It can read and write the files of the home, and
   it can call the loopback addresses of the host as if it were a page;
 - a compromised operating system;
+- a vault or gateway mod that the participant granted, within its grants:
+  it sees the secrets it reads and the requests and answers it carries,
+  and watane does not check that a provider honours a request scope
+  (F-VAULT-4); the participant chooses which ones to trust;
 - a fault in Wasmtime: all mods run in the host process (decision W7);
 - a web host that withholds new statements. It can delay, but not forge;
 - one identity on two devices. The two would fork the channel, so the
@@ -348,7 +353,7 @@ Each one closes a gap of the old specification. Veto any of them.
 | W35 | **Management interface** (step 10): the host offers the management of mods through `watane:host/manage`; importing it is the grant `Manage`, the fifth kind, shown in the plan like any other. What a manager may do follows the direction of authority. It reads (the installed mods, their grants, links and origins) and reduces (disable, withdraw a grant, close a page) directly, because a hostile manager can then only make things do less. It asks for each addition (install, update, give a grant, pick a provider) and for a removal that deletes data; the request goes to the consent view, which decides it as if the participant had started it (F-AGENT-4). It never signs, answers a consent or reaches the identity. The app's own manager is a native view on the same functions. Designed in S73: the WIT and the effects in host 6.4 and 6.10, the grant in pkg 4.5 and 5.1, the consent words and requests in app 17. |
 | W36 | **Main mod**: at start the app opens the main mod, else its manager (F-APP-1, F-APP-7). The choice is the participant's and lives in the app's part of the home; the host knows nothing of it. A mod proposes itself with `main = true` in `mod.toml` (pkg 4.2), and only a mod with a page may; the app takes the proposal at install when no main mod is set. A shell is a mod like any other: there is no application level above mods. |
 | W38 | **The agent layer** (step 11; agentic-harness TECHNICAL, N3 accepted 2026-11-20): mods run agent sessions on the participant's own Claude or ChatGPT plan. It is a layer of mods on the host: the kernel `mods:agent` and the two providers `mods:claude-code` (unchecked, and checked by a judge) live in their own repositories. watane gives them the host interfaces of host 19 (streams, the launch of `claude`, HTTPS streams with accounts, agent tools, requests and timers, consents, errors), the two grants `ClaudeCode` and `ClaudeCodeShell` of pkg 5.1, the app's accounts and consents of app 19, and dev's fakes of dev 18 (the binary `fake-claude`, the test server `ScriptedResponses` with its judge origin). Consents (workspace, account `openai`, toolset) are kept by the host with the grants, per origin client, and withdrawn like grants. The host reaches tokens, keys and the `claude` path only through the in-process trait `AccountSource` that the app implements; with no app, or no entry, it fails `no-app` or `no-account`. watane holds no key and runs no service. |
-| W39 | **The agent layer's boundary** (agentic-harness 14): a mod cannot widen `claude` past its launch, a failing check cannot let a tool run, no mod sees a credential, a token and a judge key go only to the endpoints they are bound to, a mod in the middle gains no authority (consent per origin client), a session is private to its owner, and the confirmation floor (F-AGENT-4) holds: no agent installs, grants or signs. The security row and its "Not protected" lines are in section 6. The host and app files that hold each property are named in agentic-harness 14; a slice that changes one gets the adversary step. |
+| W39 | **The agent layer's boundary** (agentic-harness 14): a mod cannot widen `claude` past its launch, a failing check cannot let a tool run, no mod sees a credential that the app or the host holds, a token and a judge key go only to the endpoints they are bound to, a mod in the middle gains no authority (consent per origin client), a session is private to its owner, and the confirmation floor (F-AGENT-4) holds: no agent installs, grants or signs. The security row and its "Not protected" lines are in section 6. The host and app files that hold each property are named in agentic-harness 14; a slice that changes one gets the adversary step. |
 
 ## 8. Build order
 
@@ -453,6 +458,35 @@ host 19.3. The kernel and the providers are
 specified and built in agentic-harness. J11 lives in `app/tests/`. It comes
 before the factory (step 6) in the order of work, and numbers 11 only
 because steps 7 to 10 were named first.
+
+- F-VAULT-1, F-VAULT-2, F-VAULT-4, F-VAULT-5: not designed yet; the
+  slice that builds them designs the grant `Env { prefix }` and the
+  request scope in `pkg`, `host`, `app` and `dev`.
+
+The human fixed these on 2026-12-02 (`spec/design/vault/PROPOSAL.md`, a
+record): the host stays minimal, and the vault and the gateway are mods,
+not watane subsystems (inferred: their own repositories). watane does not
+recognise a vault or a gateway: a call to one is a `Call` grant like any
+other. A gateway is a provider of an interface, so the participant picks
+which one serves a mod (F-BUILD-3). A request scope is an opaque block in
+the caller's `mod.toml` for an interface that it imports, carried in the
+release (a new field of the release body, pkg 5.1 and 7.2), shown in the
+install consent and read by that provider for its caller; pkg and the
+host check only its size and form (inferred). A mod may set its own
+`Authorization`, `Cookie` and `Proxy-*` headers on `https-stream` to its
+granted `Http` hosts, as it may on `wasi:http` (host 6.8); the host still
+refuses them on a request with `account` (the human; host 19.4 and its S64
+test change in that slice). Left to the slice: how the provider reads the
+scope (for example a function of `caller`), the scope's byte limit and
+escaping in the consent view (F-APP-4), and whether `Env { prefix }` is an
+import with a `mod.toml` table, as `[http] hosts` is (inferred), which
+keeps the WASI context of host 6.5 empty. The environment is that of the
+app's process: an app started from the Finder does not see variables set
+in a shell profile. A gateway reaches only the hosts of its own `[http]`
+(pkg 4.2, at most 16), so its configuration cannot add a destination.
+Once a gateway mod serves the Jev mod, a slice retires the account
+`judge` (host 19.4, app 19.4) and the mark `judge = true` (pkg 4.2, app 16
+Q13, dev 2.2); the account `openai` stays.
 
 The main mod (W36) and the manager of the app are not a step: they are
 app stage I (`app/TECHNICAL.md` 5.3, 5.4), with the `main` key in
