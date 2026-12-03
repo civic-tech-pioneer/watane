@@ -18,13 +18,6 @@ names the same interface in its sketch and fakes it until this one merges.
 
 
 
-### S295: upkeep: the gui_shell timer flake (#346) and the S274 leftover (#344)
-Upkeep, builder Codex (cloud), reviewer Claude. Small by design: a guard on `main` (upkeep lane, exempt from the size rule).
-- **#346 (guard, flaky):** `app/tests/it/gui_shell.rs` `ac1_hidden_screen_loads_evaluates_and_runs_timers` failed once and passed on a rerun of the same commit on macOS (run 46836081730). Outcome: the cause is named in the PR from the failing log and the test's code (a timer deadline, a hidden-window throttle, a race with the evaluation), and fixed at its cause; the test passes 20 times in a row on the macOS CI job by a `workflow_dispatch` repeat that is not part of normal CI.
-- **#344 (polish):** `host/TECHNICAL.md` section 16's paragraph near line 2458 is rewrapped whole, wording unchanged.
-Touches: `app/tests/it/gui_shell.rs`, the app's hidden-screen or timer code only if the cause sits there, `.github/workflows/` (the dispatch repeat), `host/TECHNICAL.md` 16. No interface changes.
-Constraints: the macOS outcome is CI's (the macOS job); the builder works from the run's log on Linux. A fix in the app's timer code names its TECHNICAL section in the PR. Fixes #346, Fixes #344.
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
