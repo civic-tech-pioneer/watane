@@ -611,6 +611,7 @@ mod tests {
     }
 
     /// AC7: a list moves only forward, and only the stored anchor's.
+    /// Requirements: NET-F-11.
     #[test]
     fn ac7_a_list_moves_only_forward_and_only_the_anchors() {
         let dir = tempfile::tempdir().unwrap();

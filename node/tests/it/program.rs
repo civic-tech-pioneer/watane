@@ -20,9 +20,7 @@ use watane_node::{Node, words};
 const LO: &str = "127.0.0.1:0";
 
 fn command(home: &Path) -> Command {
-    let mut c = Command::new(
-        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
-    );
+    let mut c = Command::new(env!("CARGO_BIN_EXE_watane-node"));
     c.env_remove("WATANE_NODE_HOME").arg("--home").arg(home);
     c
 }
@@ -357,6 +355,7 @@ fn s12_a_typed_yes_answers_the_question_and_anything_else_does_not() {
     assert!(status_of(dir.path()).lines().any(|l| l == "dht on"));
 }
 
+/// Requirements: NODE-F-17.
 #[test]
 fn s12_relay_add_asks_first_and_relay_remove_does_not() {
     let dir = tempfile::tempdir().unwrap();
@@ -486,7 +485,6 @@ fn s13_run_prints_one_refused_line_for_a_machine_that_sends_a_bad_entry() {
     liar_net.close();
 }
 
-/// Requirements: NODE-F-14.
 #[test]
 fn program_run_needs_a_pairing_and_a_home_of_its_own() {
     let dir = tempfile::tempdir().unwrap();
@@ -527,31 +525,29 @@ fn program_bad_arguments_exit_2_with_the_usage_and_the_environment_stands_in_for
         assert_eq!(done.code, 2, "{args:?}");
         assert!(done.stderr.contains("usage:"), "{}", done.stderr);
     }
-    let out = Command::new(
-        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
-    )
-    .arg("status")
-    .stdin(Stdio::null())
-    .output()
-    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_watane-node"))
+        .arg("status")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    let out = Command::new(
-        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
-    )
-    .arg("status")
-    .env("WATANE_NODE_HOME", dir.path())
-    .stdin(Stdio::null())
-    .output()
-    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_watane-node"))
+        .arg("status")
+        .env("WATANE_NODE_HOME", dir.path())
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
     assert_eq!(out.status.code(), Some(0));
 }
 
 #[cfg(unix)] // Sends POSIX signals to the node process.
+/// Requirements: NODE-F-14.
 #[test]
 fn program_run_ends_on_sigterm_and_sigint_with_net_off_and_status_says_where_it_stands() {
     let dir = tempfile::tempdir().unwrap();
     let anchor = app(dir.path());
     let (home, key) = paired(&anchor);
+    assert!(!home.path().join("log/identity.key").exists());
 
     let list = anchor.net().devices().unwrap();
     let status = status_of(home.path());
@@ -621,14 +617,12 @@ fn ac1_help_prints_the_usage_on_stdout_with_no_home() {
     ] {
         usage_ok(&run_end(&home, args));
     }
-    let bare = Command::new(
-        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
-    )
-    .env_remove("WATANE_NODE_HOME")
-    .arg("--help")
-    .stdin(Stdio::null())
-    .output()
-    .unwrap();
+    let bare = Command::new(env!("CARGO_BIN_EXE_watane-node"))
+        .env_remove("WATANE_NODE_HOME")
+        .arg("--help")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
     assert_eq!(bare.status.code(), Some(0));
     assert!(String::from_utf8(bare.stdout).unwrap().contains("usage:"));
     assert!(!home.exists());
@@ -757,14 +751,12 @@ fn ac4_ac5_the_answer_gets_its_own_line_and_a_change_is_confirmed() {
 
 #[test]
 fn ac1_version_prints_name_and_crate_version_with_no_home() {
-    let bare = Command::new(
-        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
-    )
-    .env_remove("WATANE_NODE_HOME")
-    .arg("--version")
-    .stdin(Stdio::null())
-    .output()
-    .unwrap();
+    let bare = Command::new(env!("CARGO_BIN_EXE_watane-node"))
+        .env_remove("WATANE_NODE_HOME")
+        .arg("--version")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
     assert_eq!(bare.status.code(), Some(0));
     assert_eq!(
         String::from_utf8(bare.stdout).unwrap(),

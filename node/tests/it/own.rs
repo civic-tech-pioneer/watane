@@ -10,6 +10,7 @@ use support::*;
 use watane_dist::{Link, Reason};
 use watane_net::Role;
 
+/// Requirements: NODE-F-6, NODE-F-8.
 #[test]
 fn s4_the_server_keeps_what_alice_publishes() {
     let (l_dir, s_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

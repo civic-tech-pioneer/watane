@@ -172,6 +172,7 @@ fn s3_bad_codes_and_a_no_change_nothing() {
     ));
 }
 
+/// Requirements: NET-F-9.
 #[test]
 fn s3_a_machine_with_an_anchor_joins_another_only_with_replace() {
     let fx = fixture();
@@ -316,7 +317,7 @@ fn three(fx: &Fixture) -> (Node, Node, Node) {
     (laptop, server, second)
 }
 
-/// Requirements: NET-F-10, NET-F-11, NET-F-12, NET-F-13.
+/// Requirements: NET-F-10, NET-F-11, NET-F-13.
 #[test]
 fn s10_removed_or_expired_machines_lose_trust() {
     let fx = fixture();
@@ -358,6 +359,7 @@ fn s10_removed_or_expired_machines_lose_trust() {
     assert!(matches!(server.net.set_expiry(1), Err(NetError::NotAnchor)));
 }
 
+/// Requirements: NET-F-12.
 #[test]
 fn s10_a_machine_that_has_not_seen_the_anchor_stops_trusting_the_others() {
     use cbor::*;

@@ -1,5 +1,6 @@
 use crate::oracle;
 use watane_log::Log;
+/// Requirements: LOG-F-14.
 #[test]
 fn ac4_concurrent_appends_form_one_chain() {
     let d = oracle::directory();

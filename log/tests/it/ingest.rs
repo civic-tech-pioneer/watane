@@ -44,7 +44,7 @@ fn ac2_shuffled_gaps_and_author_mismatch() {
     ));
     assert_eq!(l.entries(&a, 0, 100).unwrap(), before);
 }
-/// Requirements: LOG-F-16, LOG-F-18.
+/// Requirements: LOG-F-16, LOG-F-18, LOG-F-19.
 #[test]
 fn ac2_forks_persist_and_freeze() {
     for wrong_prev in [false, true] {

@@ -230,6 +230,7 @@ fn s11_machines_on_different_networks_connect_through_the_servers_relay() {
 
 /// AC5: the anchor passes on where it knows the others are, so two machines
 /// it paired connect with no `add_addrs` between them.
+/// Requirements: NET-F-27.
 #[test]
 fn ac5_machines_learn_each_others_addresses_from_a_devices_answer() {
     let anchor = node(MemHoldings::custom(Default::default(), None, true), None);
@@ -282,16 +283,16 @@ fn a_callee_with_an_older_list_passes_on_no_address() {
 }
 
 /// AC1: twenty rebuilds in a row return Ok, and the paired machine is still
-/// answered afterwards (the blob store closes before each reopen). The guard
-/// uses the production deadline: a one-second connect timeout races CI load
-/// after twenty router and store rebuilds, though the rebuilds themselves pass.
+/// answered afterwards (the blob store closes before each reopen). The
+/// caller may still hold an address whose port another node now owns; the
+/// dial must continue to the machine’s current address.
 #[test]
 fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
     let a = node(
         MemHoldings::custom(Default::default(), None, true),
-        Some(Limits::default()),
+        Some(quick()),
     );
-    let b = node(MemHoldings::empty(), Some(Limits::default()));
+    let b = node(MemHoldings::empty(), Some(quick()));
     pair_into(&a, &b, Role::Full);
     let lists = [
         vec!["http://127.0.0.1:1/".parse().unwrap()],
@@ -301,7 +302,7 @@ fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
         a.net
             .set_options(Options {
                 relays: lists[i % 2].clone(),
-                ..options(Some(Limits::default()))
+                ..options(Some(quick()))
             })
             .unwrap_or_else(|e| panic!("rebuild {i}: {e:?}"));
     }
@@ -316,4 +317,35 @@ fn ac2_close_then_open_on_the_same_folder_at_once_ten_times() {
     for _ in 0..10 {
         home = closed(reopened(home, options(None)));
     }
+}
+
+/// NET-F-27: a stale address may now belong to another node. The remaining
+/// known address must still reach the intended machine.
+#[test]
+fn a_stale_address_taken_by_another_node_does_not_stop_the_dial() {
+    let a = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(Limits::default()),
+    );
+    let b = node(MemHoldings::empty(), Some(Limits::default()));
+    pair_into(&a, &b, Role::Full);
+    let old = a.net.addrs()[0];
+    a.net
+        .set_options(Options {
+            relays: vec!["http://127.0.0.1:1/".parse().unwrap()],
+            ..options(Some(Limits::default()))
+        })
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let other = open_on(
+        &dir.path().join("net"),
+        MemHoldings::empty(),
+        Options {
+            bind: Some(old),
+            ..options(Some(Limits::default()))
+        },
+    );
+    assert_eq!(other.addrs()[0], old);
+    b.net.add_addrs(&a.key, &a.net.addrs());
+    b.net.hello(&a.key).unwrap();
 }

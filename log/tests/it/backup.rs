@@ -39,7 +39,7 @@ fn ac6_backup_roundtrip_and_independent_decryption() {
         l.identity().unwrap()
     );
 }
-/// Requirements: LOG-F-6.
+/// Requirements: LOG-F-6, LOG-F-5.
 #[test]
 fn ac6_golden_nfc_and_unused_identity_replacement() {
     let d = oracle::directory();
@@ -62,7 +62,7 @@ fn ac6_golden_nfc_and_unused_identity_replacement() {
         l.identity().unwrap()
     );
 }
-/// Requirements: LOG-F-7.
+/// Requirements: LOG-F-7, LOG-F-5, LOG-F-6.
 #[test]
 fn ac6_failures_keep_identity_and_reject_bounds_fast() {
     let d = oracle::directory();

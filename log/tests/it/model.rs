@@ -52,6 +52,7 @@ mod chain {
     }
 }
 
+/// Requirements: LOG-F-14, LOG-F-15, LOG-F-16.
 #[test]
 fn ac5_ingest_matches_independent_chain() {
     use proptest::test_runner::{Config, RngSeed, TestRunner};

@@ -207,6 +207,7 @@ fn s9_the_default_budget_refuses_an_unknown_key_beyond_it() {
     });
 }
 
+/// Requirements: NET-F-16.
 #[test]
 fn s9_connections_and_streams_over_budget_are_refused_before_work() {
     let plain: Vec<_> = (0..2).map(|_| servers(counts_only())).collect();

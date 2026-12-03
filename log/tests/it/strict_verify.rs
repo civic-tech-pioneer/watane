@@ -1,5 +1,6 @@
 use crate::oracle;
 use watane_log::{DecodeError as D, Entry, KeyTextError};
+/// Requirements: LOG-F-12.
 #[test]
 fn ac7_strict_signature_rule() {
     let valid = oracle::entry(0, None, 0, "a", b"");
