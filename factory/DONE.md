@@ -83,3 +83,12 @@ Outcomes (each issue's check; the PR body lists `Fixes #<n>`, or the team closes
 4. #340: host TECHNICAL 16's re-emit note names the pattern without planning prose.
 Touches: `host/` (TECHNICAL 6.6 and 16, the fake_claude test), `app/` tests, `tests/` support. No interface change.
 Digest: upkeep after S270 (#337-#340): the fake-claude regression fails instead of hanging, the manager test uses the shared helper, host TECHNICAL 6.6 and 16 match the code. Builder codex, reviewer claude; r0 rustfmt fix, r1 0/1 approve; merged 2026-12-02 ~06:45 UTC (PR #342), ~40 min in flight. Polish -> issue.
+
+### S295: upkeep: the gui_shell timer flake (#346) and the S274 leftover (#344)
+Upkeep, builder Codex (cloud), reviewer Claude. Small by design: a guard on `main` (upkeep lane, exempt from the size rule).
+- **#346 (guard, flaky):** `app/tests/it/gui_shell.rs` `ac1_hidden_screen_loads_evaluates_and_runs_timers` failed once and passed on a rerun of the same commit on macOS (run 46836081730). Outcome: the cause is named in the PR from the failing log and the test's code (a timer deadline, a hidden-window throttle, a race with the evaluation), and fixed at its cause; the test passes 20 times in a row on the macOS CI job by a `workflow_dispatch` repeat that is not part of normal CI.
+- **#344 (polish):** `host/TECHNICAL.md` section 16's paragraph near line 2458 is rewrapped whole, wording unchanged.
+Touches: `app/tests/it/gui_shell.rs`, the app's hidden-screen or timer code only if the cause sits there, `.github/workflows/` (the dispatch repeat), `host/TECHNICAL.md` 16. No interface changes.
+Constraints: the macOS outcome is CI's (the macOS job); the builder works from the run's log on Linux. A fix in the app's timer code names its TECHNICAL section in the PR. Fixes #346, Fixes #344.
+
+Done 2026-12-03 (PR #350, rebase e77590e1): the hidden-screen GUI guard no longer flakes on macOS: the failing log showed a throttled timer in the hidden consent window just past the 2000 ms ceiling (gui_shell.rs:479, 2103 ms), which app TECHNICAL 5 allows; the 800 ms probe now runs in hidden main (throttling disabled), consent checks unchanged; 20 runs in a row passed in the macos-26 gui-timer-repeat job (run 46997301057). host TECHNICAL 16 rewrapped (#344). Builder codex, reviewer claude, 1 round (0/4, approve). In flight ~1.1 h (PR 23:44 to merge 00:52). Follow-ups #351 (refill), #352 (repeat loop matches 0 tests), #353 (mod-window throttle risk).
