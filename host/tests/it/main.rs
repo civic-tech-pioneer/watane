@@ -14,6 +14,7 @@ mod collect;
 #[cfg(unix)] // Uses the Unix Claude rig, Unix symlinks and the fake Claude script.
 mod consent;
 mod follow;
+mod followed_keys;
 mod harness;
 #[cfg(unix)] // Uses the Unix Claude process-group fixtures.
 mod host_info;

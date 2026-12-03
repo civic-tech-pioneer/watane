@@ -53,7 +53,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-MAKE-1** The maker tools create a complete mod from a template: a page, a logic part, its interface and its tests.
 - **F-MAKE-2** The maker tools check a mod against the watane constraints, build it and run its tests.
 - **F-MAKE-3** The tests include contract tests, which use a fake for each interface that the mod imports.
-- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
+- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), fixture followed keys, and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
 - **F-MAKE-5** Each command of the maker tools gives a result that a coding agent can read and act on.
 - **F-MAKE-6** The maker tools hold no key and need no account.
 
@@ -65,9 +65,11 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
 - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
-- **F-RUN-7** The grant kinds are: private storage, network access to named hosts, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, and (vault) reading the host's environment variables whose names start with a stated prefix.
+- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a read of followed channels' public keys and locations, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, and (vault) reading the host's environment variables whose names start with a stated prefix.
 - **F-RUN-8** Each mod has private state. A failed call changes no state.
 - **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
+- **F-RUN-10** A network grant permits sending data to and receiving data from its named host under the host's method and destination checks. The plan and manager say that it can send data.
+- **F-RUN-11** With its grant a mod reads and may share the public keys, optional locations and compromised flags of followed channels, including installed publishers. Withdrawal stops new reads, not retention of data already read. A preview gets fixture follows only.
 
 ### 2.3 Install (step 2)
 

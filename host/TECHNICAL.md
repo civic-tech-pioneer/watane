@@ -154,6 +154,7 @@ impl Host {
     // step 11 (19.4, 19.7, 19.9)
     pub fn withdraw_consent(&self, local: &LocalName, consent: &Consent) -> Result<(), HostError>;
     pub fn account_changed(&self, account: &Account);
+    pub fn set_followed_keys_fixture(&self, path: &Path) -> Result<(), HostError>; // preview only; [] by default
     pub fn set_fake_claude(&self, program: &Path) -> Result<(), HostError>;   // a preview only
     #[cfg(feature = "test-net")]
     pub fn set_test_net(&self, net: TestNet);
@@ -417,6 +418,8 @@ pub struct ManageRecord { pub function: String, pub args: Value /* object by nam
 pub struct RequestRecord { pub function: String, pub args: Value /* object by name */ }
 ```
 
+P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
+
 `Harness` is `Send`; `call` can run on any thread. Each `open` creates a
 directory with a random name under `std::env::temp_dir()` using `getrandom`,
 then uses the preview `Host::open` and `install_folders` path. State starts
@@ -465,8 +468,10 @@ in `Outcome.value`.
   net/             reserved for `net` (step 8, ../net/TECHNICAL.md 4.5)
 ```
 
+P16 preview: `home.json` retains its existing shape. `--followed-keys <file>` supplies only fixture JSON to `Host::set_followed_keys_fixture`, empty by default; no fixture is written to the preview home.
+
 `host` never reads or writes the four reserved names, and never creates
-another name. A preview home has none of them (W5); it does have `state/`,
+another name. Every fixture copy of `host.wit` gains the new interface and manager variant; any plan hash that includes `host.wit` must be recalculated. A preview home has none of them (W5); it does have `state/`,
 which `Host::open` creates (3.1 step 6). On shutdown, the host releases
 `lock` after all other home resources, including the state database, close.
 The run marker can disappear earlier (12.2). Closing asks live run threads to
@@ -921,7 +926,7 @@ interface caller {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -1143,6 +1148,7 @@ a page cannot import anything (pkg 4.6).
 the WIT `grant` variant, which maps one to one to pkg's `Grant`
 (`provider` is the identity text of pkg's `Provider`, 4.1). A name that
 does not parse is the failure `bad_request`.
+P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
 
 | Function | Kind | Does | Failures (`failure.code`) |
 |---|---|---|---|
@@ -1237,6 +1243,20 @@ the calls of one harness (a failed call takes no number), unless
 the file fakes it. Each reduction, `open-page` and request is recorded in
 `Outcome.manages` as a `ManageRecord`, in call order; reads are not
 recorded. A failed call records none.
+
+### 6.11 Followed keys (P16, proposed)
+
+```wit
+interface followed-keys {
+  enum error { no-app, unavailable }
+  record followed-key { key: string, location: option<string>, compromised: bool }
+  %list: func() -> result<list<followed-key>, error>;
+}
+```
+
+`FollowedKeySource: Send + Sync + 'static` has `fn list(&self) -> Result<Vec<FollowedKey>, FollowedKeyError>`. `FollowedKey` has `key: String`, `location: Option<String>`, and `compromised: bool`; `FollowedKeyError` is `Unavailable`. `Confirm::followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>>` delivers the app source; `None` maps to WIT `no-app`, and `Unavailable` maps to `unavailable`. The preview source is internal to host. A failed second grant check after taking a snapshot fails the whole call with `not_granted`; it never returns the snapshot. The linker handles this import with a live grant check before and after the source call.
+
+App supplies `FollowedKeySource` over `Dist::followed()`: sorted `(ChannelView.channel.to_string(), ChannelView.base, matches!(ChannelView.status, Status::Compromised { .. }))` for records with `followed == true`, including `follow_derived`. Exclude own identity and non-followed index/listing records. A missing base yields `location: none`; a compromised record remains visible. Do not fetch a channel. Check the live `FollowedKeys` grant before and after the snapshot. No app yields `no-app`; an empty list yields `[]`. In preview mode a fixture source returns `[]` by default, even with no app. An ungranted import uses the W9 stub and fails the whole call with `not_granted`.
 
 ## 7. State
 
@@ -1865,7 +1885,7 @@ nothing for a plan that needs no confirmation.
 
 ```text
 watane [--home <dir>] [--port <n>]
-watane --preview <dir> [--port <n>] [--install <folder>]... [--fake-claude <path>]
+watane --preview <dir> [--port <n>] [--install <folder>]... [--fake-claude <path>] [--followed-keys <file>]
     [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny]
     [--fake-profile-change-answer allow|deny]
     [--scripted-openai <program> [--openai-script <file>]]
@@ -2227,6 +2247,7 @@ is added.
 | 10 Collect (step 9) | 9.4; the outlet row of 6.4; collect edges in 4.2 step 8; the 5.3 rule; collect fakes in `Harness` (2.6); fixtures `menu`, `item-*` | stage 5; `pkg` stage 9 (`World::collects`) | none; the stage waits for pkg | S36 to S39 pass (`tests/it/collect.rs`); J9 with `dev` and `app` |
 | 11 Manage (step 10) | `manage` in `wit/host.wit`; the linker row and 6.10 (reads, reductions, the request table, effects after the chain, the grant checks); `Confirm::{manage, reduced}`, `Requester::Mod`, `ManageRequest`, `Ask`, `ManageOutcome`, `Reduction`; the 12.1 rule for `Requester::Mod`; the `catalog` page message; the 5.3 rule; manage fakes and `Outcome.manages` in `Harness`; fixture `manager` | stage 5; `pkg` stage 11 (`Grant::Manage`, `World::manage`) | none; the stage waits for pkg | S40 to S47 pass (`tests/it/manage.rs`); J10 with `dev` and `app` |
 | 12 Installed hook (W37) | `Confirm::installed` and `Installed` (12.1), called from `install` | stage 5 | none | the W37 row of `tests/it/program/api.rs` passes; every earlier test passes unchanged (the default body) |
+| P16 Followed keys | `tests/it/followed_keys.rs`: fixture scope, missing location, compromised flag, withdrawal, home refusal and Harness fake result shape; `https_stream` keeps legacy POST | pkg FollowedKeys | fixture mod and hand-written JSON | F-RUN-7, F-RUN-10, F-RUN-11 |
 | A1 Streams, requests, timers (step 11) | `streams`, `timers`, `caller.identity`, the host-only exports in `wit/host.wit` (19.1); H1 (19.2) with the page connection id (8.2, 8.4, 8.5, 9.3); H5 (19.6, the chain rule of requests and stream effects, 6.6 step 4) and H7 timers with the `timers` table (7); the linker rows and fakes (6.4, 19.1); fixtures `latch`, `relay`, `relay-front`; `Outcome.requests`; the feature `test-streams` (19.9) | stage 5; `pkg` stage 12 (the step 11 rows of 4.5, `World::host_exports`, 4.6) | `RawMod` and the test streams of 19.9 for host streams | agentic-harness cases 7, 20, 21; 36 and 51 (host parts); 58 (host part); S48 to S56 of FUNCTIONAL; the budgets of stage A; V8 recorded (`tests/it/streams.rs`, `requests.rs`, `agent_load.rs`) |
 | A2 Claude Code (step 11) | H2 (19.3): launch, run, control protocol, folders, the `ask-resolved` and `wrapped` items (19.3; Q35, Q36); `host-info` (19.1, Q34 decided: the interface in `wit/host.wit`, its linker row, the `host` table of 7, the fake); the doc comment of `caller` in `wit/host.wit` lists `host` among `who()`'s values (19.1; S96's user-sim; with it every fixture copy of `host.wit` and the plan hashes that include one); the connection-replaced message of `watane.js` (8.5); R7: a stream that ends from the producer side while its consumer holds a deferred batch delivers the held and queued items after `resume`, then `ended` (19.2, Deferred batch; S69); `claude-code`, `claude-code-shell`, `claude-session`; `claude-types`; `AccountSource::claude_binary` (19.4); the grant checks and stubs; dev's `fake-claude`; `set_fake_claude` and `watane --fake-claude` (19.9) | A1; `pkg` stage 12 (`Grant::ClaudeCode`, `ClaudeCodeShell`; the `host-info` row of pkg 4.5, added in the same slice); dev 18 | `Mode::Home` with no app: `no-app` | agentic-harness cases 10 to 18 (host parts) and the host parts of the other stage B cases; no workspace consent yet (scratch workspace only); `host-info` and the restart rule: `generation()` is raised by one at each `Host::open` and is the same between; S63, S64 (`say` part), S67, S69 |
 | A3 Consents and tools (step 11) | 19.7 (`Confirm::consent`, `consents` in `installed.json`, withdrawal); H4 (19.5); `consent-pending` | A2; app 19.2 | a fake `Confirm` | the workspace consent held before `initialized`; withdrawal ends dependent streams and closes handles; case 31 `consent` part at the host; the budgets of stage C; S61, S62, S65, S66, S68 |
@@ -2498,7 +2519,7 @@ in tests (13.2).
 Step 11 (19): from `pkg`, `Grant::ClaudeCode` and `Grant::ClaudeCodeShell`
 (text `claude-code`, `claude-code-shell`; JSON `{"kind":"claude-code"}`,
 `{"kind":"claude-code-shell"}`; ordered after `Manage`; release CBOR `[5]`
-and `[6]`; release grant limit 84) and `World` flags for the new imports and
+and `[6]`; release grant limit 85 after P16) and `World` flags for the new imports and
 the three exports, among them `World::host_exports` (pkg 4.5, 5.1, 7.2, 8).
 The annotations of 19.5 come from WIT doc comments only (pkg question 21):
 pkg adds no `[tools]` table. From `app`: `Confirm::consent` and
@@ -2506,7 +2527,9 @@ pkg adds no `[tools]` table. From `app`: `Confirm::consent` and
 the consent words, the consent view, Sign in with ChatGPT, the account files
 `<home>/app/accounts/openai.json` and
 `<home>/app/accounts/judge/<provider mod id>.json`, and the `claude` binary
-setting. From `dev` (18): the programs `fake-claude` and `scripted-responses` for tests
+setting. P16: app supplies `FollowedKeySource` for public keys, optional bases and compromised flags from `Dist::followed()`; no host to dist dependency. Pkg appends `FollowedKeys` with release tag `[7]`.
+
+From `dev` (18): the programs `fake-claude` and `scripted-responses` for tests
 (no watane crate links `watane-dev`, spec §2).
 
 From `app`: an implementation of `Confirm` (from step 10 with `manage`

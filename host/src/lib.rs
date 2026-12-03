@@ -15,8 +15,8 @@ mod catalog;
 mod confirm;
 mod error;
 pub use confirm::{
-    Answer, Ask, Confirm, InstallRequest, Installed, ManageOutcome, ManageRequest, Reduction,
-    RequestId, Requester,
+    Answer, Ask, Confirm, FollowedKey, FollowedKeyError, FollowedKeySource, InstallRequest,
+    Installed, ManageOutcome, ManageRequest, Reduction, RequestId, Requester,
 };
 mod harness;
 mod home;
@@ -111,6 +111,7 @@ pub struct Host {
     sessions: Arc<agent::claude::Sessions>,
     /// A preview only: the program run in place of `claude` (19.9).
     fake_claude: Mutex<Option<PathBuf>>,
+    followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
     /// The handles of `agent-tools` (19.5).
     handles: Arc<agent::tools::Handles>,
     /// The live streams of `https-stream` (19.4).
@@ -127,6 +128,31 @@ pub struct Host {
 }
 
 impl Host {
+    pub fn set_followed_keys_fixture(&self, path: &Path) -> Result<(), HostError> {
+        if !self.is_preview() {
+            return Err(HostError::BadRequest(
+                "followed keys fixture requires preview mode".into(),
+            ));
+        }
+        let bytes = std::fs::read(path)
+            .map_err(|e| HostError::BadRequest(format!("followed keys fixture: {e}")))?;
+        let keys: Vec<FollowedKey> = serde_json::from_slice(&bytes)
+            .map_err(|e| HostError::BadRequest(format!("followed keys fixture: {e}")))?;
+        let mut seen = std::collections::BTreeSet::new();
+        if keys
+            .iter()
+            .any(|key| key.key.is_empty() || !seen.insert(key.key.clone()))
+        {
+            return Err(HostError::BadRequest(
+                "followed keys fixture has an empty or duplicate key".into(),
+            ));
+        }
+        *self
+            .followed_keys_fixture
+            .lock()
+            .expect("followed keys fixture lock poisoned") = Some(keys);
+        Ok(())
+    }
     pub fn open(path: &Path, mode: Mode, limits: Limits) -> Result<Arc<Self>, HostError> {
         let home = home::Home::open(path, mode)?;
         // Step 11 (3.1 step 3): the groups that a crashed host left, and `runs/`.
@@ -165,6 +191,7 @@ impl Host {
             #[cfg(feature = "test-streams")]
             agent_gate: agent::tools::AgentGate::default(),
             fake_claude: Mutex::new(None),
+            followed_keys_fixture: Mutex::new(None),
             tools: Mutex::new(tools),
             bus: bus::PageBus::new(1024),
             state,

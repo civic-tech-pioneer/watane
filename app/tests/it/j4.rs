@@ -148,7 +148,7 @@ fn ac8_journey_j4_updates_withdrawal_and_compromise() {
     );
     assert_eq!(
         mod_view(&carol)["offerGrants"][0]["text"],
-        "Connect to example.org"
+        "Send data to example.org and receive from it; requests can carry your data there"
     );
     assert!(!carol.windows().iter().any(|w| w["label"] == "consent"));
     begin(

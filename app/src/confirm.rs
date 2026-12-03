@@ -378,6 +378,9 @@ impl<T> Drop for ManageTask<T> {
     }
 }
 impl Confirm for HostConfirm {
+    fn followed_keys(&self) -> Option<Arc<dyn watane_host::FollowedKeySource>> {
+        Some(Arc::new(AppFollowedKeys(self.core.get()?.clone())))
+    }
     fn accounts(&self) -> Option<Arc<dyn watane_host::AccountSource>> {
         Some(Arc::new(crate::accounts::Source(Arc::clone(
             &self.accounts,
@@ -501,6 +504,96 @@ impl Confirm for HostConfirm {
             }
             host_answer(broker.ask(view).await, &request)
         })
+    }
+}
+
+struct AppFollowedKeys(Weak<crate::core::Core>);
+impl watane_host::FollowedKeySource for AppFollowedKeys {
+    fn list(&self) -> Result<Vec<watane_host::FollowedKey>, watane_host::FollowedKeyError> {
+        let core = self
+            .0
+            .upgrade()
+            .ok_or(watane_host::FollowedKeyError::Unavailable)?;
+        let own = core.dist.identity();
+        let views = core
+            .dist
+            .followed()
+            .map_err(|_| watane_host::FollowedKeyError::Unavailable)?;
+        Ok(map_followed_keys(views, own))
+    }
+}
+
+fn map_followed_keys(
+    views: Vec<watane_dist::ChannelView>,
+    own: Option<watane_dist::PublicKey>,
+) -> Vec<watane_host::FollowedKey> {
+    let mut keys: Vec<_> = views
+        .into_iter()
+        .filter(|view| view.followed && own.as_ref() != Some(&view.channel))
+        .map(|view| watane_host::FollowedKey {
+            key: view.channel.to_string(),
+            location: view.base,
+            compromised: matches!(view.status, watane_dist::Status::Compromised { .. }),
+        })
+        .collect();
+    keys.sort_by(|a, b| a.key.cmp(&b.key));
+    keys
+}
+
+#[cfg(test)]
+mod followed_keys_tests {
+    use super::*;
+
+    fn view(byte: u8, followed: bool) -> watane_dist::ChannelView {
+        watane_dist::ChannelView {
+            channel: {
+                let hex = match byte {
+                    1 => "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+                    2 => "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+                    _ => "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+                };
+                let bytes = std::array::from_fn(|i| {
+                    u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()
+                });
+                watane_dist::PublicKey::from_bytes(&bytes).unwrap()
+            },
+            fingerprint: String::new(),
+            name: None,
+            base: None,
+            head: None,
+            releases: vec![],
+            bad: vec![],
+            status: watane_dist::Status::Ok,
+            followed,
+            index: !followed,
+            kept: false,
+            listed_by: vec![],
+            listings: vec![],
+            last_attempt: None,
+            last_success: None,
+        }
+    }
+
+    #[test]
+    fn followed_keys_includes_derived_follow() {
+        let own = view(1, true);
+        let mut derived = view(2, true);
+        derived.index = true;
+        derived.base = Some("http://private.local".into());
+        derived.status = watane_dist::Status::Compromised { seq: 3 };
+        let listed = view(3, false);
+        let keys = map_followed_keys(
+            vec![listed, derived.clone(), own.clone()],
+            Some(own.channel),
+        );
+        assert_eq!(
+            keys,
+            vec![watane_host::FollowedKey {
+                key: derived.channel.to_string(),
+                location: Some("http://private.local".into()),
+                compromised: true,
+            }]
+        );
     }
 }
 

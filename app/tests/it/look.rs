@@ -453,12 +453,12 @@ mod windows {
                 r#"
               const $=s=>document.querySelector(s), now=Date.now();
               const mod=(local,extra={})=>({local,slug:local,name:local,version:'1.0.0',enabled:true,links:[],offer:null,offerGrants:[],...extra});
-              const mods=[mod('Reading list',{offer:'key/reading-list@2.0.0',offerGrants:[{kind:'network',short:'Connect to books.test',text:'Full exact grant'}]}),mod('Tags',{notice:'Withdrawn by the publisher: loses tags',offer:'key/tags@2.0.0',release:'key/tags@1.0.0'}),mod('Notes',{links:[{kind:'call',provider:'Tags',granted:true}]}),mod('Bad',{notice:"The publisher's channel is compromised"})];
+              const mods=[mod('Reading list',{offer:'key/reading-list@2.0.0',offerGrants:[{kind:'network',short:'Send data to books.test and receive from it; requests can carry your data there',text:'Full exact grant'}]}),mod('Tags',{notice:'Withdrawn by the publisher: loses tags',offer:'key/tags@2.0.0',release:'key/tags@1.0.0'}),mod('Notes',{links:[{kind:'call',provider:'Tags',granted:true}]}),mod('Bad',{notice:"The publisher's channel is compromised"})];
               page.renderUpdates(mods,[{local:'old',name:'Old',from:'1',to:'2',at:now-86400000},{local:'new',name:'New',from:'1',to:'2',at:now}], [{channel:'key',name:'Bob',fingerprint:'bobfp',cause:'whole: nested cause',readAt:now-172800000}],[]);
               const labels=Array.from(document.querySelectorAll('#updates h2'),n=>n.textContent).join('|');
               const first=$('#update-offers .card');
               const valid=labels==='Needs you|Channels|Updated by itself' && $('#updates h1').textContent==='Updates' &&
-                first.querySelector('.newgrant').textContent==='Connect to books.test' && first.querySelector('.newgrant').title==='Full exact grant' &&
+                first.querySelector('.newgrant').textContent==='Send data to books.test and receive from it; requests can carry your data there' && first.querySelector('.newgrant').title==='Full exact grant' &&
                 first.textContent.includes('Not now keeps 1.0.0 and hides this until the offer changes or watane restarts.') &&
                 first.querySelector('.offer').textContent==='Review…' && $('#updates-count').textContent==='3' &&
                 $('#update-offers').textContent.includes('Notes uses it.') && $('#update-offers').textContent.includes('2.0.0 is the newest version that is not withdrawn and asks for nothing new.') &&
@@ -514,7 +514,7 @@ mod windows {
             &app,
             &format!(
                 r#"
-          page.renderUpdates([{{local:'reading-list',slug:'reading-list',name:'Reading list',version:'0.0.0',links:[],offer:{},offerGrants:[{{kind:'network',text:'Connect to example.org'}}]}}],[],[],[]);
+          page.renderUpdates([{{local:'reading-list',slug:'reading-list',name:'Reading list',version:'0.0.0',links:[],offer:{},offerGrants:[{{kind:'network',text:'Send data to example.org and receive from it; requests can carry your data there'}}]}}],[],[],[]);
           return document.querySelector('#update-offers .offer').textContent==='Review…';
         "#,
                 json!(published.info.reference.to_string())
@@ -525,7 +525,7 @@ mod windows {
         assert!(
             app.eval(
                 "consent",
-                "document.body.textContent.includes('Connect to example.org')"
+                "document.body.textContent.includes('Send data to example.org and receive from it; requests can carry your data there')"
             )
             .as_bool()
             .unwrap()
@@ -763,7 +763,7 @@ mod windows {
                 }
                 "recommendations" => {
                     mod_view["offer"] = json!("key/recommendations@2.0.0");
-                    mod_view["offerGrants"] = json!([{ "short": "Connect to example.org", "text": "Connect to example.org" }]);
+                    mod_view["offerGrants"] = json!([{ "short": "Send data to example.org and receive from it; requests can carry your data there", "text": "Send data to example.org and receive from it; requests can carry your data there" }]);
                 }
                 _ => unreachable!(),
             }

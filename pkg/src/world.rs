@@ -456,6 +456,7 @@ pub(crate) fn read(
                         "watane:host/caller@0.1.0"
                         | "watane:host/claude-code@0.1.0"
                         | "watane:host/claude-code-shell@0.1.0"
+                        | "watane:host/followed-keys@0.1.0"
                         | "watane:host/streams@0.1.0"
                         | "watane:host/claude-types@0.1.0"
                         | "watane:host/claude-session@0.1.0"

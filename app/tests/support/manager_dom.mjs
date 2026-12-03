@@ -131,7 +131,7 @@ if (which === 'ac6') {
 }
 if (which === 'update-band' || which === 'look') {
   const offer='key/book@0.4.0';
-  const grants=[{short:'Connect to openlibrary.org',text:'Full network words'}, {short:'',text:'Keep its own data'}, {short:'Call Notes',text:'Full call words'}];
+  const grants=[{short:'Send data to openlibrary.org and receive from it; requests can carry your data there',text:'Full network words'}, {short:'',text:'Keep its own data'}, {short:'Call Notes',text:'Full call words'}];
   for (const [offerGrants, expected] of [
     [[], 'Version 0.4.0 is available.'],
     [grants.slice(0,1), 'Version 0.4.0 asks to connect to openlibrary.org.'],
@@ -279,7 +279,7 @@ if (['find-updates','ac11','ac12'].includes(which)) {
   assert.equal($('#no-index').hidden,true);
   context.indexes=[]; vm.runInContext('renderIndexes(indexes)',context); assert.equal($('#no-index').hidden,false);
 
-  context.offered=[mod('book',{name:'Book',offer:'ivy-key/book@2.0.0',offerGrants:[{kind:'network',short:'Connect to books.test',text:'Full grant words'}]}),mod('tags',{name:'Tags',notice:'Withdrawn by the publisher: loses tags',offer:'ivy-key/tags@2.0.0',offerGrants:[]}),mod('bad',{notice:"The publisher's channel is compromised",offer:null,offerGrants:[]})];
+  context.offered=[mod('book',{name:'Book',offer:'ivy-key/book@2.0.0',offerGrants:[{kind:'network',short:'Send data to books.test and receive from it; requests can carry your data there',text:'Full grant words'}]}),mod('tags',{name:'Tags',notice:'Withdrawn by the publisher: loses tags',offer:'ivy-key/tags@2.0.0',offerGrants:[]}),mod('bad',{notice:"The publisher's channel is compromised",offer:null,offerGrants:[]})];
   context.offered[1].links=[]; context.offered[1].release='ivy-key/tags@1.0.0'; context.offered[1].publisher={name:'Ivy',fingerprint:'ivyfp'};
   context.offered.push(mod('notes',{name:'Notes',links:[{kind:'call',provider:'tags',granted:true}]}));
   context.failed=[{...ivy,status:'failed',cause:'whole: nested cause',readAt:Date.now()-172800000}];
@@ -288,7 +288,7 @@ if (['find-updates','ac11','ac12'].includes(which)) {
   assert.equal($('#updates h1').textContent,'Updates');
   assert.deepEqual($('#updates').querySelectorAll('h2').map(n=>n.textContent),['Needs you','Channels','Updated by itself']);
   assert.equal($('#updates-count').textContent,'3');
-  assert.equal($('#update-offers .newgrant').textContent,'Connect to books.test'); assert.ok($('#update-offers .newgrant svg'));
+  assert.equal($('#update-offers .newgrant').textContent,'Send data to books.test and receive from it; requests can carry your data there'); assert.ok($('#update-offers .newgrant svg'));
   assert.ok($('#update-offers').textContent.includes('Not now keeps 1.0.0 and hides this until the offer changes or watane restarts.'));
   assert.equal($('#update-offers .offer').textContent,'Review…');
   const review=$('#update-offers .offer'); vm.runInContext('renderUpdates(offered, done, failed, [])',context); assert.equal($('#update-offers .offer'),review,'a poll must preserve the focused control');

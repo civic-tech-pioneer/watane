@@ -1885,7 +1885,10 @@ mod stage_d_more_tests {
             &Parties::new(),
         );
         assert_eq!(lines.len(), 1);
-        assert_eq!(lines[0].text, "Connect to example.org");
+        assert_eq!(
+            lines[0].text,
+            "Send data to example.org and receive from it; requests can carry your data there"
+        );
         assert!(!lines[0].granted);
         assert!(lines[0].new);
         assert_eq!(lines[0].key, network.to_string());

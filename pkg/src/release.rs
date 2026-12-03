@@ -109,6 +109,9 @@ impl Release {
                 Grant::ClaudeCodeShell => {
                     e.array(1)?.u8(6)?;
                 }
+                Grant::FollowedKeys => {
+                    e.array(1)?.u8(7)?;
+                }
                 Grant::Http { host } => {
                     e.array(2)?.u8(1)?.str(host.as_str())?;
                 }
@@ -176,7 +179,7 @@ impl Release {
         let source = r.read("source", "a boolean", |d| d.bool())?;
         let offers = r.interfaces("offers", "offer", &slug, &version)?;
         let events = r.interfaces("events", "event", &slug, &version)?;
-        let count = r.array(84, "grants")?;
+        let count = r.array(85, "grants")?;
         let mut grants = Vec::new();
         for _ in 0..count {
             let len = r.array(3, "grant")?;
@@ -185,7 +188,7 @@ impl Release {
                 0 => 1,
                 1 => 2,
                 2 | 3 => 3,
-                4..=6 => 1,
+                4..=7 => 1,
                 _ => {
                     return Err(expected(
                         "grant kind",
@@ -206,6 +209,7 @@ impl Release {
                 4 => Grant::Manage,
                 5 => Grant::ClaudeCode,
                 6 => Grant::ClaudeCodeShell,
+                7 => Grant::FollowedKeys,
                 1 => Grant::Http {
                     host: r.name("host")?,
                 },

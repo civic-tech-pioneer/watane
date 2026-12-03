@@ -7,6 +7,9 @@ use std::sync::Arc;
 use watane_pkg::{Grant, ReleaseRef};
 
 pub trait Confirm: Send + Sync + 'static {
+    fn followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>> {
+        None
+    }
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>>;
     /// Called after an install writes the catalog and before it returns.
     /// Runs on the host's thread and must not block. Default: nothing.
@@ -43,6 +46,19 @@ pub trait Confirm: Send + Sync + 'static {
         let _ = request;
         Box::pin(async { ConsentAnswer::Refused })
     }
+}
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FollowedKey {
+    pub key: String,
+    pub location: Option<String>,
+    pub compromised: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FollowedKeyError {
+    Unavailable,
+}
+pub trait FollowedKeySource: Send + Sync + 'static {
+    fn list(&self) -> Result<Vec<FollowedKey>, FollowedKeyError>;
 }
 /// The changed plan entries, in install order, after the catalog commit.
 #[derive(Debug, Clone, PartialEq)]

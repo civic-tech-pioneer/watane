@@ -288,7 +288,7 @@ fn ac5_install_and_each_statement_show_fields_and_withhold() {
     published["uses"] = json!(["provider (local)"]);
     published["grants"] = json!([
  {"key":"storage","kind":"storage","text":"Keep its own data on this device","granted":true,"new":true},
- {"key":"http example.org","kind":"http","text":"Connect to example.org","granted":true,"new":false},
+ {"key":"http example.org","kind":"http","text":"Send data to example.org and receive from it; requests can carry your data there","granted":true,"new":false},
  {"key":"call books","kind":"call","text":"Call books of provider","granted":true,"new":false},
  {"key":"subscribe books","kind":"subscribe","text":"Receive the books events of provider","granted":true,"new":false}]);
     request["mods"].as_array_mut().unwrap().push(published);
@@ -312,7 +312,7 @@ fn ac5_install_and_each_statement_show_fields_and_withhold() {
         "signature verified",
         "replaces 1.0.0",
         "Keep its own data on this device",
-        "Connect to example.org",
+        "Send data to example.org and receive from it; requests can carry your data there",
         "Call books of provider",
         "Receive the books events of provider",
         "new",
@@ -633,8 +633,8 @@ fn ac2_own_withdrawal_and_ac6_offer_button_words() {
         window.__wordsResult = {ok: [
           words.ownWithdrawal('breaks lists'),
           words.offerLabel('publisher/books@2.0.0', []),
-          words.offerLabel('publisher/books@2.0.0', [{text:'Connect to example.org'}]),
-          words.offerLabel('publisher/books@2.0.0', [{text:'Connect to example.org'}, {text:'Keep its own data on this device'}])
+          words.offerLabel('publisher/books@2.0.0', [{text:'Send data to example.org and receive from it; requests can carry your data there'}]),
+          words.offerLabel('publisher/books@2.0.0', [{text:'Send data to example.org and receive from it; requests can carry your data there'}, {text:'Keep its own data on this device'}])
         ]};
       }).catch(error => { window.__wordsResult = {error: String(error)}; }); null"#);
     until(&app, "main", "window.__wordsResult !== null");
@@ -647,11 +647,11 @@ fn ac2_own_withdrawal_and_ac6_offer_button_words() {
     assert_eq!(result["ok"][1], "Install 2.0.0");
     assert_eq!(
         result["ok"][2],
-        "Install 2.0.0 — asks for: Connect to example.org"
+        "Install 2.0.0 — asks for: Send data to example.org and receive from it; requests can carry your data there"
     );
     assert_eq!(
         result["ok"][3],
-        "Install 2.0.0 — asks for: Connect to example.org, Keep its own data on this device"
+        "Install 2.0.0 — asks for: Send data to example.org and receive from it; requests can carry your data there, Keep its own data on this device"
     );
     assert!(app.quit().success());
 }

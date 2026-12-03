@@ -51,6 +51,7 @@ pub enum Code {
     PreviewPrevious,
     PreviewFakeClaudeMissing,
     PreviewScriptedOpenaiMissing,
+    PreviewFollowedKeysFixture,
     PreviewJudgeGrantMissing,
     EnvGitMissing,
     EnvGhMissing,
@@ -108,6 +109,7 @@ impl Code {
             Self::PreviewPrevious => "preview.previous",
             Self::PreviewFakeClaudeMissing => "preview.fake_claude_missing",
             Self::PreviewScriptedOpenaiMissing => "preview.scripted_openai_missing",
+            Self::PreviewFollowedKeysFixture => "preview.followed_keys_fixture",
             Self::PreviewJudgeGrantMissing => "preview.judge_grant_missing",
             Self::EnvGitMissing => "env.git_missing",
             Self::EnvGhMissing => "env.gh_missing",
@@ -142,7 +144,8 @@ impl Code {
             | Self::EnvToolchain
             | Self::EnvNoWasmTarget
             | Self::EnvAllowlist => Class::Env,
-            Self::ModReleaseProviderMissing
+            Self::PreviewFollowedKeysFixture
+            | Self::ModReleaseProviderMissing
             | Self::PublishVersionExists
             | Self::PublishLocalDependency
             | Self::ModInvalid

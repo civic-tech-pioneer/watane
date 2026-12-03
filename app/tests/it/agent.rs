@@ -770,7 +770,7 @@ fn ac5_s63b_judge_key_for_a_declared_judge() {
                  "short": "Keep its own data on this device",
                  "text": "Keep its own data on this device"},
                 {"granted": true, "key": "http judge.test", "kind": "http", "new": false,
-                 "short": "Connect to judge.test", "text": "Connect to judge.test"}
+                 "short": "Send data to judge.test and receive from it; requests can carry your data there", "text": "Send data to judge.test and receive from it; requests can carry your data there"}
             ],
             "consents": [],
             "judge": {"kept": true, "origin": "https://judge.test", "hosts": ["judge.test"],

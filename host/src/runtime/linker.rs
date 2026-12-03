@@ -89,6 +89,56 @@ pub(super) fn linker(
     )?;
     let ty = component.component_type();
     link_agent(&mut linker, engine, component)?;
+    const FOLLOWED_KEYS: &str = "watane:host/followed-keys@0.1.0";
+    if let Some(import) = ty.get_import(engine, FOLLOWED_KEYS) {
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(HostError::Internal("followed-keys is not an interface".into()).into());
+        };
+        let mut interface = linker.instance(FOLLOWED_KEYS)?;
+        for (name, item) in instance.exports(engine) {
+            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                continue;
+            }
+            interface.func_new(name, move |ctx, ty, _values, results| {
+                let inv = ctx.data().invocation.clone();
+                inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
+                let value = if let Some(fakes) = &inv.chain.fakes {
+                    fakes
+                        .get("watane:host/followed-keys")
+                        .and_then(|functions| functions.get("list"))
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({"ok": []}))
+                } else if inv.chain.host.is_preview() {
+                    let keys = inv
+                        .chain
+                        .host
+                        .followed_keys_fixture
+                        .lock()
+                        .expect("followed keys fixture lock poisoned")
+                        .clone()
+                        .unwrap_or_default();
+                    serde_json::json!({"ok": keys})
+                } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
+                    match app.followed_keys() {
+                        Some(source) => match source.list() {
+                            Ok(keys) => serde_json::json!({"ok": keys}),
+                            Err(crate::FollowedKeyError::Unavailable) => {
+                                serde_json::json!({"err": "unavailable"})
+                            }
+                        },
+                        None => serde_json::json!({"err": "no-app"}),
+                    }
+                } else {
+                    serde_json::json!({"err": "no-app"})
+                };
+                inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
+                for (result_ty, result) in ty.results().zip(results) {
+                    *result = super::json::decode(&result_ty, &value, "$")?;
+                }
+                Ok(())
+            })?;
+        }
+    }
     if m.world().manage
         && let Some(import) = ty.get_import(engine, crate::manage::MANAGE)
     {
