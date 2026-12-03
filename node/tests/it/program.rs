@@ -575,6 +575,7 @@ fn program_run_ends_on_sigterm_and_sigint_with_net_off_and_status_says_where_it_
         assert_eq!(prog.code(10), 0, "{signal}");
         assert_eq!(book(home.path())["on"], false, "{signal}");
     }
+    assert!(!home.path().join("log/identity.key").exists());
 }
 
 #[cfg(unix)] // Sends POSIX signals to the node process.

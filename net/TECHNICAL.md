@@ -788,6 +788,8 @@ choose a relay or turn on the DHT", "... or through the relay; turn on the
 DHT", "..., by the relay or by the DHT"). A dial gives up
 within the request deadline.
 
+A direct-address fallback endpoint has no gossip `ConnectionHook` or memory address lookup.
+
 `watane-node` with `relay_server` runs iroh-relay for the participant's own
 machines (`iroh_relay::server`, HTTP and no TLS: the relay forwards only QUIC
 that is encrypted end to end, and a relay on an IP has no certificate a client
