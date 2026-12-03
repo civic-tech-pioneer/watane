@@ -124,3 +124,17 @@ Constraints: nothing statement-specific in the host (C9); no signing (P17, waits
 spec-check: not run before this sketch (the slice's own output is the spec diff; the reviewer checks it against the chain).
 
 Done 2026-12-03 (PR #360): the design of two general host grants is settled as a proposal with its spec diff: `Http` says it can send data, and `FollowedKeys` is a per-mod, withdrawable read of followed keys, locations and compromised flags supplied by app. The folder grant was cut by round 3 (R3.1) to `spec/design/grants/FOLDER-DRAFT.md`, where it waits on R2.2 (Door H). Accepted limits AR1 (Http half), AR3 and AR4 are in spec 6. Builder Codex, reviewer Claude, 4 rounds (10/4, 6/6, 4/6, 1/6) + deputy check. Build-slice gaps: #372. ~5 h in flight.
+
+### S317 watane upkeep: one flaky guard, net, node and log ids pinned (upkeep lane)
+
+Sketched 2026-12-03 12:45 UTC by Deputy Scissors. Upkeep lane; exempt from the size rule. Builder codex, reviewer claude.
+Outcomes (each issue's check):
+1. #358 (guard): `reach::ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers` is fixed at its cause, which the PR names, and passes 20 runs in a row on Linux CI; or, after one diagnosis, it is ignored with the cause and the date, as `factory/README.md` "Time and value" allows. Fixes #358.
+2. #367: each NET-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why. Fixes #367.
+3. #368: the same for each NODE-F id. Fixes #368.
+4. #366: the same for each LOG-F id. Fixes #366.
+Touches: `net/`, `node/`, `log/` (tests; source only for #358's cause). No interface changes. S312 touches only `spec/design/grants/`, so there is no overlap.
+Constraints: no behaviour change except #358's fix; a test is renamed only to name its id, never weakened. The ids the PR reports as not built come back to the deputy, who places them (sketch at their rank, or propose `Later`).
+spec-check: not run (no spec text changes).
+
+Done 2026-12-03 (PR #375, 363eaf04): log, net and node ids pinned, and the #358 flaky guard ignored with its real cause (a stale known address answered by another node ends the dial). The fallback dial that fixed it was cut at round 3: #380, with #381 found on the way. Builder Codex, reviewer Claude, 3 rounds (4/3, 2/3, 1/3) + cut. About 6 h in flight.

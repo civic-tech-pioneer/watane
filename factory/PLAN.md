@@ -18,18 +18,6 @@ names the same interface in its sketch and fakes it until this one merges.
 
 
 
-### S317 watane upkeep: one flaky guard, net, node and log ids pinned (upkeep lane)
-
-Sketched 2026-12-03 12:45 UTC by Deputy Scissors. Upkeep lane; exempt from the size rule. Builder codex, reviewer claude.
-Outcomes (each issue's check):
-1. #358 (guard): `reach::ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers` is fixed at its cause, which the PR names, and passes 20 runs in a row on Linux CI; or, after one diagnosis, it is ignored with the cause and the date, as `factory/README.md` "Time and value" allows. Fixes #358.
-2. #367: each NET-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why. Fixes #367.
-3. #368: the same for each NODE-F id. Fixes #368.
-4. #366: the same for each LOG-F id. Fixes #366.
-Touches: `net/`, `node/`, `log/` (tests; source only for #358's cause). No interface changes. S312 touches only `spec/design/grants/`, so there is no overlap.
-Constraints: no behaviour change except #358's fix; a test is renamed only to name its id, never weakened. The ids the PR reports as not built come back to the deputy, who places them (sketch at their rank, or propose `Later`).
-spec-check: not run (no spec text changes).
-
 ### S319: a mod reads the keys of the channels you follow, with your grant (P16 build)
 
 Initiative part: collective-stack / P16 ([ledger](https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md), ST5), its build half after the S312 design (`spec/design/grants/`). Contract C9 (watane provides, attitudes P18 consumes), verbatim: "Need-level only, the watane deputy designs it: P16 (granted folder read/write, granted network write, granted read of followed channels' keys) and P17 (sign bytes after an in-app confirmation, purpose-labelled; read own public key). No statement format in the host". Its contract tests, verbatim: "watane contract tests on two fixture mods: a mod without the grant is refused; the folder and keys a granted mod reads are the ones the person chose; a signature is made only after the confirmation and verifies against the read public key". This slice carries the keys half of the second test and the first test; the folder half waits on R2.2, the signature on P17.
@@ -148,6 +136,8 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- S317 CUT (Paper, 2026-12-03): fallback dial cut at review round 3 (three rounds in one mechanism). client.rs stays as on main, the stale-address guard is ignored, and the gap is in #380.
+- S319 R1.1, R1.2, R2.2 accepted (Paper, 2026-12-03): the preview pid writer is not protected (spec 6); the manage.grant followed-keys case follows the A2 precedent (host 6.10); the pid reuse race needs a same-user attacker.
 
 - 2026-12-01 (NARROWED by the human, see Human answers 2026-12-01 D005) (Deputy Paper, rung 2, Door C, [D005](decisions/D005-s241-judge-mark.md)): a mod declares a judge with a top-level `judge = true` in `mod.toml` (beside `main`), refused without `[http]`; no grant, no release-schema change; Claude Code providers keep the section. Codex and Claude agreed blind. Undo: cheap until marked mods are published. Narrowed: the mark only says "this mod keeps a judge key, show its key section"; it is for the key-holding judge mod (the Jev mod) and grants nothing; consumers import `mods:jev/judge` with a `Call` grant and never carry the mark.
 - 2026-12-01 07:40 (Deputy Scissors, rung 1): a ChatGPT sign-in whose verified ID token carries no `chatgpt_plan_type` is kept, and Settings shows no plan; `sub` and every check of app 19.1 step 5 stay. Why: the human's real sign-in failed only on the missing plan, which is display only. Undo: require it again. Built by S238.
