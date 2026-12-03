@@ -1,102 +1,43 @@
-# General host capabilities (S312, proposal)
+# P16 general host capabilities — S312 review round 1
 
-This is a design record. `SPEC.diff` contains the proposed contract edits; neither
-file changes the current runtime. P16 covers three general capabilities. P17
-(signing) and statement formats are outside this design.
+Design record; `SPEC.diff` is the proposed contract change, not an applied rule. No code or statement format belongs to this slice. P17 signing remains separate. These are coarse capabilities: the host checks the grant and confinement; a mod decides what to do with the data.
 
-## Contract and consent
+## Decisions and consent
 
-| Capability | Request in `mod.toml` and WIT | Install plan and manager | Withdrawal and absence |
-|---|---|---|---|
-| Picked folder | Import `watane:host/picked-folder@0.1.0`; no path in `mod.toml`. Grant `PickedFolder`. The participant picks one directory for this mod at approval; the absolute path stays in local host consent, never in the release. | `Read and change files in a folder you choose`; after choice, show its resolved path and mod name. Manager shows the same path and a withdraw control. | Close handles and refuse subsequent operations with `not_granted`; in-flight writes must not commit after withdrawal. No import or withheld grant exposes no folder. Preview binds a disposable fixture directory. |
-| Network write | `[http]` has `hosts` (existing read) and optional `write_hosts` (subset of `hosts`, same `HttpHost` syntax). `wasi:http/outgoing-handler` or `watane:host/https-stream` imports yield `Http { host, write: bool }`. | `Read from {host}` or `Read from and write to {host} (POST, PUT)`, per host, in plan and manager. | Revoke closes active streams; next request returns `not_granted`. Read grant denies POST/PUT; no grant denies all methods. A write grant never authorizes other hosts. |
-| Followed channel keys | Import `watane:host/followed-keys@0.1.0`; no `mod.toml` field. Grant `FollowedKeys`. App supplies a fresh snapshot of `Dist::followed()` to host through an in-process provider; host does not open `dist` or fetch channels. | `Read public keys of channels you follow`, in plan and manager. | A call after revocation returns `not_granted`; removed follows disappear on the next call. No grant reveals no list. Preview supplies explicit fixture follows only, empty by default. |
-
-`PickedFolder` is one grant and one selected directory per mod. A second
-directory requires another design; the maker cannot choose or suggest a path.
-The host opens the chosen directory as a handle after consent and confines all
-operations beneath that handle with descriptor-relative, no-follow traversal.
-It refuses `..`, absolute child paths, symlinks in every component and special
-files. Rename and create remain beneath the selected handle; no raw WASI
-filesystem preopen escapes the checked API. A replaced or deleted selection
-fails closed. Revocation invalidates handles and is checked at the final write
-effect, including for a running mod.
-
-`write_hosts` is a requested authority, not a second implicit host list.
-The default is read only. GET and HEAD are read; POST and PUT require write.
-Other methods stay denied until separately designed. Both HTTP surfaces check
-method and destination for every request, including redirects (which remain
-denied by current policy). The existing host restriction to named hosts, TLS
-rules and local address checks still apply. The release carries the write bit;
-an update that adds it asks for new consent. Grant equality and authority
-comparison include the bit, with read to write an increase and write to read
-a reduction.
-
-The key list contains only public channel keys and the W31 location from the
-participant's direct follows, sorted by key. It excludes the own identity key,
-private identity material, chosen indexes that are not followed, discovered
-channels, listings, and channel contents. A follow link and an invitation
-retain the key and location together. If app or dist is unavailable, the call
-fails `no-app`; an empty follow list returns an empty list. The host checks
-the grant before asking app for the snapshot and before returning it.
-
-## Security test (spec/TECHNICAL.md section 6)
-
-| Grant | Assets reachable to a hostile granted mod | Attacker and protected boundary |
+| Capability | Package and WIT | Plan, manager and withdrawal |
 |---|---|---|
-| PickedFolder | **Yes:** all ordinary files beneath the chosen folder can be read, overwritten or deleted. | A hostile mod with the grant can harm that folder. The sandbox and linker still protect other mods' state, the identity key, other folders, and the rest of the device. Symlinks and `..` cannot leave the selected handle. A mod without the grant reaches none of it. |
-| HTTP write | **Yes:** a hostile granted mod can send bytes and change remote state at the named host. | The network boundary limits destination and methods for this mod. It cannot reach an ungranted host or use the read grant to write. A named host may itself forward data; the participant controls that choice. |
-| FollowedKeys | **Yes:** a hostile granted mod learns the participant's direct follow graph and public key to location mapping. | The linker and per-call check protect that list from other mods. The grant does not expose identity secrets, statements, or keys of merely discovered channels. A granted mod may share the public list using another granted capability. |
+| Picked folder | Import `watane:host/picked-folder@0.1.0` yields `PickedFolder`. There is no `mod.toml` path. One folder per installed mod is chosen by the participant. | `Read, change and delete any file in one folder you pick`; advise `Pick a folder made for this mod`. Show the resolved path before approval and in the manager. Withdrawal stops new access; bytes already read remain with the mod. Preview uses a disposable folder. |
+| Network | Existing `[http] hosts` and `Http { host }` remain exactly as today. No new grant, bit, release tag, method check or migration. The existing grant permits every method host 19.4 accepts, including POST. | Change words to `Send data to {host} and receive from it; requests can carry your data there`. The manager uses the same words. Withdrawal keeps today's network cancellation behavior; sent data cannot be recalled. |
+| Followed keys | Import `watane:host/followed-keys@0.1.0` yields `FollowedKeys`. No `mod.toml` field. | `Share the public keys and locations of channels you follow, including publishers of installed mods, with this mod. This reveals your follow list and installed publishers.` Manager uses the same words. Withdrawal stops new reads; previously read data remains. Preview gets fixture follows only, empty by default. |
 
-All three are Door H as well as Door C: they deliberately expand what a
-hostile granted mod can reach at the sandbox, network and social graph
-boundaries. Door C covers the release grant encoding and the new WIT imports.
-The build slice must adversarially test each boundary; design review does not
-stand in for those tests.
+The network wording is the P16 change: it makes the existing write authority visible. Existing `[1, host]` bytes, JSON, `Display`, `GrantLine.key`, `same_authority`, HTTP hooks, `https-stream` methods, grant approval and runtime behavior remain unchanged. A GET can carry data in URL, headers or body. No local-address protection is claimed: a granted hostname may resolve to loopback or LAN. No read-only grant is proposed; a later need can add one.
 
-## Proposed contract tests for the build slice
+## Folder boundary and flow
 
-Two fixtures: `grants_holder` imports all three interfaces, requests one read
-host and one write host; `grants_bystander` imports them but has each grant
-withheld. `pkg::general_grants` checks literal JSON, TOML and release CBOR,
-including an old read grant's unchanged bytes. `host::picked_folder_confines`
-checks chosen files, `..`, symlink and swap, special files, and revocation
-during a write. `host::network_write_scope` checks GET, POST, PUT, denied
-methods and cross-host redirects on both HTTP imports. `host::followed_keys_scope`
-checks exact direct follows, unfollow, absence and revocation. `app::general_grant_words`
-checks the exact plan and manager words and chosen path. `dev::general_grants_preview`
-checks the disposable folder and fixture-only follows. The C9 test
-`host::p16_two_fixture_contract` runs both mods: only `grants_holder` reaches
-the chosen folder, named write host and chosen follows. The signature half of
-C9 belongs to P17.
+A pick is refused if the selected folder is `/`, the user's home, the watane home, the app account folders, their ancestors or descendants, or overlaps another mod's picked folder. These checks occur at selection and every reopen. Resolve existing ancestors to directory handles and compare identity (`dev, inode` on Unix, file ID and volume on Windows), not spelling. Links and reparse points cannot turn an accepted path into a protected path. A root renamed or replaced since consent fails closed. A pick is one installed instance's binding, not a slug-wide inheritance.
+
+The app's native picker opens before final approval and after the consent line is checked. It shows the resolved path in that line before the 800 ms approve gate completes. Cancel or uncheck withholds the grant. `POST /api/install`, CLI installs or a home without an app cannot pick and leave it ungranted; no default path. Host persists the binding and root identity with the approved grant, and calls the app's in-process `FolderPicker` trait to obtain the choice. A manager's `request-grant(picked-folder)` opens the same picker and cannot supply a path. Updating a mod keeps its binding if the same installed instance retains the grant; removal deletes it, so a later `local/<slug>` starts without one.
+
+The WIT and portable path grammar are in the proposed host 6.11. Operations resolve below a held root with descriptor-relative no-follow opens; Windows rejects reparse points. Refuse hard-linked regular files (`nlink > 1`) on read, write and remove. Writes create a new temporary regular file beneath the same parent and atomically rename it; they never modify an existing inode in place. Open a leaf nonblocking and `fstat` it before reading, so a FIFO cannot block the host thread. Refuse special files. No raw WASI filesystem preopen is provided. A running operation can finish across withdrawal (accepted AR1); subsequent operations fail `not_granted`.
+
+## Key source and exact disclosure
+
+The app calls `Dist::followed()` and passes `(ChannelView.key, ChannelView.base)` as key and W31 location. The list includes explicit and derived follows; installing a release can add its publisher. It excludes the participant's own identity key, merely listed channels, and chosen indexes that are not followed. Compromised or forked followed channels remain in the list, marked `compromised: true`; a public key and stored base are still exposed, but no statement is trusted or fetched for this call. The host checks `FollowedKeys` before and after the app snapshot. A missing app returns `no-app`; an empty list returns `[]`. Withdrawal and unfollow affect the next call. The list exposes a social graph and installed publisher inventory to the granted mod. A location can be private or LAN.
+
+## Security test (spec/TECHNICAL.md 6)
+
+- **Yes, PickedFolder:** a hostile granted mod can read, overwrite and delete ordinary files in the chosen root, then keep or share what it read. Protected: other roots, other mods' state, identity, account files, hard-link targets, symlinks, `..` and reparse escapes. A granted provider can relay this authority to a caller through its own WIT interface; the caller's plan shows its `Call` grant, not the provider's folder grant.
+- **Yes, Http:** a hostile mod granted a host can send data and change remote state using the existing methods. The named host may resolve to loopback or LAN and can forward data. Protected: ungranted hostnames under today's host checks. A provider with an HTTP grant may relay a caller's data.
+- **Yes, FollowedKeys:** a hostile granted mod learns and may share the public key, base, compromised flag, social graph and installed publisher inventory. Protected: private identity material and channels not in `Dist::followed()`. A granted provider can relay the list to a caller.
+
+These are Door H for folder and follow graph disclosure and Door C for two new WIT interfaces and grant tags. HTTP has no new grant format or runtime boundary. Accepted limits AR1–AR4 are explicit `Not protected` lines in the proposed section 6 patch.
+
+## Build-slice contract tests
+
+Two fixtures: `grants_holder` imports both new interfaces and has `[http] hosts = ["api.openai.com"]`; `grants_bystander` imports both but has grants withheld. A third `grants_relay` calls the holder and proves that a provider may relay data to a caller with only `Call`. The contract test `host::p16_two_fixture_contract` checks that the holder reaches the selected root, existing POST host and followed list, and the bystander reaches none of the new capabilities. `host::legacy_http_grant_post_still_allowed` pins a legacy `[1,"api.openai.com"]` release sending an account-backed POST through `https-stream`. `host::pick_ancestor_of_home_refused`, `app::overlapping_pick_refused`, `host::hardlink_write_does_not_change_outside`, `app::remove_forgets_folder`, `host::path_grammar`, `host::fifo_read_bounded`, `host::remove_root_refused`, `host::followed_keys_scope`, `app::followed_keys_includes_derived_follow` and `dev::general_grants_preview` test the named edges. `pkg::general_grants` checks JSON, text, ordering, exact CBOR `[7]` and `[8]`, and unchanged `[1,host]` bytes. P17 owns the signature half of C9.
+
+The network word change touches `app/src/words.rs` (`grant_line_bound` and `grant_short_bound`), `app/src/core.rs` (plan, `ModView.grants` and `offerGrants`, especially the assertion at line 1888), and `app/tests/it/gui_shell.rs`, `j4.rs`, `agent.rs`, and `look.rs`. The build slice must update assertions of `Connect to {host}` in those callers and tests to the exact new sentence, including rendered plan and manager snapshots. There is no HTTP runtime behavior change.
 
 ## Alternatives and undo
 
-- A maker-specified path would let a release steer selection toward a sensitive
-  directory. Undo the chosen design by adding a path field and a new consent
-  review; old `PickedFolder` releases remain pathless.
-- A general WASI filesystem preopen makes ordinary filesystem calls easy but
-  makes no-follow confinement and immediate revocation harder. It could be
-  adopted later behind the same grant after proving those properties.
-- A separate `HttpWrite` grant permits two grant entries per host. The bit on
-  `Http` keeps each host's read and write authority together; undo requires a
-  new grant tag and migration of approved grants.
-- Getting keys through `dist` would create a host to dist dependency or expose
-  dist to mods. The app already owns dist; a provider snapshot keeps that
-  dependency direction. Undo by replacing the provider with a narrower host
-  data source; the WIT result can remain stable.
-
-## Wire and compatibility notes
-
-The WIT package version is `watane:host@0.1.0`; its proposed interfaces are
-`picked-folder` (`list`, `read`, `write`, `remove`, `rename` with relative UTF-8
-paths and `result<_, error>`) and `followed-keys` (`list() ->
-result<list<followed-key>, error>`, where `followed-key` has `key: string` and
-`location: string`). The build slice must define byte limits, listing order,
-write atomicity and precise error variants in host 6.11 before implementation.
-The patch proposes `[7]` and `[8]` for the two new flag grants and `[9, host]`
-for an HTTP write grant. Existing `[1, host]` stays read only, and the old
-JSON `{"kind":"http","host":"..."}` still decodes as read only. The new
-JSON includes `"write":true`; canonical serialization omits false. An old
-release remains byte-for-byte unchanged. `same_authority` treats the write
-bit as authority so an update from read to write triggers consent.
+A maker-specified path could steer a participant to a sensitive folder; adding one later needs a fresh consent review. A general WASI preopen would ease filesystem calls but weaken this design's checked path and revocation boundary; it requires a new proof. A separate read-only HTTP grant is deferred until a consumer needs it; it can be added under a new tag without changing `[1,host]`. A dist interface directly imported into host would invert the subsystem dependency; replacing the app's snapshot later leaves the mod WIT stable.
