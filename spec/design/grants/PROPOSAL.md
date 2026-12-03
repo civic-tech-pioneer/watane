@@ -35,3 +35,7 @@ A mod could receive keys from a provider mod through `Call`, but that would make
 - P3.6 — fixed for what stays in 9c2840ca: the duplicate withdrawal sentence was removed with the folder text.
 
 Checks: `git apply --check` passes; the host gate passes after `cargo fetch --locked` supplied an uncached crate used by a nested offline test; focused app consent and manager DOM tests pass. No code or existing test source changed.
+
+## Review round 4 disposition
+
+F4.1 — fixed in a3b7597a: the HTTP half of AR1 remains in proposed spec 6; only the folder half moves to the deferred draft.
