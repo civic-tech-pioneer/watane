@@ -258,7 +258,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `env.watane_missing` | 3 | the program `watane` is not found | `the program watane was not found (<where>)` | `Install watane, or set WATANE_BIN to the program` |
 | `env.preview_start` | 3 | the preview host printed an error, exited, or gave no ready line in 30 s | `the preview did not start: <host error or last 20 log lines>` | `Read <log path>` |
 | `env.preview_start` | 3 | `serve` or `serve --stop` on Windows | `preview is unavailable on Windows because it requires Unix process-group controls` | `Run watane-dev serve on Linux or macOS; on Windows, watane-dev test still builds and tests the mod` |
-| `preview.followed_keys_fixture` | 2 | `serve --followed-keys-fixture` names a missing, invalid or duplicate-key JSON file | `<absolute file>: <reason>` | `Correct <file>: a JSON array of {key, location?, compromised} with unique non-empty keys, then run: <rerun>` |
+| `preview.followed_keys_fixture` | 2 | `serve --followed-keys-fixture` names a missing, invalid, empty-key or duplicate-key JSON file | `<absolute file>: <reason>` | `Correct <file>: a JSON array of {key, location?, compromised} with unique non-empty keys, then run: <rerun>` |
 | `env.host_not_running` | 3 | no `run.json`, no answer, a preview in that home, or a home host with no app | `no watane app runs for the home <home>` (or the specific cause) | `Start the watane app, then run: <rerun>`; for a home with a missing ancestor, `Pass --home the folder that the watane app uses (<missing> does not exist), then run: <rerun with its --home value replaced by the literal <folder>>`. `<rerun>` is the command's own rerun (2.4), for publish too; `next` is `<rerun>` for every command that needs the app (install, publish, search, `add --release`, `new --from`), and for `test` and `serve` the command of the fix without its `Start the watane app, then run: ` |
 | `mod.invalid` | 1 | each `pkg` `Violation`, or a visible name that vanishes during dev's file scan (5.1) | `[<rule>] <message>`, with the violation's `file`; preserve wit-parser `--> <file>:<line>:<col>` locations when present, using the more specific WIT file relative to the mod | — |
 | `mod.cargo_key` | 1 | a key of `logic/Cargo.toml` outside 5.2 | ``logic/Cargo.toml: `<key>` is not allowed`` | `Remove it. Allowed: <list>` |
@@ -1499,8 +1499,10 @@ and the command's `next` are
    (`reused` true) when the scripted Responses selection and the three
    profile answers, including absent answers, and the followed-keys fixture's
    absolute path and content hash (or its absence) still match (18.4, P16).
-   If the ready line is missing, the selection changed, or a profile answer
-   changed, stop the running host (9.4 steps 1 to 3), then start it.
+   If the ready line is missing, the selection changed, a profile answer
+   changed, or the followed-keys fixture's path or hash changed, stop the
+   running host (9.4 steps 1 to 3), then start it. Before the restart,
+   remove `P/profile-answers.json` and `P/followed-keys-fixture.json`.
    `P/profile-answers.json` records the answers;
    `P/followed-keys-fixture.json` records the fixture path and hash.
    Step 11: find `fake-claude` (9.1). If found, link it as
@@ -2095,8 +2097,11 @@ same user, which can change the cache, the vendor folder or the mod folder,
 or read the preview token in `ready.json`; the maker's own
 `~/.cargo/config.toml`. The preview stop path accepts only a positive,
 representable pid other than 1 or itself from `run.json`; a local same-user
-writer remains outside the protected boundary. Step 5: text in a derived mod's
-source (comments, strings, `ui/`) is the publisher's and can try to steer the coding agent;
+writer remains outside the protected boundary. The preview pid can be reused
+between its status check and the stop signal; this requires the host to die
+without removing `run.json` and a local same-user program to take that pid
+before the signal. Step 5: text in a derived mod's source (comments, strings,
+`ui/`) is the publisher's and can try to steer the coding agent;
 the template's `AGENTS.md` says to treat it as data. Step 6: the size of
 a clone (git has no limit dev can set); the history before the tag, which
 is the publisher's and unchecked (only the tree at the tag is checked),

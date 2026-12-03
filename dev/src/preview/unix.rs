@@ -314,7 +314,10 @@ pub(crate) fn serve_with_fixture(
 ) -> Result<Value, Vec<Problem>> {
     let fixture = fixture
         .map(|file| -> Result<(PathBuf, String), Problem> {
-            let fix = || format!("Correct {}: a JSON array of {{key, location?, compromised}} with unique non-empty keys, then run: {rerun}", file.display());
+            let fix = || format!(
+                "Correct {}: a JSON array of {{key, location?, compromised}} with unique non-empty keys, then run: {rerun}",
+                file.display()
+            );
             let problem = |reason: String| Problem::new(
                 Code::PreviewFollowedKeysFixture,
                 format!("{}: {reason}", file.display()),
@@ -506,6 +509,9 @@ fn mcp(ready: &Ready) -> Value {
         json!({"url":format!("http://localhost:{}/mcp/preview", ready.port),"toolset":"preview","token":token})
     })
 }
+fn stoppable_pid(pid: u32) -> bool {
+    pid > 1 && pid <= i32::MAX as u32 && pid != std::process::id()
+}
 fn stop_home(home: &Path) -> Result<bool, Problem> {
     if Client::for_home(home)?.is_none() {
         return Ok(false);
@@ -513,10 +519,11 @@ fn stop_home(home: &Path) -> Result<bool, Problem> {
     let Some(run) = RunInfo::read(home).ok().flatten() else {
         return Ok(false);
     };
-    if run.pid <= 1 || run.pid > i32::MAX as u32 || run.pid == std::process::id() {
-        return Err(Problem::internal(
-            "refusing to stop the current process as a preview",
-        ));
+    if !stoppable_pid(run.pid) {
+        return Err(Problem::internal(format!(
+            "refusing to stop pid {} as a preview",
+            run.pid
+        )));
     }
     let status = Command::new("/bin/kill")
         .arg("-TERM")
@@ -625,6 +632,15 @@ pub fn stop(dir: &Path, env: &Env) -> Result<Value, Vec<Problem>> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn stoppable_pid_has_a_literal_boundary() {
+        for pid in [0, 1, i32::MAX as u32 + 1, u32::MAX, std::process::id()] {
+            assert!(!super::stoppable_pid(pid), "{pid}");
+        }
+        for pid in [2, i32::MAX as u32] {
+            assert!(super::stoppable_pid(pid), "{pid}");
+        }
+    }
+    #[test]
     fn regress_s319_bad_fixture_error_has_a_fix() {
         let temp = tempfile::tempdir().unwrap();
         let env = super::Env {
@@ -662,7 +678,30 @@ mod tests {
                 error[0].message.contains(file.to_str().unwrap()),
                 "{body:?}: message does not name the file"
             );
+            let fix = error[0].fix.as_deref().unwrap();
+            assert!(fix.starts_with(&format!("Correct {}:", file.display())));
+            assert!(fix.ends_with("then run: rerun"));
+            if body.is_some_and(|body| body.contains("\"a\"")) {
+                assert!(error[0].message.contains("duplicate key \"a\""));
+            }
         }
+        let file = temp.path().join("keys.json");
+        std::fs::write(
+            &file,
+            r#"[{"key":"a","compromised":false},{"key":"b","compromised":true}]"#,
+        )
+        .unwrap();
+        let error = super::serve_with_fixture(
+            temp.path(),
+            &env,
+            "rerun",
+            None,
+            Some(file),
+            [None, None, None],
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_ne!(error[0].code.as_str(), "preview.followed_keys_fixture");
     }
     #[test]
     fn followed_keys_fixture_refuses_invalid_input_before_serve() {
