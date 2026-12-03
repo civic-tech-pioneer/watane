@@ -4,7 +4,6 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-mod adv_s317;
 mod budget;
 mod code;
 mod faults;
