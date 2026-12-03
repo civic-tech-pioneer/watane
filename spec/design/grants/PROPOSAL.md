@@ -23,3 +23,15 @@ A preview gets only an explicit fixture, empty by default; it never reads the pa
 AR3: a granted hostname may resolve to loopback or LAN. AR4: a followed base may be private or LAN. Both stay as `Not protected` lines in proposed spec 6. AR1, AR2, AR5 and AR6 were accepted for the deferred folder design and are preserved in [FOLDER-DRAFT.md](FOLDER-DRAFT.md); S312 gives no folder authority. WIT imports, grant tags and consent words are Door C; FollowedKeys disclosure is Door H. The host interprets no statement format and does not depend on dist.
 
 A mod could receive keys from a provider mod through `Call`, but that would make this first general capability depend on a particular provider. An app-supplied snapshot preserves the current host dependency direction. A later source can replace that snapshot without changing the mod WIT. The participant can revoke the direct grant; a caller that receives keys from a provider relies on that provider's choices.
+
+## Review round 3 disposition
+
+- F3.1 — moved to [FOLDER-DRAFT.md](FOLDER-DRAFT.md) in 9c2840ca per R3.1; the Door H residual awaits the human and is absent from the active patch.
+- F3.2 — moved to [FOLDER-DRAFT.md](FOLDER-DRAFT.md) in 9c2840ca per R3.1; the protected-root design is absent from the active patch.
+- F3.3 — moved to [FOLDER-DRAFT.md](FOLDER-DRAFT.md) in 9c2840ca per R3.1; no folder binding or update flow remains in the active patch.
+- F3.4 — moved to [FOLDER-DRAFT.md](FOLDER-DRAFT.md) in 9c2840ca per R3.1; no picker or give-back route remains in the active patch.
+- P3.1 — fixed for what stays in 9c2840ca: host 6.10 maps `FollowedKeys` for manager reads, withdrawal and grant requests; `Http` mapping remains unchanged.
+- P3.5 — fixed for what stays in 9c2840ca: dev grammar and result identify a fixture file, default `[]`, error code, restart path and Harness fake.
+- P3.6 — fixed for what stays in 9c2840ca: the duplicate withdrawal sentence was removed with the folder text.
+
+Checks: `git apply --check` passes; the host gate passes after `cargo fetch --locked` supplied an uncached crate used by a nested offline test; focused app consent and manager DOM tests pass. No code or existing test source changed.
