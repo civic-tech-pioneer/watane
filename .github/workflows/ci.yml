@@ -176,7 +176,7 @@ jobs:
       - name: Run hidden timer guard 20 times
         shell: bash
         run: |
-          set -o pipefail
+          set -eo pipefail
           for n in {1..20}; do
             echo "::group::hidden timer guard $n/20"
             cargo test -p watane-app --locked --features driver --test it \
