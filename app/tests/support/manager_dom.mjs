@@ -134,9 +134,9 @@ if (which === 'update-band' || which === 'look') {
   const grants=[{short:'Send data to openlibrary.org and receive from it; requests can carry your data there',text:'Full network words'}, {short:'',text:'Keep its own data'}, {short:'Call Notes',text:'Full call words'}];
   for (const [offerGrants, expected] of [
     [[], 'Version 0.4.0 is available.'],
-    [grants.slice(0,1), 'Version 0.4.0 asks to connect to openlibrary.org.'],
-    [grants.slice(0,2), 'Version 0.4.0 asks to connect to openlibrary.org and keep its own data.'],
-    [grants, 'Version 0.4.0 asks to connect to openlibrary.org, keep its own data and call Notes.'],
+    [grants.slice(0,1), 'Version 0.4.0 asks to send data to openlibrary.org and receive from it; requests can carry your data there.'],
+    [grants.slice(0,2), 'Version 0.4.0 asks to send data to openlibrary.org and receive from it; requests can carry your data there and keep its own data.'],
+    [grants, 'Version 0.4.0 asks to send data to openlibrary.org and receive from it; requests can carry your data there, keep its own data and call Notes.'],
   ]) {
     render([mod('book',{offer,offerGrants})]);
     assert.equal(entry('book').querySelector('.notice span').textContent,expected);

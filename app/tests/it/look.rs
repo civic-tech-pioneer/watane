@@ -796,7 +796,7 @@ mod windows {
             "document.querySelector('[data-tile=recommendations] .badge').textContent === 'Update'",
         );
         // AC2 (S84-fix3): the offer button keeps its label width at the band's right; it wraps under the text only when narrow.
-        let band = "(() => { const n = document.querySelector('[data-local=recommendations] .notice'), r = n.getBoundingClientRect(), s = n.querySelector('span').getBoundingClientRect(), b = n.querySelector('.offer').getBoundingClientRect(); return n.querySelector('span').textContent === 'Version 2.0.0 asks to connect to example.org.' && n.querySelector('.offer').textContent === 'Install 2.0.0…' && b.width > 0 && Math.abs(r.right - 14 - b.right) < 1 && WRAP; })()";
+        let band = "(() => { const n = document.querySelector('[data-local=recommendations] .notice'), r = n.getBoundingClientRect(), s = n.querySelector('span').getBoundingClientRect(), b = n.querySelector('.offer').getBoundingClientRect(); return n.querySelector('span').textContent === 'Version 2.0.0 asks to send data to example.org and receive from it; requests can carry your data there.' && n.querySelector('.offer').textContent === 'Install 2.0.0…' && b.width > 0 && Math.abs(r.right - 14 - b.right) < 1 && WRAP; })()";
         let open = "document.querySelector('[data-tile=recommendations]').click()";
         literal(
             &badges,
