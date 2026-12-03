@@ -71,6 +71,7 @@ fn s4_the_server_keeps_what_alice_publishes() {
 
 /// AC7 at the level that shows it: the laptop (anchor, not light) never asks the server
 /// with `need` before a read, and tells the server a head it read from a web host.
+/// Requirements: NODE-F-8.
 #[test]
 fn s4_the_laptop_tells_what_it_read_and_never_needs() {
     let (l_dir, s_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -140,6 +141,7 @@ impl Drop for SlowHost {
     }
 }
 
+/// Requirements: NODE-F-7.
 #[test]
 fn s5_the_server_reads_heads_while_the_laptop_waits_for_a_web_host() {
     // TECHNICAL 10 says a host that answers after 20 s; here 4 s, with dist's entry

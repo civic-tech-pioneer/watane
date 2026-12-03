@@ -1,6 +1,7 @@
 use crate::oracle;
 use std::str::FromStr;
 use watane_log::{EntryId, IdTextError, KeyTextError as K, PublicKey};
+/// Requirements: LOG-F-4.
 #[test]
 fn ac3_rfc_key_text_and_fingerprint() {
     let key = PublicKey::from_bytes(&oracle::PUBLIC).unwrap();
@@ -14,6 +15,7 @@ fn ac3_rfc_key_text_and_fingerprint() {
     assert_eq!(PublicKey::from_str(&key.to_string()), Ok(key));
     assert_eq!(format!("{key:?}"), format!("PublicKey({key})"));
 }
+/// Requirements: LOG-F-4.
 #[test]
 fn ac4_key_and_id_text_refusals() {
     let text = oracle::zbase32(&oracle::PUBLIC);

@@ -4,6 +4,7 @@ use support::*;
 use watane_dist::DistError;
 use watane_node::{Machine, Node, NodeError, Options};
 
+/// Requirements: NODE-F-1.
 #[test]
 fn s1_keyless_open_holds_no_identity() {
     let home = tempfile::tempdir().unwrap();
@@ -19,6 +20,7 @@ fn s1_keyless_open_holds_no_identity() {
     node.close();
 }
 
+/// Requirements: NODE-F-1.
 #[test]
 fn s1_app_open_keeps_its_identity() {
     let home = tempfile::tempdir().unwrap();
@@ -52,6 +54,7 @@ fn s1_refuses_host_home_and_home_with_identity() {
     assert_eq!(fs::read(&key_file).unwrap(), before);
 }
 
+/// Requirements: NODE-F-2, NODE-F-3.
 #[test]
 fn s2_net_off_follow_and_fetch_without_a_udp_socket() {
     #[cfg(unix)] // Isolate the /dev/fd socket count from other tests.

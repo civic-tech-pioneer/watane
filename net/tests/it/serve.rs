@@ -79,6 +79,7 @@ fn ac5_heads_all_and_some() {
     assert_eq!(some, vec![(fx.c1, head(fx, &fx.c1)), (fx.absent, None)]);
 }
 
+/// Requirements: NET-F-15.
 #[test]
 fn ac5_entries_in_original_bytes() {
     let fx = fixture();
@@ -194,6 +195,7 @@ fn err_code(answer: &[u8]) -> String {
     String::from_utf8(answer[6..6 + len].to_vec()).unwrap()
 }
 
+/// Requirements: NET-F-16.
 #[test]
 fn ac4_the_callee_refuses_a_request_over_its_limit_before_decoding() {
     let fx = fixture();

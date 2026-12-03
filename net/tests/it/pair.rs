@@ -19,6 +19,7 @@ fn seed_of(n: &Node) -> [u8; 32] {
         .unwrap()
 }
 
+/// Requirements: NET-F-6, NET-F-7, NET-F-9.
 #[test]
 fn s2_server_joins_with_a_code_and_alice_confirms() {
     let fx = fixture();
@@ -88,6 +89,7 @@ fn s2_server_joins_with_a_code_and_alice_confirms() {
     assert_eq!(anchor_text.trim(), laptop.key.to_string());
 }
 
+/// Requirements: NET-F-8.
 #[test]
 fn s3_bad_codes_and_a_no_change_nothing() {
     let fx = fixture();
@@ -205,6 +207,7 @@ fn answer_err(answer: &[u8]) -> (String, String) {
     err_of(answer).unwrap_or_else(|| panic!("not an err answer: {answer:02x?}"))
 }
 
+/// Requirements: NET-F-4, NET-F-5, NET-F-14.
 #[test]
 fn s4_an_unknown_node_gets_hello_and_nothing_else() {
     use cbor::*;
@@ -313,6 +316,7 @@ fn three(fx: &Fixture) -> (Node, Node, Node) {
     (laptop, server, second)
 }
 
+/// Requirements: NET-F-10, NET-F-11, NET-F-12, NET-F-13.
 #[test]
 fn s10_removed_or_expired_machines_lose_trust() {
     let fx = fixture();

@@ -9,6 +9,7 @@ use watane_node::Node;
 use watane_node::{NodeError, OwnHint};
 
 #[cfg(unix)] // The identity can be removed with a durable directory flush.
+/// Requirements: NODE-F-12.
 #[test]
 fn s8_an_unused_identity_joins_and_is_dropped() {
     let (a_dir, h_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
@@ -72,6 +73,7 @@ fn s8_an_identity_that_signed_is_not_dropped() {
     assert!(home.dist().identity().is_some());
 }
 
+/// Requirements: NODE-F-13.
 #[test]
 fn s9_alice_restores_and_picks_the_servers_hint() {
     let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();

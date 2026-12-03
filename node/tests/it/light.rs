@@ -58,6 +58,7 @@ fn keeps(w: &World, p: &watane_dist::Published) -> bool {
     })
 }
 
+/// Requirements: NODE-F-9, NODE-F-10.
 #[test]
 fn s6_the_light_laptop_searches_and_installs_through_the_server() {
     let w = world();
@@ -237,6 +238,7 @@ fn s6_a_hit_whose_entry_the_light_home_did_not_verify_is_not_shown() {
     liar_net.close();
 }
 
+/// Requirements: NODE-F-11.
 #[test]
 fn s7_the_installed_mod_gets_the_next_release_through_the_server() {
     let w = world();

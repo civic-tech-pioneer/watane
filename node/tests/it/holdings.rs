@@ -10,6 +10,7 @@ fn blob(id: &watane_dist::PackageId) -> BlobId {
     BlobId(*id.as_bytes())
 }
 
+/// Requirements: NODE-F-4.
 #[test]
 fn s3_holder_answers_from_what_dist_stored() {
     let alice = Alice::new();
@@ -47,6 +48,7 @@ fn s3_holder_answers_from_what_dist_stored() {
     assert!(h.blob(&blob(&release.release.package)).is_none());
 }
 
+/// Requirements: NODE-F-5.
 #[test]
 fn s3_keyless_home_ingests_and_stores_only_verified() {
     let alice = Alice::new();
@@ -92,6 +94,7 @@ fn s3_keyless_home_ingests_and_stores_only_verified() {
     assert!(h.blob(&blob(&id)).is_some());
 }
 
+/// Requirements: NODE-F-6.
 #[test]
 fn s3_keyed_home_is_anchor_and_stores_kept_pull_without_record() {
     let alice = Alice::new();

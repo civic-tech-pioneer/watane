@@ -46,6 +46,7 @@ fn unix(path: &std::path::Path) -> bool {
     })
 }
 
+/// Requirements: NET-F-1, NET-F-2, NET-F-3.
 #[test]
 fn s1_new_home_net_off() {
     if support::rerun_alone("node::s1_new_home_net_off") {

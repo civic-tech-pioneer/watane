@@ -61,6 +61,7 @@ fn ac2_a_paired_machine_pulls_what_it_lacks_within_seconds() {
     assert_eq!(pulled(&events), vec![(chan(x), 3, a.key)]);
 }
 
+/// Requirements: NET-F-18.
 #[test]
 fn ac2_the_timer_syncs_again_without_a_hint() {
     let x = [42u8; 32];
@@ -154,6 +155,7 @@ fn ac3_a_forked_channel_gets_both_entries() {
 
 /// S5: Alice publishes on the laptop; the server has the entry and the
 /// package within seconds. A forged hint changes nothing.
+/// Requirements: NET-F-19.
 #[test]
 fn s5_alice_publishes_and_the_server_has_it_within_seconds() {
     let x = [47u8; 32];
@@ -218,6 +220,7 @@ fn s5_alice_publishes_and_the_server_has_it_within_seconds() {
 /// is not under a test's control on loopback (direct links always form), so
 /// the machine that lacks the head is the teller itself: it tells, then
 /// appends 150 ms later. Today's code pulls nothing in the first round.
+/// Requirements: NET-F-20.
 #[test]
 fn ac1_a_hint_that_comes_before_the_head_still_arrives() {
     let x = [60u8; 32];
@@ -389,6 +392,7 @@ fn refused(events: &std::sync::mpsc::Receiver<Event>, fake: &NodeKey) -> Option<
 
 /// S7: bad objects are refused, the holder sees nothing, the machine is
 /// dropped for the session.
+/// Requirements: NET-F-23, NET-F-24.
 #[test]
 fn s7_bad_objects_are_refused_and_the_machine_dropped() {
     let x = [49u8; 32];
@@ -492,6 +496,7 @@ fn s7_bad_objects_are_refused_and_the_machine_dropped() {
 }
 
 /// S9 (a): entries nobody asked for are not stored.
+/// Requirements: NET-F-17, NET-F-22.
 #[test]
 fn s9_unasked_entries_are_not_stored_and_requests_are_not_forwarded() {
     let x = [51u8; 32];

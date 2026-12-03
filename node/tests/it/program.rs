@@ -20,7 +20,9 @@ use watane_node::{Node, words};
 const LO: &str = "127.0.0.1:0";
 
 fn command(home: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_watane-node"));
+    let mut c = Command::new(
+        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
+    );
     c.env_remove("WATANE_NODE_HOME").arg("--home").arg(home);
     c
 }
@@ -186,6 +188,7 @@ fn machines_of(anchor: &Node) -> String {
         .join(", ")
 }
 
+/// Requirements: NODE-F-15.
 #[test]
 fn s10_join_shows_its_key_waits_and_says_who_joined() {
     let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
@@ -222,6 +225,7 @@ fn free_port() -> u16 {
 }
 
 #[cfg(unix)] // Sends POSIX signals to the node process.
+/// Requirements: NODE-F-16, NET-F-29.
 #[test]
 fn s11_run_relay_serves_a_relay_and_two_homes_connect_through_it() {
     let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
@@ -301,6 +305,7 @@ fn node_key_in(status: &str) -> NodeKey {
         .unwrap()
 }
 
+/// Requirements: NODE-F-17.
 #[test]
 fn s12_dht_on_asks_first_and_changes_nothing_without_a_yes() {
     let dir = tempfile::tempdir().unwrap();
@@ -422,6 +427,7 @@ impl Holdings for Liar {
 }
 
 #[cfg(unix)] // Sends POSIX signals to the node process.
+/// Requirements: NODE-F-18.
 #[test]
 fn s13_run_prints_one_refused_line_for_a_machine_that_sends_a_bad_entry() {
     let dir = tempfile::tempdir().unwrap();
@@ -480,6 +486,7 @@ fn s13_run_prints_one_refused_line_for_a_machine_that_sends_a_bad_entry() {
     liar_net.close();
 }
 
+/// Requirements: NODE-F-14.
 #[test]
 fn program_run_needs_a_pairing_and_a_home_of_its_own() {
     let dir = tempfile::tempdir().unwrap();
@@ -520,18 +527,22 @@ fn program_bad_arguments_exit_2_with_the_usage_and_the_environment_stands_in_for
         assert_eq!(done.code, 2, "{args:?}");
         assert!(done.stderr.contains("usage:"), "{}", done.stderr);
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .arg("status")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let out = Command::new(
+        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
+    )
+    .arg("status")
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    let out = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .arg("status")
-        .env("WATANE_NODE_HOME", dir.path())
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let out = Command::new(
+        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
+    )
+    .arg("status")
+    .env("WATANE_NODE_HOME", dir.path())
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(out.status.code(), Some(0));
 }
 
@@ -610,12 +621,14 @@ fn ac1_help_prints_the_usage_on_stdout_with_no_home() {
     ] {
         usage_ok(&run_end(&home, args));
     }
-    let bare = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .env_remove("WATANE_NODE_HOME")
-        .arg("--help")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let bare = Command::new(
+        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
+    )
+    .env_remove("WATANE_NODE_HOME")
+    .arg("--help")
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(bare.status.code(), Some(0));
     assert!(String::from_utf8(bare.stdout).unwrap().contains("usage:"));
     assert!(!home.exists());
@@ -744,12 +757,14 @@ fn ac4_ac5_the_answer_gets_its_own_line_and_a_change_is_confirmed() {
 
 #[test]
 fn ac1_version_prints_name_and_crate_version_with_no_home() {
-    let bare = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .env_remove("WATANE_NODE_HOME")
-        .arg("--version")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let bare = Command::new(
+        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
+    )
+    .env_remove("WATANE_NODE_HOME")
+    .arg("--version")
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(bare.status.code(), Some(0));
     assert_eq!(
         String::from_utf8(bare.stdout).unwrap(),

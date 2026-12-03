@@ -2,6 +2,7 @@ use crate::oracle;
 use chacha20poly1305::aead::{Aead, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305};
 use watane_log::{Error, Log};
+/// Requirements: LOG-F-5, LOG-F-6.
 #[test]
 fn ac6_backup_roundtrip_and_independent_decryption() {
     let d = oracle::directory();
@@ -38,6 +39,7 @@ fn ac6_backup_roundtrip_and_independent_decryption() {
         l.identity().unwrap()
     );
 }
+/// Requirements: LOG-F-6.
 #[test]
 fn ac6_golden_nfc_and_unused_identity_replacement() {
     let d = oracle::directory();
@@ -60,6 +62,7 @@ fn ac6_golden_nfc_and_unused_identity_replacement() {
         l.identity().unwrap()
     );
 }
+/// Requirements: LOG-F-7.
 #[test]
 fn ac6_failures_keep_identity_and_reject_bounds_fast() {
     let d = oracle::directory();

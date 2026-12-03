@@ -16,7 +16,9 @@ use watane_node::Node;
 const LO: &str = "127.0.0.1:0";
 
 fn command(home: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_watane-node"));
+    let mut c = Command::new(
+        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
+    );
     c.env_remove("WATANE_NODE_HOME").arg("--home").arg(home);
     c
 }
