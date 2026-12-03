@@ -455,6 +455,16 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         args.push_str(&serve_script_arg(Some(&cwd), script));
     }
     if let Command::Serve {
+        followed_keys_fixture: Some(file),
+        ..
+    } = &cli.command
+    {
+        args.push_str(&format!(
+            " --followed-keys-fixture {}",
+            quote(&cwd.join(file))
+        ));
+    }
+    if let Command::Serve {
         profile_manager_answer,
         profile_access_answer,
         profile_change_answer,
@@ -1609,6 +1619,35 @@ fn install_next(installed: &[serde_json::Value]) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[cfg(unix)]
+    fn regress_s319_serve_rerun_keeps_followed_keys_fixture() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().canonicalize().unwrap().join("m");
+        template::new_mod(&dir, "m").unwrap();
+        std::fs::write(dir.join("mod.toml"), "name = [").unwrap();
+        let fixture = root.path().canonicalize().unwrap().join("keys.json");
+        std::fs::write(&fixture, "[]").unwrap();
+        let outcome = run(Cli {
+            json: true,
+            dir: Some(dir.clone()),
+            command: Command::Serve {
+                stop: false,
+                home: None,
+                script: None,
+                followed_keys_fixture: Some(fixture.clone()),
+                profile_manager_answer: None,
+                profile_access_answer: None,
+                profile_change_answer: None,
+            },
+        });
+        assert!(!outcome.ok);
+        let want = format!("--followed-keys-fixture {}", shell_path(&fixture));
+        let next = outcome.next.clone().unwrap();
+        assert!(next.contains(&want), "next drops the fixture: {next}");
+        let fix = outcome.errors[0].fix.clone().unwrap();
+        assert!(fix.contains(&want), "fix drops the fixture: {fix}");
+    }
     #[test]
     fn p16_fixture_cannot_be_combined_with_stop() {
         use clap::Parser;
