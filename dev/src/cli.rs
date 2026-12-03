@@ -1610,6 +1610,20 @@ fn install_next(installed: &[serde_json::Value]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn p16_fixture_cannot_be_combined_with_stop() {
+        use clap::Parser;
+        assert!(
+            super::Cli::try_parse_from([
+                "watane-dev",
+                "serve",
+                "--stop",
+                "--followed-keys-fixture",
+                "keys.json"
+            ])
+            .is_err()
+        );
+    }
+    #[test]
     fn profile_answer_args_preserve_kind_order() {
         let allow = Some("allow".to_string());
         let deny = Some("deny".to_string());
