@@ -9,6 +9,7 @@ mod agent_layer_world;
 mod component;
 mod deps_json;
 mod folder;
+mod followed_keys_grant;
 mod grant_claude_code;
 mod grant_manage;
 mod grants;

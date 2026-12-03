@@ -136,11 +136,12 @@ fn start(
     home: &Path,
     folder: &Path,
     log: &Path,
-    fake_claude: Option<&Path>,
+    preview_inputs: (Option<&Path>, Option<&Path>),
     answers: &[Option<String>; 3],
     setting: Option<(&OpenAi, Option<Refusal>)>,
     cause: Option<&str>,
 ) -> Result<Ready, StartFailure> {
+    let (fake_claude, followed_keys_fixture) = preview_inputs;
     let binary = find_watane()?;
     fs::create_dir_all(folder).map_err(Problem::internal)?;
     let stderr = fs::OpenOptions::new()
@@ -157,6 +158,9 @@ fn start(
     };
     let mut command = Command::new(binary);
     command.args(spawn_args(home, fake_claude, answers));
+    if let Some(file) = followed_keys_fixture {
+        command.arg("--followed-keys").arg(file);
+    }
     let openai = setting.and_then(|(openai, refusal)| refusal.is_none().then_some(openai));
     let _snapshot = match openai {
         Some(openai) => openai.configure(&mut command, folder)?,
@@ -186,7 +190,11 @@ fn start(
                 && reported.watane == 1
             {
                 let problem = Problem::new(
-                    Code::EnvPreviewStart,
+                    if reported.error.message.starts_with("followed keys fixture") {
+                        Code::PreviewFollowedKeysFixture
+                    } else {
+                        Code::EnvPreviewStart
+                    },
                     format!("the preview did not start: {}", reported.error.message),
                 )
                 .fix(format!("Read {}", log.display()));
@@ -292,6 +300,53 @@ pub(crate) fn serve_with_script(
     answers: [Option<String>; 3],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
+    serve_with_fixture(dir, env, rerun, script, None, answers, warnings)
+}
+
+pub(crate) fn serve_with_fixture(
+    dir: &Path,
+    env: &Env,
+    rerun: &str,
+    script: Option<ScriptInput>,
+    fixture: Option<PathBuf>,
+    answers: [Option<String>; 3],
+    warnings: &mut Vec<Problem>,
+) -> Result<Value, Vec<Problem>> {
+    let fixture = fixture
+        .map(|file| -> Result<(PathBuf, String), Problem> {
+            let path = file.canonicalize().map_err(|e| {
+                Problem::new(
+                    Code::PreviewFollowedKeysFixture,
+                    format!("{}: {e}", file.display()),
+                )
+            })?;
+            let bytes = fs::read(&path).map_err(|e| {
+                Problem::new(
+                    Code::PreviewFollowedKeysFixture,
+                    format!("{}: {e}", path.display()),
+                )
+            })?;
+            let keys: Vec<watane_host::FollowedKey> =
+                serde_json::from_slice(&bytes).map_err(|e| {
+                    Problem::new(
+                        Code::PreviewFollowedKeysFixture,
+                        format!("{}: {e}", path.display()),
+                    )
+                })?;
+            let mut seen = std::collections::BTreeSet::new();
+            if keys
+                .iter()
+                .any(|key| key.key.is_empty() || !seen.insert(key.key.clone()))
+            {
+                return Err(Problem::new(
+                    Code::PreviewFollowedKeysFixture,
+                    "fixture has an empty or duplicate key",
+                ));
+            }
+            Ok((path, blake3::hash(&bytes).to_hex().to_string()))
+        })
+        .transpose()
+        .map_err(|e| vec![e])?;
     let (m, _) = check::check(dir)?;
     let folders = deps::local_order(dir).map_err(|e| vec![e])?;
 
@@ -302,17 +357,24 @@ pub(crate) fn serve_with_script(
         let openai = OpenAi::select(dir, &m, &folders, script, warnings)?;
         let (running, cached) = running_preview(&folder)?;
         let cached = cached.filter(|ready| {
-            answers_match(&folder, &answers) && {
-                if let Some(reason) = openai
-                    .as_ref()
-                    .and_then(|setting| setting.fallback(&folder, ready.port))
-                {
-                    warnings.push(reason.warning_with(OpenAi::cause(&folder).as_deref()));
-                    true
-                } else {
-                    OpenAi::matches(openai.as_ref(), &folder, ready.port)
+            answers_match(&folder, &answers)
+                && fs::read(folder.join("followed-keys-fixture.json"))
+                    .ok()
+                    .and_then(|bytes| {
+                        serde_json::from_slice::<Option<(PathBuf, String)>>(&bytes).ok()
+                    })
+                    == Some(fixture.clone())
+                && {
+                    if let Some(reason) = openai
+                        .as_ref()
+                        .and_then(|setting| setting.fallback(&folder, ready.port))
+                    {
+                        warnings.push(reason.warning_with(OpenAi::cause(&folder).as_deref()));
+                        true
+                    } else {
+                        OpenAi::matches(openai.as_ref(), &folder, ready.port)
+                    }
                 }
-            }
         });
         let fake_claude = match find_fake_claude() {
             Ok(program) => Some(link_fake_claude(&folder, &program)?),
@@ -336,7 +398,10 @@ pub(crate) fn serve_with_script(
                 &home,
                 &folder,
                 &log,
-                fake_claude.as_deref(),
+                (
+                    fake_claude.as_deref(),
+                    fixture.as_ref().map(|(path, _)| path.as_path()),
+                ),
                 &answers,
                 openai.as_ref().map(|setting| (setting, None)),
                 None,
@@ -358,7 +423,10 @@ pub(crate) fn serve_with_script(
                         &home,
                         &folder,
                         &log,
-                        fake_claude.as_deref(),
+                        (
+                            fake_claude.as_deref(),
+                            fixture.as_ref().map(|(path, _)| path.as_path()),
+                        ),
                         &answers,
                         Some((setting, Some(reason))),
                         Some(&cause),
@@ -369,6 +437,11 @@ pub(crate) fn serve_with_script(
             fs::write(
                 folder.join("profile-answers.json"),
                 serde_json::to_vec(&answers).map_err(Problem::internal)?,
+            )
+            .map_err(Problem::internal)?;
+            fs::write(
+                folder.join("followed-keys-fixture.json"),
+                serde_json::to_vec(&fixture).map_err(Problem::internal)?,
             )
             .map_err(Problem::internal)?;
             ready
@@ -412,7 +485,7 @@ pub(crate) fn serve_with_script(
             .map(|m| json!({"slug":m.slug,"local":m.local,"url":m.page}))
             .collect::<Vec<_>>();
         // Construct loopback URLs from the host's port, never follow URLs supplied by files.
-        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log});
+        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log,"followed_keys_fixture":fixture.as_ref().map(|(path, _)| path)});
         if let Some(origin) = ready.judge_origin {
             result["judge_origin"] = json!(origin);
         }
@@ -547,6 +620,38 @@ pub fn stop(dir: &Path, env: &Env) -> Result<Value, Vec<Problem>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn followed_keys_fixture_refuses_invalid_input_before_serve() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("keys.json");
+        let env = super::Env {
+            cache: temp.path().join("cache"),
+            unit_seconds: 30,
+        };
+        let error = super::serve_with_fixture(
+            temp.path(),
+            &env,
+            "rerun",
+            None,
+            Some(file.clone()),
+            [None, None, None],
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(error[0].code.as_str(), "preview.followed_keys_fixture");
+        std::fs::write(&file, r#"[{"key":"a","location":null,"compromised":false},{"key":"a","location":null,"compromised":false}]"#).unwrap();
+        let error = super::serve_with_fixture(
+            temp.path(),
+            &env,
+            "rerun",
+            None,
+            Some(file),
+            [None, None, None],
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_eq!(error[0].code.as_str(), "preview.followed_keys_fixture");
+    }
     use super::*;
     #[test]
     fn s198_empty_preview_log_adds_no_tail() {

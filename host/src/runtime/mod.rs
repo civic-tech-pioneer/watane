@@ -88,6 +88,8 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             });
         let allowed = base
             || name == "watane:host/caller@0.1.0"
+            || (name == "watane:host/followed-keys@0.1.0"
+                && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
             || (linker::AGENT_IMPORTS.contains(&name)
                 && (name != "watane:host/agent-access@0.1.0" || m.slug().as_str() == "agent")
                 && (name != "watane:host/claude-code@0.1.0"

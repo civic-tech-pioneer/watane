@@ -164,7 +164,8 @@ section 9, step 2). `words::grant_line` renders each `Grant` of `pkg`:
 | Grant | `kind` | `text` |
 |---|---|---|
 | storage | `storage` | `Keep its own data on this device` |
-| network, host `{host}` | `http` | `Connect to {host}` |
+| network, host `{host}` | `http` | `Send data to {host} and receive from it; requests can carry your data there` |
+| followed keys | `followed-keys` | `Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.` |
 | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
 | subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
 
@@ -177,6 +178,7 @@ no interface, host or provider.
 | claude-code (step 11) | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
 | claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
 
+- P16: `GrantKind` gains `FollowedKeys` with `#[serde(rename = "followed-keys")]`, equal to pkg text. `GrantLine.key` is `followed-keys`. The grant's short form uses the same complete sentence.
 - `{host}` is the host name as `mod.toml` writes it.
 - `{interface}` is the interface as `pkg` writes it, for example
   `mods:reading-list/books@0.1.0`.
@@ -592,7 +594,7 @@ entry; the panel is the details. In order:
    `role="switch"`, `aria-checked`, `aria-label` the short text, and class
    `withdraw` when granted, `give` when not; a click calls `grant_withdraw`
    or `grant_give` at once (APP-F-23). Under the rows: `A change here takes
-   effect now. A mod that asks for more goes through the consent view.`
+   effect now. Withdrawing stops new access; what a mod already read stays with it. A mod that asks for more goes through the consent view.`
 7. `Connections` (label), from `ModView.links` as below: one row per
    non-empty group, `[data-rel=uses|adds-to|used-by|extended-by]`, with
    the label `Uses`, `Adds to`, `Used by`, `Extended by` and under it the
@@ -1403,6 +1405,8 @@ use it (dev 10). The route never answers a confirmation.
 
 ### 9.2 HostConfirm, DistConfirm and the parties cache
 
+P16: app implements host `FollowedKeySource` in process. It maps `Dist::followed()` records to `(ChannelView.channel.to_string(), ChannelView.base, matches!(ChannelView.status, Status::Compromised { .. }))` when `followed` is true, including derived follows. `base: None` remains `location: none`. Exclude own identity and non-followed indexes; never fetch for this read. A missing dist is `unavailable`.
+
 ```rust
 pub(crate) struct Parties { names: RwLock<BTreeMap<String, String>>, own: RwLock<Option<String>> }
 pub(crate) struct HostConfirm { pub broker: Arc<Broker>, pub parties: Arc<Parties>, pub host: OnceLock<Weak<Host>> } // impl watane_host::Confirm
@@ -1953,6 +1957,7 @@ front test proves the real approval gate. No production security check changes.
 |---|---|---|
 | `consent::tests` | FIFO order; a non-head id is `Stale`; an unknown withheld key is `UnknownGrant`; a dropped `ask` leaves the queue; `deny_all`; `ask_blocking`; no answer in 600 s is `Deny` | the order and ids that the test submitted; tokio paused time |
 | `mark::tests` | file format; reuse; repair of a bad file; 64 distinct words | regex `^[a-z]+ [a-z]+\n$`; the literal count 64 |
+| `followed_keys_includes_derived_follow` (P16) | followed, derived and compromised views map to a snapshot; own and listed-only views are excluded | literal keys, locations and flags |
 | `words::tests` (B) | each grant kind gives the text of section 4 | literal strings; grants built from pkg's text forms of pkg A2 |
 | `tests/it/static_config.rs` | exactly two capability files; `main` and `consent` grant exactly the lists of section 7 (`allow-` + the command with `-` for `_`); no `remote` key; no `core:` or plugin permission; `tauri.conf.json` as section 14 (no `devUrl`, `withGlobalTauri` false, the CSP, no windows); `build.rs` names the same commands; `Broker::answer` is called only in `commands.rs` and `views.rs` | literal lists in the test; the files parsed with `serde_json`; a text search of `src/` |
 | `tests/it/gui_shell.rs` (A) | hidden/background screen modes; S1, S3; S4 and consent focus in ignored front tests; an `Install` and a `Sign` request from `ask` show every field; unchecking a grant gives `withheld`; a mod name `<img src=x onerror=alert(1)>` shows as text | the driver's `windows`; `eval` of the DOM text; the `ask` answer; the test's own clock for S4 |

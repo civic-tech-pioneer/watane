@@ -98,6 +98,7 @@ imports and exports. There is no second list.
 | export an interface of another package | a subscription to those events and collects of that provider |
 | import an interface of its own package | none: these are the events and collects that the mod sends |
 | import `watane:host/caller` | none: always present |
+| import `watane:host/followed-keys` (P16) | `FollowedKeys`; followed public keys, optional locations and compromised flags |
 | import `watane:host/manage` (step 10) | the management of mods (W35) |
 | import `watane:host/claude-code` (step 11) | `ClaudeCode`: start Claude Code to read and change files in folders the participant chose (W38) |
 | import `watane:host/claude-code-shell` (step 11) | `ClaudeCodeShell`: also run programs and use the web, inside Claude's sandbox (W38) |
@@ -152,6 +153,7 @@ interface caller {            // "page", "agent:<handle>" or "mod:<local name>"
   who: func() -> string;
   identity: func() -> string;  // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
 }
+interface followed-keys { ... } // P16: signature in host 6.11
 interface manage { ... }      // step 10 (W35): reads, reductions, requests; host 6.4, 6.10
 // step 11 (W38): streams, claude-types, claude-code, claude-code-shell, claude-session,
 // https-stream, agent-tools, timers; exports stream-sink, stream-producer, timer-sink
@@ -184,6 +186,7 @@ accounts, the tools, the requests, the consents and the errors are in
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
   itself still loads and runs its other calls.
+- `watane:host/followed-keys@0.1.0` uses the W9 stub when ungranted, so a call fails the whole chain with `not_granted`. With a live grant it gets an app snapshot, not direct dist access.
 - The base WASI interfaces are linked with nothing behind them: no
   directory, no environment variable and no socket.
 
@@ -222,6 +225,8 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 |---|---|---|
 | Sandbox | The device and the host from a logic part | Wasmtime; fuel, memory and time limits for each call |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
+| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | same scheme and exact hostname checks as host 6.8 and 19.4; the grant permits data to be sent and remote state to change |
+| Followed keys (P16) | The participant's follow graph and installed publisher inventory from ungranted mods | per-mod `FollowedKeys` check on each call; app provides only `Dist::followed()` public key, optional base and compromised flag; no private identity material (host 6.11) |
 | Origin | The host and other mods from a page | one origin for each mod; a strict content policy; `/call` accepts only the exact origin |
 | Broker | Mods from each other | the caller comes from the transport, never from the request; a grant check at each call and at each answer of a collect; no cycles of call and collect links |
 | Toolset | Mods and the participant from an agent | only the calls of the toolset; a token for each run; no request with an `Origin` header |
@@ -252,6 +257,10 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
+- P16: data a mod already read stays with it after withdrawal. A provider with `FollowedKeys` may relay keys to a caller whose own plan shows only a `Call` grant; a network provider may send a caller's data.
+- P16 AR1 (Http): a `wasi:http` request or body already under way may finish after withdrawal; new requests are refused.
+- P16 AR3: a granted network hostname can resolve to loopback or LAN; the existing checks do not block these addresses.
+- P16 AR4 (FollowedKeys): a stored followed-channel base may be private or LAN; the list shares it with the granted mod.
 - the maker's own binary can write a false ready line during a local preview;
   that binary is part of the maker's trusted tools;
 - before an agent session is initialized, stopping during a consent wait can
@@ -354,6 +363,7 @@ Each one closes a gap of the old specification. Veto any of them.
 | W36 | **Main mod**: at start the app opens the main mod, else its manager (F-APP-1, F-APP-7). The choice is the participant's and lives in the app's part of the home; the host knows nothing of it. A mod proposes itself with `main = true` in `mod.toml` (pkg 4.2), and only a mod with a page may; the app takes the proposal at install when no main mod is set. A shell is a mod like any other: there is no application level above mods. |
 | W38 | **The agent layer** (step 11; agentic-harness TECHNICAL, N3 accepted 2026-11-20): mods run agent sessions on the participant's own Claude or ChatGPT plan. It is a layer of mods on the host: the kernel `mods:agent` and the two providers `mods:claude-code` (unchecked, and checked by a judge) live in their own repositories. watane gives them the host interfaces of host 19 (streams, the launch of `claude`, HTTPS streams with accounts, agent tools, requests and timers, consents, errors), the two grants `ClaudeCode` and `ClaudeCodeShell` of pkg 5.1, the app's accounts and consents of app 19, and dev's fakes of dev 18 (the binary `fake-claude`, the test server `ScriptedResponses` with its judge origin). Consents (workspace, account `openai`, toolset) are kept by the host with the grants, per origin client, and withdrawn like grants. The host reaches tokens, keys and the `claude` path only through the in-process trait `AccountSource` that the app implements; with no app, or no entry, it fails `no-app` or `no-account`. watane holds no key and runs no service. |
 | W39 | **The agent layer's boundary** (agentic-harness 14): a mod cannot widen `claude` past its launch, a failing check cannot let a tool run, no mod sees a credential that the app or the host holds, a token and a judge key go only to the endpoints they are bound to, a mod in the middle gains no authority (consent per origin client), a session is private to its owner, and the confirmation floor (F-AGENT-4) holds: no agent installs, grants or signs. The security row and its "Not protected" lines are in section 6. The host and app files that hold each property are named in agentic-harness 14; a slice that changes one gets the adversary step. |
+| W40 | **P16 network words and followed keys (proposed):** the existing `Http` grant and wire format keep their behavior, and its words say that it can send data. `FollowedKeys` is a per-mod, withdrawable read of followed public keys, optional bases and compromised flags, supplied by app. The host interprets no statement format. |
 
 ## 8. Build order
 

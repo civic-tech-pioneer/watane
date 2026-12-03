@@ -1085,6 +1085,19 @@ fn answer_one(text: &'static str) -> impl Fn(Conn) -> Pin<Box<dyn Future<Output 
 }
 
 #[test]
+fn legacy_http_grant_post_still_allowed() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let server = rig.serve("api.openai.com", answer_one("ok"));
+    let request = with(post(RESPONSES), "account", json!("openai"));
+    let stream = rig.start_via(&request);
+    rig.wait_ended(&stream, "closed");
+    let seen = server.requests();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].method, "POST");
+    assert_eq!(seen[0].target, "/v1/responses");
+}
+
+#[test]
 fn ac4_each_request_carries_its_own_fresh_token_once_and_no_mod_sees_it() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let server = rig.serve("api.openai.com", answer_one("pong"));

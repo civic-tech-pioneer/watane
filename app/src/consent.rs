@@ -210,6 +210,8 @@ pub enum GrantKind {
     ClaudeCode,
     #[serde(rename = "claude-code-shell")]
     ClaudeCodeShell,
+    #[serde(rename = "followed-keys")]
+    FollowedKeys,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

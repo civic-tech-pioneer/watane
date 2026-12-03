@@ -97,6 +97,7 @@ pub(crate) fn grant_json(grant: &Grant) -> Value {
         Grant::Manage => json!("manage"),
         Grant::ClaudeCode => json!("claude-code"),
         Grant::ClaudeCodeShell => json!("claude-code-shell"),
+        Grant::FollowedKeys => json!("followed-keys"),
         Grant::Http { host } => json!({"http": host.as_str()}),
         Grant::Call {
             interface,
@@ -130,6 +131,7 @@ fn grant_from(value: &Value) -> Result<Grant, String> {
         Value::String(s) if s == "manage" => Ok(Grant::Manage),
         Value::String(s) if s == "claude-code" => Ok(Grant::ClaudeCode),
         Value::String(s) if s == "claude-code-shell" => Ok(Grant::ClaudeCodeShell),
+        Value::String(s) if s == "followed-keys" => Ok(Grant::FollowedKeys),
         Value::Object(map) if map.len() == 1 => {
             let (case, payload) = map
                 .iter()

@@ -9,6 +9,7 @@ interface state { get: func(key: string) -> option<list<u8>>; }
 interface claude-types { type id = u32; }
 interface claude-code { start: func() -> u32; }
 interface claude-code-shell { start: func() -> u32; }
+interface followed-keys { %list: func() -> list<string>; }
 interface claude-session { say: func(text: string); }";
 
 fn put(dir: &Path, file: &str, bytes: &str) {
@@ -57,6 +58,12 @@ fn ac1_worlds_give_the_claude_code_grants() {
         grants(&["state", "claude-code", "claude-code-shell"]),
         vec![Grant::Storage, Grant::ClaudeCode, Grant::ClaudeCodeShell]
     );
+}
+
+#[test]
+fn p16_import_requests_followed_keys_only_when_present() {
+    assert_eq!(grants(&["followed-keys"]), vec![Grant::FollowedKeys]);
+    assert_eq!(grants(&["state"]), vec![Grant::Storage]);
 }
 
 #[test]

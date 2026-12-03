@@ -100,6 +100,12 @@ pub enum Command {
             help = "Script for the preview's OpenAI responses"
         )]
         script: Option<PathBuf>,
+        #[arg(
+            long,
+            conflicts_with = "stop",
+            help = "JSON fixture for followed channel keys"
+        )]
+        followed_keys_fixture: Option<PathBuf>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake the profile manager consent in a preview")]
         profile_manager_answer: Option<String>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake profile access consent in a preview")]
@@ -274,6 +280,7 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             stop,
             home,
             script,
+            followed_keys_fixture,
             profile_manager_answer,
             profile_access_answer,
             profile_change_answer,
@@ -284,6 +291,12 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             script
                 .as_deref()
                 .map_or_else(String::new, |script| serve_script_arg(cwd, script))
+                + &followed_keys_fixture
+                    .as_deref()
+                    .map_or_else(String::new, |file| format!(
+                        " --followed-keys-fixture {}",
+                        path(file)
+                    ))
                 + &profile_answer_args([
                     profile_manager_answer,
                     profile_access_answer,
@@ -522,7 +535,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                 outcome.dir = dir.canonicalize().ok();
                 outcome.next = Some(format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir))));
             }),
-        Command::Serve { stop, script, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
+        Command::Serve { stop, script, followed_keys_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
             .canonicalize()
             .or_else(|e| match e.kind() {
                 // A missing folder has no mod.toml: check reports usage.not_a_mod.
@@ -561,7 +574,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                     if let Err(warning) = preview::find_fake_claude() {
                         outcome.warnings.push(warning);
                     }
-                    preview::serve_with_script(&dir, &env, &format!("watane-dev serve --json{args}"), script, [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
+                    preview::serve_with_fixture(&dir, &env, &format!("watane-dev serve --json{args}"), script, followed_keys_fixture.as_deref().map(|file| cwd.join(file)), [profile_manager_answer, profile_access_answer, profile_change_answer], &mut outcome.warnings)
                 }
             }),
     };
@@ -1922,6 +1935,7 @@ mod tests {
                     stop: false,
                     home: None,
                     script: None,
+                    followed_keys_fixture: None,
                     profile_manager_answer: None,
                     profile_access_answer: None,
                     profile_change_answer: None,

@@ -194,7 +194,11 @@ pub fn grant_line_bound(
             GrantKind::ClaudeCodeShell,
             "Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.".into(),
         ),
-        Grant::Http { host } => (GrantKind::Http, format!("Connect to {host}")),
+        Grant::FollowedKeys => (
+            GrantKind::FollowedKeys,
+            "Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.".into(),
+        ),
+        Grant::Http { host } => (GrantKind::Http, format!("Send data to {host} and receive from it; requests can carry your data there")),
         Grant::Call {
             interface,
             provider: p,
@@ -1091,7 +1095,7 @@ mod tests {
                     Grant::Http {
                         host: "example.org".parse().unwrap(),
                     },
-                    "Connect to example.org".into(),
+                    "Send data to example.org and receive from it; requests can carry your data there".into(),
                 ),
             ] {
                 assert_eq!(
@@ -1131,7 +1135,7 @@ mod tests {
                 },
                 "http example.org",
                 "http",
-                "Connect to example.org",
+                "Send data to example.org and receive from it; requests can carry your data there",
             ),
             (
                 Grant::Call {

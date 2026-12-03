@@ -700,6 +700,13 @@ impl Mod {
         {
             grants.push(Grant::ClaudeCodeShell);
         }
+        if self
+            .contract
+            .imports
+            .contains("watane:host/followed-keys@0.1.0")
+        {
+            grants.push(Grant::FollowedKeys);
+        }
         grants.sort();
         grants.dedup();
         grants

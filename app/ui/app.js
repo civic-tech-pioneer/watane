@@ -264,7 +264,7 @@ export function modsView(mods) {
       }
     }
     if (mod.judge) judgeView(mod, entry);
-    element('p', 'A change here takes effect now. A mod that asks for more goes through the consent view.', grants, 'hint');
+    element('p', 'A change here takes effect now. Withdrawing stops new access; what a mod already read stays with it. A mod that asks for more goes through the consent view.', grants, 'hint');
     const links = element('div', '', entry, 'connections'); element('div', 'Connections', links, 'label');
     const connected = connections(mod, mods);
     if (Object.values(connected).every(names => !names.length)) element('p', 'Works on its own: it uses no mod and no mod uses it.', links);
