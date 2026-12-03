@@ -158,6 +158,7 @@ impl Holdings for Liar {
     }
 }
 
+/// Requirements: NODE-F-10.
 #[test]
 fn s6_a_hit_whose_entry_the_light_home_did_not_verify_is_not_shown() {
     // The light home holds Alice's channel (it fetched her release); the only full machine

@@ -131,6 +131,7 @@ fn s109_ac6_simultaneous_opens_share_the_new_key() {
     assert_eq!(mode(&temp.path().join("identity.key")), 0o600);
 }
 
+/// Requirements: LOG-F-3.
 #[test]
 fn ac2_directory_refusals() {
     let temp = tempfile::tempdir().unwrap();

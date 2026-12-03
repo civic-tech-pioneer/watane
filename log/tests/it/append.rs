@@ -1,6 +1,6 @@
 use crate::oracle;
 use watane_log::{Error, Log};
-/// Requirements: LOG-F-9, LOG-F-10, LOG-F-13.
+/// Requirements: LOG-F-9, LOG-F-13.
 #[test]
 fn ac1_appends_and_limits() {
     let dir = oracle::directory();

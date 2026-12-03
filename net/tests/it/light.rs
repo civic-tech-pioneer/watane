@@ -237,6 +237,7 @@ fn s8_a_light_laptop_searches_and_installs_through_the_server() {
 
 /// S9, the query part: a light machine's query reaches the server and no
 /// third node; the server answers from its own holder only.
+/// Requirements: NET-F-17.
 #[test]
 fn s9_a_light_query_reaches_the_server_and_no_third_node() {
     let f = shared();
@@ -407,6 +408,7 @@ fn unreachable_causes(events: &Receiver<Event>) -> Vec<String> {
 }
 
 /// NET-F-32 (a): a wanted package over the limit is skipped with a cause.
+/// Requirements: NET-F-32.
 #[test]
 fn ac12_a_package_over_the_limit_gets_a_cause_and_no_transfer() {
     let limits = Limits {

@@ -54,6 +54,7 @@ fn s110_a_join_that_requires_dropping_the_identity_is_refused() {
     assert_eq!(local.dist().identity(), identity);
 }
 
+/// Requirements: NODE-F-12.
 #[test]
 fn s8_an_identity_that_signed_is_not_dropped() {
     let (a_dir, h_dir) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());

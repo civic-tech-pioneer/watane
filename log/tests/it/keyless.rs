@@ -23,7 +23,7 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, (u32, Vec<u8>)> {
         .collect()
 }
 
-/// Requirements: LOG-F-21, LOG-F-22.
+/// Requirements: LOG-F-22, LOG-F-19.
 #[test]
 fn ac1_keyless_creates_store_and_reads_oracle_chain() {
     let temp = oracle::directory();

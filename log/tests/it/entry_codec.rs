@@ -1,6 +1,6 @@
 use crate::oracle;
 use watane_log::{DecodeError as D, Entry, KeyTextError};
-/// Requirements: LOG-F-11, LOG-F-12.
+/// Requirements: LOG-F-11, LOG-F-12, LOG-F-13.
 #[test]
 fn ac5_golden_vectors_and_independent_signed_entry() {
     for (hex, len, seq, prev, time, kind, body, id) in [

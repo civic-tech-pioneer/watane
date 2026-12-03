@@ -16,9 +16,7 @@ use watane_node::Node;
 const LO: &str = "127.0.0.1:0";
 
 fn command(home: &Path) -> Command {
-    let mut c = Command::new(
-        std::env::var("CARGO_BIN_EXE_watane-node").expect("Cargo did not provide watane-node"),
-    );
+    let mut c = Command::new(env!("CARGO_BIN_EXE_watane-node"));
     c.env_remove("WATANE_NODE_HOME").arg("--home").arg(home);
     c
 }
@@ -360,6 +358,7 @@ fn ac1_a_removed_light_machine_is_told_the_server_refused() {
     assert!(!chain.contains("is not followed"), "{chain}");
 }
 
+/// Requirements: NODE-F-18.
 #[test]
 fn ac2_a_bad_copy_on_the_server_is_not_read_as_not_followed() {
     let Stored {
@@ -438,6 +437,7 @@ fn ac2_a_used_pairing_code_says_it_was_used() {
     );
 }
 
+/// Requirements: NODE-F-18.
 #[test]
 fn ac3_a_join_while_the_anchor_is_off_says_it_did_not_answer() {
     let dirs: Vec<_> = (0..2).map(|_| tempfile::tempdir().unwrap()).collect();

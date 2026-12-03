@@ -18,6 +18,7 @@ fn bad_object(r: Result<impl std::fmt::Debug, NetError>, node: &NodeKey) -> Stri
     }
 }
 
+/// Requirements: NET-F-32.
 #[test]
 fn ac6_bad_entries_are_refused_and_name_the_node() {
     let fx = fixture();
@@ -175,6 +176,7 @@ fn ac6_a_callee_that_does_not_answer_in_time_is_a_timeout() {
     ));
 }
 
+/// Requirements: NET-F-32.
 #[test]
 fn ac6_a_node_that_cannot_be_reached_is_named() {
     let fx = fixture();
