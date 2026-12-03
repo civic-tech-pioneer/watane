@@ -99,7 +99,7 @@ pub(crate) async fn connect_within(
     let connection = match tokio::time::timeout_at(deadline, endpoint.connect(addr, alpn)).await {
         Ok(Ok(connection)) => connection,
         Err(_) => return Err(unreachable(core.no_path_cause(node))),
-        Ok(Err(first_error)) => {
+        Ok(Err(_)) => {
             if paths.is_empty() {
                 return Err(unreachable(core.no_path_cause(node)));
             }
@@ -108,16 +108,21 @@ pub(crate) async fn connect_within(
             // further connects on that actor can hit the same wrong path.
             // A fresh endpoint isolates each fallback path while keeping this
             // machine's node key for the peer's authentication.
-            let mut last_error = first_error.to_string();
             let services = crate::reach::Services {
                 mdns: false,
                 dht: false,
-                relays: lock(&core.options).relays.clone(),
+                relays: Vec::new(),
             };
+            let bind = lock(&core.options)
+                .bind
+                .map(|addr| std::net::SocketAddr::new(addr.ip(), 0));
             let mut reached = None;
-            for path in paths {
+            for path in paths
+                .into_iter()
+                .filter(|path| matches!(path, TransportAddr::Ip(_)))
+            {
                 let builder =
-                    crate::endpoint_builder(&core.seed, None, &services).map_err(&unreachable)?;
+                    crate::endpoint_builder(&core.seed, bind, &services).map_err(&unreachable)?;
                 let fresh = builder
                     .bind()
                     .await
@@ -133,7 +138,7 @@ pub(crate) async fn connect_within(
                         reached = Some(connection);
                         break;
                     }
-                    Ok(Err(error)) => last_error = error.to_string(),
+                    Ok(Err(_)) => {}
                     Err(_) => {
                         tokio::spawn(async move { fresh.close().await });
                         return Err(unreachable(core.no_path_cause(node)));
@@ -141,7 +146,7 @@ pub(crate) async fn connect_within(
                 }
                 fresh.close().await;
             }
-            reached.ok_or_else(|| unreachable(format!("connection failed: {last_error}")))?
+            reached.ok_or_else(|| unreachable(core.no_path_cause(node)))?
         }
     };
     if let Some(addr) = ip_of(&connection) {

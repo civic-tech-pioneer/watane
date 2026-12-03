@@ -358,7 +358,6 @@ fn ac1_a_removed_light_machine_is_told_the_server_refused() {
     assert!(!chain.contains("is not followed"), "{chain}");
 }
 
-/// Requirements: NODE-F-18.
 #[test]
 fn ac2_a_bad_copy_on_the_server_is_not_read_as_not_followed() {
     let Stored {

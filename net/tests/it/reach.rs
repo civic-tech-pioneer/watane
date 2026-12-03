@@ -349,3 +349,31 @@ fn a_stale_address_taken_by_another_node_does_not_stop_the_dial() {
     b.net.add_addrs(&a.key, &a.net.addrs());
     b.net.hello(&a.key).unwrap();
 }
+
+/// S317: when the only known address of a machine now belongs to another
+/// node, the error still gives the advice of 5.10, not a TLS message.
+#[test]
+fn regress_s317_a_stale_address_taken_by_another_node_still_gives_the_advice() {
+    let a = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let b = node(MemHoldings::empty(), Some(quick()));
+    pair_into(&a, &b, Role::Full);
+    let old = a.net.addrs()[0];
+    let (_home, _, key) = closed(a);
+    let dir = tempfile::tempdir().unwrap();
+    let other = open_on(
+        &dir.path().join("net"),
+        MemHoldings::empty(),
+        Options {
+            bind: Some(old),
+            ..options(Some(quick()))
+        },
+    );
+    assert_eq!(other.addrs()[0], old);
+    let text = b.net.hello(&key).unwrap_err().to_string();
+    assert!(text.contains(&key.short()), "{text}");
+    assert!(text.contains("did not answer at its"), "{text}");
+    assert!(text.contains("choose a relay or turn on the DHT"), "{text}");
+}
