@@ -92,3 +92,15 @@ Touches: `app/tests/it/gui_shell.rs`, the app's hidden-screen or timer code only
 Constraints: the macOS outcome is CI's (the macOS job); the builder works from the run's log on Linux. A fix in the app's timer code names its TECHNICAL section in the PR. Fixes #346, Fixes #344.
 
 Done 2026-12-03 (PR #350, rebase e77590e1): the hidden-screen GUI guard no longer flakes on macOS: the failing log showed a throttled timer in the hidden consent window just past the 2000 ms ceiling (gui_shell.rs:479, 2103 ms), which app TECHNICAL 5 allows; the 800 ms probe now runs in hidden main (throttling disabled), consent checks unchanged; 20 runs in a row passed in the macos-26 gui-timer-repeat job (run 46997301057). host TECHNICAL 16 rewrapped (#344). Builder codex, reviewer claude, 1 round (0/4, approve). In flight ~1.1 h (PR 23:44 to merge 00:52). Follow-ups #351 (refill), #352 (repeat loop matches 0 tests), #353 (mod-window throttle risk).
+
+### S302: watane upkeep, hidden-window timing guards (S295 follow-ups)
+
+Sketched 2026-12-03 02:22 UTC by Deputy Rock. Upkeep lane, exempt from the size rule. Builder claude (rule 3: S300 and S301 are Codex), reviewer codex. spec-check: not rerun (guards and a doc refill; no spec rule changes).
+Issues, guards first: #353 (guard: the hostile-page isolation tests that time a timer in a hidden mod window carry #346's throttling risk; move each timing bound to the hidden main window or widen it, as S295 did), #352 (guard: the gui-timer-repeat CI loop passes when `--exact` matches 0 tests; every iteration must show `1 passed`), #351 (polish: refill host/TECHNICAL.md 2456-2469 and app/TECHNICAL.md 1940-1943, words unchanged). Not #89 (a removal-timeout error code is an interface change; it waits for a spec decision).
+Outcomes:
+1. No isolation test bounds a timer's time in a hidden mod window more tightly than the throttled case allows; each one the build finds is moved or widened, with its name in the PR body (#353; guard).
+2. Renaming the repeated gui_shell test makes the CI loop fail, not pass: shown by a run or a dry-run of the loop's check on a 0-test filter (#352; guard).
+3. The two paragraphs are refilled with their words unchanged (#351). The PR body lists `Fixes #n` per issue closed.
+Touches: `app/tests/` (or wherever the isolation tests live), `.github/workflows/ci.yml`, `host/TECHNICAL.md`, `app/TECHNICAL.md`, `factory/tasks/`. Interfaces: none. Mac-only: the hidden-window timing runs in CI's macOS job; the review reads that job.
+
+Done 2026-12-03 (PR #355, rebase 2684ce44): hidden-mod-window isolation timing bounds moved or widened for the throttled case (#353), the gui-timer-repeat loop now fails when its filter matches 0 tests (#352), host and app TECHNICAL paragraphs refilled (#351). Builder claude, reviewer codex (GPT-6 Sol), 1 round (0/0, approve); gui-timer-repeat run 47028010327 green at 9c6d4ce. In flight ~1.5 h (sketch 02:22 to merge 04:22 UTC).
