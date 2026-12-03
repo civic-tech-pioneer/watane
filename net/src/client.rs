@@ -88,67 +88,17 @@ pub(crate) async fn connect_within(
     let unreachable = |cause: String| NetError::Unreachable { node: *node, cause };
     let id = iroh::EndpointId::from_bytes(node.as_bytes())
         .map_err(|e| unreachable(format!("not a node key: {e}")))?;
-    let paths: Vec<_> = core
-        .addrs_of(node)
-        .into_iter()
-        .map(TransportAddr::Ip)
-        .chain(core.relay_urls().into_iter().map(TransportAddr::Relay))
-        .collect();
-    let deadline = tokio::time::Instant::now() + within;
-    let addr = EndpointAddr::from_parts(id, paths.clone());
-    let connection = match tokio::time::timeout_at(deadline, endpoint.connect(addr, alpn)).await {
-        Ok(Ok(connection)) => connection,
-        Err(_) => return Err(unreachable(core.no_path_cause(node))),
-        Ok(Err(_)) => {
-            if paths.is_empty() {
-                return Err(unreachable(core.no_path_cause(node)));
-            }
-            // iroh's remote actor retains every address under one endpoint ID.
-            // After a stale address answers with another node's certificate,
-            // further connects on that actor can hit the same wrong path.
-            // A fresh endpoint isolates each fallback path while keeping this
-            // machine's node key for the peer's authentication.
-            let services = crate::reach::Services {
-                mdns: false,
-                dht: false,
-                relays: Vec::new(),
-            };
-            let bind = lock(&core.options)
-                .bind
-                .map(|addr| std::net::SocketAddr::new(addr.ip(), 0));
-            let mut reached = None;
-            for path in paths
-                .into_iter()
-                .filter(|path| matches!(path, TransportAddr::Ip(_)))
-            {
-                let builder =
-                    crate::endpoint_builder(&core.seed, bind, &services).map_err(&unreachable)?;
-                let fresh = builder
-                    .bind()
-                    .await
-                    .map_err(|error| unreachable(error.to_string()))?;
-                let address = EndpointAddr::from_parts(id, [path]);
-                match tokio::time::timeout_at(deadline, fresh.connect(address, alpn)).await {
-                    Ok(Ok(connection)) => {
-                        let keep = connection.clone();
-                        tokio::spawn(async move {
-                            keep.closed().await;
-                            fresh.close().await;
-                        });
-                        reached = Some(connection);
-                        break;
-                    }
-                    Ok(Err(_)) => {}
-                    Err(_) => {
-                        tokio::spawn(async move { fresh.close().await });
-                        return Err(unreachable(core.no_path_cause(node)));
-                    }
-                }
-                fresh.close().await;
-            }
-            reached.ok_or_else(|| unreachable(core.no_path_cause(node)))?
-        }
-    };
+    let addr = EndpointAddr::from_parts(
+        id,
+        core.addrs_of(node)
+            .into_iter()
+            .map(TransportAddr::Ip)
+            .chain(core.relay_urls().into_iter().map(TransportAddr::Relay)),
+    );
+    let connection = tokio::time::timeout(within, endpoint.connect(addr, alpn))
+        .await
+        .map_err(|_| unreachable(core.no_path_cause(node)))?
+        .map_err(|_| unreachable(core.no_path_cause(node)))?;
     if let Some(addr) = ip_of(&connection) {
         core.learn_addr(node, addr);
     }
