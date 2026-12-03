@@ -1,6 +1,15 @@
 --- a/spec/FUNCTIONAL.md
 +++ b/spec/FUNCTIONAL.md
-@@ -65,9 +65,13 @@
+@@ -53,7 +53,7 @@
+ - **F-MAKE-1** The maker tools create a complete mod from a template: a page, a logic part, its interface and its tests.
+ - **F-MAKE-2** The maker tools check a mod against the watane constraints, build it and run its tests.
+ - **F-MAKE-3** The tests include contract tests, which use a fake for each interface that the mod imports.
+-- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
++- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), fixture followed keys, and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
+ - **F-MAKE-5** Each command of the maker tools gives a result that a coding agent can read and act on.
+ - **F-MAKE-6** The maker tools hold no key and need no account.
+ 
+@@ -65,9 +65,11 @@
  - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
  - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
  - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
@@ -8,10 +17,8 @@
 +- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a read of followed channels' public keys and locations, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, and (vault) reading the host's environment variables whose names start with a stated prefix.
  - **F-RUN-8** Each mod has private state. A failed call changes no state.
  - **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
-+
 +- **F-RUN-10** A network grant permits sending data to and receiving data from its named host under the host's method and destination checks. The plan and manager say that it can send data.
 +- **F-RUN-11** With its grant a mod reads and may share the public keys, optional locations and compromised flags of followed channels, including installed publishers. Withdrawal stops new reads, not retention of data already read. A preview gets fixture follows only.
-+- **F-RUN-12** A participant-picked folder grant is deferred to `spec/design/grants/FOLDER-DRAFT.md`; this slice adds no folder authority.
  
  ### 2.3 Install (step 2)
  
@@ -50,21 +57,22 @@
  | Origin | The host and other mods from a page | one origin for each mod; a strict content policy; `/call` accepts only the exact origin |
  | Broker | Mods from each other | the caller comes from the transport, never from the request; a grant check at each call and at each answer of a collect; no cycles of call and collect links |
  | Toolset | Mods and the participant from an agent | only the calls of the toolset; a token for each run; no request with an `Origin` header |
-@@ -252,6 +257,9 @@
+@@ -252,6 +257,10 @@
  domain-safety preflight, regardless of the participant's list.
  
  Not protected in the first version:
 +- P16: data a mod already read stays with it after withdrawal. A provider with `FollowedKeys` may relay keys to a caller whose own plan shows only a `Call` grant; a network provider may send a caller's data.
++- P16 AR1 (Http): a `wasi:http` request or body already under way may finish after withdrawal; new requests are refused.
 +- P16 AR3: a granted network hostname can resolve to loopback or LAN; the existing checks do not block these addresses.
 +- P16 AR4 (FollowedKeys): a stored followed-channel base may be private or LAN; the list shares it with the granted mod.
  - the maker's own binary can write a false ready line during a local preview;
    that binary is part of the maker's trusted tools;
  - before an agent session is initialized, stopping during a consent wait can
-@@ -354,6 +362,7 @@
+@@ -354,6 +363,7 @@
  | W36 | **Main mod**: at start the app opens the main mod, else its manager (F-APP-1, F-APP-7). The choice is the participant's and lives in the app's part of the home; the host knows nothing of it. A mod proposes itself with `main = true` in `mod.toml` (pkg 4.2), and only a mod with a page may; the app takes the proposal at install when no main mod is set. A shell is a mod like any other: there is no application level above mods. |
  | W38 | **The agent layer** (step 11; agentic-harness TECHNICAL, N3 accepted 2026-11-20): mods run agent sessions on the participant's own Claude or ChatGPT plan. It is a layer of mods on the host: the kernel `mods:agent` and the two providers `mods:claude-code` (unchecked, and checked by a judge) live in their own repositories. watane gives them the host interfaces of host 19 (streams, the launch of `claude`, HTTPS streams with accounts, agent tools, requests and timers, consents, errors), the two grants `ClaudeCode` and `ClaudeCodeShell` of pkg 5.1, the app's accounts and consents of app 19, and dev's fakes of dev 18 (the binary `fake-claude`, the test server `ScriptedResponses` with its judge origin). Consents (workspace, account `openai`, toolset) are kept by the host with the grants, per origin client, and withdrawn like grants. The host reaches tokens, keys and the `claude` path only through the in-process trait `AccountSource` that the app implements; with no app, or no entry, it fails `no-app` or `no-account`. watane holds no key and runs no service. |
  | W39 | **The agent layer's boundary** (agentic-harness 14): a mod cannot widen `claude` past its launch, a failing check cannot let a tool run, no mod sees a credential that the app or the host holds, a token and a judge key go only to the endpoints they are bound to, a mod in the middle gains no authority (consent per origin client), a session is private to its owner, and the confirmation floor (F-AGENT-4) holds: no agent installs, grants or signs. The security row and its "Not protected" lines are in section 6. The host and app files that hold each property are named in agentic-harness 14; a slice that changes one gets the adversary step. |
-+| W40 | **P16 network words and followed keys (proposed):** the existing `Http` grant and wire format keep their behavior, and its words say that it can send data. `FollowedKeys` is a per-mod, withdrawable read of followed public keys, optional bases and compromised flags, supplied by app. The folder grant is deferred to `spec/design/grants/FOLDER-DRAFT.md`; no folder authority is added here. The host interprets no statement format. |
++| W40 | **P16 network words and followed keys (proposed):** the existing `Http` grant and wire format keep their behavior, and its words say that it can send data. `FollowedKeys` is a per-mod, withdrawable read of followed public keys, optional bases and compromised flags, supplied by app. The host interprets no statement format. |
  
  ## 8. Build order
  
@@ -99,7 +107,7 @@
    `{"kind":"claude-code"}` and `{"kind":"claude-code-shell"}` (step 11; the
    serde attribute is `rename_all = "kebab-case"`, which gives the older kinds
    the same text as `lowercase` did and these two their hyphen).
-+- P16 JSON form: `{"kind":"followed-keys"}`; its stable `GrantLine.key` is its Display text. The existing `Http { host }` JSON stays unchanged.
++- P16 JSON form: `{"kind":"followed-keys"}`. The existing `Http { host }` JSON stays unchanged.
  - Text form (`Display`, for logs and errors, not consent words):
    `storage`, `http <host>`, `call <interface> from <provider>`,
    `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
@@ -251,15 +259,24 @@
  - `{host}` is the host name as `mod.toml` writes it.
  - `{interface}` is the interface as `pkg` writes it, for example
    `mods:reading-list/books@0.1.0`.
-@@ -1403,6 +1405,8 @@
+@@ -592,7 +594,7 @@
+    `role="switch"`, `aria-checked`, `aria-label` the short text, and class
+    `withdraw` when granted, `give` when not; a click calls `grant_withdraw`
+    or `grant_give` at once (APP-F-23). Under the rows: `A change here takes
+-   effect now. A mod that asks for more goes through the consent view.`
++   effect now. Withdrawing stops new access; what a mod already read stays with it. A mod that asks for more goes through the consent view.`
+ 7. `Connections` (label), from `ModView.links` as below: one row per
+    non-empty group, `[data-rel=uses|adds-to|used-by|extended-by]`, with
+    the label `Uses`, `Adds to`, `Used by`, `Extended by` and under it the
+@@ -1402,6 +1404,8 @@
+   says that a wrong "never published" forks the channel.
  
  ### 9.2 HostConfirm, DistConfirm and the parties cache
- 
-+P16: app implements host `FollowedKeySource` in process. It maps `Dist::followed()` records to `(ChannelView.channel.to_string(), ChannelView.base, matches!(ChannelView.status, Status::Compromised { .. }))` when `followed` is true, including derived follows. `base: None` remains `location: none`. Exclude own identity and non-followed indexes; never fetch for this read. A missing dist is `unavailable`.
 +
++P16: app implements host `FollowedKeySource` in process. It maps `Dist::followed()` records to `(ChannelView.channel.to_string(), ChannelView.base, matches!(ChannelView.status, Status::Compromised { .. }))` when `followed` is true, including derived follows. `base: None` remains `location: none`. Exclude own identity and non-followed indexes; never fetch for this read. A missing dist is `unavailable`.
+ 
  ```rust
  pub(crate) struct Parties { names: RwLock<BTreeMap<String, String>>, own: RwLock<Option<String>> }
- pub(crate) struct HostConfirm { pub broker: Arc<Broker>, pub parties: Arc<Parties>, pub host: OnceLock<Weak<Host>> } // impl watane_host::Confirm
 --- a/dev/TECHNICAL.md
 +++ b/dev/TECHNICAL.md
 @@ -159,7 +159,7 @@
