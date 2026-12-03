@@ -842,6 +842,7 @@ component against `mod.world()`. Allowed imports:
 - `wasi:http/*@0.2.x`, only if `world().http`;
 - `watane:host/state@0.1.0` only if `world().storage`; `watane:host/caller@0.1.0`;
   `watane:host/manage@0.1.0` only if `world().manage` (step 10);
+  `watane:host/followed-keys@0.1.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
 - an interface in `world().events` whose functions each return nothing
   (an event) or a `list` (a collect, step 9; pkg 4.5);
 - an interface in `world().calls`;
@@ -986,6 +987,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
 | step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
 | `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
+| `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
 | in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
 | call import | `func_new`: nested call (6.6) |
@@ -1149,6 +1151,7 @@ the WIT `grant` variant, which maps one to one to pkg's `Grant`
 (`provider` is the identity text of pkg's `Provider`, 4.1). A name that
 does not parse is the failure `bad_request`.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
+Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with A2's `claude-code` cases.
 
 | Function | Kind | Does | Failures (`failure.code`) |
 |---|---|---|---|
@@ -3156,6 +3159,7 @@ Linking (rows of 6.4):
 | `claude-types` | types only |
 | `claude-code`, `claude-code-shell` | each function first checks `Grant::ClaudeCode` / `Grant::ClaudeCodeShell` granted in the current catalog, else the call traps `not_granted` ("<local> has no grant for watane:host/claude-code"): the stub of W9 |
 | `https-stream` | 19.4; the hosts are those of the mod's granted `Http` grants (6.8) |
+| `followed-keys` | `list` checks `Grant::FollowedKeys` before and after the source snapshot; home app, preview fixture or Harness fake (6.11) |
 | exports `stream-sink`, `stream-producer`, `timer-sink` | allowed export names (5.3); never a call: `no_function` on `/call` and in tools (6.6 step 2); only the host invokes them, as top-level calls with caller `host` (or the producer, 19.2) |
 
 A grant revoked or a mod disabled stops the next host import of a running chain

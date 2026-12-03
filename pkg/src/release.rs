@@ -192,7 +192,7 @@ impl Release {
                 _ => {
                     return Err(expected(
                         "grant kind",
-                        "0, 1, 2, 3, 4, 5 or 6",
+                        "0, 1, 2, 3, 4, 5, 6 or 7",
                         tag.to_string(),
                     ));
                 }

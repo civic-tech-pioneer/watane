@@ -314,34 +314,29 @@ pub(crate) fn serve_with_fixture(
 ) -> Result<Value, Vec<Problem>> {
     let fixture = fixture
         .map(|file| -> Result<(PathBuf, String), Problem> {
+            let fix = || format!("Correct {}: a JSON array of {{key, location?, compromised}} with unique non-empty keys, then run: {rerun}", file.display());
+            let problem = |reason: String| Problem::new(
+                Code::PreviewFollowedKeysFixture,
+                format!("{}: {reason}", file.display()),
+            ).fix(fix());
             let path = file.canonicalize().map_err(|e| {
-                Problem::new(
-                    Code::PreviewFollowedKeysFixture,
-                    format!("{}: {e}", file.display()),
-                )
+                problem(e.to_string())
             })?;
             let bytes = fs::read(&path).map_err(|e| {
-                Problem::new(
-                    Code::PreviewFollowedKeysFixture,
-                    format!("{}: {e}", path.display()),
-                )
+                problem(e.to_string())
             })?;
             let keys: Vec<watane_host::FollowedKey> =
                 serde_json::from_slice(&bytes).map_err(|e| {
-                    Problem::new(
-                        Code::PreviewFollowedKeysFixture,
-                        format!("{}: {e}", path.display()),
-                    )
+                    problem(e.to_string())
                 })?;
             let mut seen = std::collections::BTreeSet::new();
-            if keys
-                .iter()
-                .any(|key| key.key.is_empty() || !seen.insert(key.key.clone()))
-            {
-                return Err(Problem::new(
-                    Code::PreviewFollowedKeysFixture,
-                    "fixture has an empty or duplicate key",
-                ));
+            for key in &keys {
+                if key.key.is_empty() {
+                    return Err(problem("fixture has an empty key".into()));
+                }
+                if !seen.insert(&key.key) {
+                    return Err(problem(format!("fixture has duplicate key {:?}", key.key)));
+                }
             }
             Ok((path, blake3::hash(&bytes).to_hex().to_string()))
         })
@@ -388,10 +383,12 @@ pub(crate) fn serve_with_fixture(
         } else {
             // A failed restart must not leave answers that make a later run reuse
             // a preview with the wrong consent defaults.
-            match fs::remove_file(folder.join("profile-answers.json")) {
-                Ok(()) => (),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
-                Err(e) => return Err(Problem::internal(e)),
+            for name in ["profile-answers.json", "followed-keys-fixture.json"] {
+                match fs::remove_file(folder.join(name)) {
+                    Ok(()) => (),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                    Err(e) => return Err(Problem::internal(e)),
+                }
             }
             if running.is_some() {
                 stop_home(&home)?;
@@ -516,7 +513,7 @@ fn stop_home(home: &Path) -> Result<bool, Problem> {
     let Some(run) = RunInfo::read(home).ok().flatten() else {
         return Ok(false);
     };
-    if run.pid == std::process::id() {
+    if run.pid <= 1 || run.pid > i32::MAX as u32 || run.pid == std::process::id() {
         return Err(Problem::internal(
             "refusing to stop the current process as a preview",
         ));
@@ -627,6 +624,46 @@ pub fn stop(dir: &Path, env: &Env) -> Result<Value, Vec<Problem>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn regress_s319_bad_fixture_error_has_a_fix() {
+        let temp = tempfile::tempdir().unwrap();
+        let env = super::Env {
+            cache: temp.path().join("cache"),
+            unit_seconds: 30,
+        };
+        for body in [
+            None,
+            Some("not json"),
+            Some(r#"[{"key":"a","compromised":false},{"key":"a","compromised":true}]"#),
+        ] {
+            let file = temp.path().join("keys.json");
+            let _ = std::fs::remove_file(&file);
+            if let Some(body) = body {
+                std::fs::write(&file, body).unwrap();
+            }
+            let error = super::serve_with_fixture(
+                temp.path(),
+                &env,
+                "rerun",
+                None,
+                Some(file.clone()),
+                [None, None, None],
+                &mut Vec::new(),
+            )
+            .unwrap_err();
+            assert_eq!(error[0].code.as_str(), "preview.followed_keys_fixture");
+            assert_eq!(error[0].code.class(), crate::outcome::Class::Usage);
+            assert!(
+                error[0].fix.is_some(),
+                "{body:?}: no fix in {:?}",
+                error[0].message
+            );
+            assert!(
+                error[0].message.contains(file.to_str().unwrap()),
+                "{body:?}: message does not name the file"
+            );
+        }
+    }
     #[test]
     fn followed_keys_fixture_refuses_invalid_input_before_serve() {
         let temp = tempfile::tempdir().unwrap();

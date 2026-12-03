@@ -1138,6 +1138,12 @@ mod tests {
                 "Send data to example.org and receive from it; requests can carry your data there",
             ),
             (
+                Grant::FollowedKeys,
+                "followed-keys",
+                "followed-keys",
+                "Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.",
+            ),
+            (
                 Grant::Call {
                     interface: interface.clone(),
                     provider: provider.clone(),
