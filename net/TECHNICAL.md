@@ -771,7 +771,23 @@ is older than the caller's `seq` (it may name a machine the caller removed);
 the caller checks them against its list after taking a newer list of the same
 answer (a machine of its list, each text a socket address, else `BadObject`)
 and adds them after the ones it knows. The dial adds the chosen relays to the address
-it dials, so two machines that share a relay meet there.
+it dials, so two machines that share a relay meet there. The keeper dials a
+machine of the list when it knows an address of it or a relay is chosen: two
+machines that know no address of each other meet at the relay. A machine that
+runs `relay_server` and chose no relay says "choose a relay" truly: its own
+`relay_url()` in its `relays` is the fix, as on the others.
+
+An address stored of a machine may belong to another node now. iroh keeps
+every address given for a machine and sends the first packet to all of them;
+the first answer decides, and a wrong identity ends that connection attempt
+(up to 32 attempts). So a dial on its one endpoint (never a second one, so
+the relay slot of the node key stays with it) does this: with a relay chosen
+and addresses known, the relay alone first, for a third of the connect
+timeout, and no stored address reaches iroh before that failed; then all
+addresses and the relays, again after an attempt that failed at once. The
+node that answered at another's address is never returned, kept or stored
+(it is not the key asked for, section 6), and when no attempt reached the
+machine the cause is the one below, never the handshake's text.
 
 With no relay and no DHT, a failure to connect to a machine whose direct
 address is not known is `Unreachable` with the cause "no direct path; choose

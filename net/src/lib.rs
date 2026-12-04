@@ -234,6 +234,19 @@ impl Core {
     pub(crate) fn addrs_of(&self, node: &NodeKey) -> Vec<SocketAddr> {
         lock(&self.addrs).get(node).cloned().unwrap_or_default()
     }
+    /// Take what the lookup holds of `node` away, for a dial that names the
+    /// addresses it tries itself.
+    pub(crate) fn forget_lookup(&self, node: &NodeKey) {
+        if let Some(lookup) = lock(&self.lookup).as_ref()
+            && let Ok(id) = iroh::EndpointId::from_bytes(node.as_bytes())
+        {
+            lookup.remove_endpoint_info(id);
+        }
+    }
+    /// Give the lookup the addresses known of `node` again.
+    pub(crate) fn restore_lookup(&self, node: &NodeKey) {
+        self.remember(node, &[], false);
+    }
     /// Add addresses of a node, at the front when `first`.
     pub(crate) fn remember(&self, node: &NodeKey, addrs: &[SocketAddr], first: bool) {
         let all = {

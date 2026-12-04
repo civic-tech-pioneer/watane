@@ -283,8 +283,7 @@ fn a_callee_with_an_older_list_passes_on_no_address() {
 }
 
 /// AC1: twenty rebuilds in a row return Ok, and the paired machine is still
-/// answered afterwards (the blob store closes before each reopen). The
-/// stale-address port-reuse gap is recorded by the ignored test below (#380).
+/// answered afterwards (the blob store closes before each reopen).
 #[test]
 fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
     let a = node(
@@ -320,7 +319,6 @@ fn ac2_close_then_open_on_the_same_folder_at_once_ten_times() {
 
 /// NET-F-27: a stale address may now belong to another node. The remaining
 /// known address must still reach the intended machine.
-#[ignore = "stale known address answered by another node ends the dial; #380; 2026-12-03"]
 #[test]
 fn a_stale_address_taken_by_another_node_does_not_stop_the_dial() {
     let a = node(
@@ -348,4 +346,301 @@ fn a_stale_address_taken_by_another_node_does_not_stop_the_dial() {
     assert_eq!(other.addrs()[0], old);
     b.net.add_addrs(&a.key, &a.net.addrs());
     b.net.hello(&a.key).unwrap();
+}
+
+/// The node `relay_server` makes: one of her machines that runs a relay.
+fn server_node(options: Options) -> Node {
+    let dir = tempfile::tempdir().unwrap();
+    let holdings = MemHoldings::empty();
+    let net = open_on(&dir.path().join("net"), Arc::clone(&holdings), options);
+    let key = net.node_key();
+    Node {
+        dir,
+        net,
+        key,
+        holdings,
+    }
+}
+
+/// Another node on `addr`: what a machine's old address can be now.
+fn squatter(addr: std::net::SocketAddr) -> (tempfile::TempDir, watane_net::Net, Receiver<Event>) {
+    let dir = tempfile::tempdir().unwrap();
+    let net = open_on(
+        &dir.path().join("net"),
+        MemHoldings::empty(),
+        Options {
+            bind: Some(addr),
+            ..options(Some(quick()))
+        },
+    );
+    assert_eq!(net.addrs()[0], addr);
+    let events = net.events();
+    (dir, net, events)
+}
+
+/// The old address of `a` is another node's now, and `b` knows only that one
+/// at pairing and the new one after `add_addrs`. Returns the nodes, the old
+/// address and the squatter.
+fn moved_machine() -> (
+    Node,
+    Node,
+    std::net::SocketAddr,
+    (tempfile::TempDir, watane_net::Net, Receiver<Event>),
+) {
+    let a = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let b = node(MemHoldings::empty(), Some(quick()));
+    pair_into(&a, &b, Role::Full);
+    let old = a.net.addrs()[0];
+    a.net
+        .set_options(Options {
+            relays: vec!["http://127.0.0.1:1/".parse().unwrap()],
+            ..options(Some(quick()))
+        })
+        .unwrap();
+    let other = squatter(old);
+    (a, b, old, other)
+}
+
+/// AC2 (#380): when every known direct address of a machine is answered by
+/// another node and there is no relay and no DHT, the dial says what 5.10
+/// says, with the machine's short key, not the handshake's text.
+/// Requirements: NET-F-27, NET-F-28.
+#[test]
+fn ac2_every_known_address_answered_by_another_node_gives_the_advice() {
+    let a = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let b = node(MemHoldings::empty(), Some(quick()));
+    pair_into(&a, &b, Role::Full);
+    let old = a.net.addrs()[0];
+    let (_home, _, key) = closed(a);
+    let other = squatter(old);
+    let started = Instant::now();
+    let error = b.net.hello(&key).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(matches!(&error, NetError::Unreachable { node, .. } if *node == key));
+    let text = error.to_string();
+    assert!(text.contains(&key.short()), "{text}");
+    assert!(
+        text.contains("did not answer at its 1 known address; choose a relay or turn on the DHT"),
+        "{text}"
+    );
+    assert!(!text.contains("cert") && !text.contains("TLS"), "{text}");
+    drop(other);
+}
+
+/// AC3 (#380): the node that answers at the stale address is never kept: no
+/// `PeerUp` of it, and the book of the dialled machine does not list the
+/// stale address first once the dial reached the machine.
+/// Requirements: NET-F-27 (spec TECHNICAL 6: the caller's identity comes from the transport).
+#[test]
+fn ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine() {
+    let (a, b, old, (_dir, other, other_events)) = moved_machine();
+    let events = b.net.events();
+    b.net.add_addrs(&a.key, &a.net.addrs());
+    b.net.hello(&a.key).unwrap();
+    let new = a.net.addrs()[0];
+    assert_ne!(new, old);
+    let stored = |n: &Node, of: &NodeKey| book(n)["addrs"][of.to_string()].clone();
+    assert!(
+        wait_for(5, || stored(&b, &a.key)[0]
+            == serde_json::json!(new.to_string())),
+        "the book of b: {}",
+        stored(&b, &a.key)
+    );
+    assert_ne!(stored(&b, &a.key)[0], serde_json::json!(old.to_string()));
+    // only a is ever stored, and the squatter is never a peer of b
+    assert!(
+        book(&b)["addrs"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .all(|k| *k == a.key.to_string())
+    );
+    let end = Instant::now() + Duration::from_millis(1500);
+    while let Some(left) = end.checked_duration_since(Instant::now()) {
+        if let Ok(event) = events.recv_timeout(left) {
+            assert!(
+                !matches!(&event, Event::PeerUp(k) if *k == other.node_key()),
+                "{event:?}"
+            );
+        }
+    }
+    while let Ok(event) = other_events.try_recv() {
+        assert!(
+            !matches!(&event, Event::PeerUp(k) if *k == b.key),
+            "{event:?}"
+        );
+    }
+}
+
+/// AC4 (#380, R3.1 of PR 375): a machine that moved, whose old address another
+/// node answers now and that is reached only through a relay both share: the
+/// first `hello` goes through the relay.
+/// Requirements: NET-F-27, NET-F-28.
+#[test]
+fn ac4_a_moved_machine_is_reached_through_the_relay_though_its_old_address_is_taken() {
+    let laptop = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let second = node(MemHoldings::empty(), Some(quick()));
+    let server_options = || Options {
+        relay_server: Some(lo()),
+        ..options(Some(quick()))
+    };
+    let server = server_node(server_options());
+    pair_into(&laptop, &second, Role::Full);
+    pair_into(&laptop, &server, Role::Full);
+    let old = second.net.addrs()[0];
+    let homes = (closed(laptop), closed(second), closed(server));
+    let other = squatter(old);
+    let server = reopened(homes.2, server_options());
+    let relay = server.net.relay_url().unwrap();
+    let with_relay = || Options {
+        relays: vec![relay.clone()],
+        ..options(Some(quick()))
+    };
+    let laptop = reopened(homes.0, with_relay());
+    let second = reopened(homes.1, with_relay());
+    assert_ne!(second.net.addrs()[0], old);
+    let laptop_events = laptop.net.events();
+    let started = Instant::now();
+    laptop.net.hello(&second.key).unwrap();
+    assert!(started.elapsed() < quick().deadline * 2);
+    // the node at the old address is never taken for the machine
+    while let Ok(event) = laptop_events.try_recv() {
+        assert!(
+            !matches!(&event, Event::PeerUp(k) if *k == other.1.node_key()),
+            "{event:?}"
+        );
+    }
+}
+
+/// Forget every address a closed home stored.
+fn forget_addrs(home: &(tempfile::TempDir, Arc<MemHoldings>, NodeKey)) {
+    let path = home.0.path().join("net/book.json");
+    let mut book: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    book["addrs"] = serde_json::json!({});
+    std::fs::write(path, serde_json::to_vec(&book).unwrap()).unwrap();
+}
+
+/// Two machines of one list, a third runs the relay: all three come back on
+/// new ports and the two know no address of each other (the laptop still
+/// holds the second's old one when `old_reused`, and another node answers
+/// there now). Both choose the relay.
+fn two_machines_meet_at_the_relay(old_reused: bool) {
+    let laptop = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let second = node(MemHoldings::empty(), Some(quick()));
+    let server_options = || Options {
+        relay_server: Some(lo()),
+        ..options(Some(quick()))
+    };
+    let server = server_node(server_options());
+    pair_into(&laptop, &second, Role::Full);
+    pair_into(&laptop, &server, Role::Full);
+    let old = second.net.addrs()[0];
+    let homes = (closed(laptop), closed(second), closed(server));
+    forget_addrs(&homes.1);
+    forget_addrs(&homes.2);
+    let other = if old_reused {
+        Some(squatter(old))
+    } else {
+        forget_addrs(&homes.0);
+        None
+    };
+    let server = reopened(homes.2, server_options());
+    let relay = server.net.relay_url().unwrap();
+    let with_relay = || Options {
+        relays: vec![relay.clone()],
+        ..options(Some(quick()))
+    };
+    let laptop = reopened(homes.0, with_relay());
+    let (laptop_events, _) = (laptop.net.events(), ());
+    let second = reopened(homes.1, with_relay());
+    let second_events = second.net.events();
+    assert!(
+        peer_up(&laptop_events, second.key, 15) || peer_up(&second_events, laptop.key, 1),
+        "no PeerUp through the relay"
+    );
+    laptop.net.hello(&second.key).unwrap();
+    second.net.hello(&laptop.key).unwrap();
+    drop(other);
+}
+
+/// AC5 (#381): two machines that know no direct address of each other and
+/// share a relay meet there (5.10: "two machines that share a relay meet there").
+/// Requirements: NET-F-28.
+#[test]
+fn ac5_two_machines_that_know_no_address_of_each_other_meet_at_the_relay() {
+    two_machines_meet_at_the_relay(false);
+}
+
+/// AC5 (#381), with the second machine's old address held by another node.
+/// Requirements: NET-F-28.
+#[test]
+fn ac5_the_same_with_the_old_address_reused_by_another_node() {
+    two_machines_meet_at_the_relay(true);
+}
+
+/// AC6 (#381): the machine that runs the relay and chose none says "choose a
+/// relay", and that is true: its own relay in its `relays` is the fix.
+/// Requirements: NET-F-28.
+#[test]
+fn ac6_the_relay_machines_own_advice_to_choose_a_relay_is_true() {
+    let laptop = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let second = node(MemHoldings::empty(), Some(quick()));
+    let server_options = || Options {
+        relay_server: Some(lo()),
+        ..options(Some(quick()))
+    };
+    let server = server_node(server_options());
+    pair_into(&laptop, &second, Role::Full);
+    pair_into(&laptop, &server, Role::Full);
+    let homes = (closed(laptop), closed(second), closed(server));
+    forget_addrs(&homes.1);
+    forget_addrs(&homes.2);
+    let server = reopened(homes.2, server_options());
+    let relay = server.net.relay_url().unwrap();
+    let with_relay = || Options {
+        relays: vec![relay.clone()],
+        ..options(Some(quick()))
+    };
+    let _laptop = reopened(homes.0, with_relay());
+    let second = reopened(homes.1, with_relay());
+    match server.net.hello(&second.key) {
+        Err(NetError::Unreachable { node, cause }) => {
+            assert_eq!(node, second.key);
+            assert_eq!(cause, "no direct path; choose a relay or turn on the DHT");
+        }
+        other => panic!("{other:?}"),
+    }
+    // the advice is the fix: its own relay, chosen like another
+    server
+        .net
+        .set_options(Options {
+            relays: vec![relay.clone()],
+            ..server_options()
+        })
+        .unwrap();
+    // its own endpoint takes a moment to reach its own relay
+    let mut last = None;
+    assert!(
+        wait_for(10, || {
+            last = server.net.hello(&second.key).err();
+            last.is_none()
+        }),
+        "{last:?}"
+    );
 }
