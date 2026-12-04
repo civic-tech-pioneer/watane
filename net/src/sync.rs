@@ -218,7 +218,9 @@ fn tick(core: &Arc<Core>) {
 }
 
 fn maybe_dial(core: &Arc<Core>, node: NodeKey) {
-    if core.addrs_of(&node).is_empty() {
+    // a machine that no address is known of is still dialed through a relay
+    // the participant chose, where the two meet (5.10)
+    if core.addrs_of(&node).is_empty() && core.relay_urls().is_empty() {
         return;
     }
     {
