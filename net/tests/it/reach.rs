@@ -320,7 +320,7 @@ fn ac2_close_then_open_on_the_same_folder_at_once_ten_times() {
 
 /// NET-F-27: a stale address may now belong to another node. The remaining
 /// known address must still reach the intended machine.
-#[ignore = "iroh 1.4.1 sends the first packet to every stored path and has no API to drop one; the squatter can answer first; #380; 2026-12-04"]
+#[ignore = "S367 blocked: iroh 1.4.1 caches the stale path after a wrong-key handshake; no public API removes it; #380"]
 #[test]
 fn a_stale_address_taken_by_another_node_does_not_stop_the_dial() {
     let a = node(
@@ -346,8 +346,13 @@ fn a_stale_address_taken_by_another_node_does_not_stop_the_dial() {
         },
     );
     assert_eq!(other.addrs()[0], old);
+    // The first dial has only the stale path and must forget it when the
+    // squatter answers with another key. The next one has a new direct path.
+    assert!(matches!(b.net.hello(&a.key), Err(NetError::Unreachable { .. })));
     b.net.add_addrs(&a.key, &a.net.addrs());
     b.net.hello(&a.key).unwrap();
+    let stored = book(&b)["addrs"][a.key.to_string()].clone();
+    assert!(!stored.as_array().unwrap().contains(&serde_json::json!(old.to_string())));
 }
 
 /// The node `relay_server` makes: one of her machines that runs a relay.
