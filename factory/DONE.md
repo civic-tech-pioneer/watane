@@ -156,3 +156,14 @@ Constraints: nothing statement-specific in the host (C9); no folder grant (FOLDE
 spec-check: not run before this sketch; the S312 review checked SPEC.diff against the chain over four rounds.
 
 Done 2026-12-03 (PR #376, 31cf57a1): with its grant, a mod reads the keys of the channels the person follows (FollowedKeys); Http consent uses short words; the #372 spec gaps are written into the sections that own them; the preview fixture has error rows and fixes. Builder Codex, reviewer Claude + adversary (held), 2 rounds (4/7, 1/5) + deputy check. Accepted: R1.1, R1.2, R2.2. About 6 h in flight.
+
+### S322 watane upkeep: a dial that survives a stale address, machines that meet at a shared relay, three flakes (upkeep lane)
+Sketched 2026-12-04 00:10 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: the last five were Codex), reviewer Codex. Issues: #380, #381 (guard), #379, #378, #377 (flaky).
+1. #380: when another node answers at a machine's old known address, the dial goes on to that machine's other paths and reaches it; `reach::a_stale_address_taken_by_another_node_does_not_stop_the_dial` runs again (no `#[ignore]`) and passes on mac, linux and windows. NET-F-27. Read the lessons in #380 first: S317 failed review three times on per-path fallback dials in net/src/client.rs; prefer one endpoint. Fixes #380.
+2. #381: two machines that know no address of each other but share a relay meet there (net 5.10), with or without a reused old address; the relay machine's own "choose a relay" advice is checked and true. Fixes #381.
+3. #379, #378, #377: each flake's cause is named in the PR body; a guard test is fixed at its cause, a polish one may get `#[ignore = "flaky: <cause>, accepted <date>"]` after one diagnosis (factory/README.md, "Time and value"). Fixes #379, #378, #377.
+- Touches: net/ (src/client.rs and its tests), node/ where the relay advice lives, dev/ (preview lock test), host/ (gui_shell test). Interfaces: none change on the wire or on disk; net's public API stays as it is.
+- Leaves out: the first-trace pin issues (#361-#365, #369, #370), #89 (spec polish). Main line P17-P19 waits on the human's ST5 signing answer.
+- Security boundary (spec/TECHNICAL.md 6, peer identity): the dial still accepts only the machine it meant to reach; a stale address answered by another node is never trusted. The foreman runs the adversary.
+
+Done 2026-12-04 (PR #383, f0eb4591): two machines that know no working address of each other meet at a relay they share (#381), and the relay machine's advice is true; three flakes fixed at their cause (#377 timer test, #378 flock shared across spawn, #379 fixed sleep replaced by PeerUp). #380 cut (see Deputy decisions). Builder Claude, reviewer Codex, 2 rounds (1/1, 0/0), adversary HELD. About 4.5 h in flight.
