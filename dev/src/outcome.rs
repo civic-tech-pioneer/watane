@@ -656,8 +656,8 @@ mod tests {
     }
     #[test]
     fn ac3_exit_classes_and_problem_envelope_dev_f_3() {
-        // DEV-F-3 (part): does not check selection of the first error from several.
-
+        // DEV-F-3 (part): checks that `exit_code` gives each class its status and, of several
+        // errors, the class of the first; not the status that `main` returns.
         use super::{Class, Code, Outcome, Problem};
         use serde_json::json;
         for (code, class, status, text) in [
@@ -681,6 +681,18 @@ mod tests {
                 serde_json::to_value(problem).unwrap(),
                 json!({"code":text,"message":"message","file":"ui/app.js","line":12,"column":5,"fix":null})
             );
+        }
+        for (first, second, status) in [
+            (Code::Internal, Code::ModInvalid, 5),
+            (Code::ModInvalid, Code::Internal, 1),
+            (Code::UsageArgs, Code::HostRefused, 2),
+            (Code::HostRefused, Code::EnvWataneMissing, 4),
+        ] {
+            let outcome = Outcome::new("check", None).fail(vec![
+                Problem::new(first, "first"),
+                Problem::new(second, "second"),
+            ]);
+            assert_eq!(outcome.exit_code(), status);
         }
     }
 }

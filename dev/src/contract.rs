@@ -691,7 +691,9 @@ mod tests {
     }
 
     #[test]
-    fn ac7_run_steps_uses_closure_arguments_and_continues_after_failures() {
+    fn ac7_run_steps_uses_closure_arguments_and_continues_after_failures_dev_f_22() {
+        // DEV-F-22 (part): checks that a step passes only when its result equals the expected
+        // one; not failures or events.
         let steps = parse(
             r#"{"steps":[
             {"call":"api.add","args":{"count":3},"returns":1},
@@ -747,7 +749,10 @@ mod tests {
     }
 
     #[test]
-    fn ac5_run_steps_fails_boolean_and_substring_and_unexpected_results() {
+    fn ac5_run_steps_fails_boolean_and_substring_and_unexpected_results_dev_f_22() {
+        // DEV-F-22 (part): checks that a step expecting a failure passes only on a failure
+        // whose text holds the named part, and fails on a success or an unexpected failure;
+        // not the comparison of two results, nor events.
         for (expect, succeeds, passes) in [
             (Expect::Fails(None), false, true),
             (Expect::Fails(Some("trap: deliberate".into())), false, true),
@@ -926,6 +931,71 @@ mod tests {
                     failures[0].got,
                     Some(json!([{"event":"mods:counter/changes.counted","args":{"count":1}}]))
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn events_are_compared_only_where_the_step_names_them_dev_f_22() {
+        // DEV-F-22 (part): checks that a step naming no events passes whatever the call emits,
+        // and still fails on a different result; not failures.
+        let steps =
+            parse(r#"{"steps":[{"call":"api.add","returns":1},{"call":"api.add","returns":2}]}"#)
+                .unwrap()
+                .steps;
+        let (passed, failures) = run_steps("tests/counter.json", &steps, "counter", &mut |_, _| {
+            Ok(Outcome {
+                value: json!(1),
+                events: vec![EventRecord {
+                    interface: "mods:counter/changes@0.1.0".parse().unwrap(),
+                    function: "counted".into(),
+                    args: json!({"count":1}),
+                }],
+                manages: vec![],
+                requests: vec![],
+            })
+        });
+        assert_eq!(passed, 1);
+        assert_eq!(failures.len(), 1);
+        assert_eq!(failures[0].step, 2);
+        assert_eq!(failures[0].expected, Some(json!(2)));
+    }
+
+    #[test]
+    fn manages_are_compared_in_order_dev_f_49() {
+        // DEV-F-49 (part): checks that a call's reductions and requests must come in the order
+        // the step names; not the manage fake.
+        use watane_host::ManageRecord;
+        let disable = json!({"fn":"disable","args":{"local":"weather"}});
+        let remove = json!({"fn":"request-remove","args":{"local":"notes","delete-data":true}});
+        for (expected, passes) in [
+            (json!([disable, remove]), true),
+            (json!([remove, disable]), false),
+        ] {
+            let steps =
+                parse(&json!({"steps":[{"call":"api.tidy","manages":expected}]}).to_string())
+                    .unwrap()
+                    .steps;
+            let (passed, failures) = run_steps("tests/m.json", &steps, "manager", &mut |_, _| {
+                Ok(Outcome {
+                    value: json!({"ok":null}),
+                    events: vec![],
+                    manages: vec![
+                        ManageRecord {
+                            function: "disable".into(),
+                            args: json!({"local":"weather"}),
+                        },
+                        ManageRecord {
+                            function: "request-remove".into(),
+                            args: json!({"local":"notes","delete-data":true}),
+                        },
+                    ],
+                    requests: vec![],
+                })
+            });
+            assert_eq!(passed, u32::from(passes), "{failures:?}");
+            if !passes {
+                assert_eq!(failures[0].got, Some(json!([disable, remove])));
             }
         }
     }

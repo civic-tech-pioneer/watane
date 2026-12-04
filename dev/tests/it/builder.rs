@@ -100,15 +100,17 @@ fn ac4_serve_rejects_before_cargo() {
 
 #[test]
 fn ac5_missing_target_stops_before_cargo_dev_f_13_inst_f_13() {
+    // DEV-F-13 (part): checks that `serve` stops before cargo runs, with
+    // `rustup target add wasm32-wasip2` as the fix, and that the toolchain gains no
+    // wasm32-wasip2 folder; not that no other installer runs.
     let f = Fixture::new();
-    let (status, v) = output(
-        f.command()
-            .env("WATANE_DEV_TOOLCHAIN", f.fake_toolchain(false)),
-    );
+    let toolchain = f.fake_toolchain(false);
+    let (status, v) = output(f.command().env("WATANE_DEV_TOOLCHAIN", &toolchain));
     assert_eq!(status, 3, "{v}");
     assert_eq!(v["errors"][0]["code"], "env.no_wasm_target");
     assert_eq!(v["errors"][0]["fix"], "rustup target add wasm32-wasip2");
     assert!(!f.temp.path().join("cargo-ran").exists());
+    assert!(!toolchain.join("lib/rustlib/wasm32-wasip2").exists());
 }
 
 #[test]
@@ -138,7 +140,11 @@ fn ac6_build_counter_component() {
 #[test]
 #[ignore = "slow: cold offline build; sandbox-exec on macOS or unshare -rn on Linux may be denied by some cloud sandboxes"]
 fn ac6_build_with_network_denied_dev_f_5_dev_f_12() {
-    // DEV-F-5 (part): does not check other dev commands or the publish git and gh exception.
+    // DEV-F-5 (part): checks that the template's build and its unit and contract tests pass
+    // in a process with no network; not that dev opens no connection (a refused one would
+    // not fail this test), other commands, or the localhost and git and gh exceptions.
+    // DEV-F-12 (part): checks that the build needs no network; not that it uses only the
+    // allowlist's crates.
 
     let exe = std::env::current_exe().unwrap();
     let mut c = if cfg!(target_os = "macos") {
@@ -215,6 +221,43 @@ fn ac7_build_sees_no_maker_secret_dev_f_15() {
 }
 
 #[test]
+#[ignore = "slow: cold build of a component that imports an interface its world does not"]
+fn component_importing_an_undeclared_interface_is_refused_dev_f_17() {
+    let f = Fixture::new();
+    let path = f.dir.join("logic/src/lib.rs");
+    let original = fs::read_to_string(&path).unwrap();
+    let generate = "wit_bindgen::generate!({ path: \"../wit\", world: \"hello\", generate_all });";
+    assert_eq!(original.matches(generate).count(), 1);
+    // The logic is built against a wider world than wit/world.wit and calls the extra import.
+    let wider = "wit_bindgen::generate!({ path: \"../wit\", inline: \"package mods:extra@0.1.0; interface ping { ping: func(); } world wider { include mods:hello/hello@0.1.0; import ping; }\", world: \"mods:extra/wider\", generate_all });";
+    let call = "        changes::counted(count);\n";
+    assert_eq!(original.matches(call).count(), 1);
+    fs::write(
+        &path,
+        original
+            .replace(generate, wider)
+            .replace(call, &format!("{call}        mods::extra::ping::ping();\n")),
+    )
+    .unwrap();
+    fs::write(f.dir.join("logic.wasm"), "stale").unwrap();
+    let (status, v) = output(&mut {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_watane-dev"));
+        c.current_dir(&f.dir)
+            .args(["test", "--json"])
+            .env("WATANE_DEV_CACHE", f.temp.path().join("cache"));
+        c
+    });
+    assert_eq!(status, 1, "{v}");
+    assert_eq!(v["errors"][0]["code"], "build.imports", "{v}");
+    assert_eq!(
+        v["errors"][0]["message"],
+        "[component] logic.wasm imports `mods:extra/ping@0.1.0`, which wit/world.wit does not declare",
+        "{v}"
+    );
+    assert!(!f.dir.join("logic.wasm").exists());
+}
+
+#[test]
 fn ac8_missing_vendor_is_environment_error() {
     let f = Fixture::new();
     let (status, v) = output(
@@ -245,8 +288,10 @@ fn assert_no_marker(dir: &Path, marker: &[u8]) {
 #[test]
 #[ignore = "slow: cold release dep-info rejects outside reads"]
 fn ac1_build_refuses_absolute_bytes_strings_and_relative_outside_reads_dev_f_14() {
-    // DEV-F-14 (part): does not check every allowed read source.
-
+    // DEV-F-14 (part): checks that a build reading a file outside the mod, by an absolute or
+    // a relative path, is refused with build.reads_outside, writes no logic.wasm and keeps
+    // none of the file's bytes in the mod folder; not that reads from the sources, the
+    // allowlist, the toolchain and the build output are allowed.
     let f = Fixture::new();
     let source = f.dir.join("logic/src/lib.rs");
     let original = fs::read_to_string(&source).unwrap();
@@ -428,6 +473,8 @@ fn ac4_test_build_does_not_receive_shell_secret() {
 #[test]
 #[ignore = "slow: two cold caches prove reproducible path-free bytes"]
 fn ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm_dev_f_16() {
+    // DEV-F-16 (part): checks that builds in two folders with two caches give the same
+    // logic.wasm bytes, with no folder path in them; not builds on two devices.
     let f = Fixture::new();
     let parent = f.temp.path().join("a much longer parent directory for Bob");
     fs::create_dir_all(&parent).unwrap();

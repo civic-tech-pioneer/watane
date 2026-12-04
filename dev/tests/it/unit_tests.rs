@@ -89,6 +89,8 @@ fn line(text: &str, needle: &str) -> usize {
 
 #[test]
 fn ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_8_dev_f_18() {
+    // DEV-F-18 (part): checks that `test` reports the check, the build, every unit test and
+    // every contract step of a passing mod; not the report of failures.
     let cache = support::cache();
     assert_eq!(cache, support::cache());
     let artifact = units(&cache.join("target/wasm32-wasip2/release"), "serde_core")
@@ -176,7 +178,9 @@ fn ac2_panic_names_assert_and_counts_remaining_tests() {
 }
 
 #[test]
-fn ac11_endless_test_stops_with_exact_message() {
+fn ac11_endless_test_stops_with_exact_message_dev_f_19() {
+    // DEV-F-19 (part): checks the time limit (an endless unit test stops as test.unit_limit);
+    // not the memory limit, files, environment or network.
     endless_limit(Duration::from_secs(60), false);
 }
 
@@ -235,6 +239,8 @@ fn run_endless(f: &Fixture, deadline: Duration) {
 
 #[test]
 fn ac4_unit_tests_have_no_files_environment_or_network_dev_f_19() {
+    // DEV-F-19 (part): checks that a unit test reads no file, no environment variable, writes
+    // no file and opens no connection; not the time or memory limit.
     let f = Fixture::new();
     let escape = f.temp.path().join("escape");
     f.source(&format!(
@@ -257,7 +263,9 @@ fn sandbox() {{
 
 #[test]
 #[ignore = "slow: full Rust allocation pipeline reports a mod memory failure"]
-fn ac3_memory_growth_above_limit_is_a_mod_failure() {
+fn ac3_memory_growth_above_limit_is_a_mod_failure_dev_f_19() {
+    // DEV-F-19 (part): checks the memory limit (a 600 MiB allocation fails as
+    // test.unit_limit); not the time limit, files, environment or network.
     let f = Fixture::new();
     f.source("#[test]\nfn memory_limit() { std::hint::black_box(vec![1u8; 600 << 20]); }");
     let (status, v) = output(&mut f.command("test"));

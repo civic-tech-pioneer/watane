@@ -12,6 +12,8 @@ fn run(dir: &Path, args: &[&str]) -> (i32, Value) {
 }
 #[test]
 fn ac1_new_counter_template_envelope_dev_f_1_dev_f_6() {
+    // DEV-F-1 (part): checks that `new --json` writes exactly one JSON object (trailing data
+    // fails the parse) holding the result, through the in-process main; not an error result.
     let temp = tempfile::tempdir().unwrap();
     let (code, value) = run(temp.path(), &["--json", "new", "hello"]);
     assert_eq!(code, 0);
@@ -95,10 +97,25 @@ fn ac1_new_counter_template_envelope_dev_f_1_dev_f_6() {
         fs::read_to_string(root.join("wit/deps/watane-host/host.wit")).unwrap(),
         watane_host::HOST_WIT
     );
+    let world = fs::read_to_string(root.join("wit/world.wit")).unwrap();
+    assert!(world.starts_with("package mods:hello@0.1.0;"));
+    // DEV-F-6: one interface of calls (exported) and one of events (imported to emit).
+    assert_eq!(
+        world
+            .lines()
+            .filter(|line| line.starts_with("interface "))
+            .collect::<Vec<_>>(),
+        ["interface api {", "interface changes {"]
+    );
     assert!(
-        fs::read_to_string(root.join("wit/world.wit"))
+        world.contains("  import changes;\n  export api;\n"),
+        "{world}"
+    );
+    // DEV-F-6: the logic part holds unit tests.
+    assert!(
+        fs::read_to_string(root.join("logic/src/lib.rs"))
             .unwrap()
-            .starts_with("package mods:hello@0.1.0;")
+            .contains("#[test]")
     );
     assert_eq!(
         value["next"],
@@ -130,9 +147,11 @@ fn ac2_existing_and_invalid_slug_change_nothing_dev_f_7() {
     assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
 }
 #[test]
-fn ac8_json_argument_errors_use_envelope_dev_f_3() {
-    // DEV-F-3 (part): checks exit 2 for a usage error, but not exits 1, 3,
-    // 4 or 5 or the first-error class when several errors occur.
+fn ac8_json_argument_errors_use_envelope_dev_f_1_dev_f_3() {
+    // DEV-F-1 (part): checks that a failed `--json` command writes exactly one JSON object
+    // holding its errors; not a result.
+    // DEV-F-3 (part): checks exit 2 for a usage error; not exits 1, 3, 4 or 5 or the class
+    // of the first of several errors.
     let temp = tempfile::tempdir().unwrap();
     let (code, v) = run(temp.path(), &["--json", "unknown"]);
     assert_eq!(code, 2);

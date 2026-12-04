@@ -875,7 +875,10 @@ mod tests {
         assert!(!stdout.contains("building"), "{stdout}");
     }
     #[test]
-    fn ac3_dep_info_parses_escaped_spaces_and_checks_all_allowed_roots() {
+    fn ac3_dep_info_parses_escaped_spaces_and_checks_all_allowed_roots_dev_f_14() {
+        // DEV-F-14 (part): checks that dep-info reads under the mod copy, the allowlist, the
+        // toolchain and the build output pass and that every other read is named; not a
+        // refused build.
         let allowed = [
             Path::new("/copy"),
             Path::new("/vendor"),
@@ -910,7 +913,9 @@ mod tests {
     }
 
     #[test]
-    fn ac6_cargo_config_quotes_paths_and_restricts_environment() {
+    fn ac6_cargo_config_quotes_paths_and_restricts_environment_dev_f_12() {
+        // DEV-F-12 (part): checks that cargo runs --offline with the allowlist folder set as
+        // a crate source directory; not that crates.io is replaced by it, nor a build.
         let env = Env {
             cache: PathBuf::from("/cache with \"quotes\""),
             unit_seconds: 60,

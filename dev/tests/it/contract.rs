@@ -90,7 +90,9 @@ fn ac1_template_counts_and_component_export() {
 
 #[test]
 #[ignore = "slow: full pipeline repairs changed logic after unit and contract failures"]
-fn ac2_broken_add_reports_step_and_can_be_fixed() {
+fn ac2_broken_add_reports_step_and_can_be_fixed_dev_f_18() {
+    // DEV-F-18 (part): checks that one `test` run reports both the failing unit test (in
+    // `next`) and the failing contract step; not the counts of a passing run.
     let f = Fixture::new();
     let path = f.dir.join("logic/src/lib.rs");
     let original = fs::read_to_string(&path).unwrap();
@@ -134,6 +136,8 @@ fn ac2_broken_add_reports_step_and_can_be_fixed() {
 #[test]
 #[ignore = "slow: full template pipeline proves contract failure wiring through the test command"]
 fn ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20() {
+    // DEV-F-20 (part): checks that each contract file starts from fresh state; not that the
+    // host holds only the mod under test, nor that it is the runtime of an installed mod.
     let f = Fixture::new();
     f.steps(json!([{ "call": "api.add", "returns": 2 }]));
     // Runs before counter.json, and must not change its initial state.
@@ -166,7 +170,9 @@ fn ac6_bad_contract_file_names_file() {
 #[cfg(unix)] // This tests the Unix preview pipeline.
 #[test]
 #[ignore = "slow: full serve pipeline gates preview creation on contracts"]
-fn ac8_serve_does_not_start_preview_for_failed_or_absent_contracts() {
+fn ac8_serve_does_not_start_preview_for_failed_or_absent_contracts_dev_f_25() {
+    // DEV-F-25 (part): checks that `serve` tests the mod first and starts no preview when a
+    // contract fails or is missing; not a started preview or its report.
     let f = Fixture::new();
     let hash = blake3::hash(f.dir.canonicalize().unwrap().as_os_str().as_encoded_bytes()).to_hex();
     let preview = f.cache.join(format!("previews/counter-{}", &hash[..8]));
@@ -225,7 +231,8 @@ fn s270_importer_reemit_contract_runs_with_watane_dev_test() {
 
 #[test]
 fn ac1_s11_fake_answers_provider_call_dev_f_21() {
-    // DEV-F-21 (part): does not check a call without a fake.
+    // DEV-F-21 (part): checks that the file's fake answers a call to another package's
+    // interface; not a call with no fake.
 
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");
@@ -256,7 +263,8 @@ fn ac6_contract_recovery_names_file_step_and_call() {
 
 #[test]
 fn ac1_s11_missing_fake_fails_dev_f_21() {
-    // DEV-F-21 (part): does not check the fake answering a call.
+    // DEV-F-21 (part): checks that a call with no fake fails its step with "no fake"; not a
+    // fake's answer.
 
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");
@@ -292,6 +300,8 @@ fn ac2_s11_deliver_retains_state_and_emits() {
 
 #[test]
 fn ac2_s11_deliver_compares_emitted_events_dev_f_22() {
+    // DEV-F-22 (part): checks that a step fails when the events it names differ from the
+    // emitted ones; not the comparison of a result or a failure.
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");
     fs::write(
@@ -539,6 +549,9 @@ fn copy_manager(to: &std::path::Path) {
 
 #[test]
 fn ac_manage_fake_and_records_dev_f_49() {
+    // DEV-F-49 (part): checks that the manage fake answers `mods` and that each step's one
+    // reduction or request must equal what the step names (a missing one fails); not the
+    // order of several from one call.
     let temp = tempfile::tempdir().unwrap();
     let manager = temp.path().join("manager");
     copy_manager(&manager);

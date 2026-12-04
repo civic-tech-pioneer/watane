@@ -234,7 +234,10 @@ fn script_error_names_original_file_and_stop_conflicts() {
 }
 
 #[test]
-fn regress_s114_bad_script_shape_error_is_clear() {
+fn regress_s114_bad_script_shape_error_is_clear_dev_f_53() {
+    // DEV-F-53 (part): checks that an invalid supplied script is refused, naming its file,
+    // line and cause, before the test pipeline (a broken contract file would mask it); not a
+    // working scripted stream or the warning when setup is unavailable.
     let preview = Preview::new();
     let path = preview.0.path().join("shape.json");
     fs::write(&path, br#"{"replies":[{"nope":1}]}"#).unwrap();
@@ -262,7 +265,33 @@ fn regress_s114_bad_script_shape_error_is_clear() {
 }
 
 #[test]
-fn regress_s114_reports_unrelated_host_error_without_blame() {
+fn a_preview_that_does_not_start_reports_the_end_of_its_log_dev_f_29() {
+    // DEV-F-29 (part): checks that a host that writes no ready line is reported as
+    // env.preview_start with the end of the preview log; not a missing `watane`.
+    let preview = Preview::new();
+    let host = preview.host_stub("echo 'S371 host log line' >&2\necho 'not a ready line'\nexit 1");
+    let out = preview
+        .command(&[])
+        .env("WATANE_BIN", host)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(3));
+    let envelope: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let error = &envelope["errors"][0];
+    assert_eq!(error["code"], "env.preview_start", "{envelope}");
+    let message = error["message"].as_str().unwrap();
+    assert!(
+        message.starts_with("the preview did not start: "),
+        "{message}"
+    );
+    assert!(message.ends_with("\nS371 host log line"), "{message}");
+    assert!(error["fix"].as_str().unwrap().starts_with("Read "));
+}
+
+#[test]
+fn regress_s114_reports_unrelated_host_error_without_blame_dev_f_29() {
+    // DEV-F-29 (part): checks that a host's own start error is reported as env.preview_start
+    // with the host's cause; not the end of the preview log (empty here).
     let preview = Preview::new();
     fs::write(preview.0.path().join("script.json"), b"{}").unwrap();
     let host = preview.host_stub(
@@ -291,7 +320,10 @@ exit 1"#,
 #[test]
 #[ignore = "slow: needs WATANE_BIN for ordinary preview startup"]
 fn regress_s114_missing_program_warns_unless_script_supplied_dev_f_53() {
-    // DEV-F-53 (part): does not check a working scripted preview.
+    // DEV-F-53 (part): checks that, with no scripted Responses program, `serve` warns
+    // (preview.scripted_openai_missing) and serves the ordinary preview, and that a supplied
+    // script then fails the start; not a working scripted stream, nor that an invalid script
+    // is refused before the build.
 
     unavailable_scripted_openai_warns_unless_script_supplied(true);
 }
@@ -413,6 +445,9 @@ fn unavailable_scripted_openai_warns_unless_script_supplied(missing_program: boo
 #[test]
 #[ignore = "slow: needs development WATANE_BIN; real OpenAI preview lifecycle"]
 fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
+    // DEV-F-53 (part): checks that the preview streams the built-in reply, then the mod
+    // folder's script, then an explicit `--script`; not the warning when setup is unavailable,
+    // nor the check of a script before the build.
     assert!(
         std::env::var_os("WATANE_BIN").is_some(),
         "set WATANE_BIN to a development host"
@@ -486,7 +521,10 @@ fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
 
 #[test]
 #[ignore = "slow: needs development WATANE_BIN; scripted judge through serve"]
-fn serve_binds_only_a_scripted_judge_with_plays() {
+fn serve_binds_only_a_scripted_judge_with_plays_dev_f_26() {
+    // DEV-F-26 (part): checks that the preview lets the mod reach an HTTP host that mod.toml
+    // declares (judge.test) and refuses it once mod.toml no longer declares it; not other
+    // grant kinds, nor that the preview holds no identity or data of the participant.
     assert!(
         std::env::var_os("WATANE_BIN").is_some(),
         "set WATANE_BIN to a development host"

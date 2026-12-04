@@ -1431,7 +1431,10 @@ mod tests {
 
     #[cfg(unix)] // Uses a POSIX symlink fixture.
     #[test]
-    fn ac3_dev_s5_and_s8_file_codes_locations_and_fixes() {
+    fn ac3_dev_s5_and_s8_file_codes_locations_and_fixes_dev_f_11() {
+        // DEV-F-11 (part): checks that a build script and a symbolic link are refused and
+        // named; not a cargo configuration, a toolchain file, a procedural macro or a
+        // dependency outside the allowlist.
         let temp = tempfile::tempdir().unwrap();
         fs::create_dir_all(temp.path().join("logic/src")).unwrap();
         fs::write(temp.path().join("logic/build.rs"), "fn main() {}").unwrap();
@@ -1448,7 +1451,10 @@ mod tests {
     }
 
     #[test]
-    fn ac3_dev_s6_and_s7_manifest_codes_locations_and_fixes() {
+    fn ac3_dev_s6_and_s7_manifest_codes_locations_and_fixes_dev_f_2_dev_f_11() {
+        // DEV-F-11 (part): checks that a dependency outside the allowlist, build-dependencies
+        // and a procedural macro are refused and named; not a build script, a cargo
+        // configuration, a toolchain file or a link.
         let base = "[lib]\ncrate-type = [\"cdylib\"]\n[workspace]\n";
         for (extra, code, line, message, fix) in [
             (

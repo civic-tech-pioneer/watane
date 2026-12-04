@@ -232,7 +232,13 @@ fn v(lines: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn ac1_first_push_runs_the_commands_of_10_4_1_dev_f_43() {
+fn ac1_first_push_runs_the_commands_of_10_4_1_dev_f_43_dev_f_44() {
+    // DEV-F-43 (part): checks a first push's git and gh commands in order (the login, both
+    // repositories created, the site pushed, the mod committed, tagged and pushed) and the
+    // push result; not --owner, the repository line in mod.toml, or a derived mod's fork.
+    // DEV-F-44 (part): checks that the mod commit adds only the package's files (not
+    // private.txt) and that no push is forced; not a repository with foreign history, nor a
+    // derived mod's history.
     let f = Fixture::new();
     let run = f.push(&[], |_| None);
     assert_eq!(run.code, 0, "{}", run.value);
@@ -307,9 +313,18 @@ fn ac1_pushed_repository_is_fetched_and_reset_before_the_commit() {
 
 #[test]
 fn ac3_missing_git_or_gh_stops_before_anything_dev_f_45() {
-    // DEV-F-45 (part): does not check a missing gh login.
-
-    for (program, code, steps) in [("git", "env.git_missing", 1), ("gh", "env.gh_missing", 3)] {
+    // DEV-F-45 (part): checks that a missing git or gh stops at its preflight command,
+    // changes and sends nothing, and says what to install; not a missing gh login, nor that
+    // it stops before the test pipeline (a page-only mod's test leaves no trace).
+    for (program, code, steps, fix) in [
+        ("git", "env.git_missing", 1, "Install git, then run: "),
+        (
+            "gh",
+            "env.gh_missing",
+            3,
+            "Install the GitHub CLI (gh), ask the person to run: gh auth login, then run: ",
+        ),
+    ] {
         let f = Fixture::new();
         let old = fs::read_to_string(f.dir.join("mod.toml")).unwrap();
         let run = f.push(&[], move |c| {
@@ -317,6 +332,14 @@ fn ac3_missing_git_or_gh_stops_before_anything_dev_f_45() {
         });
         assert_eq!(run.code, 3, "{}", run.value);
         assert_eq!(run.value["errors"][0]["code"], code);
+        assert!(
+            run.value["errors"][0]["fix"]
+                .as_str()
+                .unwrap()
+                .starts_with(fix),
+            "{}",
+            run.value
+        );
         assert_eq!(run.log, preflight()[..steps]);
         f.unchanged(&old);
     }
@@ -324,7 +347,9 @@ fn ac3_missing_git_or_gh_stops_before_anything_dev_f_45() {
 
 #[test]
 fn ac3_gh_not_logged_in_or_no_git_identity_dev_f_45() {
-    // DEV-F-45 (part): does not check absent git or gh executables.
+    // DEV-F-45 (part): checks that gh with no login stops after the preflight, changes and
+    // sends nothing, and says to run `gh auth login`; not a missing git or gh program, nor
+    // that it stops before the test pipeline.
 
     let f = Fixture::new();
     let old = fs::read_to_string(f.dir.join("mod.toml")).unwrap();
@@ -428,7 +453,8 @@ fn ac4_failures_in_both_lists_join_their_finishing_commands() {
 
 #[test]
 fn ac5_no_source_pushes_only_the_site_dev_f_44() {
-    // DEV-F-44 (part): does not check foreign repository history refusal.
+    // DEV-F-44 (part): checks that with --no-source only the site is pushed and no mod
+    // repository is made; not a repository with foreign history.
 
     let f = Fixture::new();
     let old = fs::read_to_string(f.dir.join("mod.toml")).unwrap();
@@ -442,7 +468,9 @@ fn ac5_no_source_pushes_only_the_site_dev_f_44() {
 
 #[test]
 fn ac5_origin_differs_and_foreign_repository_stop_before_anything_dev_f_44() {
-    // DEV-F-44 (part): does not check the agreed source file set.
+    // DEV-F-44 (part): checks that a folder whose origin is another repository, and a
+    // repository that already holds history, stop the push before anything is created or
+    // changed; not the files of the commit.
 
     for case in ["missing", "different", "nonempty"] {
         let f = Fixture::new();
@@ -555,7 +583,10 @@ fn ac3_missing_app_retry_keeps_push_and_package_options() {
 }
 
 #[test]
-fn ac2_owner_creates_and_pushes_both_repositories() {
+fn ac2_owner_creates_and_pushes_both_repositories_dev_f_43() {
+    // DEV-F-43 (part): checks that --owner selects the account of both created repositories
+    // and that mod.toml then names the mod repository; not that it is named before packing,
+    // nor a fork.
     let f = Fixture::new();
     let run = f.push(&["--owner", "acme"], |_| None);
     assert_eq!(run.code, 0, "{}", run.value);
@@ -629,6 +660,58 @@ fn ac1_owner_preserved_in_recovery_commands() {
             .as_str()
             .unwrap()
             .ends_with("--push --owner acme")
+    );
+}
+
+#[test]
+fn no_key_no_signature_and_no_token_dev_f_4() {
+    // DEV-F-4 (part): checks, by a scan of dev/src and not by a run, that no signing key,
+    // signature or GitHub token is named (except the throwaway loopback TLS certificate of
+    // scripted.rs, DEV-F-51), and that a first `publish --push` runs no gh auth or token
+    // command; not that dev approves nothing or needs no account.
+    let mut stack = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let mut scanned = 0;
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            scanned += 1;
+            for word in [
+                "GH_TOKEN",
+                "GITHUB_TOKEN",
+                "auth token",
+                "--with-token",
+                "hosts.yml",
+                "SigningKey",
+                "signing_key",
+                "secret_key",
+                "ed25519",
+                "Ed25519",
+                ".sign(",
+            ] {
+                assert!(!text.contains(word), "{} names {word}", path.display());
+            }
+            if path.file_name().unwrap() != "scripted.rs" {
+                for word in ["KeyPair", "self_signed", "signed_by"] {
+                    assert!(!text.contains(word), "{} names {word}", path.display());
+                }
+            }
+        }
+    }
+    assert!(scanned > 20, "scanned {scanned} files");
+    let f = Fixture::new();
+    let run = f.push(&[], |_| None);
+    assert_eq!(run.code, 0, "{}", run.value);
+    assert!(
+        run.log
+            .iter()
+            .all(|c| !c.contains(" auth ") && !c.contains("token")),
+        "{:?}",
+        run.log
     );
 }
 
@@ -780,6 +863,8 @@ fn clone_command() -> String {
 
 #[test]
 fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
+    // DEV-F-47 (part): checks that a clone at the release tag whose source equals the package
+    // is used and keeps only the package's files; not a fallback to the package.
     let f = Fixture::new();
     let checkout = f.published(Some(UPSTREAM));
     let run = f.derive(Some(checkout), None);
@@ -802,6 +887,9 @@ fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
 
 #[test]
 fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
+    // DEV-F-47 (part): checks that a clone whose source differs from the package is dropped
+    // for the package, with a new.fork_differs warning that names the cause; not a used clone
+    // or an unreachable repository.
     let f = Fixture::new();
     let checkout = f.published(Some(UPSTREAM));
     fs::write(checkout.join("ui/index.html"), "tampered").unwrap();
@@ -830,6 +918,9 @@ fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
 
 #[test]
 fn ac7_unreachable_repository_falls_back_to_the_package_dev_f_47() {
+    // DEV-F-47 (part): checks that an unreachable repository or a missing git gives the mod
+    // from the package with a new.fork_unavailable warning that names the cause; not a used
+    // clone or a differing one.
     for (answer, reason) in [
         (
             reply(128, "", "Cloning...\nfatal: repository not found\n"),
@@ -953,7 +1044,9 @@ fn fork_post(organization: Option<&str>) -> String {
 }
 
 #[test]
-fn ac8_derived_mod_forks_on_first_push() {
+fn ac8_derived_mod_forks_on_first_push_dev_f_43() {
+    // DEV-F-43 (part): checks that a derived mod's first push forks the origin's repository
+    // and names the fork in mod.toml; not the fallback to a new repository.
     let f = Fixture::new();
     let run = f.carol(&[], Carol::default());
     assert_eq!(run.code, 0, "{}", run.value);
@@ -1065,7 +1158,9 @@ fn ac8_late_or_unfinished_fork_is_used() {
 }
 
 #[test]
-fn ac8_existing_fork_falls_back_to_a_new_repository() {
+fn ac8_existing_fork_falls_back_to_a_new_repository_dev_f_43() {
+    // DEV-F-43 (part): checks that when GitHub returns an existing fork instead, a new
+    // repository is created with a publish.fork_unavailable warning; not a successful fork.
     let f = Fixture::new();
     let run = f.carol(
         &[],
@@ -1233,7 +1328,13 @@ mod real {
     }
 
     #[test]
-    fn ac1_e2e_first_push_creates_both_repositories_and_names_the_mod_repository() {
+    fn ac1_e2e_first_push_creates_both_repositories_and_names_the_mod_repository_dev_f_43_dev_f_44()
+    {
+        // DEV-F-43 (part): checks, with real git and fake-gh, that both repositories are
+        // created and pushed with the release tag and that the packed mod.toml already names
+        // the mod repository; not --owner or a fork.
+        // DEV-F-44 (part): checks that the mod repository holds only the package's files;
+        // not forced pushes, foreign history or a derived mod's history.
         let r = Real::new();
         let f = &r.f;
         let (code, v) = r.run(&f.publish_args(), "alice");
@@ -1308,7 +1409,9 @@ mod real {
     }
 
     #[test]
-    fn ac8_e2e_new_from_clones_then_first_push_forks() {
+    fn ac8_e2e_new_from_clones_then_first_push_forks_dev_f_44() {
+        // DEV-F-44 (part): checks, with real git, that a derived mod's repository carries the
+        // origin's history up to the tag; not the files of the commit or forced pushes.
         let r = Real::new();
         let f = &r.f;
         // Alice's release: a tagged commit with a README in her repository.

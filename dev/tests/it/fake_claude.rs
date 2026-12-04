@@ -174,7 +174,9 @@ fn ac1_version_default_and_from_script() {
 
 #[test]
 fn ac2_default_script_over_pipes_dev_f_50() {
-    // DEV-F-50 (part): does not check flag refusal or recorded stdin.
+    // DEV-F-50 (part): checks the default script's `initialize` answer, `init` line, streamed
+    // text and finished messages; not permission asks, tool checks, an exit or a crash, flag
+    // refusal, or the record.
 
     let f = Folder::new(DEFAULT);
     let mut s = f.start(&[
@@ -257,8 +259,8 @@ fn ac2_script_overrides_and_hooks() {
 
 #[test]
 fn ac3_missing_and_forbidden_arguments_exit_64_dev_f_50() {
-    // DEV-F-50 (part): checks flag refusal, but not stream-json/control replies,
-    // scripted failures, crashes, or recording host input.
+    // DEV-F-50 (part): checks that a missing fixed flag and a flag the host never passes are
+    // refused (exit 64, named); not the protocol replies, an exit or a crash, or the record.
 
     let f = Folder::new("{}");
     for missing in fixed() {
@@ -299,8 +301,8 @@ fn ac3_missing_and_forbidden_arguments_exit_64_dev_f_50() {
 
 #[test]
 fn ac4_log_holds_arguments_environment_and_stdin_in_order_dev_f_50() {
-    // DEV-F-50 (part): checks recording of arguments, environment and stdin,
-    // but not flag refusal, stream-json/control replies, scripted failures, or crashes.
+    // DEV-F-50 (part): checks that the arguments, the environment and each stdin line are
+    // recorded in order; not flag refusal, the protocol replies, an exit or a crash.
 
     let f = Folder::new(DEFAULT);
     let mut s = f.start(&["--tools=Read"]);
@@ -383,7 +385,9 @@ fn ac6_raw_line_and_hex() {
 }
 
 #[test]
-fn ac6_sleep_exit_and_crash() {
+fn ac6_sleep_exit_and_crash_dev_f_50() {
+    // DEV-F-50 (part): checks a scripted exit status and a crash (SIGKILL); not the protocol
+    // replies, flag refusal or the record.
     let f =
         Folder::new(r#"{"steps":[{"do":"sleep","ms":50},{"do":"idle"},{"do":"exit","code":3}]}"#);
     let mut s = f.start(&[]);
@@ -420,7 +424,9 @@ fn ac6_hang_ignores_stdin_until_killed() {
 }
 
 #[test]
-fn ac6_ask_check_cancel_and_answers() {
+fn ac6_ask_check_cancel_and_answers_dev_f_50() {
+    // DEV-F-50 (part): checks a permission ask, a tool check and its failure, a cancel, and
+    // that the host's answer is recorded; not an exit, a crash or flag refusal.
     let f = Folder::new(
         r#"{"steps":[
         {"do":"ask","tool":"Edit","input":{"file_path":"a"},"tool_use_id":"t1","await":true},
@@ -640,7 +646,9 @@ impl Drop for Serve {
 #[test]
 #[ignore = "slow: full serve pipeline: the spawned host gets --fake-claude"]
 fn ac7_serve_passes_the_flag_to_the_host_dev_f_52() {
-    // DEV-F-52 (part): does not check the doctor warning when the fake is missing.
+    // DEV-F-52 (part): checks that `serve` passes the fake to the host with no warning, and
+    // warns (preview.fake_claude_missing) and starts the host without it when it is missing;
+    // not `doctor`, nor the maker's script.
 
     let s = Serve::new();
     let v = s.serve(None);

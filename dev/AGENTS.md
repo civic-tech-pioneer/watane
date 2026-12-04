@@ -53,4 +53,14 @@ word for word. Follow their intent, and do not ask whether to.
 - If a sibling gives an item under another name or shape, use the sibling's and update TECHNICAL 14.
 - If you need something no sibling offers, do not build it in dev. Add it to the owner's spec, record it under TECHNICAL 14 and 17, fake it, and go on.
 
-Find a pinned requirement by translating `DEV-F-45` to `dev_f_45`: `cargo test --test it -- --list | rg 'dev_f_45(_|:|$)'`; run the full listed name with `--exact`.
+Find the pins of a requirement by translating `DEV-F-22` to `dev_f_22` and listing both test
+targets with every feature: `cargo test --all-features --test it -- --list | rg 'dev_f_22(_|:|$)'`
+(integration pins in `tests/it/`) and `cargo test --all-features --lib -- --list | rg 'dev_f_22(_|:|$)'`
+(unit pins in `src/`). `--all-features` keeps the modules behind `fake-host` (`share`, `publish`)
+and `fake-claude` (`scripted_preview`, which also needs a debug build on Unix) in the list. A
+`// DEV-F-<n> (part): checks ...; not ...` line above a test says what it leaves to the other pins
+of that id. Run one pin by the name the list printed: `cargo test --all-features --test it --
+--include-ignored --exact <name>` (or `--lib`); a slow pin (`#[ignore = "slow: ..."]`) that needs
+the real host runs as `cargo build -p watane-host && WATANE_BIN=$PWD/../target/debug/watane cargo
+test --all-features --test it -- --include-ignored --exact <name>`, and without
+`--include-ignored` it does not run at all.

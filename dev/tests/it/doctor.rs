@@ -69,7 +69,9 @@ fn codes(v: &Value) -> Vec<&str> {
         .collect()
 }
 #[test]
-fn ac1_complete_machine_reports_environment() {
+fn ac1_complete_machine_reports_environment_dev_f_30() {
+    // DEV-F-30 (part): checks that a complete machine reports the toolchain, the target, the
+    // allowlist, `watane` and the home host; not a gap.
     let m = Machine::new();
     let v = report(&mut m.command(), 0);
     assert_eq!(v["command"], "doctor");
@@ -206,6 +208,8 @@ fn regress_s16_missing_vendor_says_missing() {
 }
 #[test]
 fn ac4_all_gaps_reported_in_order_dev_f_30() {
+    // DEV-F-30 (part): checks that a missing toolchain, allowlist and `watane` are each
+    // reported, in order, with a fix; not the target gap or what the fix says.
     let m = Machine::new();
     let v = report(&mut m.gaps(), 3);
     assert_eq!(
@@ -220,7 +224,9 @@ fn ac4_all_gaps_reported_in_order_dev_f_30() {
     }
 }
 #[test]
-fn ac5_missing_target_retains_toolchain_without_running_cargo() {
+fn ac5_missing_target_retains_toolchain_without_running_cargo_dev_f_30() {
+    // DEV-F-30 (part): checks that a missing target is reported with the command
+    // `rustup target add wasm32-wasip2`; not the other gaps.
     let m = Machine::new();
     let root = m.temp.path();
     fs::create_dir(root.join("bin")).unwrap();
