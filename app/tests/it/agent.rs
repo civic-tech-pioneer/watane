@@ -370,7 +370,7 @@ fn question(folder: &str) -> String {
 #[test]
 #[ignore = "slow: the real app, host and fake claude: the consent view, a returned call, deny and approve"]
 fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts_app_f_82() {
-    // APP-F-82 (part): checks the workspace question, not ChatGPT-plan or toolset questions.
+    // APP-F-82 (part): checks the workspace question with a profile, not its no-profile wording or ChatGPT-plan and toolset questions.
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
     let (_dir, folder) = new_folder();

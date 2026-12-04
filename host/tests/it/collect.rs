@@ -62,7 +62,7 @@ fn has_key(home: &Path, slug: &str, key: &str) -> bool {
 
 #[test]
 fn ac1_s36_collect_joins_granted_subscribers_in_name_order_host_f_46() {
-    // HOST-F-46 (part): checks granted subscribers in order, not skipping a disabled subscriber.
+    // HOST-F-46 (part): checks granted subscribers in order, not skipping a disabled subscriber or that all answers stay inside the collector's call.
     let home = tempfile::tempdir().unwrap();
     let host = install(
         home.path(),
