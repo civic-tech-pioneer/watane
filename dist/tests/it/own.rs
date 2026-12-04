@@ -24,7 +24,7 @@ fn ac6_own_refuse_set_name_dist_f_6() {
 #[test]
 fn ac7_own_request_set_name_dist_f_5_dist_f_7_dist_f_8() {
     // DIST-F-5 (part): checks approval of a profile, not every statement kind.
-    // DIST-F-7 (part): checks profile kind, channel and name, not release size/source.
+    // DIST-F-7 (part): checks profile kind, channel and name, not release size/source or list, include, unlist and withdraw requests.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
     let dist = Dist::open(
@@ -173,7 +173,7 @@ fn ac2_own_request_publish_dist_f_7_dist_f_11() {
     // DIST-F-7 (part): checks the release request's body, size and source;
     // the withdraw statement's sign request is not checked.
     // DIST-F-11 (part): checks a release body is appended, not its name or
-    // package id against independently computed expected values.
+    // version or package id against independently computed expected values.
     for source in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let c = Arc::new(RecordingConfirm::new([Decision::Approve]));

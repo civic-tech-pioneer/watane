@@ -111,7 +111,7 @@ fn resume(host: &Arc<Host>, s: &TestStream) {
 
 #[test]
 fn ac1_s48_a_failed_batch_is_redelivered_once_with_the_same_numbers_host_f_57() {
-    // HOST-F-57 (part): checks redelivery with the same numbers, not the 256-item or 1 MiB batch caps.
+    // HOST-F-57 (part): checks numbering from 1 and in-order delivery to one consumer, not the 256-item or 1 MiB batch caps.
     let env = Env::relay();
     let s = test_stream(&env.host);
     assert_eq!(s.id().len(), 32);
@@ -158,7 +158,7 @@ fn ac1_s48_a_second_failure_ends_the_stream_consumer_failed() {
 
 #[test]
 fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure_host_f_59() {
-    // HOST-F-59 (part): checks defer and resume, not the five-minute backstop, dropped writes, producer end while deferred, or drops on gone, lagging and cancel.
+    // HOST-F-59 (part): checks defer and resume; siblings check the five-minute backstop and dropped writes; producer end while deferred and drops on gone, lagging, cancel or consumer-failed remain unchecked here.
     let env = Env::relay();
     let s = test_stream(&env.host);
     defer_first(&env.host, &s, b"a");
@@ -266,7 +266,7 @@ fn ac2_s49_a_deferred_calls_pushes_and_writes_are_gone() {
 
 #[test]
 fn ac3_s50_the_257th_push_is_full_and_the_lag_clock_ends_the_stream_host_f_60() {
-    // HOST-F-60 (part): checks the 256-item limit and lag clock, not the 4 MiB limit, a deferring consumer, or notification of both sides.
+    // HOST-F-60 (part): checks the 256-item limit and lag clock; siblings check 4 MiB and a deferring consumer; notification of both sides remains unchecked here.
     let env = Env::relay();
     let clock = TestClock::new();
     env.host.set_test_clock(clock.clone());

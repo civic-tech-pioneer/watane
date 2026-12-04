@@ -146,9 +146,9 @@ fn ac1_s28_off_by_default_and_publish_app_f_50_app_f_51() {
 #[test]
 #[ignore = "slow: only it proves the watane-node CLI side of S29: its printed short key, `status`, and exit 1 `declined` (builds watane-node)"]
 fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
-    // APP-F-55 (part): checks role, expiry and removal, not the removal question or all row fields.
     // APP-F-52 (part): checks pairing flow, not code, copy button or validity display.
-    // APP-F-55 (part): checks a paired machine, not all row fields.
+    // APP-F-53 (part): checks the short key and role in the question, approve, and closing as a no, not deny, quit or the timeout.
+    // APP-F-55 (part): checks the paired machine listed and online, not the row's other fields, role change, expiry or removal.
     let home = tempfile::tempdir().unwrap();
     let full = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
@@ -291,6 +291,7 @@ fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
 
 #[test]
 fn ac4_s31_role_expiry_and_removal_app_f_55() {
+    // APP-F-55 (part): checks role change, expiry and removal on the anchor, not the removal question or the row's short key, this-machine/anchor, online, last-seen or last-pulled text.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
