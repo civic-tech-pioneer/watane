@@ -1,6 +1,6 @@
-//! S322: what a dial that went past a stale address leaves behind: no second
-//! endpoint, no connection outside the node's own, the relay slot with the
-//! main endpoint (TECHNICAL 5.10, NET-F-3, NET-F-27).
+//! S322: what a dial leaves behind on the node's one endpoint: no connection
+//! after net off or a rebuild, and the relay slot with the main endpoint
+//! (TECHNICAL 5.10, NET-F-3, NET-F-28).
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use crate::support::*;
@@ -16,8 +16,8 @@ fn quick() -> Limits {
     }
 }
 
-/// AC7: `b` dials `a`, which accepts and never answers. When net turns off, or is rebuilt, no connection under
-/// `b`'s key is left open at `a`.
+/// AC7: `b` dials `a`, which accepts and never answers. When net turns off,
+/// or is rebuilt, no connection under `b`'s key is left open at `a`.
 fn nothing_outlives(rebuild: bool) {
     let a = node(
         MemHoldings::custom(Default::default(), None, true),
@@ -90,24 +90,25 @@ fn nothing_outlives(rebuild: bool) {
 /// AC7: net turned off closes every connection the dial made.
 /// Requirements: NET-F-3.
 #[test]
-fn ac7_net_off_closes_every_connection_of_a_dial_past_a_stale_address() {
+fn ac7_net_off_closes_every_connection_a_dial_made() {
     nothing_outlives(false);
 }
 
 /// AC7: a rebuild (`set_options`) closes them too.
 /// Requirements: NET-F-3.
 #[test]
-fn ac7_a_rebuild_closes_every_connection_of_a_dial_past_a_stale_address() {
+fn ac7_a_rebuild_closes_every_connection_a_dial_made() {
     nothing_outlives(true);
 }
 
-/// AC8 (S317's `adv_s317` scenario, F2.1; the flake #379): `b`'s dial of a moved `a`, as the
-/// relay slot of the relay slot of `b`'s key with `b`'s one
-/// endpoint, so a third party that reaches `b` through the relay only gets a
-/// connection. It waits on `b`'s link to `a`, not on a fixed time.
+/// AC8 (S317's `adv_s317` scenario, F2.1; the flake #379): `b`'s keeper
+/// reaches a moved `a` through the relay (`a`'s old address answers nobody),
+/// and the relay slot of `b`'s key stays with `b`'s one endpoint, so a third
+/// party that reaches `b` through the relay only gets a connection. It waits
+/// on `b`'s link to `a`, not on a fixed time.
 /// Requirements: NET-F-27, NET-F-28.
 #[test]
-fn ac8_a_dial_past_a_stale_address_leaves_the_relay_slot_to_the_main_endpoint() {
+fn ac8_a_dial_of_a_moved_machine_through_the_relay_leaves_the_relay_slot_to_the_main_endpoint() {
     let a = node(
         MemHoldings::custom(Default::default(), None, true),
         Some(quick()),
@@ -202,6 +203,6 @@ fn ac8_a_dial_past_a_stale_address_leaves_the_relay_slot_to_the_main_endpoint() 
         ep.close().await;
         out
     });
-    outcome.expect("b cannot be reached through the relay after its dial past the stale address");
+    outcome.expect("b cannot be reached through the relay after its dial of a through the relay");
     drop(b_net);
 }
