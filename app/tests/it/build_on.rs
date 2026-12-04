@@ -208,7 +208,7 @@ mod windows {
         );
     }
     #[test]
-    fn ac5_s23_provider_first_then_pick_and_deny() {
+    fn ac5_s23_provider_first_then_pick_and_deny_app_f_41() {
         let mut f = Fixture::new(true);
         let first = f.eve();
         let app = start(first.path());
@@ -312,7 +312,7 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn ac7_s25_origin_and_derived_mods() {
+    fn ac7_s25_origin_and_derived_mods_app_f_42() {
         let alice = Publisher::new("Alice");
         let reading = alice.dist.publish(update_package("0.1.0", false)).unwrap();
         let carol = Publisher::new("Carol");

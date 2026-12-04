@@ -175,7 +175,7 @@ fn is_id(v: &Value) -> bool {
 }
 
 #[test]
-fn ac1_s40_mods_lists_every_mod_in_order_with_literal_json() {
+fn ac1_s40_mods_lists_every_mod_in_order_with_literal_json_host_f_49() {
     let w = World::standard();
     let mods = w.manager("api.mods", json!({}));
     let names: Vec<_> = mods
@@ -224,7 +224,7 @@ fn ac1_s40_without_the_grant_mods_fails_not_granted() {
 }
 
 #[test]
-fn ac2_s41_reductions_tell_the_app_then_act() {
+fn ac2_s41_reductions_tell_the_app_then_act_host_f_50() {
     let w = World::standard();
     assert_eq!(
         w.manager("api.disable", json!({"local":"counter"})),
@@ -384,7 +384,7 @@ fn ac5_s82_manager_component_exports_open_page() {
 }
 
 #[test]
-fn ac3_s42_a_request_is_pending_then_decided_by_the_app() {
+fn ac3_s42_a_request_is_pending_then_decided_by_the_app_host_f_51() {
     let w = World::standard();
     let grant = w.recs_call_grant();
     w.manager("api.withdraw", json!({"local":"recs","grant":grant}));
@@ -435,7 +435,7 @@ fn counter_copy() -> tempfile::TempDir {
 }
 
 #[test]
-fn ac4_s43_an_install_that_a_manager_asked_is_always_asked() {
+fn ac4_s43_an_install_that_a_manager_asked_is_always_asked_host_f_52() {
     let w = World::standard();
     let copy = counter_copy();
     bump(copy.path(), "// S43 first change\n");
@@ -515,7 +515,7 @@ fn ac5_s44_one_request_at_a_time() {
 }
 
 #[test]
-fn ac6_s45_losing_the_grant_denies_a_pending_request_and_drops_its_future() {
+fn ac6_s45_losing_the_grant_denies_a_pending_request_and_drops_its_future_host_f_53() {
     let w = World::standard();
     let id = w.manager("api.request-enable", json!({"local":"counter"}));
     assert_eq!(id["err"]["code"], "bad_request");
@@ -538,7 +538,7 @@ fn ac6_s45_losing_the_grant_denies_a_pending_request_and_drops_its_future() {
 }
 
 #[test]
-fn ac7_s46_a_failed_call_reduces_nothing() {
+fn ac7_s46_a_failed_call_reduces_nothing_host_f_54() {
     let w = World::standard();
     assert_eq!(
         w.call(
@@ -561,7 +561,7 @@ fn ac7_s46_a_failed_call_reduces_nothing() {
 }
 
 #[test]
-fn ac8_s47_a_preview_refuses_requests_but_reduces() {
+fn ac8_s47_a_preview_refuses_requests_but_reduces_host_f_55() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(&[fixture("manager"), fixture("counter")], 0)

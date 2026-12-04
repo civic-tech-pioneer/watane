@@ -73,7 +73,7 @@ fn stand_in_browser(app: &App) -> String {
 
 #[test]
 #[ignore = "slow: the installed webview command and callback change the visible Settings account"]
-fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings() {
+fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let issuer = issuer::Issuer::start();
     let home = tempfile::tempdir().unwrap();
@@ -179,7 +179,7 @@ fn fake_claude(directory: &Path, version: &str) -> PathBuf {
 
 #[test]
 #[ignore = "slow: the installed webview command connects the picker and the visible Settings choice"]
-fn ac3_s61_claude_picker_refuses_old_version_and_keeps_valid_choice() {
+fn ac3_s61_claude_picker_refuses_old_version_and_keeps_valid_choice_app_f_85() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let bin = tempfile::tempdir().unwrap();
@@ -368,7 +368,7 @@ fn question(folder: &str) -> String {
 
 #[test]
 #[ignore = "slow: the real app, host and fake claude: the consent view, a returned call, deny and approve"]
-fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts() {
+fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts_app_f_82() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
     let (_dir, folder) = new_folder();
@@ -398,7 +398,7 @@ fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts() {
 
 #[test]
 #[ignore = "slow: the real app, host and fake claude: the details, the switch and the next ask"]
-fn s60_consent_in_the_details_and_its_withdrawal() {
+fn s60_consent_in_the_details_and_its_withdrawal_app_f_83_app_f_84() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
     let (_dir, folder) = new_folder();

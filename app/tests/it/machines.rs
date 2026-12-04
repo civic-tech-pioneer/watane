@@ -105,7 +105,7 @@ fn fetched(app: &App, reference: &Value, expected: &[u8]) {
 }
 
 #[test]
-fn ac1_s28_off_by_default_and_publish() {
+fn ac1_s28_off_by_default_and_publish_app_f_50_app_f_51() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     let view = machines(&app);
@@ -143,7 +143,7 @@ fn ac1_s28_off_by_default_and_publish() {
 
 #[test]
 #[ignore = "slow: only it proves the watane-node CLI side of S29: its printed short key, `status`, and exit 1 `declined` (builds watane-node)"]
-fn ac2_s29_pair_full_deny_and_spent_code() {
+fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
     let home = tempfile::tempdir().unwrap();
     let full = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
@@ -197,7 +197,7 @@ fn ac2_s29_pair_full_deny_and_spent_code() {
 }
 
 #[test]
-fn ac3_s30_join_light_and_refuse_used_identity() {
+fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
@@ -284,7 +284,7 @@ fn ac3_s30_join_light_and_refuse_used_identity() {
 }
 
 #[test]
-fn ac4_s31_role_expiry_and_removal() {
+fn ac4_s31_role_expiry_and_removal_app_f_55() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
@@ -397,7 +397,7 @@ fn ac4_s31_role_expiry_and_removal() {
 }
 
 #[test]
-fn ac5_s32_relay_dht_consent_and_persistence() {
+fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     let url = "https://relay.example.org/";
@@ -441,7 +441,7 @@ fn ac5_s32_relay_dht_consent_and_persistence() {
 }
 
 #[test]
-fn ac7_s34_light_search_install_runs_mod() {
+fn ac7_s34_light_search_install_runs_mod_app_f_59() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let full = start(a.path());
@@ -486,7 +486,7 @@ fn ac7_s34_light_search_install_runs_mod() {
 }
 
 #[test]
-fn ac9_s36_no_net_routes() {
+fn ac9_s36_no_net_routes_app_f_61() {
     let api = include_str!("../../src/api.rs");
     for route in api.split(".route(").skip(1) {
         let path = route.trim_start().split('"').nth(1).unwrap();
@@ -497,7 +497,7 @@ fn ac9_s36_no_net_routes() {
 }
 
 #[test]
-fn ac6_s33_corrupt_full_machine_and_no_path_name_causes() {
+fn ac6_s33_corrupt_full_machine_and_no_path_name_causes_app_f_58() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let full = start(a.path());
@@ -609,7 +609,7 @@ fn ac6_s33_corrupt_full_machine_and_no_path_name_causes() {
 }
 
 #[test]
-fn ac8_s35_restore_confirm_machine_hint_and_next_sequence() {
+fn ac8_s35_restore_confirm_machine_hint_and_next_sequence_app_f_60() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
