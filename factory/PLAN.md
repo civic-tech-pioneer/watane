@@ -50,7 +50,6 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
-- S312 R2.2 (Door H, asked 2026-12-03 10:27 UTC): a mod granted a picked folder can write files that other programs run (git config and hooks, build scripts), and that code runs as you. Options: A (rec) the picker offers only a new, empty folder it makes for the mod, naming the small residual risk; B any folder, naming the risk and dropping "identity, account files" from Protected; C B plus a host deny list of run-on-open paths (never complete). Blocks S312's merge. Since the R3.1 cut (2026-12-03) it no longer blocks S312: it opens the folder-grant design follow-up (from `spec/design/grants/FOLDER-DRAFT.md`).
 
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
@@ -86,6 +85,9 @@ that subsystem's next slice a test-cost slice.
 
 ## Human answers
 
+- **2026-12-04 ~17:45 CET, the human (relayed by the sync session): S312 R2.2 folder grant is A.** "A should be the default indeed." The picker makes a new, empty folder for the mod, and the folder-grant follow-up goes ahead on A. A wider choice (B or C) can come later as an option that is off by default.
+- **2026-12-04 ~17:45 CET, the human (relayed by the sync session): #380 gets the cheap narrowing.** "What's the action point? It seems you took the right path here." Drop an address that answered with the wrong key from `addrs` and from `book.json`. No iroh patch (c) and no second endpoint (d) for now. Come back only if the narrowing does not cure it.
+- **2026-12-04 ~17:45 CET, the human (relayed by the sync session): ST5 needs no slots; slots stays parked.** "Ratings / Rankings / Deliberation _all_ are made to support multiple people and agents. You don't need slots for a use case of multiple people." On adopting slots: "No. Thanks. Not needed for now." ST5's several-people demo runs on rating, ranking or deliberation, and the ledger re-traces it without P19. The signing path (A, B or C) is still unanswered: the sync session asks it again, framed without slots, so no deputy asks it.
 - **2026-12-03 ~08:00 CET, the human (in the sync session): the vault/gateway design #328 "Looks good to me".** Merged 07:00Z by the sync session (squash). The hold on judge-key and secret-handling work (2026-12-01 vault answer) is lifted: the vault and gateway are the design to build on. Ledger: collective-stack ST7.
 - **2026-12-03 ~08:00 CET, the human: claude-plugin #24 (proportional security test before asking) and #25 (requirement trace) "Let's go".** Both merged 07:00Z (plugin 0.1.20; #25's version conflict with #24 resolved, spec-trace test passes).
 - **2026-12-03 ~08:00 CET, the human, on the real-Jev probe: "It is stored in my environment variables"** (`TYPESAFE_API_KEY` on the Mac). The app does not read it: the key goes in the Judge key section of System One's manager page (app TECHNICAL 19.4), origin `https://api.typesafe.ai`, in the human's own app (`~/.watane`, no mods installed). Agents never type the key. The deputy installs System One in that app and tells the human when the section is there; the human pastes the key (e.g. after `printenv TYPESAFE_API_KEY | pbcopy`).
