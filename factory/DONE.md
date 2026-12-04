@@ -180,3 +180,18 @@ Constraints: no behaviour change; a test is renamed only to name its id, never w
 spec-check: not run (no spec text changes).
 
 Done 2026-12-04 (PR #385, 61a46b85): pkg, install and dev tests name the requirement ids they check; ids with only part pinned are marked `part` with what is missing, and the PR lists those with no behaviour. Fixes none in full (Refs #365 #369 #362). Builder Codex, reviewer Claude; 2 rounds (5/7, 0/3). Polish #386. About 1 h 45 min in flight.
+
+### S357 watane upkeep: app, dist, host and spec ids pinned (upkeep lane)
+
+Sketched 2026-12-04 14:12 UTC by Deputy Paper. Upkeep lane; exempt from the size rule. Builder codex (rule 3: S355 codex, S356 claude), reviewer claude.
+Outcomes (each issue's check):
+1. #361: each APP-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why.
+2. #363: the same for each DIST-F id.
+3. #364: the same for each HOST-F id.
+4. #370: the same for each id of spec/FUNCTIONAL.
+5. #386: the S350 review r2 polish: each `part` clause it lists names its gap, DEV-F-52's doctor half is pinned, and dev/TECHNICAL.md cites a test that exists.
+Touches: `app/`, `dist/`, `host/`, `spec/` tests; `install/` and `dev/` test clauses only for #386; `dev/TECHNICAL.md` one citation. No interface changes; nothing else in flight in watane.
+Constraints: as S350: no behaviour change; a test is renamed only to name its id, never weakened; a pin that covers only part of an id is marked `part` with what is missing. An issue closes with `Fixes #<n>` only when every one of its ids is pinned, else `Refs #<n>`. Leaves out #380 (waiting on the human) and the ids S350 left partial (#362, #365, #369 stay open and carry them).
+spec-check: not run (one citation fix, no requirement text changes).
+
+Done 2026-12-04 (PR #388, rebase-merged 21:30 UTC): a maker's coding agent can trace the app, dist, host and spec ids S357 pinned to tests by name, and each (part) clause says what the test leaves out (#386 corrections). Scope cut mid-slice to this branch's pins; the rest stays in #361 #363 #364 #370. Builder Codex, reviewer Claude, 3 rounds (4/6, 2/9, 0/6). Polish #395. About 8 h in flight, part of it a 2 h GitHub outage.

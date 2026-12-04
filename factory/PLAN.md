@@ -16,19 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S357 watane upkeep: app, dist, host and spec ids pinned (upkeep lane)
-
-Sketched 2026-12-04 14:12 UTC by Deputy Paper. Upkeep lane; exempt from the size rule. Builder codex (rule 3: S355 codex, S356 claude), reviewer claude.
-Outcomes (each issue's check):
-1. #361: each APP-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why.
-2. #363: the same for each DIST-F id.
-3. #364: the same for each HOST-F id.
-4. #370: the same for each id of spec/FUNCTIONAL.
-5. #386: the S350 review r2 polish: each `part` clause it lists names its gap, DEV-F-52's doctor half is pinned, and dev/TECHNICAL.md cites a test that exists.
-Touches: `app/`, `dist/`, `host/`, `spec/` tests; `install/` and `dev/` test clauses only for #386; `dev/TECHNICAL.md` one citation. No interface changes; nothing else in flight in watane.
-Constraints: as S350: no behaviour change; a test is renamed only to name its id, never weakened; a pin that covers only part of an id is marked `part` with what is missing. An issue closes with `Fixes #<n>` only when every one of its ids is pinned, else `Refs #<n>`. Leaves out #380 (waiting on the human) and the ids S350 left partial (#362, #365, #369 stay open and carry them).
-spec-check: not run (one citation fix, no requirement text changes).
-
 ### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
 Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
 1. When a dial to a machine meets another node at one of its known addresses (the identity check fails), that address is dropped from the machine's `addrs` and from `book.json`. The next direct dial to the machine no longer meets the squatter. NET-F-27, the narrowing part.
@@ -158,6 +145,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-04 (Deputy Scissors, rung 1) S357 r3: the user-sim REJECTED line (HOST-F-59 comment clause only) graded polish as the lead did; merged on 0/6, polish #395. S357's scope cut to the #386 corrections and this branch's pins (Scissors' earlier ruling, PR comment 'Deputy ruling'): the ids still open stay in #361 #363 #364 #370.
 - S322 (Scissors, 2026-12-04): #380 (stale-address dial, NET-F-27) cut at round 1; this was the fourth failed attempt at the same mechanism. Root cause: iroh 1.4.1 sends the first Initial to every known address, and no public API drops a path. Two tests stay ignored, and net 5.10 has a 'Known gap (#380)' paragraph. The next step (patch iroh, or a dial-only endpoint, plus dropping addresses that a wrong key answered) goes to the human. Undo: that slice.
 - S317 CUT (Paper, 2026-12-03): fallback dial cut at review round 3 (three rounds in one mechanism). client.rs stays as on main, the stale-address guard is ignored, and the gap is in #380.
 - S319 R1.1, R1.2, R2.2 accepted (Paper, 2026-12-03): the preview pid writer is not protected (spec 6); the manage.grant followed-keys case follows the A2 precedent (host 6.10); the pid reuse race needs a same-user attacker.
