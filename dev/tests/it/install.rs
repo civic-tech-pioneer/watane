@@ -7,6 +7,8 @@ use std::process::Command;
 
 #[test]
 fn ac1_no_host_precedes_pipeline_dev_f_34() {
+    // DEV-F-34 (part): does not check publish without a host.
+
     let home = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
         .current_dir(home.path())
@@ -187,7 +189,7 @@ mod fake {
     }
     #[cfg(unix)] // Uses a POSIX symlink fixture.
     #[test]
-    fn ac1_install_result_home_matches_explicit_and_default_symlink_dev_f_33() {
+    fn ac1_install_result_home_matches_explicit_and_default_symlink() {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().join("home");
         let alias = root.path().join("alias");
@@ -239,7 +241,9 @@ mod fake {
     }
 
     #[test]
-    fn ac3_declined() {
+    fn ac3_declined_dev_f_33() {
+        // DEV-F-33 (part): does not check the successful host answer.
+
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         fs::write(home.path().join("fake.json"), r#"{"answer":"decline"}"#).unwrap();
@@ -353,7 +357,9 @@ mod fake {
         assert!(!next.contains('<'), "{next}");
     }
     #[test]
-    fn ac4_page_only_result_and_failed_pipeline() {
+    fn ac4_page_only_result_and_failed_pipeline_dev_f_33() {
+        // DEV-F-33 (part): does not check dependency ordering.
+
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         let (_host, ready) = start(home.path(), "--home");
@@ -389,7 +395,9 @@ mod fake {
     }
     #[test]
     #[ignore = "slow: builds and tests two dependent Rust mods before installing them"]
-    fn ac4_provider_order_result_and_failed_pipeline() {
+    fn ac4_provider_order_result_and_failed_pipeline_dev_f_33() {
+        // DEV-F-33 (part): does not check a participant decline.
+
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         let (_host, ready) = start(home.path(), "--home");

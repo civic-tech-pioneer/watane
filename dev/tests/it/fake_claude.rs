@@ -174,6 +174,8 @@ fn ac1_version_default_and_from_script() {
 
 #[test]
 fn ac2_default_script_over_pipes_dev_f_50() {
+    // DEV-F-50 (part): does not check flag refusal or recorded stdin.
+
     let f = Folder::new(DEFAULT);
     let mut s = f.start(&[
         "--tools=Read,Grep",
@@ -254,7 +256,9 @@ fn ac2_script_overrides_and_hooks() {
 }
 
 #[test]
-fn ac3_missing_and_forbidden_arguments_exit_64() {
+fn ac3_missing_and_forbidden_arguments_exit_64_dev_f_50() {
+    // DEV-F-50 (part): does not check protocol replies.
+
     let f = Folder::new("{}");
     for missing in fixed() {
         let args: Vec<String> = fixed().into_iter().filter(|a| *a != missing).collect();
@@ -293,7 +297,9 @@ fn ac3_missing_and_forbidden_arguments_exit_64() {
 }
 
 #[test]
-fn ac4_log_holds_arguments_environment_and_stdin_in_order() {
+fn ac4_log_holds_arguments_environment_and_stdin_in_order_dev_f_50() {
+    // DEV-F-50 (part): does not check protocol replies.
+
     let f = Folder::new(DEFAULT);
     let mut s = f.start(&["--tools=Read"]);
     s.initialize(false);
@@ -631,7 +637,9 @@ impl Drop for Serve {
 
 #[test]
 #[ignore = "slow: full serve pipeline: the spawned host gets --fake-claude"]
-fn ac7_serve_passes_the_flag_to_the_host() {
+fn ac7_serve_passes_the_flag_to_the_host_dev_f_52() {
+    // DEV-F-52 (part): does not check the doctor warning when the fake is missing.
+
     let s = Serve::new();
     let v = s.serve(None);
     let p = Serve::preview(&v);

@@ -177,7 +177,7 @@ fn ac3_rules_wit_byte_and_nesting_limits() {
 }
 
 #[test]
-fn ac3_rules_wit_contracts_pkg_f_8() {
+fn ac3_rules_wit_contracts() {
     for world in [
         "package mods:hello@0.1.0;",
         "package mods:hello@0.1.0; world a {} world b {}",
@@ -524,7 +524,9 @@ fn ac3_identity_package_line_is_in_world_file_pkg_f_4() {
 }
 
 #[test]
-fn ac2_mod_toml_additional_schema_and_origin() {
+fn ac2_mod_toml_additional_schema_and_origin_pkg_f_25() {
+    // PKG-F-25 (part): does not check a release body carrying the read origin.
+
     let dir = temporary("hello");
     let good = "name = 'Hello'\nsummary = 'Says hello.'\n";
     for extra in [

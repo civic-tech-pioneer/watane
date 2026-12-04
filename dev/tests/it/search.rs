@@ -100,7 +100,9 @@ fn search(home: &Path, args: &[&str]) -> (i32, Value) {
 }
 
 #[test]
-fn s33_results_pass_through() {
+fn s33_results_pass_through_dev_f_37() {
+    // DEV-F-37 (part): does not check query filters.
+
     let home = tempfile::tempdir().unwrap();
     let answer = json!({"indexes":2,"results":[
         {"release":"key/reading@0.1.0", "publisher":{"key":"key","name":"Alice"},
@@ -173,6 +175,8 @@ fn s34_no_index_next() {
 
 #[test]
 fn ac1_words_empty_query_filters_and_environment_home_dev_f_37() {
+    // DEV-F-37 (part): does not check the verified result passthrough.
+
     let home = tempfile::tempdir().unwrap();
     let _host = start(home.path());
     for (n, args, text, publisher, interface) in [

@@ -43,6 +43,8 @@ fn ac1_release_golden_pkg_f_20() {
 }
 #[test]
 fn ac2_grants_and_origin_golden_pkg_f_25() {
+    // PKG-F-25 (part): does not check reading origin from mod.toml or deriving a release from it.
+
     let mut r = literal();
     let provider = Provider {
         slug: "reading-list".parse().unwrap(),

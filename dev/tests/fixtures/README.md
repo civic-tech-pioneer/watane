@@ -46,7 +46,7 @@ named `hello` (the word `probe` becomes the slug).
 
 The builder maps the cache, vendor and toolchain paths (`--remap-path-prefix`), sets
 `codegen-units=1` and no debug info, so one source gives the same `logic.wasm` in any folder.
-The slow test `builder::ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm`
+The slow test `builder::ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm_dev_f_16`
 builds the template in two folders with two caches and compares the bytes. A committed fixture
 `logic.wasm` is rebuilt only when its source changes.
 

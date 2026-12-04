@@ -21,7 +21,7 @@ and no way to message the product owner. Everything below holds, with these chan
   `factory/check.sh <task> <commit before its first run>` in its worktree, and treat the result
   as section 2, step 2. Nothing waits on the Mac: no `IMPL` commits.
 - Per-task worktrees: `cp -R`, not `cp -c -R`.
-- Not run here: `front` tests and `ac6_build_with_network_denied` (macOS only). Put them in the
+- Not run here: `front` tests and `ac6_build_with_network_denied_dev_f_5_dev_f_12` (macOS only). Put them in the
   report as `not run (cloud)`; the product owner runs them after the merge.
 - Rebase on `origin/main` (`git fetch` first).
 - Reports go through git. Push your work to `slice/<id>`, or to the branch this session was

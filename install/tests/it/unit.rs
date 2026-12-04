@@ -1461,7 +1461,10 @@ fn unit_status_and_usage() {
 /// quarantine step, the command line tools, the toolchain commands for each state, and the
 /// installer URL quoted for a shell.
 #[test]
-fn unit_what_the_end_of_an_install_says() {
+fn unit_what_the_end_of_an_install_says_inst_f_14_inst_f_26() {
+    // INST-F-14 (part): does not check the downloaded program paths in a whole run.
+    // INST-F-26 (part): does not check the command line tools decision in a whole run.
+
     let fx = Fx::new();
     let end = |shell: &str, path: &str, extra: &str| {
         format!("RELEASE=0.1.0; UPGRADED=0; TC_OK=1; {extra} SHELL='{shell}'; {path}; final_output")
@@ -1633,7 +1636,7 @@ fn unit_detect_toolchain_states() {
 /// is reported, `--no-toolchain` skips the offer, and with no terminal to ask on nothing is
 /// installed whatever a variable or a flag says; each prints the commands to run later.
 #[test]
-fn unit_toolchain_step_never_installs_without_a_typed_yes() {
+fn unit_toolchain_step_never_installs_without_a_typed_yes_inst_f_10_inst_f_12() {
     let fx = Fx::new();
     fx.add_rustup(true);
     let with = outside(&fx, "sysroot_with");

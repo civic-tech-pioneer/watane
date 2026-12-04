@@ -163,7 +163,14 @@ const XCODE_LINES: [&str; 2] = [
 /// the shell, and that with no terminal nothing answers the toolchain offer (not a variable that
 /// names a file of answers either): the commands to run later name the installer's URL.
 #[test]
-fn inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_14_inst_f_15_inst_f_16() {
+fn inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_5_inst_f_6_inst_f_10_inst_f_14_inst_f_15_inst_f_16_inst_f_23()
+ {
+    // INST-F-3 (part): does not check a mismatched checksum refuses all writes.
+    // INST-F-5 (part): does not check root refusal or every resolved write path.
+    // INST-F-6 (part): does not check other hosts or personal data in a request.
+    // INST-F-14 (part): does not check every final output state.
+    // INST-F-23 (part): does not check a detached process after exit.
+
     let fx = Fx::new();
     fx.state_write("xcode_missing", "");
     let (k, url) = url_env(&fx);
@@ -242,6 +249,8 @@ fn inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_14_inst_f_15_inst_f_16() {
 /// the receipt.
 #[test]
 fn inst_s5b_flags_status_and_help_inst_f_18() {
+    // INST-F-18 (part): does not check program --version or leftover reporting.
+
     let fx = Fx::new();
     let out = fx.run(&["--toolchain"]);
     assert_eq!(out.code, 1);
@@ -281,7 +290,10 @@ fn inst_s5b_flags_status_and_help_inst_f_18() {
 /// silicon (exit 2), root (exit 1: step 2 of `main`, which only a whole run reaches), a tool that
 /// is missing (exit 2) and a version that is a path (exit 1, even from the environment).
 #[test]
-fn inst_s20_s21_s26_the_run_refuses_before_it_fetches_inst_f_5_inst_f_7() {
+fn inst_s20_s21_s26_the_run_refuses_before_it_fetches_inst_f_5_inst_f_7_inst_f_17() {
+    // INST-F-5 (part): does not check the normal install write set.
+    // INST-F-17 (part): does not check every failure class.
+
     let fx = Fx::new();
     fx.state_write("uname_s", "Linux");
     fx.state_write("uname_m", "x86_64");
@@ -359,7 +371,10 @@ fn inst_s20_s21_s26_the_run_refuses_before_it_fetches_inst_f_5_inst_f_7() {
 /// and a download that fails with exit 3 and curl's reason, each with nothing installed and no
 /// temporary folder left. The checks themselves are `unit::unit_verify_archive_needs_one_matching_line`.
 #[test]
-fn inst_s8_s10_a_bad_sum_and_a_failed_download_inst_f_4() {
+fn inst_s8_s10_a_bad_sum_and_a_failed_download_inst_f_3_inst_f_4_inst_f_17() {
+    // INST-F-3 (part): does not check a successful checksum before writes.
+    // INST-F-17 (part): does not check the other refusal classes.
+
     let fx = Fx::new();
     fx.rel.put(&archive(), b"not the archive".to_vec());
     let out = fx.run(&[]);
@@ -436,6 +451,9 @@ fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
 #[test]
 fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
     let (fx, named, other) = s27_start();
+    fs::create_dir_all(fx.home.join(".rustup")).unwrap();
+    fs::create_dir_all(fx.home.join(".cargo")).unwrap();
+    fs::create_dir_all(fx.home.join("Library/Caches/watane-dev")).unwrap();
     write_file(&fx.home.join(".watane/marker"), "marker");
     let h = fx.home.display().to_string();
     write_file(&fx.bin("watane.mine"), "mine");
@@ -476,6 +494,10 @@ fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
     assert!(fx.home.join(".watane/marker").is_file());
     assert!(!out.stdout.contains("keep it"));
     assert!(out.has_line("kept: ~/.watane (your home: identity, mods, channels)"));
+    assert!(out.has_line(
+        "kept: ~/.rustup and ~/.cargo (the Rust toolchain; remove with rustup self uninstall)"
+    ));
+    assert!(out.has_line("kept: ~/Library/Caches/watane-dev (maker cache; safe to delete)"));
     // 8.5 rule 2 (`.mine`) and rule 3 (a link inside the install folder to the home)
     assert!(fx.bin("watane.mine").exists());
     let line = "watane install: skipped ~/.local/bin/watane.mine: not a path that watane installs";
@@ -857,11 +879,18 @@ fn inst_s31_every_install_folder_outside_the_home_and_a_link_inside_it() {
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn inst_s2_toolchain_answered_y_inst_f_8_inst_f_9() {
+    // INST-F-8 (part): does not check the default N answer or full offer wording.
+    // INST-F-9 (part): does not check a flag or file attempting to answer yes.
+
     let fx = Fx::new();
     let url = fx.rustup_installer();
     let out = fx.run_pty(&[], &[("WATANE_RUSTUP_URL", &url)], &[("[y/N] ", "y")]);
     assert_eq!(out.code, 0, "{out:?}");
     assert_eq!(out.stdout.matches("[y/N]").count(), 1);
+    assert!(
+        out.stdout.contains("into ~/.rustup and ~/.cargo)? [y/N]"),
+        "{out:?}"
+    );
     assert_eq!(
         fx.state_read("installer.log"),
         "-y --profile minimal --no-modify-path -t wasm32-wasip2\n"
@@ -870,15 +899,19 @@ fn inst_s2_toolchain_answered_y_inst_f_8_inst_f_9() {
     assert_eq!(names(&fx), [".cargo", ".local", ".rustup", "Applications"]);
 }
 
-/// INST-F-12: a complete toolchain needs no offer or installer run.
+/// INST-F-12: a complete toolchain needs no offer or installer run, even with a terminal.
 #[test]
-fn complete_toolchain_needs_no_question_inst_f_12() {
+#[ignore = "slow: needs a pseudo-terminal from script(1)"]
+fn inst_s6_toolchain_complete_inst_f_12() {
     let fx = Fx::new();
     fx.add_rustup(true);
-    let out = fx.run(&[]);
+    let url = fx.rustup_installer();
+    let out = fx.run_pty(&[], &[("WATANE_RUSTUP_URL", &url)], &[]);
     assert_eq!(out.code, 0, "{out:?}");
     assert!(out.has_line("toolchain: ok (rustup, wasm32-wasip2)"));
     assert!(!out.stdout.contains("[y/N]"));
+    assert!(!out.stdout.contains("no terminal to ask on"));
+    assert!(!out.stdout.contains("install the toolchain first"));
     assert_eq!(fx.state_read("installer.log"), "");
 }
 
@@ -948,7 +981,8 @@ fn ac2_toolchain_accepts_mixed_case_yes() {
 /// INST-S-3 and TECHNICAL 3.7: `n` or Enter does not install the toolchain and prints the commands to run later.
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
-fn inst_s3_toolchain_answered_n_inst_f_10_inst_f_11() {
+fn inst_s3_toolchain_answered_n_inst_f_8_inst_f_11() {
+    // INST-F-8 (part): does not check the typed yes answer.
     for answer in ["n", ""] {
         let fx = Fx::new();
         let url = fx.rustup_installer();
@@ -971,7 +1005,9 @@ fn inst_s3_toolchain_answered_n_inst_f_10_inst_f_11() {
 /// INST-S-5 (a) and TECHNICAL 3.1, 3.7: `--no-toolchain` asks nothing, whatever is typed.
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
-fn inst_s5a_no_toolchain_flag_beats_a_typed_y() {
+fn inst_s5a_no_toolchain_flag_beats_a_typed_y_inst_f_9() {
+    // INST-F-9 (part): does not check the successful typed yes path.
+
     let fx = Fx::new();
     let url = fx.rustup_installer();
     let out = fx.run_pty(
@@ -1054,6 +1090,7 @@ fn inst_s16_uninstall_home_deleted_inst_f_22() {
     let fx = uninstall_setup();
     let out = fx.run_pty(&["--uninstall"], &[], &[("keep it: ", "delete")]);
     assert_eq!(out.code, 0, "{out:?}");
+    assert!(out.stdout.contains("It holds your identity and your mods, and cannot be restored without a backup. Type delete"), "{out:?}");
     assert!(!fx.home.join(".watane").exists());
     assert!(out.has_line("deleted: ~/.watane"));
     for other in ["n", "DELETE", "yes"] {
@@ -1882,10 +1919,12 @@ fn inst_s31_uninstall_through_bin_or_applications_linked_to_the_home() {
 
 /// INST-S-34 and TECHNICAL 3.9: the command line tools lines end the output of a run that asked the toolchain
 /// question, for each answer; `xcode-select --install` is never run (the lines themselves are
-/// `unit::unit_what_the_end_of_an_install_says` and the default `inst_s1_fresh_install`).
+/// `unit::unit_what_the_end_of_an_install_says` and the default `inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_5_inst_f_6_inst_f_10_inst_f_14_inst_f_15_inst_f_16_inst_f_23`).
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn inst_s34_command_line_tools_for_each_answer_inst_f_26() {
+    // INST-F-26 (part): does not check every final output state.
+
     for answer in ["y", "n"] {
         let fx = Fx::new();
         fx.state_write("xcode_missing", "");
