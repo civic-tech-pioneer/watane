@@ -27,8 +27,13 @@ fn setup() -> (SearchHome, SearchHome, SearchHome, PackageId) {
     (carol, dave, eve, id)
 }
 #[test]
-fn ac1_provider_from_listing() {
+fn dist_f_50_dist_f_52_provider_from_listing() {
     let (carol, dave, eve, id) = setup();
+    // DIST-F-50 (part): a channel with no record is read from the base that a followed channel's
+    // listing names for its key, and the package is given; the other sources of bases (own,
+    // chosen, listed channels) are checked by the trust-order test.
+    // DIST-F-52: the fetched release comes with the link of its publisher's channel at the base
+    // it was read from, with the slug of the release.
     let got = eve.dist.fetch(&reference(&carol, "ratings")).unwrap();
     assert_eq!(got.package.id(), id);
     assert_eq!(got.link, Some(carol.link(Some("ratings"))));
@@ -66,7 +71,7 @@ fn ac1_provider_from_listing() {
     );
 }
 #[test]
-fn ac2_provider_wrong_channel() {
+fn dist_f_50_provider_wrong_channel() {
     let carol = SearchHome::new("Carol");
     let mallory = SearchHome::new("Mallory");
     let dave = SearchHome::new("Dave");
@@ -84,6 +89,9 @@ fn ac2_provider_wrong_channel() {
     .unwrap();
     dave.dist.list(&wrong, "provider").unwrap();
     eve.dist.follow(&dave.link(None)).unwrap();
+    // DIST-F-50 (part): the channel read from a listed base is verified against the key of the
+    // release: a base that serves another key's channel fails the fetch as `WrongChannel`, with
+    // no package and no head of the other key kept.
     assert!(
         matches!(eve.dist.fetch(&reference(&carol, "ratings")), Err(DistError::WrongChannel { expected, found, .. }) if expected == carol.dist.identity().unwrap() && found == mallory.dist.identity().unwrap())
     );
@@ -102,11 +110,15 @@ fn ac2_provider_wrong_channel() {
     );
 }
 #[test]
-fn ac3_provider_no_hint() {
+fn dist_f_51_provider_no_hint() {
     let carol = SearchHome::new("Carol");
     let dave = SearchHome::new("Dave");
     let eve = SearchHome::new("Eve");
     eve.dist.follow(&dave.link(None)).unwrap();
+    // DIST-F-51: when no base is named for the key, the fetch is refused, the text says that
+    // no followed channel, chosen index or listing names where the key publishes, and no
+    // request is made; a listed base on the local machine is refused the same way, with the
+    // text naming the local address, and gets no request.
     let error = eve.dist.fetch(&reference(&carol, "ratings")).unwrap_err();
     assert!(
         matches!(error, DistError::NotFollowed { channel, local_only: false } if channel == carol.dist.identity().unwrap())
@@ -137,7 +149,7 @@ fn ac3_provider_no_hint() {
     assert_eq!(carol.host.as_ref().unwrap().count(), before);
 }
 #[test]
-fn ac4_provider_trust_order() {
+fn dist_f_50_provider_trust_order() {
     let carol = SearchHome::new("Carol");
     let gil = SearchHome::new("Gil");
     let first = SearchHome::new("First");
@@ -197,6 +209,10 @@ fn ac4_provider_trust_order() {
     for h in &dead {
         h.request_times.lock().unwrap().clear();
     }
+    // DIST-F-50 (part): the base of Dave, the channel of the release that needs it, is tried
+    // before the four dead bases of the chosen index Zed (whose key sorts first), and no dead
+    // base is read; the order among the own, followed and listed channels is not checked, and
+    // the limits and the local-address rule are checked by other tests.
     let got = eve
         .dist
         .fetch_for(
@@ -267,7 +283,7 @@ fn ac5_provider_cap_four() {
     assert_eq!(hosts[4].count(), 0);
 }
 #[test]
-fn ac6_read_link_no_follow() {
+fn dist_f_54_read_link_no_follow() {
     let carol = SearchHome::new("Carol");
     let eve = SearchHome::new("Eve");
     carol
@@ -277,6 +293,10 @@ fn ac6_read_link_no_follow() {
     let bytes = origin_fixture("ratings", "0.2.0", None);
     let id = PackageId::of(&bytes);
     carol.dist.publish(bytes).unwrap();
+    // DIST-F-54: a release read by its link comes verified (the newest `ratings`, not the old
+    // one) with the same link, and Eve's follows file is never created: no follow and no
+    // record, also for a link whose channel is followed. A link with no slug is refused, and a
+    // link of a local address is refused with no request.
     let link = carol.link(Some("ratings"));
     let got = eve.dist.read_link(&link).unwrap();
     assert_eq!(got.package.id(), id);
@@ -304,7 +324,7 @@ fn ac6_read_link_no_follow() {
     assert_eq!(eve.dist.followed().unwrap().len(), 1);
 }
 #[test]
-fn ac7_provider_offline() {
+fn dist_f_50_provider_offline() {
     let (mut carol, dave, eve, id) = setup();
     let reference = reference(&carol, "ratings");
     eve.dist
@@ -312,6 +332,9 @@ fn ac7_provider_offline() {
         .unwrap();
     drop(eve.dist);
     drop(carol.host.take());
+    // DIST-F-50 (part): with every host gone, the release of a provider that was fetched once
+    // comes from the store with no link; the failed read of a channel that holds the release
+    // is checked by the dead-base test below.
     let offline = Dist::open(
         eve.dir.path(),
         std::sync::Arc::new(RecordingConfirm::new([])),
@@ -533,7 +556,7 @@ fn ac1_package_hash_mismatch_stops_provider_fetch() {
 }
 
 #[test]
-fn ac4_cache_hit_no_record_skips_dead_base() {
+fn dist_f_50_cache_hit_no_record_skips_dead_base() {
     let (carol, dave, eve, _id) = setup();
     let reference = reference(&carol, "ratings");
     eve.dist.fetch(&reference).unwrap();
@@ -550,6 +573,9 @@ fn ac4_cache_hit_no_record_skips_dead_base() {
         .unwrap();
     let live = carol.host.as_ref().unwrap();
     let count = live.count();
+    // DIST-F-50 (part): when the stored channel already holds the release, the dead own-listed
+    // base (a failed head read) does not stop the fetch, which also reads the live base; the
+    // limits are not checked here.
     let got = eve
         .dist
         .fetch_for(&reference, Some(&dave.dist.identity().unwrap()))

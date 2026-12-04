@@ -12,7 +12,7 @@ fn entries(d: &Dist, seq: u64) -> Vec<Entry> {
         .collect()
 }
 #[test]
-fn ac3_holder_stored_bytes_and_kept_record_survive() {
+fn dist_f_56_dist_f_57_holder_stored_bytes_and_kept_record_survive() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     alice.set_name("Alice").unwrap();
@@ -35,12 +35,20 @@ fn ac3_holder_stored_bytes_and_kept_record_survive() {
             .id,
         expected[1].id()
     );
+    // DIST-F-56 (part): the heads and the entries come back as the original bytes (compared with
+    // entries read from the publisher's own site files), and a channel with no fork gives no
+    // proof; the fork proof of a forked channel is in the fork-proof test, the package files in
+    // the packages test.
     assert_eq!(bob.entries(&key, 0, 10, usize::MAX).unwrap(), expected);
     assert!(bob.fork(&key).unwrap().is_none());
     assert_eq!(bob.entries(&key, 0, 10, 1).unwrap(), expected[..1]);
     assert!(bob.entries(&key, 0, 0, 1).unwrap().is_empty());
     let h = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(h.path(), fast_options()).unwrap();
+    // DIST-F-57 (part): entries handed as `Kept` are stored, and a refresh, a follow and an
+    // unfollow do not drop the channel; the verification is checked in the fork-proof test (wrong
+    // author) and the gap test, not here: an entry with a changed byte does not decode, so it
+    // never reaches `ingest`.
     assert!(matches!(
         d.ingest(&key, expected.clone(), Reason::Kept),
         Ingested::Stored(1)
@@ -72,7 +80,7 @@ fn ac3_holder_stored_bytes_and_kept_record_survive() {
     assert!(d.channel(&key).unwrap().kept);
 }
 #[test]
-fn ac4_holder_cap_and_asked_channels() {
+fn dist_f_57_holder_cap_and_asked_channels() {
     let h = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(
         h.path(),
@@ -98,6 +106,8 @@ fn ac4_holder_cap_and_asked_channels() {
         ));
     }
     let (k, e) = &channels[2];
+    // DIST-F-57 (part): the keep is bounded by `max_kept`; a channel over it is not stored as
+    // `Kept` and is stored as `Asked` with no record. The verification is not checked here.
     assert!(matches!(
         d.ingest(k, vec![e.clone()], Reason::Kept),
         Ingested::NotWanted
@@ -122,7 +132,7 @@ fn ac4_holder_cap_and_asked_channels() {
     assert!(record["channels"].get(k.to_string()).is_none());
 }
 #[test]
-fn ac5_holder_packages_verify_and_fetch_without_host() {
+fn dist_f_56_dist_f_57_holder_packages_verify_and_fetch_without_host() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let published = alice.publish(fixture("1.0.0", false)).unwrap();
@@ -143,6 +153,10 @@ fn ac5_holder_packages_verify_and_fetch_without_host() {
         } else {
             assert!(d.missing_packages().unwrap().is_empty());
         }
+        // DIST-F-56 (part): the packages of live releases that dist lacks are listed for `Kept`
+        // and not for `Asked`; the stored package files are given by `fetch` and `package_file`.
+        // DIST-F-57 (part): a package whose bytes differ from the release, or that no live release
+        // names, is refused and no file is stored; a package of the release is stored.
         let file = alice.site_dir().join(format!("packages/{id}"));
         let mut bad = std::fs::read(&file).unwrap();
         bad[10] ^= 1;
@@ -177,7 +191,7 @@ fn ac5_holder_packages_verify_and_fetch_without_host() {
     }
 }
 #[test]
-fn ac7_holder_confirm_exact_restored_head() {
+fn dist_f_59_holder_confirm_exact_restored_head() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let backup = alice.backup("passphrase").unwrap();
@@ -193,6 +207,9 @@ fn ac7_holder_confirm_exact_restored_head() {
         d.ingest(&key, expected.clone(), Reason::Asked),
         Ingested::Stored(2)
     ));
+    // DIST-F-59: the own head is confirmed only for the exact stored head the participant
+    // picked: a wrong id, or a seq below the stored head, gives `HeadNotStored` and the signing
+    // stays refused; the exact head confirms and the next statement has the next seq.
     assert!(matches!(
         d.confirm_own_head(2, &expected[0].id()),
         Err(DistError::HeadNotStored { seq: 2 })
@@ -209,7 +226,7 @@ fn ac7_holder_confirm_exact_restored_head() {
     assert_eq!(d.set_name("Next").unwrap().seq(), 3);
 }
 #[test]
-fn ac8_holder_search_stored_and_kept_refresh() {
+fn dist_f_55_dist_f_56_holder_search_stored_and_kept_refresh() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     alice.publish(fixture("1.0.0", false)).unwrap();
@@ -217,6 +234,12 @@ fn ac8_holder_search_stored_and_kept_refresh() {
     let h = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(h.path(), fast_options()).unwrap();
     d.ingest(&key, entries(&alice, 0), Reason::Asked);
+    // DIST-F-55 (part): a keyless home searches what it holds (`search` gives the kept channel
+    // with `Via::Kept`, then the followed and chosen marks); that its hits equal those of a home
+    // with an identity is not compared, and reading and verifying channels is checked in the
+    // keyless tests.
+    // DIST-F-56 (part): `search_stored` answers from what is stored, with no request (no host
+    // exists yet at this point of the test); heads, entries and fork proofs are checked elsewhere.
     let hits = d.search_stored(&Query::default(), &[key]).unwrap();
     assert_eq!(hits.len(), 1);
     assert!(hits[0].via.is_empty());
@@ -273,7 +296,7 @@ fn ac8_holder_search_stored_and_kept_refresh() {
     assert!(d.channel(&key).unwrap().base.is_none());
 }
 #[test]
-fn ac6_holder_returns_while_refresh_waits_on_host() {
+fn dist_f_58_holder_returns_while_refresh_waits_on_host() {
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
     let a = tempfile::tempdir().unwrap();
@@ -332,6 +355,9 @@ fn ac6_holder_returns_while_refresh_waits_on_host() {
         ));
         tx.send(start.elapsed()).unwrap();
     });
+    // DIST-F-58 (part): `heads`, `entries` and `ingest` each return within a second while a
+    // refresh waits on a host that answers late; `fork`, `missing_packages`, `store_package` and
+    // `package_file` are not timed.
     for _ in 0..3 {
         assert!(rx.recv_timeout(Duration::from_secs(1)).unwrap() < Duration::from_secs(1));
     }
@@ -343,7 +369,7 @@ fn ac6_holder_returns_while_refresh_waits_on_host() {
 }
 
 #[test]
-fn ac3_holder_fork_proof_and_rejected_batch() {
+fn dist_f_56_dist_f_57_holder_fork_proof_and_rejected_batch() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let backup = alice.backup("passphrase").unwrap();
@@ -359,6 +385,9 @@ fn ac3_holder_fork_proof_and_rejected_batch() {
     let h = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(h.path(), fast_options()).unwrap();
     let wrong = PublicKey::from_bytes(&[1; 32]).unwrap();
+    // DIST-F-57 (part): entries of another author are refused and nothing is stored or recorded;
+    // a batch that verifies is stored; an entry that forks the stored channel marks it forked.
+    // DIST-F-56 (part): the fork proof of the forked channel is the two stored entries.
     assert!(matches!(
         d.ingest(&wrong, vec![zero.clone()], Reason::Kept),
         Ingested::Failed(DistError::Log(watane_log::Error::AuthorMismatch { .. }))
