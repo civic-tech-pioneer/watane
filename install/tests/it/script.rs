@@ -416,7 +416,7 @@ fn inst_s8_s10_a_bad_sum_and_a_failed_download_inst_f_3_inst_f_4_inst_f_17() {
 /// vendored crates, keeps what the person put beside it, and says to open the app again.
 #[test]
 fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
-    // INST-F-19 (part): checks replacement and nearby files, not every receipt path.
+    // INST-F-19: the app and install.sh are checked present, not new; untouched files are sampled by markers.
     let fx = Fx::installed_with(&["old-crate-1.0.0"]);
     write_file(&fx.bin("mine"), "mine");
     write_file(&fx.home.join(".watane/marker"), "marker");
@@ -459,7 +459,6 @@ fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
 /// `.old.<n>` name of a dead run goes. Each skipped line is on stderr.
 #[test]
 fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
-    // INST-F-21 (part): checks receipt removal and kept paths, not every receipt layout.
     let (fx, named, other) = s27_start();
     fs::create_dir_all(fx.home.join(".rustup")).unwrap();
     fs::create_dir_all(fx.home.join(".cargo")).unwrap();
@@ -497,6 +496,7 @@ fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
         fx.bin("watane-node"),
         fx.share("watane-dev"),
         fx.share("watane/install.sh"),
+        fx.share("watane/VERSION"),
     ] {
         assert!(!p.exists(), "{} should be gone", p.display());
     }
