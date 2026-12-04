@@ -3,7 +3,7 @@ use std::sync::Arc;
 use support::RecordingConfirm;
 use watane_dist::*;
 #[test]
-fn ac6_own_refuse_set_name() {
+fn ac6_own_refuse_set_name_dist_f_6() {
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Refuse]));
     let dist = Dist::open(
@@ -21,7 +21,9 @@ fn ac6_own_refuse_set_name() {
 }
 
 #[test]
-fn ac7_own_request_set_name() {
+fn ac7_own_request_set_name_dist_f_5_dist_f_7_dist_f_8() {
+    // DIST-F-5 (part): checks approval of a profile, not every statement kind.
+    // DIST-F-7 (part): checks profile kind, channel and name, not release size/source.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
     let dist = Dist::open(
@@ -54,7 +56,9 @@ fn ac7_own_request_set_name() {
 }
 
 #[test]
-fn ac8_own_bad_name_before_confirm() {
+fn ac8_own_bad_name_before_confirm_dist_f_9() {
+    // DIST-F-9 (part): checks a direction character in a name, not every
+    // invalid name or reason.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([]));
     let dist = Dist::open(
@@ -71,7 +75,8 @@ fn ac8_own_bad_name_before_confirm() {
     assert_eq!(dist.own().unwrap().head, None);
 }
 #[test]
-fn ac9_corrupt_chain_refused_before_confirm() {
+fn ac9_corrupt_chain_refused_before_confirm_dist_f_10() {
+    // DIST-F-10 (part): checks a corrupt channel, not an unconfirmed restore.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
     let dist = Dist::open(home.path(), c, Options::default()).unwrap();
@@ -99,7 +104,8 @@ fn ac9_corrupt_chain_refused_before_confirm() {
 }
 
 #[test]
-fn ac10_own_refuse_unknown_withdraw() {
+fn ac10_own_refuse_unknown_withdraw_dist_f_16() {
+    // DIST-F-16 (part): checks an unknown release, not an already withdrawn one.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([]));
     let dist = Dist::open(
@@ -137,7 +143,7 @@ fn ac11_error_text_escapes_controls() {
 }
 
 #[test]
-fn ac1_own_refuse_publish() {
+fn ac1_own_refuse_publish_dist_f_6() {
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Refuse]));
     let dist = Dist::open(
@@ -163,7 +169,9 @@ fn ac1_own_refuse_publish() {
     );
 }
 #[test]
-fn ac2_own_request_publish() {
+fn ac2_own_request_publish_dist_f_7_dist_f_11() {
+    // DIST-F-7 (part): checks the release request's body, size and source;
+    // other statement kinds are checked elsewhere.
     for source in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
@@ -204,7 +212,8 @@ fn ac2_own_request_publish() {
     }
 }
 #[test]
-fn ac3_own_request_version_exists_before_confirm() {
+fn ac3_own_request_version_exists_before_confirm_dist_f_12() {
+    // DIST-F-12 (part): checks a duplicate live release, not a withdrawn one.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
     let dist = Dist::open(
@@ -221,7 +230,7 @@ fn ac3_own_request_version_exists_before_confirm() {
     assert_eq!(c.requests.lock().unwrap().len(), 1);
 }
 #[test]
-fn ac4_own_request_unreleased_provider_before_confirm() {
+fn ac4_own_request_unreleased_provider_before_confirm_dist_f_13() {
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([]));
     let dist = Dist::open(
@@ -239,7 +248,9 @@ fn ac4_own_request_unreleased_provider_before_confirm() {
     assert!(c.requests.lock().unwrap().is_empty());
 }
 #[test]
-fn ac5_own_request_package_too_large_before_parsing() {
+fn ac5_own_request_package_too_large_before_parsing_dist_f_14() {
+    // DIST-F-14 (part): checks an over-limit package with a lowered test limit,
+    // not the production 64 MiB threshold.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([]));
     let dist = Dist::open(

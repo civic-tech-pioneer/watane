@@ -131,7 +131,8 @@ fn ac2_existing_and_invalid_slug_change_nothing_dev_f_7() {
 }
 #[test]
 fn ac8_json_argument_errors_use_envelope_dev_f_3() {
-    // DEV-F-3 (part): does not check the first-error class when several errors occur.
+    // DEV-F-3 (part): checks exit 2 for a usage error, but not exits 1, 3,
+    // 4 or 5 or the first-error class when several errors occur.
     let temp = tempfile::tempdir().unwrap();
     let (code, v) = run(temp.path(), &["--json", "unknown"]);
     assert_eq!(code, 2);
