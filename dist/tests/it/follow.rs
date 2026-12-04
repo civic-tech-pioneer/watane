@@ -313,7 +313,7 @@ fn ac8_refresh_behind_keeps_newer_head_dist_f_27() {
 }
 
 #[test]
-fn ac3_follow_wrong_seq_and_read_limits_dist_f_24() {
+fn ac3_follow_wrong_seq_and_read_limits_dist_f_24_dist_f_35() {
     // DIST-F-24 (part): checks a file that holds another position than its name; a failed
     // verification and another key are checked by ac3_follow_tampered_* and ac4_follow_*.
     let a = tempfile::tempdir().unwrap();
@@ -337,6 +337,9 @@ fn ac3_follow_wrong_seq_and_read_limits_dist_f_24() {
     let c = tempfile::tempdir().unwrap();
     let mut options = fast_options();
     options.max_entry_file = 1;
+    // DIST-F-35 (part): the size limit of the head read: a head over `max_entry_file` stops the
+    // read as `TooLarge` naming the head address; the limit of entry reads and the time limits are
+    // not checked here (the package read is checked by ac9_fetch_limits_and_timeout_dist_f_35_*).
     let limited = Dist::open(
         c.path(),
         std::sync::Arc::new(RecordingConfirm::new([])),

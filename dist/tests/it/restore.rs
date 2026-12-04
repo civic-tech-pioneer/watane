@@ -40,8 +40,8 @@ fn ac4_s21b_restore_rejects_another_key_without_request_dist_f_4() {
 
 #[test]
 fn ac11_restore_confirms_published_head_before_signing_dist_f_3_dist_f_4_dist_f_10() {
-    // DIST-F-10 (part): checks publish and set_name after an unconfirmed restore, not
-    // asking the app; the compromised own channel is checked by own.rs.
+    // DIST-F-10 (part): checks that publish and set_name after an unconfirmed restore are
+    // refused and that the app is asked nothing; the compromised own channel is checked by own.rs.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();

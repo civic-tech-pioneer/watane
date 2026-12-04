@@ -416,7 +416,8 @@ fn inst_s8_s10_a_bad_sum_and_a_failed_download_inst_f_3_inst_f_4_inst_f_17() {
 /// vendored crates, keeps what the person put beside it, and says to open the app again.
 #[test]
 fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
-    // INST-F-19: the app and install.sh are checked present, not new; untouched files are sampled by markers.
+    // INST-F-19 (part): the app and install.sh are checked present, not new; untouched files
+    // are sampled by markers.
     let fx = Fx::installed_with(&["old-crate-1.0.0"]);
     write_file(&fx.bin("mine"), "mine");
     write_file(&fx.home.join(".watane/marker"), "marker");

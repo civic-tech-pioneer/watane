@@ -52,7 +52,9 @@ fn ac9_fetch_limits_and_timeout_dist_f_35_dist_f_37() {
     let expected = format!("{}packages/{}", host.url, p.info.release.package);
     *host.mode.lock().unwrap() = Mode::Oversize(p.info.release.size as usize + 1);
     // DIST-F-35 (part): one reading limit of the package read (size) and the whole-request
-    // timeout of the same read; the limits of head and entry reads are not checked here.
+    // timeout of the same read; the size limit of a head read is checked by
+    // ac3_follow_wrong_seq_and_read_limits_dist_f_24_dist_f_35, the limits of entry reads by no
+    // test of this id.
     // DIST-F-37 (part): both failures carry the address as a field; their text is not checked.
     assert!(
         matches!(bob.fetch(&p.info.reference), Err(DistError::TooLarge {url,..}) if url == expected)
