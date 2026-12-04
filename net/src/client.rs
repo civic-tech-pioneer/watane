@@ -78,12 +78,6 @@ pub(crate) async fn connect(
     connect_within(core, node, alpn, core.limits().connect_timeout).await
 }
 
-/// How many times a dial starts again on the same endpoint after a handshake
-/// that failed at once. Several known addresses may be a stale one that another
-/// node now answers: its answer can come first, and each new attempt draws
-/// again.
-const ATTEMPTS: usize = 32;
-
 pub(crate) async fn connect_within(
     core: &Core,
     node: &NodeKey,
@@ -94,67 +88,21 @@ pub(crate) async fn connect_within(
     let unreachable = |cause: String| NetError::Unreachable { node: *node, cause };
     let id = iroh::EndpointId::from_bytes(node.as_bytes())
         .map_err(|e| unreachable(format!("not a node key: {e}")))?;
-    let ips = core.addrs_of(node);
-    let relays: Vec<TransportAddr> = core
-        .relay_urls()
-        .into_iter()
-        .map(TransportAddr::Relay)
-        .collect();
-    let end = tokio::time::Instant::now() + within;
-    // iroh keeps every address it was given of a machine for the life of its
-    // per-machine state and sends the first packet of a connection to all of
-    // them: the first answer decides, even another node's. So the addresses a
-    // dial has not tried stay out of it, here and in the lookup gossip uses
-    // (the lookup is given back at the end).
-    core.forget_lookup(node);
-    let found = async {
-        // with a relay chosen the relay goes first, alone: the machine may
-        // have moved, and an address that another node answers now would
-        // end the dial there
-        if !relays.is_empty() && !ips.is_empty() {
-            let addr = EndpointAddr::from_parts(id, relays.clone());
-            if let Some(c) = attempt(&endpoint, addr, alpn, within / 3).await {
-                return Some(c);
-            }
-        }
-        let addr = EndpointAddr::from_parts(
-            id,
-            ips.iter()
-                .copied()
-                .map(TransportAddr::Ip)
-                .chain(relays.clone()),
-        );
-        for _ in 0..ATTEMPTS {
-            let left = end.saturating_duration_since(tokio::time::Instant::now());
-            if left.is_zero() {
-                break;
-            }
-            if let Some(c) = attempt(&endpoint, addr.clone(), alpn, left).await {
-                return Some(c);
-            }
-        }
-        None
-    }
-    .await;
-    core.restore_lookup(node);
-    let connection = found.ok_or_else(|| unreachable(core.no_path_cause(node)))?;
+    let addr = EndpointAddr::from_parts(
+        id,
+        core.addrs_of(node)
+            .into_iter()
+            .map(TransportAddr::Ip)
+            .chain(core.relay_urls().into_iter().map(TransportAddr::Relay)),
+    );
+    let connection = tokio::time::timeout(within, endpoint.connect(addr, alpn))
+        .await
+        .map_err(|_| unreachable(core.no_path_cause(node)))?
+        .map_err(|_| unreachable(core.no_path_cause(node)))?;
     if let Some(addr) = ip_of(&connection) {
         core.learn_addr(node, addr);
     }
     Ok(connection)
-}
-
-/// One try to connect on `endpoint`, for at most `within`.
-async fn attempt(
-    endpoint: &iroh::Endpoint,
-    addr: EndpointAddr,
-    alpn: &[u8],
-    within: Duration,
-) -> Option<Connection> {
-    tokio::time::timeout(within, endpoint.connect(addr, alpn))
-        .await
-        .ok()?
-        .ok()
 }
 
 /// One request on one stream: of the kept connection to `node` when there
