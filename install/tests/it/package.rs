@@ -26,6 +26,7 @@ fn extract(archive: &Path, to: &Path) {
 
 #[test]
 fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
+    // INST-F-2 (part): checks archive contents, not installed CLI runtime lookup.
     let co = Checkout::new(V, &["serde-1.0.0", "zzz-2.0.0"]);
     let out_dir = tempfile::tempdir().expect("out");
     let out = co.pack(V, out_dir.path(), None);

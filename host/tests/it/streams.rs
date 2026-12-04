@@ -161,7 +161,8 @@ fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure_host_f_59() {
     // HOST-F-59 (part): this test checks defer, resume, and dropped writes.
     // r7.rs ac15_a_producer_end_waits_for_the_deferred_consumer_then_delivers_everything
     // and ac15_the_consumers_cancel_still_drops_the_held_items check end and cancel.
-    // Sibling tests check the five-minute backstop and other drop cases.
+    // Sibling tests check the five-minute backstop's consumer-failed end.
+    // Unchecked: gone, lagging or consumer-failed while deferred drop held items.
     let env = Env::relay();
     let s = test_stream(&env.host);
     defer_first(&env.host, &s, b"a");

@@ -209,6 +209,7 @@ fn ac2_pack_determinism_pkg_f_10() {
 
 #[test]
 fn ac3_pack_content_pkg_f_12() {
+    // PKG-F-12 (part): checks included files and source choice; ac3_pack_content_links_and_fifo checks linked files.
     let dir = hello();
     for path in [
         ".git/config",

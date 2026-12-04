@@ -609,6 +609,7 @@ b' /a/.b /a/..b; do if plain_path "$p"; then echo "plain:$p"; else echo "refused
 /// succeeds shows nothing on stderr.
 #[test]
 fn unit_run_tool_shows_the_error_of_a_failed_tool_only_inst_f_17() {
+    // INST-F-17 (part): checks tool stderr, not the cause-then-action layout.
     let fx = Fx::new();
     let units = fx.units_in_home(&[
         (

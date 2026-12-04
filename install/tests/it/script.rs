@@ -293,6 +293,7 @@ fn inst_s5b_flags_status_and_help_inst_f_18() {
 /// is missing (exit 2) and a version that is a path (exit 1, even from the environment).
 #[test]
 fn inst_s20_s21_s26_the_run_refuses_before_it_fetches_inst_f_5_inst_f_7_inst_f_17() {
+    // INST-F-7 (part): checks early refusals; unit_check_platform_and_tools checks macOS below 14.
     // INST-F-5 (part): checks root refusal, but not the normal install write
     // set, password/sudo absence, or every resolved write path.
     // INST-F-17 (part): does not check every failure class.
@@ -415,9 +416,12 @@ fn inst_s8_s10_a_bad_sum_and_a_failed_download_inst_f_3_inst_f_4_inst_f_17() {
 /// vendored crates, keeps what the person put beside it, and says to open the app again.
 #[test]
 fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
+    // INST-F-19 (part): checks replacement and nearby files, not every receipt path.
     let fx = Fx::installed_with(&["old-crate-1.0.0"]);
     write_file(&fx.bin("mine"), "mine");
     write_file(&fx.home.join(".watane/marker"), "marker");
+    write_file(&fx.home.join(".rustup/marker"), "rustup marker");
+    write_file(&fx.home.join(".cargo/marker"), "cargo marker");
     write_file(&fx.bin("watane-gone"), "old");
     let line = format!("path {}\n", fx.bin("watane-gone").display());
     fs::write(fx.receipt(), fx.read(&fx.receipt()) + &line).expect("write");
@@ -443,6 +447,8 @@ fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
     assert!(fx.share("watane-dev/vendor/new-crate-1.0.0").is_dir());
     assert_eq!(fx.read(&fx.bin("mine")), "mine");
     assert_eq!(fx.read(&fx.home.join(".watane/marker")), "marker");
+    assert_eq!(fx.read(&fx.home.join(".rustup/marker")), "rustup marker");
+    assert_eq!(fx.read(&fx.home.join(".cargo/marker")), "cargo marker");
     assert!(leftovers(&fx).is_empty());
     assert!(out.has_line("If watane is open, quit it and open it again."));
 }
@@ -453,6 +459,7 @@ fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
 /// `.old.<n>` name of a dead run goes. Each skipped line is on stderr.
 #[test]
 fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
+    // INST-F-21 (part): checks receipt removal and kept paths, not every receipt layout.
     let (fx, named, other) = s27_start();
     fs::create_dir_all(fx.home.join(".rustup")).unwrap();
     fs::create_dir_all(fx.home.join(".cargo")).unwrap();
@@ -493,6 +500,7 @@ fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
     ] {
         assert!(!p.exists(), "{} should be gone", p.display());
     }
+    assert!(!fx.receipt().exists(), "receipt should be removed");
     // INST-S-17: no terminal, no question, the home is kept, the answer file answers nothing
     assert!(fx.home.join(".watane/marker").is_file());
     assert!(!out.stdout.contains("keep it"));
@@ -537,6 +545,7 @@ fn inst_s11_interrupted_during_the_download() {
 
 #[test]
 fn inst_s14_failed_upgrade_rolls_back_inst_f_20() {
+    // INST-F-20 (part): checks a failed swap, not interruption, retry or receipt-last order.
     let fx = installed();
     let before = snapshot(&fx.home);
     fx.rel.set_version("0.2.0", &["new-crate-1.0.0"]);
@@ -1090,9 +1099,14 @@ fn assert_uninstalled(fx: &Fx) {
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn inst_s16_uninstall_home_deleted_inst_f_22() {
+    // INST-F-22 (part): checks typed answers; inst_s17_s27 checks no-terminal and answer-file cases.
     let fx = uninstall_setup();
     let out = fx.run_pty(&["--uninstall"], &[], &[("keep it: ", "delete")]);
     assert_eq!(out.code, 0, "{out:?}");
+    assert!(
+        out.stdout.contains("Delete the watane home ~/.watane?"),
+        "{out:?}"
+    );
     assert!(out.stdout.contains("It holds your identity and your mods, and cannot be restored without a backup. Type delete"), "{out:?}");
     assert!(!fx.home.join(".watane").exists());
     assert!(out.has_line("deleted: ~/.watane"));

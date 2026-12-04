@@ -1,11 +1,8 @@
 use crate::oracle;
 use watane_log::{Error, Log};
-/// Requirements: LOG-F-9, LOG-F-10 (part: append signs the own channel;
-/// the absence of another public signing API is structural), LOG-F-13,
-/// LOG-F-21 (part: this local operation uses no network; absence of network
-/// use throughout the crate is structural).
+/// Requirements: LOG-F-9, LOG-F-13.
 #[test]
-fn ac1_appends_and_limits_log_f_10_log_f_21() {
+fn ac1_appends_and_limits() {
     let dir = oracle::directory();
     let log = Log::open(dir.path()).unwrap();
     let mut prev = None;
@@ -38,4 +35,41 @@ fn ac1_appends_and_limits_log_f_10_log_f_21() {
         Err(Error::BodyTooLarge(65537))
     ));
     assert_eq!(log.head(&log.identity().unwrap()).unwrap(), head);
+}
+
+#[test]
+fn no_network_and_no_other_sign_log_f_10_log_f_21() {
+    // LOG-F-10, LOG-F-21 (part): a source scan of log/src, not a run with networking cut.
+    let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                stack.push(path);
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).unwrap();
+            for word in [
+                "std::net",
+                "TcpStream",
+                "UdpSocket",
+                "tokio",
+                "reqwest",
+                "hyper",
+                "socket2",
+                "iroh",
+            ] {
+                assert!(!source.contains(word), "{} uses {word}", path.display());
+            }
+            if let Some(line) = source
+                .lines()
+                .find(|line| line.trim_start().starts_with("pub fn") && line.contains("sign"))
+            {
+                panic!(
+                    "{}: a public signing fn besides append: {line}",
+                    path.display()
+                );
+            }
+        }
+    }
 }

@@ -16,6 +16,7 @@ fn grammar<T: FromStr + Display>(valid: &[&str], invalid: &[&str]) {
 
 #[test]
 fn ac1_names_pkg_f_15() {
+    // PKG-F-15 (part): checks common text forms; ac1_zbase32 checks publisher-key text.
     grammar::<Slug>(
         &[
             "a",
@@ -216,6 +217,7 @@ fn ac1_compatible() {
 
 #[test]
 fn ac1_interface_satisfied_by_pkg_f_17() {
+    // PKG-F-17 (part): checks interface satisfaction; ac1_compatible checks the version table.
     // TECHNICAL.md: same namespace, package and interface, and a compatible version.
     let wanted: InterfaceName = "mods:reading-list/books@0.1.0".parse().unwrap();
     for (offered, yes) in [
