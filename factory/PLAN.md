@@ -39,22 +39,6 @@ Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex,
 - Leaves out: patching iroh (c), a second endpoint (d), and making the first dial succeed. Per the human, return to them only if the narrowing does not cure the flake.
 - Constraints from #380's review history: no extra endpoint or connection, nothing registered at a relay under the node's key, and the bind IP unchanged.
 
-### S368: design of app-confirmed signing for mods (P17)
-
-Initiative part: collective-stack / P17 ([ledger](https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md), ST5). Verbatim: "P17: a general way for a mod to ask the app for one signature over bytes it supplies, confirmed by the person in the app first, with a purpose label so one use cannot pass as another, the key never reaching a mod; and a read of the person's own public key. Checking signatures is not the host's (human 2026-12-01, 12-03)". Builds on: none. Contract C9 (watane provides, attitudes P18 consumes), verbatim: "Need-level only, the watane deputy designs it: P16 (granted folder read/write, granted network write, granted read of followed channels' keys) and P17 (sign bytes after an in-app confirmation, purpose-labelled; read own public key). No statement format in the host". Its contract tests, verbatim: "watane contract tests on two fixture mods: a mod without the grant is refused; the folder and keys a granted mod reads are the ones the person chose; a signature is made only after the confirmation and verifies against the read public key" (this slice designs the signature half).
-
-Sketched 2026-12-04 20:40 UTC by Deputy Paper. Main line (ST5). A **design slice**, as S312 was for P16: a new grant and a second signing path are Door C/H (a WIT interface, a `mod.toml` grant, security row W13), so the design is settled and reviewed before code depends on it. The human decided the direction (Human answers 2026-12-04 ~18:05 CET, "A: app-confirmed signing", which changes W13). Builder Codex (rule 3: S366 Claude, S367 Codex), reviewer Claude. Size: a design slice, no code; the build slice follows from it.
-
-Outcomes (each checked by reading the PR):
-1. `spec/design/signing/PROPOSAL.md` (a record, like `spec/design/grants/`) designs one grant: a mod asks for one signature over bytes it supplies, with a purpose label; the app shows the person the mod, the purpose and what is signed (or its digest), and signs only on their yes; the key never reaches a mod; and a call that reads the person's own public key. For it: the `mod.toml` form, the WIT import, what the install plan and the manager show, what a withdrawal does to a running mod, what a mod without the grant gets, what a preview gets (F-MAKE-4), and how the purpose label is bound into the signed bytes so a signature for one purpose cannot pass as another or as a `dist` statement (F-INST-1, F-INST-2, F-INST-5, F-APP-5).
-2. The proposal answers the security test (deputy skill questions.md) against `spec/TECHNICAL.md` 6 and the owning subsystems: what a granted mod can make the person sign, the attackers named there (a hostile mod, a mod that asks often to wear the person down, a lookalike purpose), what stays protected (release statements, channel and identity statements, other mods' purposes), and the domain separation from dist's statements. Each "yes" is named, not argued away.
-3. The spec edits that would make it the rule, as a diff in the same PR kept as a proposal: the W13 row rewritten to name both paths, new F- ids, the 5 grant table, and the host, app and dist TECHNICAL sections that own the call, the confirmation and the key. The C9 contract test for the signature half is listed by name with its fixture mod.
-4. Options not taken, each with why and how it is undone: signing through `dist` (B), a separate statement key (C), a batch confirmation for several signatures, and verifying in the host (ruled out by the human: checking is the mod's).
-
-Touches: `spec/design/signing/` (new), `spec/FUNCTIONAL.md`, `spec/TECHNICAL.md`, `host/`, `app/`, `dist/`, `pkg/` TECHNICAL documents only. No code. Not `dev/TECHNICAL.md` (S357 edits a row there): the preview's part is named in the proposal and written by the build slice.
-Constraints: nothing statement-specific in the host (C9); no verification in the host; the participant key stays with app and host (ledger 2026-12-03: not the vault); no change to an existing check; no folder grant (FOLDER-DRAFT.md follow-up is its own slice). Review: the reviewer checks consistency with the chain and the security section; the deputy then classifies the grant and reports it before the build slice.
-spec-check: not run before this sketch (the slice's own output is the spec diff; the reviewer checks it against the chain, as for S312).
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -76,6 +60,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
+- **P17 build slice: Door H, before any code (Deputy Paper 2026-12-04 22:50 UTC).** The design merged (S368, PR #394, `spec/design/signing/PROPOSAL.md` + SPEC.diff kept as a proposal). Change: a new `identity-sign` WIT import and `mod.toml` grant; the app asks the person per signature (mod, purpose, bytes or digest) and signs with the participant key, domain-separated from dist statements; W13 names two signing paths. Alternatives not taken: signing through dist (B), a separate statement key (C), batch confirmation, host verification (ruled out by you). Consequences: a public interface that is costly to undo once mods publish against it; accepted risks AR2 (a mod's asks delay other consents), AR3.1 (while a sign prompt is open, other calls into that mod and its removal fail after the call time), F2.3 known limit. My recommendation: build it as designed, seam first (#399). The build slice waits for your go or veto.
 
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
