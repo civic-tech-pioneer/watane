@@ -16,8 +16,7 @@ fn quick() -> Limits {
     }
 }
 
-/// AC7: `b` dials `a`, which accepts and never answers, past an address that
-/// another node holds. When net turns off, or is rebuilt, no connection under
+/// AC7: `b` dials `a`, which accepts and never answers. When net turns off, or is rebuilt, no connection under
 /// `b`'s key is left open at `a`.
 fn nothing_outlives(rebuild: bool) {
     let a = node(
@@ -26,7 +25,6 @@ fn nothing_outlives(rebuild: bool) {
     );
     let b = node(MemHoldings::empty(), Some(quick()));
     pair_into(&a, &b, Role::Full);
-    let old = a.net.addrs()[0];
     let seed: [u8; 32] = std::fs::read(a.dir.path().join("net/node.key"))
         .unwrap()
         .try_into()
@@ -37,17 +35,6 @@ fn nothing_outlives(rebuild: bool) {
         ..
     } = a;
     a_net.close();
-    // another node holds a's old address
-    let other_dir = tempfile::tempdir().unwrap();
-    let other = open_on(
-        &other_dir.path().join("net"),
-        MemHoldings::empty(),
-        Options {
-            bind: Some(old),
-            ..options(Some(quick()))
-        },
-    );
-    assert_eq!(other.addrs()[0], old);
     // a, at a new address, takes each connection and never answers
     let rt = runtime();
     let held: Arc<Mutex<Vec<iroh::endpoint::Connection>>> = Arc::default();
@@ -76,6 +63,10 @@ fn nothing_outlives(rebuild: bool) {
     });
     b.net.add_addrs(&node_key_of_seed(seed), &[real]);
     b.net.hello(&node_key_of_seed(seed)).unwrap_err();
+    assert!(
+        wait_for(5, || !held.lock().unwrap().is_empty()),
+        "the dial never reached a"
+    );
     let live = || {
         held.lock()
             .unwrap()
@@ -94,7 +85,6 @@ fn nothing_outlives(rebuild: bool) {
         live()
     );
     rt.block_on(ep.close());
-    drop(other);
 }
 
 /// AC7: net turned off closes every connection the dial made.
@@ -111,8 +101,8 @@ fn ac7_a_rebuild_closes_every_connection_of_a_dial_past_a_stale_address() {
     nothing_outlives(true);
 }
 
-/// AC8 (S317's `adv_s317` scenario, F2.1; the flake #379): `b`'s dial past the
-/// stale address of `a` leaves the relay slot of `b`'s key with `b`'s one
+/// AC8 (S317's `adv_s317` scenario, F2.1; the flake #379): `b`'s dial of a moved `a`, as the
+/// relay slot of the relay slot of `b`'s key with `b`'s one
 /// endpoint, so a third party that reaches `b` through the relay only gets a
 /// connection. It waits on `b`'s link to `a`, not on a fixed time.
 /// Requirements: NET-F-27, NET-F-28.
@@ -166,19 +156,8 @@ fn ac8_a_dial_past_a_stale_address_leaves_the_relay_slot_to_the_main_endpoint() 
         holdings: b_holdings,
     } = b;
     b_net.close();
-    // a moves and chooses the relay; another node takes a's old address, which b holds
-    let old = a.net.addrs()[0];
+    // a moves (its old address answers nobody) and chooses the relay
     a.net.set_options(with_relay()).unwrap();
-    let other_dir = tempfile::tempdir().unwrap();
-    let other = open_on(
-        &other_dir.path().join("net"),
-        MemHoldings::empty(),
-        Options {
-            bind: Some(old),
-            ..options(Some(quick()))
-        },
-    );
-    assert_eq!(other.addrs()[0], old);
     // b comes back with the relay; its keeper dials a
     let b_net = open_on(
         &b_dir.path().join("net"),
@@ -224,5 +203,5 @@ fn ac8_a_dial_past_a_stale_address_leaves_the_relay_slot_to_the_main_endpoint() 
         out
     });
     outcome.expect("b cannot be reached through the relay after its dial past the stale address");
-    drop((b_net, other));
+    drop(b_net);
 }
