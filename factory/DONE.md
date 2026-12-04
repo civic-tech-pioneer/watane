@@ -167,3 +167,16 @@ Sketched 2026-12-04 00:10 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - Security boundary (spec/TECHNICAL.md 6, peer identity): the dial still accepts only the machine it meant to reach; a stale address answered by another node is never trusted. The foreman runs the adversary.
 
 Done 2026-12-04 (PR #383, f0eb4591): two machines that know no working address of each other meet at a relay they share (#381), and the relay machine's advice is true; three flakes fixed at their cause (#377 timer test, #378 flock shared across spawn, #379 fixed sleep replaced by PeerUp). #380 cut (see Deputy decisions). Builder Claude, reviewer Codex, 2 rounds (1/1, 0/0), adversary HELD. About 4.5 h in flight.
+
+### S350 watane upkeep: install, pkg and dev ids pinned (upkeep lane)
+
+Sketched 2026-12-04 12:30 UTC by Deputy Rock. Upkeep lane; exempt from the size rule. Builder codex, reviewer claude.
+Outcomes (each issue's check):
+1. #365: each INSTALL-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why.
+2. #369: the same for each PKG-F id.
+3. #362: the same for each DEV-F id.
+Touches: `install/`, `pkg/`, `dev/` (tests only). No interface changes; nothing else in flight in watane.
+Constraints: no behaviour change; a test is renamed only to name its id, never weakened. An issue closes with `Fixes #<n>` only when every one of its ids is pinned; when the PR reports ids as not built, it says `Refs #<n>` and the deputy places those ids (sketch at their rank, or propose `Later`). The other pin issues (#361 app, #363 dist, #364 host, #370 spec) go to the next watane upkeep slice.
+spec-check: not run (no spec text changes).
+
+Done 2026-12-04 (PR #385, 61a46b85): pkg, install and dev tests name the requirement ids they check; ids with only part pinned are marked `part` with what is missing, and the PR lists those with no behaviour. Fixes none in full (Refs #365 #369 #362). Builder Codex, reviewer Claude; 2 rounds (5/7, 0/3). Polish #386. About 1 h 45 min in flight.

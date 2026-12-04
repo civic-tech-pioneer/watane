@@ -16,16 +16,18 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S350 watane upkeep: install, pkg and dev ids pinned (upkeep lane)
+### S357 watane upkeep: app, dist, host and spec ids pinned (upkeep lane)
 
-Sketched 2026-12-04 12:30 UTC by Deputy Rock. Upkeep lane; exempt from the size rule. Builder codex, reviewer claude.
+Sketched 2026-12-04 14:12 UTC by Deputy Paper. Upkeep lane; exempt from the size rule. Builder codex (rule 3: S355 codex, S356 claude), reviewer claude.
 Outcomes (each issue's check):
-1. #365: each INSTALL-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why.
-2. #369: the same for each PKG-F id.
-3. #362: the same for each DEV-F id.
-Touches: `install/`, `pkg/`, `dev/` (tests only). No interface changes; nothing else in flight in watane.
-Constraints: no behaviour change; a test is renamed only to name its id, never weakened. An issue closes with `Fixes #<n>` only when every one of its ids is pinned; when the PR reports ids as not built, it says `Refs #<n>` and the deputy places those ids (sketch at their rank, or propose `Later`). The other pin issues (#361 app, #363 dist, #364 host, #370 spec) go to the next watane upkeep slice.
-spec-check: not run (no spec text changes).
+1. #361: each APP-F id that has behaviour is named by the test that checks it (an existing test gets the id, or a new test); each with no behaviour behind it is listed in the PR body with why.
+2. #363: the same for each DIST-F id.
+3. #364: the same for each HOST-F id.
+4. #370: the same for each id of spec/FUNCTIONAL.
+5. #386: the S350 review r2 polish: each `part` clause it lists names its gap, DEV-F-52's doctor half is pinned, and dev/TECHNICAL.md cites a test that exists.
+Touches: `app/`, `dist/`, `host/`, `spec/` tests; `install/` and `dev/` test clauses only for #386; `dev/TECHNICAL.md` one citation. No interface changes; nothing else in flight in watane.
+Constraints: as S350: no behaviour change; a test is renamed only to name its id, never weakened; a pin that covers only part of an id is marked `part` with what is missing. An issue closes with `Fixes #<n>` only when every one of its ids is pinned, else `Refs #<n>`. Leaves out #380 (waiting on the human) and the ids S350 left partial (#362, #365, #369 stay open and carry them).
+spec-check: not run (one citation fix, no requirement text changes).
 
 ## Suite time
 
@@ -181,5 +183,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-28 (Deputy Paper, S172 BLOCKED, rung 2, Door C): `caller.connection()` comes only from the page transport the call arrived on (one bidirectional page channel); `/call` without it keeps working with connection none; a reconnect needs a new lease. Codex and Claude chose this blind. Record `factory/decisions/D001-s172-page-connection-binding.md`. Undo: a later page API change.
 
 - 2026-11-28 (Deputy Rock, from Scissors' handover): JF1-1 merged with user-sim `not run (environment)` (watane-factory PLAN; evidence civic-tech-pioneer/watane-factory#7); S165 r3 P3.4 LOG index waived; S166 #114 out of the slice (option B, agentic-harness PLAN). Cut: S164 #106 (needs a macOS probe). Undo: reopen as slices.
+
+- 2026-12-04 Paper: the ids S350 reported as not built or partly pinned (DEV-F-4, -5, -17, -24, -26, INST-F-6, -23, PKG-F-25) stay in their open pin issues #362, #365, #369, which the trace counts as planned; a later watane upkeep slice tests or reports each. #386 holds the S350 r2 polish.
 
 ## Friction
