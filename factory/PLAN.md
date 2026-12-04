@@ -33,14 +33,6 @@ Sketched 2026-12-04 22:50 UTC by Deputy Paper. Upkeep slice (exempt from the siz
 - Touches: dev/tests/ (names, comment lines, an assertion or a small test where a pin needs one), dev/src only for a test seam, dev/AGENTS.md. Interfaces: none change. Not spec/ or any TECHNICAL.md (S368), not net/ (S367), not log/ pkg/ install/ app/ host/ dist/ tests (S370).
 - Leaves out: #361 #363 #364 #370 (the next pin slices).
 
-### S370 watane upkeep: log, pkg and install ids pinned; S357's clauses tightened (upkeep lane)
-Sketched 2026-12-04 21:35 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Codex (rule 3: S368 Codex, S369 Claude; Codex next), reviewer Claude. Issues: #395 (polish, fresh from S357), #392 (log), #369 (pkg), #365 (install), core first. The build team closes any one already fixed on main with the commit that fixed it.
-1. #392: a test names LOG-F-10 (the log crate offers no signing besides the own-channel append) and LOG-F-21 (log works with networking unavailable), or the PR body reports one with no behaviour behind it. Fixes #392.
-2. #369, #365: each id these issues list is named by a test beside the assertion that checks it, in the `<x>_f_<n>` form S357 used, with a `(part)` clause where the test checks less than the id; each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #369, #365.
-3. #395: the six clauses of the S357 r3 review read true: APP-F-53's role check can fail (or the clause drops "role"), APP-F-55 names the unchecked 0-for-never expiry, HOST-F-59 points to the r7.rs tests, DIST-F-10 and DIST-F-11 name what holder.rs and own.rs do check, and the dist, host and app AGENTS.md give the `rg '<x>_f_<n>(_|:|$)'` trace form. Fixes #395.
-- Touches: log/tests/, pkg/tests/, install/tests/ (and their src only for a test seam), app/, dist/, host/ tests (comment lines and one assertion), dist/, host/, app/ AGENTS.md. Interfaces: none change. Not spec/ or any TECHNICAL.md (S368), not net/ (S367).
-- Leaves out: #361 #362 #363 #364 #370 (the next pin slices), #380 (S367).
-
 ### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
 Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
 1. When a dial to a machine meets another node at one of its known addresses (the identity check fails), that address is dropped from the machine's `addrs` and from `book.json`. The next direct dial to the machine no longer meets the squatter. NET-F-27, the narrowing part.
