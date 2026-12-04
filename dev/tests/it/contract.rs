@@ -550,8 +550,8 @@ fn copy_manager(to: &std::path::Path) {
 #[test]
 fn ac_manage_fake_and_records_dev_f_49() {
     // DEV-F-49 (part): checks that the manage fake answers `mods` and that each step's one
-    // reduction or request must equal what the step names (a missing one fails); not the
-    // order of several from one call.
+    // reduction or request must equal what the step names (one the step does not name
+    // fails); not the order of several from one call.
     let temp = tempfile::tempdir().unwrap();
     let manager = temp.path().join("manager");
     copy_manager(&manager);

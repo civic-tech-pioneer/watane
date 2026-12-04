@@ -247,6 +247,10 @@ fn preview_home_holds_nothing_of_the_participants_home_dev_f_26() {
     listed.sort();
     assert_eq!(listed, ["data/notes.json", "identity.key"]);
     assert_eq!(fs::read(participant.join("identity.key")).unwrap(), marker);
+    assert_eq!(
+        fs::read(participant.join("data/notes.json")).unwrap(),
+        marker
+    );
     let mut previewed = Vec::new();
     files(&folder, &folder, &mut previewed);
     assert!(!previewed.is_empty());

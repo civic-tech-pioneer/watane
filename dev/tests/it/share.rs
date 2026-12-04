@@ -692,6 +692,8 @@ fn no_key_no_signature_and_no_token_dev_f_4() {
                 "ed25519",
                 "Ed25519",
                 ".sign(",
+                "signature",
+                "Signature",
             ] {
                 assert!(!text.contains(word), "{} names {word}", path.display());
             }
