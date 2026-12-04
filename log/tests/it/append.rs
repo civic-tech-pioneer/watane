@@ -39,7 +39,10 @@ fn ac1_appends_and_limits() {
 
 #[test]
 fn no_network_and_no_other_sign_log_f_10_log_f_21() {
-    // LOG-F-10, LOG-F-21 (part): a source scan of log/src, not a run with networking cut.
+    // LOG-F-10 (part), LOG-F-21 (part): a source scan of log/src, not a run with networking cut.
+    // It counts `.sign(` calls (exactly 1) and flags a `pub fn` signer by name; it misses a signer
+    // reached through a macro, a re-export or another crate, and a dependency that signs.
+    let mut signs = 0;
     let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
     while let Some(d) = stack.pop() {
         for entry in std::fs::read_dir(&d).unwrap() {
@@ -61,6 +64,7 @@ fn no_network_and_no_other_sign_log_f_10_log_f_21() {
             ] {
                 assert!(!source.contains(word), "{} uses {word}", path.display());
             }
+            signs += source.matches(".sign(").count();
             if let Some(line) = source
                 .lines()
                 .find(|line| line.trim_start().starts_with("pub fn") && line.contains("sign"))
@@ -72,4 +76,5 @@ fn no_network_and_no_other_sign_log_f_10_log_f_21() {
             }
         }
     }
+    assert_eq!(signs, 1, "log/src must call .sign( exactly once");
 }
