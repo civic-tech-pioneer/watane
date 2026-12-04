@@ -33,6 +33,8 @@ fn ac1_s21b_follow_rejects_damaged_head_entry() {
 
 #[test]
 fn ac2_s21b_refresh_rejects_damaged_head_entry_dist_f_25() {
+    // DIST-F-25 (part): checks a failure in a refresh report; names, releases, withdrawals
+    // and unreadable statements are checked by ac6_refresh_* and ac9_refresh_*.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -155,6 +157,8 @@ fn ac1_follow_open_link_verified() {
 
 #[test]
 fn ac3_follow_tampered_entry_keeps_only_verified_prefix_dist_f_24() {
+    // DIST-F-24 (part): checks a file that fails verification; another key is checked by
+    // ac4_follow_wrong_channel_*, another position by ac3_follow_wrong_seq_*.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -194,7 +198,8 @@ fn ac4_follow_wrong_channel_dist_f_23_dist_f_24() {
         Err(DistError::WrongChannel { .. })
     ));
     assert!(bob.followed().unwrap().is_empty());
-    // DIST-F-24: nothing of the wrong channel's files is kept, under either key.
+    // DIST-F-24 (part): checks a file of another key: nothing of it is kept, under either
+    // key; a failed verification and another position are checked by the ac3_follow_* tests.
     let log = watane_log::Log::open(&b.path().join("log")).unwrap();
     assert_eq!(log.head(&alice.identity().unwrap()).unwrap(), None);
     assert_eq!(log.head(&carol.identity().unwrap()).unwrap(), None);
@@ -309,6 +314,8 @@ fn ac8_refresh_behind_keeps_newer_head_dist_f_27() {
 
 #[test]
 fn ac3_follow_wrong_seq_and_read_limits_dist_f_24() {
+    // DIST-F-24 (part): checks a file that holds another position than its name; a failed
+    // verification and another key are checked by ac3_follow_tampered_* and ac4_follow_*.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -342,6 +349,8 @@ fn ac3_follow_wrong_seq_and_read_limits_dist_f_24() {
 }
 #[test]
 fn ac6_refresh_failure_records_attempt_and_keeps_success_dist_f_28() {
+    // DIST-F-28 (part): checks that a failed read keeps the last success time; that a
+    // successful read records its time is checked by ac12_a_successful_read_*.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -372,6 +381,8 @@ fn ac6_refresh_failure_records_attempt_and_keeps_success_dist_f_28() {
 
 #[test]
 fn ac9_refresh_reports_a_name_and_an_unreadable_statement_dist_f_25() {
+    // DIST-F-25 (part): checks a new name and an unreadable statement; releases and
+    // withdrawals are checked by ac6_refresh_*, failures by ac2_s21b_refresh_*.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let f = tempfile::tempdir().unwrap();
@@ -473,6 +484,8 @@ fn ac11_first_read_failure_does_not_add_the_channel_and_names_the_cause_dist_f_2
 
 #[test]
 fn ac12_a_successful_read_records_its_time_dist_f_28() {
+    // DIST-F-28 (part): checks the time recorded by a follow and a refresh that succeed;
+    // that a failure keeps it is checked by ac6_refresh_failure_*.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());

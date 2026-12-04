@@ -87,6 +87,8 @@ impl World {
 
 #[test]
 fn ac5_follow_with_a_new_base_appends_it_and_the_newer_base_leads_dist_f_62() {
+    // DIST-F-62 (part): checks that a follow keeps the new base beside the old one; that a
+    // later read checks every base is checked by ac6_refresh_reads_every_base_*.
     let w = world();
     w.bob.follow(&w.link(&w.a())).unwrap();
     assert_eq!(w.bob.channel(&w.key).unwrap().head, Some(1));
@@ -99,6 +101,8 @@ fn ac5_follow_with_a_new_base_appends_it_and_the_newer_base_leads_dist_f_62() {
 
 #[test]
 fn ac5_open_link_of_a_known_channel_learns_the_link_base_dist_f_62() {
+    // DIST-F-62 (part): checks that an opened link keeps the new base beside the old one; that a
+    // later read checks every base is checked by ac6_refresh_reads_every_base_*.
     let w = world();
     w.bob.follow(&w.link(&w.a())).unwrap();
     let slug = w.alice.channel(&w.key).unwrap().releases[0]
@@ -112,6 +116,8 @@ fn ac5_open_link_of_a_known_channel_learns_the_link_base_dist_f_62() {
 }
 
 fn ac6(drop_a: bool) {
+    // DIST-F-62 (part): checks that a refresh reads every base, so one base down still
+    // reads the channel; learning a base is checked by the ac5, ac7 and ac8 tests.
     let mut w = world();
     w.bob.follow(&w.link(&w.a())).unwrap();
     w.bob.follow(&w.link(&w.b())).unwrap();
@@ -140,6 +146,7 @@ fn ac6_refresh_reads_every_base_b_down_dist_f_62() {
 
 #[test]
 fn ac7_a_known_base_changes_nothing_and_five_bases_keep_four_dist_f_62() {
+    // DIST-F-62 (part): checks that a known base adds nothing and the limit of four bases.
     let w = world();
     w.bob.follow(&w.link(&w.a())).unwrap();
     w.bob.follow(&w.link(&w.a())).unwrap();
@@ -168,6 +175,8 @@ fn ac7_a_known_base_changes_nothing_and_five_bases_keep_four_dist_f_62() {
 
 #[test]
 fn ac8_choose_index_learns_a_new_base_of_a_chosen_or_followed_channel_dist_f_62() {
+    // DIST-F-62 (part): checks that a chosen index keeps the new base beside the old one; that a
+    // later read checks every base is checked by ac6_refresh_reads_every_base_*.
     let w = world();
     w.bob.choose_index(&w.link(&w.a())).unwrap();
     w.bob.choose_index(&w.link(&w.b())).unwrap();

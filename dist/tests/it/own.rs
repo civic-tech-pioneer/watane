@@ -217,6 +217,7 @@ fn ac2_own_request_publish_dist_f_5_dist_f_7_dist_f_11() {
         assert_eq!(release.source, source);
         assert_eq!(release.package.to_string(), id);
         assert_eq!(release.name, "Reading list");
+        assert_eq!(release.version.to_string(), "1.2.3");
         assert_eq!(release.slug.to_string(), "reading-list");
         let requests = c.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
@@ -349,7 +350,7 @@ fn ac12_own_withdraw_request_and_statement_dist_f_5_dist_f_7_dist_f_15() {
     drop(dist);
     let log = watane_log::Log::open(&home.path().join("log")).unwrap();
     assert_eq!(log.entries(&key, 1, 1).unwrap()[0].bytes(), entry.bytes());
-    // DIST-F-5 and DIST-F-7 (withdraw): the approved request is that statement, with the
+    // DIST-F-5 and DIST-F-7 (part): withdraw only; the approved request is that statement, with the
     // key of the own channel, the release it names and the reason.
     let requests = c.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);

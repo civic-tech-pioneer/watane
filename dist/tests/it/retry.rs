@@ -119,6 +119,7 @@ fn alice_with_release() -> (tempfile::TempDir, Dist) {
 
 #[test]
 fn ac1_follow_and_open_link_ride_out_a_503_dist_f_61() {
+    // DIST-F-61 (part): checks a retry after one 503; giving up is checked by ac2 and ac3.
     let (_a, alice) = alice_with_release();
     let key = alice.identity().unwrap();
     let b = tempfile::tempdir().unwrap();
@@ -145,6 +146,8 @@ fn ac1_follow_and_open_link_ride_out_a_503_dist_f_61() {
 
 #[test]
 fn ac2_a_host_that_keeps_failing_gives_http_after_three_gets_dist_f_61() {
+    // DIST-F-61 (part): checks three gets, the time and the URL and status of the failure;
+    // the deadline cutting the waits short is checked by ac3.
     let (_a, alice) = alice_with_release();
     let b = tempfile::tempdir().unwrap();
     let bob = opened(b.path(), Duration::from_secs(3));
@@ -167,6 +170,8 @@ fn ac2_a_host_that_keeps_failing_gives_http_after_three_gets_dist_f_61() {
 
 #[test]
 fn ac3_no_retry_starts_after_the_deadline_dist_f_61() {
+    // DIST-F-61 (part): checks that the retries end within the time allowed and that none
+    // starts after it; the URL and status are checked by ac2.
     let (_a, alice) = alice_with_release();
     let b = tempfile::tempdir().unwrap();
     let bob = opened(b.path(), Duration::from_millis(300));

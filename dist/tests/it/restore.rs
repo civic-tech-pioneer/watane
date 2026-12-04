@@ -61,7 +61,10 @@ fn ac11_restore_confirms_published_head_before_signing_dist_f_3_dist_f_4_dist_f_
         fast_options(),
     )
     .unwrap();
-    // DIST-F-3: the identity is replaced by the backup's, and nothing is signed.
+    // DIST-F-3 (part): the identity is replaced, and nothing is signed until the channel is
+    // read from its link; stated as never published is checked by ac6_restore_*.
+    // DIST-F-4 (part): another key and a read of another channel; an unreachable host is
+    // checked by ac4_s21b_restore_*.
     assert_ne!(restored.identity().unwrap(), alice.identity().unwrap());
     assert_eq!(
         restored
@@ -142,6 +145,8 @@ fn ac1_backup_is_protected_by_a_passphrase_dist_f_2() {
 
 #[test]
 fn ac6_restore_stated_never_published_signs_after_the_statement_dist_f_3_dist_f_10() {
+    // DIST-F-3 and DIST-F-10 (part): the never-published statement and set_name only; the
+    // confirmation by link is checked by ac11_restore_*.
     let a = tempfile::tempdir().unwrap();
     let r = tempfile::tempdir().unwrap();
     let alice = open(a.path());

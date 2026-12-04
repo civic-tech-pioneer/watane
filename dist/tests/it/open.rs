@@ -9,8 +9,8 @@ fn ac5_open_offline_locked_reopen_modes_dist_f_1() {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<Dist>();
     // DIST-F-1 (part): checks that opening an empty home gives an identity, that a reopen
-    // gives the same key and that nothing was signed; that no network was contacted is not
-    // observable here.
+    // gives the same key and that the app was asked nothing; that no network was contacted
+    // is not observable here.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([]));
     let dist = Dist::open(
