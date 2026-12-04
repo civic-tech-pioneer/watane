@@ -16,6 +16,13 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S371 watane upkeep: dev ids pinned (upkeep lane)
+Sketched 2026-12-04 22:50 UTC by Deputy Paper. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S369 Claude, S370 Codex; Claude next), reviewer Codex. Issue: #362 (core).
+1. #362: each of DEV-F-1 to DEV-F-53 is named by a test beside the assertion that checks it, in the `dev_f_<n>` form (`rg 'dev_f_<n>(_|:|$)'` finds it); where the test checks less than the id, a `// DEV-F-<n> (part): <what is checked; what is not>` clause says so truly. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #362.
+2. Lessons of S370 r1, applied from the start: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin); a `(part)` clause claims no check the test does not make; a sibling test that covers the rest of an id names that id too. dev/AGENTS.md gives the trace form and how to run a pinned test (features, `--include-ignored` where tests are ignored).
+- Touches: dev/tests/ (names, comment lines, an assertion or a small test where a pin needs one), dev/src only for a test seam, dev/AGENTS.md. Interfaces: none change. Not spec/ or any TECHNICAL.md (S368), not net/ (S367), not log/ pkg/ install/ app/ host/ dist/ tests (S370).
+- Leaves out: #361 #363 #364 #370 (the next pin slices).
+
 ### S370 watane upkeep: log, pkg and install ids pinned; S357's clauses tightened (upkeep lane)
 Sketched 2026-12-04 21:35 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Codex (rule 3: S368 Codex, S369 Claude; Codex next), reviewer Claude. Issues: #395 (polish, fresh from S357), #392 (log), #369 (pkg), #365 (install), core first. The build team closes any one already fixed on main with the commit that fixed it.
 1. #392: a test names LOG-F-10 (the log crate offers no signing besides the own-channel append) and LOG-F-21 (log works with networking unavailable), or the PR body reports one with no behaviour behind it. Fixes #392.
