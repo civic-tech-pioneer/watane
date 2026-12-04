@@ -86,7 +86,7 @@ impl World {
 }
 
 #[test]
-fn ac5_follow_with_a_new_base_appends_it_and_the_newer_base_leads() {
+fn ac5_follow_with_a_new_base_appends_it_and_the_newer_base_leads_dist_f_62() {
     let w = world();
     w.bob.follow(&w.link(&w.a())).unwrap();
     assert_eq!(w.bob.channel(&w.key).unwrap().head, Some(1));
@@ -98,7 +98,7 @@ fn ac5_follow_with_a_new_base_appends_it_and_the_newer_base_leads() {
 }
 
 #[test]
-fn ac5_open_link_of_a_known_channel_learns_the_link_base() {
+fn ac5_open_link_of_a_known_channel_learns_the_link_base_dist_f_62() {
     let w = world();
     w.bob.follow(&w.link(&w.a())).unwrap();
     let slug = w.alice.channel(&w.key).unwrap().releases[0]
@@ -130,16 +130,16 @@ fn ac6(drop_a: bool) {
     assert_eq!(bases(w.bob_home.path(), w.key).len(), 2);
 }
 #[test]
-fn ac6_refresh_reads_every_base_a_down() {
+fn ac6_refresh_reads_every_base_a_down_dist_f_62() {
     ac6(true);
 }
 #[test]
-fn ac6_refresh_reads_every_base_b_down() {
+fn ac6_refresh_reads_every_base_b_down_dist_f_62() {
     ac6(false);
 }
 
 #[test]
-fn ac7_a_known_base_changes_nothing_and_five_bases_keep_four() {
+fn ac7_a_known_base_changes_nothing_and_five_bases_keep_four_dist_f_62() {
     let w = world();
     w.bob.follow(&w.link(&w.a())).unwrap();
     w.bob.follow(&w.link(&w.a())).unwrap();
@@ -167,7 +167,7 @@ fn ac7_a_known_base_changes_nothing_and_five_bases_keep_four() {
 }
 
 #[test]
-fn ac8_choose_index_learns_a_new_base_of_a_chosen_or_followed_channel() {
+fn ac8_choose_index_learns_a_new_base_of_a_chosen_or_followed_channel_dist_f_62() {
     let w = world();
     w.bob.choose_index(&w.link(&w.a())).unwrap();
     w.bob.choose_index(&w.link(&w.b())).unwrap();

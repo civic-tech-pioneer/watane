@@ -118,7 +118,7 @@ fn alice_with_release() -> (tempfile::TempDir, Dist) {
 }
 
 #[test]
-fn ac1_follow_and_open_link_ride_out_a_503() {
+fn ac1_follow_and_open_link_ride_out_a_503_dist_f_61() {
     let (_a, alice) = alice_with_release();
     let key = alice.identity().unwrap();
     let b = tempfile::tempdir().unwrap();
@@ -144,7 +144,7 @@ fn ac1_follow_and_open_link_ride_out_a_503() {
 }
 
 #[test]
-fn ac2_a_host_that_keeps_failing_gives_http_after_three_gets() {
+fn ac2_a_host_that_keeps_failing_gives_http_after_three_gets_dist_f_61() {
     let (_a, alice) = alice_with_release();
     let b = tempfile::tempdir().unwrap();
     let bob = opened(b.path(), Duration::from_secs(3));
@@ -166,7 +166,7 @@ fn ac2_a_host_that_keeps_failing_gives_http_after_three_gets() {
 }
 
 #[test]
-fn ac3_no_retry_starts_after_the_deadline() {
+fn ac3_no_retry_starts_after_the_deadline_dist_f_61() {
     let (_a, alice) = alice_with_release();
     let b = tempfile::tempdir().unwrap();
     let bob = opened(b.path(), Duration::from_millis(300));

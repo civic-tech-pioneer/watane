@@ -4,7 +4,7 @@ use support::*;
 use watane_dist::*;
 
 #[test]
-fn ac4_s21b_restore_rejects_another_key_without_request() {
+fn ac4_s21b_restore_rejects_another_key_without_request_dist_f_4() {
     let a = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
     let r = tempfile::tempdir().unwrap();
@@ -22,14 +22,26 @@ fn ac4_s21b_restore_rejects_another_key_without_request() {
     assert!(error.to_string().contains("this link is not your channel"));
     assert!(!restored.own_confirmed().unwrap());
     assert_eq!(host.count(), 0);
+    // DIST-F-4: a channel that cannot be read stays unconfirmed, and the cause names the
+    // address.
+    let dead = {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        format!("http://{}/", server.server_addr())
+    };
+    let error = restored
+        .confirm_own(Some(
+            &Link::new(alice.identity().unwrap(), &dead, None).unwrap(),
+        ))
+        .unwrap_err();
+    assert!(matches!(error, DistError::Network { .. }), "{error:?}");
+    assert!(error.to_string().contains(&dead), "{error}");
+    assert!(!restored.own_confirmed().unwrap());
 }
 
 #[test]
-fn ac11_restore_confirms_published_head_before_signing_dist_f_10() {
-    // DIST-F-10 (part): checks publish after an unconfirmed restore.
-    // holder.rs ac7_holder_confirm_exact_restored_head checks set_name refusal.
-    // Neither checks whether set_name asks for confirmation, other statement kinds,
-    // or a compromised own channel.
+fn ac11_restore_confirms_published_head_before_signing_dist_f_3_dist_f_4_dist_f_10() {
+    // DIST-F-10 (part): checks publish and set_name after an unconfirmed restore, not
+    // asking the app; the compromised own channel is checked by own.rs.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
@@ -49,15 +61,22 @@ fn ac11_restore_confirms_published_head_before_signing_dist_f_10() {
         fast_options(),
     )
     .unwrap();
+    // DIST-F-3: the identity is replaced by the backup's, and nothing is signed.
+    assert_ne!(restored.identity().unwrap(), alice.identity().unwrap());
     assert_eq!(
         restored
             .restore(&alice.backup("secret").unwrap(), "secret")
             .unwrap(),
         alice.identity().unwrap()
     );
+    assert_eq!(restored.identity().unwrap(), alice.identity().unwrap());
     assert!(!restored.own_confirmed().unwrap());
     assert!(matches!(
         restored.publish(fixture("1.1.0", false)),
+        Err(DistError::OwnHeadUnconfirmed)
+    ));
+    assert!(matches!(
+        restored.set_name("Alice"),
         Err(DistError::OwnHeadUnconfirmed)
     ));
     assert!(confirm.requests.lock().unwrap().is_empty());
@@ -101,4 +120,49 @@ fn ac11_restore_confirms_published_head_before_signing_dist_f_10() {
         log.head(&alice.identity().unwrap()).unwrap().unwrap().seq,
         2
     );
+}
+
+#[test]
+fn ac1_backup_is_protected_by_a_passphrase_dist_f_2() {
+    let a = tempfile::tempdir().unwrap();
+    let r = tempfile::tempdir().unwrap();
+    let alice = open(a.path());
+    let backup = alice.backup("secret").unwrap();
+    assert!(!backup.is_empty());
+    let restored = open(r.path());
+    let before = restored.identity().unwrap();
+    restored.restore(&backup, "not the secret").unwrap_err();
+    assert_eq!(restored.identity().unwrap(), before);
+    assert_eq!(
+        restored.restore(&backup, "secret").unwrap(),
+        alice.identity().unwrap()
+    );
+    assert_eq!(restored.identity().unwrap(), alice.identity().unwrap());
+}
+
+#[test]
+fn ac6_restore_stated_never_published_signs_after_the_statement_dist_f_3_dist_f_10() {
+    let a = tempfile::tempdir().unwrap();
+    let r = tempfile::tempdir().unwrap();
+    let alice = open(a.path());
+    let confirm = Arc::new(RecordingConfirm::new([Decision::Approve]));
+    let restored = Dist::open(
+        r.path(),
+        Arc::<RecordingConfirm>::clone(&confirm),
+        fast_options(),
+    )
+    .unwrap();
+    restored
+        .restore(&alice.backup("secret").unwrap(), "secret")
+        .unwrap();
+    assert!(!restored.own_confirmed().unwrap());
+    assert!(matches!(
+        restored.set_name("Alice"),
+        Err(DistError::OwnHeadUnconfirmed)
+    ));
+    assert!(confirm.requests.lock().unwrap().is_empty());
+    restored.confirm_own(None).unwrap();
+    assert!(restored.own_confirmed().unwrap());
+    assert_eq!(restored.set_name("Alice").unwrap().seq(), 0);
+    assert_eq!(confirm.requests.lock().unwrap().len(), 1);
 }
