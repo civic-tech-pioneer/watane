@@ -474,12 +474,29 @@ fn ac1_hidden_screen_loads_evaluates_and_runs_timers() {
     assert_eq!(consent["focused"], false);
     // Only main disables background throttling; consent keeps WebKit's default policy.
     // Probe the hidden main scheduler independently of the consent focus gate.
-    app.eval("main", "window.__timerProbe = null; const begin = performance.now(); setTimeout(() => { window.__timerProbe = performance.now() - begin; }, 800); null");
+    // A throttled hidden page fires every timer at a 1 s alignment or later, so each of nine
+    // chained 100 ms timers takes about 1000 ms; CPU load delays only some of them. The median
+    // interval separates the two: unthrottled ~100 ms, throttled ~1000 ms, bound 500 ms.
+    app.eval(
+        "main",
+        "window.__timerProbe = null; const gaps = []; let last = performance.now(); \
+         const tick = () => { const now = performance.now(); gaps.push(now - last); last = now; \
+         if (gaps.length < 9) { setTimeout(tick, 100); } else { window.__timerProbe = gaps; } }; \
+         setTimeout(tick, 100); null",
+    );
     until(&app, "main", "window.__timerProbe !== null");
-    let elapsed = app.eval("main", "window.__timerProbe").as_f64().unwrap();
+    let mut gaps: Vec<f64> = app
+        .eval("main", "window.__timerProbe")
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| g.as_f64().unwrap())
+        .collect();
+    gaps.sort_by(f64::total_cmp);
+    assert!(gaps[0] >= 90.0, "hidden timer fired early: {gaps:?}");
     assert!(
-        (750.0..2000.0).contains(&elapsed),
-        "hidden timer took {elapsed} ms"
+        gaps[gaps.len() / 2] < 500.0,
+        "hidden timers look throttled, median gap over 500 ms: {gaps:?}"
     );
     app.close("consent");
     assert_eq!(ask.wait(TIMEOUT), Some(json!({"answer":"deny"})));
