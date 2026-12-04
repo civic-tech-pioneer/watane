@@ -1,14 +1,21 @@
 --- a/spec/FUNCTIONAL.md
 +++ b/spec/FUNCTIONAL.md
-@@ -54,6 +54,7 @@
+@@ -53,7 +53,7 @@
+ - **F-MAKE-1** The maker tools create a complete mod from a template: a page, a logic part, its interface and its tests.
  - **F-MAKE-2** The maker tools check a mod against the watane constraints, build it and run its tests.
  - **F-MAKE-3** The tests include contract tests, which use a fake for each interface that the mod imports.
- - **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), fixture followed keys, and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
-+- **F-MAKE-4A** A preview cannot sign with the participant's identity. An explicit test fake may supply a signature.
+-- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), fixture followed keys, and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15).
++- **F-MAKE-4** The maker tools run a mod in a preview. The preview runs the mod in the same host as an installed mod, with exactly the grants that the mod declares, except the Claude Code grants, the participant's accounts and the host's environment: the maker tools offer a fake `claude` instead (step 11, stage B), fixture followed keys, and a scripted OpenAI stream from stage D (`dev/TECHNICAL.md` question 15). A preview cannot sign with the participant's identity; only an explicit test fake supplies a signature.
  - **F-MAKE-5** Each command of the maker tools gives a result that a coding agent can read and act on.
  - **F-MAKE-6** The maker tools hold no key and need no account.
  
-@@ -70,6 +71,8 @@
+@@ -65,11 +65,13 @@
+ - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
+ - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
+ - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
+-- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a read of followed channels' public keys and locations, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, and (vault) reading the host's environment variables whose names start with a stated prefix.
++- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a read of followed channels' public keys and locations, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
+ - **F-RUN-8** Each mod has private state. A failed call changes no state.
  - **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
  - **F-RUN-10** A network grant permits sending data to and receiving data from its named host under the host's method and destination checks. The plan and manager say that it can send data.
  - **F-RUN-11** With its grant a mod reads and may share the public keys, optional locations and compromised flags of followed channels, including installed publishers. Withdrawal stops new reads, not retention of data already read. A preview gets fixture follows only.
@@ -43,11 +50,20 @@
  | Origin | The host and other mods from a page | one origin for each mod; a strict content policy; `/call` accepts only the exact origin |
  | Broker | Mods from each other | the caller comes from the transport, never from the request; a grant check at each call and at each answer of a collect; no cycles of call and collect links |
  | Toolset | Mods and the participant from an agent | only the calls of the toolset; a token for each run; no request with an `Origin` header |
+@@ -234,7 +237,7 @@
+ | Builder | The maker's device from mod source | offline build, locked dependencies from a reviewed allowlist, no build script or procedural macro in the mod; unit tests run as Wasm with no capabilities |
+ | Verification | The participant from web hosts and other people | signatures, a hash chain, package hashes; fork detection |
+ | Confirmation floor | The participant from agents and tools | each install, grant, signature and pick of a provider needs a confirmation in the app (F-AGENT-4) |
+-| Manager (step 10) | Mods and the participant from a managing mod | the `Manage` grant checked at each function and before each effect; reads, three reductions (disable, withdraw a grant, close a page) and opening a page only; every install, update, enable, grant and removal is a request that the app decides in the consent view, which names the manager, one open at a time; effects only when the manager's call succeeds; no signature, no consent answer, no identity (W35; host 6.10, app 17) |
++| Manager (step 10) | Mods and the participant from a managing mod | the `Manage` grant checked at each function and before each effect; reads, three reductions (disable, withdraw a grant, close a page) and opening a page only; every install, update, enable, grant and removal is a request that the app decides in the consent view, which names the manager, one open at a time; effects only when the manager's call succeeds; `Manage` and `IdentitySign` cannot coexist in one mod world; no signature, no consent answer, no identity (W35; host 6.10, app 17) |
+ | Install (step 7) | The participant's machine from a tampered download | TLS to GitHub; the SHA-256 of the archive from the `SHA256SUMS` of the same release, checked before any file is written; the version checked against a pattern before it reaches a URL; removals only of paths that watane installs, whatever the receipt says; no root; the toolchain only after a typed yes; a release built with a read-only token and no cache (`install/TECHNICAL.md` 3.2, 5, 7, 8.5, 10) |
+ | Agent layer (step 11) | The participant, their folders and accounts, and other mods, from agents and from the mods that run them | the properties of agentic-harness 14 that watane files hold: a mod cannot widen `claude` past its launch (one argument per value, fixed flags, the host owns stdin, `initialize` and `init` checked); a mod cannot run a denied skill by name (a message that starts with `/` is refused, `slash-command`); a failing check cannot let a tool run (`onFailure: block` confirmed); a check answers `none` or `deny`, never `allow`; writes cannot plant code that runs later (protected paths); no mod sees a credential that the app or the host holds (tokens and keys stay with the app and the host; MCP tokens on fd 3; handle names, not handles; `claude`'s file tools denied the credential files and any `allow` answer outside the workspaces); a plan token goes only to OpenAI's agent endpoints and a judge key only to its judge (account binding, no redirects, `POST`, the origin of the provider's `[http]`); a mod in the middle gains no authority (consents per origin client, carried by identity and checked at apply, and no timer left carrying a removed mod; a mod can read the resolved origin client only during its own timer firing, and that read confers no authority (host 19.6); a subscriber is its own origin client; a toolset consent covers only the functions it named, less those of a removed mod or a new manager; the providers' `sessions` refuse any caller but the kernel); a session is private (one consumer, owner checks by `caller.identity`); a repeated call changes nothing (keys, numbered items); an ask shows the call that will run (the host builds each `ask`, `check` and `ask-resolved` item itself) (W38, W39; host 19, app 19) |
+ | Vault and gateway (decided 2026-12-02, not built; section 9) | The participant's secrets from the mods that the participant did not grant them | the host keeps no secret for mods (F-VAULT-1); a mod reads a secret only through a granted call to a vault, or the grant `Env { prefix }`, which never yields a variable that the host uses and shows the matching names; a request scope reaches only the provider it was approved for, only for that caller, unchanged, and a changed scope is a new grant; a preview gets fixture variables only |
 @@ -257,6 +260,8 @@
  domain-safety preflight, regardless of the participant's list.
  
  Not protected in the first version:
-+- P17: a person may approve malicious bytes or tire of repeated requests. The app shows the exact purpose, length and digest and starts each ask denied; it cannot establish the payload's semantic meaning. A returned signature stays valid after withdrawal and does not cryptographically name the asking mod.
++- P17: a person may approve malicious bytes or tire of repeated requests. The app shows the exact purpose, length and digest and starts each ask denied; it cannot establish the payload's semantic meaning. A returned signature stays valid after withdrawal; it cryptographically binds the installed asker identity supplied by the host, though a granted provider can still relay an ungranted caller's request. A granted provider can relay an ungranted caller's ask, and an agent tool call can open the provider's prompt; each still needs the participant's yes. A flood can delay other consents until the person selects `Deny and stop asks from <mod>`. A public-key read needs no per-read prompt and may reveal the key of a never-published home, linking the participant to data the mod sends.
 +
  - P16: data a mod already read stays with it after withdrawal. A provider with `FollowedKeys` may relay keys to a caller whose own plan shows only a `Call` grant; a network provider may send a caller's data.
  - P16 AR1 (Http): a `wasi:http` request or body already under way may finish after withdrawal; new requests are refused.
@@ -61,14 +77,32 @@
  | W14 | `deps.json` pins the publisher of each provider. |
  | W15 | The statement kinds are `profile`, `release` and `withdraw`. Step 4 adds the kinds of an index: `list` (a mod), `include` (another index) and `unlist` (dist 4.1). |
  | W16 | A release is named `<publisher key>/<slug>@<version>` outside its channel. |
-@@ -364,6 +369,7 @@
+@@ -359,11 +364,12 @@
+ | W32 | `net` is off until the participant turns it on. No relay, DHT, bootstrap host or public peer is on by default; each is one choice, named in its consent. A personal node serves strangers nothing in step 8. (step 8) |
+ | W33 | A replica holds no participant key: `log` and `dist` open a home with no identity, which can read, verify and store but never sign. Own machines are bound by a device list that the anchor's node key signs, never by a public statement. (step 8) |
+ | W34 | **Collect** (step 9): an own-package import whose function returns `list<T>` asks every granted subscriber and returns their answers concatenated, in local-name order; a function with no result stays an event; any other result is refused. It reuses the subscription link and the `Subscribe` grant: no new grant kind, no new file, no new host interface. A collect link is a cycle edge from collector to subscriber; event links stay no edges. A failing subscriber is skipped, not fatal, except when it spends the chain's shared fuel or time; the collector does not learn who answered. Answers carry no source: a collector that must address one answerer later says so in the answer type (for example a command id), and reaches it with an event. |
+-| W35 | **Management interface** (step 10): the host offers the management of mods through `watane:host/manage`; importing it is the grant `Manage`, the fifth kind, shown in the plan like any other. What a manager may do follows the direction of authority. It reads (the installed mods, their grants, links and origins) and reduces (disable, withdraw a grant, close a page) directly, because a hostile manager can then only make things do less. It asks for each addition (install, update, give a grant, pick a provider) and for a removal that deletes data; the request goes to the consent view, which decides it as if the participant had started it (F-AGENT-4). It never signs, answers a consent or reaches the identity. The app's own manager is a native view on the same functions. Designed in S73: the WIT and the effects in host 6.4 and 6.10, the grant in pkg 4.5 and 5.1, the consent words and requests in app 17. |
++| W35 | **Management interface** (step 10): the host offers the management of mods through `watane:host/manage`; importing it is the grant `Manage`, the fifth kind, shown in the plan like any other. What a manager may do follows the direction of authority. It reads (the installed mods, their grants, links and origins) and reduces (disable, withdraw a grant, close a page) directly, because a hostile manager can then only make things do less. It asks for each addition (install, update, give a grant, pick a provider) and for a removal that deletes data; the request goes to the consent view, which decides it as if the participant had started it (F-AGENT-4). A world importing both `manage` and `identity-sign` is refused by pkg; it never signs, answers a consent or reaches the identity. The app's own manager is a native view on the same functions. Designed in S73: the WIT and the effects in host 6.4 and 6.10, the grant in pkg 4.5 and 5.1, the consent words and requests in app 17. |
+ | W36 | **Main mod**: at start the app opens the main mod, else its manager (F-APP-1, F-APP-7). The choice is the participant's and lives in the app's part of the home; the host knows nothing of it. A mod proposes itself with `main = true` in `mod.toml` (pkg 4.2), and only a mod with a page may; the app takes the proposal at install when no main mod is set. A shell is a mod like any other: there is no application level above mods. |
  | W38 | **The agent layer** (step 11; agentic-harness TECHNICAL, N3 accepted 2026-11-20): mods run agent sessions on the participant's own Claude or ChatGPT plan. It is a layer of mods on the host: the kernel `mods:agent` and the two providers `mods:claude-code` (unchecked, and checked by a judge) live in their own repositories. watane gives them the host interfaces of host 19 (streams, the launch of `claude`, HTTPS streams with accounts, agent tools, requests and timers, consents, errors), the two grants `ClaudeCode` and `ClaudeCodeShell` of pkg 5.1, the app's accounts and consents of app 19, and dev's fakes of dev 18 (the binary `fake-claude`, the test server `ScriptedResponses` with its judge origin). Consents (workspace, account `openai`, toolset) are kept by the host with the grants, per origin client, and withdrawn like grants. The host reaches tokens, keys and the `claude` path only through the in-process trait `AccountSource` that the app implements; with no app, or no entry, it fails `no-app` or `no-account`. watane holds no key and runs no service. |
- | W39 | **The agent layer's boundary** (agentic-harness 14): a mod cannot widen `claude` past its launch, a failing check cannot let a tool run, no mod sees a credential that the app or the host holds, a token and a judge key go only to the endpoints they are bound to, a mod in the middle gains no authority (consent per origin client), a session is private to its owner, and the confirmation floor (F-AGENT-4) holds: no agent installs, grants or signs. The security row and its "Not protected" lines are in section 6. The host and app files that hold each property are named in agentic-harness 14; a slice that changes one gets the adversary step. |
+-| W39 | **The agent layer's boundary** (agentic-harness 14): a mod cannot widen `claude` past its launch, a failing check cannot let a tool run, no mod sees a credential that the app or the host holds, a token and a judge key go only to the endpoints they are bound to, a mod in the middle gains no authority (consent per origin client), a session is private to its owner, and the confirmation floor (F-AGENT-4) holds: no agent installs, grants or signs. The security row and its "Not protected" lines are in section 6. The host and app files that hold each property are named in agentic-harness 14; a slice that changes one gets the adversary step. |
++| W39 | **The agent layer's boundary** (agentic-harness 14): a mod cannot widen `claude` past its launch, a failing check cannot let a tool run, no mod sees a credential that the app or the host holds, a token and a judge key go only to the endpoints they are bound to, a mod in the middle gains no authority (consent per origin client), a session is private to its owner, and the confirmation floor (F-AGENT-4) holds: no agent installs, grants or signs. The security row and its "Not protected" lines are in section 6. An agent tool call may open a P17 signing prompt through a granted mod; each signature still needs the participant's yes, and the prompt names the tool origin client when known. The host and app files that hold each property are named in agentic-harness 14; a slice that changes one gets the adversary step. |
  | W40 | **P16 network words and followed keys (proposed):** the existing `Http` grant and wire format keep their behavior, and its words say that it can send data. `FollowedKeys` is a per-mod, withdrawable read of followed public keys, optional bases and compromised flags, supplied by app. The host interprets no statement format. |
-+| W41 | **P17 app-confirmed mod signing (proposed):** import `watane:host/identity-sign` requests a withdrawable `IdentitySign` grant. A read returns the own public key; each signature over length-delimited purpose and payload bytes gets its own app confirmation. The message has prefix `watane/mod-sign/1\0`, distinct from log entries. Host never interprets a statement or verifies signatures; consumers verify. |
++| W41 | **P17 app-confirmed mod signing (proposed):** import `watane:host/identity-sign` requests a withdrawable `IdentitySign` grant. A read returns the own public key; each signature over length-delimited purpose and payload bytes gets its own app confirmation. The result includes the bound asker identity. The message has prefix `watane/mod-sign/1\0`, distinct from log entries. Host never interprets a statement or verifies signatures; consumers verify. |
  
  ## 8. Build order
  
+--- a/spec/PEERS.md
++++ b/spec/PEERS.md
+@@ -44,7 +44,7 @@
+ 
+ | Term | Meaning |
+ |---|---|
+-| participant key | The Ed25519 key of a participant (`log`). It signs channel entries and nothing else. |
++| participant key | The Ed25519 key of a participant (`log`). It signs channel entries and, after a fresh app confirmation, P17 purpose-labelled mod bytes in the separate `watane/mod-sign/1` domain. The key stays in `log`. |
+ | node | One running `net`: in the app's home, or in `watane-node`. |
+ | node key | The Ed25519 key of a node. It names the node on the network and signs only the forms of `net/TECHNICAL.md` 4.3. |
+ | anchor | The node in the home that holds the participant key. It signs the device list. |
 --- a/pkg/TECHNICAL.md
 +++ b/pkg/TECHNICAL.md
 @@ -255,6 +255,7 @@
@@ -79,34 +113,107 @@
  | import | `watane:host/manage@0.1.0` (step 10) | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
  | import | `watane:host/streams@0.1.0` (step 11) | open, push, close, cancel, hand off and resume a stream (host 19.2) | none |
  | import | `watane:host/claude-types@0.1.0` (step 11) | the types shared by the Claude Code interfaces (host 19.3, 19.8) | none |
-@@ -472,6 +473,7 @@
+@@ -453,6 +454,8 @@
+ 4. The set of export names equals the set of export names of the mod's
+    world. Each difference is one violation.
+ 
++`Mod::read` refuses a world importing both `watane:host/manage` and `watane:host/identity-sign` with rule `grants`, before a plan can be approved. A manager cannot request the signing grant for itself on update.
++
+ ## 5. Grants, providers and the version rule
+ 
+ ### 5.1 Types
+@@ -472,6 +475,7 @@
      ClaudeCode,                                   // step 11 (W38): import watane:host/claude-code
      ClaudeCodeShell,                              // step 11 (W38): import watane:host/claude-code-shell
      FollowedKeys,                                 // P16: import watane:host/followed-keys
-+    IdentitySign,                                // P17: import watane:host/identity-sign
++    IdentitySign,                                 // P17: import watane:host/identity-sign
  }
  ```
  
-@@ -492,6 +494,7 @@
+@@ -479,7 +483,7 @@
+   and `interface.package() == provider.slug`. `Deserialize` checks it
+   (through a private `RawGrant`, whose `rename_all` is the same).
+ - Order: `Storage`, `Http`, `Call`, `Subscribe`, `Manage`, `ClaudeCode`,
+-  `ClaudeCodeShell`, `FollowedKeys`; then host or interface text; then publisher, with local
++  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`; then host or interface text; then publisher, with local
+   first. The new variants are last, in that order, so every grant list that
+   a release of an earlier step carries keeps its order and its bytes.
+ - JSON form, one per kind:
+@@ -492,10 +496,11 @@
    serde attribute is `rename_all = "kebab-case"`, which gives the older kinds
    the same text as `lowercase` did and these two their hyphen).
  - P16 JSON form: `{"kind":"followed-keys"}`. The existing `Http { host }` JSON stays unchanged.
-+- P17 JSON form: `{"kind":"identity-sign"}`; text form `identity-sign`; it sorts after `FollowedKeys` and has release CBOR `[8]`. Older grant bytes remain unchanged; maximum grant count is 86.
++- P17 JSON form: `{"kind":"identity-sign"}`.
  - Text form (`Display`, for logs and errors, not consent words):
    `storage`, `http <host>`, `call <interface> from <provider>`,
    `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
+-  `claude-code-shell` (step 11) and `followed-keys` (P16).
++  `claude-code-shell` (step 11), `followed-keys` (P16), and `identity-sign` (P17).
+ - (step 4) `Grant::same_authority(&self, other) -> bool`: equal after
+   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
+ 
+@@ -720,6 +725,7 @@
+         / [5]                                    ; step 11: ClaudeCode
+         / [6]                                    ; step 11: ClaudeCodeShell
+         / [7]                                    ; P16: FollowedKeys
++        / [8]                                    ; P17: IdentitySign
+ ```
+ 
+ `Release::decode(bytes)` refuses: more than `MAX_RELEASE_BYTES`; anything
+@@ -728,9 +734,9 @@
+ offer or event whose package is not `mods:<slug>@<version>` of the
+ release; a grant whose interface is not `mods:` of another slug; a `null`
+ publisher in a grant (`ReleaseError::LocalProvider`); more than 32 offers,
+-32 events or 85 grants (1 storage, 16 hosts, 32 calls, 32
++32 events or 86 grants (1 storage, 16 hosts, 32 calls, 32
+ subscriptions, 1 manage, 1 each of `ClaudeCode` and `ClaudeCodeShell`,
+-and 1 `FollowedKeys`); bytes that differ from `encode` of the result
++1 `FollowedKeys` and 1 `IdentitySign`); bytes that differ from `encode` of the result
+ (`ReleaseError::NotCanonical`, which also covers trailing bytes,
+ indefinite lengths and long heads).
+ 
+@@ -1008,9 +1014,10 @@
+ | `mod_toml`, `deps_json` | schema, limits, unknown keys (A8), canonical write | literal texts |
+ | `grant_manage` (step 10) | A30: the world of A30 gives `World::manage` true and grants `[storage, manage]`; `{"kind":"manage"}` and the text `manage` both ways; `Manage` sorts after a `Subscribe`; `same_authority(Manage, Manage)`; A31: the release of a mod with `[storage, manage]` encodes its grants as `828100 8104` and decodes back; a release whose grants hold `[4]` before a `[3, ...]` is refused as not ascending | the table of 4.5; literal JSON, text and hex written by hand |
+ | `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 85 limit | literal JSON, WIT and CBOR |
++| `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 86 accepted and 87 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `grants`. | literal WIT, JSON and CBOR |
+ | `grant_claude_code` (step 11) | A32 (each world also with a page and an export of its own, so it has a logic part, 4.6): a world that imports `watane:host/state@0.1.0`, `claude-code@0.1.0` and `claude-session@0.1.0` gives grants exactly `[storage, claude-code]`; one that imports `state`, `claude-code-shell@0.1.0` and `claude-types@0.1.0` gives `[storage, claude-code-shell]`; one that imports `state` and both gives both; `{"kind":"claude-code"}`, `{"kind":"claude-code-shell"}` and the texts `claude-code`, `claude-code-shell` both ways; `ClaudeCode` sorts after `Manage` and before `ClaudeCodeShell`; `same_authority` of each with itself, and not with the other | the table of 4.5; literal JSON and text written by hand |
+ | `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): one world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no `https-stream` or `outgoing-handler` import is refused with rule `http`; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
+-| `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 85 grants are accepted and 86 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
++| `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 86 grants are accepted and 87 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
+ | `mod_toml_main` (W36) | A28, A29: `main = true` with a page gives `Mod::main()` true; absent gives false; `main = "yes"` and `main = true` without `ui/index.html` give the exact messages of 4.2 | literal texts |
+ | `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; `release_golden` and every existing golden fixture are unchanged (the release schema has no field for the mark) | literal texts |
+ | `mod_toml_repository` (step 6) | accepted: `https://github.com/alice/reading-list`, `https://git.example.org:8443/a/b-c.d_e~f%20`, `https://h`, a 256-byte URL; refused, with the exact message of 4.2: `http://github.com/a/b`, `https://user@github.com/a/b`, `https://user:pw@h/x`, `https://`, `https:///a`, a 257-byte URL, `https://h/a b`, `https://h/a?b=c`, `https://h/#x`, a non-string value; `Mod::repository()` gives the text back; a package of a mod with `repository` unpacks and reads it back | literal texts |
 --- a/host/TECHNICAL.md
 +++ b/host/TECHNICAL.md
-@@ -1260,6 +1260,12 @@
+@@ -419,6 +419,7 @@
+ ```
+ 
+ P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
++P17: a `watane:host/identity-sign` fake maps `own-public-key` to `{"ok":"<key>"}` or `{"err":"no-identity"|"no-app"}` and `sign` to `{"ok":{"asker":"<transport identity>","signature":[<64 u8 values>]}}` or `{"err":"refused"|"no-identity"|"compromised"}`. No fake means `no-identity` for both. The fake receives the transport-derived asker, exact purpose and bytes; it never opens app or log.
+ 
+ `Harness` is `Send`; `call` can run on any thread. Each `open` creates a
+ directory with a random name under `std::env::temp_dir()` using `getrandom`,
+@@ -988,6 +989,7 @@
+ | step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
+ | `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
+ | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
++| `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
+ | outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
+ | in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
+ | call import | `func_new`: nested call (6.6) |
+@@ -1260,6 +1262,14 @@
  `FollowedKeySource: Send + Sync + 'static` has `fn list(&self) -> Result<Vec<FollowedKey>, FollowedKeyError>`. `FollowedKey` has `key: String`, `location: Option<String>`, and `compromised: bool`; `FollowedKeyError` is `Unavailable`. `Confirm::followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>>` delivers the app source; `None` maps to WIT `no-app`, and `Unavailable` maps to `unavailable`. The preview source is internal to host. A failed second grant check after taking a snapshot fails the whole call with `not_granted`; it never returns the snapshot. The linker handles this import with a live grant check before and after the source call.
  
  App supplies `FollowedKeySource` over `Dist::followed()`: sorted `(ChannelView.channel.to_string(), ChannelView.base, matches!(ChannelView.status, Status::Compromised { .. }))` for records with `followed == true`, including `follow_derived`. Exclude own identity and non-followed index/listing records. A missing base yields `location: none`; a compromised record remains visible. Do not fetch a channel. Check the live `FollowedKeys` grant before and after the snapshot. No app yields `no-app`; an empty list yields `[]`. In preview mode a fixture source returns `[]` by default, even with no app. An ungranted import uses the W9 stub and fails the whole call with `not_granted`.
 +
 +### 6.12 Identity signing (P17, proposed)
 +
-+`watane:host/identity-sign@0.1.0` has `own-public-key() -> result<string, error>` and `sign(purpose: string, bytes: list<u8>) -> result<list<u8>, error>`. Errors are `no-app`, `no-identity`, `own-head-unconfirmed`, `refused`, `unavailable`, `invalid-request`. Key is 52-character z-base-32; signature is 64 raw Ed25519 bytes. Purpose is 1–64 printable ASCII bytes from `A-Z a-z 0-9 . _ - /`, with no empty slash component or leading/trailing slash; payload is at most 65,536 bytes. A zero-length payload is valid. Invalid input fails before asking.
++`watane:host/identity-sign@0.1.0` has `own-public-key() -> result<string, error>` and `sign(purpose: string, bytes: list<u8>) -> result<signed, error>` where `signed` is `record { asker: string, signature: list<u8> }`. Errors are `no-app`, `no-identity`, `own-head-unconfirmed`, `compromised`, `refused`, `unavailable`, `invalid-request`. Key is 52-character z-base-32; signature is 64 raw Ed25519 bytes. Purpose is 1–64 printable ASCII bytes from `A-Z a-z 0-9 . _ - /`, with no empty slash component or leading/trailing slash; payload is at most 65,536 bytes. A zero-length payload is valid. Invalid input fails before asking.
 +
-+The linker uses the W9 stub when ungranted. For granted calls it checks the live `IdentitySign` grant; `sign` checks it again after confirmation and before the app signs. The app source is in process, and the host receives only the result, never the seed. A pending ask cancelled by withdrawal returns `not_granted`. No app yields `no-app`. Preview has no real signer and returns `no-identity`; only an explicit Harness fake may return a successful signature. One call asks for exactly one signature, with no batch or remembered yes. The host has no statement parser or verifier.
++The linker uses the W9 stub when ungranted. For granted calls it checks the live `IdentitySign` grant; `sign` checks it again after confirmation and before the app signs. `IdentitySigner: Send + Sync + 'static` supplies `public_key(asker)` and `sign(asker, purpose, bytes, still_granted)`; `Confirm::identity_signer() -> Option<Arc<dyn IdentitySigner>>` supplies the in-process app source. `None` maps to `no-app`; errors map one-to-one to the WIT enum except a failed `still_granted`, which fails the whole chain as `not_granted`. The asker is the installed mod identity from the call transport, never an argument supplied by the mod. The host passes a callback that checks the same installation is enabled and still holds `IdentitySign`. Dist calls it after the yes and before signing, under the own mutex. The host never sees the yes or seed. The signed result returns the exact transport-derived asker with the signature, so the mod can pass both to a verifier. A pending ask cancelled by withdrawal returns `not_granted`. No app yields `no-app`. Preview has no real signer and returns `no-identity`; only an explicit Harness fake may return a successful signature. The source also passes the origin client of an agent tool chain, if present, for display; the cryptographic asker remains the installed mod holding the grant. One call asks for exactly one signature, with no batch or remembered yes. The host has no statement parser or verifier.
++
++P17 build stage: after pkg adds `IdentitySign`, add the WIT import, linker row, `IdentitySigner` source and explicit Harness fake. `host::p17_two_fixture_contract` uses `signer_holder` and `signer_bystander`: only the holder reads the key, refusal makes no signature, yes makes one strict-verifying signature for exact asker, purpose and bytes, and withdrawal during the ask refuses.
  
  ## 7. State
  
@@ -116,42 +223,201 @@
  | storage | `storage` | `Keep its own data on this device` |
  | network, host `{host}` | `http` | `Send data to {host} and receive from it; requests can carry your data there` |
  | followed keys | `followed-keys` | `Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.` |
-+| identity signing (P17) | `identity-sign` | `Ask you in the app to sign bytes this mod chooses with your identity. Each signature needs a separate yes; others can verify it with your public key. Read your public key.` |
++| identity signing (P17) | `identity-sign` | `Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.` |
  | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
  | subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
  
-@@ -1030,6 +1031,10 @@
+@@ -873,6 +874,7 @@
+ pub enum Request {
+     Install { mods: Vec<PlanMod>, following: Vec<String>, by_program: bool }, // install order; Requester::LocalApi
+     Sign { statement: Statement, signer: Party, details: Vec<Detail> },
++    ModSign { asker: String, origin: String, origin_client: Option<String>, purpose: String, length: u32, digest: String }, // P17; asker and origin from host transport
+     /// Step 5 (9.7): the named provider of `consumer` is not available; pick one that fits.
+     Pick { consumer: String, provider: String, cause: String, candidates: Vec<Candidate> },
+     /// Step 8 (9.8): a machine presented a pairing code; the anchor asks.
+@@ -1029,6 +1031,10 @@
+   The driver's `ask` returns the `Answer` JSON as before, with the new
    variant `{"answer":"pick","choice":"..."}`. No `Answer` is persisted. The Rust side answers the broker
    and closes the window; the listener opens the next one.
- 
++
 +### 6.3.1 Mod signature request (P17, proposed)
 +
-+For `IdentitySign`, the native app asks separately on every `sign` call. It displays the installed mod name and publisher or local origin, exact ASCII purpose, byte count and lowercase BLAKE3-256 payload digest. It explains that a yes makes a portable signature over bytes chosen by this mod. Deny is focused by default; closing refuses. No manager, page, agent, CLI or HTTP route answers. Requests queue individually. A live-grant recheck after yes and before signing cancels withdrawal races. On a keyless home it returns `no-identity`; after restore with an unconfirmed own head it returns `own-head-unconfirmed`. No real identity is available in preview. The public-key read requires the grant but no per-read prompt.
-+
++For `IdentitySign`, dist creates `Request::ModSign` through the existing Broker, separately on every `sign` call. The title is `Sign bytes for <mod>?`. Exact body: `Asked by <mod> (<publisher or local origin>)`, `Asker identity: <transport-derived publisher/slug or local/slug>`, optionally `From agent tool <origin client>`, `Purpose: <purpose>`, `Bytes: <length>`, `BLAKE3: <lowercase hex digest>`, and `Anyone given this signature can show that you signed these bytes, even after you remove the grant.` If the payload is at most 256 bytes of printable UTF-8, also show `Text: <exact payload>` as plain text, next to the digest; otherwise show only the digest. The digest is computed from the exact payload supplied to dist. The asker and origin come from host transport, never mod arguments. It explains that a yes makes a portable signature over bytes chosen by this mod. Deny is focused by default; Approve is disabled at load, on blur, and until the 800 ms focus gate of 6.3 passes. The 6.4 consent mark applies. W19 timeout and closing answer Deny. Only `Approve` with no withheld grants or choice, or `Deny`, is valid. `Deny and stop asks from <mod>` withdraws `IdentitySign` through the same grant-withdraw path as app 17.4 and denies the queued asks from that installation. No manager, page, agent, CLI or HTTP route answers. Requests queue individually. Dist rechecks the grant and same enabled installation after yes and before signing; this cancels withdrawal races. On a keyless home it returns `no-identity`; after restore with an unconfirmed own head it returns `own-head-unconfirmed`; a compromised own channel returns `compromised`. No real identity is available in preview. The public-key read requires the grant but no per-read prompt. `Status.identity.signed` includes a durable P17 marker; the join flow and restore checks treat it like an own head.
+ 
  ### 6.4 The consent mark
  
- Two words that a mod cannot know. `mark::read_or_create(home)` reads
+@@ -1791,7 +1797,7 @@
+   The page shows the code text in a read-only field with `Copy` and
+   `Valid until <time>`; it keeps the code only in memory.
+ - `machine_join(code, replace)`: `PairCode::from_str` (`bad_input`).
+-  `Status.identity.signed` is `dist.own()?.head.is_some()`; the page reads
++  `Status.identity.signed` is `dist.has_signed()` (own head or durable P17 mod-sign marker); the page reads
+   `status` at the click. When identity is set and `signed` is false, the
+   page first asks `This home's identity
+   <fingerprint> has signed nothing. Joining your machines deletes it, and
 --- a/dist/TECHNICAL.md
 +++ b/dist/TECHNICAL.md
-@@ -116,6 +116,10 @@
+@@ -111,11 +111,16 @@
+     /// head is exactly this one, learned from the participant's machines (5.12).
+     pub fn confirm_own_head(&self, seq: u64, id: &EntryId) -> Result<(), DistError>;
+     pub fn own_confirmed(&self) -> Result<bool, DistError>;
++    pub fn has_signed(&self) -> Result<bool, DistError>; // own head or durable P17 marker; app join guard
+ 
+     // Own statements. Each one asks `confirm` exactly once (section 5.2).
      pub fn set_name(&self, name: &str) -> Result<Entry, DistError>;
      pub fn publish(&self, package: Vec<u8>) -> Result<Published, DistError>;
      pub fn withdraw(&self, release: &ReleaseRef, reason: &str) -> Result<Entry, DistError>;
 +
 +    /// P17, proposed: after app confirmation and live-grant recheck only; no channel append.
 +    /// Rejects a restored identity until its own head is confirmed. Never returns the seed.
-+    pub(crate) fn sign_mod_bytes(&self, purpose: &str, bytes: &[u8]) -> Result<[u8; 64], DistError>;
++    pub fn sign_mod_bytes(&self, request: ModSignRequest, still_granted: &dyn Fn() -> bool) -> Result<[u8; 64], DistError>;
  
      // Site folder and links.
      pub fn site_dir(&self) -> PathBuf;                         // <home>/dist/site
-@@ -780,6 +784,10 @@
+@@ -218,10 +223,16 @@
+ pub enum Decision { Approve, Refuse }
+ 
+ #[derive(Clone, Debug, PartialEq)]
+-pub struct SignRequest {
+-    pub channel: PublicKey,
+-    pub fingerprint: String,
+-    pub statement: Statement,      // decoded from the exact body bytes that dist signs
++pub struct ModSignRequest { pub asker: String, pub origin: String, pub origin_client: Option<String>, pub purpose: String, pub bytes: Vec<u8> }
++// asker and origin are supplied by the host from the transport, not from mod arguments.
++// `SignRequest::ModSign` carries asker, origin, origin_client, purpose, length, digest.
++
++
++#[derive(Clone, Debug, PartialEq)]
++pub enum SignRequest {
++    Statement { channel: PublicKey, fingerprint: String, statement: Statement },
++    ModSign { asker: String, origin: String, origin_client: Option<String>,
++              purpose: String, length: u32, digest: String },
+ }
+ #[derive(Clone, Debug, PartialEq)]
+ pub enum Statement {
+@@ -401,6 +412,9 @@
+     Release(#[from] ReleaseError),                     // publish: Release::new refused (not LocalProvider)
+     // Own statements
+     Refused,
++    NotGranted,                                      // P17: withdrawn or disabled after yes
++    InvalidModSign,                                  // P17: asker, purpose or payload grammar
++    IdentityChanged,                                 // P17: identity differs from pre-confirmation snapshot
+     OwnHeadUnconfirmed,                                // after restore, before confirm_own
+     BadName { cause: &'static str },
+     BadReason { cause: &'static str },
+@@ -780,6 +794,10 @@
  `Log::open_keyless(<home>/log)` (log 5.5; a key file is `HasIdentity`)
  and no `Confirm`. See 5.12.
  
 +### 5.1.1 Mod signing (P17, proposed)
 +
-+The app calls `sign_mod_bytes` only after a fresh native confirmation and live `IdentitySign` grant recheck. This path does not append a channel entry. It signs pure Ed25519 over ASCII `watane/mod-sign/1`, zero, big-endian u16 purpose byte length, purpose UTF-8 bytes, big-endian u32 payload byte length, payload bytes. Purpose and payload limits are host 6.12. The prefix differs from log 4.4. No generic mod-facing signing or statement verification API is added. A keyless home and an unconfirmed restored own head refuse signing.
++`sign_mod_bytes` takes the own mutex, snapshots the own public key, and refuses a keyless, unconfirmed-restored or compromised own channel before asking. It validates host 6.12 limits and constructs `SignRequest::ModSign` from the transport-derived asker and origin, exact purpose, length and BLAKE3 digest. `Confirm::confirm` asks the existing app Broker while the mutex is held. Refusal returns `DistError::Refused`; after yes, `still_granted` checks that the same installation is enabled and still holds `IdentitySign`, else `DistError::NotGranted`. It then verifies the key still equals the snapshot and calls only `Log::sign_mod_message`, whose exact signed bytes and marker are in log 4.4. No channel entry is appended. Named errors: `NoIdentity`, `OwnHeadUnconfirmed`, `Compromised`, `Refused`, `NotGranted`, `InvalidModSign`, `IdentityChanged`, and `Log` for marker or signing failure. App maps these to host 6.12 WIT errors, with `NotGranted` failing the entire call as `not_granted`. `Confirm` and the live-grant callback cannot call another signing method on this Dist while its own mutex is held. The key and yes are bound under both dist and log locks; restore cannot swap the key between prompt and sign. No generic mod-facing verification or arbitrary-message signing API is added.
 +
  ### 5.2 Sign and append (the only path to `Log::append`)
  
  `own.rs::sign_and_append(guard, kind, body)`, where `guard` is the
+--- a/dist/AGENTS.md
++++ b/dist/AGENTS.md
+@@ -13,8 +13,9 @@
+ 
+ ## Rules that matter most here
+ 
+-1. `sign_and_append` is the only caller of `Log::append`, and it
+-   asks `Confirm` first. No other path signs, also not in a test helper.
++1. `sign_and_append` alone calls `Log::append`, and `sign_mod_bytes` alone
++   calls the fixed-domain `Log::sign_mod_message`. Each asks `Confirm` first,
++   under the own mutex; there is no other signing path, including test helpers.
+ 2. Verify before use: `Entry::decode` for each entry file, the key of the
+    link, the seq of the file name, BLAKE3 for each package. Nothing
+    unverified reaches the caller, or the disk outside a temp file.
+--- a/log/VISION.md
++++ b/log/VISION.md
+@@ -23,8 +23,10 @@
+   Moving bytes is `dist`.
+ - **Never a reader of meaning.** The body is opaque bytes. `pkg` and `dist`
+   own the bodies; `dist` decides which kinds exist.
+-- **Never a general signing oracle.** The only way to sign is to append a
+-  statement to the own channel. The secret key never leaves `log`, except
++- **Never a general signing oracle.** The only ways to sign are to append a
++  statement to the own channel or, under the human's 2026-12-04 choice A,
++  make one app-confirmed P17 signature in the fixed mod-sign domain. The key
++  stays in `log`; there is no arbitrary raw-message signer for mods. The secret key never leaves `log`, except
+   encrypted in a backup.
+ - **Never the place that asks.** `log` does not ask for confirmation. Its
+   caller (`dist`) asks the app before each append (F-AGENT-4, W13).
+--- a/log/TECHNICAL.md
++++ b/log/TECHNICAL.md
+@@ -113,6 +113,9 @@
+     pub fn drop_identity(&self) -> Result<(), Error>;              // step 8: delete an identity that signed nothing (5.5)
+     pub fn channels(&self) -> Result<Vec<PublicKey>, Error>;       // step 8: every author with a stored entry, key order
+     pub fn append(&self, kind: &str, body: &[u8]) -> Result<Entry, Error>;
++    /// P17: fixed-domain, length-checked message only; durable signed marker (4.4, 5.5).
++    pub fn sign_mod_message(&self, asker: &str, purpose: &str, bytes: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>;
++    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or durable P17 marker
+     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error>;
+     pub fn entries(&self, author: &PublicKey, from_seq: u64, limit: usize) -> Result<Vec<Entry>, Error>;
+     pub fn head(&self, author: &PublicKey) -> Result<Option<Head>, Error>;
+@@ -173,11 +176,15 @@
+     Kind(String),
+     #[error("the body has {0} bytes; the limit is 65536")]
+     BodyTooLarge(usize),
++    #[error("invalid P17 asker, purpose or payload") ]
++    InvalidModSign,
++    #[error("the own identity changed during P17 signing") ]
++    IdentityChanged,
+     #[error("the own channel is full")]
+     ChannelFull,                                      // next seq above MAX_SEQ
+     #[error("the channel of {0} is compromised; no entry can be added")]
+     Compromised(PublicKey),
+-    #[error("the own channel was restored; read its newest entries and confirm the head before you append")]
++    #[error("the own channel was restored; confirm its newest head before signing")]
+     OwnHeadUnconfirmed,
+     #[error("entry {index} has author {found}, not {expected}")]
+     AuthorMismatch { index: usize, expected: PublicKey, found: PublicKey },
+@@ -187,7 +194,7 @@
+     BadBackup { field: &'static str, expected: String, found: String }, // field: length, magic, memory, passes, lanes
+     #[error("wrong passphrase or damaged backup")]
+     WrongPassphrase,
+-    #[error("the current identity {0} has signed entries; it cannot be replaced")]
++    #[error("the current identity {0} has signed; it cannot be replaced")]
+     IdentityInUse(PublicKey),
+     #[error("this home holds no identity; it can read and store channels but never sign")]
+     NoIdentity,                                       // step 8: a keyless Log (5.5)
+@@ -258,6 +265,10 @@
+   prehash) with the identity key over the signed bytes. One message gives one
+   signature.
+ - **Entry id** = BLAKE3-256 of the whole entry encoding (all 7 items).
++
++P17 has one other fixed domain: signed bytes are ASCII `watane/mod-sign/1` and `00`, then big-endian u16 asker byte length, asker UTF-8 bytes, big-endian u16 purpose byte length, purpose ASCII bytes, big-endian u32 payload byte length, and payload bytes. The asker is the exact installed identity `<publisher>/<slug>` or `local/<slug>` from host transport, at most 255 UTF-8 bytes; purpose is 1–64 bytes with host 6.12 grammar; payload is 0–65,536 bytes. `sign_mod_message` accepts these fields, never an arbitrary prebuilt message, and returns a 64-byte pure Ed25519 signature. It checks `expected` against the current identity and refuses a mismatch, unconfirmed restored head, keyless home, or compromised own channel. It signs under the log lock, writes and syncs a durable `meta` marker `mod-signed` for that identity before returning a signature. A failed marker write returns an error and no signature to the caller, even if an internal signature was computed. The marker survives reopen, and `has_signed`, `drop_identity` and `restore_identity` treat it like an own head. It is not a channel entry. The app still must obtain a fresh dist confirmation; this fixed-domain log method is not exposed to a mod. The prefix differs from `watane/entry/1\0`, so an entry verifier cannot accept it.
++
++P17 golden vector: RFC 8032 test-1 seed above, asker `local/signer_holder`, purpose `attitudes/vote`, payload ASCII `yes`. Message hex is `776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65725f686f6c646572000e6174746974756465732f766f746500000003796573`; signature hex is `4f19ee5c8af699d05e9eb5e44b22535b4c5bd7dab883ec31d351334c7d86d6cd41ee17bd492a4a27bef6c1980e57b3be9d010350a2c765b29b7784021f335903`. The build test checks these fixed bytes with the independent `ed25519-compact` oracle and strict verification; Node.js `crypto.sign` independently generated the stated signature.
+ 
+ Golden vectors. The secret key is the seed of RFC 8032 test 1
+ (`9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60`).
+@@ -608,7 +619,7 @@
+   1. Decode and decrypt (section 4.9) before taking the lock, because
+      Argon2id takes about a second. Derive the public key P.
+   2. Lock. If P is the current identity: return P, change nothing.
+-  3. If the own channel of the current identity has an entry:
++  3. If the own channel of the current identity has an entry or its `mod-signed` marker exists:
+      `IdentityInUse`.
+   4. In one transaction, write the `meta` row `unconfirmed` = P.
+   5. Replace the key file (section 4.7). Once the rename has published the new key, the new
+@@ -646,7 +657,7 @@
+   `status` and `channels` work as on any `Log`. A `meta` row
+   `unconfirmed` is ignored.
+ - `drop_identity()`: lock. Keyless: `NoIdentity`. The own channel has an
+-  entry: `IdentityInUse`, and nothing changes. Else, in one transaction,
++  entry or its `mod-signed` marker exists: `IdentityInUse`, and nothing changes. Else, in one transaction,
+   delete the `meta` row `unconfirmed` when it names the identity; remove
+   `identity.key` and `sync_all` the directory; zeroize the seed in memory.
+   From then on this `Log` is keyless. A later `Log::open` of the directory
+@@ -726,7 +737,7 @@
+ |---|---|
+ | The secret key stays on the device | It is read into `Zeroizing` and a `SigningKey` (zeroized on drop). No API returns it. `Debug` shows only the public key. The only output is the encrypted backup. |
+ | Other users cannot read or plant the key | The directory and key must deny other users access. Unix uses mode bits and Windows uses an owner-only DACL. The key must be a regular file with one link and the current user as its owner. Creation checks for an absent key and publishes under the lock (4.7). On Unix every key operation is relative to the checked directory handle, so a swapped parent path redirects none of them; SQLite's open of `channels.db` is by path, and a swap is only detected there (4.8, below). |
+-| No signing oracle | No public `sign`. A signature only exists inside an entry of the own channel, with a domain prefix (section 4.4). |
++| No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the one fixed P17 mod-sign domain (4.4), whose durable marker prevents key deletion or replacement. The participant approves each P17 call in dist before log signs. |
+ | One rule for everyone | `Entry` has no public constructor except `decode` and `append`, and `decode` applies section 4.6 in full. |
+ | One byte form, one id | The decoder re-encodes and compares (section 4.6 step 3). |
+ | Forks are found and kept | Section 5.2; the fork row is immutable; a compromised channel takes no further entry, and the own channel takes no append. |
