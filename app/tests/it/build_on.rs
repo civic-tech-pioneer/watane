@@ -209,6 +209,7 @@ mod windows {
     }
     #[test]
     fn ac5_s23_provider_first_then_pick_and_deny_app_f_41() {
+        // APP-F-41 (part): checks provider choice and denial, not exclusion of unverified or compromised candidates, the own channel, or no-fit.
         let mut f = Fixture::new(true);
         let first = f.eve();
         let app = start(first.path());
@@ -313,6 +314,7 @@ mod windows {
     }
     #[test]
     fn ac7_s25_origin_and_derived_mods_app_f_42() {
+        // APP-F-42 (part): checks origin and derived mods, not origin in the release signature.
         let alice = Publisher::new("Alice");
         let reading = alice.dist.publish(update_package("0.1.0", false)).unwrap();
         let carol = Publisher::new("Carol");

@@ -120,7 +120,8 @@ mod tests {
 
     #[test]
     fn ac7_fake_claude_field_and_warning_dev_f_52() {
-        // DEV-F-52 (part): checks doctor's warning and field, not serve's fake selection.
+        // DEV-F-52 (part): checks doctor's warning and field, not serve's fake
+        // selection or its warning when the fake is missing.
         let temp = tempfile::tempdir().unwrap();
         let missing = temp.path().join("nope");
         let outcome =

@@ -25,7 +25,8 @@ fn ac4_s21b_restore_rejects_another_key_without_request() {
 }
 
 #[test]
-fn ac11_restore_confirms_published_head_before_signing() {
+fn ac11_restore_confirms_published_head_before_signing_dist_f_10() {
+    // DIST-F-10 (part): checks an unconfirmed restore, not a compromised own channel.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();

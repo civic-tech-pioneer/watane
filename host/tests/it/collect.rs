@@ -62,6 +62,7 @@ fn has_key(home: &Path, slug: &str, key: &str) -> bool {
 
 #[test]
 fn ac1_s36_collect_joins_granted_subscribers_in_name_order_host_f_46() {
+    // HOST-F-46 (part): checks granted subscribers in order, not skipping a disabled subscriber.
     let home = tempfile::tempdir().unwrap();
     let host = install(
         home.path(),
@@ -97,6 +98,7 @@ fn failed_answer_scenario() {
 
 #[test]
 fn ac2_s37_failed_answer_is_left_out_and_logged_host_f_47() {
+    // HOST-F-47 (part): checks a failed answer is omitted and logged, not dropped events or continuing after a failed subscriber that is not last; the whole-call limit is checked by a sibling.
     if std::env::var_os("WATANE_COLLECT_CHILD").is_some() {
         failed_answer_scenario();
         return;
