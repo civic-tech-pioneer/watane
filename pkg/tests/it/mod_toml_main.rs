@@ -14,7 +14,9 @@ fn with_main(value: &str) -> tempfile::TempDir {
 }
 
 #[test]
-fn ac1_main_proposal_and_default() {
+fn ac1_main_proposal_and_default_pkg_f_27() {
+    // PKG-F-27 (part): does not check refusal when a page is absent.
+
     let plain = support::built_fixture("hello");
     assert!(!Mod::read(plain.path()).unwrap().main());
     let proposed = with_main("true");
@@ -25,6 +27,8 @@ fn ac1_main_proposal_and_default() {
 
 #[test]
 fn ac2_main_requires_boolean_and_page_pkg_f_27() {
+    // PKG-F-27 (part): does not check reading a valid main proposal.
+
     let wrong_type = with_main("\"yes\"");
     expect(wrong_type.path(), "`main` must be true or false");
     let no_page = with_main("true");

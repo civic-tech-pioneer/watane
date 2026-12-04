@@ -97,7 +97,9 @@ fn ac1_local_providers_precede_status_and_pipeline_dev_f_36() {
 }
 
 #[test]
-fn ac2_no_app_precedes_pipeline() {
+fn ac2_no_app_precedes_pipeline_dev_f_34() {
+    // DEV-F-34 (part): does not check install without a host.
+
     let home = tempfile::tempdir().unwrap();
     let home = home.path().canonicalize().unwrap();
     let (code, value) = publish(&home, &home, &["--wait", "17"]);

@@ -52,3 +52,5 @@ word for word. Follow their intent, and do not ask whether to.
 - Follow the "Fake until it exists" column of TECHNICAL 16. Mark each test that needs the sibling `#[ignore = "needs <crate or program>"]`.
 - If a sibling gives an item under another name or shape, use the sibling's and update TECHNICAL 14.
 - If you need something no sibling offers, do not build it in dev. Add it to the owner's spec, record it under TECHNICAL 14 and 17, fake it, and go on.
+
+Find a pinned requirement by translating `DEV-F-45` to `dev_f_45`: `cargo test --test it -- --list | rg 'dev_f_45(_|:|$)'`; run the full listed name with `--exact`.

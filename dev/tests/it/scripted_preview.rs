@@ -290,7 +290,9 @@ exit 1"#,
 
 #[test]
 #[ignore = "slow: needs WATANE_BIN for ordinary preview startup"]
-fn regress_s114_missing_program_warns_unless_script_supplied_dev_f_52() {
+fn regress_s114_missing_program_warns_unless_script_supplied_dev_f_53() {
+    // DEV-F-53 (part): does not check a working scripted preview.
+
     unavailable_scripted_openai_warns_unless_script_supplied(true);
 }
 

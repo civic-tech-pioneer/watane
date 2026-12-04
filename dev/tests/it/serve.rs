@@ -106,7 +106,7 @@ fn get(v: &Value, path: &str) -> (String, Vec<u8>) {
 }
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac4 real preview serves page and csp"]
-fn ac4_real_preview_serves_page_and_csp_dev_f_25_dev_f_26() {
+fn ac4_real_preview_serves_page_and_csp_dev_f_25() {
     let m = Mod::new(true);
     let v = m.serve();
     assert_eq!(v["reused"], false);
@@ -156,6 +156,8 @@ fn ac4_real_preview_serves_page_and_csp_dev_f_25_dev_f_26() {
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac5 serve reuses preview and updates page"]
 fn ac5_serve_reuses_preview_and_updates_page_dev_f_27() {
+    // DEV-F-27 (part): does not check data preservation.
+
     let m = Mod::new(true);
     let first = m.serve();
     fs::write(
@@ -196,6 +198,8 @@ fn ac6_stop_closes_port_and_removes_preview_dev_f_28() {
 }
 #[test]
 fn ac7b_missing_host_has_environment_error_and_doctor_next_dev_f_29() {
+    // DEV-F-29 (part): does not check the tail of a failed preview log.
+
     let m = Mod::new(false);
     fs::remove_dir_all(m.dir.join("logic")).unwrap();
     fs::write(
@@ -426,7 +430,9 @@ fn edited_counter() -> (Mod, Value, Vec<u8>) {
 
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac2 edit keeps data and updates logic and page"]
-fn ac2_edit_keeps_data_and_updates_logic_and_page() {
+fn ac2_edit_keeps_data_and_updates_logic_and_page_dev_f_27() {
+    // DEV-F-27 (part): does not check a new revision being installed after a new serve.
+
     let (_m, _, _) = edited_counter();
 }
 

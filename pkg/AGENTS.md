@@ -52,3 +52,5 @@ word for word. Follow their intent, and do not ask whether to.
   with a proposed signature, use the proposal, and go on.
 - If the spec is unclear, decide the simplest answer that keeps the formats
   stable, record it in section 15, and go on.
+
+Find a pinned requirement by translating `PKG-F-16` to `pkg_f_16`: `cargo test --test it -- --list | rg 'pkg_f_16(_|:|$)'`; run the full listed name with `--exact`.

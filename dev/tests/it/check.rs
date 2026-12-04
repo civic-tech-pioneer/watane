@@ -11,6 +11,33 @@ fn run(dir: &Path, args: &[&str]) -> (i32, Value) {
 }
 
 #[test]
+fn ac1_check_refuses_cargo_config_and_toolchain_file_dev_f_11() {
+    // DEV-F-11 (part): does not check build scripts, proc macros, links or outside dependencies.
+    for file in [
+        "logic/.cargo/config.toml",
+        "logic/rust-toolchain.toml",
+        "logic/rust-toolchain",
+    ] {
+        let t = tempfile::tempdir().unwrap();
+        assert_eq!(run(t.path(), &["new", "hello", "--json"]).0, 0);
+        let dir = t.path().join("hello");
+        let path = dir.join(file);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "").unwrap();
+        let (code, value) = run(&dir, &["check", "--json"]);
+        assert_eq!(code, 1, "{value}");
+        assert!(
+            value["errors"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|error| { error["code"] == "mod.logic_file" && error["file"] == file }),
+            "{value}"
+        );
+    }
+}
+
+#[test]
 fn ac1_s206_check_under_hidden_directory_churn_never_reports_internal() {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};

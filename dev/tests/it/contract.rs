@@ -225,6 +225,8 @@ fn s270_importer_reemit_contract_runs_with_watane_dev_test() {
 
 #[test]
 fn ac1_s11_fake_answers_provider_call_dev_f_21() {
+    // DEV-F-21 (part): does not check a call without a fake.
+
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");
     fs::write(&path, json!({"fakes":{"mods:reading-list/books":{"all":["Dune"]}},"steps":[{"call":"api.all","returns":["Dune"]}]}).to_string()).unwrap();
@@ -253,7 +255,9 @@ fn ac6_contract_recovery_names_file_step_and_call() {
 }
 
 #[test]
-fn ac1_s11_missing_fake_fails() {
+fn ac1_s11_missing_fake_fails_dev_f_21() {
+    // DEV-F-21 (part): does not check the fake answering a call.
+
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");
     fs::write(path, r#"{"steps":[{"call":"api.all","returns":["Dune"]}]}"#).unwrap();

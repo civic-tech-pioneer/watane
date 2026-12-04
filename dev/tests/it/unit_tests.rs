@@ -88,7 +88,7 @@ fn line(text: &str, needle: &str) -> usize {
 }
 
 #[test]
-fn ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_18() {
+fn ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_8_dev_f_18() {
     let cache = support::cache();
     assert_eq!(cache, support::cache());
     let artifact = units(&cache.join("target/wasm32-wasip2/release"), "serde_core")
@@ -320,7 +320,7 @@ fn ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23() {
 }
 
 #[test]
-fn ac6_template_contract_and_agent_guide_dev_f_8() {
+fn ac6_template_contract_and_agent_guide() {
     let f = Fixture::new();
     let expected = "{\n  \"steps\": [\n    {\"call\": \"api.get\", \"returns\": 0},\n    {\"call\": \"api.add\", \"returns\": 1,\n     \"emits\": [{\"event\": \"changes.counted\", \"args\": {\"count\": 1}}]},\n    {\"call\": \"api.add\", \"returns\": 2},\n    {\"call\": \"api.get\", \"returns\": 2}\n  ]\n}\n";
     assert_eq!(

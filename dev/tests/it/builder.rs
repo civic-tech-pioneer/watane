@@ -137,7 +137,9 @@ fn ac6_build_counter_component() {
 
 #[test]
 #[ignore = "slow: cold offline build; sandbox-exec on macOS or unshare -rn on Linux may be denied by some cloud sandboxes"]
-fn ac6_build_with_network_denied_dev_f_12() {
+fn ac6_build_with_network_denied_dev_f_5_dev_f_12() {
+    // DEV-F-5 (part): does not check other dev commands or the publish git and gh exception.
+
     let exe = std::env::current_exe().unwrap();
     let mut c = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/sandbox-exec");
@@ -243,6 +245,8 @@ fn assert_no_marker(dir: &Path, marker: &[u8]) {
 #[test]
 #[ignore = "slow: cold release dep-info rejects outside reads"]
 fn ac1_build_refuses_absolute_bytes_strings_and_relative_outside_reads_dev_f_14() {
+    // DEV-F-14 (part): does not check every allowed read source.
+
     let f = Fixture::new();
     let source = f.dir.join("logic/src/lib.rs");
     let original = fs::read_to_string(&source).unwrap();

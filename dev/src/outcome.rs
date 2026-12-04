@@ -655,7 +655,9 @@ mod tests {
         assert_eq!(outcome.exit_code(), 1);
     }
     #[test]
-    fn ac3_exit_classes_and_problem_envelope() {
+    fn ac3_exit_classes_and_problem_envelope_dev_f_3() {
+        // DEV-F-3 (part): does not check selection of the first error from several.
+
         use super::{Class, Code, Outcome, Problem};
         use serde_json::json;
         for (code, class, status, text) in [

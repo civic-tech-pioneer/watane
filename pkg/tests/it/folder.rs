@@ -53,7 +53,7 @@ fn ac5_empty_and_page_without_index_are_parts_pkg_f_3() {
 }
 
 #[test]
-fn ac3_rules_fixtures() {
+fn ac3_rules_fixtures_pkg_f_8() {
     for (case, rule, file) in [
         ("path", Rule::Path, "wit/deps/evil.wat"),
         ("limit", Rule::Limit, "wit/world.wit"),
@@ -84,7 +84,9 @@ fn ac3_rules_fixtures() {
 }
 
 #[test]
-fn ac3_grants_from_world_pkg_f_5() {
+fn ac3_grants_from_world_pkg_f_5_pkg_f_16() {
+    // PKG-F-16 (part): does not check the provider publisher and slug text in deps.json.
+
     let reading = Mod::read(&fixture("reading-list")).unwrap();
     assert_eq!(reading.slug().as_str(), "reading-list");
     assert_eq!(reading.version().to_string(), "0.1.0");

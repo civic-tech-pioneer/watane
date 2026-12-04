@@ -3,6 +3,8 @@ use watane_pkg::*;
 
 #[test]
 fn ac2_deps_json_pkg_f_16() {
+    // PKG-F-16 (part): does not check the minimum accepted version.
+
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(Deps::read(dir.path()).unwrap(), Deps::default());
     let mut deps = Deps::default();

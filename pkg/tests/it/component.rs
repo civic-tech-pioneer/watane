@@ -128,6 +128,8 @@ fn ac3_core_module_and_random_bytes_are_not_components() {
 
 #[test]
 fn ac4_undeclared_interface_function_and_plain_imports_are_refused_pkg_f_9() {
+    // PKG-F-9 (part): does not check missing or extra exports.
+
     let dir = folder("export api;");
     let m = Mod::read(dir.path()).unwrap();
     for (items, deps, name) in [
@@ -211,7 +213,9 @@ fn ac4_other_wasi_versions_and_packages_are_refused() {
 }
 
 #[test]
-fn ac5_missing_and_extra_exports_each_have_one_violation() {
+fn ac5_missing_and_extra_exports_each_have_one_violation_pkg_f_9() {
+    // PKG-F-9 (part): does not check undeclared imports.
+
     let dir = folder("export api; export old;");
     put(
         dir.path(),
