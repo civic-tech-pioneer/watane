@@ -67,7 +67,7 @@ fn fired(env: &Env) -> Vec<String> {
 }
 
 #[test]
-fn ac6_s53_a_failed_call_leaves_no_timer() {
+fn ac6_s53_a_failed_call_leaves_no_timer_host_f_63() {
     let env = Env::relay();
     let err = call_as(
         &env.host,
@@ -214,7 +214,7 @@ fn firing_origin_is_only_visible_in_the_timer_owners_firing() {
 }
 
 #[test]
-fn ac7_s54_a_timer_fires_once() {
+fn ac7_s54_a_timer_fires_once_host_f_64() {
     let env = Env::relay();
     assert_eq!(after(&env, "t", 50), json!({"ok":null}));
     wait("the firing", Duration::from_secs(5), || {
@@ -411,7 +411,7 @@ fn ac8_s55_a_chain_counts_the_timers_it_has_queued() {
 }
 
 #[test]
-fn ac9_s56_identity_comes_from_the_transport() {
+fn ac9_s56_identity_comes_from_the_transport_host_f_65() {
     let env = Env::relay();
     assert_eq!(relay(&env.host, "api.who", json!(null)), json!("page"));
     let front =

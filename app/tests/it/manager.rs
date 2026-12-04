@@ -14,7 +14,7 @@ fn install(app: &App, names: &[&str]) {
     }
 }
 #[test]
-fn ac1_s37_start_in_main_mod() {
+fn ac1_s37_start_in_main_mod_app_f_62() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list"]);
@@ -36,7 +36,7 @@ fn ac1_s37_start_in_main_mod() {
 }
 
 #[test]
-fn ac2_s38_choose_unset_remove_and_stale_name() {
+fn ac2_s38_choose_unset_remove_and_stale_name_app_f_63() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list"]);
@@ -61,7 +61,7 @@ fn ac2_s38_choose_unset_remove_and_stale_name() {
 }
 
 #[test]
-fn ac3_s39_menu_and_last_window_exit() {
+fn ac3_s39_menu_and_last_window_exit_app_f_64() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["desk"]);
@@ -112,7 +112,7 @@ fn ac4_connections_use_only_granted_installed_links() {
     );
 }
 #[test]
-fn ac4_s40_connections_and_withdrawal() {
+fn ac4_s40_connections_and_withdrawal_app_f_66() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "recommendations", "desk"]);
@@ -185,7 +185,7 @@ fn ac4_s40_connections_and_withdrawal() {
 }
 
 #[test]
-fn ac5_s41_warn_before_disable_and_remove() {
+fn ac5_s41_warn_before_disable_and_remove_app_f_67() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "recommendations"]);
@@ -253,7 +253,7 @@ fn ac5_warning_names_only_enabled_granted_dependents() {
     );
 }
 #[test]
-fn ac6_s42_settings_apart() {
+fn ac6_s42_settings_apart_app_f_65() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     until(&app, "main", "document.body.dataset.ready === 'true'");

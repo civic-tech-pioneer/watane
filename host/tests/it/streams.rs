@@ -110,7 +110,7 @@ fn resume(host: &Arc<Host>, s: &TestStream) {
 }
 
 #[test]
-fn ac1_s48_a_failed_batch_is_redelivered_once_with_the_same_numbers() {
+fn ac1_s48_a_failed_batch_is_redelivered_once_with_the_same_numbers_host_f_57() {
     let env = Env::relay();
     let s = test_stream(&env.host);
     assert_eq!(s.id().len(), 32);
@@ -156,7 +156,7 @@ fn ac1_s48_a_second_failure_ends_the_stream_consumer_failed() {
 }
 
 #[test]
-fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure() {
+fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure_host_f_59() {
     let env = Env::relay();
     let s = test_stream(&env.host);
     defer_first(&env.host, &s, b"a");
@@ -263,7 +263,7 @@ fn ac2_s49_a_deferred_calls_pushes_and_writes_are_gone() {
 }
 
 #[test]
-fn ac3_s50_the_257th_push_is_full_and_the_lag_clock_ends_the_stream() {
+fn ac3_s50_the_257th_push_is_full_and_the_lag_clock_ends_the_stream_host_f_60() {
     let env = Env::relay();
     let clock = TestClock::new();
     env.host.set_test_clock(clock.clone());
@@ -308,7 +308,7 @@ fn ac3_s50_a_consumer_that_defers_is_never_lagging() {
 }
 
 #[test]
-fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full() {
+fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full_host_f_61() {
     let env = Env::relay();
     let s = env
         .host

@@ -61,7 +61,7 @@ fn has_key(home: &Path, slug: &str, key: &str) -> bool {
 }
 
 #[test]
-fn ac1_s36_collect_joins_granted_subscribers_in_name_order() {
+fn ac1_s36_collect_joins_granted_subscribers_in_name_order_host_f_46() {
     let home = tempfile::tempdir().unwrap();
     let host = install(
         home.path(),
@@ -96,7 +96,7 @@ fn failed_answer_scenario() {
 }
 
 #[test]
-fn ac2_s37_failed_answer_is_left_out_and_logged() {
+fn ac2_s37_failed_answer_is_left_out_and_logged_host_f_47() {
     if std::env::var_os("WATANE_COLLECT_CHILD").is_some() {
         failed_answer_scenario();
         return;
@@ -104,7 +104,7 @@ fn ac2_s37_failed_answer_is_left_out_and_logged() {
     let output = Command::new(std::env::current_exe().unwrap())
         .args([
             "--exact",
-            "collect::ac2_s37_failed_answer_is_left_out_and_logged",
+            "collect::ac2_s37_failed_answer_is_left_out_and_logged_host_f_47",
             "--nocapture",
         ])
         .env("WATANE_COLLECT_CHILD", "1")
@@ -142,7 +142,7 @@ fn ac2_s37_spinning_answer_fails_the_collector_with_a_limit() {
 }
 
 #[test]
-fn ac3_s38_collect_edge_makes_a_cycle() {
+fn ac3_s38_collect_edge_makes_a_cycle_host_f_24() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     let error = host
@@ -160,7 +160,7 @@ fn ac3_s38_collect_edge_makes_a_cycle() {
 }
 
 #[test]
-fn ac4_s39_harness_collect_is_the_fake_or_empty() {
+fn ac4_s39_harness_collect_is_the_fake_or_empty_host_f_48() {
     let harness = Harness::open(&fixture("menu"), Fakes::new()).unwrap();
     assert_eq!(
         harness.call("api.items", json!({})).unwrap().value,
