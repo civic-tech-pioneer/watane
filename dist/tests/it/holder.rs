@@ -47,7 +47,8 @@ fn ac3_holder_stored_bytes_and_kept_record_survive_dist_f_56_dist_f_57() {
     let d = Dist::open_keyless(h.path(), fast_options()).unwrap();
     // DIST-F-57 (part): entries handed as `Kept` are stored, and a refresh, a follow and an
     // unfollow do not drop the channel; the verification is checked in the fork-proof test (wrong
-    // author) and the gap test, not here: an entry with a changed byte does not decode, so it
+    // author) and ac1_ac2_ac3_failed_kept_ingest_leaves_no_record_dist_f_57 (a gap), not
+    // here: an entry with a changed byte does not decode, so it
     // never reaches `ingest`.
     assert!(matches!(
         d.ingest(&key, expected.clone(), Reason::Kept),
@@ -452,7 +453,7 @@ fn follows_keys(home: &std::path::Path) -> Option<serde_json::Value> {
 }
 
 #[test]
-fn ac1_ac2_ac3_failed_kept_ingest_leaves_no_record() {
+fn ac1_ac2_ac3_failed_kept_ingest_leaves_no_record_dist_f_57() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     alice.set_name("A").unwrap();
@@ -463,6 +464,9 @@ fn ac1_ac2_ac3_failed_kept_ingest_leaves_no_record() {
     let h = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(h.path(), fast_options()).unwrap();
     // AC1: a gap
+    // DIST-F-57 (part): handed entries that do not join the stored channel (a gap) are refused,
+    // and neither the entries nor a kept record are stored; other verification failures are
+    // checked by ac3_holder_fork_proof_and_rejected_batch_dist_f_56_dist_f_57.
     assert!(matches!(
         d.ingest(&key, vec![all[2].clone()], Reason::Kept),
         Ingested::Failed(DistError::Gap { .. })

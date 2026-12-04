@@ -196,9 +196,11 @@ fn ac1_own_refuse_publish_dist_f_6() {
 #[test]
 fn ac2_own_request_publish_dist_f_5_dist_f_7_dist_f_11() {
     // DIST-F-5 (part): checks that the signed release body equals the release of the
-    // approved request; approval of the other statement kinds is checked by their own tests.
-    // DIST-F-7 (part): checks the release request's kind, channel, size and source;
-    // the requests of the other statement kinds are checked by their own tests.
+    // approved request; a profile is checked by ac7_own_request_set_name_dist_f_5_*, a
+    // withdraw by ac12_own_withdraw_*, list, include and unlist by index.rs
+    // ac4_own_listing_refuse_and_requests_dist_f_5_dist_f_7_dist_f_46.
+    // DIST-F-7 (part): checks the release request's kind, channel, size and source; the
+    // requests of the other kinds are checked by the same three tests.
     for source in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
