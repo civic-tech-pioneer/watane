@@ -18,7 +18,7 @@ fn with_grants(body: &[u8]) -> Vec<u8> {
 }
 
 #[test]
-fn ac3_agent_grants_encode_and_decode() {
+fn ac3_agent_grants_encode_and_decode_pkg_f_29() {
     let mut r = Release::decode(&hex(GOLDEN)).unwrap();
     for (grants, body) in [
         (

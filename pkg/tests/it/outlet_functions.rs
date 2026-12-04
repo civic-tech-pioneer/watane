@@ -33,7 +33,7 @@ fn refusal(menu: &str) -> String {
 }
 
 #[test]
-fn ac1_event_and_collect_outlet() {
+fn ac1_event_and_collect_outlet_pkg_f_26() {
     let m = read("ask: func() -> list<string>; clicked: func(id: string);").unwrap();
     let menu = vec!["mods:shell/menu@0.1.0".parse().unwrap()];
     assert_eq!(m.world().events, menu);

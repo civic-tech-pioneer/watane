@@ -57,7 +57,7 @@ fn publish(dir: &Path, home: &Path, args: &[&str]) -> (i32, Value) {
     in_process::dev(dir, &all, &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))])
 }
 #[test]
-fn ac1_local_providers_precede_status_and_pipeline() {
+fn ac1_local_providers_precede_status_and_pipeline_dev_f_36() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let _host = start(home.path());
@@ -156,7 +156,7 @@ fn approved(dir: &Path, home: &Path, number: usize, source: bool, slug: &str, ve
     }
 }
 #[test]
-fn ac3_ac6_page_package_and_answer() {
+fn ac3_ac6_page_package_and_answer_dev_f_35() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     // This package-source proof uses a stale empty list; duplicate detection is tested separately.

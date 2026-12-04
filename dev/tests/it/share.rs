@@ -232,7 +232,7 @@ fn v(lines: &[&str]) -> Vec<String> {
 }
 
 #[test]
-fn ac1_first_push_runs_the_commands_of_10_4_1() {
+fn ac1_first_push_runs_the_commands_of_10_4_1_dev_f_43() {
     let f = Fixture::new();
     let run = f.push(&[], |_| None);
     assert_eq!(run.code, 0, "{}", run.value);
@@ -306,7 +306,7 @@ fn ac1_pushed_repository_is_fetched_and_reset_before_the_commit() {
 }
 
 #[test]
-fn ac3_missing_git_or_gh_stops_before_anything() {
+fn ac3_missing_git_or_gh_stops_before_anything_dev_f_45() {
     for (program, code, steps) in [("git", "env.git_missing", 1), ("gh", "env.gh_missing", 3)] {
         let f = Fixture::new();
         let old = fs::read_to_string(f.dir.join("mod.toml")).unwrap();
@@ -373,7 +373,7 @@ fn ac3_gh_not_logged_in_or_no_git_identity() {
 }
 
 #[test]
-fn ac4_refused_push_reports_release_and_finishing_commands() {
+fn ac4_refused_push_reports_release_and_finishing_commands_dev_f_46() {
     let f = Fixture::new();
     let tags = format!(" push -q origin HEAD refs/tags/{}", release("demo"));
     let run = f.push(&[], move |c| {
@@ -423,7 +423,7 @@ fn ac4_failures_in_both_lists_join_their_finishing_commands() {
 }
 
 #[test]
-fn ac5_no_source_pushes_only_the_site() {
+fn ac5_no_source_pushes_only_the_site_dev_f_44() {
     let f = Fixture::new();
     let old = fs::read_to_string(f.dir.join("mod.toml")).unwrap();
     let run = f.push(&["--no-source"], |_| None);
@@ -435,7 +435,7 @@ fn ac5_no_source_pushes_only_the_site() {
 }
 
 #[test]
-fn ac5_origin_differs_and_foreign_repository_stop_before_anything() {
+fn ac5_origin_differs_and_foreign_repository_stop_before_anything_dev_f_47() {
     for case in ["missing", "different", "nonempty"] {
         let f = Fixture::new();
         if case != "nonempty" {

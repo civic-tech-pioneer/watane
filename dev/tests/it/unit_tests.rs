@@ -88,7 +88,7 @@ fn line(text: &str, needle: &str) -> usize {
 }
 
 #[test]
-fn ac1_ac2_template_unit_counts_and_warm_pipeline() {
+fn ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_18() {
     let cache = support::cache();
     assert_eq!(cache, support::cache());
     let artifact = units(&cache.join("target/wasm32-wasip2/release"), "serde_core")
@@ -234,7 +234,7 @@ fn run_endless(f: &Fixture, deadline: Duration) {
 }
 
 #[test]
-fn ac4_unit_tests_have_no_files_environment_or_network() {
+fn ac4_unit_tests_have_no_files_environment_or_network_dev_f_19() {
     let f = Fixture::new();
     let escape = f.temp.path().join("escape");
     f.source(&format!(
@@ -286,7 +286,7 @@ fn ac4_unit_host_imports_trap() {
 }
 
 #[test]
-fn ac5_logic_requires_contract_file_but_page_only_does_not() {
+fn ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23() {
     let f = Fixture::new();
     let _ = fs::remove_file(f.dir.join("tests/counter.json"));
     for command in ["check", "test"] {
@@ -320,7 +320,7 @@ fn ac5_logic_requires_contract_file_but_page_only_does_not() {
 }
 
 #[test]
-fn ac6_template_contract_and_agent_guide() {
+fn ac6_template_contract_and_agent_guide_dev_f_8() {
     let f = Fixture::new();
     let expected = "{\n  \"steps\": [\n    {\"call\": \"api.get\", \"returns\": 0},\n    {\"call\": \"api.add\", \"returns\": 1,\n     \"emits\": [{\"event\": \"changes.counted\", \"args\": {\"count\": 1}}]},\n    {\"call\": \"api.add\", \"returns\": 2},\n    {\"call\": \"api.get\", \"returns\": 2}\n  ]\n}\n";
     assert_eq!(

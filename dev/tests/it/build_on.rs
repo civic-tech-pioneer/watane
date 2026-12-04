@@ -136,7 +136,7 @@ impl Fixture {
     }
 }
 #[test]
-fn ac1_derive_source_guides_origin_mentions_and_default_slug() {
+fn ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38() {
     let f = Fixture::new();
     let package = page(&f.root.path().join("source"), "reading-list", true);
     f.config("reading-list", &package);
@@ -209,7 +209,7 @@ fn ac1_derive_source_guides_origin_mentions_and_default_slug() {
     );
 }
 #[test]
-fn ac2_no_source_writes_nothing() {
+fn ac2_no_source_writes_nothing_dev_f_40() {
     let f = Fixture::new();
     let p = page(&f.root.path().join("source"), "reading-list", false);
     f.config("reading-list", &p);
@@ -253,7 +253,7 @@ fn ac3_exists_precedes_fetch_and_absent_app_writes_nothing() {
     assert!(!f.root.path().join("other").exists());
 }
 #[test]
-fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target() {
+fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() {
     let f = Fixture::new();
     let p = watane_pkg::pack(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings"),
@@ -446,7 +446,7 @@ fn ac5_missing_released_cache_has_actionable_fix() {
 }
 
 #[test]
-fn ac6_publish_unlisted_warning_provider_links_and_default_list() {
+fn ac6_publish_unlisted_warning_provider_links_and_default_list_dev_f_42() {
     let f = Fixture::new();
     let p = page(&f.root.path().join("source"), "stats", false);
     let dir = f.root.path().join("stats");
@@ -538,7 +538,7 @@ fn consumer(f: &Fixture) -> PathBuf {
     dir
 }
 #[test]
-fn ac5_offline_contract_and_fake_preview_provider_order() {
+fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_41() {
     let mut f = Fixture::new();
     f.cache = support::cache().to_path_buf();
     let dir = consumer(&f);

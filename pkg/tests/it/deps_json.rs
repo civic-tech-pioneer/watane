@@ -2,7 +2,7 @@ use std::fs;
 use watane_pkg::*;
 
 #[test]
-fn ac2_deps_json() {
+fn ac2_deps_json_pkg_f_16() {
     let dir = tempfile::tempdir().unwrap();
     assert_eq!(Deps::read(dir.path()).unwrap(), Deps::default());
     let mut deps = Deps::default();

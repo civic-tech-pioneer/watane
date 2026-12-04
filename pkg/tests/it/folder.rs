@@ -8,7 +8,7 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 #[test]
-fn ac4_hello_page_only() {
+fn ac4_hello_page_only_pkg_f_1() {
     let dir = fixture("hello");
     let m = Mod::read(&dir).unwrap();
     assert_eq!(m.dir(), dir);
@@ -40,7 +40,7 @@ fn ac4_hello_page_only() {
 }
 
 #[test]
-fn ac5_empty_and_page_without_index_are_parts() {
+fn ac5_empty_and_page_without_index_are_parts_pkg_f_3() {
     for name in ["empty", "page-no-index"] {
         let Err(ModError::Invalid(v)) = Mod::read(&fixture(name)) else {
             panic!("{name} must be invalid")
@@ -84,7 +84,7 @@ fn ac3_rules_fixtures() {
 }
 
 #[test]
-fn ac3_grants_from_world() {
+fn ac3_grants_from_world_pkg_f_5() {
     let reading = Mod::read(&fixture("reading-list")).unwrap();
     assert_eq!(reading.slug().as_str(), "reading-list");
     assert_eq!(reading.version().to_string(), "0.1.0");

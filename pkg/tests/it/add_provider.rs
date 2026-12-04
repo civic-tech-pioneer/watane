@@ -45,7 +45,7 @@ fn setup() -> (tempfile::TempDir, tempfile::TempDir, Mod) {
     (p, c, provider)
 }
 #[test]
-fn ac1_copies_provider_and_host() {
+fn ac1_copies_provider_and_host_pkg_f_18() {
     let (p, c, m) = setup();
     add_provider(c.path(), &m, None).unwrap();
     let expected: BTreeMap<_, _> = fs::read_dir(p.path().join("wit"))

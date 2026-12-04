@@ -158,7 +158,7 @@ fn s112_mod_read_refuses_windows_device_wit_name() {
 }
 
 #[test]
-fn ac1_pack_golden() {
+fn ac1_pack_golden_pkg_f_11() {
     let dir = hello();
     let p = pack(dir.path(), false).unwrap();
     let expected = data_encoding::HEXLOWER.decode(GOLDEN.as_bytes()).unwrap();
@@ -172,7 +172,7 @@ fn ac1_pack_golden() {
 }
 
 #[test]
-fn ac2_pack_determinism() {
+fn ac2_pack_determinism_pkg_f_10() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     for (n, dir) in [a.path(), b.path()].into_iter().enumerate() {
@@ -208,7 +208,7 @@ fn ac2_pack_determinism() {
 }
 
 #[test]
-fn ac3_pack_content() {
+fn ac3_pack_content_pkg_f_12() {
     let dir = hello();
     for path in [
         ".git/config",
@@ -350,7 +350,7 @@ fn ac3_pack_content_built_mod_with_source() {
 }
 
 #[test]
-fn ac4_decode_refusals() {
+fn ac4_decode_refusals_pkg_f_13() {
     for path in [
         "ui/../../x",
         "/x",
@@ -427,7 +427,7 @@ fn ac4_decode_refusals() {
 }
 
 #[test]
-fn ac5_unpack() {
+fn ac5_unpack_pkg_f_14() {
     let tmp = tempfile::tempdir().unwrap();
     let p = Package::from_bytes(raw(&HELLO)).unwrap();
     let dest = tmp.path().join("new");

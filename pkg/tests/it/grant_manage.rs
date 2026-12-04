@@ -70,7 +70,7 @@ fn ac3_manage_sorts_last_and_same_authority() {
 }
 
 #[test]
-fn ac4_release_body_carries_manage() {
+fn ac4_release_body_carries_manage_pkg_f_28() {
     let golden = concat!(
         "8c016568656c6c6f65302e312e306548656c6c6f6b536179732068656c6c6f2e5820",
         "0866e9df433265eaf0d959c589d82f1c2020d5b07faf7a530b012ec9f62ff87b",

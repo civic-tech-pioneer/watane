@@ -106,7 +106,7 @@ fn get(v: &Value, path: &str) -> (String, Vec<u8>) {
 }
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac4 real preview serves page and csp"]
-fn ac4_real_preview_serves_page_and_csp() {
+fn ac4_real_preview_serves_page_and_csp_dev_f_25_dev_f_26() {
     let m = Mod::new(true);
     let v = m.serve();
     assert_eq!(v["reused"], false);
@@ -155,7 +155,7 @@ fn ac4_real_preview_serves_page_and_csp() {
 }
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac5 serve reuses preview and updates page"]
-fn ac5_serve_reuses_preview_and_updates_page() {
+fn ac5_serve_reuses_preview_and_updates_page_dev_f_27() {
     let m = Mod::new(true);
     let first = m.serve();
     fs::write(
@@ -170,7 +170,7 @@ fn ac5_serve_reuses_preview_and_updates_page() {
 }
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac6 stop closes port and removes preview"]
-fn ac6_stop_closes_port_and_removes_preview() {
+fn ac6_stop_closes_port_and_removes_preview_dev_f_28() {
     let m = Mod::new(true);
     let v = m.serve();
     let (c, stopped) = m.run(&["serve", "--stop", "--json"]);
@@ -195,7 +195,7 @@ fn ac6_stop_closes_port_and_removes_preview() {
     assert_eq!(v["result"]["stopped"], false);
 }
 #[test]
-fn ac7b_missing_host_has_environment_error_and_doctor_next() {
+fn ac7b_missing_host_has_environment_error_and_doctor_next_dev_f_29() {
     let m = Mod::new(false);
     fs::remove_dir_all(m.dir.join("logic")).unwrap();
     fs::write(

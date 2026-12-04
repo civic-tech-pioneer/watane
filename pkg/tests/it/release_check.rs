@@ -21,7 +21,7 @@ fn literal() -> Release {
 }
 
 #[test]
-fn ac5_every_field_and_first_difference() {
+fn ac5_every_field_and_first_difference_pkg_f_23() {
     let dir = support::hello();
     let p = pack(dir.path(), false).unwrap();
     let m = Mod::read(dir.path()).unwrap();

@@ -70,7 +70,7 @@ fn ac1_s206_check_under_hidden_directory_churn_never_reports_internal() {
 }
 #[cfg(unix)] // Uses a POSIX symlink fixture.
 #[test]
-fn ac2_check_counter_mod_and_rejections() {
+fn ac2_check_counter_mod_and_rejections_dev_f_9_dev_f_10() {
     let t = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink("missing", t.path().join("outside-link")).unwrap();
     let (c, v) = run(t.path(), &["check", "--json"]);
@@ -313,7 +313,7 @@ fn ac1_ac4_collect_outlet_named_like_slug() {
     assert_eq!(v["result"]["events"], json!(["mods:menu/menu@0.1.0"]));
 }
 #[test]
-fn ac1_wit_syntax_error_has_file_line_and_column() {
+fn ac1_wit_syntax_error_has_file_line_and_column_dev_f_2() {
     let t = tempfile::tempdir().unwrap();
     assert_eq!(run(t.path(), &["new", "hello", "--json"]).0, 0);
     let dir = t.path().join("hello");
@@ -331,7 +331,7 @@ fn ac1_wit_syntax_error_has_file_line_and_column() {
 }
 #[cfg(unix)] // Uses a POSIX symlink fixture.
 #[test]
-fn ac1_check_reports_pkg_hidden_rule_and_dev_link_scan_together() {
+fn ac1_check_reports_pkg_hidden_rule_and_dev_link_scan_together_dev_f_11() {
     let t = tempfile::tempdir().unwrap();
     assert_eq!(run(t.path(), &["new", "hello", "--json"]).0, 0);
     let dir = t.path().join("hello");
