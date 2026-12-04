@@ -59,7 +59,7 @@ targets with every feature: `cargo test --all-features --test it -- --list | rg 
 (unit pins in `src/`). `--all-features` keeps the modules behind `fake-host` (`share`, `publish`)
 and `fake-claude` (`scripted_preview`, which also needs a debug build on Unix) in the list. A
 `// DEV-F-<n> (part): checks ...; not ...` line above a test says what it leaves to the other pins
-of that id. Run one pin by the name the list printed: `cargo test --all-features --test it --
+of that id. Run one pin by the name the list printed, without its trailing `: test`: `cargo test --all-features --test it --
 --include-ignored --exact <name>` (or `--lib`); a slow pin (`#[ignore = "slow: ..."]`) that needs
 the real host runs as `cargo build -p watane-host && WATANE_BIN=$PWD/../target/debug/watane cargo
 test --all-features --test it -- --include-ignored --exact <name>`, and without
