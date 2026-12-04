@@ -835,7 +835,13 @@ mod tests {
         lock.try_lock().expect("take lock");
         assert!(!home_unlocked(home.path()).expect("check lock while held"));
         drop(lock);
-        assert!(home_unlocked(home.path()).expect("check released lock"));
+        // A sibling test's fork shares the flock until its child execs, so the release
+        // is awaited, not assumed to be immediate.
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !home_unlocked(home.path()).expect("check released lock") {
+            assert!(Instant::now() < deadline, "lock never released");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]
