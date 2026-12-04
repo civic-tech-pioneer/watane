@@ -52,3 +52,5 @@ word for word. Follow their intent, and do not ask whether to.
   TECHNICAL.md): adapt the call site, and record the difference in section 17.
 - `log` missing: stage 8 waits. Do not add the `watane-log` dependency before it.
 - A spec gap: propose an answer, use it, and add it to TECHNICAL.md section 18.
+
+Find a pinned requirement by translating `HOST-F-10` to `host_f_10`: `cargo test --test it -- --list | rg 'host_f_10(_|:|$)'`; run the full listed name with `--exact`.

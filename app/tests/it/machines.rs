@@ -163,7 +163,7 @@ fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
     ready_consent(&app, "Pair a machine");
     let text = app.eval("consent", "document.querySelector('main').textContent");
     assert!(text.as_str().unwrap().contains(&short));
-    assert!(text.as_str().unwrap().contains("full"));
+    assert!(text.as_str().unwrap().contains("join as a full machine"));
     approve(&app);
     assert!(joining.exited().success());
     assert_eq!(machines(&app)["machines"].as_array().unwrap().len(), 2);
@@ -291,7 +291,9 @@ fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
 
 #[test]
 fn ac4_s31_role_expiry_and_removal_app_f_55() {
-    // APP-F-55 (part): checks role change, expiry and removal on the anchor, not the removal question or the row's short key, this-machine/anchor, online, last-seen or last-pulled text.
+    // APP-F-55 (part): checks role change, one-day expiry and removal on the anchor.
+    // Unchecked: 0-for-never expiry, the removal question, and the row's short key,
+    // this-machine/anchor, online, last-seen and last-pulled text.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
