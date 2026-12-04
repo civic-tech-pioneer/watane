@@ -205,7 +205,7 @@ fn regress_s16_missing_vendor_says_missing() {
     );
 }
 #[test]
-fn ac4_all_gaps_reported_in_order() {
+fn ac4_all_gaps_reported_in_order_dev_f_30() {
     let m = Machine::new();
     let v = report(&mut m.gaps(), 3);
     assert_eq!(

@@ -22,7 +22,7 @@ fn refusal(bytes: &[u8], cause: &str) -> ReleaseError {
     e
 }
 #[test]
-fn ac4_noncanonical_forms() {
+fn ac4_noncanonical_forms_pkg_f_22() {
     let g = hex(GOLDEN);
     let mut long = g.clone();
     long.splice(1..2, [0x18, 1]);

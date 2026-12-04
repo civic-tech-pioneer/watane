@@ -37,7 +37,7 @@ fn snapshot(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     files
 }
 #[test]
-fn ac1_dev_s25_add_copies_wit_and_reports_lines() {
+fn ac1_dev_s25_add_copies_wit_and_reports_lines_dev_f_31() {
     let t = mods();
     let b = t.path().join("b");
     let world = fs::read(b.join("wit/world.wit")).unwrap();
@@ -69,7 +69,7 @@ fn ac1_dev_s25_add_copies_wit_and_reports_lines() {
     );
 }
 #[test]
-fn ac2_dev_s26_cycle_changes_nothing() {
+fn ac2_dev_s26_cycle_changes_nothing_dev_f_32() {
     let t = mods();
     let b = t.path().join("b");
     assert_eq!(run(&t.path().join("a"), &["add", "../b", "--json"]).0, 0);

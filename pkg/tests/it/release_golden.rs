@@ -29,7 +29,7 @@ fn literal() -> Release {
 }
 
 #[test]
-fn ac1_release_golden() {
+fn ac1_release_golden_pkg_f_20() {
     let dir = support::hello();
     let m = Mod::read(dir.path()).unwrap();
     let p = pack(dir.path(), false).unwrap();
@@ -42,7 +42,7 @@ fn ac1_release_golden() {
     assert_eq!(MAX_RELEASE_BYTES, 32768);
 }
 #[test]
-fn ac2_grants_and_origin_golden() {
+fn ac2_grants_and_origin_golden_pkg_f_25() {
     let mut r = literal();
     let provider = Provider {
         slug: "reading-list".parse().unwrap(),
@@ -89,7 +89,7 @@ fn ac2_grants_and_origin_golden() {
     assert_eq!(Release::decode(&expected).unwrap(), r);
 }
 #[test]
-fn ac3_local_provider_names_slug() {
+fn ac3_local_provider_names_slug_pkg_f_21() {
     let dir = support::built_fixture("recommendations");
     let m = Mod::read(dir.path()).unwrap();
     let p = pack(dir.path(), false).unwrap();

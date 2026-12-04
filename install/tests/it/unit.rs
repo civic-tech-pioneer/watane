@@ -608,7 +608,7 @@ b' /a/.b /a/..b; do if plain_path "$p"; then echo "plain:$p"; else echo "refused
 /// TECHNICAL 3.8: `run_tool` shows a failed tool's own stderr and keeps its status; a tool that
 /// succeeds shows nothing on stderr.
 #[test]
-fn unit_run_tool_shows_the_error_of_a_failed_tool_only() {
+fn unit_run_tool_shows_the_error_of_a_failed_tool_only_inst_f_17() {
     let fx = Fx::new();
     let units = fx.units_in_home(&[
         (

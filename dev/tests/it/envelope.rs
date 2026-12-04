@@ -11,7 +11,7 @@ fn run(dir: &Path, args: &[&str]) -> (i32, Value) {
     in_process::dev(dir, args, &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))])
 }
 #[test]
-fn ac1_new_counter_template_envelope() {
+fn ac1_new_counter_template_envelope_dev_f_1_dev_f_6() {
     let temp = tempfile::tempdir().unwrap();
     let (code, value) = run(temp.path(), &["--json", "new", "hello"]);
     assert_eq!(code, 0);
@@ -109,7 +109,7 @@ fn ac1_new_counter_template_envelope() {
     );
 }
 #[test]
-fn ac2_existing_and_invalid_slug_change_nothing() {
+fn ac2_existing_and_invalid_slug_change_nothing_dev_f_7() {
     let temp = tempfile::tempdir().unwrap();
     fs::create_dir(temp.path().join("hello")).unwrap();
     fs::write(temp.path().join("hello/keep"), "unchanged").unwrap();
@@ -130,7 +130,7 @@ fn ac2_existing_and_invalid_slug_change_nothing() {
     assert_eq!(fs::read_dir(empty.path()).unwrap().count(), 0);
 }
 #[test]
-fn ac8_json_argument_errors_use_envelope() {
+fn ac8_json_argument_errors_use_envelope_dev_f_3() {
     let temp = tempfile::tempdir().unwrap();
     let (code, v) = run(temp.path(), &["--json", "unknown"]);
     assert_eq!(code, 2);

@@ -2425,7 +2425,7 @@ covers POST races and timeouts; existing install/publish symlink tests cover
 explicit and WATANE_HOME paths, including absent homes.
 `install::ac2_missing_home_component_before_parent_is_environment_error`
 checks the written path and exit class. `build_on::ac3_derive_discards_publisher_wasm_with_explicit_and_default_slug`
-uses the prebuilt ratings component; `build_on::ac1_derive_source_guides_origin_mentions_and_default_slug`
+uses the prebuilt ratings component; `build_on::ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38`
 also pins the new title. `build_on::ac4_fake_fetch_bad_package_file_refuses_and_keeps_serving`
 checks missing files and unreadable directories; `install::fake::ac2_fake_help_and_wrong_arguments`
 pins both help flags. `envelope::ac5_argument_errors_name_every_command_in_text_and_json`
@@ -2440,68 +2440,68 @@ rules belong to 15.1.
 
 | Scenario | Test name(s) | Level |
 |---|---|---|
-| DEV-S-1 | `envelope::ac1_new_counter_template_envelope` | integration |
-| DEV-S-2 | `envelope::ac2_existing_and_invalid_slug_change_nothing` | integration |
-| DEV-S-3 | `envelope::ac2_existing_and_invalid_slug_change_nothing` | integration |
-| DEV-S-4 | `unit_tests::ac1_ac2_template_unit_counts_and_warm_pipeline`, `contract::ac1_template_counts_and_component_export` | integration, shared warm cache; slow component-export pipeline |
+| DEV-S-1 | `envelope::ac1_new_counter_template_envelope_dev_f_1_dev_f_6` | integration |
+| DEV-S-2 | `envelope::ac2_existing_and_invalid_slug_change_nothing_dev_f_7` | integration |
+| DEV-S-3 | `envelope::ac2_existing_and_invalid_slug_change_nothing_dev_f_7` | integration |
+| DEV-S-4 | `unit_tests::ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_18`, `contract::ac1_template_counts_and_component_export` | integration, shared warm cache; slow component-export pipeline |
 | DEV-S-5 | `check::tests::ac3_dev_s5_and_s8_file_codes_locations_and_fixes`; `builder::ac4_serve_rejects_before_cargo` | unit; integration wiring |
 | DEV-S-6 | `check::tests::ac3_dev_s6_and_s7_manifest_codes_locations_and_fixes`; `builder::ac4_serve_rejects_before_cargo` | unit; integration wiring |
 | DEV-S-7 | `check::tests::ac3_dev_s6_and_s7_manifest_codes_locations_and_fixes`; `builder::ac4_serve_rejects_before_cargo` | unit; integration wiring |
-| DEV-S-8 | `check::tests::ac3_dev_s5_and_s8_file_codes_locations_and_fixes`; `check::ac2_check_counter_mod_and_rejections` | unit; integration wiring |
-| DEV-S-9 | `builder::ac5_missing_target_stops_before_cargo`, `doctor::ac5_missing_target_retains_toolchain_without_running_cargo`; `toolchain::tests::ac3_doctor_toolchain_gap_texts_and_fixes` | integration; unit |
-| DEV-S-10 | `builder::ac1_build_refuses_absolute_bytes_strings_and_relative_outside_reads`, `unit_tests::ac2_unit_build_refuses_outside_reads_before_running_tests`, `unit_tests::ac3_fixed_mod_discards_stale_release_and_unit_dependencies` | slow |
-| DEV-S-11 | `builder::ac7_build_sees_no_maker_secret`, `builder::ac4_test_build_does_not_receive_shell_secret` | slow |
-| DEV-S-12 | `builder::ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm` | slow: two cold caches |
-| DEV-S-13 | `builder::ac6_build_with_network_denied` → `ac6_build_counter_component` | slow; OS refusal permitted for nested sandbox |
-| DEV-S-14 | `unit_tests::ac4_unit_tests_have_no_files_environment_or_network`, `ac4_unit_host_imports_trap`; `unit::tests::ac3_unit_host_imports_are_unknown_import_traps` | integration, warm cache; slow Rust import wiring; unit trap |
+| DEV-S-8 | `check::tests::ac3_dev_s5_and_s8_file_codes_locations_and_fixes`; `check::ac2_check_counter_mod_and_rejections_dev_f_9_dev_f_10` | unit; integration wiring |
+| DEV-S-9 | `builder::ac5_missing_target_stops_before_cargo_dev_f_13_inst_f_13`, `doctor::ac5_missing_target_retains_toolchain_without_running_cargo`; `toolchain::tests::ac3_doctor_toolchain_gap_texts_and_fixes` | integration; unit |
+| DEV-S-10 | `builder::ac1_build_refuses_absolute_bytes_strings_and_relative_outside_reads_dev_f_14`, `unit_tests::ac2_unit_build_refuses_outside_reads_before_running_tests`, `unit_tests::ac3_fixed_mod_discards_stale_release_and_unit_dependencies` | slow |
+| DEV-S-11 | `builder::ac7_build_sees_no_maker_secret_dev_f_15`, `builder::ac4_test_build_does_not_receive_shell_secret` | slow |
+| DEV-S-12 | `builder::ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm_dev_f_16` | slow: two cold caches |
+| DEV-S-13 | `builder::ac6_build_with_network_denied_dev_f_12` → `ac6_build_counter_component` | slow; OS refusal permitted for nested sandbox |
+| DEV-S-14 | `unit_tests::ac4_unit_tests_have_no_files_environment_or_network_dev_f_19`, `ac4_unit_host_imports_trap`; `unit::tests::ac3_unit_host_imports_are_unknown_import_traps` | integration, warm cache; slow Rust import wiring; unit trap |
 | DEV-S-15 | `unit_tests::ac2_panic_names_assert_and_counts_remaining_tests`; `unit::tests::ac3_panic_classification_counts_location_and_fix` | integration; unit |
 | DEV-S-16 | `unit_tests::ac11_endless_test_stops_with_exact_message` (default suite, exact status/code/message, 60 s hang guard); `unit_tests::ac10_endless_test_stops_with_exact_message_within_deadline` (7 s over the second, build-cached run of the same endless source; first run untimed and checked for the same limit result); `unit::tests::ac3_wasm_exit_trap_and_limit_classifications` | integration; timing; unit classification |
-| DEV-S-17 | `contract::ac3_each_contract_file_starts_from_fresh_state` (committed Wasm); `contract::ac3_literal_fresh_counter_failure_and_fresh_state_per_file` (slow: full pipeline); `contract::tests::ac7_run_steps_uses_closure_arguments_and_continues_after_failures` | integration; unit |
-| DEV-S-18 | `contract::ac1_s11_fake_answers_provider_call`, `ac1_s11_missing_fake_fails` | integration: committed Wasm fixture |
-| DEV-S-19 | `contract::ac2_s11_deliver_retains_state_and_emits`, `ac2_s11_deliver_compares_emitted_events`, `ac2_s11_deliver_rejects_non_subscription`; `contract::tests::ac4_run_steps_events_exact_order_names_and_failed_calls`, `ac3_single_event_equality_and_failure_payloads` | integration: prebuilt; unit |
-| DEV-S-20 | `unit_tests::ac5_logic_requires_contract_file_but_page_only_does_not`, `contract::ac8_serve_does_not_start_preview_for_failed_or_absent_contracts`; `check::tests::ac3_logic_needs_contract_but_page_only_does_not` | integration; slow serve pipeline; unit |
-| DEV-S-21 | `serve::ac4_real_preview_serves_page_and_csp`, `ac9_real_counter_page_calls_logic`, `ac1_preview_mcp_lists_and_calls_counter` | slow: needs WATANE_BIN |
-| DEV-S-22 | `serve::ac5_serve_reuses_preview_and_updates_page`, `ac2_edit_keeps_data_and_updates_logic_and_page`, `ac2_reused_preview_keeps_mcp` | slow: needs WATANE_BIN |
+| DEV-S-17 | `contract::ac3_each_contract_file_starts_from_fresh_state` (committed Wasm); `contract::ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20` (slow: full pipeline); `contract::tests::ac7_run_steps_uses_closure_arguments_and_continues_after_failures` | integration; unit |
+| DEV-S-18 | `contract::ac1_s11_fake_answers_provider_call_dev_f_21`, `ac1_s11_missing_fake_fails` | integration: committed Wasm fixture |
+| DEV-S-19 | `contract::ac2_s11_deliver_retains_state_and_emits`, `ac2_s11_deliver_compares_emitted_events_dev_f_22`, `ac2_s11_deliver_rejects_non_subscription`; `contract::tests::ac4_run_steps_events_exact_order_names_and_failed_calls`, `ac3_single_event_equality_and_failure_payloads` | integration: prebuilt; unit |
+| DEV-S-20 | `unit_tests::ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23`, `contract::ac8_serve_does_not_start_preview_for_failed_or_absent_contracts`; `check::tests::ac3_logic_needs_contract_but_page_only_does_not` | integration; slow serve pipeline; unit |
+| DEV-S-21 | `serve::ac4_real_preview_serves_page_and_csp_dev_f_25_dev_f_26`, `ac9_real_counter_page_calls_logic`, `ac1_preview_mcp_lists_and_calls_counter` | slow: needs WATANE_BIN |
+| DEV-S-22 | `serve::ac5_serve_reuses_preview_and_updates_page_dev_f_27`, `ac2_edit_keeps_data_and_updates_logic_and_page`, `ac2_reused_preview_keeps_mcp` | slow: needs WATANE_BIN |
 | DEV-S-68 | `serve::ac1_s205_a_disabled_preview_mod_comes_back_on_serve` | slow: needs WATANE_BIN |
-| DEV-S-23 | `serve::ac6_stop_closes_port_and_removes_preview`, `ac6_stop_works_after_mod_files_are_broken`; stop regression tests in `serve.rs` | slow: needs WATANE_BIN; integration stop regressions |
-| DEV-S-24 | `serve::ac7b_missing_host_has_environment_error_and_doctor_next` | integration |
-| DEV-S-25 | `add::ac1_dev_s25_add_copies_wit_and_reports_lines`, `ac1_two_adds_write_sorted_local_paths_and_preserve_consumer_world` | integration |
-| DEV-S-26 | `add::ac2_dev_s26_cycle_changes_nothing`, `ac3_self_and_missing_provider` | integration |
-| DEV-S-27 | `install::ac1_no_host_precedes_pipeline`; `api::tests::ac2_wrong_host_status`; `install::ac2_real_home_without_app` | integration without build; loopback unit; slow real host |
+| DEV-S-23 | `serve::ac6_stop_closes_port_and_removes_preview_dev_f_28`, `ac6_stop_works_after_mod_files_are_broken`; stop regression tests in `serve.rs` | slow: needs WATANE_BIN; integration stop regressions |
+| DEV-S-24 | `serve::ac7b_missing_host_has_environment_error_and_doctor_next_dev_f_29` | integration |
+| DEV-S-25 | `add::ac1_dev_s25_add_copies_wit_and_reports_lines_dev_f_31`, `ac1_two_adds_write_sorted_local_paths_and_preserve_consumer_world` | integration |
+| DEV-S-26 | `add::ac2_dev_s26_cycle_changes_nothing_dev_f_32`, `ac3_self_and_missing_provider` | integration |
+| DEV-S-27 | `install::ac1_no_host_precedes_pipeline_dev_f_34`; `api::tests::ac2_wrong_host_status`; `install::ac2_real_home_without_app` | integration without build; loopback unit; slow real host |
 | DEV-S-28 | `install::fake::ac3_declined` | integration: page-only, no Rust build |
 | DEV-S-29 | `install::fake::ac4_page_only_result_and_failed_pipeline`; `install::fake::ac4_provider_order_result_and_failed_pipeline` | integration: page-only result, next and no request on failure; slow integration: order of two dependent Rust templates |
-| DEV-S-30 | `publish::ac1_local_providers_precede_status_and_pipeline` | integration: no build or host request |
-| DEV-S-31 | `publish::ac3_ac6_page_package_and_answer`, `publish::ac3_logic_source_selection` | page-only integration; slow Rust source selection |
+| DEV-S-30 | `publish::ac1_local_providers_precede_status_and_pipeline_dev_f_36` | integration: no build or host request |
+| DEV-S-31 | `publish::ac3_ac6_page_package_and_answer_dev_f_35`, `publish::ac3_logic_source_selection` | page-only integration; slow Rust source selection |
 | DEV-S-33 | `search::s33_results_pass_through` | integration against `fake-watane` |
 | DEV-S-34 | `search::s34_no_index_next` | integration against `fake-watane` |
-| DEV-S-32 | `envelope::ac8_json_argument_errors_use_envelope`, `check::ac2_check_counter_mod_and_rejections`; `outcome::tests::ac3_exit_classes_and_problem_envelope` | integration; unit all exit classes |
-| DEV-S-35 | `build_on::ac1_derive_source_guides_origin_mentions_and_default_slug`; `builder::regress_s47_test_keeps_packaged_logic_without_source`; `contract::ac5_s47_test_accepts_prebuilt_wasm_without_manifest` | integration: fake fetch, source package; prebuilt logic bytes preserved, check and contract run, build and unit skipped, exit 0, no preview created by test |
-| DEV-S-36 | `build_on::ac2_no_source_writes_nothing` | integration: no-source package |
+| DEV-S-32 | `envelope::ac8_json_argument_errors_use_envelope_dev_f_3`, `check::ac2_check_counter_mod_and_rejections_dev_f_9_dev_f_10`; `outcome::tests::ac3_exit_classes_and_problem_envelope` | integration; unit all exit classes |
+| DEV-S-35 | `build_on::ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38`; `builder::regress_s47_test_keeps_packaged_logic_without_source`; `contract::ac5_s47_test_accepts_prebuilt_wasm_without_manifest` | integration: fake fetch, source package; prebuilt logic bytes preserved, check and contract run, build and unit skipped, exit 0, no preview created by test |
+| DEV-S-36 | `build_on::ac2_no_source_writes_nothing_dev_f_40` | integration: no-source package |
 | DEV-S-37 | `build_on::ac3_exists_precedes_fetch_and_absent_app_writes_nothing` | integration: no build |
-| DEV-S-38 | `build_on::ac4_add_release_records_publisher_wit_link_and_rejects_bad_target`, `build_on::ac4_transitive_releases_are_fetched_by_reference_and_bounded`, `api::tests::ac4_released_provider_walk_stops_at_thirty_two_packages` | integration: prebuilt provider |
-| DEV-S-39 | `build_on::ac5_offline_contract_and_fake_preview_provider_order`, `build_on::ac5_missing_released_cache_has_actionable_fix`, `build_on::ac5_real_preview_installs_released_provider_before_consumer` | integration: warm consumer pipeline; slow real preview |
-| DEV-S-40 | `build_on::ac6_publish_unlisted_warning_provider_links_and_default_list`, `build_on::ac6_publish_passes_recorded_provider_link`, `cli::tests::ac6_publish_timeout_allows_each_foreign_provider_listing` | integration: page; warm consumer pipeline |
-| DEV-S-41 | `share::real::ac1_e2e_first_push_creates_both_repositories_and_names_the_mod_repository`; `share::ac1_first_push_runs_the_commands_of_10_4_1`, `ac1_nothing_staged_skips_the_commit`, `ac1_pushed_repository_is_fetched_and_reset_before_the_commit`, `ac2_owner_creates_and_pushes_both_repositories`, `ac1_owner_preserved_in_recovery_commands` | end to end: fake-watane, fake-gh, real git, local bare remotes; page-only mod. In-process on the scripted runner (15.4): the exact command list |
+| DEV-S-38 | `build_on::ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39`, `build_on::ac4_transitive_releases_are_fetched_by_reference_and_bounded`, `api::tests::ac4_released_provider_walk_stops_at_thirty_two_packages` | integration: prebuilt provider |
+| DEV-S-39 | `build_on::ac5_offline_contract_and_fake_preview_provider_order_dev_f_41`, `build_on::ac5_missing_released_cache_has_actionable_fix`, `build_on::ac5_real_preview_installs_released_provider_before_consumer` | integration: warm consumer pipeline; slow real preview |
+| DEV-S-40 | `build_on::ac6_publish_unlisted_warning_provider_links_and_default_list_dev_f_42`, `build_on::ac6_publish_passes_recorded_provider_link`, `cli::tests::ac6_publish_timeout_allows_each_foreign_provider_listing` | integration: page; warm consumer pipeline |
+| DEV-S-41 | `share::real::ac1_e2e_first_push_creates_both_repositories_and_names_the_mod_repository`; `share::ac1_first_push_runs_the_commands_of_10_4_1_dev_f_43`, `ac1_nothing_staged_skips_the_commit`, `ac1_pushed_repository_is_fetched_and_reset_before_the_commit`, `ac2_owner_creates_and_pushes_both_repositories`, `ac1_owner_preserved_in_recovery_commands` | end to end: fake-watane, fake-gh, real git, local bare remotes; page-only mod. In-process on the scripted runner (15.4): the exact command list |
 | DEV-S-42 | `share::real::ac2_e2e_second_version_pushes_without_creating` | end to end, as DEV-S-41; the gitconfig's `insteadOf` is active, so `raw` proves the stored URL is read |
-| DEV-S-43 | `share::ac3_missing_git_or_gh_stops_before_anything` | in-process, scripted runner: git, then gh not found |
+| DEV-S-43 | `share::ac3_missing_git_or_gh_stops_before_anything_dev_f_45` | in-process, scripted runner: git, then gh not found |
 | DEV-S-44 | `share::ac3_gh_not_logged_in_or_no_git_identity` | in-process, scripted runner: gh's not-logged-in answer; git's identity error; no network |
-| DEV-S-45 | `share::ac4_refused_push_reports_release_and_finishing_commands`, `ac4_failures_in_both_lists_join_their_finishing_commands` | in-process, scripted runner: a refused push; failures in both lists |
-| DEV-S-46 | `share::ac5_no_source_pushes_only_the_site`; `share::ac5_origin_differs_and_foreign_repository_stop_before_anything`, `ac5_named_repository_is_used_on_any_host`, `ac6_prebuilt_mod_keeps_logic_wasm_in_commit`, `ac3_missing_app_retry_keeps_push_and_package_options` | in-process, scripted runner |
+| DEV-S-45 | `share::ac4_refused_push_reports_release_and_finishing_commands_dev_f_46`, `ac4_failures_in_both_lists_join_their_finishing_commands` | in-process, scripted runner: a refused push; failures in both lists |
+| DEV-S-46 | `share::ac5_no_source_pushes_only_the_site_dev_f_44`; `share::ac5_origin_differs_and_foreign_repository_stop_before_anything_dev_f_47`, `ac5_named_repository_is_used_on_any_host`, `ac6_prebuilt_mod_keeps_logic_wasm_in_commit`, `ac3_missing_app_retry_keeps_push_and_package_options` | in-process, scripted runner |
 | DEV-S-47 | `share::ac6_new_from_clones_the_tag_and_keeps_only_package_files`; `share::real::ac8_e2e_new_from_clones_then_first_push_forks` | in-process: the scripted clone copies the tagged tree; end to end: a real clone of a tag pushed to a local remote |
 | DEV-S-48 | `share::ac7_tampered_tag_falls_back_to_the_package` | in-process: the scripted clone holds a changed file |
 | DEV-S-49 | `share::ac7_unreachable_repository_falls_back_to_the_package`, `share::ac3_package_without_repository_has_no_fork_warning` | in-process: clone fails, git not found; a package with no repository runs no git |
 | DEV-S-50 | `share::ac8_derived_mod_forks_on_first_push`, `share::ac8_rerun_after_decline_reuses_fork_and_sets_default_branch`, `ac8_late_or_unfinished_fork_is_used`, `ac3_owner_matching_login_case_insensitively_omits_organization`; `share::real::ac8_e2e_new_from_clones_then_first_push_forks` | in-process, scripted gh as `carol`: the exact fork, rename and default-branch commands; end to end: fake-gh forks a real remote, its upstream URL ends in `.git` |
 | DEV-S-51 | `share::ac8_existing_fork_falls_back_to_a_new_repository`, `share::ac8_derived_without_upstream_warns`, `ac3_owner_forks_and_existing_fork_fallback` | in-process, scripted runner: gh answers with another fork; a derived mod without upstream |
-| DEV-S-52 | `contract::ac_collect_fake_and_answer` | integration: the `menu` and `item` folders of the scenario, on the real `Harness` |
-| DEV-S-53 | `contract::ac_manage_fake_and_records` (integration, on host's prebuilt `manager` fixture and the real `Harness`); `contract::tests::manages_mismatch_report` (unit, `run_steps` with a closure) | integration and unit: the literal steps of the scenario |
-| DEV-S-54 | `fake_claude::ac2_default_script_over_pipes`, `fake_claude::ac2_script_overrides_and_hooks`, `fake_claude::ac6_ask_check_cancel_and_answers`, `fake_claude::ac4_log_holds_arguments_environment_and_stdin_in_order` | child process |
+| DEV-S-52 | `contract::ac_collect_fake_and_answer_dev_f_48` | integration: the `menu` and `item` folders of the scenario, on the real `Harness` |
+| DEV-S-53 | `contract::ac_manage_fake_and_records_dev_f_49` (integration, on host's prebuilt `manager` fixture and the real `Harness`); `contract::tests::manages_mismatch_report` (unit, `run_steps` with a closure) | integration and unit: the literal steps of the scenario |
+| DEV-S-54 | `fake_claude::ac2_default_script_over_pipes_dev_f_50`, `fake_claude::ac2_script_overrides_and_hooks`, `fake_claude::ac6_ask_check_cancel_and_answers`, `fake_claude::ac4_log_holds_arguments_environment_and_stdin_in_order` | child process |
 | DEV-S-55 | `fake_claude::ac3_missing_and_forbidden_arguments_exit_64` | child process |
 | DEV-S-56 | `fake_claude::ac5_lines_no_step_awaits_exit_70`, `fake_claude::ac5_expect_user_contains_mismatch_exits_70` | child process |
 | DEV-S-57 | `fake_claude::ac6_ask_check_cancel_and_answers`, `fake_claude::ac6_sleep_exit_and_crash`, `fake_claude::ac6_hang_ignores_stdin_until_killed` | child process |
 | DEV-S-58 | `scripted::ac3_sse_events_each_one_write`, `scripted::ac4_token_and_whole_requests`; `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token` | https client |
 | DEV-S-59 | `scripted::ac2_script_in_order_last_repeats`, `scripted::ac3_status_usage_limit_redirect_raw`, `scripted::ac3_cut_has_no_completed`, `scripted::ac3_reset_and_stall`; `scripted_host::ac2_case_19_a_redirect_is_an_item_and_is_not_followed`, `ac2_case_19_a_usage_limit_and_a_server_error_arrive_as_items_and_the_stream_closes`, `ac2_case_19_stall_ends_idle_timeout_cut_ends_closed_and_reset_ends_failed` | https client |
 | DEV-S-60 | `scripted::ac2_default_script_models_and_404`; `scripted_host::ac2_case_19_models_with_the_account_streams_the_models_answer` | https client |
-| DEV-S-61 | `scripted::ac1_two_origins_and_one_authority` | https client |
+| DEV-S-61 | `scripted::ac1_two_origins_and_one_authority_dev_f_51` | https client |
 | DEV-S-62 | `scripted::ac5_judge_plays` | https client |
 | DEV-S-63 | `scripted::ac5_judge_key_and_repeat` | https client |
 | DEV-S-64 | `preview::unix::tests::ac7_link_writes_default_script_once_and_keeps_the_makers`, `preview::unix::tests::ac7_link_is_replaced_and_copied_where_linking_fails`, `preview::unix::tests::ac7_find_fake_claude_reads_the_variable`, `preview::unix::tests::ac7_spawn_arguments_with_and_without_the_fake`, `doctor::tests::ac7_fake_claude_field_and_warning`; `fake_claude::ac7_serve_passes_the_flag_to_the_host` (slow) | unit: temp folder, literal script and argument vector; slow: the full `serve` against `fake-watane` |
@@ -2513,7 +2513,7 @@ rules belong to 15.1.
 A row marked `planned: <slice>` names future proofs; the map test checks its
 scenario coverage but skips proof-function existence until that slice removes the mark.
 
-S17-1 moves `ac3_literal_fresh_counter_failure_and_fresh_state_per_file` unchanged
+S17-1 moves `ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20` unchanged
 to the slow set: it drives the full check/build/unit/contract pipeline;
 `ac3_each_contract_file_starts_from_fresh_state` proves fresh state per file on
 the committed recommendations component.
@@ -2528,19 +2528,19 @@ Removed command assertions and their named replacements (S13):
 | Removed test/assertions | Replacement proving the same rule |
 |---|---|
 | `check::ac3_check_rejects_builder_inputs`: build script, build-dependencies, proc macro, rand, named file and allowed-crates fix | `check::tests::ac3_dev_s5_and_s8_file_codes_locations_and_fixes`, `ac3_dev_s6_and_s7_manifest_codes_locations_and_fixes`; command code/status wiring retained in `builder::ac4_serve_rejects_before_cargo` |
-| `contract::ac4_events_match_short_and_full_names_and_exact_lists`: each literal event list, status, failure code, step, expected and got | `contract::tests::ac3_single_event_equality_and_failure_payloads`, `ac4_run_steps_events_exact_order_names_and_failed_calls`; contract error code/status remains in `ac3_literal_fresh_counter_failure_and_fresh_state_per_file` |
-| `contract::ac5_expected_call_failures`: boolean, matching substring, mismatching substring, unexpected success and status/code | `contract::tests::ac5_run_steps_fails_boolean_and_substring_and_unexpected_results`; command error wiring remains in `ac3_literal_fresh_counter_failure_and_fresh_state_per_file` |
+| `contract::ac4_events_match_short_and_full_names_and_exact_lists`: each literal event list, status, failure code, step, expected and got | `contract::tests::ac3_single_event_equality_and_failure_payloads`, `ac4_run_steps_events_exact_order_names_and_failed_calls`; contract error code/status remains in `ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20` |
+| `contract::ac5_expected_call_failures`: boolean, matching substring, mismatching substring, unexpected success and status/code | `contract::tests::ac5_run_steps_fails_boolean_and_substring_and_unexpected_results`; command error wiring remains in `ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20` |
 | `add::ac4_local_order_and_missing_folders`: provider order, both missing-folder forms, error code/text/fix | moved verbatim to `deps::tests::ac3_local_order_and_missing_folders` with direct fixture construction; also `ac3_missing_provider_text_and_fix` |
 | `envelope::ac8_public_outcome_types_match_section_12`: class, status, code serialization, cloned problem envelope | moved to `outcome::tests::ac3_exit_classes_and_problem_envelope` |
-| `contract::ac6_bad_contract_file_names_file`: command exit assertion | direct prebuilt-fixture integration still asserts `test.contract_file` and its file; `ac3_literal_fresh_counter_failure_and_fresh_state_per_file` keeps mod exit-class wiring, `contract::tests::ac6_parse_rejects_literal_invalid_files` proves syntax refusal |
-| `serve::ac7b_missing_host_has_environment_error_and_doctor_next`: template logic fixture replaced by page-only fixture | same command error/fix/next assertions; logic pipeline reaching missing host remains in slow `builder::ac6_build_counter_component` |
+| `contract::ac6_bad_contract_file_names_file`: command exit assertion | direct prebuilt-fixture integration still asserts `test.contract_file` and its file; `ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20` keeps mod exit-class wiring, `contract::tests::ac6_parse_rejects_literal_invalid_files` proves syntax refusal |
+| `serve::ac7b_missing_host_has_environment_error_and_doctor_next_dev_f_29`: template logic fixture replaced by page-only fixture | same command error/fix/next assertions; logic pipeline reaching missing host remains in slow `builder::ac6_build_counter_component` |
 
 The real-host slow set reads `WATANE_BIN`. Run it with
 `cargo build -p watane-host` then
 `WATANE_BIN=$PWD/../target/debug/watane cargo test -p watane-dev -- --include-ignored`.
 DEV-S-13 may be refused by the outer OS sandbox; `timing:` tests require a
 quiet machine. `envelope::ac4_ignored_tests_explain_their_cost_or_refusal`
-checks the ignore reasons; `unit_tests::ac1_ac2_template_unit_counts_and_warm_pipeline`
+checks the ignore reasons; `unit_tests::ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_18`
 checks cache identity and unchanged dependency artifact timestamps across reuse.
 S12b adds page-only decline/text command pipelines and loopback unit stubs
 to the default suite; no additional Rust fixture build or warm cache is needed.
@@ -2708,7 +2708,7 @@ lines and bytes written in the test.
 | Test | Checks | Level / oracle |
 |---|---|---|
 | `fake_claude::ac1_version_default_and_from_script` | `--version` prints `2.1.295 (Claude Code)` by default and the script's version when set; the script is read from the folder of the executable, not from the environment | child process; literal text |
-| `fake_claude::ac2_default_script_over_pipes`, `ac2_script_overrides_and_hooks` | the answer to `initialize` holds `hook_on_failure_supported: true` and `hooks_applied: true` for a request with a hook; a script with the field `false` or absent gives that; `init` defaults to the launch's tools, servers, mode and plugins, and an `init` override changes only its field | child process; literal request and lines |
+| `fake_claude::ac2_default_script_over_pipes_dev_f_50`, `ac2_script_overrides_and_hooks` | the answer to `initialize` holds `hook_on_failure_supported: true` and `hooks_applied: true` for a request with a hook; a script with the field `false` or absent gives that; `init` defaults to the launch's tools, servers, mode and plugins, and an `init` override changes only its field | child process; literal request and lines |
 | `fake_claude::ac6_raw_line_and_hex`, `ac6_ask_check_cancel_and_answers`, `ac6_expect_interrupt_answers_it`, `ac1_expect_interrupt_consumes_earlier_answer`, `ac2_awaited_ask_takes_only_its_own_answer`, `ac2_answer_naming_no_ask_exits_70`, `ac3_deny_ends_the_turn_at_the_end_of_the_script`, `s100_fix5_ac5_load_rate_counts_and_interrupt`, `s100_fix11_ac1_load_rate_writes_every_entry_at_any_ratio`, `ac6_delta_chunks` | each `do` of 18.2 writes the line it names, in order: a `delta` in chunks, a `message`, `result`, `idle`, `ask` and `check` with and without `await`, `cancel`, `raw` with a `hex` that is not UTF-8 and with a duplicate top-level key | child process; literal lines |
 | `fake_claude::ac6_ask_check_cancel_and_answers` (`error`) | a `check` with `error: true` and with `timeout: true` writes the hook failure and nothing, as the script says | child process; literal lines |
 | `fake_claude::ac3_missing_and_forbidden_arguments_exit_64` | each flag of the list of 18.2 exits 64 naming it; a missing fixed argument exits 64 | child process; literal exit status and text |
@@ -2728,7 +2728,7 @@ lines and bytes written in the test.
 | `scripted::ac2_script_in_order_last_repeats`, `scripted::ac3_sse_events_each_one_write`, `scripted::ac3_cut_has_no_completed`, `scripted::ac3_status_usage_limit_redirect_raw`, `scripted::ac3_reset_and_stall` | sequence and repeat, the events and statuses of 18.3, redirect, reset, and stall | HTTPS client and literal responses |
 | `scripted::tests::ac3_each_event_is_one_write_and_cut_ends_it` | each event write and the boundary of a cut | in-process |
 | `scripted::ac4_chunked_body_is_recorded_whole`, `scripted::tests::ac4_chunk_extensions_and_split_reads_preserve_the_body` | whole request bodies across chunk framing, including a chunk with an extension and a separate body read | HTTPS client and parser input |
-| `scripted::ac1_two_origins_and_one_authority`, `scripted::ac7_dropping_the_server_closes_both_listeners` | certificate trust and loopback binding on both origins, and both listeners close after drop | HTTPS client and TCP connections |
+| `scripted::ac1_two_origins_and_one_authority_dev_f_51`, `scripted::ac7_dropping_the_server_closes_both_listeners` | certificate trust and loopback binding on both origins, and both listeners close after drop | HTTPS client and TCP connections |
 | `scripted::ac5_judge_plays`, `scripted::ac5_judge_key_and_repeat` | `noul` scores, slow and failed plays, redirect, raw reply, key authorization and request counts | HTTPS client and literal JSON values |
 | `scripted::ac6_program_default_and_log`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix) | the startup line's exact key set, both TLS origins and logs, a supplied script, one unknown-field refusal (exit 1, empty stdout, the stderr text; the nesting is `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`), and termination | child process |
 | `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token`, `scripted_host::ac2_case_19_*`, `scripted_host::ac3_*` | the first consent notice and later streams under a saved consent, account binding and stream outcomes | real host and scripted Responses origin |

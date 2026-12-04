@@ -24,7 +24,7 @@ fn ac1_main_proposal_and_default() {
 }
 
 #[test]
-fn ac2_main_requires_boolean_and_page() {
+fn ac2_main_requires_boolean_and_page_pkg_f_27() {
     let wrong_type = with_main("\"yes\"");
     expect(wrong_type.path(), "`main` must be true or false");
     let no_page = with_main("true");

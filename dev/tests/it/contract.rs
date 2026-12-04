@@ -133,7 +133,7 @@ fn ac2_broken_add_reports_step_and_can_be_fixed() {
 
 #[test]
 #[ignore = "slow: full template pipeline proves contract failure wiring through the test command"]
-fn ac3_literal_fresh_counter_failure_and_fresh_state_per_file() {
+fn ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20() {
     let f = Fixture::new();
     f.steps(json!([{ "call": "api.add", "returns": 2 }]));
     // Runs before counter.json, and must not change its initial state.
@@ -224,7 +224,7 @@ fn s270_importer_reemit_contract_runs_with_watane_dev_test() {
 }
 
 #[test]
-fn ac1_s11_fake_answers_provider_call() {
+fn ac1_s11_fake_answers_provider_call_dev_f_21() {
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");
     fs::write(&path, json!({"fakes":{"mods:reading-list/books":{"all":["Dune"]}},"steps":[{"call":"api.all","returns":["Dune"]}]}).to_string()).unwrap();
@@ -287,7 +287,7 @@ fn ac2_s11_deliver_retains_state_and_emits() {
 }
 
 #[test]
-fn ac2_s11_deliver_compares_emitted_events() {
+fn ac2_s11_deliver_compares_emitted_events_dev_f_22() {
     let f = prebuilt_recommendations();
     let path = f.dir.join("tests/books.json");
     fs::write(
@@ -432,7 +432,7 @@ fn test_in(dir: &std::path::Path, contract: Value) -> (i32, Value) {
 }
 
 #[test]
-fn ac_collect_fake_and_answer() {
+fn ac_collect_fake_and_answer_dev_f_48() {
     let temp = tempfile::tempdir().unwrap();
     let (menu, item) = (temp.path().join("menu"), temp.path().join("item"));
     copy_fixture("menu", &menu);
@@ -534,7 +534,7 @@ fn copy_manager(to: &std::path::Path) {
 }
 
 #[test]
-fn ac_manage_fake_and_records() {
+fn ac_manage_fake_and_records_dev_f_49() {
     let temp = tempfile::tempdir().unwrap();
     let manager = temp.path().join("manager");
     copy_manager(&manager);

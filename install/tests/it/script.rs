@@ -163,7 +163,7 @@ const XCODE_LINES: [&str; 2] = [
 /// the shell, and that with no terminal nothing answers the toolchain offer (not a variable that
 /// names a file of answers either): the commands to run later name the installer's URL.
 #[test]
-fn inst_s1_fresh_install() {
+fn inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_14_inst_f_15_inst_f_16() {
     let fx = Fx::new();
     fx.state_write("xcode_missing", "");
     let (k, url) = url_env(&fx);
@@ -241,7 +241,7 @@ fn inst_s1_fresh_install() {
 /// `--status` and `--uninstall` of nothing exit 7 with their texts; `--status` of an install lists
 /// the receipt.
 #[test]
-fn inst_s5b_flags_status_and_help() {
+fn inst_s5b_flags_status_and_help_inst_f_18() {
     let fx = Fx::new();
     let out = fx.run(&["--toolchain"]);
     assert_eq!(out.code, 1);
@@ -281,7 +281,7 @@ fn inst_s5b_flags_status_and_help() {
 /// silicon (exit 2), root (exit 1: step 2 of `main`, which only a whole run reaches), a tool that
 /// is missing (exit 2) and a version that is a path (exit 1, even from the environment).
 #[test]
-fn inst_s20_s21_s26_the_run_refuses_before_it_fetches() {
+fn inst_s20_s21_s26_the_run_refuses_before_it_fetches_inst_f_5_inst_f_7() {
     let fx = Fx::new();
     fx.state_write("uname_s", "Linux");
     fx.state_write("uname_m", "x86_64");
@@ -359,7 +359,7 @@ fn inst_s20_s21_s26_the_run_refuses_before_it_fetches() {
 /// and a download that fails with exit 3 and curl's reason, each with nothing installed and no
 /// temporary folder left. The checks themselves are `unit::unit_verify_archive_needs_one_matching_line`.
 #[test]
-fn inst_s8_s10_a_bad_sum_and_a_failed_download() {
+fn inst_s8_s10_a_bad_sum_and_a_failed_download_inst_f_4() {
     let fx = Fx::new();
     fx.rel.put(&archive(), b"not the archive".to_vec());
     let out = fx.run(&[]);
@@ -396,7 +396,7 @@ fn inst_s8_s10_a_bad_sum_and_a_failed_download() {
 /// only the old receipt held is removed with it; a newer one says it upgrades, replaces the old
 /// vendored crates, keeps what the person put beside it, and says to open the app again.
 #[test]
-fn inst_s12_s13_a_reinstall_then_an_upgrade() {
+fn inst_s12_s13_a_reinstall_then_an_upgrade_inst_f_19() {
     let fx = Fx::installed_with(&["old-crate-1.0.0"]);
     write_file(&fx.bin("mine"), "mine");
     write_file(&fx.home.join(".watane/marker"), "marker");
@@ -434,7 +434,7 @@ fn inst_s12_s13_a_reinstall_then_an_upgrade() {
 /// a path outside the install set, a `.mine` name, a path through a link to the home, a stale
 /// `.old.<n>` name of a dead run goes. Each skipped line is on stderr.
 #[test]
-fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote() {
+fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
     let (fx, named, other) = s27_start();
     write_file(&fx.home.join(".watane/marker"), "marker");
     let h = fx.home.display().to_string();
@@ -511,7 +511,7 @@ fn inst_s11_interrupted_during_the_download() {
 }
 
 #[test]
-fn inst_s14_failed_upgrade_rolls_back() {
+fn inst_s14_failed_upgrade_rolls_back_inst_f_20() {
     let fx = installed();
     let before = snapshot(&fx.home);
     fx.rel.set_version("0.2.0", &["new-crate-1.0.0"]);
@@ -656,7 +656,7 @@ fn foreign_lines(out: &Out, shown: &[&str]) {
 /// request and with nothing written. The other shapes (a receipt without one path, a receipt that
 /// is a folder, a dead run's journal) are `unit::unit_check_foreign_refuses_a_file_watane_did_not_install`.
 #[test]
-fn inst_s30_files_that_watane_did_not_install() {
+fn inst_s30_files_that_watane_did_not_install_inst_f_25() {
     let fx = Fx::new();
     write_file(&fx.bin("watane"), "mine");
     fs::create_dir_all(fx.app()).expect("app");
@@ -717,7 +717,7 @@ fn inst_s30_a_stale_name_with_this_runs_own_pid_is_removed() {
 /// and names where it resolves, before any request and with nothing written outside the home. The
 /// other folders and links are `unit::unit_check_folders_refuses_an_install_folder_outside_the_home`.
 #[test]
-fn inst_s31_an_install_folder_outside_the_home() {
+fn inst_s31_an_install_folder_outside_the_home_inst_f_24() {
     let check = |fx: &Fx, other: &Path, folder: &str, target: &str| {
         let out = fx.run(&[]);
         assert_eq!(out.code, 2, "{out:?}");
@@ -856,7 +856,7 @@ fn inst_s31_every_install_folder_outside_the_home_and_a_link_inside_it() {
 /// INST-S-2 and TECHNICAL 3.7: a typed `y` installs the toolchain (offer A).
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
-fn inst_s2_toolchain_answered_y() {
+fn inst_s2_toolchain_answered_y_inst_f_8_inst_f_9() {
     let fx = Fx::new();
     let url = fx.rustup_installer();
     let out = fx.run_pty(&[], &[("WATANE_RUSTUP_URL", &url)], &[("[y/N] ", "y")]);
@@ -868,6 +868,18 @@ fn inst_s2_toolchain_answered_y() {
     );
     out.assert_in_order(&["toolchain: installed", "watane 0.1.0 is installed."]);
     assert_eq!(names(&fx), [".cargo", ".local", ".rustup", "Applications"]);
+}
+
+/// INST-F-12: a complete toolchain needs no offer or installer run.
+#[test]
+fn complete_toolchain_needs_no_question_inst_f_12() {
+    let fx = Fx::new();
+    fx.add_rustup(true);
+    let out = fx.run(&[]);
+    assert_eq!(out.code, 0, "{out:?}");
+    assert!(out.has_line("toolchain: ok (rustup, wasm32-wasip2)"));
+    assert!(!out.stdout.contains("[y/N]"));
+    assert_eq!(fx.state_read("installer.log"), "");
 }
 
 /// TECHNICAL 3.7 (S50b-fix ac2): an answer that is not UTF-8 is no.
@@ -936,7 +948,7 @@ fn ac2_toolchain_accepts_mixed_case_yes() {
 /// INST-S-3 and TECHNICAL 3.7: `n` or Enter does not install the toolchain and prints the commands to run later.
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
-fn inst_s3_toolchain_answered_n() {
+fn inst_s3_toolchain_answered_n_inst_f_10_inst_f_11() {
     for answer in ["n", ""] {
         let fx = Fx::new();
         let url = fx.rustup_installer();
@@ -1038,7 +1050,7 @@ fn assert_uninstalled(fx: &Fx) {
 /// (`n`, `DELETE`, `yes`) keeps it, says so, and the programs are removed all the same.
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
-fn inst_s16_uninstall_home_deleted() {
+fn inst_s16_uninstall_home_deleted_inst_f_22() {
     let fx = uninstall_setup();
     let out = fx.run_pty(&["--uninstall"], &[], &[("keep it: ", "delete")]);
     assert_eq!(out.code, 0, "{out:?}");
@@ -1873,7 +1885,7 @@ fn inst_s31_uninstall_through_bin_or_applications_linked_to_the_home() {
 /// `unit::unit_what_the_end_of_an_install_says` and the default `inst_s1_fresh_install`).
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
-fn inst_s34_command_line_tools_for_each_answer() {
+fn inst_s34_command_line_tools_for_each_answer_inst_f_26() {
     for answer in ["y", "n"] {
         let fx = Fx::new();
         fx.state_write("xcode_missing", "");

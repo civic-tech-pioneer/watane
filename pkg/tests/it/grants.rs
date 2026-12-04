@@ -1,7 +1,7 @@
 use watane_pkg::*;
 
 #[test]
-fn ac3_grants_json_order_and_authority() {
+fn ac3_grants_json_order_and_authority_pkg_f_6_pkg_f_19_pkg_f_24() {
     let texts = [
         r#"{"kind":"storage"}"#,
         r#"{"kind":"http","host":"api.openlibrary.org"}"#,

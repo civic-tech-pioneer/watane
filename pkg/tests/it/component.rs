@@ -127,7 +127,7 @@ fn ac3_core_module_and_random_bytes_are_not_components() {
 }
 
 #[test]
-fn ac4_undeclared_interface_function_and_plain_imports_are_refused() {
+fn ac4_undeclared_interface_function_and_plain_imports_are_refused_pkg_f_9() {
     let dir = folder("export api;");
     let m = Mod::read(dir.path()).unwrap();
     for (items, deps, name) in [

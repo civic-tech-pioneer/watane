@@ -290,7 +290,7 @@ exit 1"#,
 
 #[test]
 #[ignore = "slow: needs WATANE_BIN for ordinary preview startup"]
-fn regress_s114_missing_program_warns_unless_script_supplied() {
+fn regress_s114_missing_program_warns_unless_script_supplied_dev_f_52() {
     unavailable_scripted_openai_warns_unless_script_supplied(true);
 }
 
@@ -410,7 +410,7 @@ fn unavailable_scripted_openai_warns_unless_script_supplied(missing_program: boo
 
 #[test]
 #[ignore = "slow: needs development WATANE_BIN; real OpenAI preview lifecycle"]
-fn serve_delivers_default_folder_and_explicit_script_responses() {
+fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
     assert!(
         std::env::var_os("WATANE_BIN").is_some(),
         "set WATANE_BIN to a development host"

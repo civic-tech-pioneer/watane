@@ -15,7 +15,7 @@ fn grammar<T: FromStr + Display>(valid: &[&str], invalid: &[&str]) {
 }
 
 #[test]
-fn ac1_names() {
+fn ac1_names_pkg_f_15() {
     grammar::<Slug>(
         &[
             "a",
@@ -215,7 +215,7 @@ fn ac1_compatible() {
 }
 
 #[test]
-fn ac1_interface_satisfied_by() {
+fn ac1_interface_satisfied_by_pkg_f_17() {
     // TECHNICAL.md: same namespace, package and interface, and a compatible version.
     let wanted: InterfaceName = "mods:reading-list/books@0.1.0".parse().unwrap();
     for (offered, yes) in [

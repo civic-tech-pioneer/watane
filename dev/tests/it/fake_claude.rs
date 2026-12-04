@@ -173,7 +173,7 @@ fn ac1_version_default_and_from_script() {
 }
 
 #[test]
-fn ac2_default_script_over_pipes() {
+fn ac2_default_script_over_pipes_dev_f_50() {
     let f = Folder::new(DEFAULT);
     let mut s = f.start(&[
         "--tools=Read,Grep",

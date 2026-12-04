@@ -172,7 +172,7 @@ fn s34_no_index_next() {
 }
 
 #[test]
-fn ac1_words_empty_query_filters_and_environment_home() {
+fn ac1_words_empty_query_filters_and_environment_home_dev_f_37() {
     let home = tempfile::tempdir().unwrap();
     let _host = start(home.path());
     for (n, args, text, publisher, interface) in [

@@ -42,7 +42,7 @@ fn refused(dir: &Path, rule: Rule, file: &str) -> Vec<Violation> {
 }
 
 #[test]
-fn ac3_rules_collect_independent_failures() {
+fn ac3_rules_collect_independent_failures_pkg_f_2() {
     let dir = temporary("hello");
     put(dir.path(), "mod.toml", "unknown = 1");
     put(dir.path(), "deps.json", "[]");
@@ -177,7 +177,7 @@ fn ac3_rules_wit_byte_and_nesting_limits() {
 }
 
 #[test]
-fn ac3_rules_wit_contracts() {
+fn ac3_rules_wit_contracts_pkg_f_8() {
     for world in [
         "package mods:hello@0.1.0;",
         "package mods:hello@0.1.0; world a {} world b {}",
@@ -330,7 +330,7 @@ fn ac2_s31_own_provider_message_once() {
 }
 
 #[test]
-fn ac3_rules_provider_contracts() {
+fn ac3_rules_provider_contracts_pkg_f_7() {
     for (world, wanted) in [
         (
             "package mods:reading-list@0.1.0; interface books {} interface events {}",
@@ -516,7 +516,7 @@ fn ac5_parts_match_world_and_files() {
 }
 
 #[test]
-fn ac3_identity_package_line_is_in_world_file() {
+fn ac3_identity_package_line_is_in_world_file_pkg_f_4() {
     let dir = temporary("hello");
     put(dir.path(), "wit/world.wit", "world hello {}");
     put(dir.path(), "wit/identity.wit", "package mods:hello@0.1.0;");

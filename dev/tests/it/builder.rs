@@ -99,7 +99,7 @@ fn ac4_serve_rejects_before_cargo() {
 }
 
 #[test]
-fn ac5_missing_target_stops_before_cargo() {
+fn ac5_missing_target_stops_before_cargo_dev_f_13_inst_f_13() {
     let f = Fixture::new();
     let (status, v) = output(
         f.command()
@@ -137,7 +137,7 @@ fn ac6_build_counter_component() {
 
 #[test]
 #[ignore = "slow: cold offline build; sandbox-exec on macOS or unshare -rn on Linux may be denied by some cloud sandboxes"]
-fn ac6_build_with_network_denied() {
+fn ac6_build_with_network_denied_dev_f_12() {
     let exe = std::env::current_exe().unwrap();
     let mut c = if cfg!(target_os = "macos") {
         let mut c = Command::new("/usr/bin/sandbox-exec");
@@ -191,7 +191,7 @@ fn ac7_compile_error_names_mod_file_and_line_and_removes_wasm() {
 
 #[test]
 #[ignore = "slow: cold serve build clears maker environment"]
-fn ac7_build_sees_no_maker_secret() {
+fn ac7_build_sees_no_maker_secret_dev_f_15() {
     let f = Fixture::new();
     let path = f.dir.join("logic/src/lib.rs");
     let original = fs::read_to_string(&path).unwrap();
@@ -242,7 +242,7 @@ fn assert_no_marker(dir: &Path, marker: &[u8]) {
 
 #[test]
 #[ignore = "slow: cold release dep-info rejects outside reads"]
-fn ac1_build_refuses_absolute_bytes_strings_and_relative_outside_reads() {
+fn ac1_build_refuses_absolute_bytes_strings_and_relative_outside_reads_dev_f_14() {
     let f = Fixture::new();
     let source = f.dir.join("logic/src/lib.rs");
     let original = fs::read_to_string(&source).unwrap();
@@ -423,7 +423,7 @@ fn ac4_test_build_does_not_receive_shell_secret() {
 
 #[test]
 #[ignore = "slow: two cold caches prove reproducible path-free bytes"]
-fn ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm() {
+fn ac5_same_mod_at_different_paths_and_caches_has_identical_path_free_wasm_dev_f_16() {
     let f = Fixture::new();
     let parent = f.temp.path().join("a much longer parent directory for Bob");
     fs::create_dir_all(&parent).unwrap();

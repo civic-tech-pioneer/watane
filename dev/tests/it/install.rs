@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::process::Command;
 
 #[test]
-fn ac1_no_host_precedes_pipeline() {
+fn ac1_no_host_precedes_pipeline_dev_f_34() {
     let home = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
         .current_dir(home.path())
@@ -187,7 +187,7 @@ mod fake {
     }
     #[cfg(unix)] // Uses a POSIX symlink fixture.
     #[test]
-    fn ac1_install_result_home_matches_explicit_and_default_symlink() {
+    fn ac1_install_result_home_matches_explicit_and_default_symlink_dev_f_33() {
         let root = tempfile::tempdir().unwrap();
         let home = root.path().join("home");
         let alias = root.path().join("alias");
