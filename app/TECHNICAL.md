@@ -1942,8 +1942,9 @@ screen passes early with the stderr line
 visible even without `--nocapture`.
 
 The hidden shell probe checks page loads and native eval in main and consent,
-an 800 ms timer's latency in main (which disables background throttling),
-visibility, focus and the actual Accessory policy. Isolation tests exercise the
+that main (which disables background throttling) runs unthrottled: nine
+chained 100 ms timers, none firing early (under 90 ms) and the median gap
+under 500 ms, where a throttled page aligns each to about 1000 ms; visibility, focus and the actual Accessory policy. Isolation tests exercise the
 hostile page's timer-driven poll loop hidden. A test that waits on a timer in a
 hidden mod window (which keeps the default throttling) uses
 `HIDDEN_MOD_TIMEOUT`, 90 s, never the generic 30 s, and asserts no upper bound
