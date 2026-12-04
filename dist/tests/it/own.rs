@@ -172,8 +172,9 @@ fn ac1_own_refuse_publish_dist_f_6() {
 fn ac2_own_request_publish_dist_f_7_dist_f_11() {
     // DIST-F-7 (part): checks the release request's body, size and source;
     // the withdraw statement's sign request is not checked.
-    // DIST-F-11 (part): checks a release body is appended, not its name or
-    // version or package id against independently computed expected values.
+    // DIST-F-11 (part): checks the appended release body, equality of the recorded
+    // release with the decoded body, and the reference version 1.2.3. Name and
+    // package id lack independently computed expected values.
     for source in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let c = Arc::new(RecordingConfirm::new([Decision::Approve]));

@@ -1,8 +1,11 @@
 use crate::oracle;
 use watane_log::{Error, Log};
-/// Requirements: LOG-F-9, LOG-F-13.
+/// Requirements: LOG-F-9, LOG-F-10 (part: append signs the own channel;
+/// the absence of another public signing API is structural), LOG-F-13,
+/// LOG-F-21 (part: this local operation uses no network; absence of network
+/// use throughout the crate is structural).
 #[test]
-fn ac1_appends_and_limits() {
+fn ac1_appends_and_limits_log_f_10_log_f_21() {
     let dir = oracle::directory();
     let log = Log::open(dir.path()).unwrap();
     let mut prev = None;
