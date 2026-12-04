@@ -166,9 +166,11 @@ const XCODE_LINES: [&str; 2] = [
 fn inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_5_inst_f_6_inst_f_10_inst_f_14_inst_f_15_inst_f_16_inst_f_23()
  {
     // INST-F-3 (part): does not check a mismatched checksum refuses all writes.
-    // INST-F-5 (part): does not check root refusal or every resolved write path.
+    // INST-F-5 (part): checks the normal install's writes, but not root refusal,
+    // password/sudo absence in every path, or every resolved write path.
     // INST-F-6 (part): does not check other hosts or personal data in a request.
-    // INST-F-14 (part): does not check every final output state.
+    // INST-F-14 (part): checks installed paths in this fresh install, but not
+    // the next command to run or the output after upgrade and toolchain choices.
     // INST-F-23 (part): does not check a detached process after exit.
 
     let fx = Fx::new();
@@ -291,7 +293,8 @@ fn inst_s5b_flags_status_and_help_inst_f_18() {
 /// is missing (exit 2) and a version that is a path (exit 1, even from the environment).
 #[test]
 fn inst_s20_s21_s26_the_run_refuses_before_it_fetches_inst_f_5_inst_f_7_inst_f_17() {
-    // INST-F-5 (part): does not check the normal install write set.
+    // INST-F-5 (part): checks root refusal, but not the normal install write
+    // set, password/sudo absence, or every resolved write path.
     // INST-F-17 (part): does not check every failure class.
 
     let fx = Fx::new();
@@ -1923,7 +1926,8 @@ fn inst_s31_uninstall_through_bin_or_applications_linked_to_the_home() {
 #[test]
 #[ignore = "slow: needs a pseudo-terminal from script(1)"]
 fn inst_s34_command_line_tools_for_each_answer_inst_f_26() {
-    // INST-F-26 (part): does not check every final output state.
+    // INST-F-26 (part): checks the missing-tools output for y and n, but not
+    // --no-toolchain or the absence of tools text when tools are installed.
 
     for answer in ["y", "n"] {
         let fx = Fx::new();

@@ -2554,7 +2554,7 @@ with a real page package. S21c adds `publish::ac2_no_app_precedes_pipeline_dev_f
 `ac5_failed_pipeline_sends_nothing` and `ac7_text_output_and_help_walk`.
 `api::tests::ac4_publish_request_and_answer` and
 `ac4_publish_timeout_and_host_errors` prove the binary request and error mapping.
-`api::tests::ac5_search_errors_preserve_app_messages_and_fixes` proves search
+`api::tests::ac2_search_errors_preserve_app_messages_and_name_app` proves search
 400/503/refused mapping; `ac5_search_timeout_is_thirty_seconds` is a timing
 proof of the 30 s bound. `search::ac8_search_text_flattens_results` proves text output.
 `publish::ac3_logic_source_selection` is slow because it builds and tests

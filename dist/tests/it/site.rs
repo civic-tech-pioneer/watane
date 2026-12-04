@@ -33,7 +33,7 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
     out
 }
 #[test]
-fn ac6_site_releases_and_withdrawal() {
+fn ac6_site_releases_and_withdrawal_dist_f_17_dist_f_19() {
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Approve; 3]));
     let d = Dist::open(
@@ -61,7 +61,9 @@ fn ac6_site_releases_and_withdrawal() {
     assert_eq!(files(&site), expected);
 }
 #[test]
-fn ac7_site_foreign_files_unchanged() {
+fn ac7_site_foreign_files_unchanged_dist_f_18() {
+    // DIST-F-18 (part): checks foreign files survive export, not that every
+    // exported file matches the default site folder.
     let home = tempfile::tempdir().unwrap();
     let dest = tempfile::tempdir().unwrap();
     let dest_dir = crate::support::export_dir(dest.path());
@@ -79,7 +81,9 @@ fn ac7_site_foreign_files_unchanged() {
     assert_eq!(fs::read(dest_dir.join("CNAME")).unwrap(), b"alice.example");
 }
 #[test]
-fn ac8_site_other_channel_conflict() {
+fn ac8_site_other_channel_conflict_dist_f_20() {
+    // DIST-F-20 (part): checks a channel of another key at head, not a
+    // conflicting statement at another position.
     let alice = tempfile::tempdir().unwrap();
     let carol = tempfile::tempdir().unwrap();
     let a = Dist::open(
@@ -103,7 +107,9 @@ fn ac8_site_other_channel_conflict() {
     assert_eq!(files(&c.site_dir()), before);
 }
 #[test]
-fn ac9_site_link_round_trip_and_persistence() {
+fn ac9_site_link_round_trip_and_persistence_dist_f_21() {
+    // DIST-F-21 (part): checks the mod link after setting the site URL,
+    // but does not check the channel-only link.
     let home = tempfile::tempdir().unwrap();
     let d = Dist::open(
         home.path(),
