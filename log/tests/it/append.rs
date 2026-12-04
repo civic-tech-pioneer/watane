@@ -41,7 +41,8 @@ fn ac1_appends_and_limits() {
 fn no_network_and_no_other_sign_log_f_10_log_f_21() {
     // LOG-F-10 (part), LOG-F-21 (part): a source scan of log/src, not a run with networking cut.
     // It counts `.sign(` calls (exactly 1) and flags a `pub fn` signer by name; it misses a signer
-    // reached through a macro, a re-export or another crate, and a dependency that signs.
+    // reached through a macro, a re-export or another crate, a `Signer::sign(` path call, and a
+    // dependency that signs.
     let mut signs = 0;
     let mut stack = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
     while let Some(d) = stack.pop() {

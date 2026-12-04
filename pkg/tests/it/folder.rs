@@ -10,7 +10,7 @@ fn fixture(name: &str) -> PathBuf {
 #[test]
 fn ac4_hello_page_only_pkg_f_1() {
     // PKG-F-1 (part): checks an all-empty hello; add_provider.rs ac6_consumer_can_call_and_subscribe_pkg_f_1
-    // checks non-empty calls and subscriptions, ac3_grants_from_world_pkg_f_5_pkg_f_16_pkg_f_1 the offers, events and grants.
+    // checks non-empty calls and subscriptions, ac3_grants_from_world_pkg_f_5_pkg_f_16_pkg_f_1 the offers, events, parts, grants and providers.
     let dir = fixture("hello");
     let m = Mod::read(&dir).unwrap();
     assert_eq!(m.dir(), dir);
