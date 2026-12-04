@@ -12,7 +12,7 @@ fn entries(d: &Dist, seq: u64) -> Vec<Entry> {
         .collect()
 }
 #[test]
-fn dist_f_56_dist_f_57_holder_stored_bytes_and_kept_record_survive() {
+fn ac3_holder_stored_bytes_and_kept_record_survive_dist_f_56_dist_f_57() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     alice.set_name("Alice").unwrap();
@@ -80,7 +80,7 @@ fn dist_f_56_dist_f_57_holder_stored_bytes_and_kept_record_survive() {
     assert!(d.channel(&key).unwrap().kept);
 }
 #[test]
-fn dist_f_57_holder_cap_and_asked_channels() {
+fn ac4_holder_cap_and_asked_channels_dist_f_57() {
     let h = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(
         h.path(),
@@ -132,7 +132,7 @@ fn dist_f_57_holder_cap_and_asked_channels() {
     assert!(record["channels"].get(k.to_string()).is_none());
 }
 #[test]
-fn dist_f_56_dist_f_57_holder_packages_verify_and_fetch_without_host() {
+fn ac5_holder_packages_verify_and_fetch_without_host_dist_f_56_dist_f_57() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let published = alice.publish(fixture("1.0.0", false)).unwrap();
@@ -191,7 +191,7 @@ fn dist_f_56_dist_f_57_holder_packages_verify_and_fetch_without_host() {
     }
 }
 #[test]
-fn dist_f_59_holder_confirm_exact_restored_head() {
+fn ac7_holder_confirm_exact_restored_head_dist_f_59() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let backup = alice.backup("passphrase").unwrap();
@@ -226,7 +226,7 @@ fn dist_f_59_holder_confirm_exact_restored_head() {
     assert_eq!(d.set_name("Next").unwrap().seq(), 3);
 }
 #[test]
-fn dist_f_55_dist_f_56_holder_search_stored_and_kept_refresh() {
+fn ac8_holder_search_stored_and_kept_refresh_dist_f_55_dist_f_56() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     alice.publish(fixture("1.0.0", false)).unwrap();
@@ -296,7 +296,7 @@ fn dist_f_55_dist_f_56_holder_search_stored_and_kept_refresh() {
     assert!(d.channel(&key).unwrap().base.is_none());
 }
 #[test]
-fn dist_f_58_holder_returns_while_refresh_waits_on_host() {
+fn ac6_holder_returns_while_refresh_waits_on_host_dist_f_58() {
     use std::sync::{Arc, mpsc};
     use std::time::Duration;
     let a = tempfile::tempdir().unwrap();
@@ -369,7 +369,7 @@ fn dist_f_58_holder_returns_while_refresh_waits_on_host() {
 }
 
 #[test]
-fn dist_f_56_dist_f_57_holder_fork_proof_and_rejected_batch() {
+fn ac3_holder_fork_proof_and_rejected_batch_dist_f_56_dist_f_57() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let backup = alice.backup("passphrase").unwrap();

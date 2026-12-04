@@ -69,7 +69,7 @@ fn assert_keyless_own_paths(d: &Dist, home: &Path) {
     assert_eq!(snapshot(home), before);
 }
 #[test]
-fn dist_f_55_keyless_rejects_own_paths_without_changes() {
+fn ac1_keyless_rejects_own_paths_without_changes_dist_f_55() {
     let home = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(home.path(), fast_options()).unwrap();
     // DIST-F-55 (part): with no identity none is created, and every signing function and every
@@ -101,7 +101,7 @@ fn dist_f_55_keyless_rejects_own_paths_without_changes() {
     };
 }
 #[test]
-fn dist_f_60_keyless_drop_unused_identity_only() {
+fn ac2_keyless_drop_unused_identity_only_dist_f_60() {
     let home = tempfile::tempdir().unwrap();
     // DIST-F-60: an identity that signed no statement is deleted (key file, site record and site
     // folder; then `publish` gives `NoIdentity`), and an identity that signed one refuses with
@@ -143,7 +143,7 @@ fn dist_f_60_keyless_drop_unused_identity_only() {
     );
 }
 #[test]
-fn dist_f_55_keyless_empty_follow_fetch_and_changed_package() {
+fn ac1_keyless_empty_follow_fetch_and_changed_package_dist_f_55() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let published = alice.publish(fixture("1.0.0", false)).unwrap();

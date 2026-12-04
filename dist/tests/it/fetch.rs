@@ -5,7 +5,7 @@ use support::*;
 use watane_dist::*;
 
 #[test]
-fn dist_f_31_dist_f_32_dist_f_37_fetch_changed_package_never_cached() {
+fn ac2_fetch_changed_package_never_cached_dist_f_31_dist_f_32_dist_f_37() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -22,7 +22,8 @@ fn dist_f_31_dist_f_32_dist_f_37_fetch_changed_package_never_cached() {
     // DIST-F-31 (part): the hash of the bytes must equal the package id of the release, checked
     // with one changed byte; the withdrawn and compromised checks are in the two tests below.
     // DIST-F-32 (part): a hash that differs is refused and none of its bytes is kept; a differing
-    // slug or version is checked by `dist_f_32_package_of_another_slug_or_version_is_refused`.
+    // slug or version is checked by
+    // `ac1_package_of_another_slug_or_version_is_refused_dist_f_32`.
     let error = bob.fetch(&p.info.reference).unwrap_err();
     assert!(
         matches!(&error, DistError::HashMismatch {url,..} if *url == format!("{}packages/{id}",host.url))
@@ -39,7 +40,7 @@ fn dist_f_31_dist_f_32_dist_f_37_fetch_changed_package_never_cached() {
     assert!(text.contains(&format!("expected {id}")), "{text}");
 }
 #[test]
-fn dist_f_35_dist_f_37_fetch_limits_and_timeout() {
+fn ac9_fetch_limits_and_timeout_dist_f_35_dist_f_37() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -79,7 +80,7 @@ fn dist_f_35_dist_f_37_fetch_limits_and_timeout() {
     );
 }
 #[test]
-fn dist_f_34_dist_f_36_fetch_cached_offline_without_request() {
+fn ac10_fetch_cached_offline_without_request_dist_f_34_dist_f_36() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -100,7 +101,7 @@ fn dist_f_34_dist_f_36_fetch_cached_offline_without_request() {
         bytes
     );
     // DIST-F-36 (part): this fetch from the store makes no request; the other functions with no
-    // network are checked only by `dist_f_36_dist_f_45_search_offline`.
+    // network are checked only by `ac5_search_offline_dist_f_36_dist_f_45`.
     assert_eq!(requests.lock().unwrap().len(), count);
 }
 #[test]
@@ -187,7 +188,7 @@ fn ac2_local_write_failure_names_temp_path_once() {
     assert!(!text.contains("invalid package"), "{text}");
 }
 #[test]
-fn dist_f_31_fetch_refuses_withdrawn_release() {
+fn ac1_fetch_refuses_withdrawn_release_dist_f_31() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -214,7 +215,7 @@ fn dist_f_31_fetch_refuses_withdrawn_release() {
     );
 }
 #[test]
-fn dist_f_31_fetch_refuses_compromised_channel() {
+fn ac1_fetch_refuses_compromised_channel_dist_f_31() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let f = tempfile::tempdir().unwrap();
@@ -256,7 +257,7 @@ fn dist_f_31_fetch_refuses_compromised_channel() {
     );
 }
 #[test]
-fn dist_f_32_package_of_another_slug_or_version_is_refused() {
+fn ac1_package_of_another_slug_or_version_is_refused_dist_f_32() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reading-list");
     let package = watane_pkg::pack(&dir, false).unwrap();
     let m = watane_pkg::Mod::read(&dir).unwrap();
@@ -315,7 +316,7 @@ fn dist_f_32_package_of_another_slug_or_version_is_refused() {
     }
 }
 #[test]
-fn dist_f_33_open_link_follows_refreshes_and_fetches_newest_live_release() {
+fn ac1_open_link_follows_refreshes_and_fetches_newest_live_release_dist_f_33() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -344,7 +345,7 @@ fn dist_f_33_open_link_follows_refreshes_and_fetches_newest_live_release() {
     assert_eq!(bob.followed().unwrap().len(), 1);
 }
 #[test]
-fn dist_f_37_refusals_name_cause_address_and_statement() {
+fn ac3_refusals_name_cause_address_and_statement_dist_f_37() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let alice = open(a.path());

@@ -83,7 +83,7 @@ fn s107_list_and_include_refuse_a_local_base_before_any_request_or_confirmation(
 }
 
 #[test]
-fn dist_f_46_own_listing_refuse_and_requests() {
+fn ac4_own_listing_refuse_and_requests_dist_f_46() {
     let a = tempfile::tempdir().unwrap();
     let i = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -181,7 +181,7 @@ fn dist_f_46_own_listing_refuse_and_requests() {
 }
 
 #[test]
-fn dist_f_47_own_listing_invalid_before_confirm() {
+fn ac4_own_listing_invalid_before_confirm_dist_f_47() {
     let a = tempfile::tempdir().unwrap();
     let i = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -433,7 +433,7 @@ impl Home {
     }
 }
 #[test]
-fn dist_f_40_index_choose() {
+fn ac1_index_choose_dist_f_40() {
     let alice = Home::new();
     let ivy = Home::new();
     let carol = Home::new();
@@ -499,7 +499,7 @@ fn dist_f_40_index_choose() {
 }
 
 #[test]
-fn dist_f_48_index_wrong_channel() {
+fn ac2_index_wrong_channel_dist_f_48() {
     let alice = Home::new();
     let ivy = Home::new();
     let carol = Home::new();
@@ -513,8 +513,9 @@ fn dist_f_48_index_wrong_channel() {
     )
     .unwrap();
     // DIST-F-48 (part): a listing that names Alice's key with a base serving another key's
-    // channel gives no head for Alice, and the other key's channel is not stored either; that a listing never decides version, bytes or withdrawals is checked by
-    // the stale-mirror test (withdrawals only).
+    // channel gives no head for Alice, and the other key's channel is not stored either; that a
+    // listing never decides the withdrawals is checked by the stale-mirror test, the version and
+    // the bytes by no test.
     let reports = carol.dist.choose_index(&ivy.link()).unwrap();
     assert!(matches!(
         &reports[1].outcome,
@@ -541,7 +542,7 @@ fn dist_f_48_index_wrong_channel() {
 }
 
 #[test]
-fn dist_f_43_index_one_level() {
+fn ac3_index_one_level_dist_f_43() {
     let ivy = Home::new();
     let jay = Home::new();
     let ken = Home::new();
@@ -645,7 +646,7 @@ fn ac5_index_compromised() {
 }
 
 #[test]
-fn dist_f_44_index_cap() {
+fn ac1_index_cap_dist_f_44() {
     for per_index in [false, true] {
         let ivy = Home::new();
         let publishers: Vec<_> = (0..3).map(|_| Home::new()).collect();
@@ -689,7 +690,7 @@ fn dist_f_44_index_cap() {
 }
 
 #[test]
-fn dist_f_48_dist_f_49_index_stale_mirror() {
+fn ac7_index_stale_mirror_dist_f_48_dist_f_49() {
     let alice = Home::new();
     let ivy = Home::new();
     let jay = Home::new();
@@ -744,7 +745,7 @@ fn dist_f_48_dist_f_49_index_stale_mirror() {
 }
 
 #[test]
-fn dist_f_49_index_no_local() {
+fn ac8_index_no_local_dist_f_49() {
     let alice = Home::new();
     let ivy = Home::new();
     alice.dist.publish(fixture("1.0.0", false)).unwrap();
@@ -1256,7 +1257,7 @@ fn ac13_record_bases_validated_on_open() {
 }
 
 #[test]
-fn dist_f_49_index_stale_mirror_after_outage() {
+fn ac7_index_stale_mirror_after_outage_dist_f_49() {
     let alice = Home::new();
     let jay = Home::new();
     let ivy = Home::new();

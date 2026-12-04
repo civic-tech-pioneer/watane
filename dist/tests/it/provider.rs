@@ -27,7 +27,7 @@ fn setup() -> (SearchHome, SearchHome, SearchHome, PackageId) {
     (carol, dave, eve, id)
 }
 #[test]
-fn dist_f_50_dist_f_52_provider_from_listing() {
+fn ac1_provider_from_listing_dist_f_50_dist_f_52() {
     let (carol, dave, eve, id) = setup();
     // DIST-F-50 (part): a channel with no record is read from the base that a followed channel's
     // listing names for its key, and the package is given; the other sources of bases (own,
@@ -71,7 +71,7 @@ fn dist_f_50_dist_f_52_provider_from_listing() {
     );
 }
 #[test]
-fn dist_f_50_provider_wrong_channel() {
+fn ac2_provider_wrong_channel_dist_f_50() {
     let carol = SearchHome::new("Carol");
     let mallory = SearchHome::new("Mallory");
     let dave = SearchHome::new("Dave");
@@ -110,7 +110,7 @@ fn dist_f_50_provider_wrong_channel() {
     );
 }
 #[test]
-fn dist_f_51_provider_no_hint() {
+fn ac3_provider_no_hint_dist_f_51() {
     let carol = SearchHome::new("Carol");
     let dave = SearchHome::new("Dave");
     let eve = SearchHome::new("Eve");
@@ -149,7 +149,7 @@ fn dist_f_51_provider_no_hint() {
     assert_eq!(carol.host.as_ref().unwrap().count(), before);
 }
 #[test]
-fn dist_f_50_provider_trust_order() {
+fn ac4_provider_trust_order_dist_f_50() {
     let carol = SearchHome::new("Carol");
     let gil = SearchHome::new("Gil");
     let first = SearchHome::new("First");
@@ -209,10 +209,11 @@ fn dist_f_50_provider_trust_order() {
     for h in &dead {
         h.request_times.lock().unwrap().clear();
     }
-    // DIST-F-50 (part): the base of Dave, the channel of the release that needs it, is tried
-    // before the four dead bases of the chosen index Zed (whose key sorts first), and no dead
-    // base is read; the order among the own, followed and listed channels is not checked, and
-    // the limits and the local-address rule are checked by other tests.
+    // DIST-F-50 (part): the base that Dave lists is tried before the four dead bases of the
+    // chosen index Zed (whose key sorts first), and no dead base is read. Dave is both the
+    // channel of the release that needs it and followed, so the test does not tell which of the
+    // two rules puts him first; the order among the own, followed and listed channels is not
+    // checked, and the limits and the local-address rule are checked by other tests.
     let got = eve
         .dist
         .fetch_for(
@@ -283,7 +284,7 @@ fn ac5_provider_cap_four() {
     assert_eq!(hosts[4].count(), 0);
 }
 #[test]
-fn dist_f_54_read_link_no_follow() {
+fn ac6_read_link_no_follow_dist_f_54() {
     let carol = SearchHome::new("Carol");
     let eve = SearchHome::new("Eve");
     carol
@@ -324,7 +325,7 @@ fn dist_f_54_read_link_no_follow() {
     assert_eq!(eve.dist.followed().unwrap().len(), 1);
 }
 #[test]
-fn dist_f_50_provider_offline() {
+fn ac7_provider_offline_dist_f_50() {
     let (mut carol, dave, eve, id) = setup();
     let reference = reference(&carol, "ratings");
     eve.dist
@@ -556,7 +557,7 @@ fn ac1_package_hash_mismatch_stops_provider_fetch() {
 }
 
 #[test]
-fn dist_f_50_cache_hit_no_record_skips_dead_base() {
+fn ac4_cache_hit_no_record_skips_dead_base_dist_f_50() {
     let (carol, dave, eve, _id) = setup();
     let reference = reference(&carol, "ratings");
     eve.dist.fetch(&reference).unwrap();

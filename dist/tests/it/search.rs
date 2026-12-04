@@ -31,7 +31,7 @@ fn reference(home: &SearchHome, slug: &str, version: &str) -> String {
 }
 
 #[test]
-fn dist_f_41_search_finds() {
+fn ac1_search_finds_dist_f_41() {
     let (alice, ivy, carol) = setup();
     // DIST-F-41 (part): by text, over a release of a chosen index's read set, case folded and
     // over slug, publisher name and note; the hit is the publisher's verified channel's
@@ -83,7 +83,7 @@ fn dist_f_41_search_finds() {
     );
 }
 #[test]
-fn dist_f_42_search_withdrawn() {
+fn ac2_search_withdrawn_dist_f_42() {
     let (alice, ivy, carol) = setup();
     alice
         .dist
@@ -123,7 +123,7 @@ fn dist_f_42_search_withdrawn() {
     );
 }
 #[test]
-fn dist_f_41_search_listing_without_stored_publisher() {
+fn ac2_search_listing_without_stored_publisher_dist_f_41() {
     let mut alice = SearchHome::new("Alice");
     let ivy = SearchHome::new("Ivy");
     let carol = SearchHome::new("Carol");
@@ -147,7 +147,7 @@ fn dist_f_41_search_listing_without_stored_publisher() {
     assert!(carol.dist.search(&Query::default()).unwrap().is_empty());
 }
 #[test]
-fn dist_f_42_search_mark() {
+fn ac3_search_mark_dist_f_42() {
     let (mut alice, _ivy, carol) = setup();
     let before = last_success(&carol, alice.dist.identity().unwrap());
     assert!(before.is_some());
@@ -190,7 +190,7 @@ fn ac4_search_bad_query() {
         .unwrap();
 }
 #[test]
-fn dist_f_36_dist_f_45_search_offline() {
+fn ac5_search_offline_dist_f_36_dist_f_45() {
     let (mut alice, mut ivy, mut carol) = setup();
     let expected = reference(&alice, "reading-list", "0.2.0");
     alice.host.take();
@@ -220,7 +220,7 @@ fn dist_f_36_dist_f_45_search_offline() {
     );
 }
 #[test]
-fn dist_f_41_search_order() {
+fn ac6_search_order_dist_f_41() {
     let alice = SearchHome::new("Alice");
     let ivy = SearchHome::new("Ivy");
     let jay = SearchHome::new("Jay");
@@ -307,7 +307,7 @@ fn ac6_search_name_reference_order() {
 }
 
 #[test]
-fn dist_f_41_search_filters() {
+fn ac4_search_filters_dist_f_41() {
     let alice = SearchHome::new("Alice");
     let bob = SearchHome::new("Bob");
     let carol = SearchHome::new("Carol");
@@ -459,7 +459,7 @@ fn ac6_search_distinct_indexes_and_included_provenance() {
 }
 
 #[test]
-fn dist_f_53_search_origin() {
+fn ac8_search_origin_dist_f_53() {
     let alice = SearchHome::new("Alice");
     let carol = SearchHome::new("Carol");
     let eve = SearchHome::new("Eve");
@@ -476,9 +476,10 @@ fn dist_f_53_search_origin() {
         .unwrap();
     eve.dist.follow(&alice.link(None)).unwrap();
     eve.dist.follow(&carol.link(None)).unwrap();
-    // DIST-F-53: the one hit is the mod whose newest live release names Alice's `reading-list`
-    // as its origin (0.1.0 here, while Alice has 0.2.0); another slug gives none. Alice's own
-    // mod is no hit, and a withdrawn newest release is not checked.
+    // DIST-F-53 (part): the one hit is the mod whose newest live release names Alice's
+    // `reading-list` as its origin (0.1.0 here, while Alice has 0.2.0); another slug, or the same
+    // slug of another publisher, gives none, and Alice's own mod is no hit. A newest release
+    // that is withdrawn is not checked.
     let query = Query {
         origin: Some((
             alice.dist.identity().unwrap(),
@@ -494,6 +495,18 @@ fn dist_f_53_search_origin() {
         eve.dist
             .search(&Query {
                 origin: Some((alice.dist.identity().unwrap(), "other".parse().unwrap())),
+                ..query.clone()
+            })
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        eve.dist
+            .search(&Query {
+                origin: Some((
+                    carol.dist.identity().unwrap(),
+                    "reading-list".parse().unwrap()
+                )),
                 ..query
             })
             .unwrap()
