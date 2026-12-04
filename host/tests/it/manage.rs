@@ -176,6 +176,7 @@ fn is_id(v: &Value) -> bool {
 
 #[test]
 fn ac1_s40_mods_lists_every_mod_in_order_with_literal_json_host_f_49() {
+    // HOST-F-49 (part): checks installed mod order and fields, not version, origin or binds; a sibling checks the ungranted call.
     let w = World::standard();
     let mods = w.manager("api.mods", json!({}));
     let names: Vec<_> = mods
@@ -385,6 +386,7 @@ fn ac5_s82_manager_component_exports_open_page() {
 
 #[test]
 fn ac3_s42_a_request_is_pending_then_decided_by_the_app_host_f_51() {
+    // HOST-F-51 (part): checks a grant request, not the other request kinds or the one-open-request limit.
     let w = World::standard();
     let grant = w.recs_call_grant();
     w.manager("api.withdraw", json!({"local":"recs","grant":grant}));
@@ -436,6 +438,7 @@ fn counter_copy() -> tempfile::TempDir {
 
 #[test]
 fn ac4_s43_an_install_that_a_manager_asked_is_always_asked_host_f_52() {
+    // HOST-F-52 (part): checks an update, not a first install.
     let w = World::standard();
     let copy = counter_copy();
     bump(copy.path(), "// S43 first change\n");
@@ -539,6 +542,7 @@ fn ac6_s45_losing_the_grant_denies_a_pending_request_and_drops_its_future_host_f
 
 #[test]
 fn ac7_s46_a_failed_call_reduces_nothing_host_f_54() {
+    // HOST-F-54 (part): checks disable on failure, not withdraw or request.
     let w = World::standard();
     assert_eq!(
         w.call(
@@ -562,6 +566,7 @@ fn ac7_s46_a_failed_call_reduces_nothing_host_f_54() {
 
 #[test]
 fn ac8_s47_a_preview_refuses_requests_but_reduces_host_f_55() {
+    // HOST-F-55 (part): checks a preview, not a participant home with no app.
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(&[fixture("manager"), fixture("counter")], 0)

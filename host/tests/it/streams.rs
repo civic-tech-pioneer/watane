@@ -111,6 +111,7 @@ fn resume(host: &Arc<Host>, s: &TestStream) {
 
 #[test]
 fn ac1_s48_a_failed_batch_is_redelivered_once_with_the_same_numbers_host_f_57() {
+    // HOST-F-57 (part): checks redelivery with the same numbers, not the 256-item or 1 MiB batch caps.
     let env = Env::relay();
     let s = test_stream(&env.host);
     assert_eq!(s.id().len(), 32);
@@ -157,6 +158,7 @@ fn ac1_s48_a_second_failure_ends_the_stream_consumer_failed() {
 
 #[test]
 fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure_host_f_59() {
+    // HOST-F-59 (part): checks defer and resume, not the five-minute backstop, dropped writes, producer end while deferred, or drops on gone, lagging and cancel.
     let env = Env::relay();
     let s = test_stream(&env.host);
     defer_first(&env.host, &s, b"a");
@@ -264,6 +266,7 @@ fn ac2_s49_a_deferred_calls_pushes_and_writes_are_gone() {
 
 #[test]
 fn ac3_s50_the_257th_push_is_full_and_the_lag_clock_ends_the_stream_host_f_60() {
+    // HOST-F-60 (part): checks the 256-item limit and lag clock, not the 4 MiB limit, a deferring consumer, or notification of both sides.
     let env = Env::relay();
     let clock = TestClock::new();
     env.host.set_test_clock(clock.clone());
@@ -308,7 +311,7 @@ fn ac3_s50_a_consumer_that_defers_is_never_lagging() {
 }
 
 #[test]
-fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full_host_f_61() {
+fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full() {
     let env = Env::relay();
     let s = env
         .host
@@ -325,7 +328,8 @@ fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full_hos
 
 #[test]
 #[ignore = "slow: queues 128 MiB for one origin client"]
-fn ac4_s51_the_origin_clients_128_mib_refuses_a_push_the_stream_would_take() {
+fn ac4_s51_the_origin_clients_128_mib_refuses_a_push_the_stream_would_take_host_f_61() {
+    // HOST-F-61 (part): checks this limit, not the 512 MiB host cap or 16 MiB page connection.
     let env = Env::relay();
     let held: Vec<TestStream> = (0..33)
         .map(|_| {
@@ -347,7 +351,8 @@ fn ac4_s51_the_origin_clients_128_mib_refuses_a_push_the_stream_would_take() {
 
 #[test]
 #[ignore = "slow: queues 512 MiB for the host"]
-fn ac4_s51_the_hosts_512_mib_refuses_a_push() {
+fn ac4_s51_the_hosts_512_mib_refuses_a_push_host_f_61() {
+    // HOST-F-61 (part): checks this limit, not the 128 MiB origin cap or 16 MiB page connection.
     let env = Env::relay();
     let mut streams = vec![];
     for origin in ["o1", "o2", "o3", "o4"] {
@@ -1020,7 +1025,8 @@ async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac4_s51_a_page_connection_past_16_mib_ends_and_its_streams_end_lagging() {
+async fn ac4_s51_a_page_connection_past_16_mib_ends_and_its_streams_end_lagging_host_f_61() {
+    // HOST-F-61 (part): checks the 16 MiB page connection, not the 128 MiB origin or 512 MiB host cap.
     let w = serve_relay().await;
     let mut page = Channel::open(&w).await;
     let mut ids = vec![];

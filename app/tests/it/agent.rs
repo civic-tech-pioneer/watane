@@ -74,6 +74,7 @@ fn stand_in_browser(app: &App) -> String {
 #[test]
 #[ignore = "slow: the installed webview command and callback change the visible Settings account"]
 fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80() {
+    // APP-F-80 (part): checks sign-in and sign-out, not refusal cause, browser page or signed-out text after restart.
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let issuer = issuer::Issuer::start();
     let home = tempfile::tempdir().unwrap();
@@ -369,6 +370,7 @@ fn question(folder: &str) -> String {
 #[test]
 #[ignore = "slow: the real app, host and fake claude: the consent view, a returned call, deny and approve"]
 fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts_app_f_82() {
+    // APP-F-82 (part): checks the workspace question, not ChatGPT-plan or toolset questions.
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
     let (_dir, folder) = new_folder();
@@ -399,6 +401,7 @@ fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts_app_
 #[test]
 #[ignore = "slow: the real app, host and fake claude: the details, the switch and the next ask"]
 fn s60_consent_in_the_details_and_its_withdrawal_app_f_83_app_f_84() {
+    // APP-F-84 (part): checks grant words in details, not the consent-view words or plan of callers.
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
     let (_dir, folder) = new_folder();

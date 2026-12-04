@@ -300,7 +300,7 @@ fn ac3_missing_and_forbidden_arguments_exit_64_dev_f_50() {
 #[test]
 fn ac4_log_holds_arguments_environment_and_stdin_in_order_dev_f_50() {
     // DEV-F-50 (part): checks recording of arguments, environment and stdin,
-    // but not stream-json/control replies, scripted failures, or crashes.
+    // but not flag refusal, stream-json/control replies, scripted failures, or crashes.
 
     let f = Folder::new(DEFAULT);
     let mut s = f.start(&["--tools=Read"]);

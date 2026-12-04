@@ -106,6 +106,8 @@ fn fetched(app: &App, reference: &Value, expected: &[u8]) {
 
 #[test]
 fn ac1_s28_off_by_default_and_publish_app_f_50_app_f_51() {
+    // APP-F-50 (part): checks an anchor opened through node, not replica view or no_identity.
+    // APP-F-51 (part): checks the initial off state, not turning machines on or off through the control.
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     let view = machines(&app);
@@ -144,6 +146,9 @@ fn ac1_s28_off_by_default_and_publish_app_f_50_app_f_51() {
 #[test]
 #[ignore = "slow: only it proves the watane-node CLI side of S29: its printed short key, `status`, and exit 1 `declined` (builds watane-node)"]
 fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
+    // APP-F-55 (part): checks role, expiry and removal, not the removal question or all row fields.
+    // APP-F-52 (part): checks pairing flow, not code, copy button or validity display.
+    // APP-F-55 (part): checks a paired machine, not all row fields.
     let home = tempfile::tempdir().unwrap();
     let full = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
@@ -198,6 +203,7 @@ fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
 
 #[test]
 fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
+    // APP-F-54 (part): checks joining and refusal of a used identity, not the short key while pending, Join button state or consent warning.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
@@ -398,6 +404,7 @@ fn ac4_s31_role_expiry_and_removal_app_f_55() {
 
 #[test]
 fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
+    // APP-F-57 (part): checks DHT approval, not denial.
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     let url = "https://relay.example.org/";
@@ -487,6 +494,7 @@ fn ac7_s34_light_search_install_runs_mod_app_f_59() {
 
 #[test]
 fn ac9_s36_no_net_routes_app_f_61() {
+    // APP-F-61 (part): checks local API routes, not mod window commands.
     let api = include_str!("../../src/api.rs");
     for route in api.split(".route(").skip(1) {
         let path = route.trim_start().split('"').nth(1).unwrap();
@@ -610,6 +618,7 @@ fn ac6_s33_corrupt_full_machine_and_no_path_name_causes_app_f_58() {
 
 #[test]
 fn ac8_s35_restore_confirm_machine_hint_and_next_sequence_app_f_60() {
+    // APP-F-60 (part): checks selection of a reported head, not absence of a pick for a forked head.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();

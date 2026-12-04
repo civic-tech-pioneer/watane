@@ -37,6 +37,7 @@ fn ac1_s37_start_in_main_mod_app_f_62() {
 
 #[test]
 fn ac2_s38_choose_unset_remove_and_stale_name_app_f_63() {
+    // APP-F-63 (part): checks choosing, unsetting and removing main, not auto-main, consent words, update behavior or the library mark.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list"]);
@@ -62,6 +63,7 @@ fn ac2_s38_choose_unset_remove_and_stale_name_app_f_63() {
 
 #[test]
 fn ac3_s39_menu_and_last_window_exit_app_f_64() {
+    // APP-F-64 (part): checks menu navigation and last-window exit, not shortcuts or edit commands.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["desk"]);
@@ -113,6 +115,7 @@ fn ac4_connections_use_only_granted_installed_links() {
 }
 #[test]
 fn ac4_s40_connections_and_withdrawal_app_f_66() {
+    // APP-F-66 (part): checks connections and withdrawal, not following a link or moving focus.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "recommendations", "desk"]);
@@ -186,6 +189,7 @@ fn ac4_s40_connections_and_withdrawal_app_f_66() {
 
 #[test]
 fn ac5_s41_warn_before_disable_and_remove_app_f_67() {
+    // APP-F-67 (part): checks the warning before disable and remove, not title words, full uses lists, main-mod warning, delete-data wording or Escape.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "recommendations"]);
@@ -254,6 +258,7 @@ fn ac5_warning_names_only_enabled_granted_dependents() {
 }
 #[test]
 fn ac6_s42_settings_apart_app_f_65() {
+    // APP-F-65 (part): checks Settings separation, not Find channels and indexes or the mod details view.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     until(&app, "main", "document.body.dataset.ready === 'true'");

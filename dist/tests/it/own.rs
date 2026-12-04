@@ -4,6 +4,7 @@ use support::RecordingConfirm;
 use watane_dist::*;
 #[test]
 fn ac6_own_refuse_set_name_dist_f_6() {
+    // DIST-F-6 (part): checks no signed statement, not that no site file changed.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Refuse]));
     let dist = Dist::open(
@@ -75,8 +76,7 @@ fn ac8_own_bad_name_before_confirm_dist_f_9() {
     assert_eq!(dist.own().unwrap().head, None);
 }
 #[test]
-fn ac9_corrupt_chain_refused_before_confirm_dist_f_10() {
-    // DIST-F-10 (part): checks a corrupt channel, not an unconfirmed restore.
+fn ac9_corrupt_chain_refused_before_confirm() {
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
     let dist = Dist::open(home.path(), c, Options::default()).unwrap();
@@ -171,7 +171,9 @@ fn ac1_own_refuse_publish_dist_f_6() {
 #[test]
 fn ac2_own_request_publish_dist_f_7_dist_f_11() {
     // DIST-F-7 (part): checks the release request's body, size and source;
-    // other statement kinds are checked elsewhere.
+    // the withdraw statement's sign request is not checked.
+    // DIST-F-11 (part): checks a release body is appended, not its name or
+    // package id against independently computed expected values.
     for source in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let c = Arc::new(RecordingConfirm::new([Decision::Approve]));
