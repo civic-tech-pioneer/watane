@@ -1295,7 +1295,7 @@ pub struct IdentitySignAsk {
     pub asker: String,         // installed <publisher>/<slug> or local/<slug> from transport
     pub name: String,          // installed local name from the catalog
     pub origin: String,        // publisher key of a release, or `local`; from the catalog, never a mod argument
-    pub origin_client: Option<String>, // chain origin client, including agent tool caller
+    pub origin_client: Option<String>, // Some(origin client) only when an agent tool started the chain (19.5); None for a page, a mod call or a firing
     pub purpose: String,
     pub bytes: Vec<u8>,
 }
