@@ -196,10 +196,8 @@ fn ac9_invalid_fields_before_asking() {
     }
     assert_eq!(calls(&c), 0);
     // The edges are valid.
-    let (d, c) = open_with(
-        tempfile::tempdir().unwrap().keep().as_path(),
-        [Decision::Approve; 2],
-    );
+    let edges = tempfile::tempdir().unwrap();
+    let (d, c) = open_with(edges.path(), [Decision::Approve; 2]);
     d.sign_mod_bytes(request("local/signer-holder", &"a".repeat(64), &[]), YES)
         .unwrap();
     d.sign_mod_bytes(request("local/signer-holder", "p", &vec![0; 65_536]), YES)
