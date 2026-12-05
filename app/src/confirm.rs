@@ -13,6 +13,7 @@ pub(crate) struct HostConfirm {
     pub parties: Arc<Parties>,
     pub host: OnceLock<Weak<watane_host::Host>>,
     pub core: OnceLock<Weak<crate::core::Core>>,
+    pub dist: OnceLock<Weak<watane_dist::Dist>>,
     pub main: OnceLock<Arc<crate::main_mod::MainMod>>,
     pub notices: Arc<ManagerNotices>,
     pub accounts: Arc<crate::accounts::Accounts>,
@@ -382,8 +383,7 @@ impl Confirm for HostConfirm {
         Some(Arc::new(AppFollowedKeys(Weak::clone(self.core.get()?))))
     }
     fn identity_signer(&self) -> Option<Arc<dyn watane_host::IdentitySigner>> {
-        let core = self.core.get()?.upgrade()?;
-        Some(Arc::new(AppIdentitySigner(Arc::downgrade(&core.dist))))
+        Some(Arc::new(AppIdentitySigner(Weak::clone(self.dist.get()?))))
     }
     fn accounts(&self) -> Option<Arc<dyn watane_host::AccountSource>> {
         Some(Arc::new(crate::accounts::Source(Arc::clone(
@@ -1042,6 +1042,7 @@ mod tests {
                 parties: Arc::new(Parties::new()),
                 host: OnceLock::from(Arc::downgrade(&host)),
                 core: OnceLock::new(),
+                dist: OnceLock::new(),
                 main: OnceLock::from(Arc::clone(&main)),
                 notices: Arc::new(ManagerNotices::default()),
                 accounts: Arc::new(crate::accounts::Accounts::new(_home.path())),
@@ -1114,6 +1115,7 @@ mod tests {
             parties: Arc::new(Parties::new()),
             host: OnceLock::from(Arc::downgrade(&host)),
             core: OnceLock::new(),
+            dist: OnceLock::new(),
             main: OnceLock::new(),
             notices: Arc::new(ManagerNotices::default()),
             accounts: Arc::new(crate::accounts::Accounts::new(_home.path())),
@@ -1347,6 +1349,39 @@ mod tests {
         host.disable(&by).unwrap();
         assert!(manager_users(&host, &local).is_empty());
     }
+    // P17: the app hands the host its signer once the Dist is known, and it reads the own key.
+    #[tokio::test]
+    async fn p17_identity_signer_reads_the_home_identity() {
+        let (home, host) = preview();
+        let dist_home = tempfile::tempdir().unwrap();
+        let dist = Arc::new(
+            watane_dist::Dist::open(dist_home.path(), Arc::new(Refuse), Default::default())
+                .unwrap(),
+        );
+        let confirm = HostConfirm {
+            broker: consent::Broker::new(),
+            parties: Arc::new(Parties::new()),
+            host: OnceLock::from(Arc::downgrade(&host)),
+            core: OnceLock::new(),
+            dist: OnceLock::new(),
+            main: OnceLock::new(),
+            notices: Arc::new(ManagerNotices::default()),
+            accounts: Arc::new(crate::accounts::Accounts::new(home.path())),
+        };
+        assert!(confirm.identity_signer().is_none());
+        confirm.dist.set(Arc::downgrade(&dist)).unwrap();
+        let signer = confirm.identity_signer().unwrap();
+        assert_eq!(
+            signer.public_key("local/signer-holder").unwrap(),
+            dist.identity().unwrap().to_string()
+        );
+    }
+    struct Refuse;
+    impl watane_dist::Confirm for Refuse {
+        fn confirm(&self, _: &watane_dist::SignRequest) -> watane_dist::Decision {
+            watane_dist::Decision::Refuse
+        }
+    }
     #[tokio::test]
     async fn ac4_reduced_returns_without_an_event_loop_and_notices_clear() {
         let (_home, host) = preview();
@@ -1357,6 +1392,7 @@ mod tests {
             parties: Arc::new(Parties::new()),
             host: OnceLock::from(Arc::downgrade(&host)),
             core: OnceLock::new(),
+            dist: OnceLock::new(),
             main: OnceLock::new(),
             notices: Arc::clone(&notices),
             accounts: Arc::new(crate::accounts::Accounts::new(_home.path())),
