@@ -681,8 +681,9 @@ fn ac1_idle_s_of_0_or_over_300_is_refused_bad_launch_at_the_call() {
 // ---- AC2: refusals at the call ---------------------------------------------------------------
 
 #[test]
+// HOST-F-34 (part): checks a request to a host (`denied.test`, `api.openai.com..`) or a port (`:8443`) that no `Http` grant names is refused `destination` at the call and no connection is made; not that a granted host is reached (`ac2_a_port_grant_sends_the_port_in_the_host_header_host_f_34` checks it) or a mod with no `Http` grant at all (unchecked here).
 // HOST-F-69 (part): checks a request to a scheme, host or port that no `Http` grant names, with userinfo, with a credential or host-setting header (`Authorization`, `cookie`, `Host`, `Proxy-*`, the OpenAI account headers), or for an account `openai` anywhere but its two endpoints with their methods, or an `account` of another name, fails at the call with no connection and no token; the largest allowed body leaves; not redirects or the `judge` account (siblings).
-fn ac2_every_refusal_comes_at_the_call_before_a_byte_leaves_host_f_69() {
+fn ac2_every_refusal_comes_at_the_call_before_a_byte_leaves_host_f_69_host_f_34() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
     let ok = "https://api.openai.com/v1/x";
@@ -773,7 +774,8 @@ fn ac2_the_host_is_read_as_6_8_reads_it_and_the_request_leaves_with_the_plain_na
 }
 
 #[test]
-fn ac2_a_port_grant_sends_the_port_in_the_host_header() {
+// HOST-F-34 (part): checks a request to a host the `Http` grant names (`api.openai.com:8443`) reaches the server with that port in its `host` header, while the same host on the default port, which the grant does not name, is refused `destination`; not that an unnamed host is refused in general (`ac2_every_refusal_comes_at_the_call_before_a_byte_leaves_host_f_69_host_f_34` checks it) or a mod with no `Http` grant at all (unchecked).
+fn ac2_a_port_grant_sends_the_port_in_the_host_header_host_f_34() {
     use std::fs;
 
     let mut rig = Rig::new(None);
