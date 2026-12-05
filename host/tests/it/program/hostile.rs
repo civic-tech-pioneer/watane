@@ -774,7 +774,7 @@ fn ac9_test_plan_marks_subscription_and_revoke_as_tested() {
         .unwrap();
     assert!(row.contains("`/call` with a subscription function → 404 (`ac12_s11_page_cannot_call_a_subscription_function_host_f_12`)"));
     assert!(row.contains(
-        "`counter` without storage grant cannot read state that it wrote before the revoke (`ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_36`)"
+        "`counter` without storage grant cannot read state that it wrote before the revoke (`ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36`)"
     ));
 }
 
@@ -833,8 +833,9 @@ async fn ac12_s11_page_cannot_call_a_subscription_function_host_f_12() {
 
 #[tokio::test]
 // HOST-F-9
+// HOST-F-35 (part): checks that the storage grant is withdrawn and given back; not a call or subscribe grant, which a sibling checks.
 // HOST-F-36 (part): checks the storage grant; not a call grant, which a sibling checks.
-async fn ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_36() {
+async fn ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36() {
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Arc;
