@@ -154,6 +154,27 @@ if (process.argv[2] === 's82') {
     const line = 'Desk opens when watane starts, in place of the manager.';
     assert.equal(all(main).some(n => n.content === line), becomes_main === true);
   }
+} else if (process.argv[2] === 'p17') {
+  const request = (origin_client) => ({kind:'mod_sign',asker:'local/signer-holder',name:'<img src=x onerror=alert(1)>',
+    origin:'local',origin_client,purpose:'attitudes/vote',length:3,digest:'d'.repeat(64)});
+  const lines = client => ['Asked by <img src=x onerror=alert(1)> (local)','Asker identity: local/signer-holder',
+    ...(client ? [`From agent tool ${client}`] : []),'Purpose: attitudes/vote','Bytes: 3',`BLAKE3: ${'d'.repeat(64)}`,
+    'Anyone given this signature can show that you signed these bytes, even after you remove the grant.'];
+  for (const client of [null, 'claude-code']) {
+    await load(request(client));
+    assert.equal(nodes.h1.textContent, 'Sign bytes for <img src=x onerror=alert(1)>?');
+    assert.deepEqual(main.children.map(n => n.content), lines(client));
+    assert.equal(all(main).filter(n => n.tagName === 'img').length, 0);
+    assert.equal(nodes['#stop'].hidden, true);
+    assert.equal(document.activeElement, nodes['#deny']);
+    assert.equal(nodes['#approve'].disabled, true);
+    expire(); assert.equal(nodes['#approve'].disabled, false);
+    events.blur(); assert.equal(nodes['#approve'].disabled, true);
+    events.focus(); assert.equal(nodes['#approve'].disabled, true);
+    expire();
+    await nodes['#approve'].click();
+    assert.deepEqual(calls, [{command:'consent_answer',args:{id:'request-id',approve:true,choice:null,withheld:[]}}]);
+  }
 } else if (process.argv[2] === 'sign_first') {
   const warning = 'After this, this home cannot join your other machines.';
   for (const first of [true, false]) {

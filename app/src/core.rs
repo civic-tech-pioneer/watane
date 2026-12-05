@@ -843,7 +843,7 @@ fn dist_status(
         None
     };
     Ok((
-        serde_json::json!({"name":own.name,"fingerprint":dist.fingerprint(),"signed":own.head.is_some(),"ownConfirmed":dist.own_confirmed()?,"releases":own_releases(&own)}),
+        serde_json::json!({"name":own.name,"fingerprint":dist.fingerprint(),"signed":dist.has_signed()?,"ownConfirmed":dist.own_confirmed()?,"releases":own_releases(&own)}),
         serde_json::json!({"dir":dist.site_dir(),"url":own.base,"link":link}),
     ))
 }
@@ -1487,6 +1487,34 @@ mod tests {
             watane_dist::Dist::open(home.path(), Arc::new(Approve), Default::default()).unwrap();
         assert_eq!(dist_status(&dist).unwrap().0["signed"], false);
         dist.set_name("Alice").unwrap();
+        assert_eq!(dist_status(&dist).unwrap().0["signed"], true);
+    }
+    // P17: a mod signature alone makes `signed` true, so the join flow does not offer to delete.
+    #[test]
+    fn p17_status_counts_a_mod_signature_as_signed() {
+        struct Approve;
+        impl watane_dist::Confirm for Approve {
+            fn confirm(&self, _: &watane_dist::SignRequest) -> watane_dist::Decision {
+                watane_dist::Decision::Approve
+            }
+        }
+        let home = tempfile::tempdir().unwrap();
+        let dist =
+            watane_dist::Dist::open(home.path(), Arc::new(Approve), Default::default()).unwrap();
+        assert_eq!(dist_status(&dist).unwrap().0["signed"], false);
+        dist.sign_mod_bytes(
+            watane_dist::ModSignRequest {
+                asker: "local/signer-holder".into(),
+                name: "Signer Holder".into(),
+                origin: "local".into(),
+                origin_client: None,
+                purpose: "attitudes/vote".into(),
+                bytes: b"yes".to_vec(),
+            },
+            &|| true,
+        )
+        .unwrap();
+        assert_eq!(dist.own().unwrap().head, None);
         assert_eq!(dist_status(&dist).unwrap().0["signed"], true);
     }
     #[test]
