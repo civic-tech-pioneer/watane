@@ -610,12 +610,23 @@ fn ac1_program_refuses_both_mode_mismatches_without_changing_marker_host_f_2() {
         };
         first.stop();
         let marker = fs::read(dir.path().join("home.json")).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_watane"))
+        // A program that opened the home would serve for ever: kill it at the hang guard so
+        // that the exit code below fails instead of the test hanging.
+        let mut child = Command::new(env!("CARGO_BIN_EXE_watane"))
             .arg(if preview_first { "--home" } else { "--preview" })
             .arg(dir.path())
             .args(["--port", "0"])
-            .output()
+            .stdout(Stdio::piped())
+            .spawn()
             .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30); // hang guard, not a requirement
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if child.try_wait().unwrap().is_none() {
+            child.kill().unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(1));
         assert_eq!(output.stdout.iter().filter(|&&b| b == b'\n').count(), 1);
         let error: Value = serde_json::from_slice(&output.stdout).unwrap();
