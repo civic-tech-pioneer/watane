@@ -83,8 +83,8 @@ toml = "1"
 semver = "1"
 blake3 = "1.8"
 ureq = { version = "3", default-features = false, features = ["json"] }
-wasmtime = { version = "=48.0.10", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
-wasmtime-wasi = { version = "=48.0.10", default-features = false, features = ["p2"] }
+wasmtime = { version = "=48.0.11", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wasmtime-wasi = { version = "=48.0.11", default-features = false, features = ["p2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
 base64 = { version = "0.22", optional = true }
@@ -145,7 +145,7 @@ Version notes:
   (`component::Linker::define_unknown_imports_as_traps`,
   `wasmtime_wasi::p2::add_to_linker_sync`, `p2::pipe::MemoryOutputPipe`,
   `WasiCtx::builder`, `Store::epoch_deadline_trap`, `StoreLimitsBuilder`)
-  exist in 48.0.8.
+  exist in 48.0.11.
 - `ureq` without default features has no TLS. dev's own client speaks only
   to loopback over plain HTTP and needs none; the https tests of the fakes
   (15.5) use a TLS client in `[dev-dependencies]`, and `scripted-responses`
@@ -1310,7 +1310,7 @@ then runs contract tests (8). A mod with `logic.wasm` and no
      with `trap_on_grow_failure(true)`; shared Wasm memories are disabled.
    - `Linker`: `wasmtime_wasi::p2::add_to_linker_sync`, then register
      trapping functions for non-WASI imports, so a call to `watane:host`
-     or to a provider traps instead of failing to link. In 48.0.8,
+     or to a provider traps instead of failing to link. In 48.0.11,
      `define_unknown_imports_as_traps(&component)` also stubs resource
      aliases inside already linked WASI interfaces (for example
      monotonic-clock's `pollable`), causing mismatched resource identities.
