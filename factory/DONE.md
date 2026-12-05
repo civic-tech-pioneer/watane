@@ -269,3 +269,13 @@ Sketched 2026-12-05 02:00 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - Touches: app/tests/ (names, comment lines, an assertion or a small test where a pin needs one), app/src only for a test seam, app/AGENTS.md (the trace form). Interfaces: none change. Not dist/ host/ install/ log/ pkg/ tests or AGENTS.md files (S373), not spec/ (S372).
 - Leaves out: #364 #370 (the next pin slices).
 Done 2026-12-05 05:12 UTC, merged as ae1ce6f6 (#417). Every APP-F id is named by a pin with an // APP-F-n trace line. Builder Claude, reviewer Codex, 1 round (r1 0/1, approve). Accepted coverage limits APP-F-1/11/53 (partial pins) and polish P1.1 in #418. About 3.1 h in flight.
+
+### S385 watane upkeep: the Windows `causes` flakes (upkeep lane)
+Sketched 2026-12-05 06:40 UTC by Deputy Rock. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S383 Claude, S384 Codex), reviewer Codex. Issues: #410, #411, #412, #413 (flaky; all four failed together on Windows in run 47459940533 and passed on rerun). Guard first: a flake hides a real failure on main.
+1. Each of #410 to #413 is fixed at its cause, named in the PR body with the evidence (the failing lines of that run, and what in the test or in net/ let it race on Windows). A test is marked `#[ignore = "flaky: <cause>, accepted <date>"]` only if it guards polish and the cause is outside watane; say which. Fixes #410, #411, #412, #413.
+2. The four tests pass 20 runs in a row on the Windows CI job of the PR (a loop step or a matrix rerun; the PR shows the runs), and the Linux and macOS jobs stay green.
+- Touches: net/tests/it (the `causes` tests and their rig, not reach.rs), net/src only where the cause is in the code. Interfaces: none change. Not host/ (S383), not net/tests/it/reach.rs (S367 held).
+- Leaves out: #404 (reach.rs, after S367), #380.
+
+
+Done 2026-12-05 (PR #421, rebase 63081027): the four Windows causes flakes (#410-#413) had one cause, a TCP bind probe on a UDP-only port; it is gone, and 20 Windows runs passed. Builder Claude, reviewer Codex, 1 round (r1 0/0 approve). In flight 06:35 to 08:15 UTC (~1.7 h).
