@@ -612,7 +612,8 @@ mod tests {
     }
 
     #[test]
-    fn ac2_an_account_without_a_plan_reads_signed_in_and_writes_no_plan_key() {
+    // APP-F-80 (part): checks that a sign-in with no plan reads signed in with a null plan and writes no plan key; not the Settings text, the browser or a refusal.
+    fn ac2_an_account_without_a_plan_reads_signed_in_and_writes_no_plan_key_app_f_80() {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("app")).unwrap();
         let accounts = Accounts::new(home.path());
@@ -629,7 +630,8 @@ mod tests {
     }
 
     #[test]
-    fn ac2_judge_storage_uses_exact_identity_and_private_atomic_files() {
+    // APP-F-86 (part): checks that a kept key lives in a private file of its exact identity with its origin, is replaced and is deleted by remove; not the manager page or the removal of a provider.
+    fn ac2_judge_storage_uses_exact_identity_and_private_atomic_files_app_f_86() {
         use watane_host::AccountSource;
 
         let home = tempfile::tempdir().unwrap();
@@ -757,7 +759,8 @@ mod tests {
     }
 
     #[test]
-    fn ac4_startup_prunes_absent_identities_and_incomplete_writes() {
+    // APP-F-86 (part): checks that the start deletes the keys of absent mods and incomplete writes; not removing a key or a provider in the app.
+    fn ac4_startup_prunes_absent_identities_and_incomplete_writes_app_f_86() {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("app")).unwrap();
         let accounts = Accounts::new(home.path());
@@ -1151,7 +1154,8 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
-    async fn ac5_s57_sign_out_ends_a_live_openai_stream_gone_and_tells_the_host() {
+    // APP-F-81 (part): checks that after sign-out a live OpenAI stream ends `gone` and the account reads signed out; not the Settings button or a sign-in that cannot be renewed.
+    async fn ac5_s57_sign_out_ends_a_live_openai_stream_gone_and_tells_the_host_app_f_81() {
         use std::pin::Pin;
         use std::time::{Duration, Instant};
         use watane_dev::scripted::{Reply, ScriptedResponses};
@@ -1254,7 +1258,8 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
-    async fn source_gives_the_stored_claude_path_and_no_token_or_key() {
+    // APP-F-87 (part): checks that the in-process source gives the host the stored `claude` path and the token and gives no judge key for a Claude identity; not that a mod page cannot reach them (see s67_no_mod_page_reaches_an_agent_setting_app_f_87).
+    async fn source_gives_the_stored_claude_path_and_no_token_or_key_app_f_87() {
         use watane_host::{AccountError, AccountSource};
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("app")).unwrap();
@@ -1287,7 +1292,9 @@ hosts = ["judge.test"]
     }
 
     #[test]
-    fn ac5_account_is_private_and_status_redacts_tokens() {
+    // APP-F-80 (part): checks that the sign-in is kept on this device in a 0600 file in a 0700 folder; not the browser, the loopback listener or the Settings text.
+    // APP-F-87 (part): checks that the status Settings reads holds no token; not the commands of a mod page or the `claude` path.
+    fn ac5_account_is_private_and_status_redacts_tokens_app_f_80_app_f_87() {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("app")).unwrap();
         let accounts = Accounts::new(home.path());
@@ -1338,7 +1345,8 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
-    async fn ac5_signed_out_account_has_no_token() {
+    // APP-F-81 (part): checks that after sign-out no token is given (NoAccount) and the registration stays; not the ending of sessions or the Settings button.
+    async fn ac5_signed_out_account_has_no_token_app_f_81() {
         use watane_host::AccountError;
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("app")).unwrap();
@@ -1451,7 +1459,9 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
-    async fn ac4_invalid_grant_signs_out_and_keeps_the_registration() {
+    // APP-F-80 (part): checks that a refusal of the kept sign-in by OpenAI reads `Signed out: OpenAI no longer accepts this sign-in. Sign in again.` in the status; not the Settings page or the text after a restart (see ac4_signed_out_cause_survives_a_restart_and_only_a_refusal_writes_it_app_f_80).
+    // APP-F-81 (part): checks that a sign-in that cannot be renewed shows as signed out with its cause and gives no token; not the Settings button or the ending of sessions.
+    async fn ac4_invalid_grant_signs_out_and_keeps_the_registration_app_f_80_app_f_81() {
         use watane_host::AccountError;
         let issuer = Issuer::with_fault(TokenFault::RefreshInvalidGrant);
         let (_home, accounts) = accounts_with(fresh_in(30));
@@ -1489,7 +1499,8 @@ hosts = ["judge.test"]
     }
 
     #[tokio::test]
-    async fn ac4_signed_out_cause_survives_a_restart_and_only_a_refusal_writes_it() {
+    // APP-F-80 (part): checks that the signed-out cause reads the same after a restart and that only a refusal writes it; not the Settings page, the browser or the sign-in flow.
+    async fn ac4_signed_out_cause_survives_a_restart_and_only_a_refusal_writes_it_app_f_80() {
         let signed_out = "Signed out: OpenAI no longer accepts this sign-in. Sign in again.";
         let issuer = Issuer::with_fault(TokenFault::RefreshInvalidGrant);
         let (home, accounts) = accounts_with(fresh_in(30));
@@ -1626,7 +1637,8 @@ hosts = ["judge.test"]
     }
 
     #[test]
-    fn ac3_missing_saved_program_keeps_its_path_and_can_be_cleared() {
+    // APP-F-85 (part): checks that a chosen program that is gone keeps its path with `is not a program you can run.` and that clearing removes the choice; not the minimum version or the picker in Settings.
+    fn ac3_missing_saved_program_keeps_its_path_and_can_be_cleared_app_f_85() {
         let home = tempfile::tempdir().unwrap();
         fs::create_dir(home.path().join("app")).unwrap();
         let accounts = Accounts::new(home.path());

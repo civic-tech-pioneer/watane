@@ -1912,7 +1912,7 @@ For Linux, run `app/scripts/linux-test.sh` from any directory (or
 driver suite, which includes the default tests, under `xvfb-run` with Openbox, including
 ignored slow tests such as J2. It compiles but skips every front test by name. The one test
 of the build without `driver` is plain logic; `cargo test` on macOS runs it.
-Extra arguments (for example `ac5_journey_j2`) go to the cargo run.
+Extra arguments (for example `ac5_journey_j2_app_f_23`) go to the cargo run.
 Named Docker volumes cache Cargo’s registry and `/linux-target`; the
 worktree’s macOS `target/` is untouched. The runner prints the image’s GLib,
 libsoup and WebKitGTK versions before testing, one line each as
@@ -1973,7 +1973,7 @@ front test proves the real approval gate. No production security check changes.
 | `tests/it/j5.rs` (E) | J5 on the real programs: Carol's agent runs `watane-dev new ratings --from <Alice link>` against Carol's app; the test then puts the committed `ratings` fixture files over that folder (keeping its `mod.toml` origin) and posts its package to `/api/publish` (consent shows `Made from`); Dave's agent runs `watane-dev add --release <Carol link>` in a copy of the `stats` fixture, and the test posts `stats` to `/api/publish` (release, then the listing of Carol's `ratings`); dev's own `test` with a fake of `ratings` is DEV-S-39, not part of this run; Eve's app installs `stats` from Dave's link and gets Carol's `ratings` first through Dave's listing; with Carol's site stopped and Frank's `ratings` in Eve's index, a fresh home of Eve gets the pick view and binds Frank's | each person's own record of what they published; `wit/world.wit`, `mod.toml` and `deps.json` text; consent DOM; `<home>/mods/` |
 | `tests/it/j9.rs` (H) | J9: one plan for host's prebuilt `menu`, `item-a`, `item-b`, `item-bad`; subscription words for each item; collect through menu's page, click delivery, withdrawal at the next collect without consent, and `item-back` refused as a cycle in a fresh home | consent and menu DOM; installed grants; item-a's committed `clicked` state read with test-only `redb`; the main window's cycle error; `tests/fixtures/menu-ui/ui/` supplies only the page, copied onto a temporary copy of host's menu |
 | `tests/it/machines.rs` (G) | S28 to S36: a `watane-node` home and app homes on loopback, mDNS off; the consent DOM text of `Join` and `Reach`; `MachinesView` from the driver | the short key that `watane-node join` printed; `node::words` texts; `<home>/log/` and `<home>/net/book.json` read with `std::fs` and `serde_json`; the UDP sockets of the process (S28) |
-| `tests/it/j8.rs` (G) | One quiet, slow `ac1_journey_j8`: Alice's laptop app (anchor), `watane-node` (full), a second laptop app (light), a restored laptop app, all bound to loopback; S29's pairing, a second use of the code refused, a publish that reaches the server within 5 s with no static host. Only after that check, serve Alice's site folder (Ivy's `list` reads Alice's head at the link's location) and Ivy's index listing Alice's reading-list there. Wait for the server's printed verified pull of Ivy, stop both sites and turn Alice's net off before the light search/install. After corruption, require a problem for the server that starts with `refused <short>:` and contains `does not match its hash`, or starts with `unreachable <short>:` and contains `not served`. Repair the file and restart the light app to clear a possible hash-refusal session drop, turn its net off and on, then fetch byte-equal as control; do not restart the app between that fetch and the removal refusal. Keep its old list offline during removal, wait for the server's printed devices-change event, then require its fetch to fail while still locally light. Check the HTTP error message: if it carries `not_allowed`, require the literal net error `node <server> refused: not_allowed`; otherwise exclude unreachable/no-path causes. Node currently discards the blob-fetch net error before dist's no-base fallback, so do not require an authorization-denial event in problems: `Event::Refused` means a bad object. For restore, the restored app stays anchor and issues the full code; the server re-pairs with `join --replace`, so the restored identity can confirm its hint and sign the next seq. No relay and no DHT | original packed fixture bytes; CLI short keys, join/device/pull output; consent and identity DOM; verified hit's `from`; mod page's stored book; `<home>/dist/packages/` byte-equal across homes; server hint seq 0 and next release seq 1; every machine's `book.json` (`relays` empty, `dht` false) |
+| `tests/it/j8.rs` (G) | One quiet, slow `ac1_journey_j8_app_f_53_app_f_54_app_f_58_app_f_59_app_f_60`: Alice's laptop app (anchor), `watane-node` (full), a second laptop app (light), a restored laptop app, all bound to loopback; S29's pairing, a second use of the code refused, a publish that reaches the server within 5 s with no static host. Only after that check, serve Alice's site folder (Ivy's `list` reads Alice's head at the link's location) and Ivy's index listing Alice's reading-list there. Wait for the server's printed verified pull of Ivy, stop both sites and turn Alice's net off before the light search/install. After corruption, require a problem for the server that starts with `refused <short>:` and contains `does not match its hash`, or starts with `unreachable <short>:` and contains `not served`. Repair the file and restart the light app to clear a possible hash-refusal session drop, turn its net off and on, then fetch byte-equal as control; do not restart the app between that fetch and the removal refusal. Keep its old list offline during removal, wait for the server's printed devices-change event, then require its fetch to fail while still locally light. Check the HTTP error message: if it carries `not_allowed`, require the literal net error `node <server> refused: not_allowed`; otherwise exclude unreachable/no-path causes. Node currently discards the blob-fetch net error before dist's no-base fallback, so do not require an authorization-denial event in problems: `Event::Refused` means a bad object. For restore, the restored app stays anchor and issues the full code; the server re-pairs with `join --replace`, so the restored identity can confirm its hint and sign the next seq. No relay and no DHT | original packed fixture bytes; CLI short keys, join/device/pull output; consent and identity DOM; verified hit's `from`; mod page's stored book; `<home>/dist/packages/` byte-equal across homes; server hint seq 0 and next release seq 1; every machine's `book.json` (`relays` empty, `dht` false) |
 | `tests/it/manager.rs` (I) | S37 to S42: the fixture `desk` and `reading-list`, `recommendations`; restarts of one home | the window labels the driver reports; `<home>/app/main` read with `std::fs`; the DOM text of the details and the warning; the literal texts of APP-F-66 |
 | `tests/it/find.rs` (D) | S17 to S22; the rows of section 8.2 | static servers over site folders that the test made with `watane_dist` and an approving `Confirm`; the find view's DOM text; the consent DOM text; `<home>/dist/follows.json` |
 | `words::tests` (K, W37) | `grant_short` of each grant kind: `Call books of Reading list by Alice`, `Receive the events of Reading list (local)` (interface `events`), a bound provider, `you`, a provider not installed (slug); storage, http and manage equal `text` | literal strings |
@@ -2019,10 +2019,11 @@ script from the test listener; `window.open`; a navigation to
 
 Fixtures `tests/fixtures/reading-list` and `tests/fixtures/recommendations`
 are mod folders like those of pkg's acceptance A2 (`recommendations` calls
-and subscribes to `reading-list`). The `recommendations` page shows
-`not granted: <host message>` when its call fails with that code; other
-errors show their message. The disabled-provider journey checks `disabled
-or unavailable`, the withdrawn grant checks `no provider is linked`, and
+and subscribes to `reading-list`). The `recommendations` page shows the
+host's message when its call fails; for a withdrawn grant that message
+reads `… not granted or no provider is linked`. The disabled-provider journey
+checks `disabled or unavailable`, the withdrawn grant checks `not granted or
+no provider is linked`, and
 a successful read after enabling the provider, or restoring the
 grant, clears `#error`. Built `logic.wasm` files are
 committed alongside the fixtures. `tests/fixtures/build.sh` builds them manually
@@ -3122,10 +3123,13 @@ Scenarios of `tests/it/agent.rs`:
 - **S66 Uninstall** (APP-F-86). `mod_remove` of the provider deletes its key
   file before the host call; a reinstall shows `kept` false; a stray file of
   no installed mod is deleted at the next start.
-- **S67 No mod sees it** (APP-F-87). The hostile fixture's report after S54 to
-  S65: no command of 19.5 is reachable, no `ModView`, `Status` or event holds a
-  token, key or `claude` path, and the account folder is not served at any
-  mod origin or `/api/` route.
+- **S67 No mod sees it** (APP-F-87). The page of the `claude` fixture of S58
+  calls `status` and each command of 19.5 through the invoke bridge it can
+  reach: each is refused and the driver log records no command under the mod
+  window. The hostile fixture's report (section 11) does not call the commands
+  of 19.5. That `Status` holds no token is `accounts::tests`; that no `ModView`
+  and no driver log entry holds a key is S63 and S63b. No test checks events,
+  or that the account folder is served at no mod origin or `/api/` route.
 - **S68 Wrong sign-in** (APP-F-80). The issuer stand-in answers with a wrong
   `state`, then with an ID token for another `aud`, then another `nonce`, then
   a grant without `chatgpt.tokens.use.direct`, then `access_denied`, then a

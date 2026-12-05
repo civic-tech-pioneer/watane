@@ -875,7 +875,8 @@ mod tests {
         host.install(plan, Requester::App).await.unwrap();
     }
     #[tokio::test]
-    async fn ac1_installed_adopts_only_first_new_proposal_for_every_requester() {
+    // APP-F-63 (part): checks that installs by the participant, a local program and a managing mod adopt the first new proposal only when no main is set and that an update leaves none; not the consent words or the details switch.
+    async fn ac1_installed_adopts_only_first_new_proposal_for_every_requester_app_f_63() {
         for requester in [
             Requester::App,
             Requester::LocalApi,
@@ -1103,7 +1104,8 @@ mod tests {
         );
     }
     #[test]
-    fn ac3_manage_outcomes() {
+    // APP-F-75 (part): checks that a deny or a refused answer reaches the managing mod as `Denied`; not that nothing changes.
+    fn ac3_manage_outcomes_app_f_75() {
         assert_eq!(
             manage_outcome(manage_answer(consent::Answer::Approve { withheld: vec![] })),
             watane_host::ManageOutcome::Approved
@@ -1122,7 +1124,8 @@ mod tests {
         );
     }
     #[test]
-    fn ac3_s82_unread_channel_requests_read_without_connecting() {
+    // APP-F-72 (part): checks that the link of an unread channel gives a read request and makes no connection; not the consent view.
+    fn ac3_s82_unread_channel_requests_read_without_connecting_app_f_72() {
         let home = tempfile::tempdir().unwrap();
         let dist = watane_dist::Dist::open_keyless(
             home.path(),
@@ -1167,7 +1170,9 @@ mod tests {
         );
     }
     #[tokio::test]
-    async fn ac3_remove_users_and_install_requester_and_missing_offer() {
+    // APP-F-71 (part): checks that the install request of a managing mod carries it as the asker; not the wording.
+    // APP-F-73 (part): checks which mods count as users of the removed mod (enabled, granted calls and events); not the data words.
+    async fn ac3_remove_users_and_install_requester_and_missing_offer_app_f_71_app_f_73() {
         let (_home, host) = preview();
         fixtures(&host).await;
         let local = LocalName::parse("reading-list").unwrap();

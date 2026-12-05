@@ -73,8 +73,10 @@ fn stand_in_browser(app: &App) -> String {
 
 #[test]
 #[ignore = "slow: the installed webview command and callback change the visible Settings account"]
-fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80() {
-    // APP-F-80 (part): checks sign-in and sign-out, not refusal cause, browser page or signed-out text after restart.
+// APP-F-80 (part): checks the browser URL opened at the issuer, a second attempt refused while one waits, `Signed in with ChatGPT · plus` and `Not signed in` in Settings, and the account file kept in the app home with mode 0600; not the loopback listener, the refusal cause, the browser page or the signed-out text after a restart.
+// APP-F-81 (part): checks the sign-out button in Settings (`Not signed in`, tokens gone from the kept file); not that the sessions of the account end, that no mod can use it, or the cause of a sign-in that cannot be renewed.
+// APP-F-87 (part): checks that `status`, the driver log and the app's log hold no token, client id or host id after a sign-in and a sign-out; not the judge key, the `claude` path or the commands of a mod page (see s67_no_mod_page_reaches_an_agent_setting_app_f_87).
+fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80_app_f_81_app_f_87() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let issuer = issuer::Issuer::start();
     let home = tempfile::tempdir().unwrap();
@@ -148,7 +150,8 @@ fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80() {
 
 #[test]
 #[ignore = "slow: the refusal words reach Settings through the installed webview"]
-fn ac3_s68_a_refused_sign_in_shows_its_words_and_writes_nothing() {
+// APP-F-80 (part): checks that a refused sign-in shows its cause in Settings, leaves `Not signed in` and writes no file; not the browser page, that the cause never shows beside the waiting line, the loopback listener or the signed-out text after a restart.
+fn ac3_s68_a_refused_sign_in_shows_its_words_and_writes_nothing_app_f_80() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let issuer = issuer::Issuer::with_fault(issuer::TokenFault::MissingScope);
     let home = tempfile::tempdir().unwrap();
@@ -180,6 +183,7 @@ fn fake_claude(directory: &Path, version: &str) -> PathBuf {
 
 #[test]
 #[ignore = "slow: the installed webview command connects the picker and the visible Settings choice"]
+// APP-F-85
 fn ac3_s61_claude_picker_refuses_old_version_and_keeps_valid_choice_app_f_85() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -257,6 +261,11 @@ fn claude_app() -> Claude {
     app.pick(&[program.canonicalize().unwrap()]);
     invoke(&app, "claude_binary_pick", json!({}));
     begin_install(&app, &[claude, host_fixture("claude-front")]);
+    // The consent view reads both grants to start Claude Code in words (S60).
+    let words = app.eval("consent", "document.body.textContent");
+    for grant in [GRANT_CLAUDE, GRANT_SHELL] {
+        assert!(words.as_str().unwrap().contains(grant), "{words}");
+    }
     // The plan of the consumer of a Claude Code provider says so (S60).
     assert_eq!(
         app.eval(
@@ -369,8 +378,8 @@ fn question(folder: &str) -> String {
 
 #[test]
 #[ignore = "slow: the real app, host and fake claude: the consent view, a returned call, deny and approve"]
+// APP-F-82 (part): checks the workspace question with a profile, the call returning before the view is answered, a denial keeping nothing and the next ask showing the view again; not the no-profile wording or the ChatGPT-plan and toolset questions (those are asserted by s58_consent_words_of_every_agent_question_app_f_82).
 fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts_app_f_82() {
-    // APP-F-82 (part): checks the workspace question with a profile, not its no-profile wording or ChatGPT-plan and toolset questions.
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
     let (_dir, folder) = new_folder();
@@ -400,8 +409,9 @@ fn s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts_app_
 
 #[test]
 #[ignore = "slow: the real app, host and fake claude: the details, the switch and the next ask"]
+// APP-F-83 (part): checks the workspace consent listed in the details in the words of its question, its switch withdrawing it (the file agrees, the stream ends `gone`, the next ask shows the view); not the ChatGPT-plan and toolset consents.
+// APP-F-84
 fn s60_consent_in_the_details_and_its_withdrawal_app_f_83_app_f_84() {
-    // APP-F-84 (part): checks grant words in details, not the consent-view words or plan of callers.
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
     let (_dir, folder) = new_folder();
@@ -476,7 +486,9 @@ fn s60_consent_in_the_details_and_its_withdrawal_app_f_83_app_f_84() {
 
 #[test]
 #[ignore = "slow: real manager window with installed provider fixtures and an app restart"]
-fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
+// APP-F-86
+// APP-F-87 (part): checks that the kept key is absent from the mods view and from the driver log; not the sign-in, the `claude` path or the commands of a mod page (see s67_no_mod_page_reaches_an_agent_setting_app_f_87).
+fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details_app_f_86_app_f_87() {
     let _gui = GUI.lock().unwrap_or_else(|error| error.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -698,7 +710,8 @@ fn ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details() {
 
 #[test]
 #[ignore = "slow: real manager window with a declared-judge fixture and one without the mark"]
-fn ac5_s63b_judge_key_for_a_declared_judge() {
+// APP-F-86 (part): checks the Judge key section of a declared judge mod, a kept key staying visible with `Http` withdrawn and the mod views never holding the key; not the page of a Claude Code provider or the removal of the provider.
+fn ac5_s63b_judge_key_for_a_declared_judge_app_f_86() {
     let _gui = GUI.lock().unwrap_or_else(|error| error.into_inner());
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
@@ -889,7 +902,8 @@ fn ac3_s247_judge_set_saves_for_a_declared_mod_and_refuses_without_http() {
 
 #[test]
 #[ignore = "slow: the installed webview command answers the sign-in"]
-fn ac5_s247_chatgpt_sign_in_command_answers_the_plan_or_null() {
+// APP-F-80 (part): checks the answer of the sign-in command, the plan or null; not the Settings text, the browser, the loopback listener or any refusal.
+fn ac5_s247_chatgpt_sign_in_command_answers_the_plan_or_null_app_f_80() {
     // S247-2 AC5 through the `chatgpt_sign_in` command's own response.
     for (fault, expected) in [
         (issuer::TokenFault::None, json!({"plan": "plus"})),
@@ -909,4 +923,96 @@ fn ac5_s247_chatgpt_sign_in_command_answers_the_plan_or_null() {
         assert_eq!(app.eval("main", "window.__signIn"), json!({"ok": expected}));
         assert!(app.quit().success());
     }
+}
+
+#[test]
+#[ignore = "slow: only the real consent window shows the agent words as literal text"]
+// APP-F-82 (part): checks the words of the four questions as text in the consent view (a workspace with and without a profile, the ChatGPT plan, a toolset), naming the mod that began the call and no stop button; not the call returning before the view is answered or a denial asking again (see s58_consent_for_agents_in_a_new_folder_deny_keeps_nothing_approve_starts_app_f_82).
+fn s58_consent_words_of_every_agent_question_app_f_82() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    let origin = json!({"local":"desk","name":"Desk","publisher":null});
+    let functions = ["a_b", "c_d"];
+    let cases = [
+        (
+            json!({"kind":"workspace","folder":"/w","profile":"coder","provider":"claude (local)"}),
+            "Let Desk (local) have agents work in /w (coder, through claude (local))?".to_owned(),
+        ),
+        (
+            json!({"kind":"workspace","folder":"/w","profile":null,"provider":"claude (local)"}),
+            "Let Desk (local) have agents work in /w (through claude (local))?".to_owned(),
+        ),
+        (
+            json!({"kind":"account"}),
+            "Let Desk (local) use your ChatGPT plan?".to_owned(),
+        ),
+        (
+            json!({"kind":"toolset","name":"t","functions":functions}),
+            "Let Desk (local)'s agents call: a_b, c_d?".to_owned(),
+        ),
+    ];
+    for (what, question) in cases {
+        let ask = app.ask(json!({"kind":"agent","what":what,"origin":origin}));
+        assert!(app.wait("consent", TIMEOUT));
+        until(&app, "consent", "document.body.dataset.ready === 'true'");
+        assert_eq!(
+            app.eval(
+                "consent",
+                "[...document.querySelector('main').children].map(e => e.textContent)"
+            ),
+            json!([question])
+        );
+        assert_eq!(
+            app.eval("consent", "document.querySelector('#stop').hidden"),
+            true
+        );
+        app.close("consent");
+        assert_eq!(ask.wait(TIMEOUT), Some(json!({"answer":"deny"})));
+    }
+    assert!(app.quit().success());
+}
+
+#[test]
+#[ignore = "slow: the real app, host and fake claude with a mod page that calls the commands"]
+// APP-F-87 (part): checks that a mod page's call of each sign-in, sign-out, `claude` path, judge key, consent and status command is refused and that no command is logged under the mod window; not the mod views and logs holding no secret (see ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80_app_f_81_app_f_87 and ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details_app_f_86_app_f_87).
+fn s67_no_mod_page_reaches_an_agent_setting_app_f_87() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let c = claude_app();
+    // The page can call the invoke bridge, so each refusal below is the app's.
+    assert_eq!(
+        c.app
+            .eval("mod-claude", "typeof window.__TAURI_INTERNALS__?.invoke"),
+        "function"
+    );
+    for command in [
+        "status",
+        "chatgpt_sign_in",
+        "chatgpt_sign_out",
+        "claude_binary_pick",
+        "claude_binary_clear",
+        "judge_origin",
+        "judge_set",
+        "judge_remove",
+        "consent_withdraw",
+    ] {
+        c.app.eval(
+            "mod-claude",
+            &format!("window.__r = null; Promise.resolve().then(() => window.__TAURI_INTERNALS__.invoke({}, {{local:'claude', key:'k', origin:'https://judge.test'}})).then(() => window.__r = 'allowed', e => window.__r = 'refused'); null", json!(command)),
+        );
+        until(&c.app, "mod-claude", "window.__r !== null");
+        assert_eq!(
+            c.app.eval("mod-claude", "window.__r"),
+            "refused",
+            "{command}"
+        );
+    }
+    assert!(
+        c.app.log()["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|command| command["label"] != "mod-claude")
+    );
+    assert!(c.app.quit().success());
 }

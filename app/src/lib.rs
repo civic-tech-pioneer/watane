@@ -520,7 +520,8 @@ mod tests {
     struct Whole(#[source] std::io::Error);
 
     #[test]
-    fn ac1_serve_error_names_busy_port_and_preserves_other_causes() {
+    // APP-F-2 (part): checks the busy-port sentence and that other causes stay whole; not the window or stderr.
+    fn ac1_serve_error_names_busy_port_and_preserves_other_causes_app_f_2() {
         assert_eq!(
             super::serve_error(&watane_host::HostError::PortInUse(47341)),
             "Port 47341 is in use, maybe by another watane app. Start this one with --port <n> or WATANE_PORT=<n> to use another port, or --port 0 for any free port."

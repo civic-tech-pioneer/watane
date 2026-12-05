@@ -9,7 +9,9 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(root().join(path)).unwrap()
 }
 #[test]
-fn ac8_static_security_configuration() {
+// APP-F-8 (part): checks that only the `main` and `consent` windows have capability files, with the listed commands and no plugin permission, which is the capability half (every command a mod window is not granted is refused); not a run-time attempt (see ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13).
+// APP-F-13 (part): checks by a source search that only consent.rs, commands.rs and views.rs call `answer`; not a run-time request from outside.
+fn ac8_static_security_configuration_app_f_8_app_f_13() {
     let main = [
         "status",
         "chatgpt_sign_in",
@@ -195,6 +197,22 @@ fn ac8_static_security_configuration() {
     }
 }
 #[test]
+// APP-F-16 (part): checks the 800 ms constant, that deny takes the focus and that the page source has no `approve.focus` and no `autofocus`; not how the gate behaves.
+fn ac10_consent_page_gates_approve_for_800_ms_and_focuses_deny_app_f_16() {
+    let source = read("ui/consent.js");
+    // The gate opens 800 ms after the focus, only if the page still has it.
+    assert!(
+        source.contains(
+            "timer = setTimeout(() => {\n    gateReady = document.hasFocus();\n    updateApprove();\n  }, 800);"
+        )
+    );
+    // The focus lands on deny, never on approve.
+    assert!(source.contains("deny.focus();"));
+    assert!(!source.contains("approve.focus"));
+    assert!(!source.contains("autofocus"));
+    assert!(!read("ui/consent.html").contains("autofocus"));
+}
+#[test]
 fn ac9_release_refuses_driver() {
     let source = read("src/lib.rs");
     assert!(source.contains("#[cfg(all(feature = \"driver\", not(debug_assertions)))]"));
@@ -204,14 +222,15 @@ fn ac9_release_refuses_driver() {
 }
 
 #[test]
-fn ac1_home_and_port_default_and_port_is_validated() {
+// APP-F-1 (part): checks the home and port from arguments and environment; not that the app opens the home.
+fn ac1_home_and_port_default_and_port_is_validated_app_f_1() {
     use watane_app::Config;
     // The variables are process-wide and every app test shares this binary: run alone in a child.
     if std::env::var_os("WATANE_STATIC_CONFIG_CHILD").is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "static_config::ac1_home_and_port_default_and_port_is_validated",
+                "static_config::ac1_home_and_port_default_and_port_is_validated_app_f_1",
                 "--test-threads=1",
             ])
             .env("WATANE_STATIC_CONFIG_CHILD", "1")
@@ -301,4 +320,44 @@ fn ac8_specs_record_toolset_removal_and_readable_causes() {
             .contains("`remove_toolset`, `toolsets`, and `tokens` wait")
     );
     assert!(read("NOTES.md").contains("S58"));
+}
+
+#[test]
+// S375 acceptance: `// APP-F-56` (whole) sits on a test that adds and removes relays only by
+// command, so the pin passes when Settings stops listing relays or loses `Remove relay`
+// (checked by blanking the `#relay-list` loop in ui/machines.js). The whole id is "the
+// participant shall be able to list, add and remove relays": a whole pin must drive the
+// controls in the main window, or the clause must say `(part): …; not the Settings controls.`
+fn regress_s375_whole_relay_pin_drives_the_settings_controls() {
+    let mut whole = Vec::new();
+    for entry in std::fs::read_dir(root().join("tests/it")).unwrap() {
+        let path = entry.unwrap().path();
+        let source = std::fs::read_to_string(&path).unwrap();
+        for (at, _) in source.match_indices("\nfn ") {
+            let head = &source[..at];
+            let block: Vec<&str> = head
+                .lines()
+                .rev()
+                .take_while(|l| {
+                    l.trim_start().starts_with("//") || l.trim_start().starts_with("#[")
+                })
+                .collect();
+            let rest = &source[at + 1..];
+            let name = rest[3..].split('(').next().unwrap();
+            if !name.contains("app_f_56") || !block.iter().any(|l| l.trim() == "// APP-F-56") {
+                continue;
+            }
+            let body = rest.split("\n#[test]").next().unwrap();
+            whole.push((
+                name.to_string(),
+                body.contains("#relay-list") && body.contains("#relay-add"),
+            ));
+        }
+    }
+    for (name, drives) in whole {
+        assert!(
+            drives,
+            "{name} claims all of APP-F-56 but never uses #relay-add or #relay-list in Settings"
+        );
+    }
 }

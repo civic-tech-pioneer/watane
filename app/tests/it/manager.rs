@@ -14,6 +14,7 @@ fn install(app: &App, names: &[&str]) {
     }
 }
 #[test]
+// APP-F-62
 fn ac1_s37_start_in_main_mod_app_f_62() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -36,8 +37,8 @@ fn ac1_s37_start_in_main_mod_app_f_62() {
 }
 
 #[test]
+// APP-F-63 (part): checks main_set, unset and removal against `<home>/app/main` and a stale name; not the details switch, the adoption at install, the consent words, the update rule or the library mark.
 fn ac2_s38_choose_unset_remove_and_stale_name_app_f_63() {
-    // APP-F-63 (part): checks choosing, unsetting and removing main, not auto-main, consent words, update behavior or the library mark.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list"]);
@@ -62,8 +63,8 @@ fn ac2_s38_choose_unset_remove_and_stale_name_app_f_63() {
 }
 
 #[test]
+// APP-F-64 (part): checks `Mods…`, `Settings…` and the exit when the last window closes; not the shortcuts or the edit commands.
 fn ac3_s39_menu_and_last_window_exit_app_f_64() {
-    // APP-F-64 (part): checks menu navigation and last-window exit, not shortcuts or edit commands.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["desk"]);
@@ -87,7 +88,8 @@ fn ac3_s39_menu_and_last_window_exit_app_f_64() {
     assert!(app.close_last("main").success());
 }
 #[test]
-fn ac4_connections_use_only_granted_installed_links() {
+// APP-F-66 (part): checks which links the groups `Uses`, `Adds to`, `Used by` and `Extended by` count (granted, installed); not the page text, following a link or the focus.
+fn ac4_connections_use_only_granted_installed_links_app_f_66() {
     let script = r#"
         import {connections} from './ui/manager.js';
         import assert from 'node:assert/strict';
@@ -114,8 +116,8 @@ fn ac4_connections_use_only_granted_installed_links() {
     );
 }
 #[test]
+// APP-F-66 (part): checks the connection rows, the `Works on its own` line and that withdrawing the call grant removes `Uses` and `Used by`; not following a link or the focus.
 fn ac4_s40_connections_and_withdrawal_app_f_66() {
-    // APP-F-66 (part): checks connections and withdrawal, not following a link or moving focus.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "recommendations", "desk"]);
@@ -188,8 +190,8 @@ fn ac4_s40_connections_and_withdrawal_app_f_66() {
 }
 
 #[test]
+// APP-F-67 (part): checks that disabling or removing a mod that an enabled mod calls shows a warning naming it, with Cancel focused and both mods left enabled; not the exact title and lines, the main-mod warning, the delete-data button or Escape.
 fn ac5_s41_warn_before_disable_and_remove_app_f_67() {
-    // APP-F-67 (part): checks the warning before disable and remove, not title words, full uses lists, main-mod warning, delete-data wording or Escape.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "recommendations"]);
@@ -235,7 +237,8 @@ fn ac5_s41_warn_before_disable_and_remove_app_f_67() {
     assert!(app.quit().success());
 }
 #[test]
-fn ac5_warning_names_only_enabled_granted_dependents() {
+// APP-F-67 (part): checks which mods the warning counts (enabled, granted); not the panel text.
+fn ac5_warning_names_only_enabled_granted_dependents_app_f_67() {
     let script = r#"
         import {dependents} from './ui/manager.js';
         import assert from 'node:assert/strict';
@@ -257,8 +260,8 @@ fn ac5_warning_names_only_enabled_granted_dependents() {
     );
 }
 #[test]
+// APP-F-65 (part): checks that Settings holds identity, site, backup, agents and machines, that Library, Find and Updates hold none and that Find holds the channels and indexes; not the details of one mod.
 fn ac6_s42_settings_apart_app_f_65() {
-    // APP-F-65 (part): checks Settings separation, not Find channels and indexes or the mod details view.
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     until(&app, "main", "document.body.dataset.ready === 'true'");
@@ -274,6 +277,14 @@ fn ac6_s42_settings_apart_app_f_65() {
             true
         );
     }
+    // Followed channels and indexes are in Find.
+    assert_eq!(
+        app.eval(
+            "main",
+            "!!document.querySelector('#find #channels') && !!document.querySelector('#find #indexes') && !!document.querySelector('#find #follow-link')"
+        ),
+        true
+    );
     app.menu("settings");
     until(
         &app,
@@ -290,7 +301,8 @@ fn ac6_s42_settings_apart_app_f_65() {
 }
 
 #[test]
-fn ac7_mod_view_commands_and_hostile_page_refusal() {
+// APP-F-8 (part): checks that a mod window gets `not allowed` for install_paths, main_set and updates_done and logs no command, the three run-time commands it tries; not the other commands (see the capability half in ac8_static_security_configuration_app_f_8_app_f_13 and the hostile page's attacks in ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13).
+fn ac7_mod_view_commands_and_hostile_page_refusal_app_f_8() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["desk", "hostile"]);
@@ -336,7 +348,8 @@ fn ac7_mod_view_commands_and_hostile_page_refusal() {
     assert!(app.quit().success());
 }
 #[test]
-fn ac8_each_install_entry_adopts_a_proposed_main() {
+// APP-F-63 (part): checks that `desk` becomes main when installed through a folder pick, paths, a link or a release; not the consent words, updates or the library mark.
+fn ac8_each_install_entry_adopts_a_proposed_main_app_f_63() {
     use support::publish::{Site, begin, finish};
     let publisher_home = tempfile::tempdir().unwrap();
     let publisher = support::publish::dist(publisher_home.path());
@@ -391,7 +404,9 @@ fn ac8_each_install_entry_adopts_a_proposed_main() {
 }
 
 #[test]
-fn ac6_library_filters_and_updates_need_attention() {
+// APP-F-68 (part): checks the filter by words in the name or publisher and by published or local; not the order or the no-match line.
+// APP-F-69 (part): checks which mods are offers that need the participant (compromised, withdrawn, new grant) and that a failed read is not one; not the order of the groups.
+fn ac6_library_filters_and_updates_need_attention_app_f_68_app_f_69() {
     let script = r#"
         import {matchesLibrary, updateOffers} from './ui/manager.js';
         import assert from 'node:assert/strict';
@@ -418,7 +433,8 @@ fn ac6_library_filters_and_updates_need_attention() {
 }
 
 #[test]
-fn ac1_s81_library_marks_only_main_and_unset_clears_it() {
+// APP-F-63 (part): checks that the library marks only the main mod with `Opens at start` and that turning the switch in its details off clears it; not adoption at install, the consent words or updates.
+fn ac1_s81_library_marks_only_main_and_unset_clears_it_app_f_63() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "desk"]);
@@ -451,7 +467,8 @@ fn dom_test(script: &str, case: &str) {
     );
 }
 #[test]
-fn ac1_s81_library_main_marker_dom() {
+// APP-F-63 (part): checks that the page marks only the main mod with `Opens at start`; not adoption at install, the consent words or updates.
+fn ac1_s81_library_main_marker_dom_app_f_63() {
     dom_test("tests/support/manager_dom.mjs", "main");
 }
 
@@ -461,11 +478,13 @@ fn ac3_s118_install_consent_labels_kept_data_dom() {
 }
 
 #[test]
-fn ac2_s81_install_main_explanation_dom() {
+// APP-F-63 (part): checks that the consent page shows `<name> opens when watane starts, in place of the manager.` only when the request says the mod becomes main; not adoption at install or updates.
+fn ac2_s81_install_main_explanation_dom_app_f_63() {
     dom_test("tests/support/consent_dom.mjs", "main");
 }
 #[test]
-fn ac2_s81_install_consent_explains_only_new_main() {
+// APP-F-63 (part): checks that the consent view says the new mod opens at start only when no main is set, and that `<home>/app/main` follows; not updates or an install a managing mod asked for.
+fn ac2_s81_install_consent_explains_only_new_main_app_f_63() {
     for existing in [false, true] {
         let home = tempfile::tempdir().unwrap();
         let app = App::start(home.path(), &[]);
@@ -486,11 +505,13 @@ fn ac2_s81_install_consent_explains_only_new_main() {
 }
 
 #[test]
-fn ac3_s81_connection_moves_focus_dom() {
+// APP-F-66 (part): checks that following a connection chip opens the target and focuses its heading in the page script; not which links count.
+fn ac3_s81_connection_moves_focus_dom_app_f_66() {
     dom_test("tests/support/manager_dom.mjs", "focus");
 }
 #[test]
-fn ac3_s81_used_by_link_opens_details_and_moves_focus() {
+// APP-F-66 (part): checks that a `Used by` link opens the target details and moves the focus into them; not which links count.
+fn ac3_s81_used_by_link_opens_details_and_moves_focus_app_f_66() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     install(&app, &["reading-list", "recommendations"]);
@@ -510,11 +531,13 @@ fn ac3_s81_used_by_link_opens_details_and_moves_focus() {
 }
 
 #[test]
-fn ac4_s81_disable_remove_warning_distinguishes_connections_dom() {
+// APP-F-67 (part): checks the exact title and the use and extend lines for each combination in the page script; not the main-mod warning, the delete-data button or Escape.
+fn ac4_s81_disable_remove_warning_distinguishes_connections_dom_app_f_67() {
     dom_test("tests/support/manager_dom.mjs", "warning");
 }
 #[test]
-fn ac4_s81_disable_remove_warning_distinguishes_connections() {
+// APP-F-67 (part): checks the exact title and the `These mods use it` and `These mods extend it` lines of Disable and Remove in a window; not the main-mod warning, the delete-data button or Escape.
+fn ac4_s81_disable_remove_warning_distinguishes_connections_app_f_67() {
     for (withhold_kind, sentences) in [
         (Some("call"), "These mods extend it: Recommendations."),
         (Some("subscribe"), "These mods use it: Recommendations."),
@@ -635,7 +658,8 @@ fn ac5_s81_words_and_focus_are_documented_at_their_facts() {
 
 #[test]
 #[ignore = "slow: proves watane-dev install adoption through a running app and restart"]
-fn ac2_s51_dev_install_adopts_main_and_update_keeps_it_unset() {
+// APP-F-63 (part): checks that an install through watane-dev into a running app shows the start-window line and makes `desk` main, and that an update after the switch is off leaves no main; not the participant's own install or the library mark.
+fn ac2_s51_dev_install_adopts_main_and_update_keeps_it_unset_app_f_63() {
     let dev = support::dev::workspace_dev();
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -682,7 +706,8 @@ fn ac2_s51_dev_install_adopts_main_and_update_keeps_it_unset() {
 }
 
 #[test]
-fn ac5_s39_w37_menu_items_and_separators() {
+// APP-F-64 (part): checks the items and separators of the app menu and the entries of the Edit and Window submenus; not the shortcuts or that the edit commands work in a page.
+fn ac5_s39_w37_menu_items_and_separators_app_f_64() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     assert_eq!(
@@ -697,7 +722,8 @@ fn ac5_s39_w37_menu_items_and_separators() {
 }
 
 #[test]
-fn ac7_s39_w37_quiet_theme_changes_prefers_color_scheme() {
+// APP-F-76 (part): checks that a dark or light window theme changes the page's `prefers-color-scheme`; not the colours.
+fn ac7_s39_w37_quiet_theme_changes_prefers_color_scheme_app_f_76() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     for (theme, dark) in [("dark", true), ("light", false)] {

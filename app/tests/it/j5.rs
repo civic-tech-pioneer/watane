@@ -93,7 +93,10 @@ fn install_result(app: &App, expected_key: &str) {
 
 #[test]
 #[ignore = "slow: journey J5"]
-fn ac1_journey_j5() {
+// APP-F-42 (part): checks that the release signature consent shows `Made from` with the origin release and its publisher, and that `dev new --from` writes the origin; not the details, the install consent or the list of derived mods.
+// APP-F-47 (part): checks that publishing a release that depends on another publisher's mod offers to list it in the own index in a second signature consent naming the provider, and that the answer reports the provider as listed; not a refused listing.
+// APP-F-49 (part): checks that installs from a link follow the channels of the publishers installed from (`followed` true); not a declined install.
+fn ac1_journey_j5_app_f_42_app_f_47_app_f_49() {
     let dev = workspace_dev();
     let alice_home = tempfile::tempdir().unwrap();
     let carol_home = tempfile::tempdir().unwrap();

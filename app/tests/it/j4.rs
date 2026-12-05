@@ -43,7 +43,10 @@ fn backup(app: &App, path: &Path) {
 }
 #[test]
 #[ignore = "slow: journey J4 with index"]
-fn ac8_journey_j4_updates_withdrawal_and_compromise() {
+// APP-F-39 (part): checks that a grant-free new version installs with no consent view, a version asking for a new grant raises the consent view, a declined update reads `You declined the update to 0.3.0.` also after a refresh, and the offer keeps the new grant text; not other failure wording, the priority of compromise and withdrawal notices or the `Install <version> — asks for:` label.
+// APP-F-40 (part): checks that a withdrawal of the installed version by another publisher reads `Withdrawn by the publisher: breaks lists` and offers the newest version that is not withdrawn (`Install 0.2.0`); not the wording of an own withdrawal or of an invalid reason.
+// APP-F-44 (part): checks that a result of a channel that forked reads `compromised`, loses `signature verified` and has no install button; not the stale mark or the words that say why.
+fn ac8_journey_j4_updates_withdrawal_and_compromise_app_f_39_app_f_40_app_f_44() {
     let alice_home = tempfile::tempdir().unwrap();
     let carol_home = tempfile::tempdir().unwrap();
     let alice = App::start(alice_home.path(), &[]);
@@ -275,4 +278,45 @@ fn ac8_journey_j4_updates_withdrawal_and_compromise() {
     assert!(fork.quit().success());
     assert!(carol.quit().success());
     assert!(alice.quit().success());
+}
+
+#[test]
+// APP-F-39 (part): checks the label of an offer, `Install <version>` and `Install <version> — asks for: <text>, <text>` with new grants, as the page words build it; not that the app asks the host or shows the consent view.
+fn ac8_offer_label_names_new_grants_app_f_39() {
+    let script = format!(
+        r#"{}
+        import assert from 'node:assert/strict';
+        assert.equal(offerLabel('key/reading-list@0.2.0', []), 'Install 0.2.0');
+        assert.equal(
+          offerLabel('key/reading-list@0.3.0', [{{text:'Send data to example.org'}}, {{text:'Keep its own data'}}]),
+          'Install 0.3.0 — asks for: Send data to example.org, Keep its own data');
+    "#,
+        include_str!("../../ui/words.js")
+    );
+    assert!(
+        std::process::Command::new("node")
+            .args(["--input-type=module", "-e", &script])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
+// APP-F-40 (part): checks the words of an own withdrawn release, `Withdrawn: <reason>`, as the page words build it; not another publisher's `Withdrawn by the publisher:` words (see ac8_journey_j4_updates_withdrawal_and_compromise_app_f_39_app_f_40_app_f_44) or an invalid reason.
+fn ac8_own_withdrawal_wording_app_f_40() {
+    let script = format!(
+        r#"{}
+        import assert from 'node:assert/strict';
+        assert.equal(ownWithdrawal('breaks lists'), 'Withdrawn: breaks lists');
+    "#,
+        include_str!("../../ui/words.js")
+    );
+    assert!(
+        std::process::Command::new("node")
+            .args(["--input-type=module", "-e", &script])
+            .status()
+            .unwrap()
+            .success()
+    );
 }

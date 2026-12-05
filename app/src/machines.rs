@@ -301,7 +301,8 @@ mod tests {
         assert_eq!(unique_key(&a.short(), [a]).unwrap(), a);
     }
     #[test]
-    fn ac6_s33_problems_preserve_cause_and_bound_newest_first() {
+    // APP-F-58 (part): checks that a refusal and an unreachable event keep their short key and cause, newest first and bounded to 20; not how Settings shows them.
+    fn ac6_s33_problems_preserve_cause_and_bound_newest_first_app_f_58() {
         let machines = Machines::default();
         let key = NodeKey::from_bytes([2; 32]);
         machines.event(Event::Refused {
@@ -336,7 +337,8 @@ mod tests {
         );
     }
     #[test]
-    fn ac4_peer_status_tracks_online_seen_and_pull() {
+    // APP-F-55 (part): checks that a peer is online after it comes up and offline with a last-seen time after it goes down; not the row text, role change, expiry or removal.
+    fn ac4_peer_status_tracks_online_seen_and_pull_app_f_55() {
         let machines = Machines::default();
         let key = NodeKey::from_bytes([3; 32]);
         machines.event(Event::PeerUp(key));
@@ -368,7 +370,9 @@ mod startup_tests {
         }
     }
     #[test]
-    fn ac1_new_node_stays_off_and_settings_copy_matches_node_words() {
+    // APP-F-50 (part): checks that a home opens through node with an identity and a machine view reading `alone`; not the replica view or `no_identity`.
+    // APP-F-51 (part): checks that a new node is off, with no relay, no DHT and no address, and that Settings holds the words of what turning on does; not turning them on or off.
+    fn ac1_new_node_stays_off_and_settings_copy_matches_node_words_app_f_50_app_f_51() {
         let home = tempfile::tempdir().unwrap();
         let node = Node::open(
             home.path(),

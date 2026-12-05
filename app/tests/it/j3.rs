@@ -6,7 +6,15 @@ use support::journey::*;
 use support::publish::*;
 #[test]
 #[ignore = "slow: journey J3"]
-fn ac7_journey_j3_identity_publish_install_and_tamper() {
+// APP-F-28 (part): checks that a new home has an identity (a fingerprint, own channel confirmed) and no mod at its first start; not that the app made no network contact.
+// APP-F-29 (part): checks that the profile name is set after the consent view and the site address is set; not how Settings shows the name, the fingerprint, the site folder and the link.
+// APP-F-31 (part): checks that a restore replaces the identity (same fingerprint, own channel unconfirmed until `identity_confirm_own` states it never published) and that a restore over an identity that signed is refused with dist's cause; not the question for the link in Settings.
+// APP-F-32 (part): checks that a local publish request is answered 200 after the consent view with the release and the link; not the site folder in the answer.
+// APP-F-34 (part): checks that a link to a release is fetched, planned and installed after consent; not that the channel is followed or that each provider is fetched.
+// APP-F-35 (part): checks that the install consent names the publisher by profile name and fingerprint with `signature verified`, and that the installed mod holds the publisher name; not the library or details view.
+// APP-F-37 (part): checks that a tampered package is refused with `hash mismatch` and the package URL and installs nothing; not a failed refresh, the followed-channel rows or the index errors.
+fn ac7_journey_j3_identity_publish_install_and_tamper_app_f_28_app_f_29_app_f_31_app_f_32_app_f_34_app_f_35_app_f_37()
+ {
     let alice_home = tempfile::tempdir().unwrap();
     let bob_home = tempfile::tempdir().unwrap();
     let alice = App::start(alice_home.path(), &[]);

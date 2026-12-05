@@ -63,7 +63,10 @@ fn ac2_s98_close_last_with_asset_requests_exits() {
 }
 
 #[test]
-fn ac1_new_home_has_empty_launcher_and_mark() {
+// APP-F-1 (part): checks the mark file in the home and a 200 from the loopback status route; not that the host runs inside the app process.
+// APP-F-3 (part): checks that an empty library shows no entry, `Install your first mod` and no mod folder; not the three ways to add a mod or the fields of an entry.
+// APP-F-4 (part): checks the mark words in the header of the main window; not the header of the other views.
+fn ac1_new_home_has_empty_launcher_and_mark_app_f_1_app_f_3_app_f_4() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -164,7 +167,10 @@ fn install_books(app: &App, name: &str, with_logic: bool) {
     }
 }
 #[test]
-fn ac2_real_catalog_opens_one_window_and_no_page_is_not_found() {
+// APP-F-5
+// APP-F-6 (part): checks the title `Books — local` of a local mod after its page, titled `Books`, loaded; not the title of a published mod.
+// APP-F-7 (part): checks that opening an open mod leaves one window; not that the window takes the focus.
+fn ac2_real_catalog_opens_one_window_and_no_page_is_not_found_app_f_5_app_f_6_app_f_7() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -230,7 +236,8 @@ fn ac2_real_catalog_opens_one_window_and_no_page_is_not_found() {
     assert!(app.quit().success());
 }
 #[test]
-fn ac3_closing_consent_denies_and_destroys_it() {
+// APP-F-12 (part): checks that closing the install consent view answers deny; not an approve answer or a dist request.
+fn ac3_closing_consent_denies_and_destroys_it_app_f_12() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -243,7 +250,8 @@ fn ac3_closing_consent_denies_and_destroys_it() {
 }
 #[test]
 #[ignore = "front: takes the screen"]
-fn ac4_approve_delay_and_deny_focus() {
+// APP-F-16 (part): checks on macOS only (a front test) that approve ignores a click 100 ms after the focus, answers at 900 ms and that deny holds the focus; not anything on Linux.
+fn ac4_approve_delay_and_deny_focus_app_f_16() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let Some(app) = App::front(home.path(), &[]) else {
@@ -273,7 +281,10 @@ fn ac4_approve_delay_and_deny_focus() {
     assert!(app.quit().success());
 }
 #[test]
-fn ac5_install_and_each_statement_show_fields_and_withhold() {
+// APP-F-12 (part): checks that an install request and the three sign statements show in the consent view and that approve answers once the participant clicks it; not an answer from anywhere else.
+// APP-F-15
+// APP-F-19 (part): checks name, version, `local` or publisher with fingerprint and `signature verified`, the replaced version, grant words, the `new` mark, the provider line, the heading `Install 2 mods` and withholding one grant; not the install order or the headings of one new mod and one replacement.
+fn ac5_install_and_each_statement_show_fields_and_withhold_app_f_12_app_f_15_app_f_19() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -400,7 +411,9 @@ fn ac5_install_and_each_statement_show_fields_and_withhold() {
     assert!(app.quit().success());
 }
 #[test]
-fn ac6_fifo_and_quit_denies_open_request() {
+// APP-F-17
+// APP-F-18 (part): checks that closing the view and quitting the app answer deny; not the 10 minute timeout.
+fn ac6_fifo_and_quit_denies_open_request_app_f_17_app_f_18() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -521,7 +534,8 @@ fn ac2_background_screen_is_visible_without_focus() {
 
 #[test]
 #[ignore = "front: takes the screen"]
-fn ac3_reopening_an_open_mod_focuses_it() {
+// APP-F-7 (part): checks on macOS only (a front test) that opening an open mod focuses its one window; not anything on Linux.
+fn ac3_reopening_an_open_mod_focuses_it_app_f_7() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let Some(app) = App::front(home.path(), &[]) else {
@@ -559,7 +573,8 @@ fn ac3_reopening_an_open_mod_focuses_it() {
 
 #[test]
 #[ignore = "front: takes the screen"]
-fn ac3_consent_takes_focus() {
+// APP-F-14 (part): checks on macOS only (a front test) that the consent window is always on top and focused when it opens; not all desktop spaces or stacking above a mod window.
+fn ac3_consent_takes_focus_app_f_14() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let Some(app) = App::front(home.path(), &[("WATANE_DRIVER_SCREEN", "hidden")]) else {
@@ -580,7 +595,8 @@ fn ac3_consent_takes_focus() {
 }
 
 #[test]
-fn ac1_busy_port_shows_recovery_in_main_status_and_stderr() {
+// APP-F-2 (part): checks the busy-port line in the main window and once on stderr; not a home that cannot be opened.
+fn ac1_busy_port_shows_recovery_in_main_status_and_stderr_app_f_2() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -614,7 +630,45 @@ fn ac1_busy_port_shows_recovery_in_main_status_and_stderr() {
 }
 
 #[test]
-fn ac4_single_install_and_update_headings() {
+// APP-F-2 (part): checks that a home that cannot be opened shows its cause, refuses commands, opens no mod window and listens on no port; not the busy-port line.
+fn ac2_unopenable_home_shows_the_cause_and_serves_nothing_app_f_2() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    // A file where the home should be: the home cannot be opened.
+    let home = dir.path().join("home");
+    std::fs::write(&home, "not a folder").unwrap();
+    let port = {
+        let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.local_addr().unwrap().port()
+    };
+    let app = App::start_port(&home, port);
+    assert!(app.wait("main", TIMEOUT));
+    until(&app, "main", "document.body.dataset.ready === 'true'");
+    app.eval("main", "window.__status = null; window.__TAURI_INTERNALS__.invoke('status').then(s => window.__status = s); null");
+    until(&app, "main", "window.__status !== null");
+    let error = app.eval("main", "window.__status.error");
+    assert!(
+        error.as_str().unwrap().starts_with("cannot open home"),
+        "{error}"
+    );
+    assert_eq!(
+        app.eval("main", "document.querySelector('main').textContent"),
+        format!("The local API is not running. {}", error.as_str().unwrap())
+    );
+    // No mod runs and no request is accepted: commands refuse and nothing listens.
+    app.eval("main", "window.__code = null; window.__TAURI_INTERNALS__.invoke('mods_list').catch(e => window.__code = e.code); null");
+    until(&app, "main", "window.__code === 'unavailable'");
+    std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).unwrap_err();
+    assert!(
+        !app.windows()
+            .iter()
+            .any(|w| w["label"].as_str().unwrap().starts_with("mod-"))
+    );
+    assert!(app.quit().success());
+}
+#[test]
+// APP-F-19 (part): checks the headings `Install <name>` and `Update <name> to <version>`; not the other fields.
+fn ac4_single_install_and_update_headings_app_f_19() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -674,7 +728,8 @@ fn ac2_own_withdrawal_and_ac6_offer_button_words() {
 }
 
 #[test]
-fn ac7_real_installed_version_is_a_name_sibling_outside_details() {
+// APP-F-22 (part): checks that the installed version sits beside the name outside Details; not publisher, grants, page origin or package id.
+fn ac7_real_installed_version_is_a_name_sibling_outside_details_app_f_22() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -876,7 +931,8 @@ fn ac6_s37_install_origin_bind_and_release_made_from_are_literal() {
 }
 
 #[test]
-fn regress_s113_consent_dom_keeps_exact_grants_visible() {
+// APP-F-77 (part): checks that the consent view keeps the exact words of each grant beside the short form; not the switch in the details or the provider names.
+fn regress_s113_consent_dom_keeps_exact_grants_visible_app_f_77() {
     assert!(
         std::process::Command::new("node")
             .args(["tests/support/consent_dom.mjs", "s113"])
@@ -916,7 +972,8 @@ fn regress_s197_marker_in_name_cannot_spoof_exact_grant() {
 }
 
 #[test]
-fn ac5_s37_page_dom_pick_and_focus_gate() {
+// APP-F-16 (part): checks that approve stays disabled until the timer after a focus ends, closes on blur and arms again on focus; not the 800 ms value or a real focus.
+fn ac5_s37_page_dom_pick_and_focus_gate_app_f_16() {
     assert!(
         std::process::Command::new("node")
             .args(["tests/support/consent_dom.mjs", "pick"])
@@ -926,7 +983,8 @@ fn ac5_s37_page_dom_pick_and_focus_gate() {
     );
 }
 #[test]
-fn regress_s58_install_consent_release_line_names_first() {
+// APP-F-19 (part): checks that the origin line starts with name, version and publisher label and ends with the release after ` — `; not the other fields.
+fn regress_s58_install_consent_release_line_names_first_app_f_19() {
     assert!(
         std::process::Command::new("node")
             .args(["tests/support/consent_dom.mjs", "regress_s58"])
@@ -947,7 +1005,9 @@ fn ac6_s37_page_dom_origin_binds_and_sign() {
 }
 
 #[test]
-fn ac5_manager_consent_titles_lines_and_literal_asker() {
+// APP-F-71 (part): checks the asker line with the mod name and `(local)`, also for a hostile name as text, on install and pick requests and the four manage actions; not a published asker or that the app acts only after approval.
+// APP-F-73
+fn ac5_manager_consent_titles_lines_and_literal_asker_app_f_71_app_f_73() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -1057,7 +1117,8 @@ fn ac5_manager_page_dom() {
 }
 
 #[test]
-fn ac2_s82_read_and_stop_asks_consent() {
+// APP-F-72 (part): checks that every request of a managing mod offers `Deny and stop asks from <name>` with Deny focused and shows the read question; not what stopping does to the grant to manage.
+fn ac2_s82_read_and_stop_asks_consent_app_f_72() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -1165,7 +1226,8 @@ fn ac4_time_and_count_words_with_fixed_now() {
 
 #[test]
 #[ignore = "slow: only the real consent window shows the agent words, literal text and no stop button"]
-fn s58_agent_consent_words_literal_text_and_no_stop() {
+// APP-F-82 (part): checks in the real consent window the words of the four questions (a workspace with and without a profile, the ChatGPT plan, a toolset) as literal text naming the mod, with no stop button; not the call returning before the view is answered or a denial being asked again.
+fn s58_agent_consent_words_literal_text_and_no_stop_app_f_82() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);

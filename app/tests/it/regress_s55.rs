@@ -12,7 +12,8 @@ use serde_json::json;
 /// app gave, not with `assertion failed: app.wait("consent", TIMEOUT)`.
 /// `vm_two_machines.sh` showed only that line when the web host vanished.
 #[test]
-fn regress_s55_unreachable_site_names_the_cause() {
+// APP-F-37 (part): checks that an install from a link whose site is unreachable fails with a cause that the app gives; not a failed refresh, the channel rows or the wording of the cause.
+fn regress_s55_unreachable_site_names_the_cause_app_f_37() {
     let work = tempfile::tempdir().unwrap();
     let alice_home = work.path().join("alice");
     let site = Site::serve(alice_home.join("dist/site"));

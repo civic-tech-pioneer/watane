@@ -112,7 +112,8 @@ pub(crate) fn follow_all<E>(
 mod tests {
     use super::*;
     #[test]
-    fn ac3_follow_once_skip_followed_or_absent_keep_failures() {
+    // APP-F-49 (part): checks that the links to follow after an install are followed once, skipping followed channels and releases with no link, and that a failure is kept; not the install itself or a declined Find install.
+    fn ac3_follow_once_skip_followed_or_absent_keep_failures_app_f_49() {
         let mut bytes = [0x66; 32];
         bytes[0] = 0x58;
         let key = watane_dist::PublicKey::from_bytes(&bytes)
@@ -154,7 +155,8 @@ mod tests {
         assert_eq!(error.message, "provider offline");
     }
     #[test]
-    fn ac2_pick_binds_every_pinned_consumer_and_denial_and_no_fit() {
+    // APP-F-41 (part): checks that a pick binds every consumer pinned to the missing provider, a denial is `refused`, a pick returns its choice and no fit reads `ratings by Carol is not available (<cause>), and no mod in your indexes fits in its place`; not the exclusion of unverified or compromised candidates or the consent view.
+    fn ac2_pick_binds_every_pinned_consumer_and_denial_and_no_fit_app_f_41() {
         let home = tempfile::tempdir().unwrap();
         let host =
             watane_host::Host::open(home.path(), watane_host::Mode::Preview, Default::default())

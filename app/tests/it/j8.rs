@@ -96,7 +96,12 @@ fn no_public_network(home: &Path) {
 
 #[test]
 #[ignore = "slow: J8 on four loopback homes and the real watane-node CLI (builds watane-node)"]
-fn ac1_journey_j8() {
+// APP-F-53 (part): checks that the pairing consent shows the joining machine's short key and role for a full and a light machine and that a spent code fails with no second consent; not deny, quit or the timeout.
+// APP-F-54 (part): checks that a second laptop that signed nothing joins as a light machine and its identity key file is gone; not the question, the short key while pending, the Join button or the consent warning.
+// APP-F-58 (part): checks that a corrupt package on the full machine shows in the machines view as a refusal or an unreachable machine with the short key and cause; not the Settings display or the no-path words.
+// APP-F-59 (part): checks that a hit on the light laptop came from the full machine and is verified; not how Find shows the machine's name.
+// APP-F-60 (part): checks that after a restore Settings shows the head of the full machine with its position, a publish is refused with the confirm words until the pick and the next release follows the position; not the absence of a pick for a forked head.
+fn ac1_journey_j8_app_f_53_app_f_54_app_f_58_app_f_59_app_f_60() {
     let alice_home = tempfile::tempdir().unwrap();
     let server_home = tempfile::tempdir().unwrap();
     let alice = start(alice_home.path());

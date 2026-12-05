@@ -1185,7 +1185,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac1_flow_checks_pkce_and_signed_plan_with_rotating_keys() {
+    // APP-F-80 (part): checks that a sign-in through the issuer stand-in opens the issuer URL and ends with the plan of the signed ID token; not the Settings text, refusals or the loopback rules.
+    async fn ac1_flow_checks_pkce_and_signed_plan_with_rotating_keys_app_f_80() {
         let issuer = Arc::new(Issuer::start());
         let browser = Arc::clone(&issuer);
         let result = run(Provider::stand_in(&issuer.url).unwrap(), None, move |url| {
@@ -1305,7 +1306,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac3_refused_sign_ins_end_with_their_words() {
+    // APP-F-80 (part): checks that each refused or failed attempt ends with its cause and leaves the kept file unchanged; not where Settings shows the cause or the browser page.
+    async fn ac3_refused_sign_ins_end_with_their_words_app_f_80() {
         for (fault, message) in [
             (
                 TokenFault::MissingScope,
@@ -1593,7 +1595,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac4_listener_ignores_other_paths_and_closes_after_the_first_match() {
+    // APP-F-80 (part): checks that the loopback listener answers only its callback path, fails a wrong state and closes after the first match; not the Settings text or the kept result.
+    async fn ac4_listener_ignores_other_paths_and_closes_after_the_first_match_app_f_80() {
         for valid_state in [true, false] {
             let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let addr = socket.local_addr().unwrap();
@@ -1656,7 +1659,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac3_every_refused_answer_gets_the_did_not_finish_page() {
+    // APP-F-80 (part): checks that the browser page says the sign-in did not finish for every refused answer and says to return only for an accepted one; not the Settings text.
+    async fn ac3_every_refused_answer_gets_the_did_not_finish_page_app_f_80() {
         let accepted = "state=s&code=c&client_id=oaiapp_x";
         for (query, kept, shown) in [
             (accepted, None, "You can return to watane."),

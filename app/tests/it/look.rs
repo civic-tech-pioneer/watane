@@ -24,12 +24,14 @@ fn ac4_s90_installed_note_names_newly_followed_channels() {
 }
 
 #[test]
-fn ac3_s90_channel_rows_use_manager_words() {
+// APP-F-37 (part): checks that a followed channel's row shows the party label with `Read <ago>`, `Couldn't read: <plain words>` or `Compromised`, the compromise explanation and the new-link advice, and omits the base URL, the raw cause and the status tokens; not the busy buttons, the Updates card or the index errors.
+fn ac3_s90_channel_rows_use_manager_words_app_f_37() {
     manager_criterion("s90-channels");
 }
 
 #[test]
-fn ac2_s90_follow_and_index_busy_until_settled() {
+// APP-F-37 (part): checks that the follow and add-index buttons are disabled with `aria-busy="true"` and `Following…` or `Adding…` until the call settles and are restored after a success and after an error; not the error words, the row states or the Updates card.
+fn ac2_s90_follow_and_index_busy_until_settled_app_f_37() {
     manager_criterion("s90-busy");
 }
 
@@ -61,7 +63,8 @@ fn ac12_withdrawal_and_empty_channel_check() {
 }
 
 #[test]
-fn ac1_ac2_ac3_ac5_find_and_updates_rendering() {
+// APP-F-69
+fn ac1_ac2_ac3_ac5_find_and_updates_rendering_app_f_69() {
     let result = std::process::Command::new("node")
         .args(["tests/support/manager_dom.mjs", "find-updates"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -100,7 +103,9 @@ fn ac1_search_reads_one_publisher_and_interface() {
 }
 
 #[test]
-fn ac3_order_badges_filters_and_monogram() {
+// APP-F-3 (part): checks the badges `Off`, `Problem` and `Update` of an entry; not the name, publisher or version.
+// APP-F-68 (part): checks the order main, problem, update, then name and the filter by words and by published or local; not the no-match line.
+fn ac3_order_badges_filters_and_monogram_app_f_3_app_f_68() {
     let script = r#"
       import assert from 'node:assert/strict';
       import {libraryOrder, badge, matchesLibrary} from './ui/manager.js';
@@ -141,7 +146,16 @@ fn ac3_order_badges_filters_and_monogram() {
 }
 
 #[test]
-fn ac2_ac3_ac4_ac5_ac6_ac7_page_rendering_and_commands() {
+// APP-F-3 (part): checks a tile per mod with name, `<publisher or local> · <version>` and one badge, and the empty home's link and folder ways with no filter; not the index way.
+// APP-F-63 (part): checks that the switch in the details calls main_set with the mod or with null; not the file, adoption at install, the consent words or updates.
+// APP-F-67 (part): checks the main-mod warning, Escape, Cancel focus, the keep-data default and `Remove and delete data`; not the use and extend lines.
+// APP-F-68 (part): checks the filter by words, the `local` source and the line `No mod matches. Look in Find` with its link; not the order.
+// APP-F-77 (part): checks that a grant shows its short words with the exact words as title and a switch that calls grant_withdraw; not the provider names or a real window.
+// APP-F-78 (part): checks the installed note and the selected tile after each install command and no note after an external refresh; not an install through Find in a real window.
+// APP-F-22 (part): checks the `<publisher or local> · <version>` line under a tile's name; not grants, page origin or package id.
+// APP-F-37 (part): checks that the Updates card of a failed read keeps the complete cause (`Cause: whole: nested cause`), that a compromised card leads with `<name>'s channel is compromised`, explains it, asks for a new link and keeps `Last read failed: <cause>`, and that a failed index's cause shows whole; not the followed-channel rows, the busy buttons or how the index cause is worded.
+fn ac2_ac3_ac4_ac5_ac6_ac7_page_rendering_and_commands_app_f_3_app_f_63_app_f_67_app_f_68_app_f_77_app_f_78_app_f_22_app_f_37()
+ {
     let result = std::process::Command::new("node")
         .args(["tests/support/manager_dom.mjs", "look"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -422,7 +436,9 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn ac2_ac3_ac5_updates_cards_and_held_check() {
+    // APP-F-69 (part): checks the labels `Needs you`, `Channels` and `Updated by itself` in order and the newest done row first; not the compromised channel card.
+    // APP-F-79 (part): checks that `Check now` reads `Checking…` and is disabled until the refresh ends, then `Checked just now` shows; not the drop target.
+    fn ac2_ac3_ac5_updates_cards_and_held_check_app_f_69_app_f_79() {
         use super::support::publish::{Site, dist};
         let publisher_home = tempfile::tempdir().unwrap();
         let publisher = dist(publisher_home.path());
@@ -534,7 +550,10 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn ac2_ac5_ac7_header_first_start_settings_and_drop() {
+    // APP-F-3 (part): checks the empty home's three cards, the index entry going to Find, the folder entry installing a mod, no filter and no Updates tab; not the fields of an entry.
+    // APP-F-4 (part): checks the mark's two words and its title in the main header; not the other views.
+    // APP-F-79 (part): checks that `Drop to install` shows with the class `dropping` and hides without it; not the update check or the real drag events.
+    fn ac2_ac5_ac7_header_first_start_settings_and_drop_app_f_3_app_f_4_app_f_79() {
         let home = tempfile::tempdir().unwrap();
         let app = App::start(home.path(), &[]);
         check(&app, "document.body.dataset.ready === 'true'");
@@ -597,7 +616,16 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn ac3_ac4_ac6_ac8_library_details_confirm_install_and_badges() {
+    // APP-F-3 (part): checks a tile per mod, the count `3 mods` and the badges `Problem`, `Off` and `Update` with the `Opens at start` mark; not a tile's name or publisher text.
+    // APP-F-63 (part): checks that the start row of a mod with a page and its switch write and remove `<home>/app/main`; not adoption at install, the consent words or updates.
+    // APP-F-65 (part): checks that the details of the selected mod show beside the tiles, one at a time; not the views of Settings.
+    // APP-F-66 (part): checks that a `Used by` chip opens the target details and focuses its heading; not which links count or withdrawal.
+    // APP-F-67 (part): checks `Disable <name>?` with `These mods use it`, Cancel focus, Escape, the keep-data default, `Remove and delete data` and the main mod's `Until you enable it` line; not the extend line or a mod in both groups.
+    // APP-F-68 (part): checks the main-first order of literal data and that a filter that matches nothing shows `#no-matches` and hides every detail; not the words and published or local filters.
+    // APP-F-77 (part): checks each grant's exact words as title, its short words as label and a switch that withdraws and gives back; not naming the providers.
+    // APP-F-22 (part): checks the labels `Page origin` and `Package` in the technical details and each grant's words; not their values, the publisher or the version.
+    fn ac3_ac4_ac6_ac8_library_details_confirm_install_and_badges_app_f_3_app_f_63_app_f_65_app_f_66_app_f_67_app_f_68_app_f_77_app_f_22()
+     {
         let home = tempfile::tempdir().unwrap();
         let app = App::background(home.path(), &[]);
         install(&app, &["reading-list", "recommendations", "desk"]);
@@ -821,7 +849,8 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn ac8_s50_theme_body_and_tile_colours() {
+    // APP-F-76 (part): checks the page ground and the glass tile in light and dark; not the consent window.
+    fn ac8_s50_theme_body_and_tile_colours_app_f_76() {
         let home = tempfile::tempdir().unwrap();
         let app = App::start(home.path(), &[]);
         install(&app, &["reading-list"]);
@@ -838,7 +867,8 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn ac6_install_from_find_and_external_install_preserves_selection() {
+    // APP-F-78
+    fn ac6_install_from_find_and_external_install_preserves_selection_app_f_78() {
         use super::support::publish::{Site, dist};
         let publisher_home = tempfile::tempdir().unwrap();
         let publisher = dist(publisher_home.path());

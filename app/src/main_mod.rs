@@ -161,7 +161,8 @@ mod tests {
             .unwrap()
     }
     #[tokio::test]
-    async fn ac2_s81_consent_selects_first_proposal_only_without_a_main() {
+    // APP-F-63 (part): checks that the first proposal is chosen only when no main is set; not the consent words or updates.
+    async fn ac2_s81_consent_selects_first_proposal_only_without_a_main_app_f_63() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), watane_host::Mode::Preview, Default::default()).unwrap();
         install(&host, vec![fixture("reading-list")]).await;
@@ -230,7 +231,8 @@ mod tests {
         );
     }
     #[tokio::test]
-    async fn ac1_startup_chooses_enabled_main_page_or_library() {
+    // APP-F-62 (part): checks that start-up picks the enabled main mod or nothing; not opening the windows.
+    async fn ac1_startup_chooses_enabled_main_page_or_library_app_f_62() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), watane_host::Mode::Preview, Default::default()).unwrap();
         let main = MainMod::open(&host).unwrap();
@@ -245,7 +247,8 @@ mod tests {
         served.shutdown().await;
     }
     #[tokio::test]
-    async fn ac2_main_file_choose_unset_and_stale_cleanup() {
+    // APP-F-63 (part): checks choosing, unsetting and removal in `<home>/app/main`; not the details switch.
+    async fn ac2_main_file_choose_unset_and_stale_cleanup_app_f_63() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), watane_host::Mode::Preview, Default::default()).unwrap();
         install(&host, vec![fixture("reading-list")]).await;
