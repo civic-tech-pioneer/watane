@@ -225,6 +225,8 @@ pub enum GrantKind {
     FollowedKeys,
     #[serde(rename = "identity-sign")]
     IdentitySign,
+    #[serde(rename = "picked-folder")]
+    PickedFolder,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

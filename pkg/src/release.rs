@@ -115,6 +115,9 @@ impl Release {
                 Grant::IdentitySign => {
                     e.array(1)?.u8(8)?;
                 }
+                Grant::PickedFolder => {
+                    e.array(1)?.u8(9)?;
+                }
                 Grant::Http { host } => {
                     e.array(2)?.u8(1)?.str(host.as_str())?;
                 }
@@ -182,7 +185,7 @@ impl Release {
         let source = r.read("source", "a boolean", |d| d.bool())?;
         let offers = r.interfaces("offers", "offer", &slug, &version)?;
         let events = r.interfaces("events", "event", &slug, &version)?;
-        let count = r.array(86, "grants")?;
+        let count = r.array(87, "grants")?;
         let mut grants = Vec::new();
         for _ in 0..count {
             let len = r.array(3, "grant")?;
@@ -191,11 +194,11 @@ impl Release {
                 0 => 1,
                 1 => 2,
                 2 | 3 => 3,
-                4..=8 => 1,
+                4..=9 => 1,
                 _ => {
                     return Err(expected(
                         "grant kind",
-                        "0, 1, 2, 3, 4, 5, 6, 7 or 8",
+                        "0, 1, 2, 3, 4, 5, 6, 7, 8 or 9",
                         tag.to_string(),
                     ));
                 }
@@ -214,6 +217,7 @@ impl Release {
                 6 => Grant::ClaudeCodeShell,
                 7 => Grant::FollowedKeys,
                 8 => Grant::IdentitySign,
+                9 => Grant::PickedFolder,
                 1 => Grant::Http {
                     host: r.name("host")?,
                 },

@@ -165,6 +165,7 @@ section 9, step 2). `words::grant_line` renders each `Grant` of `pkg`:
 |---|---|---|
 | storage | `storage` | `Keep its own data on this device` |
 | network, host `{host}` | `http` | `Send data to {host} and receive from it; requests can carry your data there` |
+| picked folder | `picked-folder` | `Read, change and delete files in one folder watane makes for this mod. Withdrawing access keeps its files. Removing the mod with Delete its data deletes them.` |
 | followed keys | `followed-keys` | `Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.` |
 | identity signing (P17) | `identity-sign` | `Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.` |
 | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
@@ -179,6 +180,7 @@ no interface, host or provider.
 | claude-code (step 11) | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
 | claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
 
+- P16 folder: `GrantKind` gains `PickedFolder` (`picked-folder`); the plan and manager show the same sentence. `GrantLine.key` is `picked-folder`. `GrantLine.picked_folder: Option<String>` (serde default null, native app only) is the resolved path returned by `InstalledMod`, including when the grant is withdrawn but kept. The app never submits a path. No path is shown for an identity without a root.
 - P16: `GrantKind` gains `FollowedKeys` with `#[serde(rename = "followed-keys")]`, equal to pkg text. `GrantLine.key` is `followed-keys`. The grant's short form uses the same complete sentence.
 - `{host}` is the host name as `mod.toml` writes it.
 - `{interface}` is the interface as `pkg` writes it, for example
@@ -594,7 +596,7 @@ entry; the panel is the details. In order:
    `title`, in `--muted` when not granted, and a switch: `button.sw` with
    `role="switch"`, `aria-checked`, `aria-label` the short text, and class
    `withdraw` when granted, `give` when not; a click calls `grant_withdraw`
-   or `grant_give` at once (APP-F-23). Under the rows: `A change here takes
+   or `grant_give` at once (APP-F-23). P16: a picked-folder row with a bound root adds `div[data-folder-path]` containing the resolved path, including when withdrawn, with the label `Folder on this device`; the path is selectable text and there is no new file-manager command. With no bound or kept root it shows `Watane will make a new empty folder when you allow access.` A kept root whose grant was withheld on reinstall is still displayed with its path and delete-data words. The remove panel adds `Delete its data also deletes the files in this mod’s Watane folder.` under `#delete-data` when a bound root exists. Under the rows: `A change here takes
    effect now. Withdrawing stops new access; what a mod already read stays with it. A mod that asks for more goes through the consent view.`
 7. `Connections` (label), from `ModView.links` as below: one row per
    non-empty group, `[data-rel=uses|adds-to|used-by|extended-by]`, with
@@ -913,6 +915,7 @@ pub struct PlanMod {
 pub struct Party { pub name: Option<String>, pub fingerprint: String, #[serde(default)] pub you: bool }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GrantLine { pub key: String, pub kind: GrantKind, pub text: String, pub granted: bool, pub new: bool,
+                       #[serde(default)] pub picked_folder: Option<String>, // P16: native view only; no manager WIT path
                        #[serde(default)] pub short: String,    // W37: section 4, short form
                        #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub kept: bool } // S118: 6.3
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -967,6 +970,9 @@ or the fingerprint when no profile is stored. `signer` is the own identity.
 
 ### 6.3 The consent page
 
+P16 folder: a newly imported `picked-folder` line (fresh install or update adding the import) begins unchecked. Its single label is the section 4 grant sentence; without a kept root the hint says `Watane will make a new empty folder for this mod.` When `PlanEntry.kept_folder` is true, the hint instead says `Your folder and its files were kept from before. Allowing this mod brings them back.` and the line carries the existing `data kept from before` label. Checking it includes this grant in the approval; no chooser or path input exists. The existing 800 ms focus gate still applies, with no new checkbox timer. The app shows the resolved path only after commit, in native mod details and its manager view; `manage.mods()` omits it. An unchecked new line withholds only this grant; Deny refuses the whole install and makes no root. A held grant and binding follow confirmed and automatic updates without a new line; dropping the import keeps the root bound but unreachable. A later re-import needs approval and reattaches the identity-checked root. `POST /api/install` opens the same native consent as other API installs; a CLI or app-less home with no native consent cannot grant a new folder. Native mod details give back a withdrawn declared grant through its existing switch, with no additional confirmation view. A manager cannot request it.
+
+
 `ui/consent.js`:
 
 - On load: `consent_get`. Render the request. Set every untrusted string
@@ -986,7 +992,7 @@ or the fingerprint when no profile is stored. `signer` is the own identity.
   the label `new`. S118: the `Storage` line of an entry whose `kept_state`
   is true (host 4.2 step 6, a reinstall after `Keep data`) has `new` false
   and `kept` true, and carries the label `data kept from before` in place of
-  `new`; every other line of that entry is as before. Then `uses <provider>` lines; step 5: `made from
+  `new`; every other line of that entry is as before. P16: a `PickedFolder` line with `PlanEntry.kept_folder` uses the same `data kept from before` label and the kept-folder hint of 6.3, even if `kept_state` is false. Then `uses <provider>` lines; step 5: `made from
   <origin> (the publisher says so)` when set, and each `binds` line.
 - A pick (step 5) has the title `Choose a mod for <consumer>`, the text
   `<provider> is not available: <cause>`, and one radio button per
@@ -1187,6 +1193,7 @@ Behaviour:
 - `updates_done` (I): the automatic updates of 9.5 that succeeded since
   start, newest first, at most 50; kept in `Core`, not on disk.
 - `mod_remove`: the page first shows the Remove panel in 5.3.4.
+- P16 folder: `grant_withdraw(picked-folder)` calls `host.revoke`, stopping access while keeping the files. `grant_give(picked-folder)` is the participant’s existing native switch action; it calls `Host::grant_folder(local)` (host 4.4), which reattaches the same checked root or makes a new root only if this identity has none. There is no separate consent view. The app supplies only the local identity, never a path. Manager withdrawal is allowed; manager request returns `not_declared`.
 - `grant_withdraw`, `grant_give`: find the `GrantState` of the mod whose
   grant text form is `key`; none gives `not_found`. Then `host.revoke` or
   `host.grant`. No consent view for either: a withdrawal only removes
@@ -2439,7 +2446,7 @@ lines for `manage`.
 | `manage`, `enable` | `<asker name> asks to turn on <target name>` | the target as an install block names it (name, version, party or `local`) |
 | `manage`, `grant` | `<asker name> asks to give <target name> a grant` | the target; the grant line, with no checkbox |
 | `manage`, `remove` | `<asker name> asks to remove <target name>` | the target; `Its data is kept. Installing it again brings it back.`; `Used by: <users>` when not empty |
-| `manage`, `remove_data` | `<asker name> asks to remove <target name> and delete its data` | the target; `Its data is deleted. This cannot be undone.`; `Used by: <users>` when not empty |
+| `manage`, `remove_data` | `<asker name> asks to remove <target name> and delete its data` | the target; `Its data is deleted. This cannot be undone.`; when a folder root is bound or kept, `This also deletes the files in its Watane folder.`; `Used by: <users>` when not empty |
 | `read` (S82) | `<asker name> asks to read <link>` | the first line; `To install <release>, this home reads the channel of this link. It has not read it before.` |
 
 A `Read` request takes only `Approve` with no `withheld`, or `Deny`, as
@@ -2483,6 +2490,7 @@ Ivy's index, as `tests/it/find.rs` does.
 
 | Test | Checks | Oracle |
 |---|---|---|
+| `folder_line_new_unchecked`, `folder_update_keeps_binding`, `folder_detail_path_and_keep_words`, `folder_give_reattaches` | new import unchecked; confirmed and automatic updates keep grant and path; detail shows kept path and delete-data words; give-back reattaches (F-RUN-12, F-INST-5, F-INST-11) | literal UI text and `InstalledMod` path |
 | `consent::tests` (J) | `Manage` and `Read` take `Approve` with no withheld, or `Deny`; else `WrongAnswer`; `stop` denies only requests with `asked_by`, with legacy answers unchanged | the answers that the test submitted |
 | `words::tests` (J) | the `manage` row of 17.2; the asker label for a local and a published manager | literal strings |
 | `tests/it/gui_shell.rs` (J) | through the driver's `ask`: an `install` with `asked_by`, a `manage` request of each action, and `read` show the title and lines of 17.4; hostile links and asker names show as text; requests with `asked_by` show the stop button and keep Deny focused | `eval` of the consent DOM text |

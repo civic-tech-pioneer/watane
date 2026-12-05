@@ -207,6 +207,10 @@ pub fn grant_line_bound(
             GrantKind::IdentitySign,
             "Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.".into(),
         ),
+        Grant::PickedFolder => (
+            GrantKind::PickedFolder,
+            "Read, change and delete files in one folder watane makes for this mod. Withdrawing access keeps its files. Removing the mod with Delete its data deletes them.".into(),
+        ),
         Grant::Http { host } => (GrantKind::Http, format!("Send data to {host} and receive from it; requests can carry your data there")),
         Grant::Call {
             interface,
