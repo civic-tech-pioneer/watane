@@ -2197,7 +2197,9 @@ pub struct Allowlist { /* (name, version) -> checksum; the direct crates */ }
 impl Allowlist { pub fn embedded() -> Allowlist;
     pub fn direct(&self) -> Vec<(String, semver::Version)>;
     pub fn version_of(&self, name: &str) -> Option<&semver::Version>;
-    pub fn contains(&self, name: &str, version: &str, checksum: &str) -> bool; }
+    pub fn contains(&self, name: &str, version: &str, checksum: &str) -> bool;
+    pub fn crates(&self) -> String;       // `<name> <version>, ...`: the fixes of 2.2
+    pub fn crate_lines(&self) -> String; } // `{{crates}}` of 4.1
 pub fn vendor_dir() -> Result<PathBuf, Problem>;
 pub fn verify_vendor(vendor: &Path, allow: &Allowlist) -> Result<(), Problem>;
 
