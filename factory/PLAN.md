@@ -23,6 +23,13 @@ Sketched 2026-12-05 05:45 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - Touches: host/tests/ (names, comment lines, an assertion or a small test where a pin needs one), host/src only for a test seam, host/AGENTS.md (the trace form). Interfaces: none change. Not net/ (S367 held), not spec/ or any TECHNICAL.md beyond a test-plan citation.
 - Leaves out: #370 (spec ids, the next pin slice), #418 (S375 polish).
 
+### S385 watane upkeep: the Windows `causes` flakes (upkeep lane)
+Sketched 2026-12-05 06:40 UTC by Deputy Rock. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S383 Claude, S384 Codex), reviewer Codex. Issues: #410, #411, #412, #413 (flaky; all four failed together on Windows in run 47459940533 and passed on rerun). Guard first: a flake hides a real failure on main.
+1. Each of #410 to #413 is fixed at its cause, named in the PR body with the evidence (the failing lines of that run, and what in the test or in net/ let it race on Windows). A test is marked `#[ignore = "flaky: <cause>, accepted <date>"]` only if it guards polish and the cause is outside watane; say which. Fixes #410, #411, #412, #413.
+2. The four tests pass 20 runs in a row on the Windows CI job of the PR (a loop step or a matrix rerun; the PR shows the runs), and the Linux and macOS jobs stay green.
+- Touches: net/tests/it (the `causes` tests and their rig, not reach.rs), net/src only where the cause is in the code. Interfaces: none change. Not host/ (S383), not net/tests/it/reach.rs (S367 held).
+- Leaves out: #404 (reach.rs, after S367), #380.
+
 ### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
 Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
 1. When a dial to a machine meets another node at one of its known addresses (the identity check fails), that address is dropped from the machine's `addrs` and from `book.json`. The next direct dial to the machine no longer meets the squatter. NET-F-27, the narrowing part.
