@@ -279,3 +279,12 @@ Sketched 2026-12-05 06:40 UTC by Deputy Rock. Upkeep slice (exempt from the size
 
 
 Done 2026-12-05 (PR #421, rebase 63081027): the four Windows causes flakes (#410-#413) had one cause, a TCP bind probe on a UDP-only port; it is gone, and 20 Windows runs passed. Builder Claude, reviewer Codex, 1 round (r1 0/0 approve). In flight 06:35 to 08:15 UTC (~1.7 h).
+
+### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
+Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
+1. When a dial to a machine meets another node at one of its known addresses (the identity check fails), that address is dropped from the machine's `addrs` and from `book.json`. The next direct dial to the machine no longer meets the squatter. NET-F-27, the narrowing part.
+2. `reach::a_stale_address_taken_by_another_node_does_not_stop_the_dial` is no longer ignored for the second dial: a second dial after the first one failed reaches the machine through its remaining paths. If the first dial still fails (iroh 1.4.1 sends to every known address), the test says so and names the limit.
+3. An all-fail gives the cause and advice of net TECHNICAL 5.10, not TLS text. The early hello's cause text no longer says "or through the relay; turn on the DHT" when the relay was never tried.
+- Leaves out: patching iroh (c), a second endpoint (d), and making the first dial succeed. Per the human, return to them only if the narrowing does not cure the flake.
+- Constraints from #380's review history: no extra endpoint or connection, nothing registered at a relay under the node's key, and the bind IP unchanged.
+Parked 2026-12-05 (not built), the human's answer D: the gap stays as on main and is a known limit; #391 closed with that. The ask for a per-remote forget-address API goes to n0-computer/iroh (linked on #380).
