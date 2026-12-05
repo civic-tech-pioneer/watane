@@ -228,7 +228,8 @@ mod tests {
     }
 
     #[test]
-    fn ac3_minimum_is_numeric_and_the_chosen_path_is_canonical() {
+    // APP-F-85 (part): checks the minimum version compared numerically and the refusal naming the version found and the version needed; not the picker in Settings.
+    fn ac3_minimum_is_numeric_and_the_chosen_path_is_canonical_app_f_85() {
         // This checks path and version semantics, not the five-second timeout.
         // A loaded CI runner can delay several fresh shell starts past five seconds.
         let validate = |path: &Path| validate_with_timeout(path, Duration::from_secs(30));
@@ -277,7 +278,8 @@ printf 'Claude Code 2.1.295-rc.1\n'"#,
     }
 
     #[test]
-    fn ac3_rejects_non_program_and_malformed_or_failed_answer() {
+    // APP-F-85 (part): checks that a program that is not runnable or does not answer `--version` is refused with its words; not the minimum version or the picker in Settings.
+    fn ac3_rejects_non_program_and_malformed_or_failed_answer_app_f_85() {
         let dir = tempfile::tempdir().unwrap();
         let malformed = program(
             dir.path(),

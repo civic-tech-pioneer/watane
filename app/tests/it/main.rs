@@ -7,10 +7,12 @@ mod support;
 mod agent;
 mod api;
 mod build_on;
+mod channels;
 mod find;
 mod fixtures;
 mod gui_isolation;
 mod gui_shell;
+mod identity;
 mod j10;
 mod j2;
 mod j3;
@@ -20,6 +22,7 @@ mod j8;
 mod j9;
 #[cfg(unix)] // The Linux runner harness uses executable Bash fixtures.
 mod linux_runner;
+mod local_api;
 mod look;
 mod machines;
 mod manage;
@@ -30,6 +33,7 @@ mod settings_dom;
 mod static_config;
 mod static_style;
 mod support_selftest;
+mod tokens;
 mod two_machines;
 
 mod contrast;

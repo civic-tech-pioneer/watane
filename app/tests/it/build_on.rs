@@ -208,8 +208,10 @@ mod windows {
         );
     }
     #[test]
-    fn ac5_s23_provider_first_then_pick_and_deny_app_f_41() {
-        // APP-F-41 (part): checks provider choice and denial, not exclusion of unverified or compromised candidates, the own channel, or no-fit.
+    // APP-F-34 (part): checks that a link to a release whose provider must be fetched too is planned with both mods in the install consent and installed after approval; not the follow of a link that names only a channel.
+    // APP-F-41 (part): checks that with the provider unreachable the one fitting mod of a chosen index is offered as the only pick, that the install consent then shows the bind (`your pick`, `in place of ratings by Carol`) and names parties by stored profile, and that a denial installs nothing; not the exclusion of unverified or compromised candidates or of the own channel, or the case with no fitting mod (see ac6_s24_no_fit_opens_no_pick_and_installs_nothing_app_f_41).
+    // APP-F-49 (part): checks that after the install the publisher of the fetched provider, and after the pick the publisher of the picked mod, are followed; not a declined Find install.
+    fn ac5_s23_provider_first_then_pick_and_deny_app_f_34_app_f_41_app_f_49() {
         let mut f = Fixture::new(true);
         let first = f.eve();
         let app = start(first.path());
@@ -288,7 +290,8 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
-    fn ac6_s24_no_fit_opens_no_pick_and_installs_nothing() {
+    // APP-F-41 (part): checks that with no fitting mod no pick and no consent view open, the error `missing_providers` names the provider and nothing is installed; not the pick, the bind or the exclusion of unverified and compromised candidates.
+    fn ac6_s24_no_fit_opens_no_pick_and_installs_nothing_app_f_41() {
         let mut f = Fixture::new(false);
         let home = f.eve();
         drop(f.carol.site.take());
@@ -313,8 +316,8 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
+    // APP-F-42 (part): checks that the origin shows as the publisher's claim in the install consent and the details, and that the details of the origin list the derived mod as made from this, `Installed`, with no install button; not the origin in the release signature (asserted by ac1_journey_j5_app_f_42_app_f_47_app_f_49).
     fn ac7_s25_origin_and_derived_mods_app_f_42() {
-        // APP-F-42 (part): checks origin and derived mods, not origin in the release signature.
         let alice = Publisher::new("Alice");
         let reading = alice.dist.publish(update_package("0.1.0", false)).unwrap();
         let carol = Publisher::new("Carol");

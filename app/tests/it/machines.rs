@@ -105,9 +105,9 @@ fn fetched(app: &App, reference: &Value, expected: &[u8]) {
 }
 
 #[test]
+// APP-F-50 (part): checks that with own machines off the home opened through node holds no UDP socket and a publish still answers 200; not the replica view or `no_identity` (see ac3_s30_join_light_and_refuse_used_identity_app_f_50_app_f_54).
+// APP-F-51 (part): checks that own machines are off at first and Settings holds the words of what turning on does; not turning them on or off through the control.
 fn ac1_s28_off_by_default_and_publish_app_f_50_app_f_51() {
-    // APP-F-50 (part): checks an anchor opened through node, not replica view or no_identity.
-    // APP-F-51 (part): checks the initial off state, not turning machines on or off through the control.
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     let view = machines(&app);
@@ -145,10 +145,10 @@ fn ac1_s28_off_by_default_and_publish_app_f_50_app_f_51() {
 
 #[test]
 #[ignore = "slow: only it proves the watane-node CLI side of S29: its printed short key, `status`, and exit 1 `declined` (builds watane-node)"]
+// APP-F-52 (part): checks that the anchor issues a pairing code that a full machine can join with; not the code, the copy button or the validity shown in Settings (see s29_pair_code_shows_code_copy_and_expiry_app_f_52).
+// APP-F-53 (part): checks the short key and role in the join question, approve, and closing the question as a no; not a deny button, quit or the timeout (see s29_deny_a_pair_request_app_f_53).
+// APP-F-55 (part): checks the paired machine listed and online; not the row's other fields, role change, expiry or removal.
 fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
-    // APP-F-52 (part): checks pairing flow, not code, copy button or validity display.
-    // APP-F-53 (part): checks the short key and role in the question, approve, and closing as a no, not deny, quit or the timeout.
-    // APP-F-55 (part): checks the paired machine listed and online, not the row's other fields, role change, expiry or removal.
     let home = tempfile::tempdir().unwrap();
     let full = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
@@ -202,8 +202,9 @@ fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
 }
 
 #[test]
-fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
-    // APP-F-54 (part): checks joining and refusal of a used identity, not the short key while pending, Join button state or consent warning.
+// APP-F-50 (part): checks that a joined light machine reads `This machine holds no identity. It is a light machine of <anchor>.`, keeps no identity key, hides the identity controls, the site and the backup and restore controls and answers a local publish 409 `no_identity`; not the absence of an own listing.
+// APP-F-54 (part): checks the unused-identity question naming the fingerprint with `Cancel` focused, the short key shown while the answer is pending, joining as a light machine and the refusal of an identity that signed with its cause and its key unchanged; not the Join button state (ac3_s81_join_disables_before_refresh_app_f_54) or the consent warning (ac5_s81_consent_renders_first_signature_line_app_f_54).
+fn ac3_s30_join_light_and_refuse_used_identity_app_f_50_app_f_54() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
@@ -238,6 +239,17 @@ fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
         "document.querySelector('#join-confirm').click(); null",
     );
     ready_consent(&anchor, "Pair a machine");
+    // While the anchor's answer is pending, this machine shows its own short key.
+    let light_key = machines(&light)["node"].as_str().unwrap().to_owned();
+    light.eval("main", "window.dispatchEvent(new Event('focus')); null");
+    until(
+        &light,
+        "main",
+        &format!(
+            "document.querySelector('#joining').textContent.startsWith({})",
+            json!(format!("This machine: {light_key}. Confirm it on "))
+        ),
+    );
     approve(&anchor);
     wait_machines(&light, |v| v["machine"] == "light");
     let expected_identity = format!(
@@ -260,6 +272,14 @@ fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
         expected_identity
     );
     assert!(!b.path().join("log/identity.key").exists());
+    // No publish, backup or restore control is offered on a replica.
+    for hidden in [
+        "document.querySelector('#identity-controls').hidden",
+        "document.querySelector('#site').hidden",
+        "document.querySelector('#backup').closest('[hidden]') !== null",
+    ] {
+        assert_eq!(light.eval("main", hidden), true, "{hidden}");
+    }
     let (status, body) = http(light.port, "application/octet-stream", bytes());
     assert_eq!(status, 409);
     assert_eq!(body["error"]["code"], "no_identity");
@@ -290,10 +310,8 @@ fn ac3_s30_join_light_and_refuse_used_identity_app_f_54() {
 }
 
 #[test]
+// APP-F-55 (part): checks role change, one-day expiry and removal on the anchor; not 0 for never, the removal question or the row fields (see ac2_s81_this_machine_row_app_f_55).
 fn ac4_s31_role_expiry_and_removal_app_f_55() {
-    // APP-F-55 (part): checks role change, one-day expiry and removal on the anchor.
-    // Unchecked: 0-for-never expiry, the removal question, and the row's short key,
-    // this-machine/anchor, online, last-seen and last-pulled text.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
@@ -406,8 +424,9 @@ fn ac4_s31_role_expiry_and_removal_app_f_55() {
 }
 
 #[test]
+// APP-F-56
+// APP-F-57 (part): checks that turning the DHT on asks first in the consent view with the words `Mainline DHT`, is kept in the book and turns off again; not a denial.
 fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
-    // APP-F-57 (part): checks DHT approval, not denial.
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     let url = "https://relay.example.org/";
@@ -451,6 +470,7 @@ fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
 }
 
 #[test]
+// APP-F-59 (part): checks that a hit on a light machine names the full machine it came through and is verified, and that the release then installs after consent; not how Find shows the machine's name.
 fn ac7_s34_light_search_install_runs_mod_app_f_59() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
@@ -496,8 +516,8 @@ fn ac7_s34_light_search_install_runs_mod_app_f_59() {
 }
 
 #[test]
+// APP-F-61 (part): checks that no local API route in src/api.rs has machine, relay, dht, pair or net in its path; not mod window commands (see ac9_s36_hostile_stage_g_commands_are_all_refused_app_f_61).
 fn ac9_s36_no_net_routes_app_f_61() {
-    // APP-F-61 (part): checks local API routes, not mod window commands.
     let api = include_str!("../../src/api.rs");
     for route in api.split(".route(").skip(1) {
         let path = route.trim_start().split('"').nth(1).unwrap();
@@ -508,6 +528,7 @@ fn ac9_s36_no_net_routes_app_f_61() {
 }
 
 #[test]
+// APP-F-58 (part): checks that a refusal of a corrupt full machine and a machine with no path each show in the machines view with the short key and the cause, and that with no relay and no DHT the cause says so; not how Settings displays the problems.
 fn ac6_s33_corrupt_full_machine_and_no_path_name_causes_app_f_58() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
@@ -620,8 +641,8 @@ fn ac6_s33_corrupt_full_machine_and_no_path_name_causes_app_f_58() {
 }
 
 #[test]
+// APP-F-60 (part): checks that after a restore Settings shows the head that a machine reports with the machine and position, that a publish is refused until the participant picks it and that the next release follows its position; not the absence of a pick for a forked head.
 fn ac8_s35_restore_confirm_machine_hint_and_next_sequence_app_f_60() {
-    // APP-F-60 (part): checks selection of a reported head, not absence of a pick for a forked head.
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
     let c = tempfile::tempdir().unwrap();
@@ -736,7 +757,8 @@ fn ac8_s35_restore_confirm_machine_hint_and_next_sequence_app_f_60() {
 }
 
 #[test]
-fn ac9_s36_hostile_stage_g_commands_are_all_refused() {
+// APP-F-61 (part): checks that a hostile mod page's calls of every machine, pair, relay, DHT and own-head command are refused and logged under no mod window; not the local API routes (ac9_s36_no_net_routes_app_f_61).
+fn ac9_s36_hostile_stage_g_commands_are_all_refused_app_f_61() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     begin_install(&app, &[fixture("hostile")]);
@@ -832,7 +854,8 @@ assert.equal(refreshes, 2);
 // home that signed nothing; this one must be refused with the cause, never
 // told that its identity "has signed nothing" and will be deleted.
 #[test]
-fn regress_s75_join_question_on_signed_home() {
+// APP-F-54 (part): checks that a home whose identity signed a release is not told its identity `has signed nothing`; not the question for an unused identity or the refusal cause (see ac3_s30_join_light_and_refuse_used_identity_app_f_50_app_f_54).
+fn regress_s75_join_question_on_signed_home_app_f_54() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
     let publishing = publish(&app, bytes());
@@ -874,15 +897,18 @@ fn wording_test(criterion: &str) {
     );
 }
 #[test]
-fn ac1_s81_machine_line() {
+// APP-F-55 (part): checks the line `This machine: <short> · anchor`, `· full of <anchor>`, `· light of <anchor>` and `· alone`; not the rows, role change, expiry or removal.
+fn ac1_s81_machine_line_app_f_55() {
     wording_test("ac1");
 }
 #[test]
-fn ac2_s81_this_machine_row() {
+// APP-F-55 (part): checks that this machine's row says `this machine` with no online or last-seen text and that another machine's row reads its short key, role, online, last seen and last pull; not role change, expiry or removal.
+fn ac2_s81_this_machine_row_app_f_55() {
     wording_test("ac2");
 }
 #[test]
-fn ac3_s81_join_disables_before_refresh() {
+// APP-F-54 (part): checks that Join disables at once, ignores a second click, stays disabled across a refresh and enables again on failure; not the unused-identity question or the consent warning.
+fn ac3_s81_join_disables_before_refresh_app_f_54() {
     wording_test("ac3");
 }
 #[test]
@@ -891,7 +917,8 @@ fn ac4_s81_reach_controls_follow_switch() {
 }
 
 #[test]
-fn ac5_s81_consent_renders_first_signature_line() {
+// APP-F-54 (part): checks that the consent view shows `After this, this home cannot join your other machines.` when the request carries it and no other time; not that the app adds the line before the first signature.
+fn ac5_s81_consent_renders_first_signature_line_app_f_54() {
     let output = std::process::Command::new("node")
         .args(["tests/support/consent_dom.mjs", "sign_first"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -922,4 +949,105 @@ fn ac7_s81_specs_record_machine_wording() {
     ] {
         assert!(technical.contains(text), "missing wording: {text}");
     }
+}
+
+#[test]
+// APP-F-51
+fn s28_turning_machines_on_and_off_in_the_main_window_app_f_51() {
+    let home = tempfile::tempdir().unwrap();
+    let app = start(home.path());
+    area(&app, "#settings");
+    // What turning on does is on the page before the switch is touched.
+    assert!(
+        app.eval("main", "document.querySelector('#machines').textContent")
+            .as_str()
+            .unwrap()
+            .contains(watane_node::words::net_on())
+    );
+    assert_eq!(
+        app.eval("main", "document.querySelector('#machines-on').checked"),
+        false
+    );
+    assert_eq!(machines(&app)["on"], false);
+    app.eval("main", "(() => { const s = document.querySelector('#machines-on'); s.checked = true; s.dispatchEvent(new Event('change')); })(); null");
+    wait_machines(&app, |v| v["on"] == true);
+    app.eval("main", "(() => { const s = document.querySelector('#machines-on'); s.checked = false; s.dispatchEvent(new Event('change')); })(); null");
+    wait_machines(&app, |v| v["on"] == false);
+    assert!(app.quit().success());
+}
+
+#[test]
+// APP-F-52
+fn s29_pair_code_shows_code_copy_and_expiry_app_f_52() {
+    let home = tempfile::tempdir().unwrap();
+    let app = start(home.path());
+    on(&app);
+    area(&app, "#settings");
+    // The page reads the view again on focus; the buttons wake with the switch.
+    let refreshed = |condition: &str| {
+        until(
+            &app,
+            "main",
+            &format!("(window.dispatchEvent(new Event('focus')), {condition})"),
+        )
+    };
+    for button in ["#pair-full", "#pair-light"] {
+        refreshed(&format!("!document.querySelector('{button}').disabled"));
+        let before = app.eval("main", "document.querySelector('#pair-code').value");
+        app.eval(
+            "main",
+            &format!("document.querySelector('{button}').click(); null"),
+        );
+        refreshed(&format!(
+            "document.querySelector('#pair-code').value !== {before}"
+        ));
+        let shown = app.eval("main", "document.querySelector('#pair-code').value");
+        assert_eq!(shown, machines(&app)["code"]["code"]);
+        assert_eq!(
+            app.eval("main", "document.querySelector('#pair-copy').disabled"),
+            false
+        );
+        refreshed("document.querySelector('#pair-expiry').textContent.startsWith('Valid until ')");
+    }
+    assert!(app.quit().success());
+}
+
+#[test]
+// APP-F-53 (part): checks that the join question shows the machine's short key and role, that a deny pairs nothing and an approve pairs it; not closing the question, quit or the 10 minute timeout.
+fn s29_deny_a_pair_request_app_f_53() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let anchor = start(a.path());
+    let replica = start(b.path());
+    on(&anchor);
+    on(&replica);
+    let short = machines(&replica)["node"].as_str().unwrap().to_owned();
+    for approved in [false, true] {
+        begin(
+            &replica,
+            "machine_join",
+            json!({"code":code(&anchor,"light"),"replace":false}),
+        );
+        ready_consent(&anchor, "Pair a machine");
+        let text = app_text(&anchor);
+        assert!(text.contains(&short), "{text}");
+        assert!(text.contains("join as a light machine"), "{text}");
+        if approved {
+            approve(&anchor);
+            assert!(finish(&replica).get("error").is_none());
+            assert_eq!(machines(&anchor)["machines"].as_array().unwrap().len(), 2);
+        } else {
+            deny(&anchor);
+            assert!(finish(&replica).get("error").is_some());
+            assert_eq!(machines(&anchor)["machines"].as_array().unwrap().len(), 1);
+        }
+    }
+    assert!(replica.quit().success());
+    assert!(anchor.quit().success());
+}
+fn app_text(app: &App) -> String {
+    app.eval("consent", "document.querySelector('main').textContent")
+        .as_str()
+        .unwrap()
+        .to_owned()
 }

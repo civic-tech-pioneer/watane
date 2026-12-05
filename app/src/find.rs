@@ -174,7 +174,8 @@ pub(crate) fn node_hit_view(
 mod tests {
     use super::*;
     #[test]
-    fn ac7_search_rejects_bad_origin() {
+    // APP-F-42 (part): checks that the search that lists the mods made from a release rejects a bad origin and takes `<key>/<slug>`; not the list in the details.
+    fn ac7_search_rejects_bad_origin_app_f_42() {
         for origin in [
             "",
             "bad",
