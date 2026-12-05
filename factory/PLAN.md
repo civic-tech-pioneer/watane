@@ -7,7 +7,7 @@ the spec that owns them.
 
 ## Slices
 
-The main line: collective-stack ST5 in watane: P17 signing (S390) and, beside it, the P16 folder grant (S391); P16's network words and followed keys are built (S319). No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
+The main line: collective-stack ST5 in watane: P16 (S319, S391) and P17 (S390) are done; release 0.1.4 carries them; next P21 (fetch from a followed member's host: design S399, then its build). No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
 The human chose (2026-11-21, "the bridge") to build the agent layer next, driven by the collection's
 product owner (watane-mods `/po`, `factory/config.toml` here; watane keeps its own foreman, agents,
 check.sh and CI). The design lives in `watane-mods/agentic-harness/design/` (VISION, FUNCTIONAL,
@@ -22,17 +22,9 @@ Sketched 2026-12-05 ~20:50 UTC by Deputy Paper. Initiative part: collective-stac
 2. The patch also brings the network grant's spec and host to one form: the spec names `wasi:http/outgoing-handler`, the host links only `watane:host/https-stream` (watane#438 item 1). The design picks one, with why, so the build slice builds P21 on the real path.
 3. The build slice's contract tests for C9's P21 extension, named and placed, and the requirement ids the patch adds (F-RUN or F-NET), so the trace plans them.
 - Touches: `spec/design/grants/` only (new files); the patch is applied by the build slice. Interfaces it proposes: a public WIT change or a new grant code (Door C), the plan's words. Security boundary: yes; the design says which checks it relaxes, and the deputy applies the security test to send that to the human only if it holds.
-- No overlap with S391 (which edits spec/, pkg, host, app, dev): the design writes no existing file. Its build slice waits for S391 to merge (same spec and host files).
+- No overlap with S391 (which edits spec/, pkg, host, app, dev): the design writes no existing file. Its build slice can go now that S391 merged (730fdc92).
 - Constraints: thin layer (VISION: "watane adds only the general capabilities that mods cannot provide themselves"); V5 ("where a safer route exists, watane shows it and steers toward it"). Not a relay, not a fetch service: the host only lets the mod's own request reach that location.
 - Size: a design slice, below 1,500 lines on purpose (a security boundary settled before code depends on it; deputy sketch rules, "A design that would fix something costly to undo").
-
-### S391 watane: a mod gets one folder watane makes for it (P16 folder grant, sketch ahead)
-Sketched 2026-12-05 09:15 UTC by Deputy Scissors. Main line, after S390 so the release codes stay `[8]` signing, `[9]` folder and the grant limit goes 86 to 87 (the S372 design says 86: it was written beside S368). The human: "GO as designed, #409 first incl. per-folder byte+entry quota" (Human answers 2026-12-05). Design: `spec/design/grants/FOLDER.md` and `folder/SPEC.diff` (S372, #401). Handed out beside S390 on 2026-12-05 by Deputy Paper (the human, via the sync session ~12:35Z: "real progress", the main line before upkeep). Builder Codex (rule 3: the last two handed out were S394 Claude, S395 Codex), reviewer Claude.
-- **Fence until S390 merges** (rule 3, a dependent slice): edit no file that `slice/S390` changes (`git diff --name-only origin/main...origin/slice/S390`, re-checked before each task; today it includes `spec/FUNCTIONAL.md`, `spec/TECHNICAL.md`, `spec/PEERS.md`, pkg `grant.rs` `release.rs` `world.rs` `folder.rs`, `host/wit/host.wit`, `host/tests/it/main.rs`, every TECHNICAL.md of pkg host app dist log dev). Before S390 merges: #409's fixes go into the proposal `spec/design/grants/folder/SPEC.diff` and `FOLDER.md` (not yet applied), and the folder store, quota and lifecycle are built as new modules with their tests in new test files. Once S390 merges: merge main into slice/S391, apply the patch, add grant `[9]` (limit 87), the WIT import and the wiring.
-1. #409 first: the contract patch applied with F3.1 (a returning import brings back the kept folder), P3.1 to P3.8 (P3.2 first: a total per root for bytes and entries, `too-large`), A3.1 and A3.2 recorded under spec 6 "Not protected". F-RUN-7.
-2. A mod that imports `picked-folder` and is allowed it gets one new empty folder watane makes; it reads, changes and deletes files only there, and a path from the mod, a page or the CLI is never accepted. F-RUN-7, F-AGENT-7.
-3. Withdrawing keeps the files; allowing again brings them back; removing the mod with Delete its data deletes them. F-RUN-7.
-- Touches: spec/, pkg, host, app (plan and manager words), dev (preview). Interfaces: public WIT `watane:host/picked-folder@0.1.0`, grant `PickedFolder` `[9]`, the folder's place on disk. Security boundary: yes.
 
 ## Suite time
 
