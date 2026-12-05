@@ -798,11 +798,20 @@ fn test_local(dir: &Path) -> Outcome {
         Ok(order) => order,
         Err(e) => return Outcome::new("test", Some(dir.to_path_buf())).fail(vec![e]),
     };
+    let mut warnings = Vec::new();
     for provider in order {
         if provider != dir && is_cached_provider(&provider) {
             continue;
         }
         let mut tested = test(&provider);
+        if tested.ok {
+            for mut warning in std::mem::take(&mut tested.warnings) {
+                if provider != dir {
+                    warning.message = format!("{}: {}", deps::label(&provider), warning.message);
+                }
+                warnings.push(warning);
+            }
+        }
         if !tested.ok {
             if provider != dir {
                 let slug = deps::label(&provider);
@@ -828,7 +837,9 @@ fn test_local(dir: &Path) -> Outcome {
             return tested;
         }
     }
-    Outcome::new("test", Some(dir.to_path_buf()))
+    let mut outcome = Outcome::new("test", Some(dir.to_path_buf()));
+    outcome.warnings = warnings;
+    outcome
 }
 
 /// ` --dir <mod>` (when the command was given `--dir`) and ` --home <home>`
@@ -960,7 +971,11 @@ fn test_with(dir: &Path, args: &str) -> Outcome {
             serde_json::to_value(report).map_err(|e| vec![Problem::internal(e)])?;
         Ok(errors)
     };
-    let mut errors = pipeline().unwrap_or_else(|errors| errors);
+    let (warnings, mut errors): (Vec<_>, Vec<_>) = pipeline()
+        .unwrap_or_else(|errors| errors)
+        .into_iter()
+        .partition(|p| p.code.class() == crate::outcome::Class::Warning);
+    outcome.warnings.extend(warnings);
     if !result["check"].is_null() {
         outcome.result = Some(result);
     }
@@ -1452,6 +1467,7 @@ fn publish(
         let mut tested = test(dir);
         let pipeline_done = timing_started.elapsed();
         outcome.dir = tested.dir;
+        outcome.warnings.append(&mut tested.warnings);
         if !tested.ok {
             end_prose_in_rerun(&mut tested.errors, &mut tested.next, &rerun);
             outcome.next = tested.next;

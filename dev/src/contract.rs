@@ -366,6 +366,28 @@ fn subscription_names(dir: &Path, slug: &str) -> Vec<String> {
     names
 }
 
+/// The `<interface>.<function>` names of every function of every interface instance the built
+/// component exports. None when logic.wasm cannot be read.
+fn exported_names(dir: &Path) -> Option<Vec<String>> {
+    use wasmtime::component::Component;
+    use wasmtime::component::types::ComponentItem;
+    let engine = wasmtime::Engine::default();
+    let component = Component::from_file(&engine, dir.join("logic.wasm")).ok()?;
+    let mut names = Vec::new();
+    for (interface, item) in component.component_type().exports(&engine) {
+        let interface = interface.split('@').next().unwrap_or(interface);
+        if let ComponentItem::ComponentInstance(instance) = item.ty {
+            let short = interface.rsplit('/').next().unwrap_or(interface);
+            for (function, item) in instance.exports(&engine) {
+                if matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                    names.push(format!("{short}.{function}"));
+                }
+            }
+        }
+    }
+    Some(names)
+}
+
 /// The first fake of a function that its (imported) interface does not have.
 fn unknown_fake(
     file: &str,
@@ -404,6 +426,9 @@ pub fn contract_tests(
     let mut errors = vec![];
     // Compiled once, and only when a file has fakes to check.
     let mut imported = None;
+    // The step set is known only when every file parsed and opened.
+    let mut known = true;
+    let mut named = std::collections::BTreeSet::new();
     for path in paths {
         report.files += 1;
         let file = format!(
@@ -417,6 +442,7 @@ pub fn contract_tests(
         let contract = match parse(&text) {
             Ok(contract) => contract,
             Err(message) => {
+                known = false;
                 let location = serde_json::from_str::<Value>(&text).err();
                 errors.push(
                     Problem::new(Code::TestContractFile, format!("{file}: {message}"))
@@ -437,12 +463,17 @@ pub fn contract_tests(
                 imported.get_or_insert_with(|| imported_functions(dir)),
             )
         {
+            known = false;
             errors.push(
                 Problem::new(Code::TestContractFile, message)
                     .at(&file, None, None)
                     .fix("Fake only functions of the interface; see its wit/world.wit or wit/deps"),
             );
             continue;
+        }
+        for step in &contract.steps {
+            let (Target::Call(name) | Target::Deliver(name)) = &step.target;
+            named.insert(name.clone());
         }
         let failures = match watane_host::Harness::open(dir, contract.fakes) {
             Ok(harness) => {
@@ -475,6 +506,7 @@ pub fn contract_tests(
                 failures
             }
             Err(error) => {
+                known = false;
                 errors.push(
                     Problem::new(
                         Code::TestContract,
@@ -498,6 +530,17 @@ pub fn contract_tests(
             );
             report.failed += 1;
             report.failures.push(failure);
+        }
+    }
+    if known && let Some(exported) = exported_names(dir) {
+        for name in exported.into_iter().filter(|name| !named.contains(name)) {
+            errors.push(
+                Problem::new(
+                    Code::TestUncovered,
+                    format!("{name} is exported and no contract step calls it"),
+                )
+                .fix(format!("Add a step that calls {name} to a file in tests/")),
+            );
         }
     }
     Ok((report, errors))
@@ -1054,5 +1097,89 @@ mod tests {
             })
         });
         assert_eq!(passed, 1);
+    }
+
+    fn copy_ratings(to: &Path) {
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings");
+        fn copy(from: &Path, to: &Path) {
+            fs::create_dir_all(to).unwrap();
+            for entry in fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let target = to.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy(&entry.path(), &target);
+                } else {
+                    fs::copy(entry.path(), target).unwrap();
+                }
+            }
+        }
+        copy(&from, to);
+        fs::create_dir_all(to.join("tests")).unwrap();
+    }
+
+    #[test]
+    fn exported_function_no_step_calls_warns_dev_f_24() {
+        // DEV-F-24: checks that an exported function that no contract step calls gets one
+        // `test.uncovered` warning naming it; not the exit status or the CLI shape.
+        let temp = tempfile::tempdir().unwrap();
+        copy_ratings(temp.path());
+        fs::write(
+            temp.path().join("tests/a.json"),
+            r#"{"steps":[{"call":"api.get","returns":0}]}"#,
+        )
+        .unwrap();
+        let (report, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
+        assert_eq!((report.passed, report.failed), (1, 0));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].code, Code::TestUncovered);
+        assert_eq!(
+            problems[0].message,
+            "api.add is exported and no contract step calls it"
+        );
+        assert_eq!(
+            problems[0].fix.as_deref(),
+            Some("Add a step that calls api.add to a file in tests/")
+        );
+    }
+
+    #[test]
+    fn ac2_covered_by_any_file_gets_no_warning() {
+        let temp = tempfile::tempdir().unwrap();
+        copy_ratings(temp.path());
+        fs::write(
+            temp.path().join("tests/a.json"),
+            r#"{"steps":[{"call":"api.get","returns":0}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            temp.path().join("tests/b.json"),
+            r#"{"steps":[{"call":"api.add","returns":1}]}"#,
+        )
+        .unwrap();
+        let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
+        assert!(problems.is_empty(), "{problems:?}");
+    }
+
+    #[test]
+    fn ac3_unknown_step_set_gives_no_uncovered_warning() {
+        let temp = tempfile::tempdir().unwrap();
+        copy_ratings(temp.path());
+        fs::write(
+            temp.path().join("tests/a.json"),
+            r#"{"steps":[{"call":"api.get","returns":0}]}"#,
+        )
+        .unwrap();
+        fs::write(temp.path().join("tests/b.json"), "{").unwrap();
+        let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].code, Code::TestContractFile);
+        // No readable logic.wasm: no warning either.
+        fs::remove_file(temp.path().join("tests/b.json")).unwrap();
+        fs::remove_file(temp.path().join("logic.wasm")).unwrap();
+        let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
+        assert!(
+            problems.iter().all(|p| p.code != Code::TestUncovered),
+            "{problems:?}"
+        );
     }
 }

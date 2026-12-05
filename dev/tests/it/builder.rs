@@ -221,8 +221,42 @@ fn ac7_build_sees_no_maker_secret_dev_f_15() {
 }
 
 #[test]
-#[ignore = "slow: cold build of a component that imports an interface its world does not"]
 fn component_importing_an_undeclared_interface_is_refused_dev_f_17() {
+    // DEV-F-17 (part): checks that a built component which imports an interface that the world
+    // of wit/world.wit does not import is refused as `build.imports`, naming it, on a committed
+    // component and with no build; not the removal of logic.wasm or the exit status.
+    let temp = tempfile::tempdir().unwrap();
+    let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings");
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    copy(&from, temp.path());
+    // The committed component imports `mods:ratings/changes`; the world no longer does.
+    let world = temp.path().join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    assert_eq!(text.matches("  import changes;\n").count(), 1);
+    fs::write(&world, text.replace("  import changes;\n", "")).unwrap();
+    let problems = watane_dev::builder::check_built_component(temp.path()).unwrap_err();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].code.as_str(), "build.imports");
+    assert_eq!(
+        problems[0].message,
+        "[component] logic.wasm imports `mods:ratings/changes@0.1.0`, which wit/world.wit does not declare"
+    );
+}
+
+#[test]
+#[ignore = "slow: cold build of a component that imports an interface its world does not"]
+fn component_importing_an_undeclared_interface_is_refused() {
     let f = Fixture::new();
     let path = f.dir.join("logic/src/lib.rs");
     let original = fs::read_to_string(&path).unwrap();
