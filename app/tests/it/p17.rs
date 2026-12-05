@@ -252,9 +252,9 @@ fn granted() -> Arc<dyn Fn() -> bool + Send + Sync> {
 #[test]
 fn p17_errors_of_the_own_channel() {
     let broker = Broker::new();
-    // A keyless home.
+    // A keyless home, opened keyless from the start: no drop, which Windows refuses as
+    // Unsupported.
     let keyless = tempfile::tempdir().unwrap();
-    dist_with(&broker, keyless.path()).drop_identity().unwrap();
     let dist = Arc::new(Dist::open_keyless(keyless.path(), Options::default()).unwrap());
     let signer = AppIdentitySigner(Arc::downgrade(&dist));
     assert_eq!(

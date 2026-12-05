@@ -184,10 +184,18 @@ fn p17_marker_survives_reopen() {
     let l = Log::open(d.path()).unwrap();
     let key = me(&l);
     assert!(!l.has_signed().unwrap());
-    // control: an unused identity can be dropped
+    // control: an unused identity is not refused for being in use. Unix drops it; Windows
+    // refuses every drop as Unsupported (no durable directory flush, log/keyless.rs ac4), so
+    // there the control is that the refusal is that one and not `IdentityInUse`.
     let (_d2, l2) = fresh();
     assert!(!l2.has_signed().unwrap());
+    #[cfg(unix)]
     l2.drop_identity().unwrap();
+    #[cfg(windows)]
+    assert!(matches!(
+        l2.drop_identity(),
+        Err(Error::Io { source, .. }) if source.kind() == std::io::ErrorKind::Unsupported
+    ));
     l.sign_mod_message(ASKER, "p", b"x", &key).unwrap();
     assert!(l.has_signed().unwrap());
     assert!(l.head(&key).unwrap().is_none());

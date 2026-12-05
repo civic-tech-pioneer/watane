@@ -31,6 +31,7 @@ watane-log-windows-fs = { path = "../log/windows-fs" }
 [dev-dependencies]
 tiny_http = "0.12"
 rusqlite = { version = "0.41", features = ["bundled"] }
+ed25519-compact = "2.6"
 
 [lints]
 workspace = true
