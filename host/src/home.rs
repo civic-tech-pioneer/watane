@@ -225,6 +225,33 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Host
 mod tests {
     use super::*;
 
+    // HOST-F-29 (part): checks the grammar of a local name against a literal table; not that a name is unique in a home, which a sibling checks.
+    #[test]
+    fn ac1_local_name_grammar_is_a_literal_table_host_f_29() {
+        for ok in ["notes", "a", "reading-list", "a1", "a-b-c", &"a".repeat(24)] {
+            assert_eq!(LocalName::parse(ok).unwrap().to_string(), ok);
+        }
+        for bad in [
+            "",
+            "-a",
+            "a-",
+            "a--b",
+            "A",
+            "a_b",
+            "2x",
+            "é",
+            "a.b",
+            "a b",
+            &"a".repeat(25),
+        ] {
+            assert_eq!(
+                LocalName::parse(bad).unwrap_err().code(),
+                "bad_name",
+                "{bad:?}"
+            );
+        }
+    }
+
     #[test]
     fn ac1_reopens_immediately_after_the_host_releases_its_lock() {
         let dir = tempfile::tempdir().unwrap();

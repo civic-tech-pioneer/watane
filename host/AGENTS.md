@@ -53,4 +53,4 @@ word for word. Follow their intent, and do not ask whether to.
 - `log` missing: stage 8 waits. Do not add the `watane-log` dependency before it.
 - A spec gap: propose an answer, use it, and add it to TECHNICAL.md section 18.
 
-Find a pinned requirement by translating `HOST-F-59` to `host_f_59`: `cargo test --test it -- --list | rg 'host_f_59(_|:|$)'`; run the full listed name with `cargo test --test it <full-name> -- --include-ignored --exact`.
+Find a pinned requirement by translating `HOST-F-3` to `host_f_3`: `cargo test --test it -- --list | rg 'host_f_3(_|:|$)'`; run the full listed name with `cargo test --test it <full-name> -- --include-ignored --exact`. The line above a pinned test is `// HOST-F-<n>` when the test checks every clause of the id, or `// HOST-F-<n> (part): checks <what>; not <what>.` when it checks less; one id per line.

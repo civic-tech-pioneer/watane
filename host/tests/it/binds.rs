@@ -115,7 +115,8 @@ async fn who(host: &Arc<Host>) {
 }
 
 #[tokio::test]
-async fn ac1_picked_release_links_and_calls() {
+// HOST-F-44 (part): checks that a bind links the consumer to the picked mod in place of the pinned provider; not the confirmation, the keeping across updates, the removal or the fit, which siblings check.
+async fn ac1_picked_release_links_and_calls_host_f_44() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
     let host = home(dir.path(), Arc::default());
@@ -158,7 +159,9 @@ async fn ac1_picked_release_links_and_calls() {
     assert_eq!(error.code, watane_host::CallCode::NotGranted);
 }
 #[tokio::test]
-async fn ac2_binds_persist_and_step4_catalog_opens() {
+// HOST-F-43
+// HOST-F-44 (part): checks that the bind survives a restart; not the other clauses, which siblings check.
+async fn ac2_binds_persist_and_step4_catalog_opens_host_f_43_host_f_44() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
     let host = home(dir.path(), Arc::default());
@@ -191,7 +194,8 @@ async fn ac2_binds_persist_and_step4_catalog_opens() {
     assert!(host.get(&local("recs")).unwrap().binds.is_empty());
 }
 #[tokio::test]
-async fn ac3_bind_only_update_confirms_and_keeps_directory_and_pick() {
+// HOST-F-44 (part): checks that a new bind needs confirmation and that it is kept across an update of the consumer; not the removal or the fit, which siblings check.
+async fn ac3_bind_only_update_confirms_and_keeps_directory_and_pick_host_f_44() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
     let fake = Arc::new(ConfirmFake::default());
@@ -233,7 +237,8 @@ async fn ac3_bind_only_update_confirms_and_keeps_directory_and_pick() {
     assert_eq!(host.get(&local("recs")).unwrap().binds, vec![r.bind()]);
 }
 #[tokio::test]
-async fn ac4_remove_deletes_pick_and_reinstall_does_not_restore_it() {
+// HOST-F-44 (part): checks that removing the picked mod deletes the bind and a new install does not restore it; not the fit or the confirmation, which siblings check.
+async fn ac4_remove_deletes_pick_and_reinstall_does_not_restore_it_host_f_44() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
     let host = home(dir.path(), Arc::default());
@@ -260,7 +265,8 @@ async fn ac4_remove_deletes_pick_and_reinstall_does_not_restore_it() {
     );
 }
 #[test]
-fn ac5_incompatible_pick_stays_missing_and_invalid_binds_name_the_bind() {
+// HOST-F-44 (part): checks that a pick that lacks an interface, or has another slug, does not bind; not the confirmation, the keeping or the removal, which siblings check.
+fn ac5_incompatible_pick_stays_missing_and_invalid_binds_name_the_bind_host_f_44() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
     let host = home(dir.path(), Arc::default());
@@ -307,7 +313,8 @@ fn ac5_incompatible_pick_stays_missing_and_invalid_binds_name_the_bind() {
     }
 }
 #[tokio::test]
-async fn ac6_preview_matches_slug_and_interface_participant_keeps_pin() {
+// HOST-F-45
+async fn ac6_preview_matches_slug_and_interface_participant_keeps_pin_host_f_45() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
