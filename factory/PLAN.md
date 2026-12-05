@@ -7,7 +7,7 @@ the spec that owns them.
 
 ## Slices
 
-The main line: step 11, the agent layer; its next slice, JF1-1, is in flight in civic-tech-pioneer/watane-factory (its PLAN.md; routine `trig_0115fFChXSGujUeQtnujmzEk` 07:35 UTC, builder claude).
+The main line: collective-stack ST5 in watane: P17 signing (S390), then the P16 folder grant (S391). The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
 The human chose (2026-11-21, "the bridge") to build the agent layer next, driven by the collection's
 product owner (watane-mods `/po`, `factory/config.toml` here; watane keeps its own foreman, agents,
 check.sh and CI). The design lives in `watane-mods/agentic-harness/design/` (VISION, FUNCTIONAL,
@@ -32,13 +32,25 @@ Sketched 2026-12-05 05:45 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - Touches: host/tests/ (names, comment lines, an assertion or a small test where a pin needs one), host/src only for a test seam, host/AGENTS.md (the trace form). Interfaces: none change. Not net/ (S367 held), not spec/ or any TECHNICAL.md beyond a test-plan citation.
 - Leaves out: #370 (spec ids, the next pin slice), #418 (S375 polish).
 
-### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
-Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
-1. When a dial to a machine meets another node at one of its known addresses (the identity check fails), that address is dropped from the machine's `addrs` and from `book.json`. The next direct dial to the machine no longer meets the squatter. NET-F-27, the narrowing part.
-2. `reach::a_stale_address_taken_by_another_node_does_not_stop_the_dial` is no longer ignored for the second dial: a second dial after the first one failed reaches the machine through its remaining paths. If the first dial still fails (iroh 1.4.1 sends to every known address), the test says so and names the limit.
-3. An all-fail gives the cause and advice of net TECHNICAL 5.10, not TLS text. The early hello's cause text no longer says "or through the relay; turn on the DHT" when the relay was never tried.
-- Leaves out: patching iroh (c), a second endpoint (d), and making the first dial succeed. Per the human, return to them only if the narrowing does not cure the flake.
-- Constraints from #380's review history: no extra endpoint or connection, nothing registered at a relay under the node's key, and the bind IP unchanged.
+### S390 watane: a mod asks the app for one signature (P17, app-confirmed signing)
+Sketched 2026-12-05 09:15 UTC by Deputy Scissors. Main line (Initiative part: collective-stack / P17, ledger watane-mods `initiatives/collective-stack.md`, ST5; contract C9). Builder Claude (rule 3: S388 Claude, S389 Codex; and the slice needs Claude's agents across six subsystems), reviewer Codex. The human: "GO as designed, seam first (#399)" (Human answers 2026-12-05). No spec-check of its own: the design was reviewed over three rounds in S368 (#394) and its contract patch is not yet applied; the first task applies it.
+1. Seam first: `spec/design/signing/SPEC.diff` is applied to the specs it patches (spec FUNCTIONAL/TECHNICAL incl. W13, host 6.12, app 9.2, dist 2/5.1.1, log 4.4, pkg, dev), with #399's P2.4 to P2.8, P3.1 to P3.12 and AR3.1 taken in it; the crossing types and the consent-wait guard are in place (the call clock pauses over the whole `IdentitySigner::sign` call). F-RUN-7, F-RUN-12.
+2. A mod granted `identity-sign` reads the person's public key, and gets a signature over its bytes and purpose only after one yes in the app, which shows its installed name, origin, exact purpose, length and BLAKE3 digest with Deny focused; a yes after more than ten seconds still succeeds; refusal, no app, a keyless or unconfirmed home and a compromised own channel each give their error and no signature. F-RUN-12, F-AGENT-4.
+3. The signature verifies strictly over `watane/mod-sign/1`, asker, purpose and bytes against the read key, and never as a log entry or dist statement; a mod without the grant, and a withdrawal while the prompt is open, get `not_granted` and no signature. A world importing `manage` and `identity-sign` is refused at package read. F-RUN-12, F-RUN-7.
+4. After a mod signature, the home records it: drop, restore and join refuse to delete or replace that key, also after a reopen. F-APP-6 (the P17 marker part).
+5. A preview never opens a real identity or a confirmation: both calls give `no-identity` unless the `Harness` fakes them from explicit test data, so a mod's contract tests can verify its own signatures. F-MAKE-4.
+- Contract tests (the design's names): `host::p17_two_fixture_contract`, `app::p17_sign_confirmation`, `dist::p17_domain_separation`, `dist::p17_refusal_and_compromise`, `log::p17_marker_survives_reopen`, `pkg::p17_identity_sign_grant`, `dev::p17_preview_no_real_identity`. C9 (ledger): a mod without the grant is refused; a signature is made only after the confirmation and verifies against the read public key.
+- Touches: spec/, pkg, host, dist, log, app, dev (src, tests, TECHNICAL), the host WIT. Interfaces: new public WIT `watane:host/identity-sign@0.1.0`; grant `IdentitySign`, release CBOR `[8]`, grant limit 86; the signed-message format of log 4.4 and the P17 marker row (on disk; the build fixes its encoding). Security boundary: yes (W13 changes as the human decided): adversary and user-sim per the foreman.
+- Beside S388 and S383: until S388 merges, edit none of its files (`dev/src` contract run, `dev/tests/it/serve.rs`, `Cargo.lock`, `workspace-hack/`, `pkg/TECHNICAL.md`, `app/TECHNICAL.md`); until S383 merges, rename no test in `host/tests/` (add new tests in new modules). Start with log, dist, host and pkg sources; merge main into slice/S390 once each merges, then take the spec patch's parts in those files.
+- deputy compares: the consent view's words against the design ("Install, manager, preview").
+- Leaves out: batch approval, host-side verification, statement formats (the human: verification is the mod's).
+
+### S391 watane: a mod gets one folder watane makes for it (P16 folder grant, sketch ahead)
+Sketched 2026-12-05 09:15 UTC by Deputy Scissors. Main line, after S390 so the release codes stay `[8]` signing, `[9]` folder and the grant limit goes 86 to 87 (the S372 design says 86: it was written beside S368). The human: "GO as designed, #409 first incl. per-folder byte+entry quota" (Human answers 2026-12-05). Design: `spec/design/grants/FOLDER.md` and `folder/SPEC.diff` (S372, #401). Hand out when S390 merges; design-independent tasks may start beside S390 if their files do not overlap.
+1. #409 first: the contract patch applied with F3.1 (a returning import brings back the kept folder), P3.1 to P3.8 (P3.2 first: a total per root for bytes and entries, `too-large`), A3.1 and A3.2 recorded under spec 6 "Not protected". F-RUN-7.
+2. A mod that imports `picked-folder` and is allowed it gets one new empty folder watane makes; it reads, changes and deletes files only there, and a path from the mod, a page or the CLI is never accepted. F-RUN-7, F-AGENT-7.
+3. Withdrawing keeps the files; allowing again brings them back; removing the mod with Delete its data deletes them. F-RUN-7.
+- Touches: spec/, pkg, host, app (plan and manager words), dev (preview). Interfaces: public WIT `watane:host/picked-folder@0.1.0`, grant `PickedFolder` `[9]`, the folder's place on disk. Security boundary: yes.
 
 ## Suite time
 
@@ -146,6 +158,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-05 Deputy Scissors: S390 (P17) sketched without its own spec-check (S368 reviewed the patch over three rounds) and handed out beside S388/S383 with a file fence (no file of theirs until each merges), so the main line starts now; five slices in flight for that hour. S367 parked per the human's D.
 - 2026-12-05 Scissors: S374 dispatched before its sketch PR (#407) merged, because that PR's own lint could not pass before S374; #407 closed, S374 recorded straight into DONE.
 - 2026-12-05 Scissors: S372 cut at r3 (2/8, stalled): design merges as it stands; F3.1, P3.1 to P3.8 go to the folder-grant build slice's first task (#409); A3.1 and A3.2 accepted as recorded limits.
 - 2026-12-05 Scissors: S371 merges after a merge of main with no re-review (its only blocking finding was the wasmtime lint); polish to #415.
