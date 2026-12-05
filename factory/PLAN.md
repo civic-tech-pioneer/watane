@@ -25,13 +25,6 @@ Sketched 2026-12-05 08:20 UTC by Deputy Paper. Builder Claude, reviewer Codex. U
 - Touches: dev/src, dev/tests/it, Cargo.lock, workspace-hack/, pkg/TECHNICAL.md, app/TECHNICAL.md. Not host/ (S383) or net/ (S367). Interfaces: none change.
 - PR body: Fixes #422, #415, #414; "Refs #418" unless the issue's other items are closed by a recorded limit.
 
-### S383 watane upkeep: host ids pinned (upkeep lane)
-Sketched 2026-12-05 05:45 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S381 Claude, S382 Codex), reviewer Codex. Issue: #364 (core).
-1. #364: each HOST-F id the issue lists is named by a test beside the assertion that checks it, in the `host_f_<n>` form, and the line above that test carries the id in the spec's own form (`// HOST-F-<n>`, or `// HOST-F-<n> (part): <what is checked; what is not>`), because `spec-trace.sh` reads only that form; a sibling test that covers the rest of a part id names it too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #364.
-2. The pin bar of S370 r1 holds: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin), and no clause claims a check the test does not make. `spec-trace.sh --open` on the slice's head lists no HOST-F id.
-- Touches: host/tests/ (names, comment lines, an assertion or a small test where a pin needs one), host/src only for a test seam, host/AGENTS.md (the trace form). Interfaces: none change. Not net/ (S367 held), not spec/ or any TECHNICAL.md beyond a test-plan citation.
-- Leaves out: #370 (spec ids, the next pin slice), #418 (S375 polish).
-
 ### S390 watane: a mod asks the app for one signature (P17, app-confirmed signing)
 Sketched 2026-12-05 09:15 UTC by Deputy Scissors. Main line (Initiative part: collective-stack / P17, ledger watane-mods `initiatives/collective-stack.md`, ST5; contract C9). Builder Claude (rule 3: S388 Claude, S389 Codex; and the slice needs Claude's agents across six subsystems), reviewer Codex. The human: "GO as designed, seam first (#399)" (Human answers 2026-12-05). No spec-check of its own: the design was reviewed over three rounds in S368 (#394) and its contract patch is not yet applied; the first task applies it.
 1. Seam first: `spec/design/signing/SPEC.diff` is applied to the specs it patches (spec FUNCTIONAL/TECHNICAL incl. W13, host 6.12, app 9.2, dist 2/5.1.1, log 4.4, pkg, dev), with #399's P2.4 to P2.8, P3.1 to P3.12 and AR3.1 taken in it; the crossing types and the consent-wait guard are in place (the call clock pauses over the whole `IdentitySigner::sign` call). F-RUN-7, F-RUN-12.

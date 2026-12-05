@@ -288,3 +288,11 @@ Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex,
 - Leaves out: patching iroh (c), a second endpoint (d), and making the first dial succeed. Per the human, return to them only if the narrowing does not cure the flake.
 - Constraints from #380's review history: no extra endpoint or connection, nothing registered at a relay under the node's key, and the bind IP unchanged.
 Parked 2026-12-05 (not built), the human's answer D: the gap stays as on main and is a known limit; #391 closed with that. The ask for a per-remote forget-address API goes to n0-computer/iroh (linked on #380).
+
+### S383 watane upkeep: host ids pinned (upkeep lane)
+Sketched 2026-12-05 05:45 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S381 Claude, S382 Codex), reviewer Codex. Issue: #364 (core).
+1. #364: each HOST-F id the issue lists is named by a test beside the assertion that checks it, in the `host_f_<n>` form, and the line above that test carries the id in the spec's own form (`// HOST-F-<n>`, or `// HOST-F-<n> (part): <what is checked; what is not>`), because `spec-trace.sh` reads only that form; a sibling test that covers the rest of a part id names it too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #364.
+2. The pin bar of S370 r1 holds: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin), and no clause claims a check the test does not make. `spec-trace.sh --open` on the slice's head lists no HOST-F id.
+- Touches: host/tests/ (names, comment lines, an assertion or a small test where a pin needs one), host/src only for a test seam, host/AGENTS.md (the trace form). Interfaces: none change. Not net/ (S367 held), not spec/ or any TECHNICAL.md beyond a test-plan citation.
+- Leaves out: #370 (spec ids, the next pin slice), #418 (S375 polish).
+Done 2026-12-05 (PR #423, rebase): every HOST-F id #364 listed is pinned by a test that can fail, with its // HOST-F trace line. Builder Claude, reviewer Codex, 2 rounds (r1 2/0, r2 0/0 approve; rollback clause accepted as (part) per host TECHNICAL 6.6/9.4). In flight 05:45-09:25 UTC.
