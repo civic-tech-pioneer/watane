@@ -254,6 +254,7 @@ rule `wit`. Type items are allowed and ignored.
 |---|---|---|---|
 | import | `watane:host/state@0.1.0` | private storage | `Storage` |
 | import | `watane:host/caller@0.1.0` | the caller (`identity`, step 11, host 19) | none |
+| import | `watane:host/picked-folder@0.1.0` (P16) | checked operations below a host-made root; no path in mod.toml | `PickedFolder` |
 | import | `watane:host/followed-keys@0.1.0` (P16) | followed public keys, optional bases and compromised flags | `FollowedKeys` |
 | import | `watane:host/identity-sign@0.1.0` (P17) | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
 | import | `watane:host/manage@0.1.0` (step 10) | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
@@ -474,6 +475,7 @@ pub enum Grant {
     ClaudeCodeShell,                              // step 11 (W38): import watane:host/claude-code-shell
     FollowedKeys,                                 // P16: import watane:host/followed-keys
     IdentitySign,                                 // P17: import watane:host/identity-sign
+    PickedFolder,                                 // P16: import watane:host/picked-folder
 }
 ```
 
@@ -481,7 +483,7 @@ pub enum Grant {
   and `interface.package() == provider.slug`. `Deserialize` checks it
   (through a private `RawGrant`, whose `rename_all` is the same).
 - Order: `Storage`, `Http`, `Call`, `Subscribe`, `Manage`, `ClaudeCode`,
-  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`; then host or interface text; then publisher, with local
+  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`; then host or interface text; then publisher, with local
   first. The new variants are last, in that order, so every grant list that
   a release of an earlier step carries keeps its order and its bytes.
 - JSON form, one per kind:
@@ -493,12 +495,13 @@ pub enum Grant {
   `{"kind":"claude-code"}` and `{"kind":"claude-code-shell"}` (step 11; the
   serde attribute is `rename_all = "kebab-case"`, which gives the older kinds
   the same text as `lowercase` did and these two their hyphen).
+- P16 folder JSON form: `{"kind":"picked-folder"}`. `PickedFolder` is derived only from the WIT import, with no mod.toml path or field.
 - P16 JSON form: `{"kind":"followed-keys"}`. The existing `Http { host }` JSON stays unchanged.
 - P17 JSON form: `{"kind":"identity-sign"}`.
 - Text form (`Display`, for logs and errors, not consent words):
   `storage`, `http <host>`, `call <interface> from <provider>`,
   `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
-  `claude-code-shell` (step 11), `followed-keys` (P16), and `identity-sign` (P17).
+  `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), and `picked-folder` (P16).
 - (step 4) `Grant::same_authority(&self, other) -> bool`: equal after
   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
 
@@ -724,6 +727,7 @@ grant   = [0] / [1, host: tstr]
         / [6]                                    ; step 11: ClaudeCodeShell
         / [7]                                    ; P16: FollowedKeys
         / [8]                                    ; P17: IdentitySign
+        / [9]                                    ; P16: PickedFolder; [8] is P17 IdentitySign
 ```
 
 `Release::decode(bytes)` refuses: more than `MAX_RELEASE_BYTES`; anything
@@ -732,9 +736,9 @@ section 3 or 4.2; `offers`, `events` or `grants` not strictly ascending; an
 offer or event whose package is not `mods:<slug>@<version>` of the
 release; a grant whose interface is not `mods:` of another slug; a `null`
 publisher in a grant (`ReleaseError::LocalProvider`); more than 32 offers,
-32 events or 86 grants (1 storage, 16 hosts, 32 calls, 32
+32 events or 87 grants (1 storage, 16 hosts, 32 calls, 32
 subscriptions, 1 manage, 1 each of `ClaudeCode` and `ClaudeCodeShell`,
-1 `FollowedKeys` and 1 `IdentitySign`); bytes that differ from `encode` of the result
+1 `FollowedKeys`, 1 `IdentitySign` and 1 `PickedFolder`); bytes that differ from `encode` of the result
 (`ReleaseError::NotCanonical`, which also covers trailing bytes,
 indefinite lengths and long heads).
 
@@ -1011,11 +1015,12 @@ expected value.
 | `compatible` | the table of 5.2 | the table |
 | `mod_toml`, `deps_json` | schema, limits, unknown keys (A8), canonical write | literal texts |
 | `grant_manage` (step 10) | A30: the world of A30 gives `World::manage` true and grants `[storage, manage]`; `{"kind":"manage"}` and the text `manage` both ways; `Manage` sorts after a `Subscribe`; `same_authority(Manage, Manage)`; A31: the release of a mod with `[storage, manage]` encodes its grants as `828100 8104` and decodes back; a release whose grants hold `[4]` before a `[3, ...]` is refused as not ascending | the table of 4.5; literal JSON, text and hex written by hand |
-| `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and P17’s 86-grant limit | literal JSON, WIT and CBOR |
-| `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 86 accepted and 87 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `import`. | literal WIT, JSON and CBOR |
+| `p16_picked_folder::{grant_has_literal_json_and_text, release_tag_nine_round_trips, import_derives_grant_without_a_path_field}` | a temporary WIT import derives `PickedFolder`; JSON/text/order and CBOR `[9]`; release limit is 87 | literal WIT, JSON and CBOR |
+| `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 87-grant limit | literal JSON, WIT and CBOR |
+| `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 87 accepted and 88 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `import`. | literal WIT, JSON and CBOR |
 | `grant_claude_code` (step 11) | A32 (each world also with a page and an export of its own, so it has a logic part, 4.6): a world that imports `watane:host/state@0.1.0`, `claude-code@0.1.0` and `claude-session@0.1.0` gives grants exactly `[storage, claude-code]`; one that imports `state`, `claude-code-shell@0.1.0` and `claude-types@0.1.0` gives `[storage, claude-code-shell]`; one that imports `state` and both gives both; `{"kind":"claude-code"}`, `{"kind":"claude-code-shell"}` and the texts `claude-code`, `claude-code-shell` both ways; `ClaudeCode` sorts after `Manage` and before `ClaudeCodeShell`; `same_authority` of each with itself, and not with the other | the table of 4.5; literal JSON and text written by hand |
 | `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): one world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no `https-stream` or `outgoing-handler` import is refused with rule `http`; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
-| `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 86 grants are accepted and 87 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
+| `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 87 grants are accepted and 88 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
 | `mod_toml_main` (W36) | A28, A29: `main = true` with a page gives `Mod::main()` true; absent gives false; `main = "yes"` and `main = true` without `ui/index.html` give the exact messages of 4.2 | literal texts |
 | `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; `release_golden` and every existing golden fixture are unchanged (the release schema has no field for the mark) | literal texts |
 | `mod_toml_repository` (step 6) | accepted: `https://github.com/alice/reading-list`, `https://git.example.org:8443/a/b-c.d_e~f%20`, `https://h`, a 256-byte URL; refused, with the exact message of 4.2: `http://github.com/a/b`, `https://user@github.com/a/b`, `https://user:pw@h/x`, `https://`, `https:///a`, a 257-byte URL, `https://h/a b`, `https://h/a?b=c`, `https://h/#x`, a non-string value; `Mod::repository()` gives the text back; a package of a mod with `repository` unpacks and reads it back | literal texts |

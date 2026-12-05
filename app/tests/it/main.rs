@@ -10,6 +10,7 @@ mod build_on;
 mod channels;
 mod find;
 mod fixtures;
+mod folder;
 mod gui_isolation;
 mod gui_shell;
 mod identity;

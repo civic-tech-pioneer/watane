@@ -65,6 +65,8 @@ pub enum Request {
         target: Target,
         grant: Option<GrantLine>,
         users: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        folder_files: bool,
     },
     Read {
         asked_by: Asker,
@@ -206,6 +208,8 @@ pub struct GrantLine {
     pub text: String,
     pub granted: bool,
     pub new: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked_folder: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
@@ -225,6 +229,8 @@ pub enum GrantKind {
     FollowedKeys,
     #[serde(rename = "identity-sign")]
     IdentitySign,
+    #[serde(rename = "picked-folder")]
+    PickedFolder,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

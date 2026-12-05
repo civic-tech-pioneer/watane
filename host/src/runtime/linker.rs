@@ -141,6 +141,7 @@ pub(super) fn linker(
         }
     }
     link_identity_sign(&mut linker, engine, &ty)?;
+    link_picked_folder(&mut linker, engine, &ty)?;
     if m.world().manage
         && let Some(import) = ty.get_import(engine, crate::manage::MANAGE)
     {
@@ -440,6 +441,7 @@ pub(super) fn store(
         outbox: Vec::new(),
         manages: Vec::new(),
         invocation,
+        folder_budget: crate::picked_folder::OperationBudget::default(),
     };
     let mut store = Store::new(engine, ctx);
     store.limiter(|ctx| &mut ctx.limiter);
@@ -593,4 +595,112 @@ fn identity_sign(
             .sign(ask(), still_granted)
             .map(|signed| json!({"asker": signed.asker, "signature": signed.signature.to_vec()})),
     )
+}
+
+/// The P16 checked folder interface (TECHNICAL 6.13).
+fn link_picked_folder(
+    linker: &mut Linker<Ctx>,
+    engine: &Engine,
+    ty: &wasmtime::component::types::Component,
+) -> wasmtime::Result<()> {
+    const NAME: &str = "watane:host/picked-folder@0.1.0";
+    let Some(import) = ty.get_import(engine, NAME) else {
+        return Ok(());
+    };
+    let ComponentItem::ComponentInstance(instance) = import.ty else {
+        return Err(HostError::Internal("picked-folder is not an interface".into()).into());
+    };
+    let mut interface = linker.instance(NAME)?;
+    for (name, item) in instance.exports(engine) {
+        if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+            continue;
+        }
+        let function = name.to_owned();
+        interface.func_new(name, move |mut ctx, ty, values, results| {
+            use serde_json::{Value, json};
+            let inv = ctx.data().invocation.clone();
+            inv.granted(&watane_pkg::Grant::PickedFolder, "picked-folder")?;
+            let args = ty
+                .params()
+                .zip(values)
+                .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
+                .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+            let value = if let Some(fake) = inv
+                .chain
+                .fakes
+                .as_ref()
+                .and_then(|f| f.get("watane:host/picked-folder"))
+                .and_then(|f| f.get(&function))
+            {
+                fake.clone()
+            } else {
+                let binding = inv
+                    .chain
+                    .host
+                    .catalog
+                    .lock()
+                    .expect("catalog lock poisoned")
+                    .mods
+                    .iter()
+                    .find(|m| m.local == inv.local && m.identity == inv.identity)
+                    .and_then(|m| m.folder_binding.clone())
+                    .ok_or_else(|| HostError::Internal("granted folder has no binding".into()))?;
+                let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
+                    .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
+                let root = store.root(&binding);
+                let budget_ok = ctx.data_mut().folder_budget.charge().is_ok();
+                let string = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
+                let result = if budget_ok {
+                    root.and_then(|root| match function.as_str() {
+                        "list" => root.list(string("path")).map(|names| json!(names)),
+                        "read" => root.read(string("path")).map(|bytes| json!(bytes)),
+                        "write" => {
+                            let bytes = args
+                                .get("bytes")
+                                .and_then(Value::as_array)
+                                .map(|items| {
+                                    items
+                                        .iter()
+                                        .filter_map(|v| {
+                                            v.as_u64().and_then(|n| u8::try_from(n).ok())
+                                        })
+                                        .collect::<Vec<_>>()
+                                })
+                                .unwrap_or_default();
+                            root.write(string("path"), &bytes).map(|()| Value::Null)
+                        }
+                        "remove" => root.remove(string("path")).map(|()| Value::Null),
+                        "rename" => root
+                            .rename(string("from"), string("to"))
+                            .map(|()| Value::Null),
+                        _ => Err(crate::picked_folder::StoreError::BadPath),
+                    })
+                } else {
+                    Err(crate::picked_folder::StoreError::TooLarge)
+                };
+                match result {
+                    Ok(value) => json!({"ok": value}),
+                    Err(error) => json!({"err": folder_error(&error)}),
+                }
+            };
+            for (result_ty, result) in ty.results().zip(results) {
+                *result = super::json::decode(&result_ty, &value, "$")?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+fn folder_error(error: &crate::picked_folder::StoreError) -> &'static str {
+    use crate::picked_folder::StoreError as E;
+    match error {
+        E::BadPath => "bad-path",
+        E::OutsideRoot => "outside-root",
+        E::NotFound => "not-found",
+        E::NotRegular => "not-regular",
+        E::TooLarge => "too-large",
+        E::Exists => "exists",
+        E::NotEmpty => "not-empty",
+        E::Io(_) => "io",
+    }
 }

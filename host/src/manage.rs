@@ -99,6 +99,7 @@ pub(crate) fn grant_json(grant: &Grant) -> Value {
         Grant::ClaudeCodeShell => json!("claude-code-shell"),
         Grant::FollowedKeys => json!("followed-keys"),
         Grant::IdentitySign => json!("identity-sign"),
+        Grant::PickedFolder => json!("picked-folder"),
         Grant::Http { host } => json!({"http": host.as_str()}),
         Grant::Call {
             interface,
@@ -134,6 +135,7 @@ fn grant_from(value: &Value) -> Result<Grant, String> {
         Value::String(s) if s == "claude-code-shell" => Ok(Grant::ClaudeCodeShell),
         Value::String(s) if s == "followed-keys" => Ok(Grant::FollowedKeys),
         Value::String(s) if s == "identity-sign" => Ok(Grant::IdentitySign),
+        Value::String(s) if s == "picked-folder" => Ok(Grant::PickedFolder),
         Value::Object(map) if map.len() == 1 => {
             let (case, payload) = map
                 .iter()
@@ -428,6 +430,12 @@ impl Host {
             }
             "request-grant" => {
                 let grant = grant()?;
+                if grant == Grant::PickedFolder {
+                    return Err(failure(
+                        "not_declared",
+                        "picked-folder requires the native give-back switch",
+                    ));
+                }
                 if declared(&grant)? {
                     return Err(failure("bad_request", format!("{grant} is granted")));
                 }

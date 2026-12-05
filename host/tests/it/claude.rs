@@ -349,6 +349,8 @@ fn ac6_the_settings_hold_the_protected_paths_the_protected_reads_and_no_unsandbo
         "log/**",
         "net/**",
         "state/**",
+        "folders",
+        "folders/**",
         "installed.json",
         "toolsets.json",
     ]

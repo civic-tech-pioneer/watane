@@ -53,7 +53,7 @@ fn ac3_agent_grants_must_ascend_once() {
 }
 
 #[test]
-fn ac3_limit_is_86_grants() {
+fn ac3_limit_is_87_grants() {
     let list = |n: usize| {
         let mut body = vec![0x98, n as u8];
         for i in 0..n {
@@ -63,12 +63,12 @@ fn ac3_limit_is_86_grants() {
         }
         with_grants(&body)
     };
-    let r = Release::decode(&list(86)).unwrap();
-    assert_eq!(r.grants.len(), 86);
-    let e = Release::decode(&list(87)).unwrap_err();
+    let r = Release::decode(&list(87)).unwrap();
+    assert_eq!(r.grants.len(), 87);
+    let e = Release::decode(&list(88)).unwrap_err();
     assert!(
         e.to_string()
-            .contains("grants: expected an array of at most 86"),
+            .contains("grants: expected an array of at most 87"),
         "{e}"
     );
 }

@@ -28,6 +28,8 @@ pub(crate) struct ModView {
     pub derived_from: Option<String>,
     pub derived_from_label: Option<String>,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked_folder: Option<String>,
     pub grants: Vec<GrantLine>,
     pub consents: Vec<crate::consent::ConsentLine>,
     pub judge: Option<JudgeView>,
@@ -525,6 +527,7 @@ impl Core {
             package: m.package.to_string(),
             derived_from: m.origin.map(|r| r.to_string()),
             error: m.error,
+            picked_folder: m.picked_folder.as_ref().map(|p| p.display().to_string()),
             consents,
             grants: m
                 .grants
@@ -537,6 +540,10 @@ impl Core {
                         g.granted,
                         false,
                     );
+                    if g.grant == Grant::PickedFolder {
+                        line.picked_folder =
+                            m.picked_folder.as_ref().map(|p| p.display().to_string());
+                    }
                     line.short = if m.binds.is_empty() {
                         words::grant_short(&g.grant, &self.parties, names)
                     } else {
@@ -681,7 +688,11 @@ impl Core {
             .ok_or_else(|| CmdError::new("not_found", "mod not found"))?;
         let grant = find_grant(&m.grants, key)?;
         if give {
-            self.host.grant(&local, &grant)?;
+            if grant == Grant::PickedFolder {
+                self.host.grant_folder(&local)?;
+            } else {
+                self.host.grant(&local, &grant)?;
+            }
         } else {
             self.host.revoke(&local, &grant)?;
         }
@@ -1993,6 +2004,7 @@ mod stage_d_more_tests {
                 derived_from: None,
                 derived_from_label: None,
                 error: None,
+                picked_folder: None,
                 grants: vec![],
                 notice: notice.map(str::to_string),
                 offer: offer.map(str::to_string),
