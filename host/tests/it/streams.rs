@@ -110,8 +110,9 @@ fn resume(host: &Arc<Host>, s: &TestStream) {
 }
 
 #[test]
-fn ac1_s48_a_failed_batch_is_redelivered_once_with_the_same_numbers_host_f_57() {
-    // HOST-F-57 (part): checks numbering from 1 and in-order delivery to one consumer, not the 256-item or 1 MiB batch caps.
+// HOST-F-57 (part): checks items are numbered from 1 and delivered in order to the one consumer, as the batches [1] then [1,2]; not the 256-item or 1 MiB batch caps (siblings check them).
+// HOST-F-58 (part): checks a failed batch is delivered once more with the same numbers and then taken; not the end `consumer-failed` after a second failure (a sibling checks it).
+fn ac1_s48_a_failed_batch_is_redelivered_once_with_the_same_numbers_host_f_57_host_f_58() {
     let env = Env::relay();
     let s = test_stream(&env.host);
     assert_eq!(s.id().len(), 32);
@@ -134,7 +135,56 @@ fn ac1_s48_a_failed_batch_is_redelivered_once_with_the_same_numbers_host_f_57() 
 }
 
 #[test]
-fn ac1_s48_a_second_failure_ends_the_stream_consumer_failed() {
+// HOST-F-57 (part): checks 256 items queued behind a deferred first item go out as one batch numbered 1 to 256; not the 1 MiB cap, numbering across batches or a retry (siblings).
+fn ac1_s48_a_batch_holds_at_most_256_items_host_f_57() {
+    let env = Env::relay();
+    let s = test_stream(&env.host);
+    defer_first(&env.host, &s, b"x");
+    for _ in 1..256 {
+        s.push(b"x").unwrap();
+    }
+    assert_eq!(s.push(b"x"), Err(StreamError::Full));
+    set_mode(&env.host, "taken");
+    resume(&env.host, &s);
+    wait_deliveries(&s, 2);
+    settle();
+    let all: Vec<u64> = (1..=256).collect();
+    assert_eq!(
+        deliveries(&s),
+        vec![
+            (vec![1], DeliveryAnswer::Deferred),
+            (all, DeliveryAnswer::Taken),
+        ]
+    );
+}
+
+#[test]
+// HOST-F-57 (part): checks a batch stops before 1 MiB and an item over 1 MiB goes alone, in order and numbered across batches; not the 256-item cap (a sibling checks it).
+fn ac1_s48_a_batch_holds_at_most_1_mib_and_at_least_one_item_host_f_57() {
+    let env = Env::relay();
+    let s = test_stream(&env.host);
+    defer_first(&env.host, &s, b"a");
+    s.push(&vec![b'b'; 600_000]).unwrap();
+    s.push(&vec![b'c'; 600_000]).unwrap();
+    s.push(&vec![b'd'; 1_100_000]).unwrap();
+    set_mode(&env.host, "taken");
+    resume(&env.host, &s);
+    wait_deliveries(&s, 4);
+    settle();
+    assert_eq!(
+        deliveries(&s),
+        vec![
+            (vec![1], DeliveryAnswer::Deferred),
+            (vec![1, 2], DeliveryAnswer::Taken),
+            (vec![3], DeliveryAnswer::Taken),
+            (vec![4], DeliveryAnswer::Taken),
+        ]
+    );
+}
+
+#[test]
+// HOST-F-58
+fn ac1_s48_a_second_failure_ends_the_stream_consumer_failed_host_f_58() {
     let env = Env::relay();
     let s = test_stream(&env.host);
     defer_first(&env.host, &s, b"a");
@@ -157,12 +207,8 @@ fn ac1_s48_a_second_failure_ends_the_stream_consumer_failed() {
 }
 
 #[test]
+// HOST-F-59 (part): checks a deferral keeps the batch, delivers nothing more until `resume`, then redelivers the same batch with the same numbers, two defers in a row do not end the stream; not the 5-minute backstop, the end of a stream that is deferred, or dropped writes of the deferring call (siblings check them).
 fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure_host_f_59() {
-    // HOST-F-59 (part): this test checks defer, resume, and dropped writes.
-    // r7.rs ac15_a_producer_end_waits_for_the_deferred_consumer_then_delivers_everything
-    // and ac15_the_consumers_cancel_still_drops_the_held_items check end and cancel.
-    // Sibling tests check the five-minute backstop's consumer-failed end.
-    // Unchecked: gone, lagging or consumer-failed while deferred drop held items.
     let env = Env::relay();
     let s = test_stream(&env.host);
     defer_first(&env.host, &s, b"a");
@@ -196,7 +242,8 @@ fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure_host_f_59() {
 }
 
 #[test]
-fn ac2_s49_a_stream_deferred_for_five_minutes_ends_consumer_failed() {
+// HOST-F-59 (part): checks on the test clock that a stream deferred 299 s is not ended and at 301 s ends `consumer-failed` for both sides; not a real 5 minutes, or the end of a stream that is deferred (siblings in r7.rs).
+fn ac2_s49_a_stream_deferred_for_five_minutes_ends_consumer_failed_host_f_59() {
     let env = Env::relay();
     let clock = TestClock::new();
     env.host.set_test_clock(clock.clone());
@@ -216,7 +263,9 @@ fn ac2_s49_a_stream_deferred_for_five_minutes_ends_consumer_failed() {
 }
 
 #[test]
-fn ac2_s49_a_deferred_calls_pushes_and_writes_are_gone() {
+// HOST-F-59 (part): checks the writes and pushes of a call that defers are dropped and the batch goes through whole after `resume`; not the 5-minute backstop or the end of a stream that is deferred (siblings check them).
+// HOST-F-63 (part): checks the stream pushes of a call that defers are dropped; not a failed call, timers, `claude` starts or the durable commit (siblings check the first three).
+fn ac2_s49_a_deferred_calls_pushes_and_writes_are_gone_host_f_59_host_f_63() {
     let env = Env::relay();
     let up = test_stream(&env.host);
     // `down`: relay is its producer and, as the top-level caller, its consumer.
@@ -269,8 +318,8 @@ fn ac2_s49_a_deferred_calls_pushes_and_writes_are_gone() {
 }
 
 #[test]
+// HOST-F-60 (part): checks the 257th one-byte push fails `full`, the stream is not ended at 9 s on the test clock and ends `lagging` at 11 s as the source reads it; not the 4 MiB limit or a deferring consumer (siblings), a real 10 s, or that the consumer side is told.
 fn ac3_s50_the_257th_push_is_full_and_the_lag_clock_ends_the_stream_host_f_60() {
-    // HOST-F-60 (part): checks the 256-item limit and lag clock; siblings check 4 MiB and a deferring consumer; notification of both sides remains unchecked here.
     let env = Env::relay();
     let clock = TestClock::new();
     env.host.set_test_clock(clock.clone());
@@ -292,7 +341,8 @@ fn ac3_s50_the_257th_push_is_full_and_the_lag_clock_ends_the_stream_host_f_60() 
 }
 
 #[test]
-fn ac3_s50_a_consumer_that_defers_is_never_lagging() {
+// HOST-F-60 (part): checks a consumer that defers is never ended `lagging` while the stream is full, also after `resume`; not the 256-item limit's lagging end (a sibling checks it).
+fn ac3_s50_a_consumer_that_defers_is_never_lagging_host_f_60() {
     let env = Env::relay();
     let clock = TestClock::new();
     env.host.set_test_clock(clock.clone());
@@ -315,7 +365,8 @@ fn ac3_s50_a_consumer_that_defers_is_never_lagging() {
 }
 
 #[test]
-fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full() {
+// HOST-F-60 (part): checks a stream with 4 MiB in flight refuses a push `full`, an item over 4 MiB is `too-large` and a take makes room; not the 256-item limit or the lag clock (siblings).
+fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full_host_f_60() {
     let env = Env::relay();
     let s = env
         .host
@@ -332,8 +383,8 @@ fn ac4_s51_one_held_stream_holds_4_mib_less_one_and_the_stream_limit_is_full() {
 
 #[test]
 #[ignore = "slow: queues 128 MiB for one origin client"]
+// HOST-F-61 (part): checks the 128 MiB cap of one origin client refuses a push of 64 bytes with `full` that the 33rd stream's own 4 MiB would take, and a take makes room; not the 512 MiB host cap or the 16 MiB page connection (siblings).
 fn ac4_s51_the_origin_clients_128_mib_refuses_a_push_the_stream_would_take_host_f_61() {
-    // HOST-F-61 (part): checks this limit, not the 512 MiB host cap or 16 MiB page connection.
     let env = Env::relay();
     let held: Vec<TestStream> = (0..33)
         .map(|_| {
@@ -355,8 +406,8 @@ fn ac4_s51_the_origin_clients_128_mib_refuses_a_push_the_stream_would_take_host_
 
 #[test]
 #[ignore = "slow: queues 512 MiB for the host"]
+// HOST-F-61 (part): checks the 512 MiB cap of the host refuses a push of 4 KiB with `full` for a fifth origin client while 64 bytes still fit; not the 128 MiB origin cap or the 16 MiB page connection (siblings).
 fn ac4_s51_the_hosts_512_mib_refuses_a_push_host_f_61() {
-    // HOST-F-61 (part): checks this limit, not the 128 MiB origin cap or 16 MiB page connection.
     let env = Env::relay();
     let mut streams = vec![];
     for origin in ["o1", "o2", "o3", "o4"] {
@@ -558,7 +609,8 @@ impl Channel {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids() {
+// HOST-F-62 (part): checks a channel message that names another connection's id is answered `bad_request`; not the delivery of streams, the queue or the close (siblings).
+async fn ac85_bad_channel_calls_receive_bad_request_for_their_ids_host_f_62() {
     let served = serve_pending_agent().await;
     let mut first = Channel::open(&served).await;
     let second = Channel::open(&served).await;
@@ -873,7 +925,9 @@ async fn ac85_the_profile_manager_lease_ends_after_30_minutes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id() {
+// HOST-F-62 (part): checks the first message gives a 32 hex connection id, a stream opened on the socket delivers its items and end to that page, an ordinary `/call` gets `not-yours` and a `connection` field in it is `bad_request` (also another connection's id), and a closed channel ends its streams `gone`; not the lossless queue under load or a channel message naming another connection (siblings).
+// HOST-F-65 (part): checks an ordinary `/call` body with a field `caller` is refused 400; not the identities themselves (siblings in requests.rs).
+async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id_host_f_62_host_f_65() {
     let w = serve_relay().await;
     let mut page = Channel::open(&w).await;
     let opened = page.call("api.open", json!(null)).await;
@@ -939,6 +993,39 @@ async fn ac5_s52_a_page_is_a_consumer_through_its_connection_id() {
     w.served.shutdown().await;
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+// HOST-F-62 (part): checks the queue of one connection keeps 20 items pushed while the page reads nothing, in order and numbered from 1; not the 16 MiB end of a queue that is not read (a sibling checks it).
+async fn ac5_s52_a_connections_queue_keeps_every_item_in_order_host_f_62() {
+    let w = serve_relay().await;
+    let mut page = Channel::open(&w).await;
+    let opened = page.call("api.open", json!(null)).await;
+    let s = opened["value"]["ok"].as_str().unwrap().to_owned();
+    for i in 1..=20 {
+        let pushed = w
+            .call("api.push", json!({"s": s, "text": format!("m{i}")}), None)
+            .await;
+        assert_eq!(pushed, json!({"value": {"ok": null}}));
+    }
+    let mut got: Vec<(u64, String)> = vec![];
+    while got.len() < 20 {
+        let m = tokio::time::timeout(Duration::from_secs(10), page.next())
+            .await
+            .expect("an item of the queue never arrived");
+        assert_eq!(m["type"], "stream");
+        assert_eq!(m["stream"], s);
+        for item in m["items"].as_array().unwrap() {
+            got.push((
+                item["seq"].as_u64().unwrap(),
+                item["body"].as_str().unwrap().to_owned(),
+            ));
+        }
+    }
+    let expected: Vec<(u64, String)> = (1..=20).map(|i| (i, format!("m{i}"))).collect();
+    assert_eq!(got, expected);
+    drop(page);
+    w.served.shutdown().await;
+}
+
 pub(crate) async fn wait_async(what: &'static str, check: impl Fn() -> bool + Send + 'static) {
     tokio::task::spawn_blocking(move || wait(what, Duration::from_secs(15), check))
         .await
@@ -962,7 +1049,8 @@ async fn page_call_bounded<T: Send + 'static>(
 }
 
 #[tokio::test]
-async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging() {
+// HOST-F-60 (part): checks a page consumer that stops reading gets `full` pushes and its stream ends `lagging` at 11 s on the test clock as the producer reads it; not the 256-item or 4 MiB limit, a real 10 s, or that the page is told.
+async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging_host_f_60() {
     let w = serve_relay().await;
     let clock = TestClock::new();
     w.host().set_test_clock(clock.clone());
@@ -1029,8 +1117,8 @@ async fn ac3_s50_a_page_that_takes_a_few_items_and_stops_ends_lagging() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+// HOST-F-61 (part): checks a page connection that reads nothing past 16 MiB ends and each of its 8 streams ends `lagging` as the producer reads it; not the 128 MiB origin or 512 MiB host cap (siblings).
 async fn ac4_s51_a_page_connection_past_16_mib_ends_and_its_streams_end_lagging_host_f_61() {
-    // HOST-F-61 (part): checks the 16 MiB page connection, not the 128 MiB origin or 512 MiB host cap.
     let w = serve_relay().await;
     let mut page = Channel::open(&w).await;
     let mut ids = vec![];
@@ -1468,7 +1556,8 @@ fn ac10_close_with_a_host_only_outcome_ends_failed() {
 }
 
 #[test]
-fn ac10_a_pushed_item_is_dropped_with_its_chain_when_the_front_mod_fails() {
+// HOST-F-63 (part): checks a push made by a nested call of a chain whose top-level call fails reaches no consumer; not timers, `claude` starts, stream opens, defer or the durable commit (siblings check the first three).
+fn ac10_a_pushed_item_is_dropped_with_its_chain_when_the_front_mod_fails_host_f_63() {
     let env = Env::relay();
     set_mode(&env.host, "taken");
     let s = call_as(
