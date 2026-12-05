@@ -1,0 +1,2 @@
+name = "item-loud"
+summary = "S383 item-loud fixture: emits an event, then its answer fails."
