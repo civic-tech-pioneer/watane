@@ -471,7 +471,7 @@ async fn ac7_no_device_access_and_fresh_instance_host_f_6() {
     }
 }
 #[tokio::test]
-// HOST-F-20 (part): checks the code, status and JSON of each call error; not the codes of host errors, which siblings check.
+// HOST-F-20 (part): checks the code, status and JSON of each call error; not the codes of host errors, which a sibling checks.
 async fn ac9_call_errors_and_json_statuses_host_f_20() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["counter", "hello"]);

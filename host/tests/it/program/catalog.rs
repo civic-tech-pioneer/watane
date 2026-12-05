@@ -101,7 +101,8 @@ fn ac3_unchanged_keeps_generation_one_byte_updates_package() {
 }
 
 #[test]
-fn ac4_package_errors_name_input_and_leave_no_staging() {
+// HOST-F-20 (part): checks that an invalid package fails `invalid_mod` and the error names the input and the cause; not call errors, which a sibling checks.
+fn ac4_package_errors_name_input_and_leave_no_staging_host_f_20() {
     for symlink in [false].into_iter().chain(cfg!(unix).then_some(true)) {
         let folder = page();
         if symlink {
@@ -412,7 +413,7 @@ mod participant {
         assert_eq!(fs::read_dir(dir.path().join("mods")).unwrap().count(), 0);
     }
     #[test]
-    // HOST-F-21 (part): checks a mod with no part; not a mod with more than one part or an import outside its world, which a sibling checks.
+    // HOST-F-21 (part): checks a mod with no part; not an import outside its world, which a sibling checks, or a mod with more than one page or logic part.
     // HOST-F-24 (part): checks that a call cycle is refused in a plan and names its path; not a collect cycle, which `collect.rs` checks.
     fn ac3_s12a_plan_rejects_cycle_and_empty_host_f_21_host_f_24() {
         let (_dir, host) = home(Fake::default().into());

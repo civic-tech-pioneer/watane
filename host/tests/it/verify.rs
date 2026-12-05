@@ -96,7 +96,8 @@ fn ac1_the_same_release_twice_in_one_plan_is_refused_host_f_41() {
 
 #[test]
 // HOST-F-40 (part): checks the `package_hash` check, the `mismatch` check for a summary, a slug and a version, and that a changed entry fails to decode; not the `kind` and `release_body` checks, which a sibling checks.
-fn ac2_changed_package_entry_and_summary_are_refused_host_f_40() {
+// HOST-F-20 (part): checks that a verify failure has the code `verify`, the check by name and a message that names the cause; not other host errors or call errors, which siblings check.
+fn ac2_changed_package_entry_and_summary_are_refused_host_f_20_host_f_40() {
     let log_dir = tempfile::tempdir().unwrap();
     let log = Log::open(&log_dir.path().join("log")).unwrap();
     let (package, mut body) = release();
