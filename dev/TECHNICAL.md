@@ -1413,6 +1413,7 @@ into `warnings` (a local provider's prefixed with `<slug>: `): `ok`, the exit
 status and `next` do not change. There is no warning when a file failed to
 parse or to open its harness (the step set is then unknown) or when
 `logic.wasm` cannot be read.
+Known limit: a run that fails on a contract error reports that error, and the uncovered-export warning shows on the next run once the contract passes (S388 r2 F2.1; carry-through is issue #428).
 
 Call imports are answered by the file's fakes; a missing fake fails the
 step with `trap` and `no fake`. Delivery invokes only subscription exports;
