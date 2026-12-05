@@ -23,8 +23,10 @@ statements. It gives every reader the one strict rule to verify them.
   Moving bytes is `dist`.
 - **Never a reader of meaning.** The body is opaque bytes. `pkg` and `dist`
   own the bodies; `dist` decides which kinds exist.
-- **Never a general signing oracle.** The only way to sign is to append a
-  statement to the own channel. The secret key never leaves `log`, except
+- **Never a general signing oracle.** The only ways to sign are to append a
+  statement to the own channel or, under the human's 2026-12-04 choice A,
+  make one app-confirmed P17 signature in the fixed mod-sign domain. The key
+  stays in `log`; there is no arbitrary raw-message signer for mods. The secret key never leaves `log`, except
   encrypted in a backup.
 - **Never the place that asks.** `log` does not ask for confirmation. Its
   caller (`dist`) asks the app before each append (F-AGENT-4, W13).
