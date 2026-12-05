@@ -404,6 +404,8 @@ impl Harness {
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
     /// Invoke a subscription export as mod:<provider slug>, using its short interface name.
     pub fn deliver(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
+    /// P17: the asks that the `identity-sign` fake received, in call order.
+    pub fn identity_sign_asks(&self) -> Vec<IdentitySignAsk>;
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome { pub value: Value, pub events: Vec<EventRecord>, pub manages: Vec<ManageRecord> /* step 10 */,
