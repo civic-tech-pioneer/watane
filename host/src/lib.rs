@@ -23,6 +23,7 @@ mod home;
 mod identity_sign;
 mod manage;
 mod pages;
+pub mod picked_folder;
 mod runtime;
 mod server;
 mod state;

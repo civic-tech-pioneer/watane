@@ -34,3 +34,5 @@ mod runtime;
 mod scripted_preview;
 mod streams;
 mod verify;
+
+mod folder_store;
