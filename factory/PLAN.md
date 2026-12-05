@@ -16,6 +16,13 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S383 watane upkeep: host ids pinned (upkeep lane)
+Sketched 2026-12-05 05:45 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S381 Claude, S382 Codex), reviewer Codex. Issue: #364 (core).
+1. #364: each HOST-F id the issue lists is named by a test beside the assertion that checks it, in the `host_f_<n>` form, and the line above that test carries the id in the spec's own form (`// HOST-F-<n>`, or `// HOST-F-<n> (part): <what is checked; what is not>`), because `spec-trace.sh` reads only that form; a sibling test that covers the rest of a part id names it too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #364.
+2. The pin bar of S370 r1 holds: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin), and no clause claims a check the test does not make. `spec-trace.sh --open` on the slice's head lists no HOST-F id.
+- Touches: host/tests/ (names, comment lines, an assertion or a small test where a pin needs one), host/src only for a test seam, host/AGENTS.md (the trace form). Interfaces: none change. Not net/ (S367 held), not spec/ or any TECHNICAL.md beyond a test-plan citation.
+- Leaves out: #370 (spec ids, the next pin slice), #418 (S375 polish).
+
 ### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
 Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
 1. When a dial to a machine meets another node at one of its known addresses (the identity check fails), that address is dropped from the machine's `addrs` and from `book.json`. The next direct dial to the machine no longer meets the squatter. NET-F-27, the narrowing part.
