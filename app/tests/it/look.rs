@@ -153,7 +153,8 @@ fn ac3_order_badges_filters_and_monogram_app_f_3_app_f_68() {
 // APP-F-77 (part): checks that a grant shows its short words with the exact words as title and a switch that calls grant_withdraw; not the provider names or a real window.
 // APP-F-78 (part): checks the installed note and the selected tile after each install command and no note after an external refresh; not an install through Find in a real window.
 // APP-F-22 (part): checks the `<publisher or local> · <version>` line under a tile's name; not grants, page origin or package id.
-fn ac2_ac3_ac4_ac5_ac6_ac7_page_rendering_and_commands_app_f_3_app_f_63_app_f_67_app_f_68_app_f_77_app_f_78_app_f_22()
+// APP-F-37 (part): checks that the Updates card of a failed read keeps the complete cause (`Cause: whole: nested cause`), that a compromised card leads with `<name>'s channel is compromised`, explains it, asks for a new link and keeps `Last read failed: <cause>`, and that a failed index's cause shows whole; not the followed-channel rows, the busy buttons or how the index cause is worded.
+fn ac2_ac3_ac4_ac5_ac6_ac7_page_rendering_and_commands_app_f_3_app_f_63_app_f_67_app_f_68_app_f_77_app_f_78_app_f_22_app_f_37()
  {
     let result = std::process::Command::new("node")
         .args(["tests/support/manager_dom.mjs", "look"])
