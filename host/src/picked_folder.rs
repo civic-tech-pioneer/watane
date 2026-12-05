@@ -620,6 +620,7 @@ mod windows_store {
     #[derive(Debug)]
     pub struct FolderStore {
         parent: PathBuf,
+        parent_file: fs::File,
     }
     impl FolderStore {
         pub fn new(home: &Path) -> Result<Self, StoreError> {
@@ -627,8 +628,11 @@ mod windows_store {
             if !parent.exists() {
                 win::create_dir(&parent).map_err(map)?;
             }
-            win::private_dir(&parent).map_err(|_| StoreError::OutsideRoot)?;
-            Ok(Self { parent })
+            let parent_file = win::private_dir(&parent).map_err(|_| StoreError::OutsideRoot)?;
+            Ok(Self {
+                parent,
+                parent_file,
+            })
         }
         pub fn create(&self) -> Result<FolderBinding, StoreError> {
             for _ in 0..8 {
@@ -662,18 +666,30 @@ mod windows_store {
             if win::file_id(&file).map_err(map)? != (binding.device, binding.inode) {
                 return Err(StoreError::OutsideRoot);
             }
-            Ok(FolderRoot { path })
+            Ok(FolderRoot {
+                path,
+                _parent_file: self.parent_file.try_clone().map_err(map)?,
+                root_file: file,
+            })
         }
         pub fn delete(&self, binding: &FolderBinding) -> Result<(), StoreError> {
             let root = self.root(binding)?;
             root.purge()?;
             self.root(binding)?;
-            fs::remove_dir(&root.path).map_err(map)
+            let path = root.path.clone();
+            drop(root);
+            fs::remove_dir(path).map_err(map)
         }
     }
     #[derive(Debug)]
     pub struct FolderRoot {
         path: PathBuf,
+        _parent_file: fs::File,
+        root_file: fs::File,
+    }
+    struct CheckedPath {
+        path: PathBuf,
+        _guards: Vec<fs::File>,
     }
     impl FolderRoot {
         fn checked(
@@ -681,9 +697,10 @@ mod windows_store {
             path: &str,
             list_root: bool,
             create: bool,
-        ) -> Result<PathBuf, StoreError> {
+        ) -> Result<CheckedPath, StoreError> {
             let parts = components(path, list_root)?;
             let mut current = self.path.clone();
+            let mut guards = Vec::new();
             for (index, part) in parts.iter().enumerate() {
                 current.push(part);
                 if index + 1 == parts.len() {
@@ -697,8 +714,12 @@ mod windows_store {
                     return Err(StoreError::OutsideRoot);
                 }
                 win::check_owner_only(&file).map_err(|_| StoreError::OutsideRoot)?;
+                guards.push(file);
             }
-            Ok(current)
+            Ok(CheckedPath {
+                path: current,
+                _guards: guards,
+            })
         }
         fn regular(path: &Path) -> Result<fs::File, StoreError> {
             let file = win::open_path(path, false).map_err(map)?;
@@ -712,7 +733,7 @@ mod windows_store {
         }
         pub fn read(&self, path: &str) -> Result<Vec<u8>, StoreError> {
             let path = self.checked(path, false, false)?;
-            let mut file = Self::regular(&path)?;
+            let mut file = Self::regular(&path.path)?;
             if file.metadata().map_err(map)?.len() > MAX_OPERATION_BYTES as u64 {
                 return Err(StoreError::TooLarge);
             }
@@ -727,13 +748,13 @@ mod windows_store {
         }
         pub fn list(&self, path: &str) -> Result<Vec<String>, StoreError> {
             let path = self.checked(path, true, false)?;
-            let file = win::open_path(&path, false).map_err(map)?;
+            let file = win::open_path(&path.path, false).map_err(map)?;
             if !matches!(win::kind(&file).map_err(map)?, win::FileKind::Directory) {
                 return Err(StoreError::NotRegular);
             }
             let mut names = Vec::new();
             let mut bytes = 0;
-            for entry in fs::read_dir(path).map_err(map)? {
+            for entry in fs::read_dir(&path.path).map_err(map)? {
                 let name = entry
                     .map_err(map)?
                     .file_name()
@@ -750,9 +771,14 @@ mod windows_store {
         }
         fn usage(&self) -> Result<Usage, StoreError> {
             let mut usage = Usage::default();
-            let mut stack = vec![(self.path.clone(), 0)];
-            while let Some((dir, depth)) = stack.pop() {
-                for entry in fs::read_dir(dir).map_err(map)? {
+            let mut guards = Vec::new();
+            let mut stack = vec![(
+                self.path.clone(),
+                self.root_file.try_clone().map_err(map)?,
+                0,
+            )];
+            while let Some((dir, _guard, depth)) = stack.pop() {
+                for entry in fs::read_dir(&dir).map_err(map)? {
                     let path = entry.map_err(map)?.path();
                     usage.entries += 1;
                     if usage.entries > MAX_ENTRIES {
@@ -761,7 +787,8 @@ mod windows_store {
                     let file = win::open_path(&path, false).map_err(map)?;
                     match win::kind(&file).map_err(map)? {
                         win::FileKind::Directory if depth < MAX_DEPTH => {
-                            stack.push((path, depth + 1))
+                            guards.push(file.try_clone().map_err(map)?);
+                            stack.push((path, file, depth + 1))
                         }
                         win::FileKind::Regular { links: 1 } => {
                             usage.bytes = usage
@@ -783,7 +810,7 @@ mod windows_store {
                 return Err(StoreError::TooLarge);
             }
             let path = self.checked(path, false, true)?;
-            let (old, added) = match Self::regular(&path) {
+            let (old, added) = match Self::regular(&path.path) {
                 Ok(file) => (file.metadata().map_err(map)?.len(), 0),
                 Err(StoreError::NotFound) => (0, 1),
                 Err(error) => return Err(error),
@@ -792,7 +819,7 @@ mod windows_store {
             let mut random = [0u8; 16];
             getrandom::fill(&mut random)
                 .map_err(|e| StoreError::Io(std::io::Error::other(e.to_string())))?;
-            let temp = path.with_file_name(format!(
+            let temp = path.path.with_file_name(format!(
                 ".{}",
                 random
                     .iter()
@@ -803,7 +830,7 @@ mod windows_store {
             let result = file.write_all(bytes).map_err(map);
             drop(file);
             if result.is_ok() {
-                win::publish(&temp, &path, true).map_err(map)?;
+                win::publish(&temp, &path.path, true).map_err(map)?;
             } else {
                 let _ = fs::remove_file(&temp);
             }
@@ -811,32 +838,41 @@ mod windows_store {
         }
         pub fn remove(&self, path: &str) -> Result<(), StoreError> {
             let path = self.checked(path, false, false)?;
-            let file = win::open_path(&path, false).map_err(map)?;
-            match win::kind(&file).map_err(map)? {
-                win::FileKind::Directory => fs::remove_dir(path).map_err(map),
-                win::FileKind::Regular { links: 1 } => fs::remove_file(path).map_err(map),
+            let file = win::open_path(&path.path, false).map_err(map)?;
+            let kind = win::kind(&file).map_err(map)?;
+            drop(file);
+            match kind {
+                win::FileKind::Directory => fs::remove_dir(&path.path).map_err(map),
+                win::FileKind::Regular { links: 1 } => fs::remove_file(&path.path).map_err(map),
                 _ => Err(StoreError::NotRegular),
             }
         }
         pub fn rename(&self, from: &str, to: &str) -> Result<(), StoreError> {
             let src = self.checked(from, false, false)?;
             let dst = self.checked(to, false, false)?;
-            let file = win::open_path(&src, false).map_err(map)?;
+            let file = win::open_path(&src.path, false).map_err(map)?;
             if !matches!(
                 win::kind(&file).map_err(map)?,
                 win::FileKind::Directory | win::FileKind::Regular { links: 1 }
             ) {
                 return Err(StoreError::NotRegular);
             }
-            if dst.exists() {
+            if dst.path.exists() {
                 return Err(StoreError::Exists);
             }
-            fs::rename(src, dst).map_err(map)
+            drop(file);
+            fs::rename(&src.path, &dst.path).map_err(map)
         }
         fn purge(&self) -> Result<(), StoreError> {
-            let mut stack = vec![(self.path.clone(), false, 0)];
-            while let Some((dir, done, depth)) = stack.pop() {
+            let mut stack = vec![(
+                self.path.clone(),
+                Some(self.root_file.try_clone().map_err(map)?),
+                false,
+                0,
+            )];
+            while let Some((dir, guard, done, depth)) = stack.pop() {
                 if done {
+                    drop(guard);
                     if dir != self.path {
                         fs::remove_dir(dir).map_err(map)?;
                     }
@@ -845,16 +881,22 @@ mod windows_store {
                 if depth > MAX_DEPTH {
                     return Err(StoreError::TooLarge);
                 }
-                stack.push((dir.clone(), true, depth));
+                stack.push((dir.clone(), guard, true, depth));
                 for entry in fs::read_dir(&dir).map_err(map)? {
                     let path = entry.map_err(map)?.path();
                     let file = win::open_path(&path, false).map_err(map)?;
                     match win::kind(&file).map_err(map)? {
-                        win::FileKind::Directory => stack.push((path, false, depth + 1)),
+                        win::FileKind::Directory => {
+                            stack.push((path, Some(file), false, depth + 1))
+                        }
                         win::FileKind::Regular { links: 1 } => {
+                            drop(file);
                             fs::remove_file(path).map_err(map)?
                         }
-                        win::FileKind::ReparsePoint => fs::remove_file(path).map_err(map)?,
+                        win::FileKind::ReparsePoint => {
+                            drop(file);
+                            fs::remove_file(path).map_err(map)?
+                        }
                         _ => return Err(StoreError::NotRegular),
                     }
                 }
