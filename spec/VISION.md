@@ -23,7 +23,9 @@ Collective rationality has two routes:
 watane serves the implicit route. It is a narrow substrate: a runtime that
 connects mods through typed interfaces, safe installation of other people's
 work, and a way to find that work. The explicit route arrives later as mods
-on this substrate.
+on this substrate. watane stays a thin layer between the operating system and
+the mods: the mods do the work wherever they can, and watane adds only the
+general capabilities that mods cannot provide themselves.
 
 Two changes make this possible now. Agents bring the cost of software close
 to zero, so anyone can use software to express an intention. Isolated
