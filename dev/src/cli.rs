@@ -805,15 +805,15 @@ fn test_local(dir: &Path) -> Outcome {
             continue;
         }
         let mut tested = test(&provider);
-        if tested.ok {
-            for mut warning in std::mem::take(&mut tested.warnings) {
-                if provider != dir {
-                    warning.message = format!("{}: {}", deps::label(&provider), warning.message);
-                }
-                warnings.push(warning);
+        // Warnings of every mod tested so far stay, the failed one's too (#426 F1.1).
+        for mut warning in std::mem::take(&mut tested.warnings) {
+            if provider != dir {
+                warning.message = format!("{}: {}", deps::label(&provider), warning.message);
             }
+            warnings.push(warning);
         }
         if !tested.ok {
+            tested.warnings = warnings;
             if provider != dir {
                 let slug = deps::label(&provider);
                 let mut path = provider.display().to_string();
