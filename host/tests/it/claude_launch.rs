@@ -451,3 +451,27 @@ fn s57_without_the_grant_start_is_not_granted_host_f_66() {
     assert!(rig.log().is_empty(), "the program ran");
     assert!(!rig.home.path().join("scratch").exists());
 }
+
+/// S383 acceptance: the s57 pin withdraws `claude-code` before it withdraws `claude-code-shell`,
+/// so it cannot tell that the shell start checks its own grant. Here only `claude-code-shell` is
+/// withdrawn; `claude-code` stays granted.
+#[test]
+fn regress_s383_a_shell_start_without_only_the_shell_grant_is_not_granted() {
+    use watane_host::watane_pkg::Grant;
+    let rig = Rig::new(&[]);
+    let claude = crate::streams::local("claude");
+    rig.host().revoke(&claude, &Grant::ClaudeCodeShell).unwrap();
+    let shell = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true}}"#;
+    let e = rig
+        .call_as(
+            watane_host::Caller::Page,
+            "claude",
+            "api.start-shell",
+            json!({"launch": shell}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, watane_host::CallCode::NotGranted, "{e:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(rig.log().is_empty(), "the program ran");
+    assert!(!rig.home.path().join("scratch").exists());
+}
