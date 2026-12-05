@@ -1,0 +1,80 @@
+--- a/spec/FUNCTIONAL.md
++++ b/spec/FUNCTIONAL.md
+@@ -65,11 +65,13 @@
+ - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
+ - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
+ - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
+-- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a read of followed channels' public keys and locations, calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
++- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a read of followed channels' public keys and locations, a read of public files at followed members' approved locations (P21), calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
+ - **F-RUN-8** Each mod has private state. A failed call changes no state.
+ - **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
+ - **F-RUN-10** A network grant permits sending data to and receiving data from its named host under the host's method and destination checks. The plan and manager say that it can send data.
+ - **F-RUN-11** With its grant a mod reads and may share the public keys, optional locations and compromised flags of followed channels, including installed publishers. Withdrawal stops new reads, not retention of data already read. A preview gets fixture follows only.
++- **F-RUN-13** With a followed-read grant, a mod reads public bytes by GET beneath the current HTTPS base of a channel the person follows or has accepted an invitation from. The mod cannot choose a host or widen the base path. Withdrawal, unfollow and invitation removal stop new reads; a preview uses fixtures.
++- **F-NET-1** A followed-read request is limited to the approved member location, GET, response size and chain time; it does not follow redirects or carry credentials. A remote host’s bytes are untrusted.
+ - **F-RUN-12** With the identity-sign grant, a mod reads the own public key and asks for one signature over bytes and an ASCII purpose. Every signature needs a fresh yes in the app; the private key never reaches a mod. A withheld or withdrawn grant refuses the call. A preview has no real identity.
+ 
+ ### 2.3 Install (step 2)
+--- a/spec/TECHNICAL.md
++++ b/spec/TECHNICAL.md
+@@ -108,6 +108,7 @@
+ | import an interface of its own package | none: these are the events and collects that the mod sends |
+ | import `watane:host/caller` | none: always present |
+ | import `watane:host/followed-keys` (P16) | `FollowedKeys`; followed public keys, optional locations and compromised flags |
++| import `watane:host/followed-read` (P21) | `FollowedRead`; bounded GET beneath the current approved location of a followed or accepted-invitation channel |
+ | import `watane:host/identity-sign` (P17) | `IdentitySign`; read own public key and ask for one app-confirmed signature |
+ | import `watane:host/manage` (step 10) | the management of mods (W35) |
+ | import `watane:host/claude-code` (step 11) | `ClaudeCode`: start Claude Code to read and change files in folders the participant chose (W38) |
+@@ -236,7 +237,8 @@
+ |---|---|---|
+ | Sandbox | The device and the host from a logic part | Wasmtime; fuel, memory and time limits for each call |
+ | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
+-| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | same scheme and exact hostname checks as host 6.8 and 19.4; the grant permits data to be sent and remote state to change |
++| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `https-stream` checks HTTPS and the exact granted hostname (host 19.4); legacy `wasi:http` uses host 6.8. The grant permits data to be sent and remote state to change |
++| Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | host uses an app snapshot of current followed and accepted-invitation records; bounded GET only beneath the eligible HTTPS base, no redirects or credentials (host 6.13) |
+ | Followed keys (P16) | The participant's follow graph and installed publisher inventory from ungranted mods | per-mod `FollowedKeys` check on each call; app provides only `Dist::followed()` public key, optional base and compromised flag; no private identity material (host 6.11) |
+ | Mod signing (P17) | The participant's identity from hostile or ungranted mods | `IdentitySign` checked before public-key read and before and after each app confirmation; one yes for one purpose and payload digest; key stays in log; domain-separated signed bytes (host 6.12, app 6, dist 5) |
+ | Origin | The host and other mods from a page | one origin for each mod; a strict content policy; `/call` accepts only the exact origin |
+@@ -269,6 +271,7 @@
+ domain-safety preflight, regardless of the participant's list.
+ 
+ Not protected in the first version:
++- P21: a followed or accepted-invitation base can be private or resolve to loopback or LAN. A granted mod may reach a service there by GET beneath the base path, read and retain hostile or sensitive bytes, and relay them to another mod. The remote host may track requests or lie about content; TLS does not prove a member authored it. A request already in flight may finish after withdrawal or unfollow.
+ - P17: a person may approve malicious bytes; the app shows the asker, exact purpose, length and digest, not a decoded statement. A returned signature stays valid after withdrawal. A granted provider can relay an ungranted caller's ask, and an agent tool call can open its prompt; each needs the person's yes. A public-key read without a per-read prompt may reveal the key of a never-published home, linking the participant to what the mod sends. A mod's queue of asks can delay other consents. While a mod's signing prompt is open, other calls into that mod and its removal fail after the call time; own-identity operations wait (host 6.3). After backup restore on a new home, the local P17 signed marker is absent: the person can choose to join machines and delete a key that made P17 signatures. A `local/<slug>` asker names no publisher; any folder mod with that slug signs as it. A mod verifies signatures itself: a logic part's allowlist has no Ed25519 crate yet, so a page verifies with WebCrypto Ed25519, or a later slice adds a reviewed crate to the allowlist.
+ - P16: data a mod already read stays with it after withdrawal. A provider with `FollowedKeys` may relay keys to a caller whose own plan shows only a `Call` grant; a network provider may send a caller's data.
+ - P16 AR1 (Http): a `wasi:http` request or body already under way may finish after withdrawal; new requests are refused.
+--- a/pkg/TECHNICAL.md
++++ b/pkg/TECHNICAL.md
+@@ -255,6 +255,7 @@
+ | import | `watane:host/state@0.1.0` | private storage | `Storage` |
+ | import | `watane:host/caller@0.1.0` | the caller (`identity`, step 11, host 19) | none |
+ | import | `watane:host/followed-keys@0.1.0` (P16) | followed public keys, optional bases and compromised flags | `FollowedKeys` |
++| import | `watane:host/followed-read@0.1.0` (P21) | bounded GET by eligible channel key and relative path; no `[http] hosts` | `FollowedRead` |
+ | import | `watane:host/identity-sign@0.1.0` (P17) | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
+ | import | `watane:host/manage@0.1.0` (step 10) | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
+ | import | `watane:host/streams@0.1.0` (step 11) | open, push, close, cancel, hand off and resume a stream (host 19.2) | none |
+--- a/app/TECHNICAL.md
++++ b/app/TECHNICAL.md
+@@ -166,6 +166,7 @@
+ | storage | `storage` | `Keep its own data on this device` |
+ | network, host `{host}` | `http` | `Send data to {host} and receive from it; requests can carry your data there` |
+ | followed keys | `followed-keys` | `Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.` |
++| followed read (P21) | `followed-read` | `Read public files from the web locations of people you follow or have accepted an invitation from. Those locations may be on your private network. The mod chooses which files to read and may share what it reads.` |
+ | identity signing (P17) | `identity-sign` | `Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.` |
+ | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
+ | subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
+--- a/host/TECHNICAL.md
++++ b/host/TECHNICAL.md
+@@ -1328,6 +1328,12 @@
+ The WIT `signed` record returns the exact transport-derived asker and signature. Host interprets no statement and verifies nothing. In Harness only an explicit fake can succeed; host 2.6 owns the fake shape.
+ 
+ P17 build stage: after pkg adds `IdentitySign`, add the WIT import, linker row, signer source and explicit Harness fake. `host::p17_two_fixture_contract` uses `signer-holder` and `signer-bystander`: only the holder reads the key, refusal makes no signature, yes makes one strict-verifying signature for exact asker, purpose and bytes, and withdrawal during the ask refuses. It also pins the consent wait of 6.3: a signer that first blocks 12 s (as on dist's mutex) and then approves after 1 s still returns `{"ok":{"asker":"local/signer-holder","signature":[...64]}}`; a denial after 11 s returns `refused`; a caller mod that calls the holder, which signs after 12 s, returns the holder's `signed`; a collect subscriber that signs after 12 s is in the collector's list.
++
++### 6.13 Followed member read (P21, proposed)
++
++`watane:host/followed-read@0.1.0` derives a per-mod `FollowedRead` grant. Its `get(key: string, path: string) -> result<response, error>` returns a bounded `response { status: u16, body: list<u8> }`. The app supplies current eligible key/base pairs: `Dist::followed()` rows with `followed == true` and a base, plus separately persisted verified invitations the person accepted. Listed, merely installed and stale rows are not eligible. No app yields `no-app`; an ineligible key yields `not-eligible`. A preview has fixture rows only. A W9 stub fails `not_granted`.
++
++At start, check the live grant, request a fresh app snapshot, and check eligibility and grant again before connect. Require HTTPS base, no userinfo, query or fragment. Require a relative path of at most 2048 UTF-8 bytes with no empty, dot, dot-dot, slash prefix, backslash, colon, controls, query or fragment. Join beneath the base and verify scheme, authority and base-path prefix. GET only, no caller headers, body or account; no redirect, retry, cookie or client certificate. Cap response head at 32 KiB and body at 4 MiB; bound connect, first byte and idle waits by the chain deadline. Use the checked HTTPS transport of 19.4. A request underway may finish after withdrawal. The host never parses a member statement or claims response authenticity.
+ 
+ ## 7. State
+ 
