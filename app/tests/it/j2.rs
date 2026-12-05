@@ -204,13 +204,10 @@ fn ac9_s2_dropped_folders_ask_for_one_plan_and_install_after_consent_app_f_20() 
     let app = App::start(home.path(), &[]);
     assert!(app.wait("main", TIMEOUT));
     until(&app, "main", "document.body.dataset.ready === 'true'");
-    // The page's drop handler (`window.wataneDropped`) calls this command with the dropped paths.
+    // The native drop event calls the page's drop handler with the dropped paths (views.rs).
     app.eval(
         "main",
-        &format!(
-            "window.__TAURI_INTERNALS__.invoke('install_paths', {{paths: {}}}); null",
-            json!(both())
-        ),
+        &format!("window.wataneDropped({}); null", json!(both())),
     );
     assert!(app.wait("consent", TIMEOUT));
     until(&app, "consent", "document.body.dataset.ready === 'true'");
@@ -380,7 +377,7 @@ fn s113_reinstall_after_keep_data_restores_books() {
 
 #[test]
 #[ignore = "slow: journey J2"]
-// APP-F-23 (part): checks open, disable, enable, remove, withdraw and give back one grant, and that the page shows the host's reason; not the words `not granted` on the page or giving back a withheld grant.
+// APP-F-23 (part): checks open, disable, enable, remove, withdraw and give back one grant, and that the page shows `not granted` in the host's message; not giving back a withheld grant.
 fn ac5_journey_j2_app_f_23() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -457,7 +454,7 @@ fn ac5_journey_j2_app_f_23() {
     until(
         &app,
         "mod-recommendations",
-        "document.querySelector('#error').textContent.includes('no provider is linked')",
+        "document.querySelector('#error').textContent.includes('not granted or no provider is linked')",
     );
     invoke(
         &app,

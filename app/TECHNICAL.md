@@ -2019,10 +2019,11 @@ script from the test listener; `window.open`; a navigation to
 
 Fixtures `tests/fixtures/reading-list` and `tests/fixtures/recommendations`
 are mod folders like those of pkg's acceptance A2 (`recommendations` calls
-and subscribes to `reading-list`). The `recommendations` page shows
-`not granted: <host message>` when its call fails with that code; other
-errors show their message. The disabled-provider journey checks `disabled
-or unavailable`, the withdrawn grant checks `no provider is linked`, and
+and subscribes to `reading-list`). The `recommendations` page shows the
+host's message when its call fails; for a withdrawn grant that message
+reads `… not granted or no provider is linked`. The disabled-provider journey
+checks `disabled or unavailable`, the withdrawn grant checks `not granted or
+no provider is linked`, and
 a successful read after enabling the provider, or restoring the
 grant, clears `#error`. Built `logic.wasm` files are
 committed alongside the fixtures. `tests/fixtures/build.sh` builds them manually
