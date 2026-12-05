@@ -16,15 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S388 watane upkeep: DEV-F-24 warning, dev pins, lock and prose leftovers (upkeep lane)
-Sketched 2026-12-05 08:20 UTC by Deputy Paper. Builder Claude, reviewer Codex. Upkeep: exempt from the size rule; no spec-check (upkeep). Protects: core (1, 2), polish (3, 4).
-1. #422: when a mod exports a logic function that no contract step calls, `watane-dev`'s contract run warns and names the function; a test `..._dev_f_24` with `// DEV-F-24` above it fails when the warning is removed. DEV-F-24.
-2. #415: the DEV-F-26 clause in `dev/tests/it/serve.rs` says only what the assertion checks (or the assertion checks every byte); the DEV-F-17 pin checks component import refusal at fixture level instead of a cold build, and still fails when refusal is removed. DEV-F-26, DEV-F-17.
-3. #414: `Cargo.lock` and `workspace-hack/` re-resolved to the minimal set Wasmtime 48.0.11 needs (`cargo hakari generate`, never by hand); `pkg/TECHNICAL.md` names 48.0.11 and the lock's `wit-parser`/`wasmparser` version.
-4. #418 P1.1 only: the app/TECHNICAL.md test-plan prose S375 changed reads right. The partial pins APP-F-1/11/53 stay as recorded limits.
-- Touches: dev/src, dev/tests/it, Cargo.lock, workspace-hack/, pkg/TECHNICAL.md, app/TECHNICAL.md. Not host/ (S383) or net/ (S367). Interfaces: none change.
-- PR body: Fixes #422, #415, #414; "Refs #418" unless the issue's other items are closed by a recorded limit.
-
 ### S390 watane: a mod asks the app for one signature (P17, app-confirmed signing)
 Sketched 2026-12-05 09:15 UTC by Deputy Scissors. Main line (Initiative part: collective-stack / P17, ledger watane-mods `initiatives/collective-stack.md`, ST5; contract C9). Builder Claude (rule 3: S388 Claude, S389 Codex; and the slice needs Claude's agents across six subsystems), reviewer Codex. The human: "GO as designed, seam first (#399)" (Human answers 2026-12-05). No spec-check of its own: the design was reviewed over three rounds in S368 (#394) and its contract patch is not yet applied; the first task applies it.
 1. Seam first: `spec/design/signing/SPEC.diff` is applied to the specs it patches (spec FUNCTIONAL/TECHNICAL incl. W13, host 6.12, app 9.2, dist 2/5.1.1, log 4.4, pkg, dev), with #399's P2.4 to P2.8, P3.1 to P3.12 and AR3.1 taken in it; the crossing types and the consent-wait guard are in place (the call clock pauses over the whole `IdentitySigner::sign` call). F-RUN-7, F-RUN-12.

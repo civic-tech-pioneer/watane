@@ -296,3 +296,14 @@ Sketched 2026-12-05 05:45 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - Touches: host/tests/ (names, comment lines, an assertion or a small test where a pin needs one), host/src only for a test seam, host/AGENTS.md (the trace form). Interfaces: none change. Not net/ (S367 held), not spec/ or any TECHNICAL.md beyond a test-plan citation.
 - Leaves out: #370 (spec ids, the next pin slice), #418 (S375 polish).
 Done 2026-12-05 (PR #423, rebase): every HOST-F id #364 listed is pinned by a test that can fail, with its // HOST-F trace line. Builder Claude, reviewer Codex, 2 rounds (r1 2/0, r2 0/0 approve; rollback clause accepted as (part) per host TECHNICAL 6.6/9.4). In flight 05:45-09:25 UTC.
+
+### S388 watane upkeep: DEV-F-24 warning, dev pins, lock and prose leftovers (upkeep lane)
+Sketched 2026-12-05 08:20 UTC by Deputy Paper. Builder Claude, reviewer Codex. Upkeep: exempt from the size rule; no spec-check (upkeep). Protects: core (1, 2), polish (3, 4).
+1. #422: when a mod exports a logic function that no contract step calls, `watane-dev`'s contract run warns and names the function; a test `..._dev_f_24` with `// DEV-F-24` above it fails when the warning is removed. DEV-F-24.
+2. #415: the DEV-F-26 clause in `dev/tests/it/serve.rs` says only what the assertion checks (or the assertion checks every byte); the DEV-F-17 pin checks component import refusal at fixture level instead of a cold build, and still fails when refusal is removed. DEV-F-26, DEV-F-17.
+3. #414: `Cargo.lock` and `workspace-hack/` re-resolved to the minimal set Wasmtime 48.0.11 needs (`cargo hakari generate`, never by hand); `pkg/TECHNICAL.md` names 48.0.11 and the lock's `wit-parser`/`wasmparser` version.
+4. #418 P1.1 only: the app/TECHNICAL.md test-plan prose S375 changed reads right. The partial pins APP-F-1/11/53 stay as recorded limits.
+- Touches: dev/src, dev/tests/it, Cargo.lock, workspace-hack/, pkg/TECHNICAL.md, app/TECHNICAL.md. Not host/ (S383) or net/ (S367). Interfaces: none change.
+- PR body: Fixes #422, #415, #414; "Refs #418" unless the issue's other items are closed by a recorded limit.
+
+Done 2026-12-05 11:32 UTC (watane#426, rebase, b06638bc). Digest: a maker whose mod exports a function that no contract step calls gets a warning naming it from watane-dev; the dev pins check what they say; the lock holds only what Wasmtime 48.0.11 needs. Builder Claude, reviewer Codex; 3 rounds (1/2, 1/0 stalled -> deputy ruling, 0/1). Accepted: F2.1 (a failed serve/install run drops the warning until the contract passes; dev/TECHNICAL known limit; carry-through #428, with P3.1). P1.1 hand-restored lock edges left as is. About 3 h in flight.
