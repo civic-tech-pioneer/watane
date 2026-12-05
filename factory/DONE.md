@@ -252,3 +252,12 @@ Sketched 2026-12-04 22:55 UTC by Deputy Paper. Main line (ST5, P16's folder half
 - Constraints: no network or followed-keys change (S312 settled them); no signing (P17); no change to an existing check. After review the deputy classifies it and reports to the human before a build slice.
 - spec-check: not run before this sketch (the slice's output is the spec diff; the reviewer checks it against the chain, as for S312 and S368).
 Done 2026-12-05 02:38 UTC, merged as 41e91328 (#401). The folder grant on option A is designed (spec/design/grants/FOLDER.md and its proposal diff). Builder Codex, reviewer Claude, 3 rounds (r1 8/7, r2 5/13 stalled, r3 2/8 stalled): cut by the deputy; F3.1 and P3.1 to P3.8 are the build slice's first task (#409); A3.1 and A3.2 accepted. About 3.7 h in flight. Next: the deputy classifies the grant (Door C/H) and reports before a build slice.
+
+### S373 watane upkeep: dist ids pinned; S370's polish (upkeep lane)
+Sketched 2026-12-04 23:05 UTC by Deputy Paper. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S371 Claude, S372 Codex; Claude next), reviewer Codex. Issues: #363 (core), #402 (polish).
+1. #363: each DIST-F id the issue lists is named by a test beside the assertion that checks it, in the `dist_f_<n>` form (`rg 'dist_f_<n>(_|:|$)'` finds it); where the test checks less than the id, a `// DIST-F-<n> (part): <what is checked; what is not>` clause says so truly; a sibling test that covers the rest names the id too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #363.
+2. The pin bar of S370 r1 holds: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin), and no clause claims a check the test does not make.
+3. #402: the seven wording points of S370's round-2 review are fixed. Fixes #402.
+- Touches: dist/tests/ (names, comment lines, an assertion or a small test where a pin needs one), dist/src only for a test seam, and the test comment lines and AGENTS.md lines #402 names (log/, pkg/, install/, app/, host/). Interfaces: none change. Not dev/ (S371), not spec/ or TECHNICAL.md files (S372).
+- Leaves out: #361 #364 #370 (the next pin slices).
+Done 2026-12-05 03:12 UTC, merged as ed07511b (#406). Every DIST-F id #363 listed is named by a test that can fail; S370's wording polish fixed. Builder Claude, reviewer Codex, 2 rounds (r1 2/0: eight sibling pins and the wasmtime lint; r2 0/0). No polish. About 3.3 h in flight.
