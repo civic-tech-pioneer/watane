@@ -253,6 +253,14 @@ export function modsView(mods) {
       grantIcon(grant, element('span', '', row, 'grant-icon'), 14);
       const text = grant.short || grant.text; element('span', text, row, 'grant-text').title = grant.text;
       makeSwitch(row, text, grant.granted, grant.granted ? 'withdraw' : 'give', () => action(grant.granted ? 'grant_withdraw' : 'grant_give', {local:mod.local,key:grant.key}));
+      if (grant.kind === 'picked-folder') {
+        const detail = element('div', grant.picked_folder ? `Folder on this device: ${grant.picked_folder}` : 'Watane will make a new empty folder when you allow access.', grants, 'hint');
+        if (grant.picked_folder) detail.dataset.folderPath = grant.picked_folder;
+      }
+    }
+    if (mod.pickedFolder && !mod.grants.some(grant => grant.kind === 'picked-folder')) {
+      const detail = element('div', `Folder on this device: ${mod.pickedFolder}`, grants, 'hint');
+      detail.dataset.folderPath = mod.pickedFolder;
     }
     if (mod.consents?.length) {
       const agents = element('div', '', entry, 'grants agents'); element('div', 'Agents', agents, 'label');
@@ -331,6 +339,11 @@ function warn(mod, verb) {
   if (mod.main) element('div', verb === 'Disable' ? 'Until you enable it, the manager opens at start.' : 'No mod will open at start.', lines);
   warning.hidden = !lines.children.length;
   $('#data-choice').hidden = verb !== 'Remove'; $('#keep-data').checked = true; $('#delete-data').checked = false;
+  const oldFolderWarning = document.querySelector('[data-folder-delete-warning]'); if (oldFolderWarning) oldFolderWarning.remove();
+  if (verb === 'Remove' && mod.pickedFolder) {
+    const note = element('div', 'Delete its data also deletes the files in this mod’s Watane folder.', $('#delete-data').parentElement, 'hint');
+    note.dataset.folderDeleteWarning = '';
+  }
   $('#confirm-continue').textContent = verb; panel.hidden = false; $('#confirm-cancel').focus();
 }
 $('#confirm-cancel').onclick = cancelConfirm;

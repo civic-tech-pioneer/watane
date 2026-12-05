@@ -97,6 +97,7 @@ target `wasm32-wasip2`.
 | `src/tools.rs` | toolsets, tokens, MCP (section 10) |
 | `src/api.rs` | local API (section 11) |
 | `src/confirm.rs` | `Confirm`, `InstallRequest`, `Answer` (section 12) |
+| `src/picked_folder.rs` | P16 fixed parent, root identity, checked operations, deletion and orphan recovery (6.13) |
 | `src/harness.rs` | `Harness` for contract tests (section 2.6) |
 | `src/bin/watane.rs` | the program (section 12.2) |
 | `src/bin/watane/scripted_openai.rs` | development CLI settings and lifetime of the scripted Responses child (19.9) |
@@ -151,6 +152,7 @@ impl Host {
     pub fn remove(&self, local: &LocalName, delete_data: bool) -> Result<(), HostError>;
     pub fn grant(&self, local: &LocalName, grant: &Grant) -> Result<(), HostError>;   // only a declared grant
     pub fn revoke(&self, local: &LocalName, grant: &Grant) -> Result<(), HostError>;
+    pub fn grant_folder(&self, local: &LocalName) -> Result<(), HostError>; // P16: native app only (4.4)
     // step 11 (19.4, 19.7, 19.9)
     pub fn withdraw_consent(&self, local: &LocalName, consent: &Consent) -> Result<(), HostError>;
     pub fn account_changed(&self, account: &Account);
@@ -332,6 +334,7 @@ pub struct PlanEntry {
     pub providers: Vec<LocalName>,
     pub binds: Vec<Bind>,                                    // step 5: the binds in force for this entry (4.5)
     pub kept_state: bool,                                    // 4.2 step 6: a `New` entry whose identity's state was kept (S118)
+    pub kept_folder: bool,                                   // P16: identity has a kept root; consent must name existing files
 }
 pub enum Change { New, Update { from_version: Version }, Unchanged }
 // JSON: {"kind":"new"} | {"kind":"update","from_version":"0.1.0"} | {"kind":"unchanged"}
@@ -357,6 +360,8 @@ pub struct InstalledMod {         // also Deserialize; fields as in PlanEntry
     pub grants: Vec<GrantState>, pub links: Vec<LinkView>, pub error: Option<String>,
     #[serde(default)]
     pub binds: Vec<Bind>,         // step 5 (4.5); [] when none
+    #[serde(default)]
+    pub picked_folder: Option<PathBuf>, // P16: native view, even when access is withdrawn
 }
 pub struct GrantState { pub grant: Grant, pub granted: bool }
 pub struct LinkView {
@@ -420,6 +425,8 @@ pub struct ManageRecord { pub function: String, pub args: Value /* object by nam
 pub struct RequestRecord { pub function: String, pub args: Value /* object by name */ }
 ```
 
+P16: a `watane:host/picked-folder` fake accepts `list`, `read`, `write`, `remove` and `rename` with the WIT result shape of 6.13. With no fake, Harness uses its disposable preview root. Fake operations do not touch a participant home; F-MAKE-3 can assert a refused path and a granted read.
+
 P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
 P17: a `watane:host/identity-sign` fake maps `own-public-key` to `{"ok":"<key>"}` and `sign` to `{"ok":{"asker":"<transport identity>","signature":[<64 u8 values>]}}`; either function may also give `{"err":"<e>"}` for any value of the 6.12 `error` enum. No fake means `no-identity` for both. The fake receives the transport-derived asker, exact purpose and bytes; it never opens app or log.
 
@@ -463,6 +470,7 @@ in `Outcome.value`.
   toolsets.json    {"<toolset>":["<entry>", ...]}  (section 10.1)
   mods/<local>/    one unpacked package each, in pkg's layout
   state/state.redb the private state of every mod (section 7)
+  folders/        P16: owner-only fixed parent for host-created per-identity roots (6.13)
   staging/         plan scratch; emptied at open
   runs/            step 11 (A2): one folder per `claude` run and `runs/pids`; emptied at open (19.3)
   runs.*.gone/     a former `runs/` moved aside at open, then removed (3.1 step 3)
@@ -473,8 +481,7 @@ in `Outcome.value`.
 
 P16 preview: `home.json` retains its existing shape. `--followed-keys <file>` supplies only fixture JSON to `Host::set_followed_keys_fixture`, empty by default; no fixture is written to the preview home.
 
-`host` never reads or writes the four reserved names, and never creates
-another name. Every fixture copy of `host.wit` gains the new interface and manager variant; any plan hash that includes `host.wit` must be recalculated. A preview home has none of them (W5); it does have `state/`,
+`host` never reads or writes the four reserved names. P16 adds only `folders/` as a host-owned name; it is created at open for existing and new homes, with 0700 on Unix or an owner-only ACL on Windows. Open checks `folders/` itself without following links: it must be a directory owned by the participant with 0700 on Unix or an owner-only ACL on Windows; otherwise open fails closed. It retries only recorded `{path,root_identity}` orphans by the no-follow deletion rule of 6.13. A failed cleanup is logged and skipped, never aborts `Host::open` or other mods, and is retried later. The host never sweeps unrecorded roots, even empty ones; a crash between creation and catalog commit can leave an inaccessible root for the person to remove. Every fixture copy of `host.wit` gains the new interface and manager variant; any plan hash that includes `host.wit` must be recalculated. A preview home has none of them (W5); it does have `state/`,
 which `Host::open` creates (3.1 step 6). On shutdown, the host releases
 `lock` after all other home resources, including the state database, close.
 The run marker can disappear earlier (12.2). Closing asks live run threads to
@@ -587,6 +594,7 @@ An update keeps the local name of the installed mod.
       "release": null,
       "enabled": true,
       "grants": [{"grant": <Grant>, "granted": true}],
+      "folder_binding": {"name":"<32 random hex characters>","device":1,"inode":2},
       "consents": [{"kind": "workspace", "folder": "/Users/a/code"}],
       "links": [{"kind": "call", "interface": "mods:shelf/items@0.1.0",
                  "provider": "shelf", "provider_interface": "mods:shelf/items@0.1.0"}],
@@ -596,6 +604,8 @@ An update keeps the local name of the installed mod.
   ]
 }
 ```
+
+P16: `folder_binding` defaults to null in older rows. It stores a generated name below `<home>/folders`, never a full path, plus `device` and `inode` (the volume serial and file id on Windows). The host resolves the native-only `InstalledMod.picked_folder` path from this binding. It is keyed by installed identity, not merely local name, and remains bound if the import is dropped or the grant withdrawn. A top-level `kept_folders` map (serde default empty) holds `identity -> {name,device,inode}` for roots retained by a keep-data removal; only one root per identity is allowed. An `orphan_folders` top-level list (serde default empty) holds `{identity,binding:{name,device,inode}}` for cleanup retry, never a local name or full path. A new install of the same identity reports `PlanEntry.kept_folder = true` when a kept root exists. It reattaches the identity-checked root only after the new grant is approved. A withheld reinstall retains the root in `kept_folders`, unreachable to the mod; the native installed view still shows its path and delete-data words. An identity mismatch fails closed; no different root is silently substituted.
 
 `release` is the `ReleaseRef` text, or `null` for a local mod; the
 publisher is the release's. `binds` (step 5, serde default `[]`, so a step 4
@@ -687,6 +697,7 @@ A plan with `missing` entries is valid. `install` refuses it.
 3. Granted set of each entry: `New`: `grants` minus withheld. `Update`:
    each grant of `grants` whose same-authority grant was granted, plus
    `new_grants` minus withheld; so a withdrawn grant stays withdrawn.
+   P16 folder: the existing grant formula carries a held `PickedFolder` binding through confirmed and automatic updates alike. Withholding applies only to a newly imported grant. If an update drops the import, the root remains bound to the identity but is unreachable; a later re-import, once approved, reattaches that same identity-checked root. A first grant with no kept root creates one at commit. A withheld reinstall retains the kept root without access; its `InstalledMod.picked_folder` still shows the kept path. A denied or failed install grants no access; a crash root is an accepted limit (spec 6 R1.3).
 4. For each entry in order, skipping `Unchanged` and bind-only entries (4.5): rename the staging dir
    to `mods/<local>.new`; for an update rename `mods/<local>` to
    `mods/<local>.old`; rename `.new` to `mods/<local>`.
@@ -735,6 +746,8 @@ Install checks the generation again before committing (Q24).
   write transaction first, then the catalog mutex, as in a timer commit
   (19.6). Links to it become unbound; toolset entries stay and give no
   tool; kept state reattaches when the identity is installed again.
+- P16 folder API: `Host::grant_folder(&self, local: &LocalName) -> Result<(), HostError>` is app-only after the participant acts in native mod details; it checks declaration (`not_declared`), returns `bad_request` if already granted, and returns `internal` (`HostError::Internal`) for a missing or uncreatable parent. Under the catalog write lock, it rechecks the installed identity, import declaration and grant state against concurrent update or revoke, reattaches an identity-checked kept root or exclusively creates a new one, then grants access; it never replaces a bound root. `Host::grant(local, &PickedFolder)` refuses with `HostError::BadRequest` (`bad_request`). `InstalledMod.picked_folder: Option<PathBuf>` (serde default null) exposes the resolved path to the native app even while withdrawn or absent from the current import; `manage.mods()` omits it. The catalog stores the generated root name and file identity (3.3).
+- P16 folder: `revoke(PickedFolder)` cuts off new operations but keeps the root and files bound to the installed identity. `remove(delete_data=false)` keeps them with that identity for reinstall; `remove(delete_data=true)` cuts off access and deletes the folder bound to the installed row by the checked rule of 6.13. A failed deletion leaves an inaccessible orphan keyed by binding and identity for retry at open, never a reusable grant. `grant(PickedFolder)` refuses with `bad_request`; only app-only `grant_folder` reattaches the kept root or creates a root for an identity with none. A manager may withdraw but cannot request this grant.
 - `grant` and `revoke`: only for a grant in `mod.grants()`, else
   `not_declared`; they set `granted`. The app calls them in process after
   the participant acted, so the host asks nothing.
@@ -945,7 +958,7 @@ interface caller {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -1005,6 +1018,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
 | step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
 | `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
+| `watane:host/picked-folder` (P16) | each operation checks the live `PickedFolder` grant and bound root (6.13); W9 stub when ungranted, preview root or Harness fake in those modes |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
 | outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
@@ -1171,6 +1185,7 @@ a page cannot import anything (pkg 4.6).
 the WIT `grant` variant, which maps one to one to pkg's `Grant`
 (`provider` is the identity text of pkg's `Provider`, 4.1). A name that
 does not parse is the failure `bad_request`.
+P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
 Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with A2's `claude-code` cases.
 
@@ -1184,11 +1199,11 @@ Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can
 | `request-install(release, link)` | request | asks the app to install the release (`Ask::Install`); a `link` of a channel the home does not read gets a first consent to read it (Q30, app 17.3) | `bad_request`, `request_open`, `refused` |
 | `request-update(local)` | request | asks the app to install the update that it offers for the mod (`Ask::Update`) | `no_mod`, `request_open`, `refused` |
 | `request-enable(local)` | request | asks to enable a disabled mod (`Ask::Enable`) | `no_mod`, `bad_request` (enabled), `request_open`, `refused` |
-| `request-grant(local, grant)` | request | asks to give a declared, ungranted grant (`Ask::Grant`) | `no_mod`, `not_declared`, `bad_request` (granted), `request_open`, `refused` |
+| `request-grant(local, grant)` | request | asks to give a declared, ungranted grant (`Ask::Grant`); `picked-folder` is refused even when declared, because only native app details can reattach it | `no_mod`, `not_declared` (also `picked-folder` request), `bad_request` (granted), `request_open`, `refused` |
 | `request-remove(local, delete-data)` | request | asks to remove the mod, and with `delete-data` its state (`Ask::Remove`) | `no_mod`, `request_open`, `refused` |
 | `request(id)` | read | the state of a request of this manager; `none` for an id it never got, or that a failed call made | none |
 
-`mod-info` is `InstalledMod` (2.4) field by field: `identity` as is;
+`mod-info` is `InstalledMod` (2.4) field by field except `picked_folder`, which is deliberately omitted: `identity` as is;
 `slug`, `version`, `publisher`, `release`, `origin` and the interface
 names of `grants` and `links` as their `Display` texts; `has-page` is
 true when the mod has `ui/` (`page` may still be `None` before
@@ -1328,6 +1343,23 @@ App 9.2 implements this trait in process; the host calls it on the calling threa
 The WIT `signed` record returns the exact transport-derived asker and signature. Host interprets no statement and verifies nothing. In Harness only an explicit fake can succeed; host 2.6 owns the fake shape.
 
 P17 build stage: after pkg adds `IdentitySign`, add the WIT import, linker row, signer source and explicit Harness fake. `host::p17_two_fixture_contract` uses `signer-holder` and `signer-bystander`: only the holder reads the key, refusal makes no signature, yes makes one strict-verifying signature for exact asker, purpose and bytes, and withdrawal during the ask refuses. It also pins the consent wait of 6.3: a signer that first blocks 12 s (as on dist's mutex) and then approves after 1 s still returns `{"ok":{"asker":"local/signer-holder","signature":[...64]}}`; a denial after 11 s returns `refused`; a caller mod that calls the holder, which signs after 12 s, returns the holder's `signed`; a collect subscriber that signs after 12 s is in the collector's list.
+
+### 6.13 Host-made folder (P16)
+
+`PickedFolder` binds one new, empty root per installed identity, or reattaches its kept root. The grant is allowed only for a logic world import of `watane:host/picked-folder@0.1.0`, derived by pkg 4.5; there is no mod.toml path. The import is linked only to checked operations, never to a WASI preopen. A root retained after a dropped import is unreachable until a later approved re-import. At host-home initialization the host creates a private parent at `<home>/folders/` (0700), outside `mods/`, `state/`, `app/`, `dist/` and user projects. A root is generated by the host using an unpredictable 128-bit name and created exclusively with 0700 on Unix or an owner-only ACL on Windows. The parent has the same owner-only rule. The path is never accepted from a page, picker, mod, CLI, local API or manager. The host records only the generated name and file identity in `installed.json`; another install cannot claim it. It opens the saved root by descriptor and checks identity before each operation. A missing, replaced, linked or non-directory root fails closed. No process may resolve a path from the grant to the wider home. A malicious local actor with write access to the parent or mount control is outside this confinement claim.
+
+```wit
+interface picked-folder {
+  enum error { bad-path, outside-root, not-found, not-regular, too-large, exists, not-empty, io }
+  %list: func(path: string) -> result<list<string>, error>;
+  read: func(path: string) -> result<list<u8>, error>;
+  write: func(path: string, bytes: list<u8>) -> result<_, error>;
+  remove: func(path: string) -> result<_, error>;
+  rename: func(%from: string, to: string) -> result<_, error>;
+}
+```
+
+Paths are `/`-separated UTF-8 components of 1–255 bytes, at most 4096 bytes total. Only `list("")` names the root. Reject `.`, `..`, empty components, leading/trailing slash, backslash, colon, NUL, controls, trailing space or dot and Windows device names `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `CLOCK$`, `COM1`–`COM9`, `LPT1`–`LPT9` and superscript `COM¹`–`COM³` / `LPT¹`–`LPT³` (case-insensitive, including extensions). Open every intermediate component descriptor-relative with `O_NOFOLLOW|O_DIRECTORY` (Windows: handle-relative `FILE_OPEN_REPARSE_POINT`); reject symlinks, junctions and reparse points, special files, and regular files with `nlink > 1`. Open leaves nonblocking and check with `fstat`. `write` creates missing parent directories and replaces a regular file by an exclusive temporary 0600 file plus atomic rename, never inheriting executable bits. `remove` takes a file or empty directory, never the root. `rename` moves a regular file or directory within the same root and refuses an existing target. `bad-path` covers grammar; `outside-root` covers escape, link or root replacement; `not-found` a missing source; `not-regular` a special or hard-linked file or wrong file type; `too-large` byte and listing limits; `exists` a rename target; `not-empty` a nonempty directory; `io` other errors. Recursive deletion, including an orphan retry, starts from the saved root path and identity, opens each component descriptor-relative and no-follow, checks root identity first, and never crosses the root device or volume. A link is unlinked as a link, never traversed; a mount point is refused and left for manual cleanup. A replaced root is never deleted. Each root has a 256 MiB total regular-file byte quota and 10,000 total file and directory entries, checked before write, rename or directory creation; quota refusal is `too-large`. A single read, write or list result is at most 8 MiB; depth is at most 32 components, and at most 64 operations run per call. `write` and `rename` enforce the cap on supplied paths; moving a subtree can exceed it and make deletion fail (spec 6 delete-data limit). Deletion is iterative with a bounded number of descriptors, not one descriptor per level. A hostile granted mod can still make delete-data fail; such a root remains inaccessible, and failed orphan cleanup at open is logged and skipped without aborting `Host::open` or other mods. These are the concrete bounds (P3.2). A revoked or withheld grant uses the W9 `not_granted` failure, not a WIT error. A started operation may finish after revocation (AR1).
 
 ## 7. State
 
@@ -2319,6 +2351,7 @@ is added.
 | 10 Collect (step 9) | 9.4; the outlet row of 6.4; collect edges in 4.2 step 8; the 5.3 rule; collect fakes in `Harness` (2.6); fixtures `menu`, `item-*` | stage 5; `pkg` stage 9 (`World::collects`) | none; the stage waits for pkg | S36 to S39 pass (`tests/it/collect.rs`); J9 with `dev` and `app` |
 | 11 Manage (step 10) | `manage` in `wit/host.wit`; the linker row and 6.10 (reads, reductions, the request table, effects after the chain, the grant checks); `Confirm::{manage, reduced}`, `Requester::Mod`, `ManageRequest`, `Ask`, `ManageOutcome`, `Reduction`; the 12.1 rule for `Requester::Mod`; the `catalog` page message; the 5.3 rule; manage fakes and `Outcome.manages` in `Harness`; fixture `manager` | stage 5; `pkg` stage 11 (`Grant::Manage`, `World::manage`) | none; the stage waits for pkg | S40 to S47 pass (`tests/it/manage.rs`); J10 with `dev` and `app` |
 | 12 Installed hook (W37) | `Confirm::installed` and `Installed` (12.1), called from `install` | stage 5 | none | the W37 row of `tests/it/program/api.rs` passes; every earlier test passes unchanged (the default body) |
+| P16 Folder | `tests/it/folder.rs::p16_folder_two_fixture_contract` with `folder-holder` and `folder-bystander`: holder reads the host-made root, bystander fails; `folder_no_supplied_path`, `folder_withdraw_keep_return_and_delete`, `failed_delete_becomes_inaccessible_orphan_and_does_not_block_open`, `folder_manager_withdraw_keeps_files_and_cannot_request_grant`, `tests/it/folder_store.rs::host_created_root_rejects_replacement_and_confines_read_write`; `tests/it/claude.rs::settings_deny_folders` | pkg PickedFolder; fixed parent | `std::fs` and literal `<home>/folders/` prefix, never host path report; F-RUN-7, F-RUN-13, F-INST-5, spec 6 |
 | P16 Followed keys | `tests/it/followed_keys.rs`: fixture scope, missing location, compromised flag, withdrawal, home refusal and Harness fake result shape; `https_stream` keeps legacy POST | pkg FollowedKeys | fixture mod and hand-written JSON | F-RUN-7, F-RUN-10, F-RUN-11 |
 | A1 Streams, requests, timers (step 11) | `streams`, `timers`, `caller.identity`, the host-only exports in `wit/host.wit` (19.1); H1 (19.2) with the page connection id (8.2, 8.4, 8.5, 9.3); H5 (19.6, the chain rule of requests and stream effects, 6.6 step 4) and H7 timers with the `timers` table (7); the linker rows and fakes (6.4, 19.1); fixtures `latch`, `relay`, `relay-front`; `Outcome.requests`; the feature `test-streams` (19.9) | stage 5; `pkg` stage 12 (the step 11 rows of 4.5, `World::host_exports`, 4.6) | `RawMod` and the test streams of 19.9 for host streams | agentic-harness cases 7, 20, 21; 36 and 51 (host parts); 58 (host part); S48 to S56 of FUNCTIONAL; the budgets of stage A; V8 recorded (`tests/it/streams.rs`, `requests.rs`, `agent_load.rs`) |
 | A2 Claude Code (step 11) | H2 (19.3): launch, run, control protocol, folders, the `ask-resolved` and `wrapped` items (19.3; Q35, Q36); `host-info` (19.1, Q34 decided: the interface in `wit/host.wit`, its linker row, the `host` table of 7, the fake); the doc comment of `caller` in `wit/host.wit` lists `host` among `who()`'s values (19.1; S96's user-sim; with it every fixture copy of `host.wit` and the plan hashes that include one); the connection-replaced message of `watane.js` (8.5); R7: a stream that ends from the producer side while its consumer holds a deferred batch delivers the held and queued items after `resume`, then `ended` (19.2, Deferred batch; S69); `claude-code`, `claude-code-shell`, `claude-session`; `claude-types`; `AccountSource::claude_binary` (19.4); the grant checks and stubs; dev's `fake-claude`; `set_fake_claude` and `watane --fake-claude` (19.9) | A1; `pkg` stage 12 (`Grant::ClaudeCode`, `ClaudeCodeShell`; the `host-info` row of pkg 4.5, added in the same slice); dev 18 | `Mode::Home` with no app: `no-app` | agentic-harness cases 10 to 18 (host parts) and the host parts of the other stage B cases; no workspace consent yet (scratch workspace only); `host-info` and the restart rule: `generation()` is raised by one at each `Host::open` and is the same between; S63, S64 (`say` part), S67, S69 |
@@ -3475,7 +3508,7 @@ not keep a credential from a mod on their own. Three rules do:
 - The host's `--settings=` also denies `Read`, `Glob`, `Grep`, `Edit`,
   `Write` and `NotebookEdit` (so, under the shell grant, the sandbox's reads
   and writes too) on: the watane home's `app/`, `dist/`, `log/`, `net/`,
-  `state/`, `installed.json` and `toolsets.json`; `~/.claude/**`,
+  `state/`, `folders/`, `installed.json` and `toolsets.json`; `~/.claude/**`,
   `~/.claude.json`, `~/.codex/**`, `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`,
   `~/.netrc`, `~/.git-credentials`, `~/.config/gh/**`, `~/.docker/**`,
   `~/.kube/**` and `~/Library/Keychains/**`, each as an absolute `//` rule

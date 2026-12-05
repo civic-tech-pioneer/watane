@@ -1129,9 +1129,13 @@ fn install(dir: &Path, home: Option<PathBuf>, wait: Option<u64>, args: &str) -> 
         let installed = client
             .install_wait(&folders, wait.unwrap_or(DEFAULT_WAIT))
             .map_err(|e| vec![e])?;
-        let installed: Vec<_> = installed.into_iter().map(|m| serde_json::json!({
-            "slug":m.slug, "local":m.local, "version":m.version, "package":m.package, "page":m.page
-        })).collect();
+        let installed: Vec<_> = installed.into_iter().map(|m| {
+            let folder_grant_withheld = m.grants.iter().any(|g| g.grant == watane_pkg::Grant::PickedFolder && !g.granted);
+            serde_json::json!({
+                "slug":m.slug, "local":m.local, "version":m.version, "package":m.package, "page":m.page,
+                "folder_grant_withheld": folder_grant_withheld
+            })
+        }).collect();
         outcome.next = install_next(&installed);
         Ok(serde_json::json!({"home":home, "installed":installed}))
     })();

@@ -1,4 +1,4 @@
-//! The P17 grant: import-derived, JSON, text, order, release tag `[8]`, limit 86, manage refusal.
+//! The P17 grant: import-derived, JSON, text, order, release tag `[8]`, limit 87, manage refusal.
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use std::fs;
@@ -97,8 +97,8 @@ fn ac3_release_tag_eight_and_limit() {
         }
         with_grants(&body)
     };
-    assert_eq!(Release::decode(&list(86)).unwrap().grants.len(), 86);
-    let _ = Release::decode(&list(87)).unwrap_err();
+    assert_eq!(Release::decode(&list(87)).unwrap().grants.len(), 87);
+    let _ = Release::decode(&list(88)).unwrap_err();
     assert_eq!(Release::decode(&hex(GOLDEN)).unwrap().encode(), hex(GOLDEN));
 }
 

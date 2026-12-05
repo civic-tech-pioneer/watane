@@ -714,6 +714,13 @@ impl Mod {
         {
             grants.push(Grant::IdentitySign);
         }
+        if self
+            .contract
+            .imports
+            .contains("watane:host/picked-folder@0.1.0")
+        {
+            grants.push(Grant::PickedFolder);
+        }
         grants.sort();
         grants.dedup();
         grants

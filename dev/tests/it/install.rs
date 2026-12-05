@@ -377,7 +377,8 @@ mod fake {
         );
         let entry = &value["result"]["installed"][0];
         assert_eq!(value["result"]["installed"].as_array().unwrap().len(), 1);
-        assert_eq!(entry.as_object().unwrap().len(), 5, "{entry}");
+        assert_eq!(entry.as_object().unwrap().len(), 6, "{entry}");
+        assert_eq!(entry["folder_grant_withheld"], false);
         assert_eq!(entry["slug"], "counter");
         assert_eq!(entry["local"], "counter");
         assert_eq!(entry["version"], "0.1.0");
@@ -478,8 +479,16 @@ mod fake {
                     .keys()
                     .map(String::as_str)
                     .collect::<Vec<_>>(),
-                ["local", "package", "page", "slug", "version"]
+                [
+                    "folder_grant_withheld",
+                    "local",
+                    "package",
+                    "page",
+                    "slug",
+                    "version"
+                ]
             );
+            assert_eq!(entry["folder_grant_withheld"], false);
             assert_eq!(entry["slug"], slug);
             assert_eq!(entry["local"], slug);
             assert_eq!(entry["version"], "0.1.0");

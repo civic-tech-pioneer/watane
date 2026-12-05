@@ -36,6 +36,8 @@ fn installed(folder: &Path, port: u16) -> Result<InstalledMod, Box<dyn std::erro
         consents: vec![],
         links: vec![],
         error: None,
+        picked_folder: None,
+        folder_binding: None,
     })
 }
 fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {

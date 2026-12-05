@@ -18,6 +18,8 @@ class Node {
   replaceChildren() { for (const n of this.children) n.parent = null; this.children = []; this.content = ''; }
   set textContent(value) { this.content = String(value); this.children = []; }
   get textContent() { return this.content + this.children.map(n => n.textContent).join(''); }
+  get parentElement() { return this.parent; }
+  remove() { if (this.parent) this.parent.children = this.parent.children.filter(n => n !== this); }
   setAttribute(key, value) { this.attrs[key] = String(value); if (key === 'class') this.className = value; if (key === 'id') this.id = value; if (key.startsWith('data-')) this.dataset[key.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())] = value; }
   getAttribute(key) { return key === 'class' ? this.className : this.attrs[key] ?? null; }
   removeAttribute(key) { delete this.attrs[key]; }
@@ -460,4 +462,16 @@ if (which === 's90-poll') {
     reads=0; events.focus(); assert.equal(reads,1);
     reads=0; document.dispatchEvent({type:'visibilitychange'}); assert.equal(reads,1);
   }
+}
+if (which === 'p16-folder') {
+  const path = '/home/test/folders/0123456789abcdef0123456789abcdef';
+  const folderGrant = {key:'picked-folder',kind:'picked-folder',text:'Folder access',granted:false,picked_folder:path};
+  render([mod('folder',{name:'Folder',grants:[folderGrant],pickedFolder:path})]);
+  const detail = entry('folder');
+  assert.equal(detail.querySelector('[data-folder-path]').textContent,`Folder on this device: ${path}`);
+  detail.querySelector('.grant-row .give').click(); await tick();
+  assert.equal(calls.at(-1).cmd,'grant_give');
+  assert.equal(calls.at(-1).args.key,'picked-folder');
+  detail.querySelector('.remove').click(); await tick();
+  assert.ok(document.body.textContent.includes('Delete its data also deletes the files in this mod’s Watane folder.'));
 }

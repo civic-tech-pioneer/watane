@@ -90,6 +90,7 @@ try {
       }
       if (request.action === 'remove' || request.action === 'remove_data') {
         text(main, 'p', request.action === 'remove' ? 'Its data is kept. Installing it again brings it back.' : 'Its data is deleted. This cannot be undone.');
+        if (request.action === 'remove_data' && request.folder_files) text(main, 'p', 'This also deletes the files in its Watane folder.');
         if (request.users.length) text(main, 'p', `Used by: ${request.users.join(', ')}`);
       }
     } else if (request.kind === 'install') {
@@ -109,10 +110,11 @@ try {
           const label = document.createElement('label');
           const input = document.createElement('input');
           input.type = 'checkbox';
-          input.checked = true;
+          input.checked = grant.kind !== 'picked-folder' || (!grant.new && !grant.kept);
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
           section.append(label);
+          if (grant.kind === 'picked-folder' && (grant.new || grant.kept)) text(section, 'p', grant.kept ? 'Your folder and its files were kept from before. Allowing this mod brings them back.' : 'Watane will make a new empty folder for this mod.');
           grants.push({input, local: mod.local, key: grant.key});
         }
         for (const provider of mod.uses) text(section, 'p', `uses ${provider}`);

@@ -227,3 +227,23 @@ if (process.argv[2] === 's82') {
   await load({kind:'sign',statement:'profile',signer:{name:'Carol',fingerprint:'carol-key',you:true},details:[]});
   assert.equal(main.textContent, 'you');
 }
+if (process.argv[2] === 'p16') {
+  const grant = {kind:'picked-folder', text:'Read, change and delete files in one folder watane makes for this mod. Withdrawing access keeps its files. Removing the mod with Delete its data deletes them.', key:'picked-folder', new:true};
+  await load({kind:'install',mods:[{name:'Folder',version:'1.0.0',local:'folder',publisher:null,uses:[],grants:[grant]}]});
+  const checkbox = all(main).find(node => node.tagName === 'input');
+  assert.equal(checkbox.checked, false);
+  assert.ok(main.textContent.includes('Watane will make a new empty folder for this mod.'));
+  expire();
+  await nodes['#approve'].click();
+  assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,withheld:[{local:'folder',key:'picked-folder'}],choice:null}});
+  await load({kind:'install',mods:[{name:'Folder',version:'1.0.0',local:'folder',publisher:null,uses:[],grants:[{...grant,kept:true,new:false}]}]});
+  assert.ok(main.textContent.includes('Your folder and its files were kept from before. Allowing this mod brings them back.'));
+  assert.equal(all(main).find(node => node.tagName === 'input').checked, false);
+  await load({kind:'install',mods:[{name:'Folder',version:'1.0.0',local:'folder',publisher:null,uses:[],grants:[{...grant,new:false,kept:false}]}]});
+  assert.ok(!main.textContent.includes('Watane will make a new empty folder'));
+  const target = {local:'folder',name:'Folder',version:'1.0.0',publisher:null};
+  for (const folder_files of [false, true]) {
+    await load({kind:'manage',asked_by:{local:'desk',name:'Desk',publisher:null},action:'remove_data',target,users:[],folder_files});
+    assert.equal(main.textContent.includes('This also deletes the files in its Watane folder.'), folder_files);
+  }
+}
