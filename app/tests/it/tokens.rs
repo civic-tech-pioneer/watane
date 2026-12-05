@@ -141,10 +141,7 @@ fn s11_a_token_shows_once_is_listed_without_its_secret_and_ends_app_f_26_app_f_2
     let (_home, app) = app_with_reading_list();
     save_toolset(&app, "reader");
     let (token, url) = issue(&app, "reader", "claude");
-    assert!(
-        url.ends_with("/mcp/reader") || url.contains("reader"),
-        "{url}"
-    );
+    assert!(url.ends_with("/mcp/reader"), "{url}");
     assert!(!token.is_empty());
     let client = reqwest::blocking::Client::builder()
         .no_proxy()

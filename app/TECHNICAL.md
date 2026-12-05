@@ -1966,7 +1966,7 @@ front test proves the real approval gate. No production security check changes.
 | `tests/it/api.rs` (C) | each row of section 8.1 | the status codes and codes there; the file tree of `<home>/dist/site/`: new files after an approve, byte-equal before and after a deny |
 | `tests/it/j2.rs` (B) | J2: S2, S2b, S9, S10, S11, the data after a restart | the files of `<home>/mods/`; the fixture pages' DOM; MCP over HTTP from the test |
 | `tests/it/j3.rs` (C) | J3: S12 to S15, two apps on two homes; `ac2_j3_github` runs `publish --push` against local bare GitHub stand-ins (dev 15.4), serves a fresh clone of the pushed site, and retries publish for the link before Bob installs | a `tower-http` static server over Alice's site folder or the fresh clone; the bare remotes; the consent DOM text; `<home>/mods/` |
-| `tests/it/two_machines.rs` (S55) | `ac1_j3_two_machines_app_f_32_app_f_34_app_f_35_app_f_37`, ignored as `vm: J3 between two machines`: Alice publishes reading-list, Bob installs through a driver command, sees the verified publisher and uses the page; a fresh Bob refuses a changed package byte with its hash cause and URL | Alice's site package; consent and mod DOM; `mods_list`; all three apps quit successfully; Bob's files are never read locally |
+| `tests/it/two_machines.rs` (S55) | `ac1_j3_two_machines`, ignored as `vm: J3 between two machines`: Alice publishes reading-list, Bob installs through a driver command, sees the verified publisher and uses the page; a fresh Bob refuses a changed package byte with its hash cause and URL | Alice's site package; consent and mod DOM; `mods_list`; all three apps quit successfully; Bob's files are never read locally |
 | `tests/it/j4.rs` (D updates) | after the index install: automatic update, added grant, refusal, withdrawal/downgrade, fork | two apps plus a restored fork home, prebuilt component with version names edited in a temp copy; driver windows, consent DOM, preserved books |
 | `tests/it/j4.rs` (D index) | J4 from the start, added to the part above: Alice's and Ivy's homes made with `watane_dist` in the test; Carol is the app. Carol adds Ivy's link as an index, searches `reading`, sees the result verified and listed by Ivy, and installs `reading-list` after consent; the update, withdrawal and fork steps above then run on that install, and after the fork the search result shows "compromised" | the test's own record of what Alice and Ivy published; `<home>/mods/`; the find, launcher and consent DOM text |
 | `tests/it/build_on.rs` (E) | S23 to S27: pick view and bind, no fit, made from and derived list, publish listing a provider, `/api/fetch` | homes of Carol, Dave and Frank made with `watane_dist`; prebuilt fixture components `ratings` (Carol's and Frank's) and `stats`; consent DOM; `<home>/mods/`; `follows.json` |
@@ -3123,10 +3123,13 @@ Scenarios of `tests/it/agent.rs`:
 - **S66 Uninstall** (APP-F-86). `mod_remove` of the provider deletes its key
   file before the host call; a reinstall shows `kept` false; a stray file of
   no installed mod is deleted at the next start.
-- **S67 No mod sees it** (APP-F-87). The hostile fixture's report after S54 to
-  S65: no command of 19.5 is reachable, no `ModView`, `Status` or event holds a
-  token, key or `claude` path, and the account folder is not served at any
-  mod origin or `/api/` route.
+- **S67 No mod sees it** (APP-F-87). The page of the `claude` fixture of S58
+  calls `status` and each command of 19.5 through the invoke bridge it can
+  reach: each is refused and the driver log records no command under the mod
+  window. The hostile fixture's report (section 11) does not call the commands
+  of 19.5. That `Status` holds no token is `accounts::tests`; that no `ModView`
+  and no driver log entry holds a key is S63 and S63b. No test checks events,
+  or that the account folder is served at no mod origin or `/api/` route.
 - **S68 Wrong sign-in** (APP-F-80). The issuer stand-in answers with a wrong
   `state`, then with an ID token for another `aud`, then another `nonce`, then
   a grant without `chatgpt.tokens.use.direct`, then `access_denied`, then a

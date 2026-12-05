@@ -9,11 +9,7 @@ use serde_json::json;
 
 #[test]
 #[ignore = "vm: J3 between two machines"]
-// APP-F-32 (part): runs only in a VM; checks that a local publish request is answered 200 after the consent view with the release and the link; not the site folder in the answer.
-// APP-F-34 (part): runs only in a VM; checks that a link to a release is installed on a second machine after consent; not that the channel is followed or that each provider is fetched.
-// APP-F-35 (part): runs only in a VM; checks that the install consent names the publisher by profile name and fingerprint with `signature verified`; not the library or details view.
-// APP-F-37 (part): runs only in a VM; checks that a tampered package is refused with `hash mismatch` and the package URL and installs nothing; not a failed refresh or the channel rows.
-fn ac1_j3_two_machines_app_f_32_app_f_34_app_f_35_app_f_37() {
+fn ac1_j3_two_machines() {
     let work = tempfile::tempdir().unwrap();
     let remote = std::env::var("WATANE_VM_BOB")
         .ok()

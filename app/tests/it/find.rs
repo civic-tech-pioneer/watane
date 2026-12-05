@@ -331,7 +331,7 @@ fn ac1_find_stale_mark_app_f_44() {
 }
 
 #[test]
-// APP-F-44 (part): checks that a result of a compromised channel reads `compromised`, offers no install and no longer says `signature verified`; not the words that say why and what the participant can do, or the stale mark.
+// APP-F-44 (part): checks that a result of a compromised channel reads `compromised`, offers no install, no longer says `signature verified` and says why and to ask the publisher for the link to a new channel; not when the channel was last read or the stale mark.
 fn ac1_find_compromised_app_f_44() {
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -355,6 +355,12 @@ fn ac1_find_compromised_app_f_44() {
         true
     );
     assert!(!text(&app, "#results").contains("signature verified"));
+    // The words say why and what the participant can do.
+    contains(
+        &app,
+        "#results .blocked",
+        "Can't install: Alice's channel no longer matches what it said before, so watane can't trust it. Ask Alice for the link to a new channel.",
+    );
     assert!(app.quit().success());
 }
 
