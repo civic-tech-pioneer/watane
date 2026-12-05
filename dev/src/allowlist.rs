@@ -13,14 +13,24 @@ pub const LOCK: &str = include_str!("../allowlist/Cargo.lock");
 #[derive(Debug)]
 pub struct Allowlist {
     direct: BTreeMap<String, Version>,
+    /// Direct crates whose manifest entry says `default-features = false`.
+    bare: Vec<String>,
     packages: BTreeMap<(String, String), String>,
 }
 impl Allowlist {
     pub fn embedded() -> Self {
         let manifest: toml::Table = toml::from_str(MANIFEST).expect("embedded allowlist manifest");
-        let direct = manifest["dependencies"]
+        let deps = manifest["dependencies"]
             .as_table()
-            .expect("embedded allowlist has a dependencies table")
+            .expect("embedded allowlist has a dependencies table");
+        let bare = deps
+            .iter()
+            .filter(|(_, v)| {
+                v.get("default-features").and_then(toml::Value::as_bool) == Some(false)
+            })
+            .map(|(n, _)| n.clone())
+            .collect();
+        let direct = deps
             .iter()
             .map(|(name, value)| {
                 let version = value
@@ -61,7 +71,11 @@ impl Allowlist {
                 )
             })
             .collect();
-        Self { direct, packages }
+        Self {
+            direct,
+            bare,
+            packages,
+        }
     }
     pub fn direct(&self) -> Vec<(String, Version)> {
         self.direct
@@ -79,6 +93,22 @@ impl Allowlist {
     }
     pub fn package_count(&self) -> usize {
         self.packages.len()
+    }
+    /// One line `- <name> <version>` per direct crate for a mod's AGENTS.md; a crate that the
+    /// allowlist takes without default features says so.
+    pub fn crate_lines(&self) -> String {
+        self.direct
+            .iter()
+            .map(|(n, v)| {
+                let note = if self.bare.contains(n) {
+                    " (write default-features = false)"
+                } else {
+                    ""
+                };
+                format!("- {n} {v}{note}")
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
     pub fn crates(&self) -> String {
         self.direct
@@ -232,7 +262,11 @@ mod tests {
         let allow = Allowlist::embedded();
         assert_eq!(
             allow.crates(),
-            "serde 1.0.229, serde_json 1.0.154, wit-bindgen 0.63.0"
+            "ed25519-compact 2.6.1, serde 1.0.229, serde_json 1.0.154, wit-bindgen 0.63.0"
+        );
+        assert_eq!(
+            allow.crate_lines(),
+            "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.154\n- wit-bindgen 0.63.0"
         );
         assert!(
             allow
@@ -248,6 +282,7 @@ mod tests {
     #[test]
     fn ac8_verify_vendor_rejects_wrong_missing_and_extra_folders() {
         let allow = Allowlist {
+            bare: Vec::new(),
             direct: BTreeMap::new(),
             packages: BTreeMap::from([(
                 ("serde".into(), "1.0.229".into()),

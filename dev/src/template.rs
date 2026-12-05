@@ -60,12 +60,7 @@ pub fn render(text: &str, slug: &Slug) -> String {
         .replace("{{title}}", &title)
         .replace(
             "{{crates}}",
-            &crate::allowlist::Allowlist::embedded()
-                .direct()
-                .iter()
-                .map(|(name, version)| format!("- {name} {version}"))
-                .collect::<Vec<_>>()
-                .join("\n"),
+            &crate::allowlist::Allowlist::embedded().crate_lines(),
         )
 }
 #[derive(Serialize, Debug)]

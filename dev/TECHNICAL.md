@@ -525,7 +525,7 @@ that is not an error. When `stopped` is true, `next` is
 **doctor**
 ```json
 {"toolchain": {"cargo": "/abs", "rustc": "/abs", "sysroot": "/abs", "version": "rustc 1.97.1 ...", "wasm32_wasip2": true},
- "allowlist": {"vendor": "/abs", "direct": ["serde 1.0.229", "serde_json 1.0.154", "wit-bindgen 0.63.0"], "crates": 57},
+ "allowlist": {"vendor": "/abs", "direct": ["ed25519-compact 2.6.1", "serde 1.0.229", "serde_json 1.0.154", "wit-bindgen 0.63.0"], "crates": 34},
  "watane": "/abs/watane",
  "fake_claude": "/abs/fake-claude",
  "home": {"path": "/abs/.watane", "running": false, "app": false}}
@@ -762,7 +762,7 @@ these files. The sources are in `template/` and enter the binary with
 | `{{slug}}` | the slug, e.g. `reading-list` |
 | `{{crate}}` | the slug with `-` replaced by `_` |
 | `{{title}}` | the slug with `-` replaced by a space, first letter upper case |
-| `{{crates}}` | one line `- <name> <version>` for each direct crate of `allowlist/Cargo.toml` |
+| `{{crates}}` | one line `- <name> <version>` for each direct crate of `allowlist/Cargo.toml`; a crate whose entry there says `default-features = false` gets ` (write default-features = false)` after its version |
 
 After the replacement no `{{` may remain; a unit test checks this.
 
@@ -1140,7 +1140,10 @@ The allowlist is the closed set of crates that a logic part may use.
 
 - `allowlist/Cargo.toml` names the direct crates with exact versions:
   `wit-bindgen = "=0.63.0"`, `serde = { version = "=1.0.229", features =
-  ["derive"] }`, `serde_json = "=1.0.154"`. It has `[workspace]` and
+  ["derive"] }`, `serde_json = "=1.0.154"`, `ed25519-compact = { version =
+  "=2.6.1", default-features = false }` (a mod verifies signatures with it;
+  its default features pull `getrandom` and `ct-codecs`, which are not on the
+  allowlist, so a mod writes `default-features = false` too). It has `[workspace]` and
   `[lib] path = "lib.rs"`.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
