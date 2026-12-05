@@ -74,7 +74,7 @@ fn p16_folder_two_fixture_contract() {
     install(&host, &["folder-holder", "folder-bystander"]);
     let holder = host.get(&local("folder-holder")).unwrap();
     let path = holder.picked_folder.unwrap();
-    assert!(path.starts_with(dir.path().join("folders")));
+    assert!(path.starts_with(dir.path().canonicalize().unwrap().join("folders")));
     assert!(path.is_dir());
     assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
     assert_eq!(
