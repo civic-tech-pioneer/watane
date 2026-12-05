@@ -16,6 +16,15 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S388 watane upkeep: DEV-F-24 warning, dev pins, lock and prose leftovers (upkeep lane)
+Sketched 2026-12-05 08:20 UTC by Deputy Paper. Builder Claude, reviewer Codex. Upkeep: exempt from the size rule; no spec-check (upkeep). Protects: core (1, 2), polish (3, 4).
+1. #422: when a mod exports a logic function that no contract step calls, `watane-dev`'s contract run warns and names the function; a test `..._dev_f_24` with `// DEV-F-24` above it fails when the warning is removed. DEV-F-24.
+2. #415: the DEV-F-26 clause in `dev/tests/it/serve.rs` says only what the assertion checks (or the assertion checks every byte); the DEV-F-17 pin checks component import refusal at fixture level instead of a cold build, and still fails when refusal is removed. DEV-F-26, DEV-F-17.
+3. #414: `Cargo.lock` and `workspace-hack/` re-resolved to the minimal set Wasmtime 48.0.11 needs (`cargo hakari generate`, never by hand); `pkg/TECHNICAL.md` names 48.0.11 and the lock's `wit-parser`/`wasmparser` version.
+4. #418 P1.1 only: the app/TECHNICAL.md test-plan prose S375 changed reads right. The partial pins APP-F-1/11/53 stay as recorded limits.
+- Touches: dev/src, dev/tests/it, Cargo.lock, workspace-hack/, pkg/TECHNICAL.md, app/TECHNICAL.md. Not host/ (S383) or net/ (S367). Interfaces: none change.
+- PR body: Fixes #422, #415, #414; "Refs #418" unless the issue's other items are closed by a recorded limit.
+
 ### S383 watane upkeep: host ids pinned (upkeep lane)
 Sketched 2026-12-05 05:45 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S381 Claude, S382 Codex), reviewer Codex. Issue: #364 (core).
 1. #364: each HOST-F id the issue lists is named by a test beside the assertion that checks it, in the `host_f_<n>` form, and the line above that test carries the id in the spec's own form (`// HOST-F-<n>`, or `// HOST-F-<n> (part): <what is checked; what is not>`), because `spec-trace.sh` reads only that form; a sibling test that covers the rest of a part id names it too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #364.
