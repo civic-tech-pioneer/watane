@@ -324,7 +324,7 @@ fn ac5_incompatible_pick_stays_missing_and_invalid_binds_name_the_bind_host_f_44
     assert!(err.to_string().contains(&other.to), "{err}");
 }
 #[tokio::test]
-// HOST-F-45
+// HOST-F-45 (part): checks a preview links a provider by slug and publisher and that the participant pin holds; not the link by interface (`regress_s383_a_preview_links_a_provider_by_its_interface_too_host_f_45` checks it).
 async fn ac6_preview_matches_slug_and_interface_participant_keeps_pin_host_f_45() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
@@ -597,7 +597,8 @@ async fn d002_a_preview_install_enables_a_supplied_mod_whose_bind_also_changes()
 /// `mods:shelf/other`, not `mods:shelf/items`: a preview links nothing to `recs` and names
 /// `local/shelf` missing.
 #[test]
-fn regress_s383_a_preview_links_a_provider_by_its_interface_too() {
+// HOST-F-45 (part): checks a preview links a provider by its interface too, not by slug alone; not the link by slug and publisher or the participant pin (`ac6_preview_matches_slug_and_interface_participant_keeps_pin_host_f_45`).
+fn regress_s383_a_preview_links_a_provider_by_its_interface_too_host_f_45() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
     let plan = host

@@ -775,6 +775,7 @@ fn ac4_a_grant_of_manage_leaves_an_empty_list_until_a_new_consent_host_f_75_host
     assert_eq!(home.asked()[1].functions, asked);
     home.answer(1, ConsentAnswer::Granted);
     home.wait_ready(&again);
+    assert_eq!(names(home.describe(&again)), asked);
 }
 
 // ---- AC5 -----------------------------------------------------------------------------------

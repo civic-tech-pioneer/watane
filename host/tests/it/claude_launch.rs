@@ -421,7 +421,7 @@ fn s100_ac1_a_callback_needs_hook_support_in_the_answer_to_initialize() {
 const LAUNCH_PLAIN: &str = r#"{"version":1,"workspace":"scratch"}"#;
 
 #[test]
-// HOST-F-66 (part): checks without the grant `claude-code` a start is refused `not_granted` and without `claude-code-shell` a shell start is refused, each with no process and no scratch folder; not the grammar, the fixed arguments or the workspace consent (siblings).
+// HOST-F-66 (part): checks that with `claude-code` withdrawn a start and a shell start are refused `not_granted`, with no process and no scratch folder; not the `claude-code-shell` grant (`regress_s383_a_shell_start_without_only_the_shell_grant_is_not_granted_host_f_66` checks it), the grammar, the fixed arguments or the workspace consent (siblings).
 fn s57_without_the_grant_start_is_not_granted_host_f_66() {
     use watane_host::watane_pkg::Grant;
     let rig = Rig::new(&[]);
@@ -456,7 +456,8 @@ fn s57_without_the_grant_start_is_not_granted_host_f_66() {
 /// so it cannot tell that the shell start checks its own grant. Here only `claude-code-shell` is
 /// withdrawn; `claude-code` stays granted.
 #[test]
-fn regress_s383_a_shell_start_without_only_the_shell_grant_is_not_granted() {
+// HOST-F-66 (part): checks that with only `claude-code-shell` withdrawn a shell start is refused `not_granted`, with no process and no scratch folder; not the `claude-code` grant for a plain start (`s57_without_the_grant_start_is_not_granted_host_f_66`), the grammar, the fixed arguments or the workspace consent (siblings).
+fn regress_s383_a_shell_start_without_only_the_shell_grant_is_not_granted_host_f_66() {
     use watane_host::watane_pkg::Grant;
     let rig = Rig::new(&[]);
     let claude = crate::streams::local("claude");
