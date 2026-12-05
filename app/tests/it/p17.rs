@@ -177,8 +177,12 @@ fn approve() -> Answer {
 fn p17_sign_confirmation() {
     let s = setup();
     let key = s.dist.identity().unwrap();
+    assert!(!s.dist.has_signed().unwrap());
     let answerer = Answerer::start(&s.broker, |_| approve());
     let answer = vote(&s.host).unwrap();
+    // AC4: the signature alone, with no entry, makes the home one that has signed.
+    assert!(s.dist.has_signed().unwrap());
+    assert_eq!(s.dist.own().unwrap().head, None);
     assert_eq!(answer["ok"]["asker"], json!(HOLDER));
     let signature: Vec<u8> = serde_json::from_value(answer["ok"]["signature"].clone()).unwrap();
     assert_eq!(signature.len(), 64);
@@ -298,18 +302,6 @@ fn p17_errors_of_the_own_channel() {
         gone.sign(ask(), granted()).unwrap_err(),
         IdentitySignError::Unavailable
     );
-}
-
-// AC4: one mod signature on a home with no entries makes `Status.identity.signed` true.
-#[test]
-fn p17_a_mod_signature_counts_as_signed() {
-    let s = setup();
-    assert!(!s.dist.has_signed().unwrap());
-    let answerer = Answerer::start(&s.broker, |_| approve());
-    vote(&s.host).unwrap();
-    drop(answerer);
-    assert!(s.dist.has_signed().unwrap());
-    assert_eq!(s.dist.own().unwrap().head, None);
 }
 
 // AC2: the consent view's words, run on the shipped page script.
