@@ -5,9 +5,12 @@ use std::sync::Arc;
 use support::RecordingConfirm;
 use watane_dist::{Dist, DistError, Options};
 #[test]
-fn ac5_open_offline_locked_reopen_modes() {
+fn ac5_open_offline_locked_reopen_modes_dist_f_1() {
     fn send_sync<T: Send + Sync>() {}
     send_sync::<Dist>();
+    // DIST-F-1 (part): checks that opening an empty home gives an identity, that a reopen
+    // gives the same key and that the app was asked nothing; that no network was contacted
+    // is not observable here.
     let home = tempfile::tempdir().unwrap();
     let c = Arc::new(RecordingConfirm::new([]));
     let dist = Dist::open(

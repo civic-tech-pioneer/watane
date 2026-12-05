@@ -83,7 +83,7 @@ fn s107_list_and_include_refuse_a_local_base_before_any_request_or_confirmation(
 }
 
 #[test]
-fn ac4_own_listing_refuse_and_requests() {
+fn ac4_own_listing_refuse_and_requests_dist_f_5_dist_f_7_dist_f_46() {
     let a = tempfile::tempdir().unwrap();
     let i = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -108,6 +108,10 @@ fn ac4_own_listing_refuse_and_requests() {
         },
     )
     .unwrap();
+    // DIST-F-46 (part): `list`, `include` and `unlist` append a statement of their kind whose
+    // body holds the link and the note (decoded here without dist's codec), and each asks for a
+    // confirmation first (a refusal signs nothing); the unlist of an include is checked by
+    // ac4_own_listing_invalid_before_confirm_dist_f_46_dist_f_47.
     assert!(matches!(ivy.list(&link, "books"), Err(DistError::Refused)));
     assert_eq!(ivy.own().unwrap().head, None);
     assert_eq!(confirm.requests.lock().unwrap().len(), 1);
@@ -129,6 +133,15 @@ fn ac4_own_listing_refuse_and_requests() {
     assert_eq!(ivy.own().unwrap().head, Some(2));
     let requests = confirm.requests.lock().unwrap();
     assert_eq!(requests.len(), 4);
+    // DIST-F-5 (part): list, include and unlist: the appended statements above are the ones
+    // of the approved requests below, and a refused request signs nothing; the other kinds are
+    // checked in own.rs.
+    // DIST-F-7 (part): each request names the own channel and the kind and every body field
+    // of its statement (for an unlist, also the listing it ends); the other kinds are checked
+    // in own.rs.
+    for request in &requests[1..] {
+        assert_eq!(request.channel, ivy.identity().unwrap());
+    }
     assert_eq!(
         requests[1].statement,
         Statement::List(Listing {
@@ -177,7 +190,7 @@ fn ac4_own_listing_refuse_and_requests() {
 }
 
 #[test]
-fn ac4_own_listing_invalid_before_confirm() {
+fn ac4_own_listing_invalid_before_confirm_dist_f_46_dist_f_47() {
     let a = tempfile::tempdir().unwrap();
     let i = tempfile::tempdir().unwrap();
     let alice = open(a.path());
@@ -237,6 +250,9 @@ fn ac4_own_listing_invalid_before_confirm() {
         ivy.list(&missing, ""),
         Err(DistError::NoRelease { .. })
     ));
+    // DIST-F-47: a listing of the own channel, a mod with no release (also one whose only
+    // release is withdrawn), a live listing again, a note that breaks the text rules, and an
+    // unlist of no live listing are each refused and no confirmation is asked.
     let unknown = EntryId::from_bytes([0x22; 32]);
     assert!(matches!(ivy.unlist(&unknown),Err(DistError::NotListed {entry}) if entry==unknown));
     assert!(confirm.requests.lock().unwrap().is_empty());
@@ -259,6 +275,9 @@ fn ac4_own_listing_invalid_before_confirm() {
     ));
     assert!(confirm.requests.lock().unwrap().is_empty());
     ivy.unlist(&listed.id()).unwrap();
+    // DIST-F-46 (part): the unlist of an include appends an `unlist` naming the include, after
+    // a confirmation of that statement; list and include are checked by
+    // ac4_own_listing_refuse_and_requests_dist_f_5_dist_f_7_dist_f_46.
     let ended_include = ivy.unlist(&inc.id()).unwrap();
     assert_eq!(ended_include.kind(), "unlist");
     assert_eq!(
@@ -426,12 +445,19 @@ impl Home {
     }
 }
 #[test]
-fn ac1_index_choose() {
+fn ac1_index_choose_dist_f_40() {
     let alice = Home::new();
     let ivy = Home::new();
     let carol = Home::new();
     alice.dist.publish(fixture("1.0.0", false)).unwrap();
     ivy.dist.list(&alice.mod_link(), "reading").unwrap();
+    // DIST-F-40 (part): choosing an index reads the index as a channel and then the channels
+    // of its read set (Ivy, then Alice), records the index as an index and Alice as listed and
+    // not followed; a link of a mod and the own channel are refused, and an unreachable index
+    // leaves the records unchanged. The verification of a read-set channel is checked by
+    // ac2_index_wrong_channel_dist_f_40_dist_f_48, that of the index itself by
+    // ac2_index_own_channel_verified_dist_f_40; the includes are checked by
+    // ac3_index_one_level_dist_f_40_dist_f_43.
     let reports = carol.dist.choose_index(&ivy.link()).unwrap();
     assert_eq!(
         reports.iter().map(|r| r.channel).collect::<Vec<_>>(),
@@ -487,7 +513,7 @@ fn ac1_index_choose() {
 }
 
 #[test]
-fn ac2_index_wrong_channel() {
+fn ac2_index_wrong_channel_dist_f_40_dist_f_48() {
     let alice = Home::new();
     let ivy = Home::new();
     let carol = Home::new();
@@ -500,6 +526,13 @@ fn ac2_index_wrong_channel() {
         alice.dist.site_dir().join("head"),
     )
     .unwrap();
+    // DIST-F-48 (part): a listing that names Alice's key with a base serving another key's
+    // channel gives no head for Alice, and the other key's channel is not stored either; that a
+    // listing never decides the withdrawals is checked by the stale-mirror test, the version and
+    // the bytes by ac2_index_listing_no_version_or_bytes_dist_f_48.
+    // DIST-F-40 (part): a channel of the read set is verified against the key its listing names;
+    // the verification of the index channel itself is checked by
+    // ac2_index_own_channel_verified_dist_f_40.
     let reports = carol.dist.choose_index(&ivy.link()).unwrap();
     assert!(matches!(
         &reports[1].outcome,
@@ -526,7 +559,139 @@ fn ac2_index_wrong_channel() {
 }
 
 #[test]
-fn ac3_index_one_level() {
+fn ac2_index_own_channel_verified_dist_f_40() {
+    for tampered in [false, true] {
+        let ivy = Home::new();
+        let mallory = Home::new();
+        let alice = Home::new();
+        let carol = Home::new();
+        alice.dist.publish(fixture("1.0.0", false)).unwrap();
+        ivy.dist.list(&alice.mod_link(), "").unwrap();
+        let link = if tampered {
+            // Flip the last byte of Ivy's first entry, in its entry file and in the head.
+            let mut bytes = std::fs::read(ivy.dist.site_dir().join("entries/1")).unwrap();
+            *bytes.last_mut().unwrap() ^= 1;
+            std::fs::write(ivy.dist.site_dir().join("entries/1"), &bytes).unwrap();
+            ivy.link()
+        } else {
+            // Ivy's key at a base that serves Mallory's channel.
+            Link::new(ivy.dist.identity().unwrap(), &mallory.host.url, None).unwrap()
+        };
+        alice.host.requests.lock().unwrap().clear();
+        // DIST-F-40 (part): the chosen index is read with the same verification as a followed
+        // channel: a base serving another key's channel fails `choose_index` as `WrongChannel`,
+        // an entry whose bytes were changed fails it too (only the entries before it may be
+        // kept); either way no record is written, no index is chosen, the other key gets no
+        // head, and no channel of the read set is read.
+        let path = carol.dir.path().join("dist/follows.json");
+        let before = std::fs::read(&path).ok();
+        let result = carol.dist.choose_index(&link);
+        if tampered {
+            assert!(result.is_err(), "{result:?}");
+        } else {
+            assert!(
+                matches!(&result, Err(DistError::WrongChannel { expected, found, .. }) if *expected == ivy.dist.identity().unwrap() && *found == mallory.dist.identity().unwrap()),
+                "{result:?}"
+            );
+        }
+        assert_eq!(std::fs::read(&path).ok(), before);
+        assert!(carol.dist.indexes().unwrap().is_empty());
+        assert_eq!(alice.host.count(), 0);
+        let ivy_view = carol.dist.channel(&ivy.dist.identity().unwrap()).unwrap();
+        if tampered {
+            // The entries before the changed one verify and may be kept; the changed one not.
+            assert!(ivy_view.head < Some(1), "{:?}", ivy_view.head);
+            assert!(ivy_view.listings.is_empty());
+        } else {
+            assert_eq!(ivy_view.head, None);
+        }
+        assert_eq!(
+            carol
+                .dist
+                .channel(&mallory.dist.identity().unwrap())
+                .unwrap()
+                .head,
+            None
+        );
+    }
+}
+
+#[test]
+fn ac2_index_listing_no_version_or_bytes_dist_f_48() {
+    let alice = Home::new();
+    let bob = Home::new();
+    let ivy = Home::new();
+    let jay = Home::new();
+    let carol = Home::new();
+    // Version: Ivy lists a copy of Alice's site taken before her 1.1.0; Jay lists her real base.
+    alice.dist.publish(fixture("1.0.0", false)).unwrap();
+    let copy = tempfile::tempdir().unwrap();
+    let copy_dir = crate::support::export_dir(copy.path());
+    alice.dist.export(&copy_dir).unwrap();
+    let stale = TestHost::serve(&copy_dir);
+    alice.dist.publish(fixture("1.1.0", false)).unwrap();
+    let slug: Slug = "reading-list".parse().unwrap();
+    ivy.dist
+        .list(
+            &Link::new(alice.dist.identity().unwrap(), &stale.url, Some(&slug)).unwrap(),
+            "old copy",
+        )
+        .unwrap();
+    jay.dist.list(&alice.mod_link(), "current").unwrap();
+    // Bytes: Ivy lists a copy of Bob's site whose package file was changed.
+    let release = bob.dist.publish(fixture("1.0.0", false)).unwrap();
+    let mirror = tempfile::tempdir().unwrap();
+    let mirror_dir = crate::support::export_dir(mirror.path());
+    bob.dist.export(&mirror_dir).unwrap();
+    let package = mirror_dir.join(format!("packages/{}", release.info.release.package));
+    let mut bytes = std::fs::read(&package).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    std::fs::write(&package, &bytes).unwrap();
+    let mirror_host = TestHost::serve(&mirror_dir);
+    ivy.dist
+        .list(
+            &Link::new(bob.dist.identity().unwrap(), &mirror_host.url, Some(&slug)).unwrap(),
+            "changed copy",
+        )
+        .unwrap();
+    // A link holds only a key, a base and a slug (TECHNICAL 4.2): a listing cannot name a
+    // version or a package. DIST-F-48 (part): what a listing's base serves does not decide
+    // them either: with Ivy (the old copy) chosen first and Jay second, Alice's mod is found at
+    // 1.1.0, the version of her channel; the package that Ivy's base serves for Bob's release
+    // fails its BLAKE3 against the hash of Bob's signed release (`HashMismatch`), and no
+    // package is kept.
+    carol.dist.choose_index(&ivy.link()).unwrap();
+    carol.dist.choose_index(&jay.link()).unwrap();
+    let hits = carol
+        .dist
+        .search(&Query {
+            text: "reading".into(),
+            publisher: Some(alice.dist.identity().unwrap()),
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(
+        hits.iter()
+            .map(|h| h.info.reference.version.to_string())
+            .collect::<Vec<_>>(),
+        ["1.1.0"]
+    );
+    let result = carol.dist.fetch(&release.info.reference);
+    assert!(
+        matches!(&result, Err(DistError::HashMismatch { expected, .. }) if *expected == release.info.release.package),
+        "{:?}",
+        result.as_ref().map(|f| f.package.id())
+    );
+    assert!(
+        std::fs::read_dir(carol.dir.path().join("dist/packages"))
+            .map(|d| d.count())
+            .unwrap_or(0)
+            == 0
+    );
+}
+
+#[test]
+fn ac3_index_one_level_dist_f_40_dist_f_43() {
     let ivy = Home::new();
     let jay = Home::new();
     let ken = Home::new();
@@ -537,6 +702,10 @@ fn ac3_index_one_level() {
     jay.dist.include(&lou.link(), "Lou").unwrap();
     ivy.dist.include(&jay.link(), "Jay").unwrap();
     lou.host.requests.lock().unwrap().clear();
+    // DIST-F-43: Jay's listings count (Ken is read), Jay's own include does not (Lou gets no
+    // request and is not in the reports).
+    // DIST-F-40 (part): the read set of a chosen index holds the channels it includes and their
+    // listings, and each is read.
     let reports = carol.dist.choose_index(&ivy.link()).unwrap();
     assert_eq!(
         reports.iter().map(|r| r.channel).collect::<Vec<_>>(),
@@ -628,7 +797,7 @@ fn ac5_index_compromised() {
 }
 
 #[test]
-fn ac1_index_cap() {
+fn ac1_index_cap_dist_f_44_dist_f_49() {
     for per_index in [false, true] {
         let ivy = Home::new();
         let publishers: Vec<_> = (0..3).map(|_| Home::new()).collect();
@@ -643,6 +812,11 @@ fn ac1_index_cap() {
             max_listed_per_index: if per_index { 2 } else { 128 },
             ..fast_options()
         });
+        // DIST-F-44: three listed channels with `max_listed` 2 (all indexes), and again with
+        // `max_listed_per_index` 2 (one index), give two read and one reported as skipped; the
+        // left-out channel gets no request and no record. The other limits are not checked here.
+        // DIST-F-49 (part): the listed channels read are within the channel limits; the limit on
+        // the bases of a listed channel is checked by ac1_index_listed_base_limit_dist_f_49.
         let reports = carol.dist.choose_index(&ivy.link()).unwrap();
         assert_eq!(reports.len(), 3);
         assert_eq!(
@@ -669,7 +843,7 @@ fn ac1_index_cap() {
 }
 
 #[test]
-fn ac7_index_stale_mirror() {
+fn ac7_index_stale_mirror_dist_f_48_dist_f_49() {
     let alice = Home::new();
     let ivy = Home::new();
     let jay = Home::new();
@@ -693,6 +867,10 @@ fn ac7_index_stale_mirror() {
         .withdraw(&release.info.reference, "gone")
         .unwrap();
     carol.dist.choose_index(&jay.link()).unwrap();
+    // DIST-F-48 (part): the stale copy that Ivy's listing names does not decide the withdrawal:
+    // the channel of Alice, read from her real base through Jay, does; the version and the bytes
+    // are checked by ac2_index_listing_no_version_or_bytes_dist_f_48.
+    // DIST-F-49 (part): the record keeps both bases of the listings, the real one first.
     let a = carol.dist.channel(&alice.dist.identity().unwrap()).unwrap();
     assert!(a.releases[0].withdrawn.is_some());
     assert!(a.last_success.is_some());
@@ -720,12 +898,17 @@ fn ac7_index_stale_mirror() {
 }
 
 #[test]
-fn ac8_index_no_local() {
+fn ac8_index_no_local_dist_f_49() {
     let alice = Home::new();
     let ivy = Home::new();
     alice.dist.publish(fixture("1.0.0", false)).unwrap();
     ivy.dist.list(&alice.mod_link(), "").unwrap();
     alice.host.requests.lock().unwrap().clear();
+    // DIST-F-49 (part): a listed base on the local machine gets no request and is reported as
+    // skipped with `listed_local` off; the local network is checked by
+    // ac8_index_no_local_network_dist_f_49; a redirect of a listed read to a local address is
+    // checked by the unit test s112_listed_redirects_to_local_ranges_stop_before_the_next_hop_dist_f_49
+    // in src/http.rs (every test host here is on 127.0.0.1, itself local).
     let carol = Home::with_options(fast_options());
     let reports = carol.dist.choose_index(&ivy.link()).unwrap();
     assert_eq!(reports.len(), 1);
@@ -738,6 +921,99 @@ fn ac8_index_no_local() {
         }]
     );
     assert!(carol.records()["channels"][alice.dist.identity().unwrap().to_string()].is_null());
+}
+
+#[test]
+fn ac8_index_no_local_network_dist_f_49() {
+    let alice = Home::new();
+    let bob = Home::new();
+    let ivy = Home::new();
+    alice.dist.publish(fixture("1.0.0", false)).unwrap();
+    bob.dist.publish(fixture("1.0.0", false)).unwrap();
+    let slug: Slug = "reading-list".parse().unwrap();
+    // Ivy holds both channels already, so she signs the listings without reading their bases.
+    for (home, base) in [(&alice, "http://192.168.0.1/"), (&bob, "http://10.0.0.1/")] {
+        ivy.dist.follow(&home.link()).unwrap();
+        ivy.dist
+            .list(
+                &Link::new(home.dist.identity().unwrap(), base, Some(&slug)).unwrap(),
+                "",
+            )
+            .unwrap();
+    }
+    // DIST-F-49 (part): a listed base on the local network (192.168.0.1, 10.0.0.1) is skipped
+    // like one on the local machine: with `listed_local` off it is reported as a local address
+    // and gets no record (a request would have failed as a network error instead).
+    let carol = Home::with_options(Options {
+        connect_timeout: std::time::Duration::from_millis(300),
+        ..fast_options()
+    });
+    let reports = carol.dist.choose_index(&ivy.link()).unwrap();
+    assert_eq!(reports.len(), 1);
+    let mut skipped = carol.dist.indexes().unwrap()[0].skipped.clone();
+    skipped.sort_by_key(|s| s.channel);
+    let mut expected = vec![
+        Skipped {
+            channel: alice.dist.identity().unwrap(),
+            cause: "local address",
+        },
+        Skipped {
+            channel: bob.dist.identity().unwrap(),
+            cause: "local address",
+        },
+    ];
+    expected.sort_by_key(|s| s.channel);
+    assert_eq!(skipped, expected);
+    for home in [&alice, &bob] {
+        assert!(carol.records()["channels"][home.dist.identity().unwrap().to_string()].is_null());
+    }
+}
+
+#[test]
+fn ac1_index_listed_base_limit_dist_f_49() {
+    let alice = Home::new();
+    let ivy = Home::new();
+    let carol = Home::new();
+    let slugs = ["reading-list", "one", "two", "three", "four"];
+    alice.dist.publish(fixture("1.0.0", false)).unwrap();
+    for slug in &slugs[1..] {
+        alice.dist.publish(named_fixture(slug, slug)).unwrap();
+    }
+    let hosts: Vec<_> = (0..5)
+        .map(|_| TestHost::serve(&alice.dist.site_dir()))
+        .collect();
+    for (host, slug) in hosts.iter().zip(slugs) {
+        ivy.dist
+            .list(
+                &Link::new(
+                    alice.dist.identity().unwrap(),
+                    &host.url,
+                    Some(&slug.parse().unwrap()),
+                )
+                .unwrap(),
+                "",
+            )
+            .unwrap();
+    }
+    for host in &hosts {
+        host.requests.lock().unwrap().clear();
+    }
+    // DIST-F-49 (part): the base limit of a listed channel: of five bases that Ivy's listings
+    // give for Alice, the record keeps four, each is read, and the fifth gets no request.
+    carol.dist.choose_index(&ivy.link()).unwrap();
+    let mut bases: Vec<String> = carol.records()["channels"]
+        [alice.dist.identity().unwrap().to_string()]["bases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b.as_str().unwrap().to_owned())
+        .collect();
+    bases.sort();
+    let mut first: Vec<_> = hosts[..4].iter().map(|h| h.url.clone()).collect();
+    first.sort();
+    assert_eq!(bases, first);
+    assert!(hosts[..4].iter().all(|h| h.count() > 0));
+    assert_eq!(hosts[4].count(), 0);
 }
 
 #[test]
@@ -1229,7 +1505,7 @@ fn ac13_record_bases_validated_on_open() {
 }
 
 #[test]
-fn ac7_index_stale_mirror_after_outage() {
+fn ac7_index_stale_mirror_after_outage_dist_f_49() {
     let alice = Home::new();
     let jay = Home::new();
     let ivy = Home::new();
@@ -1278,6 +1554,9 @@ fn ac7_index_stale_mirror_after_outage() {
     for _ in 0..3 {
         carol.dist.refresh();
     }
+    // DIST-F-49 (part): each of three refreshes reads the head from both listed bases (the real
+    // one and the mirror); the channel limits are checked by ac1_index_cap_dist_f_44_dist_f_49,
+    // the base limit of a listed channel by ac1_index_listed_base_limit_dist_f_49.
     let view = carol.dist.channel(&alice.dist.identity().unwrap()).unwrap();
     assert!(view.releases[0].withdrawn.is_some());
     assert_eq!(view.last_attempt, view.last_success);

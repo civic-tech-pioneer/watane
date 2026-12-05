@@ -69,10 +69,20 @@ fn assert_keyless_own_paths(d: &Dist, home: &Path) {
     assert_eq!(snapshot(home), before);
 }
 #[test]
-fn ac1_keyless_rejects_own_paths_without_changes() {
+fn ac1_keyless_rejects_own_paths_without_changes_dist_f_55() {
     let home = tempfile::tempdir().unwrap();
     let d = Dist::open_keyless(home.path(), fast_options()).unwrap();
+    // DIST-F-55 (part): with no identity none is created, and every signing function and every
+    // own-channel function fails as `NoIdentity` and changes nothing on disk; reading,
+    // verifying, storing and searching channels are checked by the test below and the holder
+    // tests, not here.
     assert_keyless_own_paths(&d, home.path());
+    assert!(
+        d.publish(vec![])
+            .unwrap_err()
+            .to_string()
+            .contains("no identity")
+    );
 
     #[cfg(unix)] // A durable identity deletion requires a Unix directory flush.
     {
@@ -91,8 +101,12 @@ fn ac1_keyless_rejects_own_paths_without_changes() {
     };
 }
 #[test]
-fn ac2_keyless_drop_unused_identity_only() {
+fn ac2_keyless_drop_unused_identity_only_dist_f_60() {
     let home = tempfile::tempdir().unwrap();
+    // DIST-F-60: an identity that signed no statement is deleted (key file, site record and site
+    // folder; then `publish` gives `NoIdentity`), and an identity that signed one refuses with
+    // `IdentityInUse` and leaves its key file as it was. On Windows the same test checks that
+    // the drop refuses and leaves everything, because a durable flush is unavailable.
     let d = open(home.path());
     d.set_site_url("http://example.org/").unwrap();
     std::fs::write(d.site_dir().join("old"), b"old").unwrap();
@@ -129,13 +143,16 @@ fn ac2_keyless_drop_unused_identity_only() {
     );
 }
 #[test]
-fn ac1_keyless_empty_follow_fetch_and_changed_package() {
+fn ac1_keyless_empty_follow_fetch_and_changed_package_dist_f_55() {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     let published = alice.publish(fixture("1.0.0", false)).unwrap();
     let key = alice.identity().unwrap();
     let host = TestHost::serve(&alice.site_dir());
     let h = tempfile::tempdir().unwrap();
+    // DIST-F-55 (part): a home with no identity creates none, reads and verifies a channel from
+    // a link (`open_link`), follows it, and refuses a changed package; storing and searching
+    // are checked in the holder tests.
     let d = Dist::open_keyless(h.path(), fast_options()).unwrap();
     assert_eq!(d.identity(), None);
     assert_eq!(d.fingerprint(), None);

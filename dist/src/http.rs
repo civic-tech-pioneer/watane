@@ -323,7 +323,9 @@ mod tests {
         assert_eq!(*seen.borrow(), ["http://example.org/head"]);
     }
     #[test]
-    fn s112_listed_redirects_to_local_ranges_stop_before_the_next_hop() {
+    fn s112_listed_redirects_to_local_ranges_stop_before_the_next_hop_dist_f_49() {
+        // DIST-F-49 (part): a listed read that redirects to a local or private address is refused
+        // as `local address` and the target gets no request.
         let first = "https://publisher.example/head";
         for target in [
             "http://0.1.2.3/head",

@@ -31,8 +31,12 @@ fn reference(home: &SearchHome, slug: &str, version: &str) -> String {
 }
 
 #[test]
-fn ac1_search_finds() {
+fn ac1_search_finds_dist_f_41() {
     let (alice, ivy, carol) = setup();
+    // DIST-F-41 (part): by text, over a release of a chosen index's read set, case folded and
+    // over slug, publisher name and note; the hit is the publisher's verified channel's
+    // release with the index's note. The publisher and interface filters are checked by the
+    // filters test, the own and followed channels by the order test.
     for text in [
         "reading",
         "READING",
@@ -79,7 +83,7 @@ fn ac1_search_finds() {
     );
 }
 #[test]
-fn ac2_search_withdrawn() {
+fn ac2_search_withdrawn_dist_f_42() {
     let (alice, ivy, carol) = setup();
     alice
         .dist
@@ -89,6 +93,9 @@ fn ac2_search_withdrawn() {
         )
         .unwrap();
     carol.dist.refresh();
+    // DIST-F-42 (part): a mod gives only its newest version that is not withdrawn (0.1.0 when
+    // 0.2.0 is withdrawn, none when both are, and the other index's own mod then); the
+    // freshness mark is checked by the mark test.
     assert_eq!(
         refs(&carol.dist.search(&Query::default()).unwrap()),
         [reference(&alice, "reading-list", "0.1.0")]
@@ -116,7 +123,7 @@ fn ac2_search_withdrawn() {
     );
 }
 #[test]
-fn ac2_search_listing_without_stored_publisher() {
+fn ac2_search_listing_without_stored_publisher_dist_f_41() {
     let mut alice = SearchHome::new("Alice");
     let ivy = SearchHome::new("Ivy");
     let carol = SearchHome::new("Carol");
@@ -124,6 +131,9 @@ fn ac2_search_listing_without_stored_publisher() {
     ivy.dist
         .list(&alice.link(Some("reading-list")), "good")
         .unwrap();
+    // DIST-F-41 (part): a listing alone gives no hit: with the publisher's channel unreadable,
+    // nothing of its release is given, so a release comes only from the verified channel of
+    // its publisher.
     alice.host.take();
     carol.dist.choose_index(&ivy.link(None)).unwrap();
     assert!(
@@ -137,7 +147,7 @@ fn ac2_search_listing_without_stored_publisher() {
     assert!(carol.dist.search(&Query::default()).unwrap().is_empty());
 }
 #[test]
-fn ac3_search_mark() {
+fn ac3_search_mark_dist_f_42() {
     let (mut alice, _ivy, carol) = setup();
     let before = last_success(&carol, alice.dist.identity().unwrap());
     assert!(before.is_some());
@@ -149,6 +159,9 @@ fn ac3_search_mark() {
             .any(|r| r.channel == alice.dist.identity().unwrap()
                 && matches!(r.outcome, Outcome::Failed { .. }))
     );
+    // DIST-F-42 (part): a result whose channel could not be read is marked with the time of the
+    // last read that succeeded (`unchecked_since`); the newest-version rule is checked by the
+    // withdrawn test.
     let hits = carol.dist.search(&Query::default()).unwrap();
     assert_eq!(refs(&hits), [reference(&alice, "reading-list", "0.2.0")]);
     assert_eq!(hits[0].checked_at, before);
@@ -177,12 +190,16 @@ fn ac4_search_bad_query() {
         .unwrap();
 }
 #[test]
-fn ac5_search_offline() {
+fn ac5_search_offline_dist_f_36_dist_f_45() {
     let (mut alice, mut ivy, mut carol) = setup();
     let expected = reference(&alice, "reading-list", "0.2.0");
     alice.host.take();
     ivy.host.take();
     carol.host.take();
+    // DIST-F-45: with every host stopped, the search over what was read before gives the same
+    // hit, with no freshness mark, also after the home is reopened.
+    // DIST-F-36 (part): that search is the only function checked here with no network (and
+    // the cached fetch of the fetch tests); publish, list and the other functions are not.
     let hits = carol.dist.search(&Query::default()).unwrap();
     assert_eq!(refs(&hits), std::slice::from_ref(&expected));
     assert_eq!(hits[0].unchecked_since, None);
@@ -203,7 +220,7 @@ fn ac5_search_offline() {
     );
 }
 #[test]
-fn ac6_search_order() {
+fn ac6_search_order_dist_f_41() {
     let alice = SearchHome::new("Alice");
     let ivy = SearchHome::new("Ivy");
     let jay = SearchHome::new("Jay");
@@ -232,6 +249,9 @@ fn ac6_search_order() {
         .dist
         .list(&alice.link(Some("listed")), "mine")
         .unwrap();
+    // DIST-F-41 (part): hits over the own channel, a followed channel and two chosen indexes
+    // (with a mod listed by each, and by the own channel), ordered; the text and publisher
+    // filters are checked by the other tests.
     let hits = carol.dist.search(&Query::default()).unwrap();
     assert_eq!(
         refs(&hits),
@@ -287,7 +307,7 @@ fn ac6_search_name_reference_order() {
 }
 
 #[test]
-fn ac4_search_filters() {
+fn ac4_search_filters_dist_f_41() {
     let alice = SearchHome::new("Alice");
     let bob = SearchHome::new("Bob");
     let carol = SearchHome::new("Carol");
@@ -310,6 +330,9 @@ fn ac4_search_filters() {
         .unwrap();
     carol.dist.follow(&alice.link(None)).unwrap();
     carol.dist.follow(&bob.link(None)).unwrap();
+    // DIST-F-41 (part): the interface filter (with and without a version) and the publisher
+    // filter over followed channels, and the interface as text; the filter over the read set of
+    // an index is not checked here.
     let mut expected = vec![
         reference(&alice, "reading-list", "0.1.0"),
         reference(&alice, "caller", "0.1.0"),
@@ -436,7 +459,7 @@ fn ac6_search_distinct_indexes_and_included_provenance() {
 }
 
 #[test]
-fn ac8_search_origin() {
+fn ac8_search_origin_dist_f_53() {
     let alice = SearchHome::new("Alice");
     let carol = SearchHome::new("Carol");
     let eve = SearchHome::new("Eve");
@@ -453,6 +476,10 @@ fn ac8_search_origin() {
         .unwrap();
     eve.dist.follow(&alice.link(None)).unwrap();
     eve.dist.follow(&carol.link(None)).unwrap();
+    // DIST-F-53 (part): the one hit is the mod whose newest live release names Alice's
+    // `reading-list` as its origin (0.1.0 here, while Alice has 0.2.0); another slug, or the same
+    // slug of another publisher, gives none, and Alice's own mod is no hit. A newest release
+    // that is withdrawn is checked by ac8_search_origin_skips_a_withdrawn_newest_release_dist_f_53.
     let query = Query {
         origin: Some((
             alice.dist.identity().unwrap(),
@@ -468,9 +495,65 @@ fn ac8_search_origin() {
         eve.dist
             .search(&Query {
                 origin: Some((alice.dist.identity().unwrap(), "other".parse().unwrap())),
+                ..query.clone()
+            })
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        eve.dist
+            .search(&Query {
+                origin: Some((
+                    carol.dist.identity().unwrap(),
+                    "reading-list".parse().unwrap()
+                )),
                 ..query
             })
             .unwrap()
             .is_empty()
+    );
+}
+
+#[test]
+fn ac8_search_origin_skips_a_withdrawn_newest_release_dist_f_53() {
+    let alice = SearchHome::new("Alice");
+    let carol = SearchHome::new("Carol");
+    let eve = SearchHome::new("Eve");
+    alice
+        .dist
+        .publish(origin_fixture("reading-list", "0.1.0", None))
+        .unwrap();
+    let origin = reference(&alice, "reading-list", "0.1.0").parse().unwrap();
+    // `ratings`: 0.1.0 names the origin, the newer 0.2.0 does not and is withdrawn.
+    // `notes`: 0.1.0 names none, the newer 0.2.0 names the origin and is withdrawn.
+    for (slug, first, second) in [
+        ("ratings", Some(&origin), None),
+        ("notes", None, Some(&origin)),
+    ] {
+        carol
+            .dist
+            .publish(origin_fixture(slug, "0.1.0", first))
+            .unwrap();
+        let newest = carol
+            .dist
+            .publish(origin_fixture(slug, "0.2.0", second))
+            .unwrap();
+        carol.dist.withdraw(&newest.info.reference, "bug").unwrap();
+    }
+    eve.dist.follow(&alice.link(None)).unwrap();
+    eve.dist.follow(&carol.link(None)).unwrap();
+    // DIST-F-53 (part): the newest live release decides, not the newest release: a withdrawn
+    // newest release that names no origin leaves the live 0.1.0 that names it a hit, and a
+    // withdrawn newest release that names it makes no hit of a live release that does not.
+    let query = Query {
+        origin: Some((
+            alice.dist.identity().unwrap(),
+            "reading-list".parse().unwrap(),
+        )),
+        ..Default::default()
+    };
+    assert_eq!(
+        refs(&eve.dist.search(&query).unwrap()),
+        [reference(&carol, "ratings", "0.1.0")]
     );
 }

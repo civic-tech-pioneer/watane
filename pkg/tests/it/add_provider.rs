@@ -112,7 +112,7 @@ fn ac5_publisher_text() {
     );
 }
 #[test]
-fn ac6_consumer_can_call_and_subscribe() {
+fn ac6_consumer_can_call_and_subscribe_pkg_f_1() {
     let (_p, c, m) = setup();
     add_provider(c.path(), &m, None).unwrap();
     fs::copy(

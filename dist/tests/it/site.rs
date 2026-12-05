@@ -62,8 +62,6 @@ fn ac6_site_releases_and_withdrawal_dist_f_17_dist_f_19() {
 }
 #[test]
 fn ac7_site_foreign_files_unchanged_dist_f_18() {
-    // DIST-F-18 (part): checks foreign files survive export, not that every
-    // exported file matches the default site folder.
     let home = tempfile::tempdir().unwrap();
     let dest = tempfile::tempdir().unwrap();
     let dest_dir = crate::support::export_dir(dest.path());
@@ -79,11 +77,15 @@ fn ac7_site_foreign_files_unchanged_dist_f_18() {
     d.export(&dest_dir).unwrap();
     assert_eq!(fs::read(dest_dir.join("index.html")).unwrap(), b"hello");
     assert_eq!(fs::read(dest_dir.join("CNAME")).unwrap(), b"alice.example");
+    // DIST-F-18: the same files as the site folder are written into the named folder.
+    let mut exported = files(&dest_dir);
+    assert_eq!(exported.remove("index.html").unwrap(), b"hello");
+    assert_eq!(exported.remove("CNAME").unwrap(), b"alice.example");
+    assert!(exported.contains_key("head"));
+    assert_eq!(exported, files(&d.site_dir()));
 }
 #[test]
 fn ac8_site_other_channel_conflict_dist_f_20() {
-    // DIST-F-20 (part): checks a channel of another key at head, not a
-    // conflicting statement at another position.
     let alice = tempfile::tempdir().unwrap();
     let carol = tempfile::tempdir().unwrap();
     let a = Dist::open(
@@ -105,11 +107,21 @@ fn ac8_site_other_channel_conflict_dist_f_20() {
         matches!(a.export(&c.site_dir()),Err(DistError::ExportConflict {path,..}) if path==c.site_dir().join("head"))
     );
     assert_eq!(files(&c.site_dir()), before);
+    // DIST-F-20: another statement at a position of the own channel is refused too, and
+    // the file is named.
+    let dest = tempfile::tempdir().unwrap();
+    let dest_dir = crate::support::export_dir(dest.path());
+    a.export(&dest_dir).unwrap();
+    let carol_zero = fs::read(c.site_dir().join("entries/0")).unwrap();
+    fs::write(dest_dir.join("entries/0"), &carol_zero).unwrap();
+    let before = files(&dest_dir);
+    assert!(
+        matches!(a.export(&dest_dir), Err(DistError::ExportConflict { path, .. }) if path == dest_dir.join("entries/0"))
+    );
+    assert_eq!(files(&dest_dir), before);
 }
 #[test]
 fn ac9_site_link_round_trip_and_persistence_dist_f_21() {
-    // DIST-F-21 (part): checks the mod link after setting the site URL,
-    // but does not check the channel-only link.
     let home = tempfile::tempdir().unwrap();
     let d = Dist::open(
         home.path(),
@@ -130,6 +142,11 @@ fn ac9_site_link_round_trip_and_persistence_dist_f_21() {
     assert_eq!(link.channel(), d.identity().unwrap());
     assert_eq!(link.base(), "https://alice.example/mods/");
     assert_eq!(link.slug(), Some(&slug));
+    // DIST-F-21: and a link to the own channel alone.
+    let channel: Link = d.own_link(None).unwrap().to_string().parse().unwrap();
+    assert_eq!(channel.channel(), d.identity().unwrap());
+    assert_eq!(channel.base(), "https://alice.example/mods/");
+    assert_eq!(channel.slug(), None);
     drop(d);
     let d = Dist::open(
         home.path(),
