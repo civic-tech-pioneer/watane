@@ -10,7 +10,8 @@ use tower::ServiceExt;
 
 #[allow(
     dead_code,
-    reason = "api.rs uses the other helpers of the shared stand-ins"
+    clippy::duplicate_mod,
+    reason = "api.rs loads the same stand-ins and uses other helpers of them"
 )]
 #[path = "../support/api.rs"]
 mod api_support;

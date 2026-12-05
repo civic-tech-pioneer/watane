@@ -93,9 +93,7 @@ fn s15_a_channel_row_shows_when_it_was_read_and_why_it_could_not_be_app_f_37() {
     let link = alice.own_link(None).unwrap();
     let base = site.base.clone();
     let home = support::app_home();
-    {
-        dist(home.path()).follow(&link).unwrap();
-    }
+    dist(home.path()).follow(&link).unwrap();
     let app = App::start(home.path(), &[("WATANE_DRIVER_LISTED_LOCAL", "1")]);
     let key = alice.identity().unwrap().to_string();
     let fingerprint = alice.fingerprint().unwrap();
@@ -142,10 +140,7 @@ fn s16_followed_channels_are_read_at_start_and_on_request_app_f_36() {
     publisher.publish(update_package("0.1.0", false)).unwrap();
     let link = publisher.own_link(None).unwrap();
     let home = support::app_home();
-    {
-        let carol = dist(home.path());
-        carol.follow(&link).unwrap();
-    }
+    dist(home.path()).follow(&link).unwrap();
     let before = site.requests();
     let app = App::start(home.path(), &[]);
     let end = std::time::Instant::now() + TIMEOUT;
