@@ -446,8 +446,10 @@ async fn ac6_limits_by_name_without_timing_host_f_7() {
         ),
         (Limits::default(), "api.grow", json!([2000]), Limit::Memory),
         (
+            // 500 ms: the next call (`api.ping`) runs under the same limit, from its own
+            // instantiation on, and must not reach it on a loaded machine.
             Limits {
-                time: Duration::from_millis(100),
+                time: Duration::from_millis(500),
                 fuel: u64::MAX,
                 ..Limits::default()
             },
@@ -468,7 +470,7 @@ async fn ac6_limits_by_name_without_timing_host_f_7() {
 }
 #[tokio::test]
 #[ignore = "timing: run on a quiescent machine, see factory/README.md"]
-// HOST-F-7 (part): checks the limits by name and the elapsed-time bounds (at least 200 ms and under 2 s for the time limit, under 10 s for fuel and memory), which no other test checks; not the nested-call depth limit, which a sibling checks.
+// HOST-F-7 (part): checks the limits by name and the elapsed-time bounds (at least 200 ms and under 2 s for the time limit, under 10 s for fuel and memory); not the nested-call depth limit, which a sibling checks.
 async fn ac6_limits_stop_calls_and_next_instance_answers_host_f_7() {
     for (limits, function, args, limit, minimum, maximum) in [
         (
