@@ -321,3 +321,43 @@ fn ac8_specs_record_toolset_removal_and_readable_causes() {
     );
     assert!(read("NOTES.md").contains("S58"));
 }
+
+#[test]
+// S375 acceptance: `// APP-F-56` (whole) sits on a test that adds and removes relays only by
+// command, so the pin passes when Settings stops listing relays or loses `Remove relay`
+// (checked by blanking the `#relay-list` loop in ui/machines.js). The whole id is "the
+// participant shall be able to list, add and remove relays": a whole pin must drive the
+// controls in the main window, or the clause must say `(part): …; not the Settings controls.`
+fn regress_s375_whole_relay_pin_drives_the_settings_controls() {
+    let mut whole = Vec::new();
+    for entry in std::fs::read_dir(root().join("tests/it")).unwrap() {
+        let path = entry.unwrap().path();
+        let source = std::fs::read_to_string(&path).unwrap();
+        for (at, _) in source.match_indices("\nfn ") {
+            let head = &source[..at];
+            let block: Vec<&str> = head
+                .lines()
+                .rev()
+                .take_while(|l| {
+                    l.trim_start().starts_with("//") || l.trim_start().starts_with("#[")
+                })
+                .collect();
+            let rest = &source[at + 1..];
+            let name = rest[3..].split('(').next().unwrap();
+            if !name.contains("app_f_56") || !block.iter().any(|l| l.trim() == "// APP-F-56") {
+                continue;
+            }
+            let body = rest.split("\n#[test]").next().unwrap();
+            whole.push((
+                name.to_string(),
+                body.contains("#relay-list") && body.contains("#relay-add"),
+            ));
+        }
+    }
+    for (name, drives) in whole {
+        assert!(
+            drives,
+            "{name} claims all of APP-F-56 but never uses #relay-add or #relay-list in Settings"
+        );
+    }
+}
