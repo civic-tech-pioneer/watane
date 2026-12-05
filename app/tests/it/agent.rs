@@ -75,7 +75,8 @@ fn stand_in_browser(app: &App) -> String {
 #[ignore = "slow: the installed webview command and callback change the visible Settings account"]
 // APP-F-80 (part): checks the browser URL opened at the issuer, a second attempt refused while one waits, `Signed in with ChatGPT · plus` and `Not signed in` in Settings, and the account file kept in the app home with mode 0600; not the loopback listener, the refusal cause, the browser page or the signed-out text after a restart.
 // APP-F-81 (part): checks the sign-out button in Settings (`Not signed in`, tokens gone from the kept file); not that the sessions of the account end, that no mod can use it, or the cause of a sign-in that cannot be renewed.
-fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80_app_f_81() {
+// APP-F-87 (part): checks that `status`, the driver log and the app's log hold no token, client id or host id after a sign-in and a sign-out; not the judge key, the `claude` path or the commands of a mod page (see s67_no_mod_page_reaches_an_agent_setting_app_f_87).
+fn ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80_app_f_81_app_f_87() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let issuer = issuer::Issuer::start();
     let home = tempfile::tempdir().unwrap();
@@ -974,7 +975,7 @@ fn s58_consent_words_of_every_agent_question_app_f_82() {
 
 #[test]
 #[ignore = "slow: the real app, host and fake claude with a mod page that calls the commands"]
-// APP-F-87 (part): checks that a mod page's call of each sign-in, sign-out, `claude` path, judge key, consent and status command is refused and that no command is logged under the mod window; not the mod views and logs holding no secret (see ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80_app_f_81 and ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details_app_f_86_app_f_87).
+// APP-F-87 (part): checks that a mod page's call of each sign-in, sign-out, `claude` path, judge key, consent and status command is refused and that no command is logged under the mod window; not the mod views and logs holding no secret (see ac1_ac2_ac4_s54_s57_chatgpt_sign_in_and_out_in_settings_app_f_80_app_f_81_app_f_87 and ac1_ac2_ac3_ac4_s63_s64_s66_judge_key_in_provider_details_app_f_86_app_f_87).
 fn s67_no_mod_page_reaches_an_agent_setting_app_f_87() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let c = claude_app();
