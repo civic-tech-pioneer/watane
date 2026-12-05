@@ -50,6 +50,24 @@ fn operation_limit_is_per_call() {
     assert_eq!(budget.charge(), Err(FolderError::TooLarge));
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_root_round_trip_keeps_operations_inside_host_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let store = FolderStore::new(home.path()).unwrap();
+    let binding = store.create().unwrap();
+    let root = store.root(&binding).unwrap();
+    root.write("nested/note.txt", b"hello").unwrap();
+    assert_eq!(root.read("nested/note.txt").unwrap(), b"hello");
+    assert_eq!(root.list("nested").unwrap(), ["note.txt"]);
+    root.rename("nested/note.txt", "nested/renamed.txt")
+        .unwrap();
+    root.remove("nested/renamed.txt").unwrap();
+    drop(root);
+    store.delete(&binding).unwrap();
+    assert!(matches!(store.root(&binding), Err(StoreError::OutsideRoot)));
+}
+
 #[cfg(unix)]
 #[test]
 fn host_created_root_rejects_replacement_and_confines_read_write() {
