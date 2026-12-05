@@ -2,6 +2,14 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-05: watane stays a thin layer; mods do the work
+
+Asked whether stage-5 sharing (signing, publishing and verifying shared batches) is done by the attitudes mod on watane's general capabilities rather than by watane itself, the human answered, and stated it as a general preference: "Yes. Watane should stay a thin layer between the OS and the mods. The mods should do the work whenever possible"
+
+- spec/TECHNICAL 2, Rules: a demand that a mod could meet goes to a mod, and watane gets the general capability that the mod lacks (should, said; "the general capability that the mod lacks" and the reason in a section 7 row inferred)
+- proposed for VISION, appended to the paragraph "watane serves the implicit route ...": "watane stays a thin layer between the operating system and the mods: the mods do the work wherever they can, and watane adds only the general capabilities that mods cannot provide themselves." (answer: pending)
+- record: stage-5 sharing by the attitudes mod is the case that prompted it; no watane requirement changes for it here
+
 ## 2026-12-02: vault and gateway, after a second independent review and spec-check
 
 The human, on how watane recognises a call to a vault: "Watane doesn't have to recognize this; that was your own suggestion."

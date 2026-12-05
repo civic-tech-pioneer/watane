@@ -38,6 +38,15 @@ base         pkg (used by dev, host, dist)      log (used by host, dist; net: ty
 ```
 
 Rules:
+- When a demand could be met either by watane (a subsystem in the table
+  above) or by a mod on watane's interfaces, the design should place it in a
+  mod, and give watane the general capability that the mod lacks rather than
+  the demand itself: watane stays a thin layer between the operating system
+  and the mods, and the mods do the work (VISION, "an empty host" and "a
+  narrow substrate"). A design that places such work in watane writes its
+  reason in its decision row (section 7). The vault and the gateway are mods
+  on a minimal host in this way (the terms of `FUNCTIONAL.md`), and
+  statements between people are carried by mods (V7).
 - No cycle. A subsystem uses only the subsystems in its "Depends on" cell.
   A type of a lower subsystem can pass through a higher one: `app` gets the
   types of `pkg` and `log` through the re-exports of `host` and `dist`.
