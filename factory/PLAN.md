@@ -155,6 +155,9 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-05 Scissors: S374 dispatched before its sketch PR (#407) merged, because that PR's own lint could not pass before S374; #407 closed, S374 recorded straight into DONE.
+- 2026-12-05 Scissors: S372 cut at r3 (2/8, stalled): design merges as it stands; F3.1, P3.1 to P3.8 go to the folder-grant build slice's first task (#409); A3.1 and A3.2 accepted as recorded limits.
+- 2026-12-05 Scissors: S371 merges after a merge of main with no re-review (its only blocking finding was the wasmtime lint); polish to #415.
 - 2026-12-04 (Deputy Scissors, rung 1) S357 r3: the user-sim REJECTED line (HOST-F-59 comment clause only) graded polish as the lead did; merged on 0/6, polish #395. S357's scope cut to the #386 corrections and this branch's pins (Scissors' earlier ruling, PR comment 'Deputy ruling'): the ids still open stay in #361 #363 #364 #370.
 - S322 (Scissors, 2026-12-04): #380 (stale-address dial, NET-F-27) cut at round 1; this was the fourth failed attempt at the same mechanism. Root cause: iroh 1.4.1 sends the first Initial to every known address, and no public API drops a path. Two tests stay ignored, and net 5.10 has a 'Known gap (#380)' paragraph. The next step (patch iroh, or a dial-only endpoint, plus dropping addresses that a wrong key answered) goes to the human. Undo: that slice.
 - S317 CUT (Paper, 2026-12-03): fallback dial cut at review round 3 (three rounds in one mechanism). client.rs stays as on main, the stale-address guard is ignored, and the gap is in #380.
