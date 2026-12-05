@@ -1184,6 +1184,35 @@ impl Drop for Stage {
 mod ambiguous_tests {
     use super::*;
 
+    // HOST-F-29 (part): checks that a derived local name is unique in the home, cut to 21 bytes and suffixed `-2` when taken; not the grammar table, which a sibling checks.
+    #[test]
+    fn ac1_derived_local_name_is_unique_host_f_29() {
+        let name = |s: &str| LocalName::parse(s).unwrap();
+        let taken = |names: &[&str]| names.iter().map(|n| name(n)).collect::<BTreeSet<_>>();
+        assert_eq!(
+            derive_local("reading-list", &taken(&[])).unwrap(),
+            name("reading-list")
+        );
+        assert_eq!(
+            derive_local("notes", &taken(&["notes"])).unwrap(),
+            name("notes-2")
+        );
+        assert_eq!(
+            derive_local("notes", &taken(&["notes", "notes-2"])).unwrap(),
+            name("notes-3")
+        );
+        let long = "abcdefghijklmnopqrstuvwxyz0123456789abcd";
+        assert_eq!(long.len(), 40);
+        assert_eq!(
+            derive_local(long, &taken(&[])).unwrap(),
+            name("abcdefghijklmnopqrstu")
+        );
+        assert_eq!(
+            derive_local(long, &taken(&["abcdefghijklmnopqrstu"])).unwrap(),
+            name("abcdefghijklmnopqrstu-2")
+        );
+    }
+
     #[test]
     fn ac2_candidate_through_two_interfaces_is_named_once() {
         let name = |s: &str| LocalName::parse(s).unwrap();

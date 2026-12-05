@@ -1,7 +1,8 @@
 use serde_json::{Value, json};
 use watane_host::{CallCode, Caller, Host, Limits, LocalName};
 #[tokio::test]
-async fn ac8_json_rows_round_trip_and_refuse_bad_paths() {
+// HOST-F-20 (part): checks that a bad value fails `bad_request` with a message that names its path; not the other codes, which siblings check.
+async fn ac8_json_rows_round_trip_and_refuse_bad_paths_host_f_20() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
     host.install_folders(

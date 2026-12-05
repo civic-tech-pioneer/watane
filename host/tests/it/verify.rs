@@ -37,7 +37,8 @@ fn assert_verify(error: HostError, check: VerifyCheck, text: &str) {
 }
 
 #[test]
-fn ac1_ac6_plan_identifies_the_signed_publisher_through_reexports() {
+// HOST-F-41 (part): checks the publisher, the identity `<key>/counter` and the release of a planned mod; not that a release is taken only once per identity, which a sibling checks.
+fn ac1_ac6_plan_identifies_the_signed_publisher_through_reexports_host_f_41() {
     let log_dir = tempfile::tempdir().unwrap();
     let log = Log::open(&log_dir.path().join("log")).unwrap();
     let (package, body) = release();
@@ -66,8 +67,36 @@ fn ac1_ac6_plan_identifies_the_signed_publisher_through_reexports() {
     assert_eq!(home.path().join("staging").read_dir().unwrap().count(), 0);
 }
 
+// HOST-F-41 (part): checks that one release given twice in a plan is refused; not the publisher mark, which a sibling checks.
 #[test]
-fn ac2_changed_package_entry_and_summary_are_refused() {
+fn ac1_the_same_release_twice_in_one_plan_is_refused_host_f_41() {
+    let log_dir = tempfile::tempdir().unwrap();
+    let log = Log::open(&log_dir.path().join("log")).unwrap();
+    let (package, body) = release();
+    let entry = log.append(RELEASE_KIND, &body.encode()).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let key = log.identity().unwrap().to_string();
+    let error = host
+        .plan(vec![
+            Source::Release {
+                package: package.clone(),
+                entry: entry.clone(),
+            },
+            Source::Release { package, entry },
+        ])
+        .unwrap_err();
+    assert_eq!(error.code(), "invalid_mod");
+    assert_eq!(
+        error.to_string(),
+        format!("invalid mod {key}/counter@0.1.0: twice in one plan")
+    );
+    assert_eq!(home.path().join("staging").read_dir().unwrap().count(), 0);
+}
+
+#[test]
+// HOST-F-40 (part): checks the `package_hash` check, the `mismatch` check for a summary, a slug and a version, and that a changed entry fails to decode; not the `kind` and `release_body` checks, which a sibling checks.
+fn ac2_changed_package_entry_and_summary_are_refused_host_f_40() {
     let log_dir = tempfile::tempdir().unwrap();
     let log = Log::open(&log_dir.path().join("log")).unwrap();
     let (package, mut body) = release();
@@ -101,11 +130,41 @@ fn ac2_changed_package_entry_and_summary_are_refused() {
         .unwrap_err();
     assert!(error.to_string().contains("summary"));
     assert_verify(error, VerifyCheck::Mismatch, "mismatch");
+    // The slug and the version of the release must agree with the mod that it names.
+    // Each release below is a well-formed body of another slug or version, so only the
+    // comparison with the mod of the package can refuse it.
+    let retarget = |body: &mut Release, from: &str, to: &str| {
+        for name in body.offers.iter_mut().chain(body.events.iter_mut()) {
+            *name = name.to_string().replace(from, to).parse().unwrap();
+        }
+    };
+    let (package, mut body) = release();
+    body.slug = "other".parse().unwrap();
+    retarget(&mut body, "mods:counter/", "mods:other/");
+    let entry = log.append(RELEASE_KIND, &body.encode()).unwrap();
+    let error = host
+        .plan(vec![Source::Release {
+            package: package.clone(),
+            entry,
+        }])
+        .unwrap_err();
+    assert!(error.to_string().contains("slug"), "{error}");
+    assert_verify(error, VerifyCheck::Mismatch, "mismatch");
+    let (_, mut body) = release();
+    body.version = "0.2.0".parse().unwrap();
+    retarget(&mut body, "@0.1.0", "@0.2.0");
+    let entry = log.append(RELEASE_KIND, &body.encode()).unwrap();
+    let error = host
+        .plan(vec![Source::Release { package, entry }])
+        .unwrap_err();
+    assert!(error.to_string().contains("version"), "{error}");
+    assert_verify(error, VerifyCheck::Mismatch, "mismatch");
     assert_eq!(home.path().join("staging").read_dir().unwrap().count(), 0);
 }
 
 #[test]
-fn ac3_kind_precedes_release_body_and_errors_carry_checks() {
+// HOST-F-40 (part): checks the `kind` and `release_body` checks; not the hash, slug, version or signature checks, which a sibling checks.
+fn ac3_kind_precedes_release_body_and_errors_carry_checks_host_f_40() {
     let log_dir = tempfile::tempdir().unwrap();
     let log = Log::open(&log_dir.path().join("log")).unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -138,7 +197,8 @@ impl Confirm for Approve {
     }
 }
 #[tokio::test]
-async fn ac4_release_install_survives_restart_with_page_and_calls() {
+// HOST-F-42
+async fn ac4_release_install_survives_restart_with_page_and_calls_host_f_42() {
     let log_dir = tempfile::tempdir().unwrap();
     let log = Log::open(&log_dir.path().join("log")).unwrap();
     let (package, body) = release();

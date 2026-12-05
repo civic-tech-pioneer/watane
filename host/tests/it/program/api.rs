@@ -98,7 +98,8 @@ async fn ac2_status_and_api_guards() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac3_install_page_folder_and_reject_invalid_inputs() {
+// HOST-F-28 (part): checks that a page folder installs with no signature and is local (no release, identity `local/hello`); not a folder with a logic part.
+async fn ac3_install_page_folder_and_reject_invalid_inputs_host_f_28() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
     let response = preview.install(&fixture("hello")).await;
@@ -288,7 +289,8 @@ async fn ac3_batch_install_orders_local_names_and_rejects_a_bad_batch() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac3_long_slugs_truncate_and_collisions_keep_distinct_origins() {
+// HOST-F-29 (part): checks the derivation of a local name from a slug, its truncation and the `-2` suffix of a taken name; not the grammar table, which a unit test in `home.rs` checks.
+async fn ac3_long_slugs_truncate_and_collisions_keep_distinct_origins_host_f_29() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
     for (slug, local) in [
@@ -377,7 +379,8 @@ async fn ac2_home_serves_existing_mods_and_ac3_keeps_quiet_updates() {
 }
 
 #[tokio::test]
-async fn ac5_extra_api_receives_one_mib_unchanged_under_common_guards() {
+// HOST-F-38
+async fn ac5_extra_api_receives_one_mib_unchanged_under_common_guards_host_f_38() {
     use axum::Router;
     use axum::body::Bytes;
     use axum::extract::DefaultBodyLimit;
