@@ -643,6 +643,13 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
 
+    /// S390-2 AC5: the manage JSON of the P17 grant, both ways, by a literal.
+    #[test]
+    fn identity_sign_grant_json_both_ways() {
+        assert_eq!(grant_json(&Grant::IdentitySign), json!("identity-sign"));
+        assert_eq!(grant_from(&json!("identity-sign")), Ok(Grant::IdentitySign));
+    }
+
     /// Q24's rule in 6.10: the grant is checked again before each effect,
     /// so effects queued after the manager withdrew its own `Manage` drop.
     #[test]
