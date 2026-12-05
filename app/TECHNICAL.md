@@ -166,6 +166,7 @@ section 9, step 2). `words::grant_line` renders each `Grant` of `pkg`:
 | storage | `storage` | `Keep its own data on this device` |
 | network, host `{host}` | `http` | `Send data to {host} and receive from it; requests can carry your data there` |
 | followed keys | `followed-keys` | `Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.` |
+| identity signing (P17) | `identity-sign` | `Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.` |
 | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
 | subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
 
@@ -873,6 +874,7 @@ host 12.1).
 pub enum Request {
     Install { mods: Vec<PlanMod>, following: Vec<String>, by_program: bool }, // install order; Requester::LocalApi
     Sign { statement: Statement, signer: Party, details: Vec<Detail> },
+    ModSign { asker: String, name: String, origin: String, origin_client: Option<String>, purpose: String, length: u32, digest: String }, // P17 (6.3.1); asker, name and origin from host transport and catalog
     /// Step 5 (9.7): the named provider of `consumer` is not available; pick one that fits.
     Pick { consumer: String, provider: String, cause: String, candidates: Vec<Candidate> },
     /// Step 8 (9.8): a machine presented a pairing code; the anchor asks.
@@ -1016,12 +1018,14 @@ or the fingerprint when no profile is stored. `signer` is the own identity.
   |---|---|---|---|
   | any (without `stop`) | false | any | `Deny` |
   | `install`, `sign` | true | null | `Approve { withheld }` |
+  | `mod_sign` | true | null, no withheld grants | `Approve { withheld: [] }` |
   | `install`, `sign` | true | a text | `WrongAnswer` |
+  | `mod_sign` | true | a text or withheld grants | `WrongAnswer` |
   | `pick` | true | a text | `Pick { choice }` (then `UnknownChoice` if no candidate has it) |
   | `pick` | true | null, or `withheld` not empty | `WrongAnswer` |
 
   With `stop: true`, a request with `asked_by` maps to `Deny` regardless
-  of the other answer arguments; one without gives `WrongAnswer`. After
+  of the other answer arguments; one without gives `WrongAnswer`. A `mod_sign` request has no `asked_by`, so `stop` on it is `WrongAnswer` and the page hides the stop button. After
   answering, withdraw `manage` through the same path as `grant_withdraw`,
   including its page reload. `manage` and `read` accept approval only with
   no withheld grants and no choice.
@@ -1029,6 +1033,10 @@ or the fingerprint when no profile is stored. `signer` is the own identity.
   The driver's `ask` returns the `Answer` JSON as before, with the new
   variant `{"answer":"pick","choice":"..."}`. No `Answer` is persisted. The Rust side answers the broker
   and closes the window; the listener opens the next one.
+
+### 6.3.1 Mod signature request (P17, proposed)
+
+For `IdentitySign`, dist creates `SignRequest::ModSign` (dist 3); the app maps it to its own `Request::ModSign` through the existing Broker, separately on every `sign` call. The view is built in `ui/consent.js` from the request, every text through `textContent`. The title is `Sign bytes for <name>?`, `<name>` the installed local name (host 6.12). Exact body: `Asked by <name> (<origin>)` (`origin` is the publisher key or `local`), `Asker identity: <asker>` (`<publisher>/<slug>` or `local/<slug>`), `From agent tool <origin client>` only when an agent tool started the call, `Purpose: <purpose>`, `Bytes: <length>`, `BLAKE3: <lowercase hex digest>`, and `Anyone given this signature can show that you signed these bytes, even after you remove the grant.` The digest is computed by dist from the exact payload. The asker, name and origin come from host transport and catalog, never mod arguments. Deny is focused by default; Approve is disabled at load, on blur, and until the 800 ms focus gate of 6.3 passes. The 6.4 consent mark applies. W19 timeout and closing answer Deny. Only `Approve` with no withheld grants or choice, or `Deny`, is valid. No manager, page, agent, CLI or HTTP route answers. Requests queue individually. Dist calls the host-provided live-grant callback before the prompt and after yes, before signing; withdrawal during a prompt prevents signing, while the open prompt may remain until answered or timed out. The host 6.3 consent wait excludes that wait from the active call deadline. On a keyless home it returns `no-identity`; after restore with an unconfirmed own head it returns `own-head-unconfirmed`; a compromised own channel returns `compromised`. No real identity is available in preview. The public-key read requires the grant but no per-read prompt. `Status.identity.signed` includes the durable P17 marker; the join flow, the first-publish warning and restore checks treat it like an own head.
 
 ### 6.4 The consent mark
 
@@ -1453,10 +1461,7 @@ pub(crate) struct DistConfirm { pub broker: Arc<Broker>, pub parties: Arc<Partie
   from `providers` (looked up in `entries`, else `host.get`). It awaits
   `broker.ask`, and maps each `{local, key}` to the `(LocalName, Grant)` of
   `Answer::Approve { withhold }`.
-- `DistConfirm` maps `SignRequest` to `Request::Sign` with the details of
-  section 6.2 and `signer` from the request's channel and fingerprint. It
-  calls `broker.ask_blocking`. It never calls `set_name`, `publish` or
-  `withdraw` (dist holds its own lock during the call).
+- `DistConfirm` maps `SignRequest::Statement` (dist 3) to `Request::Sign` with the details of section 6.2 and `signer` from its channel and fingerprint. It maps `SignRequest::ModSign` to the app-owned `Request::ModSign` of 6.2, field by field. It calls `broker.ask_blocking` for both, and maps only Approve and Deny to dist `Decision`. It never calls `set_name`, `publish` or `withdraw` (dist holds its own lock during the call). P17 `AppIdentitySigner` (over a `Weak<Dist>`) implements host 6.12 `IdentitySigner`, and `HostConfirm::identity_signer` returns it: `public_key` reads `Dist::identity`, and `sign` maps the host-owned ask field by field to dist 3 `ModSignRequest` and calls `Dist::sign_mod_bytes` on the host's calling thread with the live-grant callback. It returns the host-owned `IdentitySignResult` or maps dist 3.1 errors, and their log equivalents, by the table of host 6.12.
 
 ### 9.3 Follow
 
@@ -1791,7 +1796,7 @@ per machine; net gives none in D1).
   The page shows the code text in a read-only field with `Copy` and
   `Valid until <time>`; it keeps the code only in memory.
 - `machine_join(code, replace)`: `PairCode::from_str` (`bad_input`).
-  `Status.identity.signed` is `dist.own()?.head.is_some()`; the page reads
+  `Status.identity.signed` is `dist.has_signed()` (own head or durable P17 mod-sign marker); the page reads
   `status` at the click. When identity is set and `signed` is false, the
   page first asks `This home's identity
   <fingerprint> has signed nothing. Joining your machines deletes it, and
@@ -1966,6 +1971,7 @@ front test proves the real approval gate. No production security check changes.
 | `tests/it/api.rs` (C) | each row of section 8.1 | the status codes and codes there; the file tree of `<home>/dist/site/`: new files after an approve, byte-equal before and after a deny |
 | `tests/it/j2.rs` (B) | J2: S2, S2b, S9, S10, S11, the data after a restart | the files of `<home>/mods/`; the fixture pages' DOM; MCP over HTTP from the test |
 | `tests/it/j3.rs` (C) | J3: S12 to S15, two apps on two homes; `ac2_j3_github` runs `publish --push` against local bare GitHub stand-ins (dev 15.4), serves a fresh clone of the pushed site, and retries publish for the link before Bob installs | a `tower-http` static server over Alice's site folder or the fresh clone; the bare remotes; the consent DOM text; `<home>/mods/` |
+| `tests/it/p17.rs` (S390, P17) | `p17_sign_confirmation`: one `Request::ModSign` per `sign` with name, asker, origin, purpose, length and BLAKE3 digest; Approve gives a signature over the log 4.4 message, Deny `refused`; `p17_consent_view_words_and_gate`: the 6.3.1 words, Deny focus, Approve gate (node over `ui/consent.js`); the own-channel errors; withdrawal while the prompt is open gives `not_granted` and no signature | a real Host and Dist on a temp home; the log 4.4 message built in the test; the BLAKE3 of `yes` as a literal; `ring` |
 | `tests/it/two_machines.rs` (S55) | `ac1_j3_two_machines`, ignored as `vm: J3 between two machines`: Alice publishes reading-list, Bob installs through a driver command, sees the verified publisher and uses the page; a fresh Bob refuses a changed package byte with its hash cause and URL | Alice's site package; consent and mod DOM; `mods_list`; all three apps quit successfully; Bob's files are never read locally |
 | `tests/it/j4.rs` (D updates) | after the index install: automatic update, added grant, refusal, withdrawal/downgrade, fork | two apps plus a restored fork home, prebuilt component with version names edited in a temp copy; driver windows, consent DOM, preserved books |
 | `tests/it/j4.rs` (D index) | J4 from the start, added to the part above: Alice's and Ivy's homes made with `watane_dist` in the test; Carol is the app. Carol adds Ivy's link as an index, searches `reading`, sees the result verified and listed by Ivy, and installs `reading-list` after consent; the update, withdrawal and fork steps above then run on that install, and after the fork the search result shows "compromised" | the test's own record of what Alice and Ivy published; `<home>/mods/`; the find, launcher and consent DOM text |
