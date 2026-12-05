@@ -424,7 +424,7 @@ fn ac4_s31_role_expiry_and_removal_app_f_55() {
 }
 
 #[test]
-// APP-F-56
+// APP-F-56 (part): checks the relay commands, the consent question before a relay is used and that a denial adds nothing, through commands rather than the Settings controls (see s32_settings_controls_add_list_and_remove_a_relay_app_f_56).
 // APP-F-57 (part): checks that turning the DHT on asks first in the consent view with the words `Mainline DHT`, is kept in the book and turns off again; not a denial.
 fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
     let home = tempfile::tempdir().unwrap();
@@ -466,6 +466,44 @@ fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
     assert_eq!(book["dht"], true);
     assert_eq!(invoke(&app, "dht_set", json!({"on":false}))["dht"], false);
     assert!(!app.windows().iter().any(|w| w["label"] == "consent"));
+    assert!(app.quit().success());
+}
+
+#[test]
+// APP-F-56
+fn s32_settings_controls_add_list_and_remove_a_relay_app_f_56() {
+    let home = tempfile::tempdir().unwrap();
+    let app = start(home.path());
+    let url = "https://relay.example.org/";
+    on(&app);
+    area(&app, "#settings");
+    until(
+        &app,
+        "main",
+        "!document.querySelector('#relay-add').disabled && document.querySelector('#relay-list').textContent === ''",
+    );
+    app.eval(
+        "main",
+        &format!("document.querySelector('#relay-url').value = {url:?}; document.querySelector('#relay-add').click(); null"),
+    );
+    ready_consent(&app, "Use a relay");
+    approve(&app);
+    until(
+        &app,
+        "main",
+        "document.querySelector('#relay-list').textContent === 'https://relay.example.org/Remove relay'",
+    );
+    assert_eq!(machines(&app)["relays"], json!([url]));
+    app.eval(
+        "main",
+        "document.querySelector('#relay-list button').click(); null",
+    );
+    until(
+        &app,
+        "main",
+        "document.querySelector('#relay-list').textContent === ''",
+    );
+    assert_eq!(machines(&app)["relays"], json!([]));
     assert!(app.quit().success());
 }
 
