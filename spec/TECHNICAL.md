@@ -65,7 +65,7 @@ Rules:
   and the shared root `target/`; S1 members are `pkg`, `host`, and `dev`.
   A dependency on a sibling is a path dependency
   (`{ path = "../pkg" }`).
-  One version of Wasmtime (48.0.8) and of each wasm-tools crate is in the build.
+  One version of Wasmtime (48.0.11) and of each wasm-tools crate is in the build.
 
 ## 3. The mod
 

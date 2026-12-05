@@ -16,6 +16,13 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
+### S375 watane upkeep: app ids pinned (upkeep lane)
+Sketched 2026-12-05 02:00 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S373 Claude, S374 Codex; but S372 and S374 were Codex, so Claude), reviewer Codex. Issue: #361 (core).
+1. #361: each APP-F id the issue lists is named by a test beside the assertion that checks it, in the `app_f_<n>` form, and the line above that test carries the id in the spec's own form (`// APP-F-<n>`, or `// APP-F-<n> (part): <what is checked; what is not>`), because `spec-trace.sh` reads only that form; a sibling test that covers the rest of a part id names it too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #361.
+2. The pin bar of S370 r1 holds: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin), and no clause claims a check the test does not make. `spec-trace.sh --open` on the slice's head lists no APP-F id.
+- Touches: app/tests/ (names, comment lines, an assertion or a small test where a pin needs one), app/src only for a test seam, app/AGENTS.md (the trace form). Interfaces: none change. Not dist/ host/ install/ log/ pkg/ tests or AGENTS.md files (S373), not spec/ (S372).
+- Leaves out: #364 #370 (the next pin slices).
+
 ### S372: design of the folder grant on option A (P16 follow-up)
 Sketched 2026-12-04 22:55 UTC by Deputy Paper. Main line (ST5, P16's folder half, deferred from S312). A **design slice**, as S312 and S368 were: a new grant is Door C/H, so the design is settled and reviewed before code. The human decided A (Human answers 2026-12-04 ~17:45 CET: the picker makes a new, empty folder for the mod; B or C may come later, off by default). Builder Codex (rule 3: S370 Codex, S371 Claude; but S370 and S371 are upkeep, so the main line goes to Codex), reviewer Claude. Start from `spec/design/grants/FOLDER-DRAFT.md` and its open findings F3.1 to F3.4.
 1. `spec/design/grants/FOLDER.md` (a record) designs the grant on A: the host makes each mod's folder itself under one fixed parent and keeps the path, no page or picker supplies a path; the `mod.toml` form or none, the WIT import, what the install plan and the manager show, what an update keeps (an existing binding survives a confirmed update unless withheld, F3.3), what withdrawal and removal do to the folder and its files, what a mod without the grant and a preview get.
@@ -155,6 +162,9 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-05 Scissors: S374 dispatched before its sketch PR (#407) merged, because that PR's own lint could not pass before S374; #407 closed, S374 recorded straight into DONE.
+- 2026-12-05 Scissors: S372 cut at r3 (2/8, stalled): design merges as it stands; F3.1, P3.1 to P3.8 go to the folder-grant build slice's first task (#409); A3.1 and A3.2 accepted as recorded limits.
+- 2026-12-05 Scissors: S371 merges after a merge of main with no re-review (its only blocking finding was the wasmtime lint); polish to #415.
 - 2026-12-04 (Deputy Scissors, rung 1) S357 r3: the user-sim REJECTED line (HOST-F-59 comment clause only) graded polish as the lead did; merged on 0/6, polish #395. S357's scope cut to the #386 corrections and this branch's pins (Scissors' earlier ruling, PR comment 'Deputy ruling'): the ids still open stay in #361 #363 #364 #370.
 - S322 (Scissors, 2026-12-04): #380 (stale-address dial, NET-F-27) cut at round 1; this was the fourth failed attempt at the same mechanism. Root cause: iroh 1.4.1 sends the first Initial to every known address, and no public API drops a path. Two tests stay ignored, and net 5.10 has a 'Known gap (#380)' paragraph. The next step (patch iroh, or a dial-only endpoint, plus dropping addresses that a wrong key answered) goes to the human. Undo: that slice.
 - S317 CUT (Paper, 2026-12-03): fallback dial cut at review round 3 (three rounds in one mechanism). client.rs stays as on main, the stale-address guard is ignored, and the gap is in #380.
