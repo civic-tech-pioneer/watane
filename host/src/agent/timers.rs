@@ -350,7 +350,8 @@ mod tests {
 
     /// S62 and S66: resolution uses the fallback after disable, removal and reinstall.
     #[test]
-    fn firing_origin_uses_the_timer_owner_when_the_client_is_gone() {
+    // HOST-F-73 (part): checks a timer whose origin client is disabled, or removed (its row then carries the timer's owner `local/relay`) and installed again with the same identity, fires with its owner as origin; not an event or a collect answer, or the check at apply (siblings check the event and the apply).
+    fn firing_origin_uses_the_timer_owner_when_the_client_is_gone_host_f_73() {
         use crate::{Caller, LocalName};
         use serde_json::json;
         use std::path::Path;

@@ -353,7 +353,8 @@ fn ac2_a_picked_folder_is_resolved_at_the_call_and_the_refusals_are_bad_launch()
 
 #[test]
 // HOST-F-68 (part): checks a workspace consent is asked once for a new folder with the origin client, provider, folder and profile, the requester gets `consent-pending` once while it waits and no process starts, and after `Granted` `installed.json` holds the consent of the origin client and a second start asks nothing; not the account or toolset kinds, or the end of streams when a consent is withdrawn (siblings).
-fn ac3_a_new_folder_asks_once_holds_the_process_and_keeps_the_grant_host_f_68() {
+// HOST-F-66 (part): checks a start in a folder with no workspace consent held runs no process until the consent is `Granted`; not the grant, the closed grammar or the fixed arguments (siblings).
+fn ac3_a_new_folder_asks_once_holds_the_process_and_keeps_the_grant_host_f_68_host_f_66() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
     let s = home.start(&launch(&f));
@@ -573,7 +574,7 @@ fn ac5_an_event_subscriber_is_its_own_origin_client_host_f_73() {
 }
 
 #[test]
-// HOST-F-73 (part): checks a timer fires with the origin client still installed (that client is asked) and, after that client is removed, with its own mod as origin; not an install of the same identity afterwards (a sibling), an event or a collect answer.
+// HOST-F-73 (part): checks a timer fires with the origin client still installed (that client is asked) and, after that client is removed, with its own mod as origin; not an install of the same identity afterwards (a sibling in `src/agent/timers.rs`), an event or a collect answer.
 fn ac5_a_timer_fires_with_its_own_mod_once_its_origin_client_is_removed_host_f_73() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
@@ -601,41 +602,6 @@ fn ac5_a_timer_fires_with_its_own_mod_once_its_origin_client_is_removed_host_f_7
     assert_eq!(home.asked()[1].origin, local("claude-evt"));
     assert_eq!(
         home.asked()[1].consent,
-        Consent::Workspace {
-            via: "local/claude-evt".into(),
-            folder: f
-        }
-    );
-}
-
-#[test]
-// HOST-F-73 (part): checks a timer set by a removed origin client fires as its owner `claude-evt` even when a mod of the removed client's identity is installed again before the firing, and no question names the reinstalled mod; not an event or a collect answer, or the check at apply (siblings).
-fn ac5_a_timer_fires_as_its_owner_when_a_mod_of_the_removed_identity_is_installed_again_host_f_73()
-{
-    let home = Home::new(&[]);
-    let (_dir, f) = folder();
-    let doc = launch(&f).to_string();
-    home.call(
-        Caller::Mod(local("claude-b")),
-        "claude-evt",
-        "api.arm",
-        json!({"launch": doc, "ms": 5000}),
-    );
-    home.host().remove(&local("claude-b"), false).unwrap();
-    let plan = home
-        .host()
-        .plan(vec![watane_host::Source::Folder(fixture("claude-b"))])
-        .unwrap();
-    let host = Arc::clone(home.host());
-    home._rt
-        .block_on(host.install(plan, watane_host::Requester::App))
-        .unwrap();
-    assert!(home.host().get(&local("claude-b")).is_some());
-    assert!(home.asked().is_empty(), "the timer fired too early");
-    home.wait_asked(1);
-    assert_eq!(home.asked()[0].origin, local("claude-evt"));
-    assert_eq!(
-        home.asked()[0].consent,
         Consent::Workspace {
             via: "local/claude-evt".into(),
             folder: f

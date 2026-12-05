@@ -300,7 +300,7 @@ fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment_h
 }
 
 #[test]
-// HOST-F-74 (part): checks the `--settings` deny rules hold the protected write paths and the credential reads of the watane home and the user's home for every file tool, and no unsandboxed commands; not the refusal of a bare allow rule or of an `allow` answer outside the workspaces (siblings).
+// HOST-F-74 (part): checks the `--settings` deny rules hold the protected write paths and the credential reads of the watane home and the user's home for every file tool, and no unsandboxed commands; not the sandbox's read block, the refusal of a bare allow rule or of an `allow` answer outside the workspaces (siblings).
 fn ac6_the_settings_hold_the_protected_paths_the_protected_reads_and_no_unsandboxed_commands_host_f_74()
  {
     let rig = Rig::new(&[]);
@@ -769,7 +769,8 @@ async fn ac10_a_home_runs_the_program_that_the_account_source_names() {
 
 #[test]
 // HOST-F-66 (part): checks a shell start refuses a launch without a sandbox, with `ask` or with `WebFetch` as `bad-launch`, then runs a valid one with the sandbox settings; not the grant or the workspace consent (siblings).
-fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block_host_f_66() {
+// HOST-F-74 (part): checks the sandbox of a shell start denies reads of `~/.gitconfig` and Claude's credential and session files and allows no extra reads; not the `--settings` deny rules, a bare allow rule or an `allow` answer (siblings).
+fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block_host_f_66_host_f_74() {
     let rig = Rig::new(&[("exit", b"0")]);
     let s = rig.call("api.start-shell", json!({"launch": LAUNCH}));
     assert!(
