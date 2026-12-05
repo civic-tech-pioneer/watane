@@ -610,7 +610,14 @@ fn ac6_publish_passes_recorded_provider_link() {
         fs::read_to_string(f.home.join("requests/1-provider-links")).unwrap(),
         link("ratings")
     );
-    assert_eq!(v["warnings"][0]["code"], "publish.provider_unlisted");
+    // The consumer's one step leaves `api.add` uncovered: that warning may come too.
+    let codes: Vec<_> = v["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["code"].as_str().unwrap())
+        .collect();
+    assert!(codes.contains(&"publish.provider_unlisted"), "{v}");
 }
 #[test]
 fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {

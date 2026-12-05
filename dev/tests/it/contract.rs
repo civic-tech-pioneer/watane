@@ -8,6 +8,24 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// `contract_tests` without its warnings: these tests rewrite the fixture's steps and are not
+/// about the `test.uncovered` warning of the functions their steps leave out (DEV-F-24).
+fn run_contract(
+    dir: &std::path::Path,
+    slug: &watane_pkg::Slug,
+) -> Result<
+    (
+        watane_dev::contract::ContractReport,
+        Vec<watane_dev::outcome::Problem>,
+    ),
+    Vec<watane_dev::outcome::Problem>,
+> {
+    watane_dev::contract::contract_tests(dir, slug).map(|(report, mut problems)| {
+        problems.retain(|p| p.code.class() != watane_dev::outcome::Class::Warning);
+        (report, problems)
+    })
+}
+
 struct Fixture {
     _temp: tempfile::TempDir,
     dir: PathBuf,
@@ -161,8 +179,7 @@ fn ac3_literal_fresh_counter_failure_and_fresh_state_per_file_dev_f_20() {
 fn ac6_bad_contract_file_names_file() {
     let f = prebuilt_recommendations();
     fs::write(f.dir.join("tests/counter.json"), "{").unwrap();
-    let (_, errors) =
-        watane_dev::contract::contract_tests(&f.dir, &"recommendations".parse().unwrap()).unwrap();
+    let (_, errors) = run_contract(&f.dir, &"recommendations".parse().unwrap()).unwrap();
     assert_eq!(errors[0].code.as_str(), "test.contract_file");
     assert_eq!(errors[0].file.as_deref(), Some("tests/counter.json"));
 }
@@ -238,7 +255,7 @@ fn ac1_s11_fake_answers_provider_call_dev_f_21() {
     let path = f.dir.join("tests/books.json");
     fs::write(&path, json!({"fakes":{"mods:reading-list/books":{"all":["Dune"]}},"steps":[{"call":"api.all","returns":["Dune"]}]}).to_string()).unwrap();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (report, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(report.passed, 1);
     assert_eq!(report.failed, 0);
@@ -253,8 +270,7 @@ fn ac6_contract_recovery_names_file_step_and_call() {
         r#"{"steps":[{"call":"api.all","returns":["Dune"]}]}"#,
     )
     .unwrap();
-    let (_, errors) =
-        watane_dev::contract::contract_tests(&f.dir, &"recommendations".parse().unwrap()).unwrap();
+    let (_, errors) = run_contract(&f.dir, &"recommendations".parse().unwrap()).unwrap();
     assert_eq!(
         errors[0].fix.as_deref(),
         Some("Fix tests/books.json step 1 (api.all), then run: watane-dev test --json")
@@ -270,7 +286,7 @@ fn ac1_s11_missing_fake_fails_dev_f_21() {
     let path = f.dir.join("tests/books.json");
     fs::write(path, r#"{"steps":[{"call":"api.all","returns":["Dune"]}]}"#).unwrap();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (report, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert_eq!(report.passed, 0);
     assert_eq!(report.failed, 1);
     assert_eq!(problems.len(), 1);
@@ -291,7 +307,7 @@ fn ac1_s11_missing_fake_fails_dev_f_21() {
 fn ac2_s11_deliver_retains_state_and_emits() {
     let f = prebuilt_recommendations();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (report, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(report.passed, 3);
     assert_eq!(report.failed, 0);
@@ -310,7 +326,7 @@ fn ac2_s11_deliver_compares_emitted_events_dev_f_22() {
     )
     .unwrap();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (report, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert_eq!(report.passed, 0);
     assert_eq!(report.failed, 1);
     assert_eq!(problems.len(), 1);
@@ -330,7 +346,7 @@ fn ac4_misspelled_deliver_lists_the_real_function_names() {
     )
     .unwrap();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (_, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (_, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert_eq!(problems.len(), 1, "{problems:?}");
     assert!(
         problems[0]
@@ -350,7 +366,7 @@ fn ac2_s11_deliver_rejects_non_subscription() {
     )
     .unwrap();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (report, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert_eq!(report.passed, 0);
     assert_eq!(report.failed, 1);
     assert_eq!(problems.len(), 1);
@@ -382,6 +398,39 @@ fn ac5_s47_test_accepts_prebuilt_wasm_without_manifest() {
 }
 
 #[test]
+fn ac4_uncovered_functions_are_warnings_that_leave_ok_and_exit_alone() {
+    let f = prebuilt_recommendations();
+    fs::write(
+        f.dir.join("tests/books.json"),
+        json!({"fakes":{"mods:reading-list/books":{"all":["Dune"]}},"steps":[{"call":"api.all","returns":["Dune"]}]}).to_string(),
+    )
+    .unwrap();
+    let (code, v) = f.run("test");
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["ok"], true, "{v}");
+    assert_eq!(v["errors"], json!([]), "{v}");
+    let messages: Vec<_> = v["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| {
+            assert_eq!(w["code"], "test.uncovered", "{v}");
+            w["message"].as_str().unwrap()
+        })
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "events.added is exported and no contract step calls it",
+            "api.list is exported and no contract step calls it",
+            "api.received is exported and no contract step calls it"
+        ],
+        "{v}"
+    );
+    assert_eq!(v["next"], "watane-dev serve --json", "{v}");
+}
+
+#[test]
 fn ac6_contract_problem_reports_failing_step_object_line() {
     let f = prebuilt_recommendations();
     fs::write(
@@ -390,7 +439,7 @@ fn ac6_contract_problem_reports_failing_step_object_line() {
     )
     .unwrap();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (_, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (_, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert_eq!(problems[0].code.as_str(), "test.contract");
     assert_eq!(problems[0].line, Some(3));
     assert_eq!(problems[0].file.as_deref(), Some("tests/books.json"));
@@ -406,7 +455,7 @@ fn ac3_each_contract_file_starts_from_fresh_state() {
     )
     .unwrap();
     let m = watane_pkg::Mod::read(&f.dir).unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&f.dir, m.slug()).unwrap();
+    let (report, problems) = run_contract(&f.dir, m.slug()).unwrap();
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!((report.files, report.passed, report.failed), (2, 4, 0));
 }
@@ -494,7 +543,7 @@ fn ac2_own_outlet_fake_key_is_accepted_and_at_is_refused() {
         r#"{"fakes":{"mods:menu/menu":{"ask":["x"]}},"steps":[{"call":"api.items","returns":["x"]}]}"#,
     )
     .unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&menu, &slug).unwrap();
+    let (report, problems) = run_contract(&menu, &slug).unwrap();
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(report.passed, 1);
     fs::write(
@@ -502,7 +551,7 @@ fn ac2_own_outlet_fake_key_is_accepted_and_at_is_refused() {
         r#"{"fakes":{"mods:menu/menu@0.1.0":{}},"steps":[{"call":"api.items"}]}"#,
     )
     .unwrap();
-    let (_, problems) = watane_dev::contract::contract_tests(&menu, &slug).unwrap();
+    let (_, problems) = run_contract(&menu, &slug).unwrap();
     assert_eq!(problems[0].code.as_str(), "test.contract_file");
 }
 

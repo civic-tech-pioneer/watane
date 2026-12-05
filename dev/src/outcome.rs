@@ -44,6 +44,7 @@ pub enum Code {
     TestUnitLimit,
     TestContractFile,
     TestContract,
+    TestUncovered,
     BuildResolve,
     BuildCompile,
     BuildReadsOutside,
@@ -102,6 +103,7 @@ impl Code {
             Self::TestUnitLimit => "test.unit_limit",
             Self::TestContractFile => "test.contract_file",
             Self::TestContract => "test.contract",
+            Self::TestUncovered => "test.uncovered",
             Self::BuildResolve => "build.resolve",
             Self::BuildCompile => "build.compile",
             Self::BuildReadsOutside => "build.reads_outside",
@@ -131,7 +133,8 @@ impl Code {
             | Self::PublishProviderUnlisted
             | Self::NewForkUnavailable
             | Self::NewForkDiffers
-            | Self::PublishForkUnavailable => Class::Warning,
+            | Self::PublishForkUnavailable
+            | Self::TestUncovered => Class::Warning,
             Self::UsageNoSource
             | Self::UsageArgs
             | Self::UsageNotAMod
