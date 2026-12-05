@@ -44,7 +44,7 @@ what this file changes in the rest of `spec/`.
 
 | Term | Meaning |
 |---|---|
-| participant key | The Ed25519 key of a participant (`log`). It signs channel entries and nothing else. |
+| participant key | The Ed25519 key of a participant (`log`). It signs channel entries and, after a fresh app confirmation, P17 purpose-labelled mod bytes in the separate `watane/mod-sign/1` domain. The key stays in `log`. |
 | node | One running `net`: in the app's home, or in `watane-node`. |
 | node key | The Ed25519 key of a node. It names the node on the network and signs only the forms of `net/TECHNICAL.md` 4.3. |
 | anchor | The node in the home that holds the participant key. It signs the device list. |

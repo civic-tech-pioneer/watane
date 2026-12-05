@@ -111,11 +111,16 @@ impl Dist {
     /// head is exactly this one, learned from the participant's machines (5.12).
     pub fn confirm_own_head(&self, seq: u64, id: &EntryId) -> Result<(), DistError>;
     pub fn own_confirmed(&self) -> Result<bool, DistError>;
+    pub fn has_signed(&self) -> Result<bool, DistError>; // own head or durable P17 marker; app join guard
 
     // Own statements. Each one asks `confirm` exactly once (section 5.2).
     pub fn set_name(&self, name: &str) -> Result<Entry, DistError>;
     pub fn publish(&self, package: Vec<u8>) -> Result<Published, DistError>;
     pub fn withdraw(&self, release: &ReleaseRef, reason: &str) -> Result<Entry, DistError>;
+
+    /// P17, proposed: after app confirmation and live-grant recheck only; no channel append.
+    /// Rejects a restored identity until its own head is confirmed. Never returns the seed.
+    pub fn sign_mod_bytes(&self, request: ModSignRequest, still_granted: &dyn Fn() -> bool) -> Result<[u8; 64], DistError>;
 
     // Site folder and links.
     pub fn site_dir(&self) -> PathBuf;                         // <home>/dist/site
@@ -218,10 +223,14 @@ pub trait Confirm: Send + Sync {
 pub enum Decision { Approve, Refuse }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct SignRequest {
-    pub channel: PublicKey,
-    pub fingerprint: String,
-    pub statement: Statement,      // decoded from the exact body bytes that dist signs
+pub struct ModSignRequest { pub asker: String, pub name: String, pub origin: String, pub origin_client: Option<String>, pub purpose: String, pub bytes: Vec<u8> }
+// asker, name and origin are supplied by the host from the transport and catalog (host 6.12), not from mod arguments.
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SignRequest {
+    Statement { channel: PublicKey, fingerprint: String, statement: Statement },
+    ModSign { asker: String, name: String, origin: String, origin_client: Option<String>,
+              purpose: String, length: u32, digest: String }, // digest: lowercase hex BLAKE3-256 of the bytes
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Statement {
@@ -401,6 +410,9 @@ pub enum DistError {
     Release(#[from] ReleaseError),                     // publish: Release::new refused (not LocalProvider)
     // Own statements
     Refused,
+    NotGranted,                                      // P17: withdrawn or disabled after yes
+    InvalidModSign,                                  // P17: asker, purpose or payload grammar
+    IdentityChanged,                                 // P17: identity differs from pre-confirmation snapshot
     OwnHeadUnconfirmed,                                // after restore, before confirm_own
     BadName { cause: &'static str },
     BadReason { cause: &'static str },
@@ -780,6 +792,10 @@ and `site.json`. Make no request.
 `Log::open_keyless(<home>/log)` (log 5.5; a key file is `HasIdentity`)
 and no `Confirm`. See 5.12.
 
+### 5.1.1 Mod signing (P17, proposed)
+
+`sign_mod_bytes` takes the own mutex, snapshots the own public key, and refuses a keyless, unconfirmed-restored or compromised own channel before asking. It calls `still_granted` before opening the prompt and again after yes; a false answer returns `NotGranted` without signing. It validates host 6.12 limits and constructs `SignRequest::ModSign` from the transport-derived asker, name and origin, exact purpose, length and BLAKE3 digest. `Confirm::confirm` asks the existing app Broker while the mutex is held; app 9.2 maps this dist-owned `SignRequest::ModSign` to its app-owned `Request::ModSign`. Host 6.12 owns the paused active-call deadline during this wait. Refusal returns `DistError::Refused`; after yes, the second `still_granted` check confirms the same installation is enabled and still holds `IdentitySign`, else `DistError::NotGranted`. It then verifies the key still equals the snapshot and calls only `Log::sign_mod_message`, whose exact signed bytes and marker are in log 4.4. No channel entry is appended. Named errors: `NoIdentity`, `OwnHeadUnconfirmed`, `Compromised`, `Refused`, `NotGranted`, `InvalidModSign`, `IdentityChanged`, and `Log` for marker or signing failure. App maps these to host 6.12 WIT errors, with `NotGranted` failing the entire call as `not_granted`. `Confirm` and the live-grant callback cannot call another signing method on this Dist while its own mutex is held. The key and yes are bound under both dist and log locks; restore cannot swap the key between prompt and sign. No generic mod-facing verification or arbitrary-message signing API is added.
+
 ### 5.2 Sign and append (the only path to `Log::append`)
 
 `own.rs::sign_and_append(guard, kind, body)`, where `guard` is the
@@ -788,7 +804,7 @@ checks, so nothing changes the own channel between check and append.
 
 1. `log.status(own)` is compromised: `Compromised`.
 2. `log.own_head_confirmed()` is false: `OwnHeadUnconfirmed`.
-3. Decode `body` again into a `Statement` and build the `SignRequest`
+3. Decode `body` again into a `Statement` and build the `SignRequest::Statement`
    (the `ReleaseRef` of a release: own key, slug and version of its body).
 4. `confirm.confirm(&request)`. `Refuse` gives `Refused`; nothing changed.
 5. `log.append(kind, &body)`.
@@ -1419,6 +1435,7 @@ sets the site URL again.
 | A provider hint cannot reach the local network or read without bound | the local-address rule and the limits of a listed read (5.9) hold for hint bases and for `read_link`, also for each redirect target (4.5); a provider fetch tries the next eligible base after a refused redirect; at most 4 bases per fetch | A37 |
 | A third party cannot crowd out the consumer's hint | hint channels by trust: own, the consumer, followed, chosen, listed; on a cache miss, the follow after an install uses the first base, in trust order, that served the channel and the verified package (5.11 step 5); cache-hit links follow 5.7 step 8 | A39 |
 | A local program cannot add a follow | `read_link` creates no record; only the participant's own acts follow (open a link, install) | A40 |
+| A mod signature needs one yes and a live grant (P17, W13) | `sign_mod_bytes` alone calls `Log::sign_mod_message`; it calls `still_granted` before `confirm` and after yes, under the own mutex; refuses keyless, unconfirmed and compromised before asking; the signed bytes are in the `watane/mod-sign/1` domain, never an entry (5.1.1, log 4.4) | `p17_refusal_and_compromise`, `p17_domain_separation` |
 | A replica cannot sign (W33, step 8) | `open_keyless` over `Log::open_keyless`: no key file; every signing path is `NoIdentity` before `confirm`; `log` refuses again | A42 |
 | An own machine cannot store an unverified object (step 8) | `ingest` goes through `log.ingest` (decode, chain, fork); `store_package` runs the hash, package and release checks of 5.7 against a stored live release | A44, A46 |
 | An own machine cannot fill the store without bound (step 8) | `net` pulls only what it asked for; at most `max_kept` kept records | A45 |
@@ -1604,7 +1621,7 @@ source made of a `watane_pkg::Package` and its release
 `watane_log::Entry`, as `Fetched` gives them.
 
 **`app`** (matches `app/FUNCTIONAL.md` APP-F-28 to APP-F-37): implements
-`Confirm`, and shows every field of `SignRequest` with the fingerprint.
+`Confirm`, and shows the fields of `SignRequest::Statement` with the fingerprint, or the asker, purpose, length and digest of `SignRequest::ModSign`.
 Calls `dist` only from blocking threads (`tokio::task::spawn_blocking`).
 Calls `refresh()` at start, every 10 minutes and on request (APP-F-36).
 Routes the local API request `publish` (package bytes) to `publish`, and

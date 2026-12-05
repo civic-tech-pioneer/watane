@@ -113,6 +113,9 @@ impl Log {
     pub fn drop_identity(&self) -> Result<(), Error>;              // step 8: delete an identity that signed nothing (5.5)
     pub fn channels(&self) -> Result<Vec<PublicKey>, Error>;       // step 8: every author with a stored entry, key order
     pub fn append(&self, kind: &str, body: &[u8]) -> Result<Entry, Error>;
+    /// P17: fixed-domain, length-checked message only; durable signed marker (4.4, 5.5).
+    pub fn sign_mod_message(&self, asker: &str, purpose: &str, bytes: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>;
+    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or durable P17 marker
     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error>;
     pub fn entries(&self, author: &PublicKey, from_seq: u64, limit: usize) -> Result<Vec<Entry>, Error>;
     pub fn head(&self, author: &PublicKey) -> Result<Option<Head>, Error>;
@@ -173,11 +176,15 @@ pub enum Error {
     Kind(String),
     #[error("the body has {0} bytes; the limit is 65536")]
     BodyTooLarge(usize),
+    #[error("invalid P17 asker, purpose or payload")]
+    InvalidModSign,
+    #[error("the own identity changed during P17 signing")]
+    IdentityChanged,
     #[error("the own channel is full")]
     ChannelFull,                                      // next seq above MAX_SEQ
     #[error("the channel of {0} is compromised; no entry can be added")]
     Compromised(PublicKey),
-    #[error("the own channel was restored; read its newest entries and confirm the head before you append")]
+    #[error("the own channel was restored; confirm its newest head before signing")]
     OwnHeadUnconfirmed,
     #[error("entry {index} has author {found}, not {expected}")]
     AuthorMismatch { index: usize, expected: PublicKey, found: PublicKey },
@@ -187,7 +194,7 @@ pub enum Error {
     BadBackup { field: &'static str, expected: String, found: String }, // field: length, magic, memory, passes, lanes
     #[error("wrong passphrase or damaged backup")]
     WrongPassphrase,
-    #[error("the current identity {0} has signed entries; it cannot be replaced")]
+    #[error("the current identity {0} has signed; it cannot be replaced")]
     IdentityInUse(PublicKey),
     #[error("this home holds no identity; it can read and store channels but never sign")]
     NoIdentity,                                       // step 8: a keyless Log (5.5)
@@ -258,6 +265,10 @@ to back. The container of a published folder is `dist`'s (section 11).
   prehash) with the identity key over the signed bytes. One message gives one
   signature.
 - **Entry id** = BLAKE3-256 of the whole entry encoding (all 7 items).
+
+P17 has one other fixed domain: signed bytes are ASCII `watane/mod-sign/1` and `00`, then big-endian u16 asker byte length, asker UTF-8 bytes, big-endian u16 purpose byte length, purpose ASCII bytes, big-endian u32 payload byte length, and payload bytes. The asker is the exact installed identity `<publisher>/<slug>` or `local/<slug>` from host transport, under the pkg identity grammar; purpose is 1–64 bytes with host 6.12 grammar; payload is 0–65,536 bytes. `sign_mod_message` accepts these fields, never an arbitrary prebuilt message, and returns a 64-byte pure Ed25519 signature. It checks `expected` against the current identity and refuses a mismatch, unconfirmed restored head, keyless home, or compromised own channel. It signs under the log lock, writes and syncs a durable signed marker in `meta` for that identity before returning a signature. A failed marker write returns an error and no signature to the caller, even if an internal signature was computed. The marker survives reopen, and `has_signed`, `drop_identity` and `restore_identity` treat it like an own head. It is not a channel entry. The app still must obtain a fresh dist confirmation; this fixed-domain log method is not exposed to a mod. The prefix differs from `watane/entry/1\0`, so an entry verifier cannot accept it.
+
+P17 golden vector: the RFC 8032 test-1 seed below, asker `local/signer-holder`, purpose `attitudes/vote`, payload ASCII `yes`. Message hex is `776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573`; signature hex is `b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00`. The build test checks these fixed bytes with the independent `ed25519-compact` oracle and strict verification; Node.js `crypto.sign` independently generated the stated signature.
 
 Golden vectors. The secret key is the seed of RFC 8032 test 1
 (`9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60`).
@@ -499,8 +510,7 @@ PRAGMA user_version = 1;
 - `entries.raw` is the entry encoding; `author`, `seq` and `id` are copies
   for lookup. `forks.chain` and `forks.other` are the encodings of the two
   entries of the proof.
-- `meta` has at most one row: `key = 'unconfirmed'`, `value` = the 32 bytes
-  of an identity restored in this directory whose own head is not confirmed.
+- `meta` holds `key = 'unconfirmed'`, `value` = the 32 bytes of an identity restored in this directory whose own head is not confirmed. P17 also stores a durable signed marker for the current identity; the build slice fixes its row encoding. The local marker is not carried by the identity backup.
 - **Read check.** Each read of a row decodes `raw` with `Entry::decode` and
   checks that the columns equal the decoded author, seq and id. A fork row
   must decode to two entries of its `author` in the relation of `Fork`. A
@@ -608,7 +618,7 @@ follows. Nothing deletes an entry or a proof.
   1. Decode and decrypt (section 4.9) before taking the lock, because
      Argon2id takes about a second. Derive the public key P.
   2. Lock. If P is the current identity: return P, change nothing.
-  3. If the own channel of the current identity has an entry:
+  3. If the own channel of the current identity has an entry or its P17 signed marker exists:
      `IdentityInUse`.
   4. In one transaction, write the `meta` row `unconfirmed` = P.
   5. Replace the key file (section 4.7). Once the rename has published the new key, the new
@@ -646,7 +656,7 @@ is a directory without `identity.key`.
   `status` and `channels` work as on any `Log`. A `meta` row
   `unconfirmed` is ignored.
 - `drop_identity()`: lock. Keyless: `NoIdentity`. The own channel has an
-  entry: `IdentityInUse`, and nothing changes. Else, in one transaction,
+  entry or its P17 signed marker exists: `IdentityInUse`, and nothing changes. Else, in one transaction,
   delete the `meta` row `unconfirmed` when it names the identity; remove
   `identity.key` and `sync_all` the directory; zeroize the seed in memory.
   From then on this `Log` is keyless. A later `Log::open` of the directory
@@ -726,7 +736,7 @@ colos file `src/zbase32.rs` does exactly this.
 |---|---|
 | The secret key stays on the device | It is read into `Zeroizing` and a `SigningKey` (zeroized on drop). No API returns it. `Debug` shows only the public key. The only output is the encrypted backup. |
 | Other users cannot read or plant the key | The directory and key must deny other users access. Unix uses mode bits and Windows uses an owner-only DACL. The key must be a regular file with one link and the current user as its owner. Creation checks for an absent key and publishes under the lock (4.7). On Unix every key operation is relative to the checked directory handle, so a swapped parent path redirects none of them; SQLite's open of `channels.db` is by path, and a swap is only detected there (4.8, below). |
-| No signing oracle | No public `sign`. A signature only exists inside an entry of the own channel, with a domain prefix (section 4.4). |
+| No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the one fixed P17 mod-sign domain (4.4), whose durable marker prevents key deletion or replacement. The participant approves each P17 call in dist before log signs. |
 | One rule for everyone | `Entry` has no public constructor except `decode` and `append`, and `decode` applies section 4.6 in full. |
 | One byte form, one id | The decoder re-encodes and compares (section 4.6 step 3). |
 | Forks are found and kept | Section 5.2; the fork row is immutable; a compromised channel takes no further entry, and the own channel takes no append. |
