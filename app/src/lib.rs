@@ -217,6 +217,7 @@ pub fn run(config: Config) -> Result<(), AppError> {
         parties: Arc::clone(&parties),
         host: OnceLock::new(),
         core: OnceLock::new(),
+        dist: OnceLock::new(),
         main: OnceLock::new(),
         notices: Arc::new(confirm::ManagerNotices::default()),
     });
@@ -379,6 +380,7 @@ pub fn run(config: Config) -> Result<(), AppError> {
                     };
                     let _ = confirm.main.set(Arc::clone(&core.main));
                     let _ = confirm.core.set(Arc::downgrade(&core));
+                    let _ = confirm.dist.set(Arc::downgrade(node.dist()));
                     let initial = Arc::clone(&core);
                     let result = tauri::async_runtime::block_on(async move {
                         tauri::async_runtime::spawn_blocking(move || initial.channels()).await
