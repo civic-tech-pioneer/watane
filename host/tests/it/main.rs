@@ -23,6 +23,8 @@ mod json;
 mod kept_state;
 mod manage;
 mod mcp;
+#[cfg(unix)] // Writes the 0600 identity key of the test log.
+mod p17;
 mod preview_enable;
 mod program;
 mod r7;

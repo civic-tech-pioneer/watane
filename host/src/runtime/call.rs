@@ -21,7 +21,7 @@ pub(crate) struct Chain {
     pub(crate) host: Arc<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
     pub(crate) fakes: Option<crate::Fakes>,
-    deadline: Instant,
+    pub(crate) deadline: Deadline,
     effects: Mutex<Effects>,
     publish: bool,
     ready: AtomicBool,
@@ -144,6 +144,48 @@ pub(crate) struct Done {
 }
 const DEFERRED: &str = "the consumer deferred the batch";
 const IGNORED: &str = "the timer was cancelled or replaced while its firing waited";
+
+/// The wall-clock deadline of a chain (6.3). Every store of the chain reads it from here, so a
+/// consent wait that extends it reaches the top-level store, each nested call and each collect
+/// subscriber at once.
+pub(crate) struct Deadline(Mutex<Instant>);
+impl Deadline {
+    pub(crate) fn new(at: Instant) -> Self {
+        Self(Mutex::new(at))
+    }
+    pub(crate) fn get(&self) -> Instant {
+        *self
+            .0
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it")
+    }
+    fn extend(&self, by: std::time::Duration) {
+        let mut at = self
+            .0
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        *at = at.checked_add(by).unwrap_or(*at);
+    }
+}
+/// Pauses the chain's clock while the host waits for the person (6.3, P17): when it drops, on
+/// any answer, error or panic, it adds the elapsed time to the chain's deadline.
+pub(crate) struct ConsentWaitGuard {
+    chain: Arc<Chain>,
+    started: Instant,
+}
+impl ConsentWaitGuard {
+    pub(crate) fn new(chain: &Arc<Chain>) -> Self {
+        Self {
+            chain: Arc::clone(chain),
+            started: Instant::now(),
+        }
+    }
+}
+impl Drop for ConsentWaitGuard {
+    fn drop(&mut self) {
+        self.chain.deadline.extend(self.started.elapsed());
+    }
+}
 
 pub(crate) fn lock_until<T>(
     lock: &Mutex<T>,
@@ -347,7 +389,7 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
                 .clone(),
         ),
         fakes: None,
-        deadline: Instant::now() + std::time::Duration::from_secs(60),
+        deadline: Deadline::new(Instant::now() + std::time::Duration::from_secs(60)),
         effects: Mutex::new(Effects::default()),
         publish: false,
         ready: AtomicBool::new(false),
@@ -430,7 +472,7 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .clone(),
-        deadline,
+        deadline: Deadline::new(deadline),
         effects: Mutex::new(Effects::default()),
         publish,
         ready: AtomicBool::new(false),
@@ -877,7 +919,7 @@ impl Invocation {
                 .entry(m.identity.clone())
                 .or_default(),
         );
-        let _guard = lock_until(&lock, chain.deadline)?;
+        let _guard = lock_until(&lock, chain.deadline.get())?;
         let (origin, origin_gen);
         {
             let current = host
@@ -988,7 +1030,6 @@ impl Invocation {
             transaction,
             (caller.clone(), identity),
             &host.limits,
-            chain.deadline,
             Self {
                 origin,
                 origin_gen,
@@ -1011,7 +1052,7 @@ impl Invocation {
             let mut results =
                 vec![wasmtime::component::Val::Bool(false); function.ty.results().len()];
             func.call(&mut store, &params, &mut results)?;
-            if Instant::now() >= chain.deadline {
+            if Instant::now() >= chain.deadline.get() {
                 return Err(CallError::limit(Limit::Time, "call exceeded wall time").into());
             }
             Ok(match results.first() {
@@ -1336,7 +1377,7 @@ fn process(delivery: &Delivery) {
                 host: Arc::clone(host),
                 snapshot: Arc::new(current.clone()),
                 fakes: None,
-                deadline,
+                deadline: Deadline::new(deadline),
                 effects: Mutex::new(Effects::default()),
                 publish: true,
                 ready: AtomicBool::new(false),
@@ -1407,7 +1448,7 @@ mod tests {
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
             chain: Arc::new(Chain {
-                deadline: deadline(&host).unwrap(),
+                deadline: Deadline::new(deadline(&host).unwrap()),
                 host,
                 snapshot,
                 fakes: None,

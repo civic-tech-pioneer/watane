@@ -4,6 +4,7 @@
 use super::Ctx;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
+use std::sync::Arc;
 use std::time::Instant;
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker};
@@ -139,6 +140,7 @@ pub(super) fn linker(
             })?;
         }
     }
+    link_identity_sign(&mut linker, engine, &ty)?;
     if m.world().manage
         && let Some(import) = ty.get_import(engine, crate::manage::MANAGE)
     {
@@ -417,7 +419,6 @@ pub(super) fn store(
     state: crate::state::Transaction,
     (who, identity): (super::call::Who, String),
     limits: &Limits,
-    deadline: Instant,
     invocation: super::call::Invocation,
 ) -> Result<Store<Ctx>, CallError> {
     let stderr = wasmtime_wasi::p2::pipe::MemoryOutputPipe::new(64 << 10);
@@ -436,7 +437,6 @@ pub(super) fn store(
         who,
         identity,
         stderr,
-        deadline,
         outbox: Vec::new(),
         manages: Vec::new(),
         invocation,
@@ -446,10 +446,151 @@ pub(super) fn store(
     store.set_fuel(limits.fuel).map_err(CallError::internal)?;
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(|ctx| {
-        if Instant::now() >= ctx.data().deadline {
+        if Instant::now() >= ctx.data().invocation.chain.deadline.get() {
             return Err(CallError::limit(crate::Limit::Time, "call exceeded wall time").into());
         }
         Ok(UpdateDeadline::Continue(1))
     });
     Ok(store)
+}
+
+/// `watane:host/identity-sign` (TECHNICAL 6.12): the grant is checked before anything else;
+/// the asker, name, origin and origin client come from the transport and the catalog.
+fn link_identity_sign(
+    linker: &mut Linker<Ctx>,
+    engine: &Engine,
+    ty: &wasmtime::component::types::Component,
+) -> wasmtime::Result<()> {
+    const IDENTITY_SIGN: &str = "watane:host/identity-sign@0.1.0";
+    let Some(import) = ty.get_import(engine, IDENTITY_SIGN) else {
+        return Ok(());
+    };
+    let ComponentItem::ComponentInstance(instance) = import.ty else {
+        return Err(HostError::Internal("identity-sign is not an interface".into()).into());
+    };
+    let mut interface = linker.instance(IDENTITY_SIGN)?;
+    for (name, item) in instance.exports(engine) {
+        if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+            continue;
+        }
+        let function = name.to_owned();
+        interface.func_new(name, move |ctx, ty, values, results| {
+            let inv = ctx.data().invocation.clone();
+            inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
+            let args = ty
+                .params()
+                .zip(values)
+                .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
+                .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+            let value = identity_sign(&inv, &function, &args)?;
+            for (result_ty, result) in ty.results().zip(results) {
+                *result = super::json::decode(&result_ty, &value, "$")?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+fn identity_sign(
+    inv: &super::call::Invocation,
+    function: &str,
+    args: &serde_json::Map<String, serde_json::Value>,
+) -> Result<serde_json::Value, CallError> {
+    use crate::IdentitySignError as E;
+    use serde_json::json;
+    let sign = function == "sign";
+    let (purpose, bytes) = if sign {
+        let purpose = args
+            .get("purpose")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_owned();
+        let bytes = args
+            .get("bytes")
+            .and_then(|v| v.as_array())
+            .map(|list| {
+                list.iter()
+                    .filter_map(|b| b.as_u64().and_then(|b| u8::try_from(b).ok()))
+                    .collect::<Vec<u8>>()
+            })
+            .unwrap_or_default();
+        if !crate::identity_sign::valid_request(&purpose, &bytes) {
+            return crate::identity_sign::wit_result(Err(E::InvalidRequest));
+        }
+        (purpose, bytes)
+    } else {
+        (String::new(), Vec::new())
+    };
+    let host = &inv.chain.host;
+    let ask = || crate::IdentitySignAsk {
+        asker: inv.identity.clone(),
+        name: inv.local.to_string(),
+        origin: inv
+            .identity
+            .split_once('/')
+            .map_or_else(|| "local".to_owned(), |(origin, _)| origin.to_owned()),
+        origin_client: Some(inv.origin.clone()).filter(|c| !c.is_empty()),
+        purpose: purpose.clone(),
+        bytes: bytes.clone(),
+    };
+    if let Some(fakes) = &inv.chain.fakes {
+        let fake = fakes
+            .get("watane:host/identity-sign")
+            .and_then(|functions| functions.get(function))
+            .cloned();
+        let Some(fake) = fake else {
+            return crate::identity_sign::wit_result(Err(E::NoIdentity));
+        };
+        if sign {
+            host.fake_identity_asks
+                .lock()
+                .expect("lock poisoned: another thread panicked while holding it")
+                .push(ask());
+        }
+        return Ok(fake);
+    }
+    if host.is_preview() {
+        return crate::identity_sign::wit_result(Err(E::NoIdentity));
+    }
+    let signer = match &host.home.mode {
+        crate::Mode::Home { app: Some(app) } => app.identity_signer(),
+        _ => None,
+    };
+    let Some(signer) = signer else {
+        return Ok(json!({"err": "no-app"}));
+    };
+    if !sign {
+        return crate::identity_sign::wit_result(
+            signer
+                .public_key(&inv.identity)
+                .map(serde_json::Value::from),
+        );
+    }
+    let still_granted = {
+        let host = Arc::clone(host);
+        let local = inv.local.clone();
+        let identity = inv.identity.clone();
+        Arc::new(move || {
+            host.catalog
+                .lock()
+                .expect("lock poisoned: another thread panicked while holding it")
+                .mods
+                .iter()
+                .any(|m| {
+                    m.local == local
+                        && m.identity == identity
+                        && m.enabled
+                        && m.grants
+                            .iter()
+                            .any(|g| g.granted && g.grant == watane_pkg::Grant::IdentitySign)
+                })
+        })
+    };
+    // The whole call into the app waits for the person: the chain's clock stops (6.3).
+    let _wait = super::call::ConsentWaitGuard::new(&inv.chain);
+    crate::identity_sign::wit_result(
+        signer
+            .sign(ask(), still_granted)
+            .map(|signed| json!({"asker": signed.asker, "signature": signed.signature.to_vec()})),
+    )
 }
