@@ -79,6 +79,7 @@ that subsystem's next slice a test-cost slice.
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+- 2026-12-05 ~17:45 CET (relayed by the sync session): watane VISION thin-layer sentence (watane#433 LOG proposal), the human: "You have my blessing". Applied to spec/VISION.md as proposed. Never ask again.
 - 2026-12-05 ~15:30 CET (relayed by the sync session via Deputy Paper): G1 release, the human: "Ok to watane 0.1.4". Standing OK to approve the watane v0.1.4 `release` environment once S390 (signing) and S391 (folder grant) have merged and are green; then bump the mods' WATANE_VERSION pin for attitudes P18. Never ask again.
 - Same time: G4, the human: "go" (claude-plugin#27 merged 14:32:53Z, plugin 0.1.23: one Door H answer covers the design and the build that follow; the main line keeps building while a question is open). G3 (attitudes VISION step 5 wording, collective-stack.md:162) still open; P18 stays on fakes, not blocked by it.
 
