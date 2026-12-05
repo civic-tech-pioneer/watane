@@ -127,6 +127,9 @@ fn valid_component(part: &str) -> bool {
 
 #[cfg(unix)]
 mod unix_store {
+    fn device_id<T: TryInto<u64>>(id: T) -> Result<u64, super::StoreError> {
+        id.try_into().map_err(|_| super::StoreError::OutsideRoot)
+    }
     use super::{
         FolderError, MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, MAX_OPERATION_BYTES, Usage, components,
     };
@@ -227,7 +230,7 @@ mod unix_store {
                         let stat = fs::fstat(&root).map_err(map)?;
                         return Ok(FolderBinding {
                             name,
-                            device: stat.st_dev,
+                            device: device_id(stat.st_dev)?,
                             inode: stat.st_ino,
                         });
                     }
@@ -243,7 +246,7 @@ mod unix_store {
             let parent = self.parent()?;
             let stat =
                 fs::statat(&parent, &binding.name, AtFlags::SYMLINK_NOFOLLOW).map_err(map)?;
-            if stat.st_dev != binding.device
+            if device_id(stat.st_dev)? != binding.device
                 || stat.st_ino != binding.inode
                 || stat.st_mode & 0o077 != 0
                 || stat.st_uid != rustix::process::geteuid().as_raw()
@@ -265,7 +268,7 @@ mod unix_store {
             )
             .map_err(map)?;
             let stat = fs::fstat(&fd).map_err(map)?;
-            if stat.st_dev != binding.device || stat.st_ino != binding.inode {
+            if device_id(stat.st_dev)? != binding.device || stat.st_ino != binding.inode {
                 return Err(StoreError::OutsideRoot);
             }
             Ok(FolderRoot { fd })
