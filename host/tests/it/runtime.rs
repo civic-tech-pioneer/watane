@@ -432,8 +432,43 @@ async fn ac5_write_and_delete_without_the_storage_grant_are_not_granted_host_f_9
     );
 }
 #[tokio::test]
+// HOST-F-7 (part): checks the fuel, memory and wall-time limits by name, and that the next call answers; not the elapsed-time bounds, which an ignored timing test checks, or the nested-call depth limit, which a sibling checks.
+async fn ac6_limits_by_name_without_timing_host_f_7() {
+    for (limits, function, args, limit) in [
+        (
+            Limits {
+                fuel: 5_000_000,
+                ..Limits::default()
+            },
+            "api.spin",
+            json!(null),
+            Limit::Fuel,
+        ),
+        (Limits::default(), "api.grow", json!([2000]), Limit::Memory),
+        (
+            Limits {
+                time: Duration::from_millis(100),
+                fuel: u64::MAX,
+                ..Limits::default()
+            },
+            "api.spin",
+            json!(null),
+            Limit::Time,
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let host = install(home.path(), limits, &["hog"]);
+        let err = call(&host, "hog", function, args).await.unwrap_err();
+        assert_eq!(err.code, CallCode::Limit(limit), "{err}");
+        assert_eq!(
+            call(&host, "hog", "api.ping", json!(null)).await.unwrap(),
+            json!("alive")
+        );
+    }
+}
+#[tokio::test]
 #[ignore = "timing: run on a quiescent machine, see factory/README.md"]
-// HOST-F-7 (part): checks the fuel, memory and wall-time limits by name; not the nested-call depth limit, which a sibling checks.
+// HOST-F-7 (part): checks the limits by name and the elapsed-time bounds (at least 200 ms and under 2 s for the time limit, under 10 s for fuel and memory), which no other test checks; not the nested-call depth limit, which a sibling checks.
 async fn ac6_limits_stop_calls_and_next_instance_answers_host_f_7() {
     for (limits, function, args, limit, minimum, maximum) in [
         (
@@ -799,7 +834,7 @@ async fn ac7_s11_event_cycle_stops_after_eight_deliveries_host_f_33() {
 }
 
 #[tokio::test]
-// HOST-F-7 (part): checks the nested-call depth limit by name; not fuel, memory or wall time, which a sibling checks.
+// HOST-F-7 (part): checks the nested-call depth limit by name; not fuel, memory or wall time, which `ac6_limits_by_name_without_timing_host_f_7` checks.
 async fn ac6_s11_depth_counts_nested_calls_only_host_f_7() {
     for depth in [1, 0] {
         let home = tempfile::tempdir().unwrap();
