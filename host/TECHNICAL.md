@@ -844,6 +844,7 @@ component against `mod.world()`. Allowed imports:
 - `watane:host/state@0.1.0` only if `world().storage`; `watane:host/caller@0.1.0`;
   `watane:host/manage@0.1.0` only if `world().manage` (step 10);
   `watane:host/followed-keys@0.1.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
+  `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
 - an interface in `world().events` whose functions each return nothing
   (an event) or a `list` (a collect, step 9; pkg 4.5);
 - an interface in `world().calls`;
@@ -942,7 +943,7 @@ interface caller {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.

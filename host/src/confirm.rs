@@ -10,6 +10,10 @@ pub trait Confirm: Send + Sync + 'static {
     fn followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>> {
         None
     }
+    /// P17 (6.12): the in-process signer of the person's identity. Default `None`: `no-app`.
+    fn identity_signer(&self) -> Option<Arc<dyn crate::IdentitySigner>> {
+        None
+    }
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>>;
     /// Called after an install writes the catalog and before it returns.
     /// Runs on the host's thread and must not block. Default: nothing.

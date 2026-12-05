@@ -28,6 +28,15 @@ interface followed-keys {
   %list: func() -> result<list<followed-key>, error>;
 }
 
+/// P17: a granted read of the person's public key, and one signature that the
+/// person confirms in the app. The host passes the asker; a mod cannot name it.
+interface identity-sign {
+  enum error { no-app, no-identity, own-head-unconfirmed, compromised, refused, unavailable, invalid-request }
+  record signed { asker: string, signature: list<u8> }
+  own-public-key: func() -> result<string, error>;
+  sign: func(purpose: string, bytes: list<u8>) -> result<signed, error>;
+}
+
 /// Step 10: the management of mods (W35). Importing it is the grant
 /// `manage`. Reads and reductions act when the call succeeds; anything
 /// more is a request that the participant decides in the consent view.
@@ -35,7 +44,7 @@ interface followed-keys {
 interface manage {
   /// A grant as pkg names it. `provider` is \"<publisher key>/<slug>\" or \"local/<slug>\".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.

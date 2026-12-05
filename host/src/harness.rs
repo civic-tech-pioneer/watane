@@ -141,6 +141,15 @@ impl Harness {
         })
     }
 
+    /// The asks that the `identity-sign` fake received, in call order (2.6, P17).
+    pub fn identity_sign_asks(&self) -> Vec<crate::IdentitySignAsk> {
+        self.host
+            .fake_identity_asks
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it")
+            .clone()
+    }
+
     #[doc(hidden)]
     pub fn home(&self) -> &Path {
         &self.home.0

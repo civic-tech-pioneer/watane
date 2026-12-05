@@ -8,7 +8,6 @@ mod linker;
 use crate::{CallCode, CallError, HostError};
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Instant;
 use wasmtime::component::types::{ComponentFunc, ComponentItem};
 use wasmtime::component::{Component, InstancePre};
 use wasmtime::{Config, Engine};
@@ -23,7 +22,6 @@ pub(crate) struct Ctx {
     who: call::Who,
     identity: String,
     stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
-    deadline: Instant,
     outbox: Vec<crate::bus::Emission>,
     manages: Vec<crate::manage::Effect>,
     invocation: call::Invocation,
@@ -90,6 +88,8 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             || name == "watane:host/caller@0.1.0"
             || (name == "watane:host/followed-keys@0.1.0"
                 && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
+            || (name == "watane:host/identity-sign@0.1.0"
+                && m.grants().contains(&watane_pkg::Grant::IdentitySign))
             || (linker::AGENT_IMPORTS.contains(&name)
                 && (name != "watane:host/agent-access@0.1.0" || m.slug().as_str() == "agent")
                 && (name != "watane:host/claude-code@0.1.0"
