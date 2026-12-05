@@ -808,6 +808,13 @@ mod tests {
     async fn p17_mod_sign_answers_validate_and_keep_rejected_head() {
         let request = mod_sign();
         assert!(request.asked_by().is_none());
+        // The fields the consent page reads (consent.js `mod_sign`).
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({"kind": "mod_sign", "asker": "local/signer-holder", "name": "Signer Holder",
+                "origin": "local", "origin_client": null, "purpose": "attitudes/vote",
+                "length": 3, "digest": "d".repeat(64)})
+        );
         let withheld = || {
             vec![Withheld {
                 local: "signer-holder".into(),

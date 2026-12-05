@@ -527,9 +527,10 @@ impl watane_host::IdentitySigner for AppIdentitySigner {
         ask: watane_host::IdentitySignAsk,
         still_granted: Arc<dyn Fn() -> bool + Send + Sync>,
     ) -> Result<watane_host::IdentitySignResult, watane_host::IdentitySignError> {
-        use watane_dist::DistError as D;
-        use watane_host::IdentitySignError as E;
-        let dist = self.0.upgrade().ok_or(E::Unavailable)?;
+        let dist = self
+            .0
+            .upgrade()
+            .ok_or(watane_host::IdentitySignError::Unavailable)?;
         let asker = ask.asker.clone();
         let request = watane_dist::ModSignRequest {
             asker: ask.asker,
@@ -539,17 +540,26 @@ impl watane_host::IdentitySigner for AppIdentitySigner {
             purpose: ask.purpose,
             bytes: ask.bytes,
         };
-        match dist.sign_mod_bytes(request, &*still_granted) {
-            Ok(signature) => Ok(watane_host::IdentitySignResult { asker, signature }),
-            Err(D::NoIdentity) => Err(E::NoIdentity),
-            Err(D::OwnHeadUnconfirmed) => Err(E::OwnHeadUnconfirmed),
-            Err(D::Compromised { .. }) => Err(E::Compromised),
-            Err(D::Refused) => Err(E::Refused),
-            Err(D::NotGranted) => Err(E::NotGranted),
-            Err(D::InvalidModSign) => Err(E::InvalidRequest),
-            Err(D::IdentityChanged) => Err(E::IdentityChanged),
-            Err(_) => Err(E::Unavailable),
-        }
+        dist.sign_mod_bytes(request, &*still_granted)
+            .map(|signature| watane_host::IdentitySignResult { asker, signature })
+            .map_err(sign_error)
+    }
+}
+/// Dist 3 to host 6.12. The log's own checks, run again under its lock while the prompt was
+/// open, give the same error as dist's.
+fn sign_error(error: watane_dist::DistError) -> watane_host::IdentitySignError {
+    use watane_dist::DistError as D;
+    use watane_host::IdentitySignError as E;
+    use watane_host::watane_log::Error as L;
+    match error {
+        D::NoIdentity => E::NoIdentity,
+        D::OwnHeadUnconfirmed | D::Log(L::OwnHeadUnconfirmed) => E::OwnHeadUnconfirmed,
+        D::Compromised { .. } | D::Log(L::Compromised(_)) => E::Compromised,
+        D::Refused => E::Refused,
+        D::NotGranted => E::NotGranted,
+        D::InvalidModSign => E::InvalidRequest,
+        D::IdentityChanged => E::IdentityChanged,
+        _ => E::Unavailable,
     }
 }
 
@@ -941,6 +951,39 @@ fn sign_view(
 mod tests {
     use super::*;
     use watane_host::watane_pkg::{Grant, Provider};
+    // P17 (host 6.12 table): each dist error, and the log's own refusal under its lock, maps to
+    // the host error of its row; any other failure is `Unavailable`.
+    #[test]
+    fn p17_sign_errors_follow_the_host_table() {
+        use watane_dist::DistError as D;
+        use watane_host::IdentitySignError as E;
+        use watane_host::watane_log::Error as L;
+        let home = tempfile::tempdir().unwrap();
+        let key = watane_host::watane_log::Log::open(&home.path().join("log"))
+            .unwrap()
+            .identity()
+            .unwrap();
+        for (error, expected) in [
+            (D::NoIdentity, E::NoIdentity),
+            (D::OwnHeadUnconfirmed, E::OwnHeadUnconfirmed),
+            (D::Log(L::OwnHeadUnconfirmed), E::OwnHeadUnconfirmed),
+            (
+                D::Compromised {
+                    channel: key,
+                    seq: 1,
+                },
+                E::Compromised,
+            ),
+            (D::Log(L::Compromised(key)), E::Compromised),
+            (D::Refused, E::Refused),
+            (D::NotGranted, E::NotGranted),
+            (D::InvalidModSign, E::InvalidRequest),
+            (D::IdentityChanged, E::IdentityChanged),
+            (D::Log(L::Storage("disk".into())), E::Unavailable),
+        ] {
+            assert_eq!(sign_error(error), expected);
+        }
+    }
     use watane_host::{LocalName, PlanEntry};
     fn preview() -> (tempfile::TempDir, Arc<watane_host::Host>) {
         let home = tempfile::tempdir().unwrap();
@@ -1727,7 +1770,8 @@ mod tests {
             .unwrap()
             .into_bytes()
         };
-        for signed in [false, true] {
+        // P17: a mod signature alone also makes the home one that has signed.
+        for (signed, by_mod) in [(false, false), (true, false), (true, true)] {
             let home = tempfile::tempdir().unwrap();
             let broker = consent::Broker::new();
             let confirm = Arc::new(DistConfirm {
@@ -1754,7 +1798,21 @@ mod tests {
                     std::thread::yield_now();
                 }
             };
-            if signed {
+            if by_mod {
+                let signing = Arc::clone(&dist);
+                let ask = watane_dist::ModSignRequest {
+                    asker: "local/signer-holder".into(),
+                    name: "signer-holder".into(),
+                    origin: "local".into(),
+                    origin_client: None,
+                    purpose: "attitudes/vote".into(),
+                    bytes: b"yes".to_vec(),
+                };
+                let pending = std::thread::spawn(move || signing.sign_mod_bytes(ask, &|| true));
+                next_request();
+                broker.answer_head(true);
+                pending.join().unwrap().unwrap();
+            } else if signed {
                 let signing = Arc::clone(&dist);
                 let first = package("reading-list");
                 let pending = std::thread::spawn(move || signing.publish(first));
