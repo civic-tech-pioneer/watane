@@ -1408,7 +1408,8 @@ instance that the built `logic.wasm` exports (own interfaces and
 subscription interfaces, as `<short iface>.<name>`; dev reads them from the
 component as `subscription_names` does) that no `call` or `deliver` of any
 file names. `contract_tests` returns these as `Class::Warning` problems in
-its problem list, and `test` routes them into `warnings`: `ok`, the exit
+its problem list, and `test`, `serve`, `install` and `publish` route them
+into `warnings` (a local provider's prefixed with `<slug>: `): `ok`, the exit
 status and `next` do not change. There is no warning when a file failed to
 parse or to open its harness (the step set is then unknown) or when
 `logic.wasm` cannot be read.

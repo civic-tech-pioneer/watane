@@ -580,6 +580,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                         }
                         return Err(tested.errors);
                     }
+                    outcome.warnings.append(&mut tested.warnings);
                     // Step 2 (9.3): a missing fake is a warning; serve goes on.
                     if let Err(warning) = preview::find_fake_claude() {
                         outcome.warnings.push(warning);
@@ -1119,6 +1120,7 @@ fn install(dir: &Path, home: Option<PathBuf>, wait: Option<u64>, args: &str) -> 
             outcome.next = tested.next;
             return Err(tested.errors);
         }
+        outcome.warnings.append(&mut tested.warnings);
         let folders: Vec<_> = deps::local_order(&dir)
             .map_err(|e| vec![e])?
             .into_iter()
@@ -2616,6 +2618,48 @@ mod tests {
             provider.canonicalize().unwrap().display()
         );
         assert_eq!(tested.next.as_deref(), Some(expected.as_str()));
+    }
+
+    #[test]
+    fn provider_uncovered_warning_names_the_provider() {
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let target = to.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy(&entry.path(), &target);
+                } else {
+                    std::fs::copy(entry.path(), target).unwrap();
+                }
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let (item, menu) = (root.path().join("item"), root.path().join("menu"));
+        copy(&fixtures.join("item"), &item);
+        copy(&fixtures.join("menu"), &menu);
+        for (dir, step) in [
+            (&item, r#""deliver":"menu.ask""#),
+            (&menu, r#""call":"api.ping""#),
+        ] {
+            std::fs::create_dir_all(dir.join("tests")).unwrap();
+            let file = format!(r#"{{"steps":[{{{step}}}]}}"#);
+            std::fs::write(dir.join("tests/a.json"), file).unwrap();
+        }
+        deps::add_local(&item, &menu).unwrap();
+        let tested = test_local(&item.canonicalize().unwrap());
+        assert!(tested.ok, "{:?}", tested.errors);
+        let messages: Vec<_> = tested.warnings.iter().map(|w| w.message.as_str()).collect();
+        // A provider's warning names the provider; a `deliver` covers its function (menu.ask).
+        assert_eq!(
+            messages,
+            [
+                "menu: api.items is exported and no contract step calls it",
+                "menu: api.click is exported and no contract step calls it",
+                "menu.clicked is exported and no contract step calls it",
+            ]
+        );
     }
 
     #[test]
