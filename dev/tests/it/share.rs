@@ -678,7 +678,11 @@ fn no_key_no_signature_and_no_token_dev_f_4() {
                 stack.push(path);
                 continue;
             }
-            let text = fs::read_to_string(&path).unwrap();
+            // The allowlist names the verify-only crate `ed25519-compact` (S398); dev still
+            // names no key or signature.
+            let text = fs::read_to_string(&path)
+                .unwrap()
+                .replace("ed25519-compact", "");
             scanned += 1;
             for word in [
                 "GH_TOKEN",
@@ -838,7 +842,7 @@ impl Fixture {
             .replace("{{title}}", "Ratings")
             .replace(
                 "{{crates}}",
-                "- serde 1.0.229\n- serde_json 1.0.154\n- wit-bindgen 0.63.0",
+                "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.154\n- wit-bindgen 0.63.0",
             );
             assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), expected);
         }

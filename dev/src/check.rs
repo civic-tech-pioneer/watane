@@ -1462,7 +1462,7 @@ mod tests {
                 "mod.dependency",
                 5,
                 "dependency `rand` is not in the allowlist",
-                "Use only: serde 1.0.229, serde_json 1.0.154, wit-bindgen 0.63.0",
+                "Use only: ed25519-compact 2.6.1, serde 1.0.229, serde_json 1.0.154, wit-bindgen 0.63.0",
             ),
             (
                 "[build-dependencies]\n",

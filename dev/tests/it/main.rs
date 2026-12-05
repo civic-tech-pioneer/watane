@@ -15,6 +15,7 @@ mod contract;
 #[cfg(unix)] // Fixture programs use executable POSIX scripts.
 mod doctor;
 mod drift;
+mod ed25519;
 mod envelope;
 #[cfg(unix)] // Session fixtures use POSIX symlinks and signals.
 mod fake_claude;
