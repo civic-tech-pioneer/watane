@@ -590,3 +590,28 @@ async fn d002_a_preview_install_enables_a_supplied_mod_whose_bind_also_changes()
     );
     assert_eq!(recs.binds, [r.bind()]);
 }
+
+/// S383 acceptance: the HOST-F-45 pin (`ac6_preview_matches_slug_and_interface_...`) claims every
+/// clause, but each `shelf` fixture exports one interface, so no test tells a link made by slug and
+/// interface from a link made by slug alone. Here the only `shelf` (fixture `shelf-other`) exports
+/// `mods:shelf/other`, not `mods:shelf/items`: a preview links nothing to `recs` and names
+/// `local/shelf` missing.
+#[test]
+fn regress_s383_a_preview_links_a_provider_by_its_interface_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+    let plan = host
+        .plan(vec![
+            Source::Folder(fixture("recs")),
+            Source::Folder(fixture("shelf-other")),
+        ])
+        .unwrap();
+    let recs = plan
+        .entries()
+        .iter()
+        .find(|e| e.local.as_ref() == "recs")
+        .unwrap();
+    assert_eq!(recs.providers, Vec::<LocalName>::new());
+    assert_eq!(plan.missing().len(), 1);
+    assert_eq!(plan.missing()[0].provider.to_string(), "local/shelf");
+}
