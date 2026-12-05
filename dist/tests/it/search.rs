@@ -479,7 +479,7 @@ fn ac8_search_origin_dist_f_53() {
     // DIST-F-53 (part): the one hit is the mod whose newest live release names Alice's
     // `reading-list` as its origin (0.1.0 here, while Alice has 0.2.0); another slug, or the same
     // slug of another publisher, gives none, and Alice's own mod is no hit. A newest release
-    // that is withdrawn is not checked.
+    // that is withdrawn is checked by ac8_search_origin_skips_a_withdrawn_newest_release_dist_f_53.
     let query = Query {
         origin: Some((
             alice.dist.identity().unwrap(),
@@ -511,5 +511,49 @@ fn ac8_search_origin_dist_f_53() {
             })
             .unwrap()
             .is_empty()
+    );
+}
+
+#[test]
+fn ac8_search_origin_skips_a_withdrawn_newest_release_dist_f_53() {
+    let alice = SearchHome::new("Alice");
+    let carol = SearchHome::new("Carol");
+    let eve = SearchHome::new("Eve");
+    alice
+        .dist
+        .publish(origin_fixture("reading-list", "0.1.0", None))
+        .unwrap();
+    let origin = reference(&alice, "reading-list", "0.1.0").parse().unwrap();
+    // `ratings`: 0.1.0 names the origin, the newer 0.2.0 does not and is withdrawn.
+    // `notes`: 0.1.0 names none, the newer 0.2.0 names the origin and is withdrawn.
+    for (slug, first, second) in [
+        ("ratings", Some(&origin), None),
+        ("notes", None, Some(&origin)),
+    ] {
+        carol
+            .dist
+            .publish(origin_fixture(slug, "0.1.0", first))
+            .unwrap();
+        let newest = carol
+            .dist
+            .publish(origin_fixture(slug, "0.2.0", second))
+            .unwrap();
+        carol.dist.withdraw(&newest.info.reference, "bug").unwrap();
+    }
+    eve.dist.follow(&alice.link(None)).unwrap();
+    eve.dist.follow(&carol.link(None)).unwrap();
+    // DIST-F-53 (part): the newest live release decides, not the newest release: a withdrawn
+    // newest release that names no origin leaves the live 0.1.0 that names it a hit, and a
+    // withdrawn newest release that names it makes no hit of a live release that does not.
+    let query = Query {
+        origin: Some((
+            alice.dist.identity().unwrap(),
+            "reading-list".parse().unwrap(),
+        )),
+        ..Default::default()
+    };
+    assert_eq!(
+        refs(&eve.dist.search(&query).unwrap()),
+        [reference(&carol, "ratings", "0.1.0")]
     );
 }

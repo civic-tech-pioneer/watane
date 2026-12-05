@@ -101,6 +101,8 @@ pub enum Mode {
     Files,
     Stall(std::time::Duration),
     Oversize(usize),
+    /// The inner mode for requests of this one path (such as `/entries/1`), files for the rest.
+    At(String, Box<Mode>),
 }
 #[allow(
     dead_code,
@@ -142,7 +144,11 @@ impl TestHost {
                 };
                 r.lock().unwrap().push(req.url().into());
                 times.lock().unwrap().push(std::time::Instant::now());
-                let mode = m.lock().unwrap().clone();
+                let mode = match m.lock().unwrap().clone() {
+                    Mode::At(path, inner) if req.url() == path => *inner,
+                    Mode::At(..) => Mode::Files,
+                    mode => mode,
+                };
                 match mode {
                     Mode::Files => {
                         let path = req.url().trim_start_matches('/');
@@ -164,6 +170,7 @@ impl TestHost {
                         std::thread::sleep(duration);
                         drop(req);
                     }
+                    Mode::At(..) => unreachable!("an inner mode is not `At`"),
                 }
             }
         });

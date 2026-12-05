@@ -305,6 +305,12 @@ fn ac6_holder_returns_while_refresh_waits_on_host_dist_f_58() {
     alice.set_name("Alice").unwrap();
     let key = alice.identity().unwrap();
     let first = entries(&alice, 0);
+    // Another channel with a release, kept before the refresh, for the package calls.
+    let p = tempfile::tempdir().unwrap();
+    let pat = open(p.path());
+    let published = pat.publish(fixture("1.0.0", false)).unwrap();
+    let package = published.info.release.package.clone();
+    let package_path = pat.site_dir().join(format!("packages/{package}"));
     let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
     let url = format!("http://{}/", server.server_addr());
     let h = tempfile::tempdir().unwrap();
@@ -337,6 +343,10 @@ fn ac6_holder_returns_while_refresh_waits_on_host_dist_f_58() {
         let _ = request.respond(tiny_http::Response::from_data(bytes));
     });
     d.follow(&Link::new(key, &url, None).unwrap()).unwrap();
+    assert!(matches!(
+        d.ingest(&pat.identity().unwrap(), entries(&pat, 0), Reason::Kept),
+        Ingested::Stored(_)
+    ));
     let reader = Arc::clone(&d);
     let refresh = std::thread::spawn(move || reader.refresh());
     blocked_rx.recv_timeout(Duration::from_secs(2)).unwrap();
@@ -355,11 +365,26 @@ fn ac6_holder_returns_while_refresh_waits_on_host_dist_f_58() {
             Ingested::Stored(0)
         ));
         tx.send(start.elapsed()).unwrap();
+        let start = std::time::Instant::now();
+        assert_eq!(holder.fork(&key).unwrap(), None);
+        tx.send(start.elapsed()).unwrap();
+        let start = std::time::Instant::now();
+        assert_eq!(
+            holder.missing_packages().unwrap(),
+            [(package.clone(), published.info.release.size)]
+        );
+        tx.send(start.elapsed()).unwrap();
+        let start = std::time::Instant::now();
+        holder.store_package(&package, &package_path).unwrap();
+        tx.send(start.elapsed()).unwrap();
+        let start = std::time::Instant::now();
+        assert!(holder.package_file(&package).is_some());
+        tx.send(start.elapsed()).unwrap();
     });
-    // DIST-F-58 (part): `heads`, `entries` and `ingest` each return within a second while a
-    // refresh waits on a host that answers late; `fork`, `missing_packages`, `store_package` and
-    // `package_file` are not timed.
-    for _ in 0..3 {
+    // DIST-F-58 (part): `heads`, `entries`, `ingest`, `fork`, `missing_packages`,
+    // `store_package` and `package_file` each return within a second while a refresh waits on a
+    // host that answers late.
+    for _ in 0..7 {
         assert!(rx.recv_timeout(Duration::from_secs(1)).unwrap() < Duration::from_secs(1));
     }
     holder_thread.join().unwrap();

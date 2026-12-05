@@ -33,7 +33,8 @@ fn ac1_provider_from_listing_dist_f_50_dist_f_52() {
     // listing names for its key, and the package is given; the channel of the release that
     // needs it is checked by ac4_provider_trust_order_dist_f_50, the own channel by
     // ac4_cache_hit_no_record_skips_dead_base_dist_f_50; a chosen index and a listed channel as
-    // the source of the base that serves are not checked.
+    // the source of the base that serves are checked by
+    // ac1_provider_from_index_or_listed_channel_dist_f_50.
     // DIST-F-52: the fetched release comes with the link of its publisher's channel at the base
     // it was read from, with the slug of the release.
     let got = eve.dist.fetch(&reference(&carol, "ratings")).unwrap();
@@ -217,9 +218,10 @@ fn ac4_provider_trust_order_dist_f_50() {
     // DIST-F-50 (part): the base that Dave lists is tried before the four dead bases of the
     // chosen index Zed (whose key sorts first), and no dead base is read. Dave is both the
     // channel of the release that needs it and followed, so the test does not tell which of the
-    // two rules puts him first; the order among the own, followed and listed channels is not
-    // checked; the limit is checked by ac5_provider_cap_four_dist_f_50 and the local-address
-    // rule by ac3_provider_no_hint_dist_f_50_dist_f_51.
+    // two rules puts him first (ac4_provider_consumer_first_dist_f_50 does); the order among the
+    // own, followed and listed channels is not checked; the limit is checked by
+    // ac5_provider_cap_four_dist_f_50 and the local-address rule by
+    // ac3_provider_no_hint_dist_f_50_dist_f_51.
     let got = eve
         .dist
         .fetch_for(
@@ -291,6 +293,132 @@ fn ac5_provider_cap_four_dist_f_50() {
             .all(|h| h.requests.lock().unwrap().as_slice() == ["/head"])
     );
     assert_eq!(hosts[4].count(), 0);
+}
+/// A home whose choices read at most `max_listed` channels because of listings.
+fn limited(name: &str, max_listed: usize) -> SearchHome {
+    let dir = tempfile::tempdir().unwrap();
+    let dist = Dist::open(
+        dir.path(),
+        std::sync::Arc::new(RecordingConfirm::new(std::iter::repeat_n(
+            Decision::Approve,
+            50,
+        ))),
+        Options {
+            listed_local: true,
+            max_listed,
+            ..fast_options()
+        },
+    )
+    .unwrap();
+    dist.set_name(name).unwrap();
+    SearchHome {
+        dist,
+        host: None,
+        dir,
+        url: String::new(),
+    }
+}
+#[test]
+fn ac1_provider_from_index_or_listed_channel_dist_f_50() {
+    for through_listed in [false, true] {
+        let carol = SearchHome::new("Carol");
+        let zed = SearchHome::new("Zed");
+        let yan = SearchHome::new("Yan");
+        let bytes = named_fixture("ratings", "Ratings");
+        let id = PackageId::of(&bytes);
+        carol.dist.publish(bytes).unwrap();
+        let eve = if through_listed {
+            // Zed includes Yan, Yan lists Carol: with one listed read, Yan is read and Carol not.
+            yan.dist
+                .list(&carol.link(Some("ratings")), "provider")
+                .unwrap();
+            zed.dist.include(&yan.link(None), "Yan").unwrap();
+            limited("Eve", 1)
+        } else {
+            zed.dist
+                .list(&carol.link(Some("ratings")), "provider")
+                .unwrap();
+            limited("Eve", 0)
+        };
+        eve.dist.choose_index(&zed.link(None)).unwrap();
+        let channels = records(&eve)["channels"].clone();
+        assert!(
+            channels
+                .get(carol.dist.identity().unwrap().to_string())
+                .is_none()
+        );
+        assert_eq!(
+            channels
+                .get(yan.dist.identity().unwrap().to_string())
+                .is_some(),
+            through_listed
+        );
+        // DIST-F-50 (part): a channel with no record is read from the base that a chosen
+        // index's `list` statement names for its key, and again from the base that a listed
+        // channel's `list` statement names (Yan, read because Zed includes him), with Eve
+        // following no channel; the package is given with that base and no record is made.
+        let got = eve.dist.fetch(&reference(&carol, "ratings")).unwrap();
+        assert_eq!(got.package.id(), id);
+        assert_eq!(got.link, Some(carol.link(Some("ratings"))));
+        assert!(
+            records(&eve)["channels"]
+                .get(carol.dist.identity().unwrap().to_string())
+                .is_none()
+        );
+    }
+}
+#[test]
+fn ac4_provider_consumer_first_dist_f_50() {
+    let carol = SearchHome::new("Carol");
+    let fay = SearchHome::new("Fay");
+    let dave = SearchHome::new("Dave");
+    let slugs = ["ratings", "one", "two", "three"];
+    for slug in slugs {
+        carol.dist.publish(named_fixture(slug, slug)).unwrap();
+    }
+    fay.dist.follow(&carol.link(None)).unwrap();
+    let empty = tempfile::tempdir().unwrap();
+    let dead: Vec<_> = (0..4).map(|_| TestHost::serve(empty.path())).collect();
+    for (host, slug) in dead.iter().zip(slugs) {
+        fay.dist
+            .list(
+                &Link::new(
+                    carol.dist.identity().unwrap(),
+                    &host.url,
+                    Some(&slug.parse().unwrap()),
+                )
+                .unwrap(),
+                "dead",
+            )
+            .unwrap();
+    }
+    dave.dist
+        .list(&carol.link(Some("ratings")), "real")
+        .unwrap();
+    // Eve follows Fay (four dead bases) and chooses Dave as an index; no listed channel is read.
+    let eve = limited("Eve", 0);
+    eve.dist.follow(&fay.link(None)).unwrap();
+    eve.dist.choose_index(&dave.link(None)).unwrap();
+    assert!(
+        records(&eve)["channels"]
+            .get(carol.dist.identity().unwrap().to_string())
+            .is_none()
+    );
+    for h in &dead {
+        h.requests.lock().unwrap().clear();
+    }
+    // DIST-F-50 (part): the channel of the release that needs it comes before the followed
+    // channels: Dave, only a chosen index here, names the base that serves, and none of the
+    // four dead bases of the followed Fay (which fill the limit of four) gets a request.
+    let got = eve
+        .dist
+        .fetch_for(
+            &reference(&carol, "ratings"),
+            Some(&dave.dist.identity().unwrap()),
+        )
+        .unwrap();
+    assert_eq!(got.link, Some(carol.link(Some("ratings"))));
+    assert!(dead.iter().all(|h| h.count() == 0));
 }
 #[test]
 fn ac6_read_link_no_follow_dist_f_54() {

@@ -272,7 +272,8 @@ fn ac7_refresh_fork_stops_fetch_and_requests_dist_f_26() {
         Err(DistError::Compromised { seq: 1, .. })
     ));
     // DIST-F-26 (part): checks two valid statements at one position; a statement that does
-    // not follow the one before it is not checked. Both statements are kept.
+    // not follow the one before it is checked by
+    // ac7_refresh_statement_that_does_not_follow_is_a_fork_dist_f_26. Both statements are kept.
     let (first, second) = bob.fork(&alice.identity().unwrap()).unwrap().unwrap();
     let mut kept = [first.bytes().to_vec(), second.bytes().to_vec()];
     let mut expected = [release.entry.bytes().to_vec(), other.bytes().to_vec()];
@@ -280,6 +281,56 @@ fn ac7_refresh_fork_stops_fetch_and_requests_dist_f_26() {
     expected.sort();
     assert_eq!(kept, expected);
     let count = host.count();
+    assert!(matches!(
+        bob.refresh()[0].outcome,
+        Outcome::Compromised { seq: 1 }
+    ));
+    assert_eq!(host.count(), count);
+}
+#[test]
+fn ac7_refresh_statement_that_does_not_follow_is_a_fork_dist_f_26() {
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let f = tempfile::tempdir().unwrap();
+    let alice = open(a.path());
+    let bob = open(b.path());
+    let zero = alice.set_name("Alice").unwrap();
+    let release = alice.publish(fixture("1.0.0", false)).unwrap();
+    let key = alice.identity().unwrap();
+    let host = TestHost::serve(&alice.site_dir());
+    bob.follow(&Link::new(key, &host.url, None).unwrap())
+        .unwrap();
+    // With log alone: another seq 1 that Bob never sees, then a seq 2 signed after it. The seq 2
+    // is valid at the next position of Bob's channel but links to the unseen statement, not to
+    // the seq 1 Bob holds.
+    let fork = watane_log::Log::open(&f.path().join("log")).unwrap();
+    fork.restore_identity(&alice.backup("passphrase").unwrap(), "passphrase")
+        .unwrap();
+    fork.ingest(&key, std::slice::from_ref(&zero)).unwrap();
+    fork.confirm_own_head().unwrap();
+    fork.append("profile", b"\x81\x65Other").unwrap();
+    let next = fork.append("profile", b"\x81\x65Third").unwrap();
+    assert_eq!(next.seq(), 2);
+    assert_ne!(next.prev(), Some(release.entry.id()));
+    std::fs::write(alice.site_dir().join("head"), next.bytes()).unwrap();
+    std::fs::write(alice.site_dir().join("entries/2"), next.bytes()).unwrap();
+    // DIST-F-26 (part): a statement that does not follow the one before it marks the channel
+    // compromised at the held statement, both are kept as the fork, it is reported, and nothing
+    // more is fetched or read; two statements at one position are checked by
+    // ac7_refresh_fork_stops_fetch_and_requests_dist_f_26.
+    assert!(matches!(
+        bob.refresh()[0].outcome,
+        Outcome::Compromised { seq: 1 }
+    ));
+    let (first, second) = bob.fork(&key).unwrap().unwrap();
+    assert_eq!(first.bytes(), release.entry.bytes());
+    assert_eq!(second.bytes(), next.bytes());
+    assert_eq!(bob.channel(&key).unwrap().head, Some(1));
+    let count = host.count();
+    assert!(matches!(
+        bob.fetch(&release.info.reference),
+        Err(DistError::Compromised { seq: 1, .. })
+    ));
     assert!(matches!(
         bob.refresh()[0].outcome,
         Outcome::Compromised { seq: 1 }
@@ -338,8 +389,10 @@ fn ac3_follow_wrong_seq_and_read_limits_dist_f_24_dist_f_35() {
     let mut options = fast_options();
     options.max_entry_file = 1;
     // DIST-F-35 (part): the size limit of the head read: a head over `max_entry_file` stops the
-    // read as `TooLarge` naming the head address; the limit of entry reads and the time limits are
-    // not checked here (the package read is checked by ac9_fetch_limits_and_timeout_dist_f_35_*).
+    // read as `TooLarge` naming the head address; the size limit of an entry read and the time
+    // limits of head and entry reads are checked by
+    // ac14_entry_read_size_and_head_and_entry_read_times_dist_f_35, the package read by
+    // ac9_fetch_limits_and_timeout_dist_f_35_*.
     let limited = Dist::open(
         c.path(),
         std::sync::Arc::new(RecordingConfirm::new([])),
@@ -539,4 +592,53 @@ fn ac13_unfollow_stops_reading_the_channel_dist_f_29() {
     let count = host.count();
     assert!(bob.refresh().iter().all(|r| r.channel != key));
     assert_eq!(host.count(), count);
+}
+
+#[test]
+fn ac14_entry_read_size_and_head_and_entry_read_times_dist_f_35() {
+    let a = tempfile::tempdir().unwrap();
+    let alice = open(a.path());
+    alice.set_name("Alice").unwrap();
+    alice.publish(fixture("1.0.0", false)).unwrap();
+    alice.set_name("New Alice").unwrap();
+    let host = TestHost::serve(&alice.site_dir());
+    let link = Link::new(alice.identity().unwrap(), &host.url, None).unwrap();
+    let entry = format!("{}entries/1", host.url);
+    let only_entry = |mode| Mode::At("/entries/1".into(), Box::new(mode));
+    // DIST-F-35 (part): an entry file over `max_entry_file` stops the read as `TooLarge` naming
+    // the entry address, while the head is served whole; the head's size limit is checked by
+    // ac3_follow_wrong_seq_and_read_limits_dist_f_24_dist_f_35, the package read by
+    // ac9_fetch_limits_and_timeout_dist_f_35_*.
+    let max = fast_options().max_entry_file;
+    *host.mode.lock().unwrap() = only_entry(Mode::Oversize(max as usize + 1));
+    let b = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        open(b.path()).follow(&link),
+        Err(DistError::TooLarge { limit, url }) if limit == max && url == entry
+    ));
+    // DIST-F-35 (part): an entry read, then a head read, that stalls longer than `entry_timeout`
+    // stops as `Timeout` naming its address. The entry stall goes first: the host answers one
+    // request at a time, so the head read queued behind it stalls too.
+    let c = tempfile::tempdir().unwrap();
+    let short = Dist::open(
+        c.path(),
+        std::sync::Arc::new(RecordingConfirm::new([])),
+        Options {
+            entry_timeout: std::time::Duration::from_millis(300),
+            ..fast_options()
+        },
+    )
+    .unwrap();
+    let stall = std::time::Duration::from_secs(2);
+    *host.mode.lock().unwrap() = only_entry(Mode::Stall(stall));
+    assert!(matches!(
+        short.follow(&link),
+        Err(DistError::Timeout { url }) if url == entry
+    ));
+    *host.mode.lock().unwrap() = Mode::Stall(stall);
+    assert!(matches!(
+        short.follow(&link),
+        Err(DistError::Timeout { url }) if url == format!("{}head", host.url)
+    ));
+    assert!(short.followed().unwrap().is_empty());
 }
