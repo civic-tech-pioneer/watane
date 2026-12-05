@@ -122,47 +122,6 @@ jobs:
           # copy made 129 install tests fail. It is never worth caching.
           rm -rf target/tmp
           .github/scripts/test-flaky.sh "${{ matrix.features }}" ${{ matrix.skip }}
-      # S385 TEMPORARY, removed before DELIVERED: the evidence for #410 to #413 and the 20-run loop.
-      - name: "S385: Windows port evidence (the old probe, UDP then TCP)"
-        if: runner.os == 'Windows' && needs.scope.outputs.code != 'false'
-        shell: pwsh
-        run: |
-          netsh int ipv4 show dynamicport tcp
-          netsh int ipv4 show dynamicport udp
-          netsh int ipv4 show excludedportrange protocol=tcp
-          netsh int ipv4 show excludedportrange protocol=udp
-          $lo = [System.Net.IPAddress]::Loopback
-          $fails = 0; $run = 0; $longest = 0; $codes = @{}; $seq = @()
-          for ($i = 0; $i -lt 500; $i++) {
-            $u = [System.Net.Sockets.UdpClient]::new([System.Net.IPEndPoint]::new($lo, 0))
-            $p = $u.Client.LocalEndPoint.Port
-            $ok = $true
-            try { $t = [System.Net.Sockets.TcpListener]::new($lo, $p); $t.Start(); $t.Stop() }
-            catch { $ok = $false; $c = "$($_.Exception.InnerException.SocketErrorCode)$($_.Exception.SocketErrorCode)"; $codes[$c] = 1 + [int]$codes[$c] }
-            $u.Close()
-            if ($i -lt 60) { $seq += "$p$(if ($ok) { '' } else { 'x' })" }
-            if ($ok) { $run = 0 } else { $fails++; $run++; if ($run -gt $longest) { $longest = $run } }
-          }
-          "first 60 UDP ports (x: TCP bind on it failed): $($seq -join ' ')"
-          "500 probes: $fails with TCP refused, longest run of refusals in a row: $longest (the old rig gave up after 20)"
-          $codes.GetEnumerator() | ForEach-Object { "  $($_.Key): $($_.Value)" }
-      - name: "S385: the four causes tests, 20 runs in a row"
-        if: runner.os == 'Windows' && needs.scope.outputs.code != 'false'
-        shell: bash
-        run: |
-          set -eo pipefail
-          for n in $(seq 1 20); do
-            echo "::group::causes $n/20"
-            cargo test -p watane-node --locked --test it -- causes:: 2>&1 | tee causes.log
-            echo "::endgroup::"
-            for t in ac1_a_removed_light_machine_is_told_the_server_refused \
-                     ac1_every_full_machine_off_says_no_full_machine_is_reachable \
-                     ac2_a_bad_copy_on_the_server_is_not_read_as_not_followed \
-                     regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic; do
-              grep -q "^test causes::$t \.\.\. ok" causes.log || { echo "::error::run $n: $t did not pass"; exit 1; }
-            done
-            echo "run $n/20: the four passed"
-          done
       # S103: the agent consent view and its withdrawal on the real app (app S58, S60) need a GUI
       # session; the cloud build team has no Mac, so this job is where they are checked.
       - name: App window tests of the agent consent (S58, S60)
