@@ -424,7 +424,7 @@ fn ac4_s31_role_expiry_and_removal_app_f_55() {
 }
 
 #[test]
-// APP-F-56 (part): checks the relay commands, the consent question before a relay is used and that a denial adds nothing, through commands rather than the Settings controls (see s32_settings_controls_add_list_and_remove_a_relay_app_f_56).
+// APP-F-56 (part): checks by command that the consent view shows the relay text before a relay is added, that a denial adds nothing, an approval adds it and remove empties the list; not the Settings controls (see s32_settings_controls_add_list_and_remove_a_relay_app_f_56).
 // APP-F-57 (part): checks that turning the DHT on asks first in the consent view with the words `Mainline DHT`, is kept in the book and turns off again; not a denial.
 fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
     let home = tempfile::tempdir().unwrap();
