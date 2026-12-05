@@ -681,7 +681,8 @@ fn ac1_idle_s_of_0_or_over_300_is_refused_bad_launch_at_the_call() {
 // ---- AC2: refusals at the call ---------------------------------------------------------------
 
 #[test]
-fn ac2_every_refusal_comes_at_the_call_before_a_byte_leaves() {
+// HOST-F-69 (part): checks a request to a scheme, host or port that no `Http` grant names, with userinfo, with a credential or host-setting header (`Authorization`, `cookie`, `Host`, `Proxy-*`, the OpenAI account headers), or for an account `openai` anywhere but its two endpoints with their methods, or an `account` of another name, fails at the call with no connection and no token; the largest allowed body leaves; not redirects or the `judge` account (siblings).
+fn ac2_every_refusal_comes_at_the_call_before_a_byte_leaves_host_f_69() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
     let ok = "https://api.openai.com/v1/x";
@@ -836,7 +837,8 @@ fn ac2_a_trusted_certificate_for_the_wrong_name_sends_no_request() {
 }
 
 #[test]
-fn ac2_no_redirect_is_followed() {
+// HOST-F-69 (part): checks a 307 with a `location` to another granted host is returned as the response and the host connects nowhere else; not the destination or header checks or the accounts (siblings).
+fn ac2_no_redirect_is_followed_host_f_69() {
     let mut rig = Rig::new(None);
     let first = rig.serve("api.openai.com", |mut c| async move {
         c.head(
@@ -863,7 +865,8 @@ fn ac2_no_redirect_is_followed() {
 }
 
 #[test]
-fn ac2_the_request_leaves_as_the_mod_wrote_it() {
+// HOST-F-69 (part): checks a request with no account leaves with the method, target, body and headers the mod wrote and no `authorization` header added; not a header of the mod that is refused or the accounts (siblings).
+fn ac2_the_request_leaves_as_the_mod_wrote_it_host_f_69() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", |mut c| async move {
         c.head("200 OK", &[("content-length", "0")]).await;
@@ -988,7 +991,8 @@ fn ac3_a_grant_revoked_between_the_call_and_the_apply_ends_the_stream_gone() {
 }
 
 #[test]
-fn ac3_an_origin_client_disabled_between_the_call_and_the_apply_ends_the_stream_gone() {
+// HOST-F-73 (part): checks the apply checks the origin client is still enabled, so a client disabled between the call and the apply ends the stream `gone` and sends nothing; not a changed identity or a collect answer (unchecked here), a timer firing or an event (siblings).
+fn ac3_an_origin_client_disabled_between_the_call_and_the_apply_ends_the_stream_gone_host_f_73() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
     let host = Arc::clone(rig.host());
@@ -1176,7 +1180,8 @@ fn ac4_no_app_no_account_and_unavailable_end_the_stream_before_a_request() {
 const PENDING: &str = r#"{"type":"consent-pending","what":"account:local/https:openai"}"#;
 
 #[test]
-fn ac5_the_first_request_waits_for_the_consent_then_streams_and_a_second_asks_nothing() {
+// HOST-F-68 (part): checks the account `openai` consent is asked once with the origin client and provider, the requester gets `consent-pending` once, no token or byte leaves before the answer, and after `Granted` the consent is stored for the origin client and a second request asks nothing; not the workspace or toolset kinds or a withdrawal (siblings).
+fn ac5_the_first_request_waits_for_the_consent_then_streams_and_a_second_asks_nothing_host_f_68() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", answer_one("pong"));
     let request = with(post(RESPONSES), "account", json!("openai"));
@@ -1239,7 +1244,8 @@ fn ac5_a_refused_consent_ends_the_stream_consent_refused() {
 }
 
 #[test]
-fn ac5_a_preview_has_no_accounts() {
+// HOST-F-71 (part): checks in a preview a request with `account: openai` ends `no-account` and no connection is made; not the `judge` account (a sibling) or a Claude Code start (siblings in claude.rs).
+fn ac5_a_preview_has_no_accounts_host_f_71() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
     crate::streams::install(&host, &["https", "toolbox"]);
@@ -1502,7 +1508,9 @@ fn live_pair(rig: &mut Rig) -> (Arc<Stats>, Arc<Stats>) {
 }
 
 #[test]
-fn ac5_withdrawing_the_account_consent_ends_the_live_openai_streams_of_that_origin_client() {
+// HOST-F-68 (part): checks withdrawing the account consent ends the live `openai` stream of that origin client `gone` within 1 s and closes its connection, leaving a plain stream and another origin client's stream; not the workspace or toolset kinds (siblings).
+fn ac5_withdrawing_the_account_consent_ends_the_live_openai_streams_of_that_origin_client_host_f_68()
+ {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let (openai, other) = live_pair(&mut rig);
     let request = with(post(RESPONSES), "account", json!("openai"));
@@ -1538,7 +1546,8 @@ fn ac5_withdrawing_the_account_consent_ends_the_live_openai_streams_of_that_orig
 }
 
 #[test]
-fn ac5_a_sign_out_ends_every_live_openai_stream() {
+// HOST-F-72 (part): checks `account_changed(OpenAi)` ends every live `openai` stream `gone` and closes their connections while a plain stream goes on, and `account_changed(Judge)` ends no OpenAI stream; not a judge key removed (a sibling).
+fn ac5_a_sign_out_ends_every_live_openai_stream_host_f_72() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let (openai, other) = live_pair(&mut rig);
     let request = with(post(RESPONSES), "account", json!("openai"));
@@ -1908,7 +1917,8 @@ fn enter_judge(rig: &Rig, identity: &str, origin: &str) {
 }
 
 #[test]
-fn ac1_judge_post_carries_the_key_and_does_not_follow_a_redirect() {
+// HOST-F-69 (part): checks the `judge` account sends a `POST` to its entered origin (`HTTPS://SECOND.TEST:443/` read as `https://second.test`) with the entered key and does not follow a redirect to the OpenAI endpoint; not the refusal of other methods or origins (a sibling).
+fn ac1_judge_post_carries_the_key_and_does_not_follow_a_redirect_host_f_69() {
     let mut rig = Rig::new(None);
     enter_judge(&rig, "local/https", "HTTPS://SECOND.TEST:443/");
     let judge = rig.serve("second.test", |mut c| async move {
@@ -1936,7 +1946,8 @@ fn ac1_judge_post_carries_the_key_and_does_not_follow_a_redirect() {
 }
 
 #[test]
-fn ac2_judge_requires_the_exact_provider_and_a_post_to_its_origin() {
+// HOST-F-69 (part): checks the `judge` account refuses a `GET`, another origin, an origin the `Http` grant does not name and the OpenAI origin with `destination`, ends `no-account` for a provider that holds no key, and no connection is made; not the success path or redirects (siblings).
+fn ac2_judge_requires_the_exact_provider_and_a_post_to_its_origin_host_f_69() {
     let mut rig = Rig::new(None);
     let judge = rig.serve("second.test", |c| async move { c.finish().await });
     let other = rig.serve("api.openai.com", |c| async move { c.finish().await });
@@ -2050,7 +2061,8 @@ fn ac2_judge_without_an_app_account_source_is_no_app() {
 }
 
 #[test]
-fn ac2_a_preview_cannot_use_a_judge_account() {
+// HOST-F-71 (part): checks in a preview a request with `account: judge` ends `no-account` and no connection is made; not the `openai` account (a sibling) or a Claude Code start (siblings in claude.rs).
+fn ac2_a_preview_cannot_use_a_judge_account_host_f_71() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
     crate::streams::install(&host, &["https"]);
@@ -2077,7 +2089,8 @@ fn ac2_a_preview_cannot_use_a_judge_account() {
 }
 
 #[test]
-fn ac4_judge_origin_is_checked_again_at_apply() {
+// HOST-F-69 (part): checks a judge origin that changes between the call and the apply ends the stream `gone` with no connection to the old origin; not the refusals at the call or redirects (siblings).
+fn ac4_judge_origin_is_checked_again_at_apply_host_f_69() {
     let mut rig = Rig::new(None);
     enter_judge(&rig, "local/https", "https://second.test");
     let judge = rig.serve("second.test", |c| async move { c.finish().await });
@@ -2094,7 +2107,8 @@ fn ac4_judge_origin_is_checked_again_at_apply() {
 }
 
 #[test]
-fn ac4_removing_a_judge_key_ends_that_providers_live_stream() {
+// HOST-F-72 (part): checks a judge key removed and `account_changed(Judge)` for that provider ends its live judge stream `gone` and closes the connection, while a change for another provider and a plain stream end nothing; not a sign-out of `openai` (a sibling).
+fn ac4_removing_a_judge_key_ends_that_providers_live_stream_host_f_72() {
     let mut rig = Rig::new(None);
     enter_judge(&rig, "local/https", "https://second.test");
     let judge = rig.serve("second.test", hold);

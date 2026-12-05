@@ -67,8 +67,8 @@ fn fired(env: &Env) -> Vec<String> {
 }
 
 #[test]
+// HOST-F-63 (part): checks a call that fails, and a nested `relay.after` of a failing front mod, leave no timer row and no firing; not pushes, stream opens, `claude` starts, defer or the durable commit (siblings check pushes, defer and `claude` starts).
 fn ac6_s53_a_failed_call_leaves_no_timer_host_f_63() {
-    // HOST-F-63 (part): checks no timer after failure, not pushes, streams, Claude, defer or the durable commit.
     let env = Env::relay();
     let err = call_as(
         &env.host,
@@ -96,7 +96,8 @@ fn ac6_s53_a_failed_call_leaves_no_timer_host_f_63() {
 }
 
 #[test]
-fn ac6_s53_a_succeeded_call_writes_its_timer_with_the_origin_client() {
+// HOST-F-64 (part): checks a timer is kept in the state of its mod as a row with the origin client and a due time 60 s ahead; not limits, firing, restart or replacement (siblings).
+fn ac6_s53_a_succeeded_call_writes_its_timer_with_the_origin_client_host_f_64() {
     let env = Env::relay();
     assert_eq!(after(&env, "t", 60_000), json!({"ok":null}));
     let home = close(env);
@@ -215,8 +216,8 @@ fn firing_origin_is_only_visible_in_the_timer_owners_firing() {
 }
 
 #[test]
+// HOST-F-64 (part): checks a timer fires once and its row is gone after the firing; not limits, restart, downtime or replacement (siblings).
 fn ac7_s54_a_timer_fires_once_host_f_64() {
-    // HOST-F-64 (part): checks a timer fires once, not limits, restart, downtime or replacement.
     let env = Env::relay();
     assert_eq!(after(&env, "t", 50), json!({"ok":null}));
     wait("the firing", Duration::from_secs(5), || {
@@ -229,7 +230,8 @@ fn ac7_s54_a_timer_fires_once_host_f_64() {
 }
 
 #[test]
-fn ac7_s54_after_with_a_live_id_replaces_it() {
+// HOST-F-64 (part): checks `after` with a live id replaces the timer so only the new one fires, at its own earlier time; not limits, restart or downtime (siblings).
+fn ac7_s54_after_with_a_live_id_replaces_it_host_f_64() {
     let env = Env::relay();
     after(&env, "t", 5000);
     after(&env, "t", 50);
@@ -242,7 +244,8 @@ fn ac7_s54_after_with_a_live_id_replaces_it() {
 }
 
 #[test]
-fn ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_time() {
+// HOST-F-64 (part): checks a replaced timer fires at the new time and not at the old one; not limits, restart or downtime (siblings), and the cancel half is not part of this id.
+fn ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_time_host_f_64() {
     let env = Env::relay();
     // Each check holds only when the change returned before the old due time; a run that load
     // delayed past it proves nothing and is retried with a new id.
@@ -295,7 +298,8 @@ fn ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_tim
 }
 
 #[test]
-fn ac7_s54_a_timer_due_during_downtime_fires_soon_after_start() {
+// HOST-F-64 (part): checks a timer that came due while the host was closed fires within 1 s of open, once, and its row is gone; not limits or a restart before the due time (siblings).
+fn ac7_s54_a_timer_due_during_downtime_fires_soon_after_start_host_f_64() {
     let env = Env::relay();
     after(&env, "t", 300);
     let home = close(env);
@@ -323,7 +327,8 @@ fn open_again(home: &Path) -> Arc<Host> {
 }
 
 #[test]
-fn ac7_s54_a_timer_survives_a_restart_that_comes_before_it_is_due() {
+// HOST-F-64 (part): checks a timer survives a restart before its due time and then fires; not limits or downtime (siblings).
+fn ac7_s54_a_timer_survives_a_restart_that_comes_before_it_is_due_host_f_64() {
     let env = Env::relay();
     after(&env, "t", 1500);
     let home = close(env);
@@ -381,7 +386,8 @@ fn no_timer_sink_scenario() {
 }
 
 #[test]
-fn ac8_s55_timer_limits() {
+// HOST-F-64 (part): checks 256 live ids are accepted and a 257th fails `too-many`, a live id is replaced not counted twice, an id of 129 bytes fails `bad-id` and 128 bytes passes, a delay of 2 592 000 001 ms fails `bad-delay` and 2 592 000 000 ms passes; not that a 30-day timer is run in real time, or firing, restart or downtime (siblings).
+fn ac8_s55_timer_limits_host_f_64() {
     let env = Env::relay();
     for i in 0..256 {
         assert_eq!(
@@ -402,7 +408,8 @@ fn ac8_s55_timer_limits() {
 }
 
 #[test]
-fn ac8_s55_a_chain_counts_the_timers_it_has_queued() {
+// HOST-F-64 (part): checks 256 live timers refuse a new id with `too-many` but accept a replacement; not the id and delay limits, firing, restart or downtime (siblings).
+fn ac8_s55_a_chain_counts_the_timers_it_has_queued_host_f_64() {
     let env = Env::relay();
     for i in 0..256 {
         after(&env, &format!("id{i}"), 600_000);
@@ -413,8 +420,8 @@ fn ac8_s55_a_chain_counts_the_timers_it_has_queued() {
 }
 
 #[test]
+// HOST-F-65 (part): checks the identity a mod is told is `page`, `local/<slug>`, `agent:h1` and `host` (an item call of a host stream) by the transport; not the `<publisher>/<slug>` form or the refusal of a request field `caller` (siblings, the second in streams.rs).
 fn ac9_s56_identity_comes_from_the_transport_host_f_65() {
-    // HOST-F-65 (part): checks transport identity, not a publisher/slug caller or rejection of a caller field.
     let env = Env::relay();
     assert_eq!(relay(&env.host, "api.who", json!(null)), json!("page"));
     let front =
@@ -460,7 +467,8 @@ fn ac9_s56_identity_comes_from_the_transport_host_f_65() {
 }
 
 #[test]
-fn ac10_a_mod_stream_item_call_has_the_producer_as_caller() {
+// HOST-F-65 (part): checks an item call of a mod's stream tells the consumer the producer's identity `local/relay`; not the page, agent, `host` or published forms (siblings).
+fn ac10_a_mod_stream_item_call_has_the_producer_as_caller_host_f_65() {
     let env = Env::relay();
     let s = call_as(
         &env.host,
@@ -521,7 +529,8 @@ impl watane_host::Confirm for ApproveAll {
 }
 
 #[test]
-fn ac9_s56_a_published_front_mod_is_identified_as_key_slash_slug() {
+// HOST-F-65 (part): checks a published mod calling is told `<key>/<slug>`; not the page, local, agent or `host` forms or the refusal of a request field `caller` (siblings).
+fn ac9_s56_a_published_front_mod_is_identified_as_key_slash_slug_host_f_65() {
     use watane_host::watane_log::Log;
     use watane_host::watane_pkg::{self as pkg, Mod, RELEASE_KIND, Release};
     // `relay-front` cannot point to a local provider: all three are published under one key K.

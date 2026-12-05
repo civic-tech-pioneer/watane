@@ -204,7 +204,8 @@ fn alive(pid: i32) -> bool {
 }
 
 #[test]
-fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment() {
+// HOST-F-66 (part): checks a scratch launch runs the program with the arguments and environment the host fixes (a 0700 scratch folder, literal first 8 arguments); not the grant, the closed grammar or the workspace consent (siblings).
+fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment_host_f_66() {
     let rig = Rig::new(&[]);
     let s =
         rig.start_ok(r#"{"version":1,"workspace":"scratch","model":"sonnet","tools":["Read"]}"#);
@@ -299,7 +300,9 @@ fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment()
 }
 
 #[test]
-fn ac6_the_settings_hold_the_protected_paths_the_protected_reads_and_no_unsandboxed_commands() {
+// HOST-F-74 (part): checks the `--settings` deny rules hold the protected write paths and the credential reads of the watane home and the user's home for every file tool, and no unsandboxed commands; not the refusal of a bare allow rule or of an `allow` answer outside the workspaces (siblings).
+fn ac6_the_settings_hold_the_protected_paths_the_protected_reads_and_no_unsandboxed_commands_host_f_74()
+ {
     let rig = Rig::new(&[]);
     let s = rig.start_ok(LAUNCH);
     rig.wait_items(&s, 2);
@@ -505,7 +508,8 @@ fn ac8_without_ask_or_check_in_the_launch_a_request_is_denied_at_once_and_pushes
 }
 
 #[test]
-fn ac9_say_interrupt_and_compact_write_to_stdin_after_the_commit() {
+// HOST-F-67 (part): checks the only lines written to stdin are initialize, the accepted `say`, `interrupt` and `/compact` (four lines in all), and that a `say` of a call that fails writes nothing; not the refusal of a `/` say or of an `allow` answer to a check (siblings).
+fn ac9_say_interrupt_and_compact_write_to_stdin_after_the_commit_host_f_67() {
     let rig = Rig::new(&[]);
     let s = rig.start_ok(LAUNCH);
     rig.wait_items(&s, 2);
@@ -555,7 +559,8 @@ fn ac9_say_interrupt_and_compact_write_to_stdin_after_the_commit() {
 }
 
 #[test]
-fn ac9_say_refuses_slash_commands_strangers_and_unknown_streams() {
+// HOST-F-67 (part): checks a `say` that begins with `/`, also after a space, a BOM or a zero-width space, is `slash-command` and `a /x` is accepted, and only that one `say` reached the program; not the refusal of an `allow` answer to a check or of a changed input (a sibling checks them).
+fn ac9_say_refuses_slash_commands_strangers_and_unknown_streams_host_f_67() {
     let rig = Rig::new(&[]);
     let s = rig.start_ok(LAUNCH);
     rig.wait_items(&s, 2);
@@ -613,7 +618,8 @@ fn ac9_say_refuses_slash_commands_strangers_and_unknown_streams() {
 }
 
 #[test]
-fn ac10_no_fake_gives_no_binary_and_an_old_version_gives_version() {
+// HOST-F-71 (part): checks a preview with no fake program ends a `claude-code` start `no-binary` and runs nothing; not the refusal of the two accounts (siblings in https_stream.rs).
+fn ac10_no_fake_gives_no_binary_and_an_old_version_gives_version_host_f_71() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(&[fixture("claude")], 0).unwrap();
@@ -652,7 +658,8 @@ fn ac10_no_fake_gives_no_binary_and_an_old_version_gives_version() {
 }
 
 #[test]
-fn ac10_set_fake_claude_outside_a_preview_is_bad_request() {
+// HOST-F-71 (part): checks the fake program can be set only in a preview, so a participant home cannot run another program through it; not a start in a preview or the accounts (siblings).
+fn ac10_set_fake_claude_outside_a_preview_is_bad_request_host_f_71() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Home { app: None }, Limits::default()).unwrap();
     let e = host.set_fake_claude(Path::new("/bin/true")).unwrap_err();
@@ -761,7 +768,8 @@ async fn ac10_a_home_runs_the_program_that_the_account_source_names() {
 }
 
 #[test]
-fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block() {
+// HOST-F-66 (part): checks a shell start refuses a launch without a sandbox, with `ask` or with `WebFetch` as `bad-launch`, then runs a valid one with the sandbox settings; not the grant or the workspace consent (siblings).
+fn ac10_the_shell_grant_checks_its_launch_then_runs_with_a_read_block_host_f_66() {
     let rig = Rig::new(&[("exit", b"0")]);
     let s = rig.call("api.start-shell", json!({"launch": LAUNCH}));
     assert!(
@@ -1276,7 +1284,8 @@ fn ac3_the_starting_mod_cancels_its_own_stream_in_the_chain() {
 }
 
 #[test]
-fn ac4_a_chain_that_starts_hands_off_and_fails_applies_nothing() {
+// HOST-F-63 (part): checks a chain that starts `claude`, hands the stream off and then fails starts no process, makes no scratch folder and opens no stream; not timers, pushes, defer or the durable commit (siblings check the first three).
+fn ac4_a_chain_that_starts_hands_off_and_fails_applies_nothing_host_f_63() {
     let rig = Rig::new(&[]);
     let result = rig.call_as(
         Caller::Page,
@@ -1692,7 +1701,8 @@ fn s100_fix4_ac5_no_answered_is_pushed_when_the_answer_cannot_be_written() {
 }
 
 #[test]
-fn s100_ac3_answers_write_the_control_response_and_close_the_ask() {
+// HOST-F-67 (part): checks an `allow` answer to a check, and a changed input for a tool other than `AskUserQuestion` and `ExitPlanMode`, are `not-allowed-here` with nothing written, the allowed answers write one whole control response each and no `updatedPermissions`; not the refusal of a `say` that begins with `/` (a sibling checks it).
+fn s100_ac3_answers_write_the_control_response_and_close_the_ask_host_f_67() {
     let lines = lines_of(&[
         can_use("r1", "t1", "Read", json!({"file_path":"a.txt"})),
         hook("r2", "t2", "Bash", json!({"command":"ls"})),
@@ -1789,7 +1799,8 @@ fn s100_ac3_answers_write_the_control_response_and_close_the_ask() {
 }
 
 #[test]
-fn s100_ac4_an_allow_that_leaves_the_workspaces_is_refused_and_the_ask_stays_open() {
+// HOST-F-74 (part): checks an `allow` answer to a file tool whose path or pattern reaches the watane home, `~/.ssh`, `/etc`, `..`, or a symlink out of the workspace is `not-allowed-here`, the ask stays open and is denied at its `expires-at`, and a path inside the workspace is answered; not the refusal of a bare allow rule or the settings deny rules (siblings).
+fn s100_ac4_an_allow_that_leaves_the_workspaces_is_refused_and_the_ask_stays_open_host_f_74() {
     let rig = Rig::new(&[]);
     let home = rig.home.path().display().to_string();
     let user_home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
