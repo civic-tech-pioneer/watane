@@ -265,7 +265,9 @@ domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
 - P16 folder (A3.1): a granted mod may plant scripts or data in its own folder; if a person later deliberately runs or opens them, they execute with that person's authority. Data already read or copied out cannot be recalled after withdrawal. A granted provider can relay folder contents to a caller with only a `Call` grant.
+- P16 folder host cost: host-side work per call is bounded by the folder operation limits, not the mod memory limit.
 - P16 folder R1.3: a crash between exclusive creation and catalog commit can leave an unbound random root; the host does not sweep unrecorded roots, because a sweep cannot distinguish them from a person’s files. The root is inaccessible to mods and must be cleaned up by the person.
+- P16 folder A1.3: a crash after a delete-data catalog commit and before folder deletion can also leave an unrecorded root. It is inaccessible to mods and needs manual cleanup.
 - P16 folder delete-data limit: a hostile granted mod can make deletion of its own folder fail by creating a deep or otherwise undeletable tree; the root remains inaccessible and `Host::open` logs and skips failed orphan cleanup so other mods still open.
 - P16 folder identity limit: a local mod reinstalled or updated under the same `local/<slug>` identity inherits its kept or bound root, just as kept state does; an update with no new grant needs no confirmation.
 - P16 AR1 (folder): an operation already under way may finish after withdrawal, including an atomic rename after the final grant check.

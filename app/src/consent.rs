@@ -65,6 +65,8 @@ pub enum Request {
         target: Target,
         grant: Option<GrantLine>,
         users: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        folder_files: bool,
     },
     Read {
         asked_by: Asker,

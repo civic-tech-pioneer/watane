@@ -625,12 +625,19 @@ impl Host {
         self.set_grant(local, grant, true)
     }
     pub fn grant_folder(&self, local: &LocalName) -> Result<(), HostError> {
+        let expected_identity = self
+            .get(local)
+            .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?
+            .identity;
         self.change_catalog(|next| {
             let m = next
                 .mods
                 .iter_mut()
                 .find(|m| &m.local == local)
                 .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
+            if m.identity != expected_identity {
+                return Err(HostError::NoSuchMod(local.to_string()));
+            }
             let state = m
                 .grants
                 .iter_mut()
@@ -639,15 +646,24 @@ impl Host {
                     local: local.clone(),
                     grant: watane_pkg::Grant::PickedFolder,
                 })?;
+            if state.granted {
+                return Err(HostError::BadRequest("folder already granted".into()));
+            }
+            let store = picked_folder::FolderStore::new(self.home())
+                .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
             if m.folder_binding.is_none() {
-                let store = picked_folder::FolderStore::new(self.home())
-                    .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
                 m.folder_binding = Some(
                     store
                         .create()
                         .map_err(|e| HostError::Internal(format!("create folder: {e:?}")))?,
                 );
             }
+            let binding = m.folder_binding.as_ref().ok_or_else(|| {
+                HostError::Internal("folder binding missing after creation".into())
+            })?;
+            store
+                .root(binding)
+                .map_err(|e| HostError::Internal(format!("folder root: {e:?}")))?;
             m.picked_folder = m
                 .folder_binding
                 .as_ref()
@@ -669,7 +685,7 @@ impl Host {
             .expect("lock poisoned: another thread panicked while holding it");
         // Lock the mod before the catalog; a running call may read the catalog.
         let removed = self.get(local);
-        let binding = removed.as_ref().and_then(|m| m.folder_binding.clone());
+        let mut binding = None;
         let identity = removed
             .clone()
             .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?
@@ -701,6 +717,11 @@ impl Host {
             {
                 return Err(HostError::NoSuchMod(local.to_string()));
             }
+            binding = catalog
+                .mods
+                .iter()
+                .find(|m| &m.local == local)
+                .and_then(|m| m.folder_binding.clone());
             let mut next = catalog.clone();
             next.mods.retain(|m| &m.local != local);
             if let Some(binding) = &binding {

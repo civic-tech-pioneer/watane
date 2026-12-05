@@ -74,6 +74,19 @@ fn p16_folder_two_fixture_contract() {
     install(&host, &["folder-holder", "folder-bystander"]);
     let holder = host.get(&local("folder-holder")).unwrap();
     let path = holder.picked_folder.unwrap();
+    let installed: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("installed.json")).unwrap()).unwrap();
+    let row = installed["mods"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["local"] == "folder-holder")
+        .unwrap();
+    let binding = &row["folder_binding"];
+    assert_eq!(binding["name"].as_str().unwrap().len(), 32);
+    assert!(binding["device"].is_u64() && binding["inode"].is_u64());
+    assert!(row.get("picked_folder").is_none());
+    assert!(binding.get("path").is_none());
     assert!(path.starts_with(dir.path().canonicalize().unwrap().join("folders")));
     assert!(path.is_dir());
     assert_eq!(std::fs::read_dir(&path).unwrap().count(), 0);
@@ -107,6 +120,64 @@ fn p16_folder_two_fixture_contract() {
             .unwrap()
             .picked_folder
             .is_none()
+    );
+}
+
+#[test]
+fn folder_no_supplied_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(
+        dir.path(),
+        Mode::Home {
+            app: Some(Arc::new(App)),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    install(&host, &["folder-bystander"]);
+    let local = local("folder-bystander");
+    assert!(matches!(
+        host.grant(&local, &Grant::PickedFolder),
+        Err(watane_host::HostError::BadRequest(_))
+    ));
+    assert!(host.get(&local).unwrap().picked_folder.is_none());
+    assert_eq!(
+        std::fs::read_dir(dir.path().join("folders"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn grant_folder_twice_is_bad_request() {
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(
+        dir.path(),
+        Mode::Home {
+            app: Some(Arc::new(App)),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    install(&host, &["folder-holder"]);
+    let local = local("folder-holder");
+    let folder = host.get(&local).unwrap().picked_folder.unwrap();
+    assert_eq!(
+        folder.parent(),
+        Some(dir.path().canonicalize().unwrap().join("folders").as_path())
+    );
+    assert_eq!(
+        std::fs::read_dir(folder.parent().unwrap()).unwrap().count(),
+        1
+    );
+    assert!(matches!(
+        host.grant_folder(&local),
+        Err(watane_host::HostError::BadRequest(_))
+    ));
+    assert_eq!(
+        std::fs::read_dir(folder.parent().unwrap()).unwrap().count(),
+        1
     );
 }
 
@@ -151,6 +222,12 @@ fn folder_withdraw_keep_return_and_delete() {
     );
     host.remove(&local("folder-holder"), false).unwrap();
     assert!(first.exists());
+    let installed: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("installed.json")).unwrap()).unwrap();
+    assert_eq!(
+        installed["kept_folders"]["local/folder-holder"]["name"],
+        first.file_name().unwrap().to_string_lossy().as_ref()
+    );
     install(&host, &["folder-holder"]);
     assert_eq!(
         host.get(&local("folder-holder"))
@@ -188,11 +265,15 @@ fn failed_delete_becomes_inaccessible_orphan_and_does_not_block_open() {
     assert!(host.remove(&local("folder-holder"), true).is_err());
     assert!(host.get(&local("folder-holder")).is_none());
     assert!(path.exists());
-    assert!(
-        std::fs::read_to_string(dir.path().join("installed.json"))
-            .unwrap()
-            .contains("orphan_folders")
+    let installed: Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("installed.json")).unwrap()).unwrap();
+    let orphan = &installed["orphan_folders"][0];
+    assert_eq!(orphan["identity"], "local/folder-holder");
+    assert_eq!(
+        orphan["binding"]["name"],
+        path.file_name().unwrap().to_string_lossy().as_ref()
     );
+    assert!(orphan.get("path").is_none());
     drop(host);
     let reopened = Host::open(
         dir.path(),

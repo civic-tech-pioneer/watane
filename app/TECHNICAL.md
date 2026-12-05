@@ -2449,6 +2449,8 @@ lines for `manage`.
 | `manage`, `remove_data` | `<asker name> asks to remove <target name> and delete its data` | the target; `Its data is deleted. This cannot be undone.`; when a folder root is bound or kept, `This also deletes the files in its Watane folder.`; `Used by: <users>` when not empty |
 | `read` (S82) | `<asker name> asks to read <link>` | the first line; `To install <release>, this home reads the channel of this link. It has not read it before.` |
 
+The `Manage` request carries `folder_files: bool` (default false). For `remove_data`, the app sets it when the installed target has a bound or kept folder root; the consent page uses it for the folder deletion sentence.
+
 A `Read` request takes only `Approve` with no `withheld`, or `Deny`, as
 `Manage` does.
 

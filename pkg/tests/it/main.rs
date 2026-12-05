@@ -19,6 +19,7 @@ mod mod_toml_main;
 mod mod_toml_repository;
 mod names;
 mod outlet_functions;
+mod p16_picked_folder;
 mod p17_identity_sign_grant;
 mod package;
 mod release_agent_grants;
@@ -32,5 +33,3 @@ mod s57;
 mod s91;
 mod unpack_umask;
 mod validation;
-
-mod p16_picked_folder;

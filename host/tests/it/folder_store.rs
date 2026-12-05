@@ -68,6 +68,39 @@ fn windows_root_round_trip_keeps_operations_inside_host_folder() {
     assert!(matches!(store.root(&binding), Err(StoreError::OutsideRoot)));
 }
 
+#[cfg(windows)]
+#[test]
+fn windows_parent_creation_obeys_entry_quota() {
+    let home = tempfile::tempdir().unwrap();
+    let store = FolderStore::new(home.path()).unwrap();
+    let binding = store.create().unwrap();
+    let path = home.path().join("folders").join(&binding.name);
+    for i in 0..MAX_ENTRIES {
+        std::fs::write(path.join(format!("{i:05}")), b"").unwrap();
+    }
+    let root = store.root(&binding).unwrap();
+    assert!(matches!(
+        root.write("new/note", b"x"),
+        Err(StoreError::TooLarge)
+    ));
+    assert!(!path.join("new").exists());
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_overdeep_directory_is_too_large() {
+    let home = tempfile::tempdir().unwrap();
+    let store = FolderStore::new(home.path()).unwrap();
+    let binding = store.create().unwrap();
+    let path = home.path().join("folders").join(&binding.name);
+    std::fs::create_dir_all(path.join(vec!["a"; MAX_DEPTH + 1].join("/"))).unwrap();
+    let root = store.root(&binding).unwrap();
+    assert!(matches!(
+        root.write("note", b"x"),
+        Err(StoreError::TooLarge)
+    ));
+}
+
 #[cfg(unix)]
 #[test]
 fn host_created_root_rejects_replacement_and_confines_read_write() {
@@ -100,7 +133,12 @@ fn link_is_refused_and_total_root_usage_is_counted() {
     assert!(matches!(root.read("link"), Err(StoreError::OutsideRoot)));
     assert!(matches!(
         root.write("link", b"x"),
-        Err(StoreError::NotRegular)
+        Err(StoreError::OutsideRoot)
+    ));
+    assert!(matches!(root.remove("link"), Err(StoreError::OutsideRoot)));
+    assert!(matches!(
+        root.rename("link", "moved"),
+        Err(StoreError::OutsideRoot)
     ));
 }
 

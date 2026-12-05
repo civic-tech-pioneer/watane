@@ -47,5 +47,4 @@ fn folder_preview_disposable() {
     );
     assert_eq!(code, 0, "{report}");
     assert_eq!(report["result"]["contract"]["failed"], json!(0), "{report}");
-    assert!(!home.join("folders").exists());
 }

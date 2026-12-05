@@ -513,7 +513,11 @@ mod unix_store {
             } else if kind == fs::FileType::RegularFile && stat.st_nlink == 1 {
                 AtFlags::empty()
             } else {
-                return Err(StoreError::NotRegular);
+                return Err(if kind == fs::FileType::Symlink {
+                    StoreError::OutsideRoot
+                } else {
+                    StoreError::NotRegular
+                });
             };
             fs::unlinkat(&dir, &leaf, flags).map_err(map)
         }
@@ -525,7 +529,11 @@ mod unix_store {
             if kind != fs::FileType::Directory
                 && (kind != fs::FileType::RegularFile || stat.st_nlink != 1)
             {
-                return Err(StoreError::NotRegular);
+                return Err(if kind == fs::FileType::Symlink {
+                    StoreError::OutsideRoot
+                } else {
+                    StoreError::NotRegular
+                });
             }
             if fs::statat(&dst, &target, AtFlags::SYMLINK_NOFOLLOW).is_ok() {
                 return Err(StoreError::Exists);
@@ -544,7 +552,15 @@ mod unix_store {
                 {
                     (stat.st_size as u64, false)
                 }
-                Ok(_) => return Err(StoreError::NotRegular),
+                Ok(stat) => {
+                    return Err(
+                        if fs::FileType::from_raw_mode(stat.st_mode) == fs::FileType::Symlink {
+                            StoreError::OutsideRoot
+                        } else {
+                            StoreError::NotRegular
+                        },
+                    );
+                }
                 Err(rustix::io::Errno::NOENT) => (0, true),
                 Err(e) => return Err(map(e)),
             };
@@ -707,6 +723,9 @@ mod windows_store {
                     break;
                 }
                 if create && !current.exists() {
+                    if self.usage()?.entries >= MAX_ENTRIES {
+                        return Err(StoreError::TooLarge);
+                    }
                     win::create_dir(&current).map_err(map)?;
                 }
                 let file = win::open_path(&current, false).map_err(map)?;
@@ -723,6 +742,9 @@ mod windows_store {
         }
         fn regular(path: &Path) -> Result<fs::File, StoreError> {
             let file = win::open_path(path, false).map_err(map)?;
+            if matches!(win::kind(&file).map_err(map)?, win::FileKind::ReparsePoint) {
+                return Err(StoreError::OutsideRoot);
+            }
             if !matches!(
                 win::kind(&file).map_err(map)?,
                 win::FileKind::Regular { links: 1 }
@@ -790,6 +812,7 @@ mod windows_store {
                             guards.push(file.try_clone().map_err(map)?);
                             stack.push((path, file, depth + 1))
                         }
+                        win::FileKind::Directory => return Err(StoreError::TooLarge),
                         win::FileKind::Regular { links: 1 } => {
                             usage.bytes = usage
                                 .bytes
@@ -844,6 +867,7 @@ mod windows_store {
             match kind {
                 win::FileKind::Directory => fs::remove_dir(&path.path).map_err(map),
                 win::FileKind::Regular { links: 1 } => fs::remove_file(&path.path).map_err(map),
+                win::FileKind::ReparsePoint => Err(StoreError::OutsideRoot),
                 _ => Err(StoreError::NotRegular),
             }
         }
@@ -851,8 +875,12 @@ mod windows_store {
             let src = self.checked(from, false, false)?;
             let dst = self.checked(to, false, false)?;
             let file = win::open_path(&src.path, false).map_err(map)?;
+            let kind = win::kind(&file).map_err(map)?;
+            if matches!(&kind, win::FileKind::ReparsePoint) {
+                return Err(StoreError::OutsideRoot);
+            }
             if !matches!(
-                win::kind(&file).map_err(map)?,
+                kind,
                 win::FileKind::Directory | win::FileKind::Regular { links: 1 }
             ) {
                 return Err(StoreError::NotRegular);

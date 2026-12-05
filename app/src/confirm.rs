@@ -659,6 +659,17 @@ mod followed_keys_tests {
     }
 }
 
+fn removes_folder_files(ask: &watane_host::Ask, has_binding: bool) -> bool {
+    has_binding
+        && matches!(
+            ask,
+            watane_host::Ask::Remove {
+                delete_data: true,
+                ..
+            }
+        )
+}
+
 async fn manage(
     core: Arc<crate::core::Core>,
     by: watane_host::LocalName,
@@ -722,6 +733,7 @@ async fn manage(
                 ),
                 _ => unreachable!(),
             };
+            let folder_files = removes_folder_files(&ask, m.picked_folder.is_some());
             let answer = core
                 .broker
                 .ask(consent::Request::Manage {
@@ -738,6 +750,7 @@ async fn manage(
                     },
                     grant,
                     users,
+                    folder_files,
                 })
                 .await;
             manage_answer(answer)?;
@@ -957,6 +970,21 @@ fn sign_view(
 mod tests {
     use super::*;
     use watane_host::watane_pkg::{Grant, Provider};
+
+    #[test]
+    fn remove_data_names_bound_or_kept_folder_files() {
+        let ask = watane_host::Ask::Remove {
+            local: watane_host::LocalName::parse("folder").unwrap(),
+            delete_data: true,
+        };
+        assert!(removes_folder_files(&ask, true)); // bound or kept path in InstalledMod
+        assert!(!removes_folder_files(&ask, false));
+        let keep = watane_host::Ask::Remove {
+            local: watane_host::LocalName::parse("folder").unwrap(),
+            delete_data: false,
+        };
+        assert!(!removes_folder_files(&keep, true));
+    }
     // P17 (host 6.12 table): each dist error, and the log's own refusal under its lock, maps to
     // the host error of its row; any other failure is `Unavailable`.
     #[test]
@@ -1545,6 +1573,51 @@ mod tests {
                 .is_none()
         );
         assert_eq!(serde_json::to_value(&kept[0]).unwrap()["kept"], true);
+    }
+    #[test]
+    fn kept_folder_marks_only_a_new_folder_grant_kept() {
+        let line = |kept_folder: bool, newly_imported: bool| {
+            let entry = PlanEntry {
+                local: LocalName::parse("folder").unwrap(),
+                identity: "local/folder".into(),
+                slug: "folder".parse().unwrap(),
+                name: "Folder".into(),
+                summary: String::new(),
+                version: "1.0.0".parse().unwrap(),
+                publisher: None,
+                package: "00".repeat(32).parse().unwrap(),
+                release: None,
+                origin: None,
+                change: Change::New,
+                grants: vec![Grant::PickedFolder],
+                new_grants: if newly_imported {
+                    vec![Grant::PickedFolder]
+                } else {
+                    vec![]
+                },
+                binds: vec![],
+                kept_state: false,
+                kept_folder,
+                providers: vec![],
+            };
+            let request = InstallRequest {
+                entries: vec![entry],
+                requester: Requester::LocalApi,
+            };
+            let consent::Request::Install { mut mods, .. } =
+                request_view(&request, &Parties::new(), None)
+            else {
+                panic!("install expected")
+            };
+            let mut grants = mods.remove(0).grants;
+            grants.remove(0)
+        };
+        let returning = line(true, true);
+        assert_eq!((returning.new, returning.kept), (false, true));
+        let fresh = line(false, true);
+        assert_eq!((fresh.new, fresh.kept), (true, false));
+        let held = line(true, false);
+        assert_eq!((held.new, held.kept), (false, false));
     }
     #[test]
     fn regress_s113_repeated_call_words_show_exact_grants() {
