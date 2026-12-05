@@ -205,9 +205,10 @@ fn ac6_stop_closes_port_and_removes_preview_dev_f_28() {
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: the preview holds nothing of the participant's home"]
 fn preview_home_holds_nothing_of_the_participants_home_dev_f_26() {
     // DEV-F-26 (part): checks that the preview home is dev's own folder in its cache, that the
-    // participant's home (WATANE_HOME) is left as it was and none of its bytes reach the
-    // preview folder, and that the declared storage grant works; not that an undeclared grant
-    // is refused.
+    // participant's home (WATANE_HOME) is left as it was and one complete marker string,
+    // written to two of its files, is found in no file of the preview folder, and that the
+    // declared storage grant works; not that no other byte of the participant's home reaches
+    // the preview folder, nor that an undeclared grant is refused.
     fn files(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<String>) {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();

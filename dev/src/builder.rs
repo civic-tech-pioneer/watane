@@ -449,6 +449,26 @@ pub(crate) fn compile(
     Ok(artifacts)
 }
 
+/// The built `logic.wasm` against `wit/world.wit`: each import the world does not declare is a
+/// `build.imports` problem (DEV-F-17).
+pub fn check_built_component(dir: &Path) -> Result<(), Vec<Problem>> {
+    Mod::read(dir)
+        .and_then(|m| m.check_component())
+        .map_err(|e| match e {
+            ModError::Invalid(violations) => violations
+                .into_iter()
+                .map(|v| {
+                    Problem::new(Code::BuildImports, format!("[component] {}", v.message))
+                        .at(v.file, None, None)
+                        .fix("Make logic exports and imports match wit/world.wit")
+                })
+                .collect(),
+            ModError::Io { path, source } => {
+                vec![Problem::internal(source).at(path.to_string_lossy(), None, None)]
+            }
+        })
+}
+
 /// The caller runs check first. Only checked sources enter the cache copy.
 pub fn build(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<Built, Vec<Problem>> {
     let started = Instant::now();
@@ -482,21 +502,7 @@ pub fn build(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<Built, Vec<P
             )]
         })?;
         let bytes = fs::copy(artifact, &destination).map_err(|e| vec![Problem::internal(e)])?;
-        Mod::read(dir)
-            .and_then(|m| m.check_component())
-            .map_err(|e| match e {
-                ModError::Invalid(violations) => violations
-                    .into_iter()
-                    .map(|v| {
-                        Problem::new(Code::BuildImports, format!("[component] {}", v.message))
-                            .at(v.file, None, None)
-                            .fix("Make logic exports and imports match wit/world.wit")
-                    })
-                    .collect(),
-                ModError::Io { path, source } => {
-                    vec![Problem::internal(source).at(path.to_string_lossy(), None, None)]
-                }
-            })?;
+        check_built_component(dir)?;
         Ok(Built {
             wasm: "logic.wasm".into(),
             bytes,

@@ -567,6 +567,9 @@ fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_39_dev_f_41() {
     {
         let (code, v) = run_mod(&f, &dir, "serve", &[], fake);
         assert_eq!(code, 0, "{v}");
+        let uncovered = "api.add is exported and no contract step calls it";
+        let warnings = v["warnings"].as_array().unwrap();
+        assert!(warnings.iter().any(|w| w["message"] == uncovered), "{v}");
         let home = PathBuf::from(v["result"]["home"].as_str().unwrap());
         let request: Value =
             serde_json::from_slice(&fs::read(home.join("requests/1-install")).unwrap()).unwrap();
@@ -610,7 +613,19 @@ fn ac6_publish_passes_recorded_provider_link() {
         fs::read_to_string(f.home.join("requests/1-provider-links")).unwrap(),
         link("ratings")
     );
-    assert_eq!(v["warnings"][0]["code"], "publish.provider_unlisted");
+    // The consumer's one step leaves `api.add` uncovered.
+    let mut codes: Vec<_> = v["warnings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w["code"].as_str().unwrap())
+        .collect();
+    codes.sort_unstable();
+    assert_eq!(
+        codes,
+        ["publish.provider_unlisted", "test.uncovered"],
+        "{v}"
+    );
 }
 #[test]
 fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {

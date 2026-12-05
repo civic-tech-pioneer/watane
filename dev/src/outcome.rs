@@ -44,6 +44,7 @@ pub enum Code {
     TestUnitLimit,
     TestContractFile,
     TestContract,
+    TestUncovered,
     BuildResolve,
     BuildCompile,
     BuildReadsOutside,
@@ -102,6 +103,7 @@ impl Code {
             Self::TestUnitLimit => "test.unit_limit",
             Self::TestContractFile => "test.contract_file",
             Self::TestContract => "test.contract",
+            Self::TestUncovered => "test.uncovered",
             Self::BuildResolve => "build.resolve",
             Self::BuildCompile => "build.compile",
             Self::BuildReadsOutside => "build.reads_outside",
@@ -131,7 +133,8 @@ impl Code {
             | Self::PublishProviderUnlisted
             | Self::NewForkUnavailable
             | Self::NewForkDiffers
-            | Self::PublishForkUnavailable => Class::Warning,
+            | Self::PublishForkUnavailable
+            | Self::TestUncovered => Class::Warning,
             Self::UsageNoSource
             | Self::UsageArgs
             | Self::UsageNotAMod
@@ -418,6 +421,152 @@ fn text_fields(key: &str, value: &serde_json::Value, text: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    /// Whether `test` (check, build, unit, contract) may return the code as an error.
+    /// No wildcard: a new code must be placed here to compile.
+    fn test_pipeline_error(code: Code) -> Option<bool> {
+        match code {
+            Code::UsageNotAMod
+            | Code::UsageArgs
+            | Code::ModInvalid
+            | Code::ModSymlink
+            | Code::ModCargoKey
+            | Code::ModDependency
+            | Code::ModLogicFile
+            | Code::ModNoContractTests
+            | Code::ModSelfDependency
+            | Code::ModDependencyCycle
+            | Code::ModProviderMissing
+            | Code::ModReleaseProviderMissing
+            | Code::EnvWataneMissing
+            | Code::EnvToolchain
+            | Code::EnvNoWasmTarget
+            | Code::EnvAllowlist
+            | Code::TestUnit
+            | Code::TestUnitLimit
+            | Code::TestContractFile
+            | Code::TestContract
+            | Code::BuildResolve
+            | Code::BuildCompile
+            | Code::BuildReadsOutside
+            | Code::BuildImports
+            | Code::Internal => Some(true),
+            Code::TestUncovered => Some(false),
+            Code::NewPrebuiltRenamed
+            | Code::NewForkUnavailable
+            | Code::NewForkDiffers
+            | Code::PublishForkUnavailable
+            | Code::UsageNoSource
+            | Code::PublishProviderUnlisted
+            | Code::UsageSlug
+            | Code::UsageExists
+            | Code::UsageProvider
+            | Code::PublishLocalDependency
+            | Code::PublishVersionExists
+            | Code::EnvPreviewStart
+            | Code::EnvHostNotRunning
+            | Code::HostDeclined
+            | Code::HostRefused
+            | Code::HostFailed
+            | Code::HostNoAnswer
+            | Code::PreviewPrevious
+            | Code::PreviewFakeClaudeMissing
+            | Code::PreviewScriptedOpenaiMissing
+            | Code::PreviewFollowedKeysFixture
+            | Code::PreviewJudgeGrantMissing
+            | Code::EnvGitMissing
+            | Code::EnvGhMissing
+            | Code::EnvGhAuth
+            | Code::EnvGitIdentity
+            | Code::PublishOriginDiffers
+            | Code::PublishRepositoryExists
+            | Code::PublishPushFailed => None,
+        }
+    }
+    /// Every code, listed once: the match the macro makes from the same list has no wildcard,
+    /// so a code left out of `ALL_CODES` does not compile (#426 P1.2).
+    macro_rules! all_codes {
+        ($($code:ident),* $(,)?) => {
+            const ALL_CODES: &[Code] = &[$(Code::$code),*];
+            fn listed(code: Code) {
+                match code {
+                    $(Code::$code)|* => {}
+                }
+            }
+        };
+    }
+    all_codes!(
+        NewPrebuiltRenamed,
+        NewForkUnavailable,
+        NewForkDiffers,
+        PublishForkUnavailable,
+        UsageNoSource,
+        ModReleaseProviderMissing,
+        PublishProviderUnlisted,
+        UsageArgs,
+        UsageNotAMod,
+        UsageSlug,
+        UsageExists,
+        UsageProvider,
+        PublishLocalDependency,
+        PublishVersionExists,
+        ModSelfDependency,
+        ModDependencyCycle,
+        ModProviderMissing,
+        EnvWataneMissing,
+        EnvPreviewStart,
+        EnvHostNotRunning,
+        ModInvalid,
+        ModSymlink,
+        HostDeclined,
+        HostRefused,
+        HostFailed,
+        HostNoAnswer,
+        EnvToolchain,
+        EnvNoWasmTarget,
+        EnvAllowlist,
+        ModCargoKey,
+        ModDependency,
+        ModLogicFile,
+        ModNoContractTests,
+        TestUnit,
+        TestUnitLimit,
+        TestContractFile,
+        TestContract,
+        TestUncovered,
+        BuildResolve,
+        BuildCompile,
+        BuildReadsOutside,
+        BuildImports,
+        PreviewPrevious,
+        PreviewFakeClaudeMissing,
+        PreviewScriptedOpenaiMissing,
+        PreviewFollowedKeysFixture,
+        PreviewJudgeGrantMissing,
+        EnvGitMissing,
+        EnvGhMissing,
+        EnvGhAuth,
+        EnvGitIdentity,
+        PublishOriginDiffers,
+        PublishRepositoryExists,
+        PublishPushFailed,
+        Internal,
+    );
+    #[test]
+    fn ac1_test_pipeline_error_codes_are_never_warning_class() {
+        let mut errors = 0;
+        for &code in ALL_CODES {
+            listed(code);
+            match test_pipeline_error(code) {
+                Some(true) => {
+                    errors += 1;
+                    assert_ne!(code.class(), Class::Warning, "{}", code.as_str());
+                }
+                Some(false) => assert_eq!(code.class(), Class::Warning),
+                None => {}
+            }
+        }
+        assert!(errors > 0);
+    }
     use super::*;
 
     #[test]

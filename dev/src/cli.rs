@@ -580,6 +580,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                         }
                         return Err(tested.errors);
                     }
+                    outcome.warnings.append(&mut tested.warnings);
                     // Step 2 (9.3): a missing fake is a warning; serve goes on.
                     if let Err(warning) = preview::find_fake_claude() {
                         outcome.warnings.push(warning);
@@ -798,12 +799,21 @@ fn test_local(dir: &Path) -> Outcome {
         Ok(order) => order,
         Err(e) => return Outcome::new("test", Some(dir.to_path_buf())).fail(vec![e]),
     };
+    let mut warnings = Vec::new();
     for provider in order {
         if provider != dir && is_cached_provider(&provider) {
             continue;
         }
         let mut tested = test(&provider);
+        // Warnings of every mod tested so far stay, the failed one's too (#426 F1.1).
+        for mut warning in std::mem::take(&mut tested.warnings) {
+            if provider != dir {
+                warning.message = format!("{}: {}", deps::label(&provider), warning.message);
+            }
+            warnings.push(warning);
+        }
         if !tested.ok {
+            tested.warnings = warnings;
             if provider != dir {
                 let slug = deps::label(&provider);
                 let mut path = provider.display().to_string();
@@ -828,7 +838,9 @@ fn test_local(dir: &Path) -> Outcome {
             return tested;
         }
     }
-    Outcome::new("test", Some(dir.to_path_buf()))
+    let mut outcome = Outcome::new("test", Some(dir.to_path_buf()));
+    outcome.warnings = warnings;
+    outcome
 }
 
 /// ` --dir <mod>` (when the command was given `--dir`) and ` --home <home>`
@@ -960,7 +972,11 @@ fn test_with(dir: &Path, args: &str) -> Outcome {
             serde_json::to_value(report).map_err(|e| vec![Problem::internal(e)])?;
         Ok(errors)
     };
-    let mut errors = pipeline().unwrap_or_else(|errors| errors);
+    let (warnings, mut errors): (Vec<_>, Vec<_>) = pipeline()
+        .unwrap_or_else(|errors| errors)
+        .into_iter()
+        .partition(|p| p.code.class() == crate::outcome::Class::Warning);
+    outcome.warnings.extend(warnings);
     if !result["check"].is_null() {
         outcome.result = Some(result);
     }
@@ -1104,6 +1120,7 @@ fn install(dir: &Path, home: Option<PathBuf>, wait: Option<u64>, args: &str) -> 
             outcome.next = tested.next;
             return Err(tested.errors);
         }
+        outcome.warnings.append(&mut tested.warnings);
         let folders: Vec<_> = deps::local_order(&dir)
             .map_err(|e| vec![e])?
             .into_iter()
@@ -1452,6 +1469,7 @@ fn publish(
         let mut tested = test(dir);
         let pipeline_done = timing_started.elapsed();
         outcome.dir = tested.dir;
+        outcome.warnings.append(&mut tested.warnings);
         if !tested.ok {
             end_prose_in_rerun(&mut tested.errors, &mut tested.next, &rerun);
             outcome.next = tested.next;
@@ -2600,6 +2618,67 @@ mod tests {
             provider.canonicalize().unwrap().display()
         );
         assert_eq!(tested.next.as_deref(), Some(expected.as_str()));
+    }
+
+    /// The `item` and `menu` fixtures in a temporary folder, `item` a local consumer
+    /// of `menu`, each with one contract file of one step.
+    fn item_on_menu(item_step: &str, menu_step: &str) -> (tempfile::TempDir, PathBuf) {
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let target = to.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy(&entry.path(), &target);
+                } else {
+                    std::fs::copy(entry.path(), target).unwrap();
+                }
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let (item, menu) = (root.path().join("item"), root.path().join("menu"));
+        copy(&fixtures.join("item"), &item);
+        copy(&fixtures.join("menu"), &menu);
+        for (dir, step) in [(&item, item_step), (&menu, menu_step)] {
+            std::fs::create_dir_all(dir.join("tests")).unwrap();
+            let file = format!(r#"{{"steps":[{{{step}}}]}}"#);
+            std::fs::write(dir.join("tests/a.json"), file).unwrap();
+        }
+        deps::add_local(&item, &menu).unwrap();
+        let item = item.canonicalize().unwrap();
+        (root, item)
+    }
+
+    #[test]
+    fn provider_uncovered_warning_names_the_provider() {
+        let (_root, item) = item_on_menu(r#""deliver":"menu.ask""#, r#""call":"api.ping""#);
+        let tested = test_local(&item);
+        assert!(tested.ok, "{:?}", tested.errors);
+        let messages: Vec<_> = tested.warnings.iter().map(|w| w.message.as_str()).collect();
+        // A provider's warning names the provider; a `deliver` covers its function (menu.ask).
+        assert_eq!(
+            messages,
+            [
+                "menu: api.items is exported and no contract step calls it",
+                "menu: api.click is exported and no contract step calls it",
+                "menu.clicked is exported and no contract step calls it",
+            ]
+        );
+    }
+
+    #[test]
+    fn provider_warnings_survive_a_failing_consumer() {
+        // #426 F1.1: menu passes with uncovered exports; item's one step names no function.
+        let (_root, item) = item_on_menu(r#""call":"menu.nope""#, r#""call":"api.ping""#);
+        let tested = test_local(&item);
+        assert!(!tested.ok, "{:?}", tested.warnings);
+        let messages: Vec<_> = tested.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert!(
+            messages.contains(&"menu: api.items is exported and no contract step calls it"),
+            "{messages:?} {:?}",
+            tested.errors
+        );
     }
 
     #[test]

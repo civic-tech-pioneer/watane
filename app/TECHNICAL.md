@@ -2022,10 +2022,9 @@ are mod folders like those of pkg's acceptance A2 (`recommendations` calls
 and subscribes to `reading-list`). The `recommendations` page shows the
 host's message when its call fails; for a withdrawn grant that message
 reads `… not granted or no provider is linked`. The disabled-provider journey
-checks `disabled or unavailable`, the withdrawn grant checks `not granted or
-no provider is linked`, and
-a successful read after enabling the provider, or restoring the
-grant, clears `#error`. Built `logic.wasm` files are
+checks that `#error` contains `disabled or unavailable`, the withdrawn grant
+that it contains `not granted or no provider is linked`, and a successful read
+after enabling the provider, or restoring the grant, clears `#error`. Built `logic.wasm` files are
 committed alongside the fixtures. `tests/fixtures/build.sh` builds them manually
 from `tests/fixtures/src/`; no test builds a mod. J3 invokes dev's publish pipeline with the
 committed component and no `logic/` source folder.
@@ -3127,9 +3126,10 @@ Scenarios of `tests/it/agent.rs`:
   calls `status` and each command of 19.5 through the invoke bridge it can
   reach: each is refused and the driver log records no command under the mod
   window. The hostile fixture's report (section 11) does not call the commands
-  of 19.5. That `Status` holds no token is `accounts::tests`; that no `ModView`
-  and no driver log entry holds a key is S63 and S63b. No test checks events,
-  or that the account folder is served at no mod origin or `/api/` route.
+  of 19.5. That `Status` holds no token is `accounts::tests` and S54; that no
+  `ModView` holds a judge key is S63 and S63b, and that no driver log entry
+  does is S63. No test checks events, or that the account folder is served at
+  no mod origin or `/api/` route.
 - **S68 Wrong sign-in** (APP-F-80). The issuer stand-in answers with a wrong
   `state`, then with an ID token for another `aud`, then another `nonce`, then
   a grant without `chatgpt.tokens.use.direct`, then `access_denied`, then a

@@ -349,8 +349,10 @@ an index that names where it is published`, fix `Ask the person to list
 <key>/<slug> in their own index in the watane app`), `ui.external` (a file of `ui/` names an `http://` or
 `https://` URL in `src`, `href`, `import` or `fetch(`; the content policy of
 the host blocks it), `ui.inline_script` (`ui/*.html` holds a `<script>`
-without `src`; the content policy blocks it), `test.uncovered` (an
-exported function is called by no contract step), `preview.fake_claude_missing` (step 11: `serve` or `doctor`
+without `src`; the content policy blocks it), `test.uncovered` (the
+built `logic.wasm` exports a function that no contract step names; message
+`<short iface>.<function> is exported and no contract step calls it`, fix
+`Add a step that calls <short iface>.<function> to a file in tests/`; one per function), `preview.fake_claude_missing` (step 11: `serve` or `doctor`
 found no `fake-claude`; message `the program fake-claude was not found (<where>); a preview cannot start Claude Code`, fix `Install watane-dev with its agent layer fakes, or set WATANE_FAKE_CLAUDE to the program`),
 `preview.scripted_openai_missing` (`serve` used the ordinary preview because
 automatic scripted Responses setup was unavailable, 18.4),
@@ -1401,15 +1403,22 @@ are equal without their versions (a short `event` name is prefixed with
 `mods:<own slug>/`), and the args are `json_eq`. A host error at `open` is
 one `test.contract` for the file. `contract::run_steps` takes the call
 function as a closure parameter, so its unit tests use a closure instead
-of the host. `test.uncovered` warns for each function of
-`Harness::functions()` (as `<short iface>.<name>`) that no step of any
-file names.
+of the host. `test.uncovered` warns for each function of each interface
+instance that the built `logic.wasm` exports (own interfaces and
+subscription interfaces, as `<short iface>.<name>`; dev reads them from the
+component as `subscription_names` does) that no `call` or `deliver` of any
+file names. `contract_tests` returns these as `Class::Warning` problems in
+its problem list, and `test`, `serve`, `install` and `publish` route them
+into `warnings` (a local provider's prefixed with `<slug>: `): `ok`, the exit
+status and `next` do not change. There is no warning when a file failed to
+parse or to open its harness (the step set is then unknown) or when
+`logic.wasm` cannot be read.
+Known limit: a run that fails on a contract error reports that error, and the uncovered-export warning shows on the next run once the contract passes (S388 r2 F2.1; carry-through is issue #428).
 
 Call imports are answered by the file's fakes; a missing fake fails the
 step with `trap` and `no fake`. Delivery invokes only subscription exports;
 a different export or missing function fails with `no_function`. `emits`
-compares the events of either kind of step. Uncovered-function warnings
-remain deferred until `Harness::functions()` exists.
+compares the events of either kind of step.
 
 Fake function names are checked against the interfaces imported by the built
 `logic.wasm`, including functions that the component imports but never calls.
@@ -2317,7 +2326,7 @@ it and change this list.
   text by `CallError` (used for `fails` matching).
   `Harness::deliver(function, args)` invokes a short subscription name;
   `Harness::functions()` and
-  `FunctionInfo` join with S5 toolsets, before uncovered-function warnings.
+  `FunctionInfo` join with S5 toolsets; dev's `test.uncovered` does not wait for them.
 - The program: `watane --preview <dir>` prints the ready line on stdout
   and then writes only to stderr; SIGTERM stops it and removes `run.json`.
   In a preview, the toolset `preview` holds every function of every
@@ -2742,7 +2751,7 @@ app 19) and in agentic-harness TECHNICAL 17 B, D and E.
   check, build, Wasmtime unit tests and contracts through the host Harness.
   `serve` runs that whole pipeline before touching a preview. S11 links
   the file's fakes through Harness and runs `Target::Deliver` through
-  `Harness::deliver`. Only `test.uncovered` waits for `Harness::functions`.
+  `Harness::deliver`. `test.uncovered` reads the exports from `logic.wasm` in dev.
   S8 completes DEV-S-10 outside reads and DEV-S-12 reproducible bytes; both release and unit builds scan compiler dependency files.
 
 | Stage | Build | Needs | Fake until it exists | Done when |
