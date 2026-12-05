@@ -727,7 +727,7 @@ grant   = [0] / [1, host: tstr]
         / [6]                                    ; step 11: ClaudeCodeShell
         / [7]                                    ; P16: FollowedKeys
         / [8]                                    ; P17: IdentitySign
-        / [9]                                    ; P16: PickedFolder; [8] reserved by P17 signing proposal
+        / [9]                                    ; P16: PickedFolder; [8] is P17 IdentitySign
 ```
 
 `Release::decode(bytes)` refuses: more than `MAX_RELEASE_BYTES`; anything

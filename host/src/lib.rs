@@ -160,10 +160,15 @@ impl Host {
     }
     pub fn open(path: &Path, mode: Mode, limits: Limits) -> Result<Arc<Self>, HostError> {
         let home = home::Home::open(path, mode)?;
+        picked_folder::FolderStore::new(&home.path).map_err(|e| HostError::BadHome {
+            path: home.path.clone(),
+            reason: format!("folder parent: {e:?}"),
+        })?;
         // Step 11 (3.1 step 3): the groups that a crashed host left, and `runs/`.
         agent::claude::run::clean_runs(&home.path);
         let engine = Arc::new(runtime::engine()?);
-        let catalog = catalog::Catalog::open(&home.path, &engine)?;
+        let mut catalog = catalog::Catalog::open(&home.path, &engine)?;
+        catalog.retry_orphans(&home.path);
         let state = state::State::open(&home.path)?;
         state
             .sweep_timers(
@@ -612,7 +617,46 @@ impl Host {
         Ok(())
     }
     pub fn grant(&self, local: &LocalName, grant: &watane_pkg::Grant) -> Result<(), HostError> {
+        if *grant == watane_pkg::Grant::PickedFolder {
+            return Err(HostError::BadRequest(
+                "use the native folder give-back action".into(),
+            ));
+        }
         self.set_grant(local, grant, true)
+    }
+    pub fn grant_folder(&self, local: &LocalName) -> Result<(), HostError> {
+        self.change_catalog(|next| {
+            let m = next
+                .mods
+                .iter_mut()
+                .find(|m| &m.local == local)
+                .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?;
+            let state = m
+                .grants
+                .iter_mut()
+                .find(|g| g.grant == watane_pkg::Grant::PickedFolder)
+                .ok_or_else(|| HostError::NotDeclared {
+                    local: local.clone(),
+                    grant: watane_pkg::Grant::PickedFolder,
+                })?;
+            if m.folder_binding.is_none() {
+                let store = picked_folder::FolderStore::new(self.home())
+                    .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
+                m.folder_binding = Some(
+                    store
+                        .create()
+                        .map_err(|e| HostError::Internal(format!("create folder: {e:?}")))?,
+                );
+            }
+            m.picked_folder = m
+                .folder_binding
+                .as_ref()
+                .map(|b| self.home().join("folders").join(&b.name));
+            state.granted = true;
+            Ok(())
+        })?;
+        self.catalog_written();
+        Ok(())
     }
     pub fn revoke(&self, local: &LocalName, grant: &watane_pkg::Grant) -> Result<(), HostError> {
         self.set_grant(local, grant, false)
@@ -624,8 +668,10 @@ impl Host {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
         // Lock the mod before the catalog; a running call may read the catalog.
-        let identity = self
-            .get(local)
+        let removed = self.get(local);
+        let binding = removed.as_ref().and_then(|m| m.folder_binding.clone());
+        let identity = removed
+            .clone()
             .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?
             .identity;
         let lock = Arc::clone(
@@ -657,6 +703,13 @@ impl Host {
             }
             let mut next = catalog.clone();
             next.mods.retain(|m| &m.local != local);
+            if let Some(binding) = &binding {
+                if delete_data {
+                    next.kept_folders.remove(&identity);
+                } else {
+                    next.kept_folders.insert(identity.clone(), binding.clone());
+                }
+            }
             next.components.remove(local);
             next.bump_install(local);
             for m in &mut next.mods {
@@ -712,7 +765,32 @@ impl Host {
         self.catalog_written();
         let folder = std::fs::remove_dir_all(self.home().join("mods").join(local.as_ref()))
             .map_err(HostError::from);
-        folder.and(data).and(rewritten).and(scratch).and(sessions)
+        let picked = if delete_data {
+            binding.as_ref().map_or(Ok(()), |binding| {
+                picked_folder::FolderStore::new(self.home())
+                    .and_then(|store| store.delete(binding))
+                    .map_err(|e| HostError::Internal(format!("delete folder: {e:?}")))
+            })
+        } else {
+            Ok(())
+        };
+        if picked.is_err()
+            && let Some(binding) = binding
+        {
+            self.change_catalog(|next| {
+                next.orphan_folders.push(catalog::FolderOrphan {
+                    identity: identity.clone(),
+                    binding,
+                });
+                Ok(())
+            })?;
+        }
+        folder
+            .and(data)
+            .and(rewritten)
+            .and(scratch)
+            .and(sessions)
+            .and(picked)
     }
 }
 impl Drop for Host {

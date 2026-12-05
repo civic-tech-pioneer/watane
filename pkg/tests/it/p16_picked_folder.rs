@@ -1,8 +1,9 @@
 //! The P16 import-derived folder grant, release tag [9] and JSON spelling.
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
+use std::fs;
+use std::path::Path;
 use watane_pkg::{Grant, Mod, Release};
-use std::{fs, path::Path};
 
 #[test]
 fn grant_has_literal_json_and_text() {
@@ -46,10 +47,25 @@ fn put(root: &Path, name: &str, body: &str) {
 #[test]
 fn import_derives_grant_without_a_path_field() {
     let dir = tempfile::tempdir().unwrap();
-    put(dir.path(), "mod.toml", "name = 'Hello'\nsummary = 'Has a folder.'\n");
+    put(
+        dir.path(),
+        "mod.toml",
+        "name = 'Hello'\nsummary = 'Has a folder.'\n",
+    );
     put(dir.path(), "ui/index.html", "<p>hello</p>");
     put(dir.path(), "logic/Cargo.toml", "");
-    put(dir.path(), "wit/world.wit", "package mods:hello@0.1.0; interface api { count: func() -> u32; } world hello { import watane:host/picked-folder@0.1.0; export api; }");
-    put(dir.path(), "wit/deps/watane-host/host.wit", "package watane:host@0.1.0; interface picked-folder { read: func(path: string) -> list<u8>; }");
-    assert_eq!(Mod::read(dir.path()).unwrap().grants(), vec![Grant::PickedFolder]);
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:hello@0.1.0; interface api { count: func() -> u32; } world hello { import watane:host/picked-folder@0.1.0; export api; }",
+    );
+    put(
+        dir.path(),
+        "wit/deps/watane-host/host.wit",
+        "package watane:host@0.1.0; interface picked-folder { read: func(path: string) -> list<u8>; }",
+    );
+    assert_eq!(
+        Mod::read(dir.path()).unwrap().grants(),
+        vec![Grant::PickedFolder]
+    );
 }

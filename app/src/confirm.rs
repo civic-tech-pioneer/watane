@@ -283,6 +283,12 @@ fn request_view(
                     let new = e.new_grants.contains(g);
                     let mut line = words::consent_grant_line(g, &e.binds, parties, true, new);
                     // S118: a reinstall after `Keep data` finds its data again.
+                    if e.kept_folder
+                        && new
+                        && matches!(g, watane_host::watane_pkg::Grant::PickedFolder)
+                    {
+                        (line.new, line.kept) = (false, true);
+                    }
                     if e.kept_state && new && matches!(g, watane_host::watane_pkg::Grant::Storage) {
                         (line.new, line.kept) = (false, true);
                     }
@@ -1512,6 +1518,7 @@ mod tests {
             new_grants: vec![Grant::Storage, http.clone()],
             binds: vec![],
             kept_state,
+            kept_folder: false,
             providers: vec![],
         };
         let lines = |kept_state: bool| {
@@ -1564,6 +1571,7 @@ mod tests {
             providers: vec![],
             binds: vec![],
             kept_state: false,
+            kept_folder: false,
         };
         let request = InstallRequest {
             entries: vec![
@@ -1623,6 +1631,7 @@ mod tests {
             providers: vec![LocalName::parse("ratings").unwrap()],
             binds: vec![bind.clone()],
             kept_state: false,
+            kept_folder: false,
         };
         let provider_entry = PlanEntry {
             local: LocalName::parse("ratings").unwrap(),
@@ -1641,6 +1650,7 @@ mod tests {
             providers: vec![],
             binds: vec![],
             kept_state: false,
+            kept_folder: false,
         };
         let request = InstallRequest {
             entries: vec![provider_entry, entry],
@@ -1952,6 +1962,7 @@ mod tests {
             new_grants: grants,
             binds: vec![],
             kept_state: false,
+            kept_folder: false,
             providers: vec![],
         };
         let mut first = entry("reading-list", vec![storage.clone()]);

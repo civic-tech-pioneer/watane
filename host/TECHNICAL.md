@@ -97,7 +97,7 @@ target `wasm32-wasip2`.
 | `src/tools.rs` | toolsets, tokens, MCP (section 10) |
 | `src/api.rs` | local API (section 11) |
 | `src/confirm.rs` | `Confirm`, `InstallRequest`, `Answer` (section 12) |
-| `src/picked_folder.rs` | P16 fixed parent, root identity, checked operations, deletion and orphan recovery (6.12) |
+| `src/picked_folder.rs` | P16 fixed parent, root identity, checked operations, deletion and orphan recovery (6.13) |
 | `src/harness.rs` | `Harness` for contract tests (section 2.6) |
 | `src/bin/watane.rs` | the program (section 12.2) |
 | `src/bin/watane/scripted_openai.rs` | development CLI settings and lifetime of the scripted Responses child (19.9) |
@@ -1355,7 +1355,7 @@ interface picked-folder {
   read: func(path: string) -> result<list<u8>, error>;
   write: func(path: string, bytes: list<u8>) -> result<_, error>;
   remove: func(path: string) -> result<_, error>;
-  rename: func(from: string, to: string) -> result<_, error>;
+  rename: func(%from: string, to: string) -> result<_, error>;
 }
 ```
 

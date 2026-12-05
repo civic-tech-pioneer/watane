@@ -56,6 +56,8 @@ pub struct PlanEntry {
     pub providers: Vec<LocalName>,
     pub binds: Vec<Bind>,
     pub kept_state: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub kept_folder: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MissingProvider {
@@ -123,6 +125,10 @@ pub struct InstalledMod {
     pub grants: Vec<GrantState>,
     pub links: Vec<LinkView>,
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked_folder: Option<PathBuf>,
+    #[serde(skip)]
+    pub folder_binding: Option<crate::picked_folder::FolderBinding>,
     #[serde(default)]
     pub binds: Vec<Bind>,
     /// The consents the mod holds as an origin client (3.3, 19.7).
@@ -151,6 +157,12 @@ pub enum LinkKind {
     Subscribe,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct FolderOrphan {
+    pub identity: String,
+    pub binding: crate::picked_folder::FolderBinding,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Catalog {
     generation: u64,
@@ -166,6 +178,8 @@ pub(crate) struct Catalog {
     drop_counter: u64,
     pub components: BTreeMap<LocalName, std::sync::Arc<crate::runtime::Compiled>>,
     pub mods: Vec<InstalledMod>,
+    pub kept_folders: BTreeMap<String, crate::picked_folder::FolderBinding>,
+    pub orphan_folders: Vec<FolderOrphan>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -173,6 +187,10 @@ struct DiskCatalog {
     watane_installed: u32,
     generation: u64,
     mods: Vec<Record>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    kept_folders: BTreeMap<String, crate::picked_folder::FolderBinding>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    orphan_folders: Vec<FolderOrphan>,
 }
 #[derive(Serialize, Deserialize)]
 struct Record {
@@ -183,6 +201,8 @@ struct Record {
     enabled: bool,
     grants: Vec<GrantState>,
     links: Vec<LinkView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    folder_binding: Option<crate::picked_folder::FolderBinding>,
     #[serde(default)]
     binds: Vec<Bind>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -199,6 +219,7 @@ impl From<&InstalledMod> for Record {
             enabled: m.enabled,
             grants: m.grants.clone(),
             links: m.links.clone(),
+            folder_binding: m.folder_binding.clone(),
             binds: m.binds.clone(),
             consents: m.consents.clone(),
         }
@@ -242,6 +263,8 @@ fn view(m: &Mod, local: LocalName, package: PackageId) -> InstalledMod {
             .collect(),
         links: vec![],
         error: None,
+        picked_folder: None,
+        folder_binding: None,
         binds: vec![],
         consents: vec![],
     }
@@ -293,6 +316,8 @@ impl Catalog {
                 watane_installed: 1,
                 generation: 0,
                 mods: vec![],
+                kept_folders: BTreeMap::new(),
+                orphan_folders: Vec::new(),
             },
             Err(e) => return Err(e.into()),
         };
@@ -393,6 +418,8 @@ impl Catalog {
                     links: vec![],
                     binds: vec![],
                     consents: vec![],
+                    picked_folder: None,
+                    folder_binding: None,
                     error: Some(match result {
                         Err(e) => e.to_string(),
                         Ok(_) => "installed slug differs from identity".into(),
@@ -400,6 +427,11 @@ impl Catalog {
                 },
             };
             installed.identity = r.identity;
+            installed.folder_binding = r.folder_binding;
+            installed.picked_folder = installed
+                .folder_binding
+                .as_ref()
+                .map(|b| home.join("folders").join(&b.name));
             installed.publisher = publisher;
             installed.release = r.release;
             installed.enabled = r.enabled;
@@ -418,6 +450,8 @@ impl Catalog {
             drop_counter: 0,
             components,
             mods,
+            kept_folders: disk.kept_folders,
+            orphan_folders: disk.orphan_folders,
         };
         // A mod found on disk is an install too: without a number its calls would skip the check.
         for local in catalog
@@ -584,6 +618,8 @@ impl Catalog {
                 providers: vec![],
                 binds: vec![],
                 kept_state,
+                kept_folder: old.is_some_and(|m| m.folder_binding.is_some())
+                    || self.kept_folders.contains_key(&identity),
             });
             prepared.push(Prepared(staging, installed, unchanged, component));
         }
@@ -646,6 +682,7 @@ impl Catalog {
                     providers: vec![],
                     binds: vec![],
                     kept_state: false,
+                    kept_folder: m.folder_binding.is_some(),
                 });
                 prepared.push(Prepared(
                     Stage::new(home)?,
@@ -747,6 +784,9 @@ impl Catalog {
     ) -> Result<Vec<InstalledMod>, HostError> {
         self.validate(&plan, home)?;
         let mut gained_manage: Vec<LocalName> = vec![];
+        let mut kept_folders = self.kept_folders.clone();
+        let folder_store = crate::picked_folder::FolderStore::new(home)
+            .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
         for Prepared(_, installed, _, _) in &mut plan.prepared {
             let old = self.mods.iter().find(|m| m.identity == installed.identity);
             // Consents follow the record, like grants: kept across an update (3.3).
@@ -771,6 +811,25 @@ impl Catalog {
                     }
                 };
             }
+            installed.folder_binding = old
+                .and_then(|m| m.folder_binding.clone())
+                .or_else(|| kept_folders.remove(&installed.identity));
+            if installed.folder_binding.is_none()
+                && installed
+                    .grants
+                    .iter()
+                    .any(|g| g.grant == Grant::PickedFolder && g.granted)
+            {
+                installed.folder_binding = Some(
+                    folder_store
+                        .create()
+                        .map_err(|e| HostError::Internal(format!("create folder: {e:?}")))?,
+                );
+            }
+            installed.picked_folder = installed
+                .folder_binding
+                .as_ref()
+                .map(|b| home.join("folders").join(&b.name));
             // A mod that became a manager reaches no agent until a new consent (4.4, S68).
             let manages = |m: &InstalledMod| {
                 m.grants
@@ -826,6 +885,8 @@ impl Catalog {
                         watane_installed: 1,
                         generation: self.generation + 1,
                         mods: next.iter().map(Record::from).collect(),
+                        kept_folders: kept_folders.clone(),
+                        orphan_folders: self.orphan_folders.clone(),
                     },
                 )?;
             }
@@ -857,6 +918,7 @@ impl Catalog {
             }
         }
         self.mods = next;
+        self.kept_folders = kept_folders;
         if changed {
             self.generation += 1;
         }
@@ -888,6 +950,32 @@ impl Catalog {
         provider_order(&self.mods, &worlds)?;
         Ok(())
     }
+    pub fn retry_orphans(&mut self, home: &Path) {
+        let store = match crate::picked_folder::FolderStore::new(home) {
+            Ok(store) => store,
+            Err(error) => {
+                eprintln!("watane: cannot open folder parent for orphan retry: {error:?}");
+                return;
+            }
+        };
+        let before = self.orphan_folders.len();
+        self.orphan_folders.retain(|orphan| {
+            if let Err(error) = store.delete(&orphan.binding) {
+                eprintln!(
+                    "watane: cannot remove orphan folder for {}: {error:?}",
+                    orphan.identity
+                );
+                true
+            } else {
+                false
+            }
+        });
+        if self.orphan_folders.len() != before {
+            if let Err(error) = self.save(home) {
+                eprintln!("watane: cannot record folder orphan retry: {error}");
+            }
+        }
+    }
     pub fn save(&mut self, home: &Path) -> Result<(), HostError> {
         home::write_json(
             &home.join("installed.json"),
@@ -895,6 +983,8 @@ impl Catalog {
                 watane_installed: 1,
                 generation: self.generation + 1,
                 mods: self.mods.iter().map(Record::from).collect(),
+                kept_folders: self.kept_folders.clone(),
+                orphan_folders: self.orphan_folders.clone(),
             },
         )?;
         self.generation += 1;

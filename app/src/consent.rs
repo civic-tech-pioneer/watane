@@ -206,6 +206,8 @@ pub struct GrantLine {
     pub text: String,
     pub granted: bool,
     pub new: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked_folder: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }

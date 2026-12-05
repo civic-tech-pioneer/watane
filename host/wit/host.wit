@@ -40,7 +40,7 @@ interface picked-folder {
   read: func(path: string) -> result<list<u8>, error>;
   write: func(path: string, bytes: list<u8>) -> result<_, error>;
   remove: func(path: string) -> result<_, error>;
-  rename: func(from: string, to: string) -> result<_, error>;
+  rename: func(%from: string, to: string) -> result<_, error>;
 }
 
 /// Step 10: the management of mods (W35). Importing it is the grant

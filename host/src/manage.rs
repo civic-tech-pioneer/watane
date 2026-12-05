@@ -430,6 +430,12 @@ impl Host {
             }
             "request-grant" => {
                 let grant = grant()?;
+                if grant == Grant::PickedFolder {
+                    return Err(failure(
+                        "not_declared",
+                        "picked-folder requires the native give-back switch",
+                    ));
+                }
                 if declared(&grant)? {
                     return Err(failure("bad_request", format!("{grant} is granted")));
                 }

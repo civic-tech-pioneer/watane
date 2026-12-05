@@ -1,4 +1,4 @@
-//! Checked relative paths and per-root quota accounting for a host-made folder (TECHNICAL 6.12).
+//! Checked relative paths and per-root quota accounting for a host-made folder (TECHNICAL 6.13).
 
 /// Maximum aggregate bytes in ordinary files below one root.
 pub const MAX_BYTES: u64 = 256 << 20;
@@ -243,7 +243,11 @@ mod unix_store {
             let parent = self.parent()?;
             let stat =
                 fs::statat(&parent, &binding.name, AtFlags::SYMLINK_NOFOLLOW).map_err(map)?;
-            if stat.st_dev != binding.device || stat.st_ino != binding.inode {
+            if stat.st_dev != binding.device
+                || stat.st_ino != binding.inode
+                || stat.st_mode & 0o077 != 0
+                || stat.st_uid != rustix::process::geteuid().as_raw()
+            {
                 return Err(StoreError::OutsideRoot);
             }
             fs::unlinkat(&parent, &binding.name, AtFlags::REMOVEDIR).map_err(map)
@@ -362,8 +366,17 @@ mod unix_store {
             .map_err(map)?;
             for part in parts {
                 if create {
-                    match fs::mkdirat(&fd, *part, Mode::from_raw_mode(0o700)) {
-                        Ok(()) | Err(rustix::io::Errno::EXIST) => {}
+                    match fs::statat(&fd, *part, AtFlags::SYMLINK_NOFOLLOW) {
+                        Err(rustix::io::Errno::NOENT) => {
+                            if self.usage()?.entries >= MAX_ENTRIES {
+                                return Err(StoreError::TooLarge);
+                            }
+                            fs::mkdirat(&fd, *part, Mode::from_raw_mode(0o700)).map_err(map)?;
+                        }
+                        Ok(stat)
+                            if fs::FileType::from_raw_mode(stat.st_mode)
+                                == fs::FileType::Directory => {}
+                        Ok(_) => return Err(StoreError::OutsideRoot),
                         Err(e) => return Err(map(e)),
                     }
                 }
@@ -557,3 +570,295 @@ mod unix_store {
 }
 #[cfg(unix)]
 pub use unix_store::{FolderBinding, FolderRoot, FolderStore, StoreError};
+
+#[cfg(windows)]
+mod windows_store {
+    use super::{
+        FolderError, MAX_BYTES, MAX_DEPTH, MAX_ENTRIES, MAX_OPERATION_BYTES, Usage, components,
+    };
+    use std::fs;
+    use std::io::{Read, Write};
+    use std::path::{Path, PathBuf};
+    use watane_log_windows_fs as win;
+
+    #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+    pub struct FolderBinding {
+        pub name: String,
+        pub device: u64,
+        pub inode: u64,
+    }
+    #[derive(Debug)]
+    pub enum StoreError {
+        BadPath,
+        OutsideRoot,
+        NotFound,
+        NotRegular,
+        TooLarge,
+        Exists,
+        NotEmpty,
+        Io(std::io::Error),
+    }
+    impl From<FolderError> for StoreError {
+        fn from(error: FolderError) -> Self {
+            match error {
+                FolderError::BadPath => Self::BadPath,
+                FolderError::TooLarge => Self::TooLarge,
+            }
+        }
+    }
+    fn map(error: std::io::Error) -> StoreError {
+        match error.kind() {
+            std::io::ErrorKind::NotFound => StoreError::NotFound,
+            std::io::ErrorKind::AlreadyExists => StoreError::Exists,
+            std::io::ErrorKind::DirectoryNotEmpty => StoreError::NotEmpty,
+            _ => StoreError::Io(error),
+        }
+    }
+    #[derive(Debug)]
+    pub struct FolderStore {
+        parent: PathBuf,
+    }
+    impl FolderStore {
+        pub fn new(home: &Path) -> Result<Self, StoreError> {
+            let parent = home.join("folders");
+            if !parent.exists() {
+                win::create_dir(&parent).map_err(map)?;
+            }
+            win::private_dir(&parent).map_err(|_| StoreError::OutsideRoot)?;
+            Ok(Self { parent })
+        }
+        pub fn create(&self) -> Result<FolderBinding, StoreError> {
+            for _ in 0..8 {
+                let mut random = [0u8; 16];
+                getrandom::fill(&mut random)
+                    .map_err(|e| StoreError::Io(std::io::Error::other(e.to_string())))?;
+                let name: String = random.iter().map(|b| format!("{b:02x}")).collect();
+                let path = self.parent.join(&name);
+                match win::create_dir(&path) {
+                    Ok(()) => {
+                        let file = win::private_dir(&path).map_err(|_| StoreError::OutsideRoot)?;
+                        let (device, inode) = win::file_id(&file).map_err(map)?;
+                        return Ok(FolderBinding {
+                            name,
+                            device,
+                            inode,
+                        });
+                    }
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(map(e)),
+                }
+            }
+            Err(StoreError::Exists)
+        }
+        pub fn root(&self, binding: &FolderBinding) -> Result<FolderRoot, StoreError> {
+            if binding.name.len() != 32 || !binding.name.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(StoreError::OutsideRoot);
+            }
+            let path = self.parent.join(&binding.name);
+            let file = win::private_dir(&path).map_err(|_| StoreError::OutsideRoot)?;
+            if win::file_id(&file).map_err(map)? != (binding.device, binding.inode) {
+                return Err(StoreError::OutsideRoot);
+            }
+            Ok(FolderRoot { path })
+        }
+        pub fn delete(&self, binding: &FolderBinding) -> Result<(), StoreError> {
+            let root = self.root(binding)?;
+            root.purge()?;
+            self.root(binding)?;
+            fs::remove_dir(&root.path).map_err(map)
+        }
+    }
+    #[derive(Debug)]
+    pub struct FolderRoot {
+        path: PathBuf,
+    }
+    impl FolderRoot {
+        fn checked(
+            &self,
+            path: &str,
+            list_root: bool,
+            create: bool,
+        ) -> Result<PathBuf, StoreError> {
+            let parts = components(path, list_root)?;
+            let mut current = self.path.clone();
+            for (index, part) in parts.iter().enumerate() {
+                current.push(part);
+                if index + 1 == parts.len() {
+                    break;
+                }
+                if create && !current.exists() {
+                    win::create_dir(&current).map_err(map)?;
+                }
+                let file = win::open_path(&current, false).map_err(map)?;
+                if !matches!(win::kind(&file).map_err(map)?, win::FileKind::Directory) {
+                    return Err(StoreError::OutsideRoot);
+                }
+                win::check_owner_only(&file).map_err(|_| StoreError::OutsideRoot)?;
+            }
+            Ok(current)
+        }
+        fn regular(path: &Path) -> Result<fs::File, StoreError> {
+            let file = win::open_path(path, false).map_err(map)?;
+            if !matches!(
+                win::kind(&file).map_err(map)?,
+                win::FileKind::Regular { links: 1 }
+            ) {
+                return Err(StoreError::NotRegular);
+            }
+            Ok(file)
+        }
+        pub fn read(&self, path: &str) -> Result<Vec<u8>, StoreError> {
+            let path = self.checked(path, false, false)?;
+            let mut file = Self::regular(&path)?;
+            if file.metadata().map_err(map)?.len() > MAX_OPERATION_BYTES as u64 {
+                return Err(StoreError::TooLarge);
+            }
+            let mut bytes = Vec::new();
+            file.take((MAX_OPERATION_BYTES + 1) as u64)
+                .read_to_end(&mut bytes)
+                .map_err(map)?;
+            if bytes.len() > MAX_OPERATION_BYTES {
+                return Err(StoreError::TooLarge);
+            }
+            Ok(bytes)
+        }
+        pub fn list(&self, path: &str) -> Result<Vec<String>, StoreError> {
+            let path = self.checked(path, true, false)?;
+            let file = win::open_path(&path, false).map_err(map)?;
+            if !matches!(win::kind(&file).map_err(map)?, win::FileKind::Directory) {
+                return Err(StoreError::NotRegular);
+            }
+            let mut names = Vec::new();
+            let mut bytes = 0;
+            for entry in fs::read_dir(path).map_err(map)? {
+                let name = entry
+                    .map_err(map)?
+                    .file_name()
+                    .into_string()
+                    .map_err(|_| StoreError::NotRegular)?;
+                bytes += name.len();
+                if bytes > MAX_OPERATION_BYTES || names.len() >= MAX_ENTRIES as usize {
+                    return Err(StoreError::TooLarge);
+                }
+                names.push(name);
+            }
+            names.sort();
+            Ok(names)
+        }
+        fn usage(&self) -> Result<Usage, StoreError> {
+            let mut usage = Usage::default();
+            let mut stack = vec![(self.path.clone(), 0)];
+            while let Some((dir, depth)) = stack.pop() {
+                for entry in fs::read_dir(dir).map_err(map)? {
+                    let path = entry.map_err(map)?.path();
+                    usage.entries += 1;
+                    if usage.entries > MAX_ENTRIES {
+                        return Err(StoreError::TooLarge);
+                    }
+                    let file = win::open_path(&path, false).map_err(map)?;
+                    match win::kind(&file).map_err(map)? {
+                        win::FileKind::Directory if depth < MAX_DEPTH => {
+                            stack.push((path, depth + 1))
+                        }
+                        win::FileKind::Regular { links: 1 } => {
+                            usage.bytes = usage
+                                .bytes
+                                .checked_add(file.metadata().map_err(map)?.len())
+                                .ok_or(StoreError::TooLarge)?;
+                            if usage.bytes > MAX_BYTES {
+                                return Err(StoreError::TooLarge);
+                            }
+                        }
+                        _ => return Err(StoreError::NotRegular),
+                    }
+                }
+            }
+            Ok(usage)
+        }
+        pub fn write(&self, path: &str, bytes: &[u8]) -> Result<(), StoreError> {
+            if bytes.len() > MAX_OPERATION_BYTES {
+                return Err(StoreError::TooLarge);
+            }
+            let path = self.checked(path, false, true)?;
+            let (old, added) = match Self::regular(&path) {
+                Ok(file) => (file.metadata().map_err(map)?.len(), 0),
+                Err(StoreError::NotFound) => (0, 1),
+                Err(error) => return Err(error),
+            };
+            self.usage()?.replacing(old, bytes.len() as u64, added)?;
+            let mut random = [0u8; 16];
+            getrandom::fill(&mut random)
+                .map_err(|e| StoreError::Io(std::io::Error::other(e.to_string())))?;
+            let temp = path.with_file_name(format!(
+                ".{}",
+                random
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<String>()
+            ));
+            let mut file = win::create_file(&temp).map_err(map)?;
+            let result = file.write_all(bytes).map_err(map);
+            drop(file);
+            if result.is_ok() {
+                win::publish(&temp, &path, true).map_err(map)?;
+            } else {
+                let _ = fs::remove_file(&temp);
+            }
+            result
+        }
+        pub fn remove(&self, path: &str) -> Result<(), StoreError> {
+            let path = self.checked(path, false, false)?;
+            let file = win::open_path(&path, false).map_err(map)?;
+            match win::kind(&file).map_err(map)? {
+                win::FileKind::Directory => fs::remove_dir(path).map_err(map),
+                win::FileKind::Regular { links: 1 } => fs::remove_file(path).map_err(map),
+                _ => Err(StoreError::NotRegular),
+            }
+        }
+        pub fn rename(&self, from: &str, to: &str) -> Result<(), StoreError> {
+            let src = self.checked(from, false, false)?;
+            let dst = self.checked(to, false, false)?;
+            let file = win::open_path(&src, false).map_err(map)?;
+            if !matches!(
+                win::kind(&file).map_err(map)?,
+                win::FileKind::Directory | win::FileKind::Regular { links: 1 }
+            ) {
+                return Err(StoreError::NotRegular);
+            }
+            if dst.exists() {
+                return Err(StoreError::Exists);
+            }
+            fs::rename(src, dst).map_err(map)
+        }
+        fn purge(&self) -> Result<(), StoreError> {
+            let mut stack = vec![(self.path.clone(), false, 0)];
+            while let Some((dir, done, depth)) = stack.pop() {
+                if done {
+                    if dir != self.path {
+                        fs::remove_dir(dir).map_err(map)?;
+                    }
+                    continue;
+                }
+                if depth > MAX_DEPTH {
+                    return Err(StoreError::TooLarge);
+                }
+                stack.push((dir.clone(), true, depth));
+                for entry in fs::read_dir(&dir).map_err(map)? {
+                    let path = entry.map_err(map)?.path();
+                    let file = win::open_path(&path, false).map_err(map)?;
+                    match win::kind(&file).map_err(map)? {
+                        win::FileKind::Directory => stack.push((path, false, depth + 1)),
+                        win::FileKind::Regular { links: 1 } => {
+                            fs::remove_file(path).map_err(map)?
+                        }
+                        win::FileKind::ReparsePoint => fs::remove_file(path).map_err(map)?,
+                        _ => return Err(StoreError::NotRegular),
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+}
+#[cfg(windows)]
+pub use windows_store::{FolderBinding, FolderRoot, FolderStore, StoreError};

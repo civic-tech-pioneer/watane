@@ -1,4 +1,4 @@
-//! Isolated folder path and quota checks before S390-dependent runtime wiring (TECHNICAL 6.12).
+//! Isolated folder path and quota checks before S390-dependent runtime wiring (TECHNICAL 6.13).
 
 use watane_host::picked_folder::*;
 
@@ -106,4 +106,34 @@ fn rename_remove_and_delete_do_not_follow_links() {
     store.delete(&binding).unwrap();
     assert!(!home.path().join("folders").join(&binding.name).exists());
     assert!(home.path().join("folders").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn full_root_byte_and_entry_quota_refuse_new_writes() {
+    use std::fs::OpenOptions;
+    let home = tempfile::tempdir().unwrap();
+    let store = FolderStore::new(home.path()).unwrap();
+    let binding = store.create().unwrap();
+    let root = store.root(&binding).unwrap();
+    let dir = home.path().join("folders").join(&binding.name);
+    OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(dir.join("large"))
+        .unwrap()
+        .set_len(MAX_BYTES)
+        .unwrap();
+    assert!(matches!(
+        root.write("small", b"x"),
+        Err(StoreError::TooLarge)
+    ));
+    std::fs::remove_file(dir.join("large")).unwrap();
+    for i in 0..MAX_ENTRIES {
+        std::fs::File::create(dir.join(format!("entry-{i}"))).unwrap();
+    }
+    assert!(matches!(
+        root.write("extra", b""),
+        Err(StoreError::TooLarge)
+    ));
 }

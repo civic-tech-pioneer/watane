@@ -109,10 +109,11 @@ try {
           const label = document.createElement('label');
           const input = document.createElement('input');
           input.type = 'checkbox';
-          input.checked = true;
+          input.checked = grant.kind !== 'picked-folder' || (!grant.new && !grant.kept);
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
           section.append(label);
+          if (grant.kind === 'picked-folder') text(section, 'p', grant.kept ? 'Your folder and its files were kept from before. Allowing this mod brings them back.' : 'Watane will make a new empty folder for this mod.');
           grants.push({input, local: mod.local, key: grant.key});
         }
         for (const provider of mod.uses) text(section, 'p', `uses ${provider}`);

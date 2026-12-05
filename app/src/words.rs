@@ -237,6 +237,7 @@ pub fn grant_line_bound(
         text,
         granted,
         new,
+        picked_folder: None,
         kept: false,
     }
 }
