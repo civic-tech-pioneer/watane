@@ -9,6 +9,7 @@ fn fixture(name: &str) -> PathBuf {
 
 #[test]
 fn ac4_hello_page_only_pkg_f_1() {
+    // PKG-F-1 (part): checks an all-empty hello, not non-empty calls or subscriptions.
     let dir = fixture("hello");
     let m = Mod::read(&dir).unwrap();
     assert_eq!(m.dir(), dir);
@@ -85,7 +86,7 @@ fn ac3_rules_fixtures_pkg_f_8() {
 
 #[test]
 fn ac3_grants_from_world_pkg_f_5_pkg_f_16() {
-    // PKG-F-16 (part): does not check the provider publisher and slug text in deps.json.
+    // PKG-F-16 (part): checks local provider slug in deps.json, not a published provider.
 
     let reading = Mod::read(&fixture("reading-list")).unwrap();
     assert_eq!(reading.slug().as_str(), "reading-list");

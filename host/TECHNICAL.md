@@ -25,9 +25,9 @@ path = "src/bin/watane.rs"
 [dependencies]
 watane-pkg = { path = "../pkg" }
 watane-log = { path = "../log" }            # added in stage 8 (section 15)
-wasmtime = "48.0.10"                          # LTS line; default features
-wasmtime-wasi = "48.0.10"
-wasmtime-wasi-http = "48.0.10"
+wasmtime = "48.0.11"                          # LTS line; default features
+wasmtime-wasi = "48.0.11"
+wasmtime-wasi-http = "48.0.11"
 wit-parser = "0.254.2"                       # doc comments; version already resolved in Cargo.lock
 axum = "0.8.9"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
@@ -2148,7 +2148,7 @@ joins with revoke; FUNCTIONAL S5 waits for that step. Undeclared imports
 fail installation.
 The engine also sets `wasm_threads(false)`: Wasmtime's resource limiter
 cannot bound shared memories. No accepted linear memory bypasses the limiter.
-The added runtime dependencies are wasmtime and wasmtime-wasi 48.0.8,
+The added runtime dependencies are wasmtime and wasmtime-wasi 48.0.11,
 redb 4.5 for state, and blake3 1.8 for state identity keys.
 State opens lazily on the first logic call, or at open when its database
 already exists, so an empty page-only home needs no state directory.

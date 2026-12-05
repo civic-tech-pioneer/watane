@@ -53,3 +53,5 @@ word for word. Follow their intent, and do not ask whether to.
 - A sibling offers another signature: adapt the call; update section 10.
 - A design question (a new kind, a new site file, a new wire form): decide
   it as "Reading the specs" says, record it in section 12, and go on.
+
+Find a pinned requirement by translating `DIST-F-10` to `dist_f_10`: `cargo test --test it -- --list | rg 'dist_f_10(_|:|$)'`; run the full listed name with `--include-ignored --exact`.
