@@ -5,13 +5,17 @@ use std::path::Path;
 fn deps(lock: &toml::Value, name: &str, version: &str) -> Vec<String> {
     lock["package"]
         .as_array()
-        .unwrap()
+        .expect("package is an array")
         .iter()
         .find(|p| p["name"].as_str() == Some(name) && p["version"].as_str() == Some(version))
         .unwrap_or_else(|| panic!("{name} {version} is not in Cargo.lock"))
         .get("dependencies")
         .and_then(|d| d.as_array())
-        .map(|d| d.iter().map(|v| v.as_str().unwrap().to_string()).collect())
+        .map(|d| {
+            d.iter()
+                .map(|v| v.as_str().expect("dependency is a string").to_string())
+                .collect()
+        })
         .unwrap_or_default()
 }
 
