@@ -398,6 +398,37 @@ mod fake {
         assert_eq!(requests, 1, "a failed pipeline sends no request");
     }
     #[test]
+    fn uncovered_function_warning_reaches_install() {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let (_host, _) = start(home.path(), "--home");
+        let dir = root.path().join("ratings");
+        let from = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings");
+        for file in [
+            "mod.toml",
+            "logic.wasm",
+            "ui/index.html",
+            "ui/app.js",
+            "wit/world.wit",
+        ] {
+            fs::create_dir_all(dir.join(file).parent().unwrap()).unwrap();
+            fs::copy(from.join(file), dir.join(file)).unwrap();
+        }
+        let host = "wit/deps/watane-host/host.wit";
+        fs::create_dir_all(dir.join(host).parent().unwrap()).unwrap();
+        fs::copy(from.join(host), dir.join(host)).unwrap();
+        fs::create_dir(dir.join("tests")).unwrap();
+        fs::write(
+            dir.join("tests/a.json"),
+            r#"{"steps":[{"call":"api.get","returns":0}]}"#,
+        )
+        .unwrap();
+        let (code, value) = install(&dir, home.path());
+        assert_eq!(code, 0, "{value}");
+        assert_eq!(value["warnings"][0]["code"], "test.uncovered", "{value}");
+        assert_eq!(value["warnings"].as_array().unwrap().len(), 1, "{value}");
+    }
+    #[test]
     #[ignore = "slow: builds and tests two dependent Rust mods before installing them"]
     fn ac4_provider_order_result_and_failed_pipeline_dev_f_33() {
         // DEV-F-33 (part): checks that the mod and its local provider are sent in provider

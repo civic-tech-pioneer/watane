@@ -21,7 +21,7 @@ fn run_contract(
     Vec<watane_dev::outcome::Problem>,
 > {
     watane_dev::contract::contract_tests(dir, slug).map(|(report, mut problems)| {
-        problems.retain(|p| p.code.class() != watane_dev::outcome::Class::Warning);
+        problems.retain(|p| p.code != watane_dev::outcome::Code::TestUncovered);
         (report, problems)
     })
 }
@@ -95,6 +95,8 @@ fn ac1_template_counts_and_component_export() {
     assert_eq!(v["result"]["contract"]["files"], 1);
     assert_eq!(v["result"]["contract"]["failed"], 0);
     assert_eq!(v["result"]["unit"]["passed"], units);
+    // The template's contract calls every function it exports (DEV-F-24).
+    assert_eq!(v["warnings"], json!([]), "{v}");
     let engine = wasmtime::Engine::default();
     let component =
         wasmtime::component::Component::from_file(&engine, f.dir.join("logic.wasm")).unwrap();

@@ -1173,6 +1173,25 @@ mod tests {
         let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
         assert_eq!(problems.len(), 1, "{problems:?}");
         assert_eq!(problems[0].code, Code::TestContractFile);
+        // A fake of a function its interface does not have: the file is not run.
+        fs::write(
+            temp.path().join("tests/b.json"),
+            r#"{"fakes":{"mods:ratings/changes":{"nope":null}},"steps":[{"call":"api.add","returns":1}]}"#,
+        )
+        .unwrap();
+        let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].code, Code::TestContractFile);
+        // The harness cannot open (the world no longer imports what logic.wasm imports).
+        fs::remove_file(temp.path().join("tests/b.json")).unwrap();
+        let world = temp.path().join("wit/world.wit");
+        let text = fs::read_to_string(&world).unwrap();
+        fs::write(&world, text.replace("  import changes;\n", "")).unwrap();
+        let (_, problems) = contract_tests(temp.path(), &"ratings".parse().unwrap()).unwrap();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].code, Code::TestContract);
+        fs::write(&world, text).unwrap();
+        fs::write(temp.path().join("tests/b.json"), "{").unwrap();
         // No readable logic.wasm: no warning either.
         fs::remove_file(temp.path().join("tests/b.json")).unwrap();
         fs::remove_file(temp.path().join("logic.wasm")).unwrap();
