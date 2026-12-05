@@ -140,24 +140,24 @@ fn ac4_own_listing_refuse_and_requests_dist_f_5_dist_f_7_dist_f_46() {
     // of its statement (for an unlist, also the listing it ends); the other kinds are checked
     // in own.rs.
     for request in &requests[1..] {
-        assert_eq!(request.channel, ivy.identity().unwrap());
+        assert_eq!(request.channel(), ivy.identity().unwrap());
     }
     assert_eq!(
-        requests[1].statement,
+        requests[1].statement(),
         Statement::List(Listing {
             link: link.clone(),
             note: "books".into()
         })
     );
     assert_eq!(
-        requests[2].statement,
+        requests[2].statement(),
         Statement::Include(Listing {
             link: channel.clone(),
             note: "".into()
         })
     );
     assert_eq!(
-        requests[3].statement,
+        requests[3].statement(),
         Statement::Unlist {
             entry: listed.id(),
             listing: Listing {
@@ -281,7 +281,7 @@ fn ac4_own_listing_invalid_before_confirm_dist_f_46_dist_f_47() {
     let ended_include = ivy.unlist(&inc.id()).unwrap();
     assert_eq!(ended_include.kind(), "unlist");
     assert_eq!(
-        confirm.requests.lock().unwrap()[1].statement,
+        confirm.requests.lock().unwrap()[1].statement(),
         Statement::Unlist {
             entry: inc.id(),
             listing: Listing {

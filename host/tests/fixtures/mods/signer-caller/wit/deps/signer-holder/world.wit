@@ -1,0 +1,3 @@
+package mods:signer-holder@0.1.0;
+interface api { key: func() -> string; sign: func(purpose: string, bytes: list<u8>) -> string; spin: func(); }
+world signer-holder { import watane:host/identity-sign@0.1.0; export api; }

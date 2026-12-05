@@ -55,3 +55,9 @@ builds the template in two folders with two caches and compares the bytes. A com
 `manager/` is a copy of the host's `manager` fixture (`../../../host/tests/fixtures/mods/manager`, rebuild
 with `../../../host/tests/fixtures/build.sh`), with its committed `logic.wasm`. The slow test
 `serve::ac1_s205_a_...` installs it into a running preview and calls `api.disable` from its page origin.
+
+# Signer fixture (S390-4)
+
+`signer-holder/` is a copy of the host's `signer-holder` fixture (`../../../host/tests/fixtures/mods/signer-holder`, rebuild
+with `../../../host/tests/fixtures/build.sh`), with its committed `logic.wasm`. It imports `watane:host/identity-sign` and
+exports `api.key` and `api.sign`. `p17::p17_preview_no_real_identity` runs it in the contract host.

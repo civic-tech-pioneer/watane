@@ -20,6 +20,7 @@ pub use confirm::{
 };
 mod harness;
 mod home;
+mod identity_sign;
 mod manage;
 mod pages;
 mod runtime;
@@ -38,6 +39,7 @@ pub use catalog::{
 pub use error::{CallCode, CallError, HostError, Limit, VerifyCheck};
 pub use harness::{EventRecord, Fakes, Harness, ManageRecord, Outcome, RequestRecord};
 pub use home::{LocalName, RunInfo, default_home};
+pub use identity_sign::{IdentitySignAsk, IdentitySignError, IdentitySignResult, IdentitySigner};
 use serde::{Deserialize, Serialize};
 pub use server::Served;
 use std::path::{Path, PathBuf};
@@ -112,6 +114,8 @@ pub struct Host {
     /// A preview only: the program run in place of `claude` (19.9).
     fake_claude: Mutex<Option<PathBuf>>,
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
+    /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
+    fake_identity_asks: Mutex<Vec<IdentitySignAsk>>,
     /// The handles of `agent-tools` (19.5).
     handles: Arc<agent::tools::Handles>,
     /// The live streams of `https-stream` (19.4).
@@ -192,6 +196,7 @@ impl Host {
             agent_gate: agent::tools::AgentGate::default(),
             fake_claude: Mutex::new(None),
             followed_keys_fixture: Mutex::new(None),
+            fake_identity_asks: Mutex::new(Vec::new()),
             tools: Mutex::new(tools),
             bus: bus::PageBus::new(1024),
             state,

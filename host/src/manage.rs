@@ -98,6 +98,7 @@ pub(crate) fn grant_json(grant: &Grant) -> Value {
         Grant::ClaudeCode => json!("claude-code"),
         Grant::ClaudeCodeShell => json!("claude-code-shell"),
         Grant::FollowedKeys => json!("followed-keys"),
+        Grant::IdentitySign => json!("identity-sign"),
         Grant::Http { host } => json!({"http": host.as_str()}),
         Grant::Call {
             interface,
@@ -132,6 +133,7 @@ fn grant_from(value: &Value) -> Result<Grant, String> {
         Value::String(s) if s == "claude-code" => Ok(Grant::ClaudeCode),
         Value::String(s) if s == "claude-code-shell" => Ok(Grant::ClaudeCodeShell),
         Value::String(s) if s == "followed-keys" => Ok(Grant::FollowedKeys),
+        Value::String(s) if s == "identity-sign" => Ok(Grant::IdentitySign),
         Value::Object(map) if map.len() == 1 => {
             let (case, payload) = map
                 .iter()
@@ -640,6 +642,13 @@ mod tests {
     use super::*;
     use crate::{Limits, Mode};
     use std::path::Path;
+
+    /// S390-2 AC5: the manage JSON of the P17 grant, both ways, by a literal.
+    #[test]
+    fn identity_sign_grant_json_both_ways() {
+        assert_eq!(grant_json(&Grant::IdentitySign), json!("identity-sign"));
+        assert_eq!(grant_from(&json!("identity-sign")), Ok(Grant::IdentitySign));
+    }
 
     /// Q24's rule in 6.10: the grant is checked again before each effect,
     /// so effects queued after the manager withdrew its own `Manage` drop.

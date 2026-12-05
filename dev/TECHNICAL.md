@@ -1445,6 +1445,8 @@ The fixture and `--stop` are mutually exclusive. In home mode `--followed-keys` 
 
 P16: `serve --followed-keys-fixture <file>` takes a local UTF-8 JSON file, passes its absolute path as `--followed-keys <file>` to `watane --preview`, and starts a fixture-only `FollowedKeySource` through `Host::set_followed_keys_fixture`. The array contains `{key, location?, compromised}`; absent fixture means `[]`, not `no-app`. Bad JSON, duplicate keys or a missing file is `preview.followed_keys_fixture` before serving. The fixture file is read again on a preview restart; it is not copied into the preview home. Network grants still make real requests to declared hosts.
 
+P17: a mod that imports `watane:host/identity-sign` reaches no real identity in a preview, in `test` or in `serve`: with no fake both functions give `no-identity`, even when `WATANE_HOME` holds one, and only a fake of the contract file (`own-public-key`, `sign`; host 2.6) gives a signature. The fixture `tests/fixtures/signer-holder` is a copy of the host fixture of that name; `tests/it/p17.rs` pins both cases.
+
 ### 9.1 Finding programs and hosts
 
 - **The program `watane`**: `WATANE_BIN` (if set and missing:

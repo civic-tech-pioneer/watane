@@ -404,6 +404,8 @@ impl Harness {
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
     /// Invoke a subscription export as mod:<provider slug>, using its short interface name.
     pub fn deliver(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
+    /// P17: the asks that the `identity-sign` fake received, in call order.
+    pub fn identity_sign_asks(&self) -> Vec<IdentitySignAsk>;
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome { pub value: Value, pub events: Vec<EventRecord>, pub manages: Vec<ManageRecord> /* step 10 */,
@@ -419,6 +421,7 @@ pub struct RequestRecord { pub function: String, pub args: Value /* object by na
 ```
 
 P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
+P17: a `watane:host/identity-sign` fake maps `own-public-key` to `{"ok":"<key>"}` and `sign` to `{"ok":{"asker":"<transport identity>","signature":[<64 u8 values>]}}`; either function may also give `{"err":"<e>"}` for any value of the 6.12 `error` enum. No fake means `no-identity` for both. The fake receives the transport-derived asker, exact purpose and bytes; it never opens app or log.
 
 `Harness` is `Send`; `call` can run on any thread. Each `open` creates a
 directory with a random name under `std::env::temp_dir()` using `getrandom`,
@@ -843,6 +846,7 @@ component against `mod.world()`. Allowed imports:
 - `watane:host/state@0.1.0` only if `world().storage`; `watane:host/caller@0.1.0`;
   `watane:host/manage@0.1.0` only if `world().manage` (step 10);
   `watane:host/followed-keys@0.1.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
+  `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
 - an interface in `world().events` whose functions each return nothing
   (an event) or a `list` (a collect, step 9; pkg 4.5);
 - an interface in `world().calls`;
@@ -895,6 +899,20 @@ holds a `Weak` of the host and stops when the host drops. Each store sets
 else `Ok(UpdateDeadline::Continue(1))`. A nested store uses the same
 deadline.
 
+Consent wait (P17). A host import that waits for the person (only `sign` of
+6.12) runs its whole call into the app source inside a `ConsentWaitGuard`:
+the wait for dist's own mutex, the time queued behind earlier app requests
+and the open prompt, with no cap of its own (the app answers Deny after
+W19's 600 s for each prompt). When the guard ends, on any answer, error or
+panic, it adds the elapsed time to the chain deadline and to every store's
+copy of it in the chain (the top-level store, each nested call store and
+each collect subscriber store), before Wasm resumes. The epoch callback,
+`lock_until` and the post-call deadline check read the adjusted deadline.
+Fuel and memory limits are unchanged. Cost: the mod's call mutex (6.6) and
+dist's own mutex stay held during the wait, so another call into that mod,
+and its removal, fail with `limit`/`time` on their own clock, and own-identity
+operations of dist wait (spec TECHNICAL 6, P17 "Not protected").
+
 ### 6.4 Host interfaces and the linker
 
 `wit/host.wit`:
@@ -927,7 +945,7 @@ interface caller {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -988,6 +1006,7 @@ The linker of a mod is built once per registry and kept as an
 | step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
 | `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
+| `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
 | outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
 | in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
 | call import | `func_new`: nested call (6.6) |
@@ -1042,7 +1061,9 @@ nested calls:
    order and cannot deadlock. Calls into the same installed mod instance are
    serialized through return and state commit, including page calls and
    subscription deliveries. A second call cannot enter while the instance
-   mutex is held. The lock wait counts against the caller's wall-time limit.
+   mutex is held. The lock wait counts against the caller's wall-time limit;
+   while the holder is in a P17 consent wait (6.3) its mutex stays held, and the
+   waiter's own clock keeps running.
    `src/runtime/mod.rs::tests::ac6_wall_time_bounds_waiting_for_the_mod_lock`
    pins the bounded wait; `tests/it/program/events.rs::ac1_validator_concurrent_commits_keep_page_order`
    pins page order through the state commits. Mod makers can rely on a load,
@@ -1260,6 +1281,53 @@ interface followed-keys {
 `FollowedKeySource: Send + Sync + 'static` has `fn list(&self) -> Result<Vec<FollowedKey>, FollowedKeyError>`. `FollowedKey` has `key: String`, `location: Option<String>`, and `compromised: bool`; `FollowedKeyError` is `Unavailable`. `Confirm::followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>>` delivers the app source; `None` maps to WIT `no-app`, and `Unavailable` maps to `unavailable`. The preview source is internal to host. A failed second grant check after taking a snapshot fails the whole call with `not_granted`; it never returns the snapshot. The linker handles this import with a live grant check before and after the source call.
 
 App supplies `FollowedKeySource` over `Dist::followed()`: sorted `(ChannelView.channel.to_string(), ChannelView.base, matches!(ChannelView.status, Status::Compromised { .. }))` for records with `followed == true`, including `follow_derived`. Exclude own identity and non-followed index/listing records. A missing base yields `location: none`; a compromised record remains visible. Do not fetch a channel. Check the live `FollowedKeys` grant before and after the snapshot. No app yields `no-app`; an empty list yields `[]`. In preview mode a fixture source returns `[]` by default, even with no app. An ungranted import uses the W9 stub and fails the whole call with `not_granted`.
+
+### 6.12 Identity signing (P17, proposed)
+
+`watane:host/identity-sign@0.1.0` has `own-public-key() -> result<string, error>` and `sign(purpose: string, bytes: list<u8>) -> result<signed, error>` where `signed` is `record { asker: string, signature: list<u8> }`. Errors are `no-app`, `no-identity`, `own-head-unconfirmed`, `compromised`, `refused`, `unavailable`, `invalid-request`. Key is 52-character z-base-32; signature is 64 raw Ed25519 bytes. Purpose is 1–64 printable ASCII bytes from `A-Z a-z 0-9 . _ - /`, with no empty slash component or leading/trailing slash; payload is at most 65,536 bytes. A zero-length payload is valid. Invalid input fails before asking.
+
+The W9 stub fails an ungranted import with `not_granted`. The host checks `IdentitySign` before asking and gives the source a `still_granted` callback that dist calls before the prompt and again after yes. `still_granted` is true when the registry holds an enabled mod under the caller's local name, with the same asker identity, that holds `IdentitySign`. A removal and reinstall under the same local name during a prompt passes it (accepted: the signature returns only to the old call). The host obtains the asker identity, the installed name, the origin and the origin client from the call transport and the catalog, never from mod arguments. `name` is the installed local name; `origin` is the publisher key for a release and `local` for a folder mod. The whole `IdentitySigner::sign` call runs inside the consent wait of 6.3 (`ConsentWaitGuard`), so a yes at any time, after a wait for dist's mutex or behind other prompts included, returns the signed result to the guest, and a nested caller or collector of the signer returns it too; after denial or timeout the import returns `refused`. No signature is made on a timeout or denied answer. A later guest trap can still discard its own return value, but the wait itself never turns an approved signature into `limit/time`. `own-public-key` takes no guard: it waits for no person.
+
+`IdentitySignAsk` and `IdentitySignError` are owned here; app 9.2 maps the ask to dist 3's `ModSignRequest`, and dist 5.1.1 owns its confirm and grant recheck. The host interface is:
+
+```rust
+pub struct IdentitySignAsk {
+    pub asker: String,         // installed <publisher>/<slug> or local/<slug> from transport
+    pub name: String,          // installed local name from the catalog
+    pub origin: String,        // publisher key of a release, or `local`; from the catalog, never a mod argument
+    pub origin_client: Option<String>, // Some(origin client) only when an agent tool started the chain (19.5); None for a page, a mod call or a firing
+    pub purpose: String,
+    pub bytes: Vec<u8>,
+}
+pub struct IdentitySignResult { pub asker: String, pub signature: [u8; 64] }
+pub enum IdentitySignError {
+    NoIdentity, OwnHeadUnconfirmed, Compromised, Refused, Unavailable,
+    InvalidRequest, IdentityChanged, NotGranted,
+}
+pub trait IdentitySigner: Send + Sync + 'static {
+    fn public_key(&self, asker: &str) -> Result<String, IdentitySignError>;
+    fn sign(&self, ask: IdentitySignAsk, still_granted: Arc<dyn Fn() -> bool + Send + Sync>)
+        -> Result<IdentitySignResult, IdentitySignError>;
+}
+// Confirm::identity_signer() -> Option<Arc<dyn IdentitySigner>>.
+```
+
+App 9.2 implements this trait in process; the host calls it on the calling thread of the chain, and the callback is `Send + Sync` so the app may also move it to a blocking thread. `None` source maps to WIT `no-app`; preview maps to `no-identity`. The app maps dist 3.1 errors to the host-owned error; the host maps that error to WIT:
+
+| Dist error | `IdentitySignError` | WIT result |
+|---|---|---|
+| `NoIdentity` or log `NoIdentity` | `NoIdentity` | `no-identity` |
+| `OwnHeadUnconfirmed` or log equivalent | `OwnHeadUnconfirmed` | `own-head-unconfirmed` |
+| `Compromised` or log equivalent | `Compromised` | `compromised` |
+| `Refused` | `Refused` | `refused` |
+| `InvalidModSign` or log `InvalidModSign` | `InvalidRequest` | `invalid-request` |
+| `NotGranted` | `NotGranted` | whole call `not_granted` (W9) |
+| `IdentityChanged` or log `IdentityChanged` | `IdentityChanged` | `unavailable` |
+| other log, I/O or app failure | `Unavailable` | `unavailable` |
+
+The WIT `signed` record returns the exact transport-derived asker and signature. Host interprets no statement and verifies nothing. In Harness only an explicit fake can succeed; host 2.6 owns the fake shape.
+
+P17 build stage: after pkg adds `IdentitySign`, add the WIT import, linker row, signer source and explicit Harness fake. `host::p17_two_fixture_contract` uses `signer-holder` and `signer-bystander`: only the holder reads the key, refusal makes no signature, yes makes one strict-verifying signature for exact asker, purpose and bytes, and withdrawal during the ask refuses. It also pins the consent wait of 6.3: a signer that first blocks 12 s (as on dist's mutex) and then approves after 1 s still returns `{"ok":{"asker":"local/signer-holder","signature":[...64]}}`; a denial after 11 s returns `refused`; a caller mod that calls the holder, which signs after 12 s, returns the holder's `signed`; a collect subscriber that signs after 12 s is in the collector's list.
 
 ## 7. State
 

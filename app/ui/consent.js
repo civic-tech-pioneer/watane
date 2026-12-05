@@ -69,7 +69,7 @@ try {
   if (view) {
     document.querySelector('.mark').textContent = view.mark;
     const request = view.request;
-    document.querySelector('h1').textContent = request.kind === 'agent' ? view.title : request.kind === 'read' ? `${request.asked_by.name} asks to read ${request.link}` : request.kind === 'manage' ? manageTitle(request) : request.kind === 'install' ? (request.mods.length === 1 ? (request.mods[0].replaces ? `Update ${request.mods[0].name} to ${request.mods[0].version}` : `Install ${request.mods[0].name}`) : `Install ${request.mods.length} mods`) : request.kind === 'pick' ? `Choose a mod for ${request.consumer}` : request.kind === 'join' ? 'Pair a machine' : request.kind === 'reach' ? (request.what === 'relay' ? 'Use a relay' : 'Turn on the DHT') : signTitle(request.statement);
+    document.querySelector('h1').textContent = request.kind === 'agent' ? view.title : request.kind === 'read' ? `${request.asked_by.name} asks to read ${request.link}` : request.kind === 'manage' ? manageTitle(request) : request.kind === 'install' ? (request.mods.length === 1 ? (request.mods[0].replaces ? `Update ${request.mods[0].name} to ${request.mods[0].version}` : `Install ${request.mods[0].name}`) : `Install ${request.mods.length} mods`) : request.kind === 'pick' ? `Choose a mod for ${request.consumer}` : request.kind === 'join' ? 'Pair a machine' : request.kind === 'mod_sign' ? `Sign bytes for ${request.name}?` : request.kind === 'reach' ? (request.what === 'relay' ? 'Use a relay' : 'Turn on the DHT') : signTitle(request.statement);
     const heading = document.querySelector('h1').textContent;
     deny.title = `Deny: ${heading}`;
     deny.setAttribute('aria-label', deny.title);
@@ -140,6 +140,14 @@ try {
         text(label, 'p', checkedLabel({checkedAt: candidate.checked_at, uncheckedSince: null}));
         main.append(label);
       }
+    } else if (request.kind === 'mod_sign') {
+      text(main, 'p', `Asked by ${request.name} (${request.origin})`);
+      text(main, 'p', `Asker identity: ${request.asker}`);
+      if (request.origin_client) text(main, 'p', `From agent tool ${request.origin_client}`);
+      text(main, 'p', `Purpose: ${request.purpose}`);
+      text(main, 'p', `Bytes: ${request.length}`);
+      text(main, 'p', `BLAKE3: ${request.digest}`);
+      text(main, 'p', 'Anyone given this signature can show that you signed these bytes, even after you remove the grant.');
     } else if (request.kind === 'agent') {
       text(main, 'p', view.question);
     } else if (request.kind === 'join' || request.kind === 'reach') {

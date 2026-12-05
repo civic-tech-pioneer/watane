@@ -36,6 +36,12 @@ pub enum DistError {
     Release(#[from] ReleaseError),
     #[error("statement refused")]
     Refused,
+    #[error("the mod's grant to sign is withdrawn or its installation is disabled")]
+    NotGranted,
+    #[error("invalid P17 asker, purpose or payload")]
+    InvalidModSign,
+    #[error("the own identity changed while the participant was asked")]
+    IdentityChanged,
     #[error("confirm the restored own head before signing")]
     OwnHeadUnconfirmed,
     #[error("invalid name: {}", cause.escape_debug())]
@@ -166,6 +172,8 @@ impl From<watane_log::Error> for DistError {
     fn from(error: watane_log::Error) -> Self {
         match error {
             watane_log::Error::NoIdentity => Self::NoIdentity,
+            watane_log::Error::InvalidModSign => Self::InvalidModSign,
+            watane_log::Error::IdentityChanged => Self::IdentityChanged,
             other => Self::Log(other),
         }
     }

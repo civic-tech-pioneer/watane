@@ -79,6 +79,17 @@ pub enum Request {
         signer: Party,
         details: Vec<Detail>,
     },
+    /// P17 (6.2): one signature over bytes a mod chose. Every field but `digest` is shown as
+    /// the host and dist supplied it; `digest` is lowercase hex BLAKE3 of the bytes.
+    ModSign {
+        asker: String,
+        name: String,
+        origin: String,
+        origin_client: Option<String>,
+        purpose: String,
+        length: u32,
+        digest: String,
+    },
 }
 /// What an agent consent is for (19.2). `provider` is written as a provider is (section 4).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -212,6 +223,8 @@ pub enum GrantKind {
     ClaudeCodeShell,
     #[serde(rename = "followed-keys")]
     FollowedKeys,
+    #[serde(rename = "identity-sign")]
+    IdentitySign,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -259,8 +272,8 @@ impl Request {
         withheld: Vec<Withheld>,
     ) -> Result<Answer, ConsentError> {
         if !approve {
-            let agent_payload =
-                matches!(self, Self::Agent { .. }) && (choice.is_some() || !withheld.is_empty());
+            let agent_payload = matches!(self, Self::Agent { .. } | Self::ModSign { .. })
+                && (choice.is_some() || !withheld.is_empty());
             return if agent_payload {
                 Err(ConsentError::WrongAnswer)
             } else {
@@ -275,7 +288,8 @@ impl Request {
                 | Self::Reach { .. }
                 | Self::Manage { .. }
                 | Self::Read { .. }
-                | Self::Agent { .. },
+                | Self::Agent { .. }
+                | Self::ModSign { .. },
                 None,
             ) if !withheld.is_empty() => Err(ConsentError::WrongAnswer),
             (_, None) => Ok(Answer::Approve { withheld }),
@@ -423,7 +437,8 @@ impl Broker {
                     | Request::Reach { .. }
                     | Request::Manage { .. }
                     | Request::Read { .. }
-                    | Request::Agent { .. },
+                    | Request::Agent { .. }
+                    | Request::ModSign { .. },
                     Answer::Approve { withheld },
                 ) if !withheld.is_empty() => {
                     return Err(ConsentError::WrongAnswer);
@@ -441,6 +456,7 @@ impl Broker {
                             m.local == grant.local && m.grants.iter().any(|g| g.key == grant.key)
                         }),
                         Request::Sign { .. }
+                        | Request::ModSign { .. }
                         | Request::Pick { .. }
                         | Request::Join { .. }
                         | Request::Reach { .. }
@@ -772,6 +788,77 @@ mod tests {
             .answer(&id, Answer::Approve { withheld: vec![] })
             .unwrap();
         assert_eq!(ask.await, Answer::Approve { withheld: vec![] });
+    }
+
+    fn mod_sign() -> Request {
+        Request::ModSign {
+            asker: "local/signer-holder".into(),
+            name: "Signer Holder".into(),
+            origin: "local".into(),
+            origin_client: None,
+            purpose: "attitudes/vote".into(),
+            length: 3,
+            digest: "d".repeat(64),
+        }
+    }
+
+    // P17 (6.3): only Approve with no withheld grant and no choice, or Deny, answers a mod
+    // signature; the broker leaves any other answer open at the head.
+    #[tokio::test]
+    async fn p17_mod_sign_answers_validate_and_keep_rejected_head() {
+        let request = mod_sign();
+        assert!(request.asked_by().is_none());
+        // The fields the consent page reads (consent.js `mod_sign`).
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            json!({"kind": "mod_sign", "asker": "local/signer-holder", "name": "Signer Holder",
+                "origin": "local", "origin_client": null, "purpose": "attitudes/vote",
+                "length": 3, "digest": "d".repeat(64)})
+        );
+        let withheld = || {
+            vec![Withheld {
+                local: "signer-holder".into(),
+                key: "identity-sign".into(),
+            }]
+        };
+        for (approve, choice, withheld) in [
+            (true, Some("x".to_owned()), vec![]),
+            (true, None, withheld()),
+            (false, Some("x".to_owned()), vec![]),
+            (false, None, withheld()),
+        ] {
+            assert!(matches!(
+                request.answer(approve, choice, withheld),
+                Err(ConsentError::WrongAnswer)
+            ));
+        }
+        assert!(matches!(
+            request.answer_with_stop(false, None, vec![], true),
+            Err(ConsentError::WrongAnswer)
+        ));
+        let broker = Broker::new();
+        let mut ask = pin!(broker.ask(request.clone()));
+        queue(ask.as_mut()).await;
+        let id = broker.current().unwrap().0;
+        for answer in [
+            Answer::Approve {
+                withheld: withheld(),
+            },
+            Answer::Pick { choice: "x".into() },
+        ] {
+            assert!(broker.answer(&id, answer).is_err());
+            assert_eq!(broker.current(), Some((id.clone(), request.clone())));
+        }
+        broker
+            .answer(&id, Answer::Approve { withheld: vec![] })
+            .unwrap();
+        assert_eq!(ask.await, Answer::Approve { withheld: vec![] });
+        let mut ask = pin!(broker.ask(request));
+        queue(ask.as_mut()).await;
+        broker
+            .answer(&broker.current().unwrap().0, Answer::Deny)
+            .unwrap();
+        assert_eq!(ask.await, Answer::Deny);
     }
 
     fn pick() -> Request {
@@ -1226,7 +1313,7 @@ mod stage_c_tests {
                     broker: Arc::clone(&broker),
                     parties,
                 };
-                let request = SignRequest {
+                let request = SignRequest::Statement {
                     channel,
                     fingerprint: "request fingerprint".into(),
                     statement: statement.clone(),

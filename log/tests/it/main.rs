@@ -18,5 +18,6 @@ mod key_text;
 mod keyless;
 mod model;
 mod open_errors;
+mod p17;
 mod restore_head;
 mod strict_verify;

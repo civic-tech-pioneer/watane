@@ -57,6 +57,7 @@ watane-log-windows-fs = { path = "../log/windows-fs" }
 [dev-dependencies]
 watane-host = { path = ".", features = ["test-streams", "test-net"] }
 rcgen = "0.14"
+ed25519-compact = "2.6"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 tokio-tungstenite = "0.29"
 futures-util = "0.3"

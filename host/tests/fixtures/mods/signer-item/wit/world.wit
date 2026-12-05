@@ -1,0 +1,2 @@
+package mods:signer-item@0.1.0;
+world signer-item { import watane:host/identity-sign@0.1.0; export mods:menu/menu@0.1.0; }
