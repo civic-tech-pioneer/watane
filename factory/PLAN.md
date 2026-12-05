@@ -23,14 +23,6 @@ Sketched 2026-12-05 02:00 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - Touches: app/tests/ (names, comment lines, an assertion or a small test where a pin needs one), app/src only for a test seam, app/AGENTS.md (the trace form). Interfaces: none change. Not dist/ host/ install/ log/ pkg/ tests or AGENTS.md files (S373), not spec/ (S372).
 - Leaves out: #364 #370 (the next pin slices).
 
-### S373 watane upkeep: dist ids pinned; S370's polish (upkeep lane)
-Sketched 2026-12-04 23:05 UTC by Deputy Paper. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S371 Claude, S372 Codex; Claude next), reviewer Codex. Issues: #363 (core), #402 (polish).
-1. #363: each DIST-F id the issue lists is named by a test beside the assertion that checks it, in the `dist_f_<n>` form (`rg 'dist_f_<n>(_|:|$)'` finds it); where the test checks less than the id, a `// DIST-F-<n> (part): <what is checked; what is not>` clause says so truly; a sibling test that covers the rest names the id too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #363.
-2. The pin bar of S370 r1 holds: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin), and no clause claims a check the test does not make.
-3. #402: the seven wording points of S370's round-2 review are fixed. Fixes #402.
-- Touches: dist/tests/ (names, comment lines, an assertion or a small test where a pin needs one), dist/src only for a test seam, and the test comment lines and AGENTS.md lines #402 names (log/, pkg/, install/, app/, host/). Interfaces: none change. Not dev/ (S371), not spec/ or TECHNICAL.md files (S372).
-- Leaves out: #361 #364 #370 (the next pin slices).
-
 ### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
 Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
 1. When a dial to a machine meets another node at one of its known addresses (the identity check fails), that address is dropped from the machine's `addrs` and from `book.json`. The next direct dial to the machine no longer meets the squatter. NET-F-27, the narrowing part.
