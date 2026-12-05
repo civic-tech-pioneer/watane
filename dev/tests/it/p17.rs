@@ -3,6 +3,7 @@
 //! functions say `no-identity`, and only an explicit fake of the file gives a signature.
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
+use crate::in_process;
 use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -28,36 +29,48 @@ fn holder(temp: &Path) -> PathBuf {
     fs::create_dir(dir.join("tests")).unwrap();
     dir
 }
-fn run(
-    dir: &Path,
-    contract: &serde_json::Value,
-) -> (watane_dev::contract::ContractReport, Vec<String>) {
+/// `watane-dev test --json` in `dir` with `contract` as its one contract file, and `WATANE_HOME`
+/// and the build cache set as a person's shell would set them.
+fn run(dir: &Path, home: &Path, contract: &serde_json::Value) -> serde_json::Value {
     fs::write(dir.join("tests/holder.json"), contract.to_string()).unwrap();
-    let slug = "signer-holder".parse().unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(dir, &slug).unwrap();
-    (report, problems.iter().map(|p| p.message.clone()).collect())
+    let cache = home.with_file_name("cache");
+    let (code, v) = in_process::dev(
+        dir,
+        &["test", "--json"],
+        &[
+            ("WATANE_HOME", Some(home.as_os_str())),
+            ("WATANE_DEV_CACHE", Some(cache.as_os_str())),
+        ],
+    );
+    assert_eq!(code, 0, "{v}");
+    v["result"]["contract"].clone()
 }
 
 #[test]
 fn p17_preview_no_real_identity() {
     let temp = tempfile::tempdir().unwrap();
-    // A real identity: a home whose own key exists. The preview never opens it.
+    // A real identity in the `WATANE_HOME` the command sees. The preview never opens it.
     let real = temp.path().join("watane-home");
-    fs::create_dir_all(real.join("log")).unwrap();
-    let seed = real.join("log/identity.key");
-    fs::write(&seed, [7u8; 32]).unwrap();
+    let key = watane_host::watane_log::Log::open(&real.join("log"))
+        .unwrap()
+        .identity()
+        .unwrap();
     let dir = holder(temp.path());
     let sign = json!({"purpose": "attitudes/vote", "bytes": [121, 101, 115]});
     // No fake: `no-identity` for both functions.
-    let (report, problems) = run(
+    let report = run(
         &dir,
+        &real,
         &json!({"steps": [
             {"call": "api.key", "returns": "{\"err\":\"no-identity\"}"},
             {"call": "api.sign", "args": sign, "returns": "{\"err\":\"no-identity\"}"},
         ]}),
     );
-    assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!((report.passed, report.failed), (2, 0));
+    assert_eq!(
+        (&report["passed"], &report["failed"]),
+        (&json!(2), &json!(0)),
+        "{report}"
+    );
     // An explicit fake of the file: its contract test sees the faked signature.
     let signature: Vec<u8> = (0..64).collect();
     let fake = json!({"watane:host/identity-sign": {
@@ -72,14 +85,19 @@ fn p17_preview_no_real_identity() {
             .collect::<Vec<_>>()
             .join(",")
     );
-    let (report, problems) = run(
+    let report = run(
         &dir,
+        &real,
         &json!({"fakes": fake, "steps": [
             {"call": "api.key", "returns": "{\"ok\":\"fake-key\"}"},
             {"call": "api.sign", "args": sign, "returns": shown},
         ]}),
     );
-    assert!(problems.is_empty(), "{problems:?}");
-    assert_eq!((report.passed, report.failed), (2, 0));
-    assert_eq!(fs::read(&seed).unwrap(), [7u8; 32]);
+    assert_eq!(
+        (&report["passed"], &report["failed"]),
+        (&json!(2), &json!(0)),
+        "{report}"
+    );
+    let reopened = watane_host::watane_log::Log::open(&real.join("log")).unwrap();
+    assert_eq!(reopened.identity(), Some(key));
 }
