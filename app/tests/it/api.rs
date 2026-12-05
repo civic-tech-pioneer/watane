@@ -286,7 +286,7 @@ async fn ac2_search_http_rows_and_own_release_shape() {
 
 #[path = "../support/api.rs"]
 mod api_support;
-use api_support::{Recording, Site, open};
+use api_support::{Recording, Site, StatementOf, open};
 async fn api_request(
     dist: Option<Arc<watane_dist::Dist>>,
     path: &str,
@@ -572,7 +572,7 @@ async fn s107_publish_provider_read_uses_listed_entry_budget() {
     assert_eq!(body["providers"][0]["listed"], false);
     let requests = confirm.requests.lock().unwrap();
     assert_eq!(requests.len(), 1);
-    assert_eq!(requests[0].statement.kind(), "release");
+    assert_eq!(requests[0].statement().kind(), "release");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -605,11 +605,11 @@ async fn ac4_publish_lists_provider_after_release_and_denial_keeps_release() {
         assert_eq!(
             requests
                 .iter()
-                .map(|r| r.statement.kind())
+                .map(|r| r.statement().kind())
                 .collect::<Vec<_>>(),
             ["release", "list"]
         );
-        match &requests[1].statement {
+        match requests[1].statement() {
             watane_dist::Statement::List(listing) => {
                 assert_eq!(listing.note, "used by recommendations");
                 assert_eq!(listing.link, link);
@@ -717,7 +717,7 @@ async fn ac5_publish_provider_header_validation_and_resolution() {
         assert_eq!(
             requests
                 .iter()
-                .filter(|r| r.statement.kind() == "list")
+                .filter(|r| r.statement().kind() == "list")
                 .count(),
             usize::from(matches!(case, "header" | "followed"))
         );
@@ -765,7 +765,7 @@ async fn ac5_publish_own_provider_needs_no_listing() {
             .lock()
             .unwrap()
             .iter()
-            .map(|r| r.statement.kind())
+            .map(|r| r.statement().kind())
             .collect::<Vec<_>>(),
         ["release"]
     );

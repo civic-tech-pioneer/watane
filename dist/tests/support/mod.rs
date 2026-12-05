@@ -343,3 +343,27 @@ pub(crate) fn export_dir(parent: &std::path::Path) -> std::path::PathBuf {
     watane_log_windows_fs::create_dir(&path).unwrap();
     path
 }
+
+/// The fields of the `Statement` variant, for tests that only make statements.
+#[allow(
+    dead_code,
+    reason = "shared by several test binaries, each using only part of it"
+)]
+pub trait SignRequestExt {
+    fn channel(&self) -> watane_dist::PublicKey;
+    fn statement(&self) -> watane_dist::Statement;
+}
+impl SignRequestExt for SignRequest {
+    fn channel(&self) -> watane_dist::PublicKey {
+        match self {
+            SignRequest::Statement { channel, .. } => *channel,
+            other => panic!("not a statement request: {other:?}"),
+        }
+    }
+    fn statement(&self) -> watane_dist::Statement {
+        match self {
+            SignRequest::Statement { statement, .. } => statement.clone(),
+            other => panic!("not a statement request: {other:?}"),
+        }
+    }
+}

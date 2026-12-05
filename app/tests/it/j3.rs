@@ -102,7 +102,7 @@ fn ac7_journey_j3_identity_publish_install_and_tamper_app_f_28_app_f_29_app_f_31
         refused["error"]["message"]
             .as_str()
             .unwrap()
-            .contains("has signed entries; it cannot be replaced"),
+            .contains("has signed; it cannot be replaced"),
         "{refused}"
     );
     assert_eq!(

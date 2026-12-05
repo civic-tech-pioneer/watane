@@ -1,6 +1,6 @@
 use crate::support;
 use std::sync::Arc;
-use support::RecordingConfirm;
+use support::{RecordingConfirm, SignRequestExt};
 use watane_dist::*;
 #[test]
 fn ac6_own_refuse_set_name_dist_f_6() {
@@ -39,7 +39,7 @@ fn ac7_own_request_set_name_dist_f_5_dist_f_7_dist_f_8() {
     assert_eq!(entry.body(), expected);
     assert_eq!(
         c.requests.lock().unwrap().as_slice(),
-        &[SignRequest {
+        &[SignRequest::Statement {
             channel: key,
             fingerprint: key.to_string()[..10].into(),
             statement: Statement::Profile(Profile {
@@ -223,11 +223,12 @@ fn ac2_own_request_publish_dist_f_5_dist_f_7_dist_f_11() {
         assert_eq!(release.slug.to_string(), "reading-list");
         let requests = c.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
-        assert_eq!(requests[0].channel, dist.identity().unwrap());
+        assert_eq!(requests[0].channel(), dist.identity().unwrap());
+        let statement = requests[0].statement();
         let Statement::Release {
             reference,
             release: recorded,
-        } = &requests[0].statement
+        } = &statement
         else {
             panic!()
         };
@@ -241,7 +242,7 @@ fn ac2_own_request_publish_dist_f_5_dist_f_7_dist_f_11() {
         drop(dist);
         let log = watane_log::Log::open(&home.path().join("log")).unwrap();
         assert_eq!(
-            log.entries(&requests[0].channel, 0, 10).unwrap()[0].body(),
+            log.entries(&requests[0].channel(), 0, 10).unwrap()[0].body(),
             published.entry.body()
         );
     }
@@ -356,12 +357,13 @@ fn ac12_own_withdraw_request_and_statement_dist_f_5_dist_f_7_dist_f_15() {
     // key of the own channel, the release it names and the reason.
     let requests = c.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
-    assert_eq!(requests[1].channel, key);
+    assert_eq!(requests[1].channel(), key);
+    let statement = requests[1].statement();
     let Statement::Withdraw {
         withdraw,
         reference,
         release,
-    } = &requests[1].statement
+    } = &statement
     else {
         panic!()
     };

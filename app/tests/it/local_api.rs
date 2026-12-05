@@ -15,7 +15,7 @@ use tower::ServiceExt;
 )]
 #[path = "../support/api.rs"]
 mod api_support;
-use api_support::{Recording, Site, open};
+use api_support::{Recording, Site, StatementOf, open};
 
 struct Refuse;
 impl watane_dist::Confirm for Refuse {
@@ -88,7 +88,7 @@ async fn s13_publish_asks_dist_for_consent_and_answers_release_site_and_link_app
         .lock()
         .unwrap()
         .iter()
-        .map(|r| r.statement.kind())
+        .map(|r| r.statement().kind())
         .collect();
     assert_eq!(asked, ["release"]);
     // A refusal publishes nothing and answers with the refusal.

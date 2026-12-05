@@ -3,10 +3,25 @@
 //! it asks `Confirm` first.
 
 use crate::{
-    ChannelView, Decision, Dist, DistError, Entry, EntryId, Exported, Link, Listing, Outcome,
-    Package, Profile, PublicKey, Published, PublisherKey, Release, ReleaseError, ReleaseInfo,
-    ReleaseRef, SignRequest, Slug, Statement, Status, Withdraw, body, http, site, view,
+    ChannelView, Decision, Dist, DistError, Entry, EntryId, Exported, Link, Listing,
+    ModSignRequest, Outcome, Package, Profile, PublicKey, Published, PublisherKey, Release,
+    ReleaseError, ReleaseInfo, ReleaseRef, SignRequest, Slug, Statement, Status, Withdraw, body,
+    http, site, view,
 };
+/// Host 6.12 grammar of a P17 request, checked before anything is asked.
+fn mod_sign_fields_ok(r: &ModSignRequest) -> bool {
+    let asker = r.asker.split_once('/').is_some_and(|(publisher, slug)| {
+        (publisher == "local" || publisher.parse::<PublisherKey>().is_ok())
+            && slug.parse::<Slug>().is_ok()
+    });
+    asker
+        && (1..=64).contains(&r.purpose.len())
+        && r.purpose
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-' | b'/'))
+        && r.purpose.split('/').all(|part| !part.is_empty())
+        && r.bytes.len() <= 65_536
+}
 impl Dist {
     pub fn set_name(&self, name: &str) -> Result<Entry, DistError> {
         self.require_identity()?;
@@ -22,6 +37,62 @@ impl Dist {
             None,
         )
         .map(|(entry, _)| entry)
+    }
+    /// P17 (TECHNICAL 5.1.1): one signature over a mod's bytes in the `watane/mod-sign/1` domain,
+    /// after one yes. The only caller of `Log::sign_mod_message`; nothing is appended.
+    pub fn sign_mod_bytes(
+        &self,
+        request: ModSignRequest,
+        still_granted: &dyn Fn() -> bool,
+    ) -> Result<[u8; 64], DistError> {
+        let _guard = self
+            .own_mutex
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        let own = self.require_identity()?;
+        if let watane_log::Status::Compromised(fork) = self.log.status(&own)? {
+            return Err(DistError::Compromised {
+                channel: own,
+                seq: fork.chain.seq(),
+            });
+        }
+        if !self.log.own_head_confirmed()? {
+            return Err(DistError::OwnHeadUnconfirmed);
+        }
+        if !mod_sign_fields_ok(&request) {
+            return Err(DistError::InvalidModSign);
+        }
+        if !still_granted() {
+            return Err(DistError::NotGranted);
+        }
+        let ModSignRequest {
+            asker,
+            name,
+            origin,
+            origin_client,
+            purpose,
+            bytes,
+        } = request;
+        let ask = SignRequest::ModSign {
+            asker: asker.clone(),
+            name,
+            origin,
+            origin_client,
+            purpose: purpose.clone(),
+            length: bytes.len() as u32,
+            digest: blake3::hash(&bytes).to_hex().to_string(),
+        };
+        if self.confirm.confirm(&ask) == Decision::Refuse {
+            return Err(DistError::Refused);
+        }
+        if !still_granted() {
+            return Err(DistError::NotGranted);
+        }
+        Ok(self.log.sign_mod_message(&asker, &purpose, &bytes, &own)?)
+    }
+    /// Whether the own identity has an entry or a P17 signature: the app's join guard.
+    pub fn has_signed(&self) -> Result<bool, DistError> {
+        Ok(self.log.has_signed()?)
     }
     fn sign_and_append(
         &self,
@@ -95,7 +166,7 @@ impl Dist {
             }
             _ => unreachable!("only known statement kinds are signed"),
         };
-        let request = SignRequest {
+        let request = SignRequest::Statement {
             channel: own,
             fingerprint: own.fingerprint(),
             statement,
