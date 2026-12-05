@@ -1,0 +1,3 @@
+package mods:item-loud@0.1.0;
+interface loud { noted: func(); }
+world item-loud { import loud; export mods:menu/menu@0.1.0; }

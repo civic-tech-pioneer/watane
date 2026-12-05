@@ -58,7 +58,8 @@ async fn ac85_channel_requires_the_exact_page_origin() {
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; form-action 'self'; base-uri 'none'; frame-src 'none'; frame-ancestors 'none'; object-src 'none'";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac7_call_distinguishes_missing_origin_from_wrong_origin() {
+// HOST-F-12 (part): checks the Origin rule (missing, another mod's, exact); not that only an export of that mod is called, which a sibling checks.
+async fn ac7_call_distinguishes_missing_origin_from_wrong_origin_host_f_12() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
     assert_eq!(preview.install(&fixture("counter")).await.status(), 200);
@@ -129,7 +130,8 @@ pub(super) fn headers(response: &reqwest::Response) {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac2_page_calls_its_counter_as_page() {
+// HOST-F-10 (part): checks the caller `page`; not `agent:<handle>` or `mod:<local name>`, which siblings check.
+async fn ac2_page_calls_its_counter_as_page_host_f_10() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
     assert_eq!(preview.install(&fixture("counter")).await.status(), 200);
@@ -327,7 +329,8 @@ async fn ac1_watane_js_is_the_host_library_with_page_headers() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac4_page_bytes_headers_paths_and_both_loopbacks() {
+// HOST-F-11 (part): checks the page bytes and the content policy that allows only the mod's origin, on the mod's origin, and a 404 on the origin of a mod that is not installed; not that another installed mod's origin never serves this page, which a sibling checks.
+async fn ac4_page_bytes_headers_paths_and_both_loopbacks_host_f_11() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
     assert_eq!(preview.install(&fixture("hello")).await.status(), 200);

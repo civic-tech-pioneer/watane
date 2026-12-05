@@ -1,0 +1,3 @@
+package mods:shelf@0.1.0;
+interface other { ping: func() -> string; }
+world shelf { export other; }

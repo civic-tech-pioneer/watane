@@ -82,7 +82,8 @@ async fn server(host: &Arc<Host>) -> (watane_host::Served, reqwest::Client, Stri
     (served, client, url)
 }
 #[tokio::test]
-async fn ac1_tools_list_docs_schemas_and_selection() {
+// HOST-F-14
+async fn ac1_tools_list_docs_schemas_and_selection_host_f_14() {
     let (_home, host) = setup();
     host.set_toolset(&name("t"), vec!["counter:api".into()])
         .unwrap();
@@ -133,7 +134,10 @@ async fn ac1_tools_list_docs_schemas_and_selection() {
     served.shutdown().await;
 }
 #[tokio::test]
-async fn ac3_transport_guards_and_token_revocation() {
+// HOST-F-15 (part): checks that a request with no token, an ended token or the token of another toolset is refused; not that the handle comes from the token, which a sibling checks.
+// HOST-F-16 (part): checks an Origin on MCP; not the local API, which a sibling checks.
+// HOST-F-18
+async fn ac3_transport_guards_and_token_revocation_host_f_15_host_f_16_host_f_18() {
     let (_home, host) = setup();
     host.set_toolset(&name("t"), vec![]).unwrap();
     host.set_toolset(&name("other"), vec![]).unwrap();
@@ -278,7 +282,9 @@ async fn ac4_protocol_methods_and_versions() {
     served.shutdown().await;
 }
 #[tokio::test]
-async fn ac5_agent_calls_publish_changes_and_render_results() {
+// HOST-F-10 (part): checks the caller `agent:alice-agent` from an MCP call; not `page` or `mod:<local name>`, which siblings check.
+// HOST-F-15 (part): checks that the agent handle comes from the token; not the refusals, which a sibling checks.
+async fn ac5_agent_calls_publish_changes_and_render_results_host_f_10_host_f_15() {
     let (_home, host) = setup();
     host.set_toolset(&name("t"), vec!["counter:api".into(), "echo:api".into()])
         .unwrap();

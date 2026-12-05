@@ -175,8 +175,8 @@ fn is_id(v: &Value) -> bool {
 }
 
 #[test]
+// HOST-F-49 (part): checks the list of every installed mod in order with version, publisher, release, origin (null for a local mod), enabled state, grants, links and binds; not a publisher or origin value of a published mod, or a non-empty bind; a sibling checks the ungranted call.
 fn ac1_s40_mods_lists_every_mod_in_order_with_literal_json_host_f_49() {
-    // HOST-F-49 (part): checks installed mod order and fields, not version, origin or binds; a sibling checks the ungranted call.
     let w = World::standard();
     let mods = w.manager("api.mods", json!({}));
     let names: Vec<_> = mods
@@ -189,6 +189,10 @@ fn ac1_s40_mods_lists_every_mod_in_order_with_literal_json_host_f_49() {
     let recs = &mods[2];
     assert_eq!(recs["identity"], "local/recs");
     assert_eq!(recs["enabled"], true);
+    assert_eq!(recs["version"], "0.1.0");
+    assert_eq!(recs["publisher"], Value::Null);
+    assert_eq!(recs["origin"], Value::Null);
+    assert_eq!(recs["binds"], json!([]));
     assert_eq!(recs["has-page"], true);
     assert_eq!(recs["has-logic"], true);
     assert_eq!(
@@ -216,7 +220,8 @@ fn ac1_s40_mods_lists_every_mod_in_order_with_literal_json_host_f_49() {
 }
 
 #[test]
-fn ac1_s40_without_the_grant_mods_fails_not_granted() {
+// HOST-F-49 (part): checks a manager without the grant to manage fails `api.mods` with not granted; not the list itself (a sibling checks it).
+fn ac1_s40_without_the_grant_mods_fails_not_granted_host_f_49() {
     let w = World::new(
         &["manager", "counter"],
         vec![(local("manager"), Grant::Manage)],
@@ -225,6 +230,7 @@ fn ac1_s40_without_the_grant_mods_fails_not_granted() {
 }
 
 #[test]
+// HOST-F-50
 fn ac2_s41_reductions_tell_the_app_then_act_host_f_50() {
     let w = World::standard();
     assert_eq!(
@@ -261,6 +267,8 @@ fn ac2_s41_reductions_tell_the_app_then_act_host_f_50() {
     let nope = w.manager("api.disable", json!({"local":"nope"}));
     assert_eq!(nope["err"]["code"], "no_mod");
     assert_eq!(w.app.reduced.lock().unwrap().len(), 3);
+    // Without a question: the app was never asked a request.
+    assert!(w.app.requests.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -385,8 +393,8 @@ fn ac5_s82_manager_component_exports_open_page() {
 }
 
 #[test]
+// HOST-F-51 (part): checks a grant request gets a 32 hex id, reaches the app as `Ask::Grant` by the manager, is pending then approved, and the host does not act itself; not install, update, enable or remove requests, or the one-open-request limit (siblings check the update and remove kinds and the limit).
 fn ac3_s42_a_request_is_pending_then_decided_by_the_app_host_f_51() {
-    // HOST-F-51 (part): checks a grant request, not the other request kinds or the one-open-request limit.
     let w = World::standard();
     let grant = w.recs_call_grant();
     w.manager("api.withdraw", json!({"local":"recs","grant":grant}));
@@ -437,8 +445,8 @@ fn counter_copy() -> tempfile::TempDir {
 }
 
 #[test]
+// HOST-F-52 (part): checks an update with no new grant asked by a manager reaches the app once with that requester, an app-asked update does not, and a manager without the grant is refused; not a first install (a sibling checks it).
 fn ac4_s43_an_install_that_a_manager_asked_is_always_asked_host_f_52() {
-    // HOST-F-52 (part): checks an update, not a first install.
     let w = World::standard();
     let copy = counter_copy();
     bump(copy.path(), "// S43 first change\n");
@@ -480,7 +488,23 @@ fn ac4_s43_an_install_that_a_manager_asked_is_always_asked_host_f_52() {
 }
 
 #[test]
-fn ac5_s44_one_request_at_a_time() {
+// HOST-F-52 (part): checks a first install that a manager asked reaches the app once with that requester; not an update (a sibling checks it).
+fn ac4_s43_a_first_install_that_a_manager_asked_is_asked_host_f_52() {
+    let w = World::standard();
+    let plan = w.host.plan(vec![Source::Folder(fixture("echo"))]).unwrap();
+    w.runtime
+        .block_on(w.host.install(plan, Requester::Mod(local("manager"))))
+        .unwrap();
+    assert_eq!(
+        *w.app.installs.lock().unwrap(),
+        vec![Requester::Mod(local("manager"))]
+    );
+    assert!(w.host.get(&local("echo")).is_some());
+}
+
+#[test]
+// HOST-F-51 (part): checks a remove request and an update request reach the app, a second request while one is open fails `request_open` naming the first id, and a new one succeeds after the app answers; not install, enable or grant requests (a sibling checks the grant kind).
+fn ac5_s44_one_request_at_a_time_host_f_51() {
     let w = World::standard();
     let gate = w.app.gate();
     let first = w.manager(
@@ -518,6 +542,7 @@ fn ac5_s44_one_request_at_a_time() {
 }
 
 #[test]
+// HOST-F-53
 fn ac6_s45_losing_the_grant_denies_a_pending_request_and_drops_its_future_host_f_53() {
     let w = World::standard();
     let id = w.manager("api.request-enable", json!({"local":"counter"}));
@@ -541,8 +566,8 @@ fn ac6_s45_losing_the_grant_denies_a_pending_request_and_drops_its_future_host_f
 }
 
 #[test]
+// HOST-F-54 (part): checks a failed call tells the app nothing and disables nothing, and a succeeding call does; not a failed withdraw or request, which no manager fixture function fails.
 fn ac7_s46_a_failed_call_reduces_nothing_host_f_54() {
-    // HOST-F-54 (part): checks disable on failure, not withdraw or request.
     let w = World::standard();
     assert_eq!(
         w.call(
@@ -565,8 +590,8 @@ fn ac7_s46_a_failed_call_reduces_nothing_host_f_54() {
 }
 
 #[test]
+// HOST-F-55 (part): checks in a preview a request is refused at once and a reduction still works; not a participant home with no app (a sibling checks it).
 fn ac8_s47_a_preview_refuses_requests_but_reduces_host_f_55() {
-    // HOST-F-55 (part): checks a preview, not a participant home with no app.
     let dir = tempfile::tempdir().unwrap();
     let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
     host.install_folders(&[fixture("manager"), fixture("counter")], 0)
@@ -590,11 +615,56 @@ fn ac8_s47_a_preview_refuses_requests_but_reduces_host_f_55() {
     assert!(!host.get(&local("counter")).unwrap().enabled);
 }
 
+#[test]
+// HOST-F-55 (part): checks in a participant home with no app a request is refused at once and a reduction still works; not a preview (a sibling checks it).
+fn ac8_s47_a_home_with_no_app_refuses_requests_but_reduces_host_f_55() {
+    let dir = tempfile::tempdir().unwrap();
+    // Installed with an app, then opened again as a participant home with no app.
+    let first = Host::open(
+        dir.path(),
+        Mode::Home {
+            app: Some(Arc::new(AppRef(Arc::new(App::default())))),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let plan = first
+        .plan(vec![
+            Source::Folder(fixture("manager")),
+            Source::Folder(fixture("counter")),
+        ])
+        .unwrap();
+    runtime
+        .block_on(first.install(plan, Requester::App))
+        .unwrap();
+    drop(first);
+    let host = Host::open(dir.path(), Mode::Home { app: None }, Limits::default()).unwrap();
+    let call = |function: &'static str, args: Value| {
+        let host = Arc::clone(&host);
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || host.call(&Caller::Page, &local("manager"), function, args))
+            .unwrap()
+            .join()
+            .unwrap()
+            .unwrap()
+    };
+    let refused = call("api.request-enable", json!({"local":"counter"}));
+    assert_eq!(refused["err"]["code"], "refused");
+    assert_eq!(
+        call("api.disable", json!({"local":"counter"})),
+        json!({"ok":null})
+    );
+    assert!(!host.get(&local("counter")).unwrap().enabled);
+}
+
 fn harness_fakes() -> Harness {
     Harness::open(&fixture("manager"), Fakes::new()).unwrap()
 }
 #[test]
-fn ac8_s47_harness_fakes_and_records() {
+// HOST-F-56 (part): checks the harness fakes disable and withdraw, request-remove, -install and -update with literal results, records each in order (a failed call records nothing) and answers `mods` with the empty list; not close-page or the grant and enable requests, or a fake list (a sibling checks it).
+fn ac8_s47_harness_fakes_and_records_host_f_56() {
     let h = harness_fakes();
     assert_eq!(
         h.call("api.disable", json!({"local":"x"})).unwrap(),
@@ -656,7 +726,8 @@ fn ac8_s47_harness_fakes_and_records() {
 }
 
 #[test]
-fn ac8_s47_harness_returns_the_fake_list() {
+// HOST-F-56 (part): checks the harness returns the fake `mods` list from the file; not the recording of reductions and requests (a sibling checks it).
+fn ac8_s47_harness_returns_the_fake_list_host_f_56() {
     let info = json!({
         "local":"a","identity":"local/a","slug":"a","name":"A","summary":"s","version":"0.1.0",
         "publisher":null,"release":null,"origin":null,"enabled":true,"has-page":false,

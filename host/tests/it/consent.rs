@@ -352,7 +352,9 @@ fn ac2_a_picked_folder_is_resolved_at_the_call_and_the_refusals_are_bad_launch()
 // ---- AC3, AC4 ------------------------------------------------------------------------------
 
 #[test]
-fn ac3_a_new_folder_asks_once_holds_the_process_and_keeps_the_grant() {
+// HOST-F-68 (part): checks a workspace consent is asked once for a new folder with the origin client, provider, folder and profile, the requester gets `consent-pending` once while it waits and no process starts, and after `Granted` `installed.json` holds the consent of the origin client and a second start asks nothing; not the account or toolset kinds, or the end of streams when a consent is withdrawn (siblings).
+// HOST-F-66 (part): checks a start in a folder with no workspace consent held runs no process until the consent is `Granted`; not the grant, the closed grammar or the fixed arguments (siblings).
+fn ac3_a_new_folder_asks_once_holds_the_process_and_keeps_the_grant_host_f_68_host_f_66() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
     let s = home.start(&launch(&f));
@@ -512,7 +514,8 @@ fn ac4_a_cancel_while_the_answer_is_held_drops_the_future_and_starts_nothing() {
 // ---- AC5 -----------------------------------------------------------------------------------
 
 #[test]
-fn ac5_a_consent_given_through_one_provider_is_not_used_through_another() {
+// HOST-F-68 (part): checks a workspace consent is kept for its origin client and provider (`via`) so another provider or another origin client asks again; not the account or toolset kinds or a withdrawal (siblings).
+fn ac5_a_consent_given_through_one_provider_is_not_used_through_another_host_f_68() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
     let doc = launch(&f).to_string();
@@ -554,7 +557,8 @@ fn ac5_a_consent_given_through_one_provider_is_not_used_through_another() {
 }
 
 #[test]
-fn ac5_an_event_subscriber_is_its_own_origin_client() {
+// HOST-F-73 (part): checks an event delivery runs with the subscriber as origin client, so the consent question names the subscriber and not the emitter's page; not a collect answer, the check at apply or at a firing, or the removal of a mod (siblings).
+fn ac5_an_event_subscriber_is_its_own_origin_client_host_f_73() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
     // The page of `shelf` adds an item; `claude-evt` subscribes and starts claude from it.
@@ -570,7 +574,8 @@ fn ac5_an_event_subscriber_is_its_own_origin_client() {
 }
 
 #[test]
-fn ac5_a_timer_fires_with_its_own_mod_once_its_origin_client_is_removed() {
+// HOST-F-73 (part): checks a timer fires with the origin client still installed (that client is asked) and, after that client is removed, with its own mod as origin; not an install of the same identity afterwards (a sibling in `src/agent/timers.rs`), an event or a collect answer.
+fn ac5_a_timer_fires_with_its_own_mod_once_its_origin_client_is_removed_host_f_73() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
     let doc = launch(&f).to_string();
@@ -620,7 +625,8 @@ fn turn_numbers(home: &Home, s: &str) -> Vec<u64> {
 }
 
 #[test]
-fn ac6_withdrawal_ends_the_dependent_streams_at_once_and_only_those() {
+// HOST-F-68 (part): checks withdrawing a workspace consent ends the streams that depend on it, also one that has it in `extra-workspaces` and one in a running turn, `gone` within 1 s and kills their process groups, leaves a stream in another folder running, and a new start asks again; not the account or toolset kinds (siblings in https_stream.rs and agent_tools.rs).
+fn ac6_withdrawal_ends_the_dependent_streams_at_once_and_only_those_host_f_68() {
     // A long turn: the fake runs a turn of 60 s after the first `say`.
     let home = Home::new(&[("rate", b"1 0 10 60")]);
     let (_a, fa) = folder();
@@ -704,7 +710,8 @@ fn ac6_withdrawal_ends_the_dependent_streams_at_once_and_only_those() {
 }
 
 #[test]
-fn ac6_disable_keeps_the_consents_and_remove_deletes_them() {
+// HOST-F-68 (part): checks the consents of an origin client are kept with its grants in `installed.json` across a disable, an update and a restart and go with a removed mod; not the end of streams or the other kinds (siblings).
+fn ac6_disable_keeps_the_consents_and_remove_deletes_them_host_f_68() {
     let mut home = Home::new(&[]);
     let (_dir, f) = folder();
     let s = home.start(&launch(&f));

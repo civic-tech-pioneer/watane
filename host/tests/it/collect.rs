@@ -61,8 +61,8 @@ fn has_key(home: &Path, slug: &str, key: &str) -> bool {
 }
 
 #[test]
+// HOST-F-46 (part): checks only subscribers that hold the grant answer, in local-name order, joined in the returned list; not a disabled subscriber, that each answer runs inside the collector's call chain, or that the collector cannot learn who answered (siblings check each).
 fn ac1_s36_collect_joins_granted_subscribers_in_name_order_host_f_46() {
-    // HOST-F-46 (part): checks granted subscribers in order, not skipping a disabled subscriber or that all answers stay inside the collector's call.
     let home = tempfile::tempdir().unwrap();
     let host = install(
         home.path(),
@@ -80,25 +80,134 @@ fn ac1_s36_collect_joins_granted_subscribers_in_name_order_host_f_46() {
     assert!(!has_key(home.path(), "item-c", "asked"));
 }
 
+#[test]
+// HOST-F-46 (part): checks a disabled subscriber is not asked (no call, so no logged failed answer) and the others still answer in name order; not the grant check, that answers run inside the collector's call chain, or that the collector cannot learn who answered (siblings check each).
+fn ac1_s36_a_disabled_subscriber_is_not_asked_host_f_46() {
+    // A disabled subscriber that was called would fail and be left out too, so the result
+    // alone cannot tell: the child run must also log no failed answer.
+    if std::env::var_os("WATANE_COLLECT_DISABLED_CHILD").is_some() {
+        let home = tempfile::tempdir().unwrap();
+        let host = install(
+            home.path(),
+            Limits::default(),
+            &["menu", "item-c", "item-b", "item-a"],
+        );
+        host.disable(&local("item-b")).unwrap();
+        assert_eq!(
+            call(&host, "menu", "api.items", json!(null)).unwrap(),
+            json!(["a", "c"])
+        );
+        drop(host);
+        assert!(has_key(home.path(), "item-a", "asked"));
+        assert!(!has_key(home.path(), "item-b", "asked"));
+        assert!(has_key(home.path(), "item-c", "asked"));
+        return;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "collect::ac1_s36_a_disabled_subscriber_is_not_asked_host_f_46",
+            "--nocapture",
+        ])
+        .env("WATANE_COLLECT_DISABLED_CHILD", "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(!stderr.contains("from item-b"), "{stderr}");
+}
+
+#[test]
+// HOST-F-46 (part): checks each answer runs nested inside the collector's call chain (one level deeper, so a depth limit of 0 leaves it out); not the selection or order (siblings), nor that its writes stay when the collector fails later (TECHNICAL 6.6, Q3: they do, and no test checks it).
+fn ac1_s36_an_answer_runs_nested_in_the_collectors_call_host_f_46() {
+    // With the default depth the answer is asked; with depth 0 the collector's own call
+    // still runs, but its answer would be a call at depth 1 and so is left out.
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["menu", "item-a"]);
+    assert_eq!(
+        call(&host, "menu", "api.items", json!(null)).unwrap(),
+        json!(["a"])
+    );
+    let home = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        depth: 0,
+        ..Limits::default()
+    };
+    let host = install(home.path(), limits, &["menu", "item-a"]);
+    assert_eq!(
+        call(&host, "menu", "api.items", json!(null)).unwrap(),
+        json!([])
+    );
+    drop(host);
+    assert!(!has_key(home.path(), "item-a", "asked"));
+}
+
+#[test]
+// HOST-F-46 (part): checks the collector cannot learn who answered: the list is the answers alone, with no subscriber's name, and is the same whether failed answers were asked or not; not the selection or order (siblings).
+fn ac1_s36_the_collector_cannot_learn_who_answered_host_f_46() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(
+        home.path(),
+        Limits::default(),
+        &["menu", "item-a", "item-b"],
+    );
+    let quiet = call(&host, "menu", "api.items", json!(null)).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let host = install(
+        home.path(),
+        Limits::default(),
+        &["menu", "item-a", "item-b", "item-bad", "item-loud"],
+    );
+    let noisy = call(&host, "menu", "api.items", json!(null)).unwrap();
+    assert_eq!(quiet, json!(["a", "b"]));
+    assert_eq!(noisy, json!(["a", "b"]));
+    let text = noisy.to_string();
+    for name in ["item-", "local/"] {
+        assert!(!text.contains(name), "{text}");
+    }
+}
+
+#[test]
+// HOST-F-47 (part): checks the event a failed answer emitted before it trapped reaches no recipient, while the same event from a call that succeeds does; not the omission, log or writes (siblings).
+fn ac2_s37_a_failed_answers_events_are_dropped_host_f_47() {
+    let mods = ["menu", "item-a", "item-loud", "item-ear"];
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &mods);
+    assert_eq!(
+        call(&host, "menu", "api.items", json!(null)).unwrap(),
+        json!(["a"])
+    );
+    drop(host);
+    assert!(!has_key(home.path(), "item-ear", "heard"));
+    // The control: item-loud's `clicked` emits the same event and succeeds.
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &mods);
+    call(&host, "menu", "api.click", json!({"id": "x"})).unwrap();
+    drop(host);
+    assert!(has_key(home.path(), "item-ear", "heard"));
+}
+
 fn failed_answer_scenario() {
     let home = tempfile::tempdir().unwrap();
     let host = install(
         home.path(),
         Limits::default(),
-        &["menu", "item-a", "item-b", "item-bad"],
+        &["menu", "item-a", "item-b", "item-bad", "item-c"],
     );
+    // item-c comes after the failed item-bad in name order and is still asked.
     assert_eq!(
         call(&host, "menu", "api.items", json!(null)).unwrap(),
-        json!(["a", "b"])
+        json!(["a", "b", "c"])
     );
     drop(host);
     assert!(has_key(home.path(), "item-a", "asked"));
+    assert!(has_key(home.path(), "item-c", "asked"));
     assert!(!has_key(home.path(), "item-bad", "key"));
 }
 
 #[test]
+// HOST-F-47 (part): checks a failed answer is left out, its state write dropped, it is logged and the next subscriber is still asked; not dropped events or the whole-call limit (siblings check each).
 fn ac2_s37_failed_answer_is_left_out_and_logged_host_f_47() {
-    // HOST-F-47 (part): checks a failed answer is omitted and logged, not dropped events or continuing after a failed subscriber that is not last; the whole-call limit is checked by a sibling.
     if std::env::var_os("WATANE_COLLECT_CHILD").is_some() {
         failed_answer_scenario();
         return;
@@ -124,7 +233,8 @@ fn ac2_s37_failed_answer_is_left_out_and_logged_host_f_47() {
 }
 
 #[test]
-fn ac2_s37_spinning_answer_fails_the_collector_with_a_limit() {
+// HOST-F-47 (part): checks a spinning answer fails the collector with a time or fuel limit; not the omission of an answer that fails otherwise.
+fn ac2_s37_spinning_answer_fails_the_collector_with_a_limit_host_f_47() {
     let home = tempfile::tempdir().unwrap();
     let host = install(
         home.path(),
@@ -144,6 +254,7 @@ fn ac2_s37_spinning_answer_fails_the_collector_with_a_limit() {
 }
 
 #[test]
+// HOST-F-24 (part): checks a collect link between `menu` and `item-back` makes a cycle that the plan refuses with code `cycle` naming both mods; not a cycle of call links alone (siblings in program/catalog.rs).
 fn ac3_s38_collect_edge_makes_a_cycle_host_f_24() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
@@ -162,6 +273,7 @@ fn ac3_s38_collect_edge_makes_a_cycle_host_f_24() {
 }
 
 #[test]
+// HOST-F-48
 fn ac4_s39_harness_collect_is_the_fake_or_empty_host_f_48() {
     let harness = Harness::open(&fixture("menu"), Fakes::new()).unwrap();
     assert_eq!(
@@ -238,7 +350,8 @@ fn walkdir(dir: &Path) -> Vec<PathBuf> {
 }
 
 #[test]
-fn ac2_s37_failed_answer_keeps_its_fuel_spent() {
+// HOST-F-47 (part): checks the fuel of a failed answer stays spent so a later answer fails the collector with a fuel limit; not the omission, log or dropped writes.
+fn ac2_s37_failed_answer_keeps_its_fuel_spent_host_f_47() {
     // item-bad and its copy item-bad2 each burn about 19.5M fuel (B) and
     // then trap; item-c answers after them. The limit holds one burn with a
     // wide margin but not two: any B from 15M to 30M works. With the fuel

@@ -164,7 +164,8 @@ fn ac6_invalid_mod_returns_a_host_error_naming_the_problem() {
 }
 
 #[test]
-fn ac9_s11_fake_import_returns_typed_value_and_records_emission() {
+// HOST-F-19 (part): checks a fake for each import that the mod calls, and the error for a missing or mistyped one; not that it runs on the same runtime as an installed mod.
+fn ac9_s11_fake_import_returns_typed_value_and_records_emission_host_f_19() {
     let fakes = serde_json::from_value(json!({"mods:shelf/items":{"all":["Dune"]}})).unwrap();
     let harness = Harness::open(&fixture("recs"), fakes).unwrap();
     assert_eq!(

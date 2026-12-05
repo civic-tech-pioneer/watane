@@ -101,7 +101,8 @@ fn ac3_unchanged_keeps_generation_one_byte_updates_package() {
 }
 
 #[test]
-fn ac4_package_errors_name_input_and_leave_no_staging() {
+// HOST-F-20 (part): checks that an invalid package fails `invalid_mod` and the error names the input and the cause; not call errors, which a sibling checks.
+fn ac4_package_errors_name_input_and_leave_no_staging_host_f_20() {
     for symlink in [false].into_iter().chain(cfg!(unix).then_some(true)) {
         let folder = page();
         if symlink {
@@ -138,7 +139,10 @@ fn ac4_package_errors_name_input_and_leave_no_staging() {
 }
 
 #[test]
-fn ac1_s11_providers_install_first_and_links_are_literal_json() {
+// HOST-F-5 (part): checks that a preview grants every grant that a mod declares (storage, call, subscribe) as granted, with no app to ask; not a plan that the participant approves.
+// HOST-F-23 (part): checks the installed order in a preview; not the order of a plan in a participant home, which a sibling checks.
+// HOST-F-43 (part): checks that the link names its provider by local name in `installed.json`; not that a bind uses it, which `binds.rs` checks.
+fn ac1_s11_providers_install_first_and_links_are_literal_json_host_f_5_host_f_23_host_f_43() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
     host.install_folders(&[fixture("recs"), fixture("shelf")], 0)
@@ -160,6 +164,19 @@ fn ac1_s11_providers_install_first_and_links_are_literal_json() {
             {"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":"shelf","provider_interface":"mods:shelf/events@0.1.0"}
         ])
     );
+    // A preview asks no one: every declared grant is held, and no other.
+    assert_eq!(
+        disk["mods"][0]["grants"],
+        serde_json::json!([{"grant":{"kind":"storage"},"granted":true}])
+    );
+    assert_eq!(
+        disk["mods"][1]["grants"],
+        serde_json::json!([
+            {"grant":{"kind":"storage"},"granted":true},
+            {"grant":{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},"granted":true},
+            {"grant":{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}},"granted":true}
+        ])
+    );
 }
 
 #[test]
@@ -173,7 +190,8 @@ fn ac2_s11_missing_provider_refuses_without_installing_anything() {
     assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 0);
 }
 #[test]
-fn ac3_s11_call_cycle_names_closed_path() {
+// HOST-F-24 (part): checks that a call cycle is refused at install and names its path; not a collect cycle, which `collect.rs` checks.
+fn ac3_s11_call_cycle_names_closed_path_host_f_24() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
     let error = host
@@ -199,7 +217,8 @@ fn ac1_s11_consumer_can_link_to_an_already_installed_provider() {
     );
 }
 #[tokio::test]
-async fn ac2_s11_participant_pin_never_links_to_a_local_provider() {
+// HOST-F-30 (part): checks that a provider of another publisher than the pinned one does not link; not the WIT package or the version.
+async fn ac2_s11_participant_pin_never_links_to_a_local_provider_host_f_30() {
     struct Approve;
     impl watane_host::Confirm for Approve {
         fn install(
@@ -342,7 +361,10 @@ mod participant {
     }
 
     #[test]
-    fn ac1_s12a_plan_is_provider_first_and_serializes() {
+    // HOST-F-22 (part): checks each entry's publisher, grants, providers and a new change; not an update or a missing provider, which siblings check.
+    // HOST-F-23 (part): checks the order of a plan, the provider first; not the order of the install, which a sibling checks.
+    // HOST-F-28 (part): checks that a plan of folders has no publisher and no release; not the install.
+    fn ac1_s12a_plan_is_provider_first_and_serializes_host_f_22_host_f_23_host_f_28() {
         let (_dir, host) = home(Fake::default().into());
         let p = plan(&host, &["recs", "shelf"]);
         assert!(p.needs_confirmation());
@@ -374,7 +396,8 @@ mod participant {
             {"local":"recs","identity":"local/recs","slug":"recs","name":"recs","summary":"S11 recs fixture.","version":"0.1.0","publisher":null,"package":"28ad9c6e792980c683aeb228adda2a45436f3caccb8ec6261560b48ea970fea8","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"new_grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"providers":["shelf"],"binds":[],"kept_state":false}],"missing":[]})
     }
     #[tokio::test]
-    async fn ac2_s12a_missing_provider_never_asks_or_installs() {
+    // HOST-F-22 (part): checks the missing provider with its version and consumer; not the entries, which a sibling checks.
+    async fn ac2_s12a_missing_provider_never_asks_or_installs_host_f_22() {
         let fake = Fake::new(vec![]);
         let (dir, host) = home(Arc::clone(&fake));
         let p = plan(&host, &["recs"]);
@@ -390,7 +413,9 @@ mod participant {
         assert_eq!(fs::read_dir(dir.path().join("mods")).unwrap().count(), 0);
     }
     #[test]
-    fn ac3_s12a_plan_rejects_cycle_and_empty() {
+    // HOST-F-21 (part): checks a mod with no part; not an import outside its world, which a sibling checks, or a mod with more than one page or logic part.
+    // HOST-F-24 (part): checks that a call cycle is refused in a plan and names its path; not a collect cycle, which `collect.rs` checks.
+    fn ac3_s12a_plan_rejects_cycle_and_empty_host_f_21_host_f_24() {
         let (_dir, host) = home(Fake::default().into());
         let e = host
             .plan(vec![
@@ -408,7 +433,8 @@ mod participant {
         );
     }
     #[tokio::test]
-    async fn ac4_s12a_confirmation_denies_and_withholds_storage() {
+    // HOST-F-25 (part): checks that a denied new mod is not installed and an approved one installs without the grant withheld; not a plan that only adds a grant to an installed mod.
+    async fn ac4_s12a_confirmation_denies_and_withholds_storage_host_f_25() {
         let fake = Fake::new(vec![
             Answer::Deny,
             Answer::Approve {
@@ -460,7 +486,9 @@ mod participant {
         served.shutdown().await;
     }
     #[tokio::test]
-    async fn ac6_s12a_update_keeps_state_and_withdrawn_grants_without_asking() {
+    // HOST-F-22 (part): checks the update change of an entry; not the other fields, which a sibling checks.
+    // HOST-F-27
+    async fn ac6_s12a_update_keeps_state_and_withdrawn_grants_without_asking_host_f_22_host_f_27() {
         let fake = Fake::new(vec![approve()]);
         let (_dir, host) = home(Arc::clone(&fake));
         install(&host, &["counter"]).await;
@@ -496,7 +524,10 @@ mod participant {
         assert_eq!(fake.count(), 1);
     }
     #[tokio::test]
-    async fn ac7_s12a_call_and_subscription_grants_stop_and_resume() {
+    // HOST-F-31 (part): checks that a withdrawn call grant fails the call `not_granted` while another call of the mod works; not a call whose provider is not linked, which a sibling checks.
+    // HOST-F-35 (part): checks that a call grant and a subscribe grant are withdrawn and given back; not enable, disable or remove, which siblings check.
+    // HOST-F-36 (part): checks a call grant; not the storage grant, which a sibling checks.
+    async fn ac7_s12a_call_and_subscription_grants_stop_and_resume_host_f_31_host_f_35_host_f_36() {
         let (_dir, host) = home(Fake::new(vec![approve()]));
         install(&host, &["shelf", "recs"]).await;
         call(&host, "shelf", "items.add", json!({"title":"Dune"})).await;
@@ -539,7 +570,9 @@ mod participant {
         }
     }
     #[tokio::test]
-    async fn ac9_s12a_remove_keeps_or_deletes_state_and_unbinds_links() {
+    // HOST-F-31 (part): checks that a call whose provider was removed fails `not_granted`; not a grant that was withdrawn, which a sibling checks.
+    // HOST-F-35 (part): checks remove with the data kept and with the data deleted; not enable, disable or the grants, which siblings check.
+    async fn ac9_s12a_remove_keeps_or_deletes_state_and_unbinds_links_host_f_31_host_f_35() {
         let (_dir, host) = home(Fake::new(vec![approve(), approve(), approve(), approve()]));
         install(&host, &["counter"]).await;
         call(&host, "counter", "api.add", Value::Null).await;
@@ -767,7 +800,9 @@ mod participant {
         shutdown_with_open_events(std::time::Duration::from_secs(1)).await;
     }
     #[tokio::test]
-    async fn ac10_s12a_disable_enable_and_restart() {
+    // HOST-F-35 (part): checks disable and enable; not remove or the grants, which siblings check.
+    // HOST-F-37 (part): checks the mod list, the enabled flag, the link and the provider state after a restart; not grants, which a sibling checks.
+    async fn ac10_s12a_disable_enable_and_restart_host_f_35_host_f_37() {
         let fake = Fake::new(vec![approve()]);
         let (dir, mut host) = home(Arc::clone(&fake));
         install(&host, &["shelf", "recs"]).await;
@@ -836,7 +871,8 @@ mod participant {
         }
     }
     #[tokio::test]
-    async fn ac11_s12a_extra_routes_have_guards_and_their_own_body_limit() {
+    // HOST-F-38 (part): checks the Origin refusal, the 404 on a mod origin and the body limit of extra routes; not the Host refusal, which a sibling checks.
+    async fn ac11_s12a_extra_routes_have_guards_and_their_own_body_limit_host_f_38() {
         use axum::Router;
         use axum::extract::DefaultBodyLimit;
         use axum::routing::{get, post};
@@ -965,7 +1001,52 @@ mod participant {
     }
 
     #[tokio::test]
-    async fn ac12_s12a_toolsets_and_live_tokens_are_manageable_without_secrets() {
+    // HOST-F-39 (part): checks the version, publisher, grants, links, a null origin and release, and the enabled flag of an enabled and a disabled mod; not a non-null origin or release.
+    async fn ac13_s12a_mods_report_version_publisher_grants_links_origin_and_enabled_host_f_39() {
+        let (_dir, host) = home(Fake::new(vec![approve()]));
+        install(&host, &["shelf", "recs"]).await;
+        host.disable(&local("shelf")).unwrap();
+        let served = host.serve(0, axum::Router::new()).await.unwrap();
+        let value = reqwest::get(format!("http://127.0.0.1:{}/api/mods", served.port))
+            .await
+            .unwrap()
+            .json::<Value>()
+            .await
+            .unwrap();
+        served.shutdown().await;
+        let mods = value["mods"].as_array().unwrap();
+        assert_eq!(mods.len(), 2);
+        let (recs, shelf) = (&mods[0], &mods[1]);
+        assert_eq!(
+            (recs["local"].as_str(), shelf["local"].as_str()),
+            (Some("recs"), Some("shelf"))
+        );
+        assert_eq!(recs["version"], "0.1.0");
+        assert_eq!(recs["publisher"], Value::Null);
+        assert_eq!(recs["origin"], Value::Null);
+        assert_eq!(recs["release"], Value::Null);
+        assert_eq!(recs["enabled"], true);
+        assert_eq!(shelf["enabled"], false);
+        assert_eq!(
+            recs["grants"],
+            json!([
+                {"grant":{"kind":"storage"},"granted":true},
+                {"grant":{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},"granted":true},
+                {"grant":{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}},"granted":true}
+            ])
+        );
+        assert_eq!(
+            recs["links"],
+            json!([
+                {"kind":"call","interface":"mods:shelf/items@0.1.0","provider":"shelf","provider_interface":"mods:shelf/items@0.1.0"},
+                {"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":"shelf","provider_interface":"mods:shelf/events@0.1.0"}
+            ])
+        );
+    }
+
+    #[tokio::test]
+    // HOST-F-17 (part): checks that a participant host issues a token in its process for a toolset and a handle; not the token of a preview, which siblings check.
+    async fn ac12_s12a_toolsets_and_live_tokens_are_manageable_without_secrets_host_f_17() {
         use watane_host::{Handle, ToolsetName};
         let (dir, mut host) = home(Fake::default().into());
         let t = ToolsetName::parse("t").unwrap();

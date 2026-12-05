@@ -210,7 +210,9 @@ fn copy_fixture(name: &str) -> tempfile::TempDir {
     dir
 }
 #[test]
-fn ac2_install_checks_staged_component_and_grants_declarations() {
+// HOST-F-5 (part): checks that a preview installs the declared storage grant as granted, with no app to ask; not a mod that declares call or subscribe grants, which a sibling checks.
+// HOST-F-21 (part): checks a file that is not a component and an import outside the world; not a mod with no part, which a sibling checks, or with more than one page or logic part.
+fn ac2_install_checks_staged_component_and_grants_declarations_host_f_5_host_f_21() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
     let installed = host.install_folders(&[fixture("counter")], 1234).unwrap();
@@ -281,7 +283,8 @@ fn install(home: &Path, limits: Limits, names: &[&str]) -> Arc<Host> {
     host
 }
 #[tokio::test]
-async fn ac3_success_commits_and_trap_rolls_back() {
+// HOST-F-8 (part): checks that a successful call commits and a trapped call leaves the state as it was; not that each mod keeps private state, which a sibling checks.
+async fn ac3_success_commits_and_trap_rolls_back_host_f_8() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["counter"]);
     assert_eq!(
@@ -319,7 +322,8 @@ async fn ac3_success_commits_and_trap_rolls_back() {
     );
 }
 #[tokio::test]
-async fn ac4_restart_persists_identity_table() {
+// HOST-F-37 (part): checks the state after a restart; not installed mods, grants or links, which siblings check.
+async fn ac4_restart_persists_identity_table_host_f_37() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["counter"]);
     for expected in [1, 2] {
@@ -350,7 +354,8 @@ async fn ac4_restart_persists_identity_table() {
     assert_eq!(table.get("count").unwrap().unwrap().value(), &[2, 0, 0, 0]);
 }
 #[tokio::test]
-async fn ac5_state_is_private_and_reinstall_preserves_it() {
+// HOST-F-8 (part): checks that each mod keeps private state; not the commit of a successful call, which a sibling checks.
+async fn ac5_state_is_private_and_reinstall_preserves_it_host_f_8() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["counter", "echo"]);
     call(&host, "counter", "api.add", json!(null))
@@ -403,8 +408,70 @@ async fn ac5_state_is_private_and_reinstall_preserves_it() {
     );
 }
 #[tokio::test]
+// HOST-F-9 (part): checks that a write and a delete without the storage grant fail `not_granted` and change nothing; not a read, which a sibling checks.
+async fn ac5_write_and_delete_without_the_storage_grant_are_not_granted_host_f_9() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["echo"]);
+    call(&host, "echo", "api.put", json!({"key":"k","value":[1]}))
+        .await
+        .unwrap();
+    let echo = LocalName::parse("echo").unwrap();
+    let storage = watane_host::watane_pkg::Grant::Storage;
+    host.revoke(&echo, &storage).unwrap();
+    for (function, args) in [
+        ("api.put", json!({"key":"k","value":[2]})),
+        ("api.delete", json!(["k"])),
+    ] {
+        let error = call(&host, "echo", function, args).await.unwrap_err();
+        assert_eq!(error.code, CallCode::NotGranted, "{function}: {error}");
+    }
+    host.grant(&echo, &storage).unwrap();
+    assert_eq!(
+        call(&host, "echo", "api.read", json!(["k"])).await.unwrap(),
+        json!([1])
+    );
+}
+#[tokio::test]
+// HOST-F-7 (part): checks the fuel, memory and wall-time limits by name, and that the next call answers; not the elapsed-time bounds, which an ignored timing test checks, or the nested-call depth limit, which a sibling checks.
+async fn ac6_limits_by_name_without_timing_host_f_7() {
+    for (limits, function, args, limit) in [
+        (
+            Limits {
+                fuel: 5_000_000,
+                ..Limits::default()
+            },
+            "api.spin",
+            json!(null),
+            Limit::Fuel,
+        ),
+        (Limits::default(), "api.grow", json!([2000]), Limit::Memory),
+        (
+            // 500 ms: the next call (`api.ping`) runs under the same limit, from its own
+            // instantiation on, and must not reach it on a loaded machine.
+            Limits {
+                time: Duration::from_millis(500),
+                fuel: u64::MAX,
+                ..Limits::default()
+            },
+            "api.spin",
+            json!(null),
+            Limit::Time,
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let host = install(home.path(), limits, &["hog"]);
+        let err = call(&host, "hog", function, args).await.unwrap_err();
+        assert_eq!(err.code, CallCode::Limit(limit), "{err}");
+        assert_eq!(
+            call(&host, "hog", "api.ping", json!(null)).await.unwrap(),
+            json!("alive")
+        );
+    }
+}
+#[tokio::test]
 #[ignore = "timing: run on a quiescent machine, see factory/README.md"]
-async fn ac6_limits_stop_calls_and_next_instance_answers() {
+// HOST-F-7 (part): checks the limits by name and the elapsed-time bounds (at least 200 ms and under 2 s for the time limit, under 10 s for fuel and memory); not the nested-call depth limit, which a sibling checks.
+async fn ac6_limits_stop_calls_and_next_instance_answers_host_f_7() {
     for (limits, function, args, limit, minimum, maximum) in [
         (
             Limits::default(),
@@ -449,7 +516,8 @@ async fn ac6_limits_stop_calls_and_next_instance_answers() {
     }
 }
 #[tokio::test]
-async fn ac7_no_device_access_and_fresh_instance() {
+// HOST-F-6 (part): checks no directory, no environment variable, no socket and a new instance for each call; not that the call gets no argument.
+async fn ac7_no_device_access_and_fresh_instance_host_f_6() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["hog"]);
     assert_eq!(
@@ -464,7 +532,8 @@ async fn ac7_no_device_access_and_fresh_instance() {
     }
 }
 #[tokio::test]
-async fn ac9_call_errors_and_json_statuses() {
+// HOST-F-20 (part): checks the code, status and JSON of each call error; not the codes of host errors, which a sibling checks.
+async fn ac9_call_errors_and_json_statuses_host_f_20() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["counter", "hello"]);
     for (name, function, expected) in [
@@ -644,7 +713,8 @@ fn ac6_shared_memory_cannot_bypass_the_store_limiter() {
 }
 
 #[tokio::test]
-async fn ac4_s11_calls_and_ordered_exactly_once_events_commit_only_on_success() {
+// HOST-F-32 (part): checks that each event is delivered once, in emission order, and that a failed call delivers none; not that the emitter cannot learn its subscribers.
+async fn ac4_s11_calls_and_ordered_exactly_once_events_commit_only_on_success_host_f_32() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["recs", "shelf"]);
     call(&host, "shelf", "items.add", json!({"title":"Dune"}))
@@ -690,7 +760,8 @@ async fn ac4_s11_calls_and_ordered_exactly_once_events_commit_only_on_success() 
     );
 }
 #[tokio::test]
-async fn ac5_s11_nested_caller_is_the_consumer() {
+// HOST-F-10 (part): checks the nested caller `mod:recs`; not `page` or `agent:<handle>`, which siblings check.
+async fn ac5_s11_nested_caller_is_the_consumer_host_f_10() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["recs", "shelf"]);
     assert_eq!(
@@ -701,16 +772,40 @@ async fn ac5_s11_nested_caller_is_the_consumer() {
     );
 }
 #[tokio::test]
-async fn ac11_s11_restart_preserves_links_and_provider_state() {
+// HOST-F-37
+async fn ac11_s11_restart_preserves_links_and_provider_state_host_f_37() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["recs", "shelf"]);
     call(&host, "shelf", "items.add", json!(["Dune"]))
         .await
         .unwrap();
+    // A withdrawn grant must stay withdrawn, not come back from the mod's declarations.
+    let recs = LocalName::parse("recs").unwrap();
+    let subscribe = host.get(&recs).unwrap().grants[2].grant.clone();
+    host.revoke(&recs, &subscribe).unwrap();
     // On Unix the explicit unlock makes this immediate even if an unrelated child
     // still holds a copy of the descriptor between fork and exec.
     drop(host);
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    assert_eq!(
+        host.mods()
+            .iter()
+            .map(|m| m.local.to_string())
+            .collect::<Vec<_>>(),
+        ["recs", "shelf"]
+    );
+    let recs = host.get(&recs).unwrap();
+    assert_eq!(recs.grants[2].grant, subscribe);
+    assert_eq!(
+        recs.grants.iter().map(|g| g.granted).collect::<Vec<_>>(),
+        [true, true, false]
+    );
+    assert_eq!(recs.links.len(), 2);
+    assert!(
+        recs.links
+            .iter()
+            .all(|l| l.provider == Some(LocalName::parse("shelf").unwrap()))
+    );
     assert_eq!(
         call(&host, "recs", "api.suggest", json!(null))
             .await
@@ -719,7 +814,8 @@ async fn ac11_s11_restart_preserves_links_and_provider_state() {
     );
 }
 #[tokio::test]
-async fn ac7_s11_event_cycle_stops_after_eight_deliveries() {
+// HOST-F-33 (part): checks that the chain stops after 8 deliveries; not the log line.
+async fn ac7_s11_event_cycle_stops_after_eight_deliveries_host_f_33() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["loop-a", "loop-b"]);
     call(&host, "loop-a", "api.start", json!(null))
@@ -740,7 +836,8 @@ async fn ac7_s11_event_cycle_stops_after_eight_deliveries() {
 }
 
 #[tokio::test]
-async fn ac6_s11_depth_counts_nested_calls_only() {
+// HOST-F-7 (part): checks the nested-call depth limit by name; not fuel, memory or wall time, which `ac6_limits_by_name_without_timing_host_f_7` checks.
+async fn ac6_s11_depth_counts_nested_calls_only_host_f_7() {
     for depth in [1, 0] {
         let home = tempfile::tempdir().unwrap();
         let host = install(

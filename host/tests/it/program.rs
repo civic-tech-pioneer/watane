@@ -255,7 +255,9 @@ async fn ac5_program_installs_counter_and_wires_page_calls() {
 }
 
 #[test]
-fn ac1_preview_creates_home_and_reports_ready() {
+// HOST-F-1 (part): checks a preview home is marked preview and runs as one; not a participant home, which a sibling checks.
+// HOST-F-4
+fn ac1_preview_creates_home_and_reports_ready_host_f_1_host_f_4() {
     for missing in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let home = if missing {
@@ -502,7 +504,8 @@ pub(super) async fn assert_declared_oversize_refused(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac6_preview_ready_token_is_live_and_never_persisted() {
+// HOST-F-17 (part): checks a preview issues one token, live for the preview toolset only; not a participant home, which siblings check.
+async fn ac6_preview_ready_token_is_live_and_never_persisted_host_f_17() {
     let home = tempfile::tempdir().unwrap();
     let counter = fixture("counter");
     let mut preview =
@@ -596,7 +599,8 @@ async fn ac6_preview_ready_token_is_live_and_never_persisted() {
 }
 
 #[test]
-fn ac1_program_refuses_both_mode_mismatches_without_changing_marker() {
+// HOST-F-2
+fn ac1_program_refuses_both_mode_mismatches_without_changing_marker_host_f_2() {
     for preview_first in [true, false] {
         let dir = tempfile::tempdir().unwrap();
         let mut first = if preview_first {
@@ -606,12 +610,23 @@ fn ac1_program_refuses_both_mode_mismatches_without_changing_marker() {
         };
         first.stop();
         let marker = fs::read(dir.path().join("home.json")).unwrap();
-        let output = Command::new(env!("CARGO_BIN_EXE_watane"))
+        // A program that opened the home would serve for ever: kill it at the hang guard so
+        // that the exit code below fails instead of the test hanging.
+        let mut child = Command::new(env!("CARGO_BIN_EXE_watane"))
             .arg(if preview_first { "--home" } else { "--preview" })
             .arg(dir.path())
             .args(["--port", "0"])
-            .output()
+            .stdout(Stdio::piped())
+            .spawn()
             .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30); // hang guard, not a requirement
+        while child.try_wait().unwrap().is_none() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if child.try_wait().unwrap().is_none() {
+            child.kill().unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
         assert_eq!(output.status.code(), Some(1));
         assert_eq!(output.stdout.iter().filter(|&&b| b == b'\n').count(), 1);
         let error: Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -622,7 +637,9 @@ fn ac1_program_refuses_both_mode_mismatches_without_changing_marker() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac2_home_creates_marker_status_run_and_cleans_up() {
+// HOST-F-1 (part): checks a participant home is marked home and runs as one; not a preview, which a sibling checks.
+// HOST-F-17 (part): checks the participant program prints no token and no toolset address; not that the app asks for a token in its process, which a sibling checks.
+async fn ac2_home_creates_marker_status_run_and_cleans_up_host_f_1_host_f_17() {
     let dir = tempfile::tempdir().unwrap();
     let mut home = Preview::home(dir.path());
     assert_eq!(
@@ -655,7 +672,8 @@ async fn ac2_home_creates_marker_status_run_and_cleans_up() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac3_home_refuses_install_without_app() {
+// HOST-F-26 (part): checks the install of a new mod over the local API; not an install that a manager asks for.
+async fn ac3_home_refuses_install_without_app_host_f_26() {
     let dir = tempfile::tempdir().unwrap();
     let mut home = Preview::home(dir.path());
     let before = fs::read(dir.path().join("installed.json")).ok();
@@ -731,7 +749,8 @@ fn ac4_program_defaults_to_environment_home_and_port() {
 }
 
 #[test]
-fn ac6_second_home_program_is_busy() {
+// HOST-F-3
+fn ac6_second_home_program_is_busy_host_f_3() {
     let dir = tempfile::tempdir().unwrap();
     let mut home = Preview::home(dir.path());
     // Port 0: the lock must refuse it, never a clash on the default port.

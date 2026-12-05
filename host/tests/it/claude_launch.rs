@@ -7,7 +7,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 #[test]
-fn s220_ac1_a_shell_sandbox_record_outside_its_grammar_is_bad_launch_with_no_process() {
+// HOST-F-66 (part): checks a shell sandbox record outside its grammar is `bad-launch` with no process; not the grant, the arguments the host fixes or the workspace consent (siblings).
+fn s220_ac1_a_shell_sandbox_record_outside_its_grammar_is_bad_launch_with_no_process_host_f_66() {
     let rig = Rig::new(&[]);
     let sb = |sandbox: Value| launch(json!({"sandbox": sandbox}));
     let many: Vec<String> = (0..65).map(|i| format!("d{i}.example.com")).collect();
@@ -90,7 +91,10 @@ fn bad(rig: &Rig, function: &str, text: &str, field: &str) {
 }
 
 #[test]
-fn ac4_each_field_outside_its_grammar_is_bad_launch_with_no_stream_and_no_process() {
+// HOST-F-66 (part): checks each field of the launch document outside the closed grammar (mode, allow, tools, version, an unknown field, and more) is `bad-launch` naming the field with no stream, no process and no scratch folder; not the grant, the arguments the host fixes or the workspace consent (siblings).
+// HOST-F-74 (part): checks a file-tool allow rule that is bare (`Read`, `Write`) or not relative (`/etc/**`, `~/x`, `//x`, `../x`) is `bad-launch` naming `allow`; not the empty or star argument, the protected paths in the settings or the refusal of an `allow` answer (siblings).
+fn ac4_each_field_outside_its_grammar_is_bad_launch_with_no_stream_and_no_process_host_f_66_host_f_74()
+ {
     let rig = Rig::new(&[]);
     let long = "x".repeat(65 * 1024);
     let agent = |extra: Value| {
@@ -223,7 +227,8 @@ fn ac4_each_field_outside_its_grammar_is_bad_launch_with_no_stream_and_no_proces
 }
 
 #[test]
-fn ac4_a_scratch_id_that_another_identity_owns_is_bad_launch() {
+// HOST-F-66 (part): checks a scratch id that another identity owns is `bad-launch` naming `workspace` or `extra-workspaces`; not other fields, the grant or the workspace consent (siblings).
+fn ac4_a_scratch_id_that_another_identity_owns_is_bad_launch_host_f_66() {
     let mut rig = Rig::new(&[]);
     rig.close();
     let id = "c".repeat(32);
@@ -236,7 +241,8 @@ fn ac4_a_scratch_id_that_another_identity_owns_is_bad_launch() {
 }
 
 #[test]
-fn ac4_the_bash_grammar_refuses_what_runs_other_commands_and_allows_plain_ones() {
+// HOST-F-66 (part): checks the `Bash` allow grammar of a shell start refuses the listed rules that run other commands with `bad-launch` naming `allow` and accepts plain ones; not the other fields, the grant or the workspace consent (siblings).
+fn ac4_the_bash_grammar_refuses_what_runs_other_commands_and_allows_plain_ones_host_f_66() {
     let rig = Rig::new(&[]);
     let shell = |rule: &str| {
         let text = launch(json!({"sandbox":{"enabled":true},"allow":[rule]}));
@@ -299,7 +305,8 @@ fn ac4_the_bash_grammar_refuses_what_runs_other_commands_and_allows_plain_ones()
 /// and keeps the bare tool name, so `Write(*)` and `Read()` are the bare `Write` and `Read`,
 /// which match every path; 19.3 (Protected reads) refuses a bare file-tool allow.
 #[test]
-fn adv_s99_file_allow_with_an_empty_or_star_argument_is_a_bare_name() {
+// HOST-F-74 (part): checks a file-tool allow rule with an empty or `*` argument (the bare tool name) is `bad-launch` naming `allow`; not other bare or absolute forms, the protected paths in the settings or the refusal of an `allow` answer (siblings).
+fn adv_s99_file_allow_with_an_empty_or_star_argument_is_a_bare_name_host_f_74() {
     let rig = Rig::new(&[]);
     for rule in [
         "Write(*)",
@@ -320,7 +327,8 @@ fn adv_s99_file_allow_with_an_empty_or_star_argument_is_a_bare_name() {
 }
 
 #[test]
-fn ac1_s99_a_file_allow_with_a_relative_pattern_that_holds_a_star_is_kept() {
+// HOST-F-74 (part): checks a relative file-tool allow pattern that holds a star (`Read(**)`, `Edit(src/*)`) is accepted; not the refusal of a bare or absolute rule (siblings).
+fn ac1_s99_a_file_allow_with_a_relative_pattern_that_holds_a_star_is_kept_host_f_74() {
     let rig = Rig::new(&[]);
     for rule in [
         "Read(**)",
@@ -341,7 +349,8 @@ fn ac1_s99_a_file_allow_with_a_relative_pattern_that_holds_a_star_is_kept() {
 // ---- S100 AC1: ask and pre-tool-check ----------------------------------------------------
 
 #[test]
-fn s100_ac1_ask_true_gives_the_host_prompt_flags_in_the_place_of_none() {
+// HOST-F-66 (part): checks `ask: true` makes the host fix `--permission-prompts=host` and `--permission-prompt-tool=stdio` in place of `none`; not other arguments, the grammar, the grant or the workspace consent (siblings).
+fn s100_ac1_ask_true_gives_the_host_prompt_flags_in_the_place_of_none_host_f_66() {
     let rig = Rig::new(&[]);
     let s = rig.start_ok(&launch(json!({"ask":true,"mode":"manual"})));
     rig.wait_items(&s, 2);
@@ -363,7 +372,8 @@ fn s100_ac1_ask_true_gives_the_host_prompt_flags_in_the_place_of_none() {
 }
 
 #[test]
-fn s100_ac1_pre_tool_check_puts_the_hook_in_initialize_for_5_to_120_seconds() {
+// HOST-F-66 (part): checks a `pre-tool-check` of 5 and of 120 seconds puts the host's PreToolUse hook in `initialize`; not the refusal of 4 or 121 (the grammar sibling), the grant or the workspace consent.
+fn s100_ac1_pre_tool_check_puts_the_hook_in_initialize_for_5_to_120_seconds_host_f_66() {
     let rig = Rig::new(&[]);
     for t in [5, 120] {
         let s = rig.start_ok(&launch(json!({"pre-tool-check":{"timeout-s":t}})));
@@ -409,3 +419,60 @@ fn s100_ac1_a_callback_needs_hook_support_in_the_answer_to_initialize() {
 }
 
 const LAUNCH_PLAIN: &str = r#"{"version":1,"workspace":"scratch"}"#;
+
+#[test]
+// HOST-F-66 (part): checks that with `claude-code` withdrawn a start and a shell start are refused `not_granted`, with no process and no scratch folder; not the `claude-code-shell` grant (`regress_s383_a_shell_start_without_only_the_shell_grant_is_not_granted_host_f_66` checks it), the grammar, the fixed arguments or the workspace consent (siblings).
+fn s57_without_the_grant_start_is_not_granted_host_f_66() {
+    use watane_host::watane_pkg::Grant;
+    let rig = Rig::new(&[]);
+    let claude = crate::streams::local("claude");
+    rig.host().revoke(&claude, &Grant::ClaudeCode).unwrap();
+    let e = rig
+        .call_as(
+            watane_host::Caller::Page,
+            "claude",
+            "api.start",
+            json!({"launch": crate::claude::LAUNCH}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, watane_host::CallCode::NotGranted, "{e:?}");
+    let shell = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true}}"#;
+    rig.host().revoke(&claude, &Grant::ClaudeCodeShell).unwrap();
+    let e = rig
+        .call_as(
+            watane_host::Caller::Page,
+            "claude",
+            "api.start-shell",
+            json!({"launch": shell}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, watane_host::CallCode::NotGranted, "{e:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(rig.log().is_empty(), "the program ran");
+    assert!(!rig.home.path().join("scratch").exists());
+}
+
+/// S383 acceptance: the s57 pin withdraws `claude-code` before it withdraws `claude-code-shell`,
+/// so it cannot tell that the shell start checks its own grant. Here only `claude-code-shell` is
+/// withdrawn; `claude-code` stays granted.
+#[test]
+// HOST-F-66 (part): checks that with only `claude-code-shell` withdrawn a shell start is refused `not_granted`, with no process and no scratch folder; not the `claude-code` grant for a plain start (`s57_without_the_grant_start_is_not_granted_host_f_66`), the grammar, the fixed arguments or the workspace consent (siblings).
+fn regress_s383_a_shell_start_without_only_the_shell_grant_is_not_granted_host_f_66() {
+    use watane_host::watane_pkg::Grant;
+    let rig = Rig::new(&[]);
+    let claude = crate::streams::local("claude");
+    rig.host().revoke(&claude, &Grant::ClaudeCodeShell).unwrap();
+    let shell = r#"{"version":1,"workspace":"scratch","sandbox":{"enabled":true}}"#;
+    let e = rig
+        .call_as(
+            watane_host::Caller::Page,
+            "claude",
+            "api.start-shell",
+            json!({"launch": shell}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, watane_host::CallCode::NotGranted, "{e:?}");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(rig.log().is_empty(), "the program ran");
+    assert!(!rig.home.path().join("scratch").exists());
+}

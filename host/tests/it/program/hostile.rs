@@ -3,7 +3,9 @@
 use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac3_call_refuses_wrong_method_origin_type_and_body() {
+// HOST-F-10 (part): checks that a `caller` field of the body is refused with 400 and never used; not the values `page`, `agent:<handle>` or `mod:<local name>`, which siblings check.
+// HOST-F-12 (part): checks that each Origin other than the mod's is refused with 403; not that only an export of that mod is called, which a sibling checks.
+async fn ac3_call_refuses_wrong_method_origin_type_and_body_host_f_10_host_f_12() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
     installed(preview.install(&fixture("counter")).await);
@@ -523,7 +525,8 @@ fn ac5_mod_and_api_routes_do_not_cross_origins() {
 }
 
 #[test]
-fn ac6_raw_paths_cannot_escape_counter_page() {
+// HOST-F-11 (part): checks that the origin of `counter` serves its own page at `/`, not the page of `hello`, and answers 404 to raw paths toward other files; not the content policy, which a sibling checks.
+fn ac6_raw_paths_cannot_escape_counter_page_host_f_11() {
     let (_home, preview) = setup();
     let host = format!("counter.localhost:{}", preview.ready.port);
     for path in [
@@ -589,7 +592,8 @@ async fn ac7_events_refuse_foreign_origins_and_do_not_leak_changes() {
 }
 
 #[test]
-fn ac8_api_refuses_every_origin_before_any_route_runs() {
+// HOST-F-16 (part): checks the local API; not MCP, which a sibling checks.
+fn ac8_api_refuses_every_origin_before_any_route_runs_host_f_16() {
     let (home, preview) = setup();
     let catalog = fs::read(home.path().join("installed.json")).unwrap();
     for host in [
@@ -714,7 +718,8 @@ impl PageStream {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac7_s12_s13_program_serves_policy_and_changed_quiet_reload_events() {
+// HOST-F-13
+async fn ac7_s12_s13_program_serves_policy_and_changed_quiet_reload_events_host_f_13() {
     let (_home, preview) = setup();
     let response = preview
         .client("counter.localhost", "127.0.0.1")
@@ -768,9 +773,9 @@ fn ac9_test_plan_marks_subscription_and_revoke_as_tested() {
         .lines()
         .find(|line| line.starts_with("| `tests/it/program/hostile.rs` |"))
         .unwrap();
-    assert!(row.contains("`/call` with a subscription function → 404 (`ac12_s11_page_cannot_call_a_subscription_function`)"));
+    assert!(row.contains("`/call` with a subscription function → 404 (`ac12_s11_page_cannot_call_a_subscription_function_host_f_12`)"));
     assert!(row.contains(
-        "`counter` without storage grant cannot read state that it wrote before the revoke (`ac8_s12a_storage_after_revoke_cannot_read_old_state`)"
+        "`counter` without storage grant cannot read state that it wrote before the revoke (`ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36`)"
     ));
 }
 
@@ -787,7 +792,8 @@ fn ac5_page_files_refuse_other_methods_only_when_they_exist() {
 }
 
 #[tokio::test]
-async fn ac12_s11_page_cannot_call_a_subscription_function() {
+// HOST-F-12 (part): checks that a page cannot call a subscription export of its mod; not the Origin rule, which siblings check.
+async fn ac12_s11_page_cannot_call_a_subscription_function_host_f_12() {
     let home = tempfile::tempdir().unwrap();
     let host = watane_host::Host::open(
         home.path(),
@@ -827,7 +833,10 @@ async fn ac12_s11_page_cannot_call_a_subscription_function() {
 }
 
 #[tokio::test]
-async fn ac8_s12a_storage_after_revoke_cannot_read_old_state() {
+// HOST-F-9 (part): checks that a read, and a call that reads before it writes, without the storage grant fail `not_granted`; not a write or a delete alone, which a sibling checks.
+// HOST-F-35 (part): checks that the storage grant is withdrawn and given back; not a call or subscribe grant, which a sibling checks.
+// HOST-F-36 (part): checks the storage grant; not a call grant, which a sibling checks.
+async fn ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36() {
     use std::future::Future;
     use std::pin::Pin;
     use std::sync::Arc;
@@ -887,6 +896,11 @@ async fn ac8_s12a_storage_after_revoke_cannot_read_old_state() {
         .unwrap();
     let error = host
         .call_async(Caller::Page, local.clone(), "api.get".into(), Value::Null)
+        .await
+        .unwrap_err();
+    assert_eq!(serde_json::to_value(error).unwrap()["code"], "not_granted");
+    let error = host
+        .call_async(Caller::Page, local.clone(), "api.add".into(), Value::Null)
         .await
         .unwrap_err();
     assert_eq!(serde_json::to_value(error).unwrap()["code"], "not_granted");
