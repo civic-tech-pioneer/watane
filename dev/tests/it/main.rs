@@ -23,6 +23,7 @@ mod install;
 mod journey;
 #[cfg(unix)] // The journey starts and stops Unix preview process groups.
 mod journey_s11;
+mod p17;
 mod publish;
 #[cfg(unix)]
 mod regress_s172;

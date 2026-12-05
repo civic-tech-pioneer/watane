@@ -381,6 +381,10 @@ impl Confirm for HostConfirm {
     fn followed_keys(&self) -> Option<Arc<dyn watane_host::FollowedKeySource>> {
         Some(Arc::new(AppFollowedKeys(Weak::clone(self.core.get()?))))
     }
+    fn identity_signer(&self) -> Option<Arc<dyn watane_host::IdentitySigner>> {
+        let core = self.core.get()?.upgrade()?;
+        Some(Arc::new(AppIdentitySigner(Arc::downgrade(&core.dist))))
+    }
     fn accounts(&self) -> Option<Arc<dyn watane_host::AccountSource>> {
         Some(Arc::new(crate::accounts::Source(Arc::clone(
             &self.accounts,
@@ -504,6 +508,48 @@ impl Confirm for HostConfirm {
             }
             host_answer(broker.ask(view).await, &request)
         })
+    }
+}
+
+/// Host 6.12 over `Dist` (9.2): the person's identity signs once per call, after one yes.
+#[derive(Debug)]
+pub struct AppIdentitySigner(pub Weak<watane_dist::Dist>);
+impl watane_host::IdentitySigner for AppIdentitySigner {
+    fn public_key(&self, _asker: &str) -> Result<String, watane_host::IdentitySignError> {
+        use watane_host::IdentitySignError as E;
+        let dist = self.0.upgrade().ok_or(E::Unavailable)?;
+        dist.identity()
+            .map(|key| key.to_string())
+            .ok_or(E::NoIdentity)
+    }
+    fn sign(
+        &self,
+        ask: watane_host::IdentitySignAsk,
+        still_granted: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<watane_host::IdentitySignResult, watane_host::IdentitySignError> {
+        use watane_dist::DistError as D;
+        use watane_host::IdentitySignError as E;
+        let dist = self.0.upgrade().ok_or(E::Unavailable)?;
+        let asker = ask.asker.clone();
+        let request = watane_dist::ModSignRequest {
+            asker: ask.asker,
+            name: ask.name,
+            origin: ask.origin,
+            origin_client: ask.origin_client,
+            purpose: ask.purpose,
+            bytes: ask.bytes,
+        };
+        match dist.sign_mod_bytes(request, &*still_granted) {
+            Ok(signature) => Ok(watane_host::IdentitySignResult { asker, signature }),
+            Err(D::NoIdentity) => Err(E::NoIdentity),
+            Err(D::OwnHeadUnconfirmed) => Err(E::OwnHeadUnconfirmed),
+            Err(D::Compromised { .. }) => Err(E::Compromised),
+            Err(D::Refused) => Err(E::Refused),
+            Err(D::NotGranted) => Err(E::NotGranted),
+            Err(D::InvalidModSign) => Err(E::InvalidRequest),
+            Err(D::IdentityChanged) => Err(E::IdentityChanged),
+            Err(_) => Err(E::Unavailable),
+        }
     }
 }
 
@@ -690,27 +736,54 @@ async fn manage(
     Ok(())
 }
 
-pub(crate) struct DistConfirm {
+pub struct DistConfirm {
     pub broker: Arc<consent::Broker>,
     pub parties: Arc<Parties>,
     pub dist: OnceLock<Weak<watane_dist::Dist>>,
 }
+impl std::fmt::Debug for DistConfirm {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DistConfirm").finish_non_exhaustive()
+    }
+}
 impl watane_dist::Confirm for DistConfirm {
     fn confirm(&self, request: &watane_dist::SignRequest) -> watane_dist::Decision {
-        // P17 mod signing has no consent view yet (S390-4): fail closed.
-        let watane_dist::SignRequest::Statement {
-            channel,
-            fingerprint,
-            statement,
-        } = request
-        else {
-            return watane_dist::Decision::Refuse;
+        let (channel, fingerprint, statement) = match request {
+            watane_dist::SignRequest::Statement {
+                channel,
+                fingerprint,
+                statement,
+            } => (channel, fingerprint, statement),
+            watane_dist::SignRequest::ModSign {
+                asker,
+                name,
+                origin,
+                origin_client,
+                purpose,
+                length,
+                digest,
+            } => {
+                return match self.broker.ask_blocking(consent::Request::ModSign {
+                    asker: asker.clone(),
+                    name: name.clone(),
+                    origin: origin.clone(),
+                    origin_client: origin_client.clone(),
+                    purpose: purpose.clone(),
+                    length: *length,
+                    digest: digest.clone(),
+                }) {
+                    consent::Answer::Approve { withheld } if withheld.is_empty() => {
+                        watane_dist::Decision::Approve
+                    }
+                    _ => watane_dist::Decision::Refuse,
+                };
+            }
         };
         let mut profile_error = None;
         let mut first_signature = false;
         if let Some(dist) = self.dist.get().and_then(Weak::upgrade) {
             first_signature =
-                dist.identity().is_some() && dist.own().is_ok_and(|own| own.head.is_none());
+                dist.identity().is_some() && dist.has_signed().is_ok_and(|signed| !signed);
             let mut keys = vec![*channel];
             match statement {
                 watane_dist::Statement::Release { release, .. } => {

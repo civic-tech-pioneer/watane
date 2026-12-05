@@ -27,6 +27,7 @@ mod look;
 mod machines;
 mod manage;
 mod manager;
+mod p17;
 mod regress_s193;
 mod regress_s55;
 mod settings_dom;

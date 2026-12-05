@@ -9,6 +9,8 @@ compile_error!("the driver feature is only for debug test builds");
 pub mod api;
 mod commands;
 mod confirm;
+pub use confirm::{AppIdentitySigner, DistConfirm};
+pub use words::Parties;
 pub mod consent;
 mod core;
 #[cfg(feature = "driver")]
