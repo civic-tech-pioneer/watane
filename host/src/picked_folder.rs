@@ -733,7 +733,7 @@ mod windows_store {
         }
         pub fn read(&self, path: &str) -> Result<Vec<u8>, StoreError> {
             let path = self.checked(path, false, false)?;
-            let mut file = Self::regular(&path.path)?;
+            let file = Self::regular(&path.path)?;
             if file.metadata().map_err(map)?.len() > MAX_OPERATION_BYTES as u64 {
                 return Err(StoreError::TooLarge);
             }
