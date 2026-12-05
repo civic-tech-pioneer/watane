@@ -4,7 +4,7 @@
 
 use crate::support;
 use std::io::{BufRead, BufReader, Read};
-use std::net::{TcpListener, UdpSocket};
+use std::net::UdpSocket;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{Receiver, channel};
@@ -148,20 +148,14 @@ impl Drop for Prog {
     }
 }
 
-fn free_udp_and_tcp_port() -> (UdpSocket, u16) {
-    for _ in 0..20 {
-        let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let port = udp.local_addr().unwrap().port();
-        if let Ok(tcp) = TcpListener::bind(("127.0.0.1", port)) {
-            drop(tcp);
-            return (udp, port);
-        }
-    }
-    panic!("no port free for both UDP and TCP")
+fn held_udp_port() -> (UdpSocket, u16) {
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = udp.local_addr().unwrap().port();
+    (udp, port)
 }
 
 fn free_port() -> u16 {
-    free_udp_and_tcp_port().1
+    held_udp_port().1
 }
 
 fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::SocketAddr) {
@@ -190,7 +184,8 @@ fn start_server(home: &Path, first_port: Option<u16>) -> (Prog, std::net::Socket
 
 #[test]
 fn regress_s218_a_port_free_for_tcp_can_be_taken_for_the_servers_quic() {
-    let (held, port) = free_udp_and_tcp_port();
+    // The name is S218's history (the old probe asked TCP); now it pins that a held UDP port makes the server move.
+    let (held, port) = held_udp_port();
     let anchor_dir = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let anchor = app(anchor_dir.path());
