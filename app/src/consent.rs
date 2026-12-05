@@ -1228,7 +1228,7 @@ mod stage_c_tests {
                     broker: Arc::clone(&broker),
                     parties,
                 };
-                let request = SignRequest {
+                let request = SignRequest::Statement {
                     channel,
                     fingerprint: "request fingerprint".into(),
                     statement: statement.clone(),

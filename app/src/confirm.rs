@@ -697,13 +697,22 @@ pub(crate) struct DistConfirm {
 }
 impl watane_dist::Confirm for DistConfirm {
     fn confirm(&self, request: &watane_dist::SignRequest) -> watane_dist::Decision {
+        // P17 mod signing has no consent view yet (S390-4): fail closed.
+        let watane_dist::SignRequest::Statement {
+            channel,
+            fingerprint,
+            statement,
+        } = request
+        else {
+            return watane_dist::Decision::Refuse;
+        };
         let mut profile_error = None;
         let mut first_signature = false;
         if let Some(dist) = self.dist.get().and_then(Weak::upgrade) {
             first_signature =
                 dist.identity().is_some() && dist.own().is_ok_and(|own| own.head.is_none());
-            let mut keys = vec![request.channel];
-            match &request.statement {
+            let mut keys = vec![*channel];
+            match statement {
                 watane_dist::Statement::Release { release, .. } => {
                     if let Some(key) = release
                         .origin
@@ -722,7 +731,7 @@ impl watane_dist::Confirm for DistConfirm {
                 profile_error = Some(crate::cause_chain(&error));
             }
         }
-        let mut view = sign_view(request, &self.parties);
+        let mut view = sign_view(channel, fingerprint, statement, &self.parties);
         if first_signature && let consent::Request::Sign { details, .. } = &mut view {
             details.push(consent::Detail {
                 label: String::new(),
@@ -753,9 +762,14 @@ fn listing_target(link: &watane_dist::Link, parties: &Parties) -> String {
         None => format!("{label} — {key}"),
     }
 }
-fn sign_view(request: &watane_dist::SignRequest, parties: &Parties) -> consent::Request {
+fn sign_view(
+    channel: &watane_dist::PublicKey,
+    fingerprint: &str,
+    request_statement: &watane_dist::Statement,
+    parties: &Parties,
+) -> consent::Request {
     use watane_dist::Statement;
-    let (statement, details) = match &request.statement {
+    let (statement, details) = match request_statement {
         Statement::Profile(p) => (consent::Statement::Profile, vec![("Name", p.name.clone())]),
         Statement::Release { reference, release } => (
             consent::Statement::Release,
@@ -796,7 +810,7 @@ fn sign_view(request: &watane_dist::SignRequest, parties: &Parties) -> consent::
             ],
         ),
         Statement::List(listing) | Statement::Include(listing) => (
-            if matches!(&request.statement, Statement::List(_)) {
+            if matches!(request_statement, Statement::List(_)) {
                 consent::Statement::List
             } else {
                 consent::Statement::Include
@@ -835,8 +849,8 @@ fn sign_view(request: &watane_dist::SignRequest, parties: &Parties) -> consent::
             )],
         ),
     };
-    let mut signer = words::party(&request.channel.to_string(), parties);
-    signer.fingerprint = request.fingerprint.clone();
+    let mut signer = words::party(&channel.to_string(), parties);
+    signer.fingerprint = fingerprint.to_owned();
     consent::Request::Sign {
         statement,
         signer,
@@ -1700,27 +1714,26 @@ mod tests {
                 parties.insert(key.into(), "Carol".into());
             }
             for parent in [None, Some(origin.clone())] {
-                let request = watane_dist::SignRequest {
-                    channel: key.parse().unwrap(),
-                    fingerprint: "signer".into(),
-                    statement: watane_dist::Statement::Release {
-                        reference: format!("{key}/stats@1.0.0").parse().unwrap(),
-                        release: watane_dist::Release {
-                            slug: "stats".parse().unwrap(),
-                            version: "1.0.0".parse().unwrap(),
-                            name: "Stats".into(),
-                            summary: "Scores".into(),
-                            package: "00".repeat(32).parse().unwrap(),
-                            size: 123,
-                            source: false,
-                            offers: vec![],
-                            events: vec![],
-                            grants: vec![],
-                            origin: parent.as_ref().map(|o| o.parse().unwrap()),
-                        },
+                let channel: watane_dist::PublicKey = key.parse().unwrap();
+                let statement = watane_dist::Statement::Release {
+                    reference: format!("{key}/stats@1.0.0").parse().unwrap(),
+                    release: watane_dist::Release {
+                        slug: "stats".parse().unwrap(),
+                        version: "1.0.0".parse().unwrap(),
+                        name: "Stats".into(),
+                        summary: "Scores".into(),
+                        package: "00".repeat(32).parse().unwrap(),
+                        size: 123,
+                        source: false,
+                        offers: vec![],
+                        events: vec![],
+                        grants: vec![],
+                        origin: parent.as_ref().map(|o| o.parse().unwrap()),
                     },
                 };
-                let consent::Request::Sign { details, .. } = sign_view(&request, &parties) else {
+                let consent::Request::Sign { details, .. } =
+                    sign_view(&channel, "signer", &statement, &parties)
+                else {
                     panic!()
                 };
                 assert_eq!(details[0].value, format!("stats 1.0.0 — {key}/stats@1.0.0"));
@@ -1863,7 +1876,7 @@ mod tests {
 #[cfg(test)]
 mod index_tests {
     use super::*;
-    use watane_dist::{EntryId, Listing, SignRequest, Statement};
+    use watane_dist::{EntryId, Listing, Statement};
     #[test]
     fn ac1_index_sign_details_are_complete_and_ordered() {
         let key = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy".to_string();
@@ -1929,16 +1942,12 @@ mod index_tests {
                     vec![("Ends", format!("include {index_target}"))],
                 ),
             ] {
-                let request = SignRequest {
-                    channel: key.parse().unwrap(),
-                    fingerprint: "signer-fingerprint".into(),
-                    statement,
-                };
+                let channel: watane_dist::PublicKey = key.parse().unwrap();
                 let consent::Request::Sign {
                     statement,
                     signer,
                     details: actual,
-                } = sign_view(&request, &parties)
+                } = sign_view(&channel, "signer-fingerprint", &statement, &parties)
                 else {
                     panic!("sign expected")
                 };

@@ -15,11 +15,37 @@ pub enum Decision {
     Refuse,
 }
 
+/// What a mod asks the app to sign once (P17). `asker`, `name` and `origin` come from the host's
+/// transport and catalog, never from the mod's arguments.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SignRequest {
-    pub channel: PublicKey,
-    pub fingerprint: String,
-    pub statement: Statement, // decoded from the exact body bytes that dist signs
+pub struct ModSignRequest {
+    pub asker: String,
+    pub name: String,
+    pub origin: String,
+    pub origin_client: Option<String>,
+    pub purpose: String,
+    pub bytes: Vec<u8>,
+}
+#[derive(Clone, Debug, PartialEq)]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "the fixed interface (TECHNICAL 3) holds the statement inline"
+)]
+pub enum SignRequest {
+    Statement {
+        channel: PublicKey,
+        fingerprint: String,
+        statement: Statement, // decoded from the exact body bytes that dist signs
+    },
+    ModSign {
+        asker: String,
+        name: String,
+        origin: String,
+        origin_client: Option<String>,
+        purpose: String,
+        length: u32,
+        digest: String, // lowercase hex BLAKE3-256 of the bytes
+    },
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Statement {

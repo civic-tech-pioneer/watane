@@ -510,7 +510,7 @@ PRAGMA user_version = 1;
 - `entries.raw` is the entry encoding; `author`, `seq` and `id` are copies
   for lookup. `forks.chain` and `forks.other` are the encodings of the two
   entries of the proof.
-- `meta` holds `key = 'unconfirmed'`, `value` = the 32 bytes of an identity restored in this directory whose own head is not confirmed. P17 also stores a durable signed marker for the current identity; the build slice fixes its row encoding. The local marker is not carried by the identity backup.
+- `meta` holds `key = 'unconfirmed'`, `value` = the 32 bytes of an identity restored in this directory whose own head is not confirmed. `key = 'mod-signed'`, `value` = the 32 bytes of the identity that made a P17 signature in this directory: the durable signed marker, written in the same transaction (synchronous FULL) before `sign_mod_message` returns. The local marker is not carried by the identity backup.
 - **Read check.** Each read of a row decodes `raw` with `Entry::decode` and
   checks that the columns equal the decoded author, seq and id. A fork row
   must decode to two entries of its `author` in the relation of `Fork`. A

@@ -17,7 +17,7 @@ impl Recording {
 impl watane_dist::Confirm for Recording {
     fn confirm(&self, request: &watane_dist::SignRequest) -> watane_dist::Decision {
         self.requests.lock().unwrap().push(request.clone());
-        if request.statement.kind() == "list" && !self.approve_list {
+        if request.statement().kind() == "list" && !self.approve_list {
             watane_dist::Decision::Refuse
         } else {
             watane_dist::Decision::Approve
@@ -97,4 +97,17 @@ pub fn consumer(key: &watane_dist::PublicKey) -> Vec<u8> {
     watane_host::watane_pkg::pack(temp.path(), false)
         .unwrap()
         .into_bytes()
+}
+
+/// The statement of a request; every app-made request is a `Statement` one.
+pub trait StatementOf {
+    fn statement(&self) -> &watane_dist::Statement;
+}
+impl StatementOf for watane_dist::SignRequest {
+    fn statement(&self) -> &watane_dist::Statement {
+        match self {
+            watane_dist::SignRequest::Statement { statement, .. } => statement,
+            other => panic!("not a statement request: {other:?}"),
+        }
+    }
 }

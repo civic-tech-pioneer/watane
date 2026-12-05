@@ -5,6 +5,7 @@
 mod entry;
 mod identity;
 mod key;
+mod modsign;
 mod store;
 use ed25519_dalek::SigningKey;
 pub use entry::{DecodeError, Entry, EntryId, IdTextError};
@@ -77,13 +78,15 @@ pub enum Error {
     Kind(String),
     #[error("the body has {0} bytes; the limit is 65536")]
     BodyTooLarge(usize),
+    #[error("invalid P17 asker, purpose or payload")]
+    InvalidModSign,
+    #[error("the own identity changed during P17 signing")]
+    IdentityChanged,
     #[error("the own channel is full")]
     ChannelFull,
     #[error("the channel of {0} is compromised; no entry can be added")]
     Compromised(PublicKey),
-    #[error(
-        "the own channel was restored; read its newest entries and confirm the head before you append"
-    )]
+    #[error("the own channel was restored; confirm its newest head before signing")]
     OwnHeadUnconfirmed,
     #[error("entry {index} has author {found}, not {expected}")]
     AuthorMismatch {
@@ -101,7 +104,7 @@ pub enum Error {
     },
     #[error("wrong passphrase or damaged backup")]
     WrongPassphrase,
-    #[error("the current identity {0} has signed entries; it cannot be replaced")]
+    #[error("the current identity {0} has signed; it cannot be replaced")]
     IdentityInUse(PublicKey),
     #[error("this home holds no identity; it can read and store channels but never sign")]
     NoIdentity,
@@ -203,6 +206,46 @@ impl Log {
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         store::append(tx, key, kind, body)
     }
+    /// P17: one signature in the fixed `watane/mod-sign/1` domain (TECHNICAL 4.4). The signed
+    /// marker is durable in `meta` before the signature is returned.
+    pub fn sign_mod_message(
+        &self,
+        asker: &str,
+        purpose: &str,
+        bytes: &[u8],
+        expected: &PublicKey,
+    ) -> Result<[u8; 64], Error> {
+        let mut inner = self.lock();
+        let Inner { key, db, .. } = &mut *inner;
+        let key = key.as_ref().ok_or(Error::NoIdentity)?;
+        let own =
+            PublicKey::from_bytes(key.verifying_key().as_bytes()).expect("generated public key");
+        if own != *expected {
+            return Err(Error::IdentityChanged);
+        }
+        let message = modsign::message(asker, purpose, bytes)?;
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if matches!(store::fork(&tx, &own)?, Status::Compromised(_)) {
+            return Err(Error::Compromised(own));
+        }
+        if !store::confirmed(&tx, &own)? {
+            return Err(Error::OwnHeadUnconfirmed);
+        }
+        tx.execute(
+            "INSERT INTO meta(key,value) VALUES ('mod-signed',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [own.as_bytes()],
+        )?;
+        tx.commit()?;
+        Ok(modsign::sign(key, &message))
+    }
+    /// Whether the own identity has an entry or a P17 signed marker.
+    pub fn has_signed(&self) -> Result<bool, Error> {
+        let inner = self.lock();
+        match inner.identity() {
+            Some(own) => store::signed(&inner.db, &own),
+            None => Ok(false),
+        }
+    }
     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error> {
         for (index, e) in entries.iter().enumerate() {
             if e.author() != *author {
@@ -274,7 +317,7 @@ impl Log {
         let tx = inner
             .db
             .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if store::head(&tx, &current)?.is_some() {
+        if store::signed(&tx, &current)? {
             return Err(Error::IdentityInUse(current));
         }
         tx.execute("INSERT INTO meta(key,value) VALUES ('unconfirmed',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",[public.as_bytes()])?;
@@ -298,7 +341,7 @@ impl Log {
             anchor,
         } = &mut *inner;
         let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if store::head(&tx, &author)?.is_some() {
+        if store::signed(&tx, &author)? {
             return Err(Error::IdentityInUse(author));
         }
         tx.execute(

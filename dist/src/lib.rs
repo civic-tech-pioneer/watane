@@ -14,7 +14,9 @@ pub use watane_pkg::{
     ReleaseError, ReleaseRef, Version,
 };
 mod confirm;
-pub use confirm::{Confirm, Decision, Listing, Profile, SignRequest, Statement, Withdraw};
+pub use confirm::{
+    Confirm, Decision, Listing, ModSignRequest, Profile, SignRequest, Statement, Withdraw,
+};
 mod body;
 #[derive(Clone, Debug)]
 pub struct ChannelView {
