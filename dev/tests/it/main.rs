@@ -1,6 +1,32 @@
 //! dev's integration tests as one test binary: each file of this folder is a module,
 //! so a change links one binary instead of one per file (factory/README.md, test kinds).
 
+// Cargo 1.100 supplies binary paths to integration tests at run time. Keep the
+// existing test call sites working across Cargo versions.
+fn binary_path(name: &str) -> &'static str {
+    Box::leak(std::env::var(name).expect(name).into_boxed_str())
+}
+macro_rules! env {
+    ("CARGO_BIN_EXE_watane-dev") => {
+        crate::binary_path("CARGO_BIN_EXE_watane-dev")
+    };
+    ("CARGO_BIN_EXE_fake-watane") => {
+        crate::binary_path("CARGO_BIN_EXE_fake-watane")
+    };
+    ("CARGO_BIN_EXE_fake-claude") => {
+        crate::binary_path("CARGO_BIN_EXE_fake-claude")
+    };
+    ("CARGO_BIN_EXE_fake-gh") => {
+        crate::binary_path("CARGO_BIN_EXE_fake-gh")
+    };
+    ("CARGO_BIN_EXE_scripted-responses") => {
+        crate::binary_path("CARGO_BIN_EXE_scripted-responses")
+    };
+    ($name:literal) => {
+        ::core::env!($name)
+    };
+}
+
 #[path = "../in_process/mod.rs"]
 mod in_process;
 #[path = "../support/mod.rs"]
