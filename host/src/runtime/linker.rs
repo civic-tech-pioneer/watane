@@ -529,7 +529,7 @@ fn identity_sign(
             .identity
             .split_once('/')
             .map_or_else(|| "local".to_owned(), |(origin, _)| origin.to_owned()),
-        origin_client: Some(inv.origin.clone()).filter(|c| !c.is_empty()),
+        origin_client: inv.agent_origin_client(),
         purpose: purpose.clone(),
         bytes: bytes.clone(),
     };

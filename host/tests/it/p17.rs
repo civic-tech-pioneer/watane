@@ -280,7 +280,7 @@ fn p17_two_fixture_contract() {
             asker: HOLDER.into(),
             name: "signer-holder".into(),
             origin: "local".into(),
-            origin_client: Some(HOLDER.into()),
+            origin_client: None,
             purpose: "attitudes/vote".into(),
             bytes: b"yes".to_vec(),
         }]
@@ -411,6 +411,23 @@ fn ac2_a_spin_past_the_limit_still_fails_with_limit_time() {
         call(&host, "signer-holder", "api.spin", json!({})).unwrap_err(),
         CallCode::Limit(Limit::Time)
     );
+    // After a long wait the clock runs again: the spin that follows the signature still fails,
+    // after the wait and about one limit of its own time.
+    signer.script(Script {
+        block: TWELVE,
+        ..Script::default()
+    });
+    let started = Instant::now();
+    assert_eq!(
+        call(&host, "signer-holder", "api.sign-spin", json!({})).unwrap_err(),
+        CallCode::Limit(Limit::Time)
+    );
+    assert!(
+        started.elapsed() < TWELVE + 3 * LIMIT,
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(signer.signs.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -460,7 +477,7 @@ fn ac4_a_harness_succeeds_only_with_an_explicit_fake() {
             asker: HOLDER.into(),
             name: "signer-holder".into(),
             origin: "local".into(),
-            origin_client: Some(HOLDER.into()),
+            origin_client: None,
             purpose: "attitudes/vote".into(),
             bytes: b"yes".to_vec(),
         }]

@@ -575,6 +575,11 @@ impl Invocation {
     pub(crate) fn firing_origin(&self) -> Option<&str> {
         (self.depth == 0 && self.chain.timer.is_some()).then_some(self.origin.as_str())
     }
+    /// The origin client that a P17 prompt names (6.12): only in a chain an agent's tool started
+    /// (19.5); a page, a mod or a firing gives none.
+    pub(crate) fn agent_origin_client(&self) -> Option<String> {
+        self.chain.agent.as_ref().map(|_| self.origin.clone())
+    }
 
     pub(super) fn storage(&self) -> Result<(), CallError> {
         let catalog = self
@@ -1480,6 +1485,59 @@ mod tests {
         // fixture would wait on the mod lock that the outer firing already holds.
         let reentry = Invocation { depth: 2, ..top };
         assert_eq!(reentry.firing_origin(), None);
+    }
+
+    #[test]
+    fn only_an_agent_tool_chain_names_an_origin_client_for_p17() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let chain = |agent: Option<AgentRun>| {
+            Arc::new(Chain {
+                deadline: Deadline::new(deadline(&host).unwrap()),
+                host: Arc::clone(&host),
+                snapshot: Arc::new(host.catalog.lock().unwrap().clone()),
+                fakes: None,
+                effects: Mutex::new(Effects::default()),
+                publish: true,
+                ready: AtomicBool::new(false),
+                job: Arc::new(Job::new()),
+                failed_fuel: AtomicU64::new(0),
+                log: Mutex::new(Vec::new()),
+                connection: None,
+                defers: false,
+                deferred: AtomicBool::new(false),
+                timer: None,
+                unavailable: AtomicBool::new(false),
+                agent,
+                denied: Mutex::new(None),
+            })
+        };
+        let page = Invocation {
+            chain: chain(None),
+            local: LocalName::parse("signer-holder").unwrap(),
+            identity: "local/signer-holder".into(),
+            depth: 0,
+            hop: 0,
+            link: true,
+            origin: "local/signer-holder".into(),
+            origin_gen: None,
+            via: None,
+        };
+        assert_eq!(page.agent_origin_client(), None);
+        let tool = Invocation {
+            chain: chain(Some(AgentRun {
+                handle: "h".into(),
+                tool: "t".into(),
+                install: None,
+            })),
+            origin: "local/agent-front".into(),
+            depth: 1,
+            ..page
+        };
+        assert_eq!(
+            tool.agent_origin_client().as_deref(),
+            Some("local/agent-front")
+        );
     }
 
     #[test]
