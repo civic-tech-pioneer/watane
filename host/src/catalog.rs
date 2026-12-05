@@ -970,10 +970,10 @@ impl Catalog {
                 false
             }
         });
-        if self.orphan_folders.len() != before {
-            if let Err(error) = self.save(home) {
-                eprintln!("watane: cannot record folder orphan retry: {error}");
-            }
+        if self.orphan_folders.len() != before
+            && let Err(error) = self.save(home)
+        {
+            eprintln!("watane: cannot record folder orphan retry: {error}");
         }
     }
     pub fn save(&mut self, home: &Path) -> Result<(), HostError> {
