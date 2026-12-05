@@ -61,7 +61,7 @@ fn has_key(home: &Path, slug: &str, key: &str) -> bool {
 }
 
 #[test]
-// HOST-F-46 (part): checks only subscribers that hold the grant answer, in local-name order, joined in the returned list; not a disabled subscriber (a sibling checks it), that each answer runs inside the collector's call chain, or that the collector cannot learn who answered.
+// HOST-F-46 (part): checks only subscribers that hold the grant answer, in local-name order, joined in the returned list; not a disabled subscriber, that each answer runs inside the collector's call chain, or that the collector cannot learn who answered (siblings check each).
 fn ac1_s36_collect_joins_granted_subscribers_in_name_order_host_f_46() {
     let home = tempfile::tempdir().unwrap();
     let host = install(
@@ -81,7 +81,7 @@ fn ac1_s36_collect_joins_granted_subscribers_in_name_order_host_f_46() {
 }
 
 #[test]
-// HOST-F-46 (part): checks a disabled subscriber is not asked (no call, so no logged failed answer) and the others still answer in name order; not the grant check, that answers run inside the collector's call chain, or that the collector cannot learn who answered.
+// HOST-F-46 (part): checks a disabled subscriber is not asked (no call, so no logged failed answer) and the others still answer in name order; not the grant check, that answers run inside the collector's call chain, or that the collector cannot learn who answered (siblings check each).
 fn ac1_s36_a_disabled_subscriber_is_not_asked_host_f_46() {
     // A disabled subscriber that was called would fail and be left out too, so the result
     // alone cannot tell: the child run must also log no failed answer.
@@ -117,6 +117,76 @@ fn ac1_s36_a_disabled_subscriber_is_not_asked_host_f_46() {
     assert!(!stderr.contains("from item-b"), "{stderr}");
 }
 
+#[test]
+// HOST-F-46 (part): checks each answer runs nested inside the collector's call chain (one level deeper, so a depth limit of 0 leaves it out); not the selection or order (siblings), nor that its writes stay when the collector fails later (TECHNICAL 6.6, Q3: they do, and no test checks it).
+fn ac1_s36_an_answer_runs_nested_in_the_collectors_call_host_f_46() {
+    // With the default depth the answer is asked; with depth 0 the collector's own call
+    // still runs, but its answer would be a call at depth 1 and so is left out.
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["menu", "item-a"]);
+    assert_eq!(
+        call(&host, "menu", "api.items", json!(null)).unwrap(),
+        json!(["a"])
+    );
+    let home = tempfile::tempdir().unwrap();
+    let limits = Limits {
+        depth: 0,
+        ..Limits::default()
+    };
+    let host = install(home.path(), limits, &["menu", "item-a"]);
+    assert_eq!(
+        call(&host, "menu", "api.items", json!(null)).unwrap(),
+        json!([])
+    );
+    drop(host);
+    assert!(!has_key(home.path(), "item-a", "asked"));
+}
+
+#[test]
+// HOST-F-46 (part): checks the collector cannot learn who answered: the list is the answers alone, with no subscriber's name, and is the same whether failed answers were asked or not; not the selection or order (siblings).
+fn ac1_s36_the_collector_cannot_learn_who_answered_host_f_46() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(
+        home.path(),
+        Limits::default(),
+        &["menu", "item-a", "item-b"],
+    );
+    let quiet = call(&host, "menu", "api.items", json!(null)).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let host = install(
+        home.path(),
+        Limits::default(),
+        &["menu", "item-a", "item-b", "item-bad", "item-loud"],
+    );
+    let noisy = call(&host, "menu", "api.items", json!(null)).unwrap();
+    assert_eq!(quiet, json!(["a", "b"]));
+    assert_eq!(noisy, json!(["a", "b"]));
+    let text = noisy.to_string();
+    for name in ["item-", "local/"] {
+        assert!(!text.contains(name), "{text}");
+    }
+}
+
+#[test]
+// HOST-F-47 (part): checks the event a failed answer emitted before it trapped reaches no recipient, while the same event from a call that succeeds does; not the omission, log or writes (siblings).
+fn ac2_s37_a_failed_answers_events_are_dropped_host_f_47() {
+    let mods = ["menu", "item-a", "item-loud", "item-ear"];
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &mods);
+    assert_eq!(
+        call(&host, "menu", "api.items", json!(null)).unwrap(),
+        json!(["a"])
+    );
+    drop(host);
+    assert!(!has_key(home.path(), "item-ear", "heard"));
+    // The control: item-loud's `clicked` emits the same event and succeeds.
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &mods);
+    call(&host, "menu", "api.click", json!({"id": "x"})).unwrap();
+    drop(host);
+    assert!(has_key(home.path(), "item-ear", "heard"));
+}
+
 fn failed_answer_scenario() {
     let home = tempfile::tempdir().unwrap();
     let host = install(
@@ -136,7 +206,7 @@ fn failed_answer_scenario() {
 }
 
 #[test]
-// HOST-F-47 (part): checks a failed answer is left out, its state write dropped, it is logged and the next subscriber is still asked; not dropped events; the whole-call limit is checked by siblings.
+// HOST-F-47 (part): checks a failed answer is left out, its state write dropped, it is logged and the next subscriber is still asked; not dropped events or the whole-call limit (siblings check each).
 fn ac2_s37_failed_answer_is_left_out_and_logged_host_f_47() {
     if std::env::var_os("WATANE_COLLECT_CHILD").is_some() {
         failed_answer_scenario();
