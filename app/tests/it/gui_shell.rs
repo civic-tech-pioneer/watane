@@ -1226,7 +1226,8 @@ fn ac4_time_and_count_words_with_fixed_now() {
 
 #[test]
 #[ignore = "slow: only the real consent window shows the agent words, literal text and no stop button"]
-fn s58_agent_consent_words_literal_text_and_no_stop() {
+// APP-F-82 (part): checks in the real consent window the words of the four questions (a workspace with and without a profile, the ChatGPT plan, a toolset) as literal text naming the mod, with no stop button; not the call returning before the view is answered or a denial being asked again.
+fn s58_agent_consent_words_literal_text_and_no_stop_app_f_82() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);

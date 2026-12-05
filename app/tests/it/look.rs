@@ -24,12 +24,14 @@ fn ac4_s90_installed_note_names_newly_followed_channels() {
 }
 
 #[test]
-fn ac3_s90_channel_rows_use_manager_words() {
+// APP-F-37 (part): checks that a followed channel's row shows the party label with `Read <ago>`, `Couldn't read: <plain words>` or `Compromised`, the compromise explanation and the new-link advice, and omits the base URL, the raw cause and the status tokens; not the busy buttons, the Updates card or the index errors.
+fn ac3_s90_channel_rows_use_manager_words_app_f_37() {
     manager_criterion("s90-channels");
 }
 
 #[test]
-fn ac2_s90_follow_and_index_busy_until_settled() {
+// APP-F-37 (part): checks that the follow and add-index buttons are disabled with `aria-busy="true"` and `Following…` or `Adding…` until the call settles and are restored after a success and after an error; not the error words, the row states or the Updates card.
+fn ac2_s90_follow_and_index_busy_until_settled_app_f_37() {
     manager_criterion("s90-busy");
 }
 

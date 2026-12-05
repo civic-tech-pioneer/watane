@@ -41,7 +41,8 @@ async fn post(router: Router, content_type: &str, bytes: Vec<u8>) -> (u16, Value
     )
 }
 #[tokio::test]
-async fn ac6_publish_http_rows_without_window() {
+// APP-F-32 (part): checks that a publish request answers 200 with the release, the site folder and the link after consent, 403 `refused` and no change on a denial, and the error rows of bad bodies; not the consent view's words.
+async fn ac6_publish_http_rows_without_window_app_f_32() {
     let home = tempfile::tempdir().unwrap();
     let dist = Arc::new(
         watane_dist::Dist::open(home.path(), Arc::new(Answer(true)), Default::default()).unwrap(),
@@ -329,7 +330,8 @@ async fn fetch(
     .await
 }
 #[tokio::test(flavor = "multi_thread")]
-async fn ac1_fetch_link_verified_without_follow_or_consent() {
+// APP-F-48 (part): checks that a fetch by link answers the verified package with its release and package headers and leaves no follow, provenance or consent request; not the 400, 405 and 403 error rows.
+async fn ac1_fetch_link_verified_without_follow_or_consent_app_f_48() {
     let carol_home = tempfile::tempdir().unwrap();
     let carol = open(carol_home.path(), Recording::new(true), true);
     let site = Site::serve(carol.site_dir()).await;
@@ -416,7 +418,8 @@ async fn ac2_fetch_release_followed_and_unknown() {
     assert!(confirm.requests.lock().unwrap().is_empty());
 }
 #[tokio::test(flavor = "multi_thread")]
-async fn ac3_fetch_errors_loopback_and_host_origin_guard() {
+// APP-F-48 (part): checks the 400 `bad_request` rows (`give link or release` and its serde-cause forms) of a wrong body, the 502, 503 and 409 refusals and the 403 of a foreign origin; not the package answer or that nothing is installed or followed.
+async fn ac3_fetch_errors_loopback_and_host_origin_guard_app_f_48() {
     let carol_home = tempfile::tempdir().unwrap();
     let carol = open(carol_home.path(), Recording::new(true), true);
     let site = Site::serve(carol.site_dir()).await;

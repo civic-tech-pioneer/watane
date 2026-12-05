@@ -3478,9 +3478,9 @@ mod find_integration_tests {
         assert!(api["publisher"]["key"].is_string());
     }
     #[test]
-    fn regress_s29_own_index_counts_listed_mods() {
-        // APP-F-38: each index row shows the number of mods it lists. Carol
-        // lists Alice's reading-list in her own index; her own row must count it.
+    // APP-F-38 (part): checks that the own index row counts the mods it lists (one listing gives `mods` 1); not adding or dropping an index or the hint text.
+    fn regress_s29_own_index_counts_listed_mods_app_f_38() {
+        // Carol lists Alice's reading-list in her own index; her own row must count it.
         let alice_home = tempfile::tempdir().unwrap();
         let alice = open(&alice_home);
         let alice_site = Site::serve(alice.site_dir());
