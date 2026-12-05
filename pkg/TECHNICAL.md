@@ -52,7 +52,7 @@ no threads, no global state.
 | dev: `tempfile` | `3.27` | default | test folders |
 | dev: `wit-component` | `0.254` | `dummy-module` | make test components (`dummy_module`, `ComponentEncoder`) |
 
-Wasmtime 48.0.8 (`host`) requires `wit-parser` and `wasmparser` `0.254.1`,
+Wasmtime 48.0.11 (`host`, `dev`) requires `wit-parser` and `wasmparser` `0.254.1`,
 which resolve to 0.254.2; `wit-parser`, `wasmparser` and `wit-component`
 are 0.254.2, one copy each. The calls of 4.4, 4.9 and section 11 compile
 against 0.254.2. No public item exposes a `wit-parser` type; when `host`
