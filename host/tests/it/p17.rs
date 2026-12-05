@@ -1,8 +1,7 @@
 //! P17 identity signing (TECHNICAL 6.12) and the consent wait (6.3). The test signer signs with
 //! a real `watane_log::Log` on a temporary home, which holds the RFC 8032 test-1 key, so the
-//! signature of the golden vector of log 4.4 is a literal. Ed25519 signatures are deterministic:
-//! a signature verifies for a message exactly when it equals the log's signature of it, so the
-//! changed-field checks compare with the log's own signatures of the changed messages.
+//! signature of the golden vector of log 4.4 is a literal. `ed25519-compact` verifies the
+//! returned signature over the hand-built message and rejects it for each changed field.
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -24,6 +23,7 @@ const SEED: [u8; 32] = [
 ];
 // The golden vector of log 4.4: asker `local/signer-holder`, purpose `attitudes/vote`, bytes `yes`.
 const GOLDEN: &str = "b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00";
+const MESSAGE: &str = "776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573";
 const HOLDER: &str = "local/signer-holder";
 // The fixtures are written for a 10 s limit with waits of 11 s and 12 s; the tests keep their
 // ratios at a tenth of the time.
@@ -42,6 +42,17 @@ fn local(name: &str) -> LocalName {
 }
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+/// The signed bytes of log TECHNICAL 4.4, built by hand.
+fn mod_message(asker: &str, purpose: &str, payload: &[u8]) -> Vec<u8> {
+    let mut m = b"watane/mod-sign/1\0".to_vec();
+    m.extend((asker.len() as u16).to_be_bytes());
+    m.extend(asker.as_bytes());
+    m.extend((purpose.len() as u16).to_be_bytes());
+    m.extend(purpose.as_bytes());
+    m.extend((payload.len() as u32).to_be_bytes());
+    m.extend(payload);
+    m
 }
 
 #[derive(Clone)]
@@ -259,19 +270,25 @@ fn p17_two_fixture_contract() {
     let signature: Vec<u8> = serde_json::from_value(answer["ok"]["signature"].clone()).unwrap();
     assert_eq!(signature.len(), 64);
     assert_eq!(hex(&signature), GOLDEN);
-    let sign_of = |asker: &str, purpose: &str, bytes: &[u8]| {
-        hex(&signer
-            .log
-            .sign_mod_message(asker, purpose, bytes, &signer.key)
-            .unwrap())
-    };
-    assert_eq!(sign_of(HOLDER, "attitudes/vote", b"yes"), hex(&signature));
-    for other in [
-        sign_of("local/signer-other", "attitudes/vote", b"yes"),
-        sign_of(HOLDER, "attitudes/other", b"yes"),
-        sign_of(HOLDER, "attitudes/vote", b"yez"),
+    // `ed25519-compact`, independent of the log's signer, verifies the returned signature over
+    // the hand-built message of log 4.4 and over no message with a changed field.
+    let public = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new(SEED)).pk;
+    assert_eq!(*public, *signer.key.as_bytes());
+    let returned = ed25519_compact::Signature::from_slice(&signature).unwrap();
+    let built = mod_message(HOLDER, "attitudes/vote", b"yes");
+    assert_eq!(hex(&built), MESSAGE);
+    public.verify(&built, &returned).unwrap();
+    for (asker, purpose, bytes) in [
+        ("local/signer-other", "attitudes/vote", b"yes".as_slice()),
+        (HOLDER, "attitudes/other", b"yes"),
+        (HOLDER, "attitudes/vote", b"yez"),
     ] {
-        assert_ne!(other, hex(&signature));
+        assert!(
+            public
+                .verify(mod_message(asker, purpose, bytes), &returned)
+                .is_err(),
+            "{asker} {purpose}"
+        );
     }
     let asks = signer.asks.lock().unwrap().clone();
     assert_eq!(
