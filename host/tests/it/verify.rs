@@ -67,8 +67,8 @@ fn ac1_ac6_plan_identifies_the_signed_publisher_through_reexports_host_f_41() {
     assert_eq!(home.path().join("staging").read_dir().unwrap().count(), 0);
 }
 
-// HOST-F-41 (part): checks that one release given twice in a plan is refused; not the publisher mark, which a sibling checks.
 #[test]
+// HOST-F-41 (part): checks that one release given twice in a plan is refused; not the publisher mark, which a sibling checks.
 fn ac1_the_same_release_twice_in_one_plan_is_refused_host_f_41() {
     let log_dir = tempfile::tempdir().unwrap();
     let log = Log::open(&log_dir.path().join("log")).unwrap();

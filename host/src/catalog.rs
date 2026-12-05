@@ -1184,8 +1184,8 @@ impl Drop for Stage {
 mod ambiguous_tests {
     use super::*;
 
-    // HOST-F-29 (part): checks that a derived local name is unique in the home, cut to 21 bytes and suffixed `-2` when taken; not the grammar table, which a sibling checks.
     #[test]
+    // HOST-F-29 (part): checks that a derived local name is unique in the home, cut to 21 bytes and suffixed `-2` when taken; not the grammar table, which a sibling checks.
     fn ac1_derived_local_name_is_unique_host_f_29() {
         let name = |s: &str| LocalName::parse(s).unwrap();
         let taken = |names: &[&str]| names.iter().map(|n| name(n)).collect::<BTreeSet<_>>();

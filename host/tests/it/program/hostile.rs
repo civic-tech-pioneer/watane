@@ -525,7 +525,8 @@ fn ac5_mod_and_api_routes_do_not_cross_origins() {
 }
 
 #[test]
-fn ac6_raw_paths_cannot_escape_counter_page() {
+// HOST-F-11 (part): checks that the origin of `counter` serves its own page at `/`, not the page of `hello`, and answers 404 to raw paths toward other files; not the content policy, which a sibling checks.
+fn ac6_raw_paths_cannot_escape_counter_page_host_f_11() {
     let (_home, preview) = setup();
     let host = format!("counter.localhost:{}", preview.ready.port);
     for path in [
@@ -832,7 +833,7 @@ async fn ac12_s11_page_cannot_call_a_subscription_function_host_f_12() {
 }
 
 #[tokio::test]
-// HOST-F-9
+// HOST-F-9 (part): checks that a read, and a call that reads before it writes, without the storage grant fail `not_granted`; not a write or a delete alone, which a sibling checks.
 // HOST-F-35 (part): checks that the storage grant is withdrawn and given back; not a call or subscribe grant, which a sibling checks.
 // HOST-F-36 (part): checks the storage grant; not a call grant, which a sibling checks.
 async fn ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36() {

@@ -311,6 +311,17 @@ fn ac5_incompatible_pick_stays_missing_and_invalid_binds_name_the_bind_host_f_44
             "{message}"
         );
     }
+    // A pick of another slug is refused even when the picked mod is in the plan.
+    let other = Bind {
+        to: format!("{}/counter", r.k3.identity().unwrap()),
+        ..r.bind()
+    };
+    let counter = r.source(&r.k3, &fixture("counter"));
+    let err = host
+        .plan_with(vec![r.recs(), r.shelf(), counter], vec![other.clone()])
+        .unwrap_err();
+    assert_eq!(err.code(), "bad_request");
+    assert!(err.to_string().contains(&other.to), "{err}");
 }
 #[tokio::test]
 // HOST-F-45

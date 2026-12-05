@@ -408,6 +408,30 @@ async fn ac5_state_is_private_and_reinstall_preserves_it_host_f_8() {
     );
 }
 #[tokio::test]
+// HOST-F-9 (part): checks that a write and a delete without the storage grant fail `not_granted` and change nothing; not a read, which a sibling checks.
+async fn ac5_write_and_delete_without_the_storage_grant_are_not_granted_host_f_9() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["echo"]);
+    call(&host, "echo", "api.put", json!({"key":"k","value":[1]}))
+        .await
+        .unwrap();
+    let echo = LocalName::parse("echo").unwrap();
+    let storage = watane_host::watane_pkg::Grant::Storage;
+    host.revoke(&echo, &storage).unwrap();
+    for (function, args) in [
+        ("api.put", json!({"key":"k","value":[2]})),
+        ("api.delete", json!(["k"])),
+    ] {
+        let error = call(&host, "echo", function, args).await.unwrap_err();
+        assert_eq!(error.code, CallCode::NotGranted, "{function}: {error}");
+    }
+    host.grant(&echo, &storage).unwrap();
+    assert_eq!(
+        call(&host, "echo", "api.read", json!(["k"])).await.unwrap(),
+        json!([1])
+    );
+}
+#[tokio::test]
 #[ignore = "timing: run on a quiescent machine, see factory/README.md"]
 // HOST-F-7 (part): checks the fuel, memory and wall-time limits by name; not the nested-call depth limit, which a sibling checks.
 async fn ac6_limits_stop_calls_and_next_instance_answers_host_f_7() {
@@ -718,6 +742,10 @@ async fn ac11_s11_restart_preserves_links_and_provider_state_host_f_37() {
     call(&host, "shelf", "items.add", json!(["Dune"]))
         .await
         .unwrap();
+    // A withdrawn grant must stay withdrawn, not come back from the mod's declarations.
+    let recs = LocalName::parse("recs").unwrap();
+    let subscribe = host.get(&recs).unwrap().grants[2].grant.clone();
+    host.revoke(&recs, &subscribe).unwrap();
     // On Unix the explicit unlock makes this immediate even if an unrelated child
     // still holds a copy of the descriptor between fork and exec.
     drop(host);
@@ -729,10 +757,11 @@ async fn ac11_s11_restart_preserves_links_and_provider_state_host_f_37() {
             .collect::<Vec<_>>(),
         ["recs", "shelf"]
     );
-    let recs = host.get(&LocalName::parse("recs").unwrap()).unwrap();
+    let recs = host.get(&recs).unwrap();
+    assert_eq!(recs.grants[2].grant, subscribe);
     assert_eq!(
         recs.grants.iter().map(|g| g.granted).collect::<Vec<_>>(),
-        [true, true, true]
+        [true, true, false]
     );
     assert_eq!(recs.links.len(), 2);
     assert!(
