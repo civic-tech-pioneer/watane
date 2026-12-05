@@ -13,6 +13,7 @@ mod followed_keys_grant;
 mod grant_claude_code;
 mod grant_manage;
 mod grants;
+mod lock;
 mod mod_toml_judge;
 mod mod_toml_main;
 mod mod_toml_repository;
