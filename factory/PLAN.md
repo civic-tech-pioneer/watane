@@ -23,16 +23,6 @@ Sketched 2026-12-05 02:00 UTC by Deputy Scissors. Upkeep slice (exempt from the 
 - Touches: app/tests/ (names, comment lines, an assertion or a small test where a pin needs one), app/src only for a test seam, app/AGENTS.md (the trace form). Interfaces: none change. Not dist/ host/ install/ log/ pkg/ tests or AGENTS.md files (S373), not spec/ (S372).
 - Leaves out: #364 #370 (the next pin slices).
 
-### S372: design of the folder grant on option A (P16 follow-up)
-Sketched 2026-12-04 22:55 UTC by Deputy Paper. Main line (ST5, P16's folder half, deferred from S312). A **design slice**, as S312 and S368 were: a new grant is Door C/H, so the design is settled and reviewed before code. The human decided A (Human answers 2026-12-04 ~17:45 CET: the picker makes a new, empty folder for the mod; B or C may come later, off by default). Builder Codex (rule 3: S370 Codex, S371 Claude; but S370 and S371 are upkeep, so the main line goes to Codex), reviewer Claude. Start from `spec/design/grants/FOLDER-DRAFT.md` and its open findings F3.1 to F3.4.
-1. `spec/design/grants/FOLDER.md` (a record) designs the grant on A: the host makes each mod's folder itself under one fixed parent and keeps the path, no page or picker supplies a path; the `mod.toml` form or none, the WIT import, what the install plan and the manager show, what an update keeps (an existing binding survives a confirmed update unless withheld, F3.3), what withdrawal and removal do to the folder and its files, what a mod without the grant and a preview get.
-2. The security test against `spec/TECHNICAL.md` 6: the folder can never resolve to or under a project, configuration, home-protected or another mod's location (F3.1, F3.2), with the rule that makes that hold (a fixed parent, not a deny list), links and renames inside the folder, and each "yes" named.
-3. The spec edits as a diff in the same PR kept as a proposal: the grant table row, new F- ids, host, app and pkg TECHNICAL sections that own the call, the plan words and the folder's lifecycle; the C9 contract test for the folder half ("the folder a granted mod reads is the one the person chose") by name with its fixture mod. The accepted limits AR1 (folder half), AR2, AR5, AR6 of the draft are kept or retired, each with why.
-4. Options not taken, each with why and how it is undone: B and C (a chosen existing folder) as a later off-by-default option, and a page-supplied path.
-- Touches: `spec/design/grants/` (new FOLDER.md; the draft may be retired), `spec/FUNCTIONAL.md`, `spec/TECHNICAL.md`, `host/`, `app/`, `pkg/` TECHNICAL documents only, as a proposal diff. No code. Not AGENTS.md files (S370), not `dev/` (S371).
-- Constraints: no network or followed-keys change (S312 settled them); no signing (P17); no change to an existing check. After review the deputy classifies it and reports to the human before a build slice.
-- spec-check: not run before this sketch (the slice's output is the spec diff; the reviewer checks it against the chain, as for S312 and S368).
-
 ### S373 watane upkeep: dist ids pinned; S370's polish (upkeep lane)
 Sketched 2026-12-04 23:05 UTC by Deputy Paper. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S371 Claude, S372 Codex; Claude next), reviewer Codex. Issues: #363 (core), #402 (polish).
 1. #363: each DIST-F id the issue lists is named by a test beside the assertion that checks it, in the `dist_f_<n>` form (`rg 'dist_f_<n>(_|:|$)'` finds it); where the test checks less than the id, a `// DIST-F-<n> (part): <what is checked; what is not>` clause says so truly; a sibling test that covers the rest names the id too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #363.
@@ -40,13 +30,6 @@ Sketched 2026-12-04 23:05 UTC by Deputy Paper. Upkeep slice (exempt from the siz
 3. #402: the seven wording points of S370's round-2 review are fixed. Fixes #402.
 - Touches: dist/tests/ (names, comment lines, an assertion or a small test where a pin needs one), dist/src only for a test seam, and the test comment lines and AGENTS.md lines #402 names (log/, pkg/, install/, app/, host/). Interfaces: none change. Not dev/ (S371), not spec/ or TECHNICAL.md files (S372).
 - Leaves out: #361 #364 #370 (the next pin slices).
-
-### S371 watane upkeep: dev ids pinned (upkeep lane)
-Sketched 2026-12-04 22:50 UTC by Deputy Paper. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S369 Claude, S370 Codex; Claude next), reviewer Codex. Issue: #362 (core).
-1. #362: each of DEV-F-1 to DEV-F-53 is named by a test beside the assertion that checks it, in the `dev_f_<n>` form (`rg 'dev_f_<n>(_|:|$)'` finds it); where the test checks less than the id, a `// DEV-F-<n> (part): <what is checked; what is not>` clause says so truly. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #362.
-2. Lessons of S370 r1, applied from the start: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin); a `(part)` clause claims no check the test does not make; a sibling test that covers the rest of an id names that id too. dev/AGENTS.md gives the trace form and how to run a pinned test (features, `--include-ignored` where tests are ignored).
-- Touches: dev/tests/ (names, comment lines, an assertion or a small test where a pin needs one), dev/src only for a test seam, dev/AGENTS.md. Interfaces: none change. Not spec/ or any TECHNICAL.md (S368), not net/ (S367), not log/ pkg/ install/ app/ host/ dist/ tests (S370).
-- Leaves out: #361 #363 #364 #370 (the next pin slices).
 
 ### S367 watane net: a stale address that a wrong key answered is forgotten (#380, the human's narrowing)
 Sketched 2026-12-04 17:10 UTC by Deputy Rock. Builder Codex (rule 3: S365 Codex, S366 Claude), reviewer Claude. Small on purpose: it is the narrowing the human chose for #380 ("It seems you took the right path here", Human answers 2026-12-04). It also guards main, because the gap behind it caused the #358 flake. No spec-check: the slice changes no interface or format. Touches: net/ only.
