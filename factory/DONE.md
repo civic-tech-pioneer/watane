@@ -261,3 +261,11 @@ Sketched 2026-12-04 23:05 UTC by Deputy Paper. Upkeep slice (exempt from the siz
 - Touches: dist/tests/ (names, comment lines, an assertion or a small test where a pin needs one), dist/src only for a test seam, and the test comment lines and AGENTS.md lines #402 names (log/, pkg/, install/, app/, host/). Interfaces: none change. Not dev/ (S371), not spec/ or TECHNICAL.md files (S372).
 - Leaves out: #361 #364 #370 (the next pin slices).
 Done 2026-12-05 03:12 UTC, merged as ed07511b (#406). Every DIST-F id #363 listed is named by a test that can fail; S370's wording polish fixed. Builder Claude, reviewer Codex, 2 rounds (r1 2/0: eight sibling pins and the wasmtime lint; r2 0/0). No polish. About 3.3 h in flight.
+
+### S375 watane upkeep: app ids pinned (upkeep lane)
+Sketched 2026-12-05 02:00 UTC by Deputy Scissors. Upkeep slice (exempt from the size rule). Builder Claude (rule 3: S373 Claude, S374 Codex; but S372 and S374 were Codex, so Claude), reviewer Codex. Issue: #361 (core).
+1. #361: each APP-F id the issue lists is named by a test beside the assertion that checks it, in the `app_f_<n>` form, and the line above that test carries the id in the spec's own form (`// APP-F-<n>`, or `// APP-F-<n> (part): <what is checked; what is not>`), because `spec-trace.sh` reads only that form; a sibling test that covers the rest of a part id names it too. Each id with no behaviour behind it is listed in the PR body with why, not built (the deputy places it). Fixes #361.
+2. The pin bar of S370 r1 holds: a pin is a test that can fail when the id's behaviour breaks (a rename alone is no pin), and no clause claims a check the test does not make. `spec-trace.sh --open` on the slice's head lists no APP-F id.
+- Touches: app/tests/ (names, comment lines, an assertion or a small test where a pin needs one), app/src only for a test seam, app/AGENTS.md (the trace form). Interfaces: none change. Not dist/ host/ install/ log/ pkg/ tests or AGENTS.md files (S373), not spec/ (S372).
+- Leaves out: #364 #370 (the next pin slices).
+Done 2026-12-05 05:12 UTC, merged as ae1ce6f6 (#417). Every APP-F id is named by a pin with an // APP-F-n trace line. Builder Claude, reviewer Codex, 1 round (r1 0/1, approve). Accepted coverage limits APP-F-1/11/53 (partial pins) and polish P1.1 in #418. About 3.1 h in flight.
