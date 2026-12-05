@@ -198,6 +198,10 @@ pub fn grant_line_bound(
             GrantKind::FollowedKeys,
             "Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.".into(),
         ),
+        Grant::IdentitySign => (
+            GrantKind::IdentitySign,
+            "Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.".into(),
+        ),
         Grant::Http { host } => (GrantKind::Http, format!("Send data to {host} and receive from it; requests can carry your data there")),
         Grant::Call {
             interface,
@@ -1148,6 +1152,12 @@ mod tests {
                 "followed-keys",
                 "followed-keys",
                 "Read the public keys and web locations of the channels you follow, including the publisher of each mod you installed. This tells it whom you follow and whose mods you use.",
+            ),
+            (
+                Grant::IdentitySign,
+                "identity-sign",
+                "identity-sign",
+                "Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.",
             ),
             (
                 Grant::Call {

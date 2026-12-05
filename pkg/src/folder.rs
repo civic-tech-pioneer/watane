@@ -707,6 +707,13 @@ impl Mod {
         {
             grants.push(Grant::FollowedKeys);
         }
+        if self
+            .contract
+            .imports
+            .contains("watane:host/identity-sign@0.1.0")
+        {
+            grants.push(Grant::IdentitySign);
+        }
         grants.sort();
         grants.dedup();
         grants
