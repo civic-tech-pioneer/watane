@@ -2620,8 +2620,9 @@ mod tests {
         assert_eq!(tested.next.as_deref(), Some(expected.as_str()));
     }
 
-    #[test]
-    fn provider_uncovered_warning_names_the_provider() {
+    /// The `item` and `menu` fixtures in a temporary folder, `item` a local consumer
+    /// of `menu`, each with one contract file of one step.
+    fn item_on_menu(item_step: &str, menu_step: &str) -> (tempfile::TempDir, PathBuf) {
         fn copy(from: &Path, to: &Path) {
             std::fs::create_dir_all(to).unwrap();
             for entry in std::fs::read_dir(from).unwrap() {
@@ -2639,16 +2640,20 @@ mod tests {
         let (item, menu) = (root.path().join("item"), root.path().join("menu"));
         copy(&fixtures.join("item"), &item);
         copy(&fixtures.join("menu"), &menu);
-        for (dir, step) in [
-            (&item, r#""deliver":"menu.ask""#),
-            (&menu, r#""call":"api.ping""#),
-        ] {
+        for (dir, step) in [(&item, item_step), (&menu, menu_step)] {
             std::fs::create_dir_all(dir.join("tests")).unwrap();
             let file = format!(r#"{{"steps":[{{{step}}}]}}"#);
             std::fs::write(dir.join("tests/a.json"), file).unwrap();
         }
         deps::add_local(&item, &menu).unwrap();
-        let tested = test_local(&item.canonicalize().unwrap());
+        let item = item.canonicalize().unwrap();
+        (root, item)
+    }
+
+    #[test]
+    fn provider_uncovered_warning_names_the_provider() {
+        let (_root, item) = item_on_menu(r#""deliver":"menu.ask""#, r#""call":"api.ping""#);
+        let tested = test_local(&item);
         assert!(tested.ok, "{:?}", tested.errors);
         let messages: Vec<_> = tested.warnings.iter().map(|w| w.message.as_str()).collect();
         // A provider's warning names the provider; a `deliver` covers its function (menu.ask).
@@ -2659,6 +2664,20 @@ mod tests {
                 "menu: api.click is exported and no contract step calls it",
                 "menu.clicked is exported and no contract step calls it",
             ]
+        );
+    }
+
+    #[test]
+    fn provider_warnings_survive_a_failing_consumer() {
+        // #426 F1.1: menu passes with uncovered exports; item's one step names no function.
+        let (_root, item) = item_on_menu(r#""call":"menu.nope""#, r#""call":"api.ping""#);
+        let tested = test_local(&item);
+        assert!(!tested.ok, "{:?}", tested.warnings);
+        let messages: Vec<_> = tested.warnings.iter().map(|w| w.message.as_str()).collect();
+        assert!(
+            messages.contains(&"menu: api.items is exported and no contract step calls it"),
+            "{messages:?} {:?}",
+            tested.errors
         );
     }
 
