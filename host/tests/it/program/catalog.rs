@@ -1000,8 +1000,8 @@ mod participant {
         served.shutdown().await;
     }
 
-    // HOST-F-39 (part): checks the version, publisher, grants, links, a null origin and release, and the enabled flag of an enabled and a disabled mod; not a non-null origin or release.
     #[tokio::test]
+    // HOST-F-39 (part): checks the version, publisher, grants, links, a null origin and release, and the enabled flag of an enabled and a disabled mod; not a non-null origin or release.
     async fn ac13_s12a_mods_report_version_publisher_grants_links_origin_and_enabled_host_f_39() {
         let (_dir, host) = home(Fake::new(vec![approve()]));
         install(&host, &["shelf", "recs"]).await;

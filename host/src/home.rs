@@ -225,8 +225,8 @@ pub(crate) fn write_json(path: &Path, value: &impl Serialize) -> Result<(), Host
 mod tests {
     use super::*;
 
-    // HOST-F-29 (part): checks the grammar of a local name against a literal table; not that a name is unique in a home, which a sibling checks.
     #[test]
+    // HOST-F-29 (part): checks the grammar of a local name against a literal table; not that a name is unique in a home, which a sibling checks.
     fn ac1_local_name_grammar_is_a_literal_table_host_f_29() {
         for ok in ["notes", "a", "reading-list", "a1", "a-b-c", &"a".repeat(24)] {
             assert_eq!(LocalName::parse(ok).unwrap().to_string(), ok);

@@ -329,7 +329,7 @@ async fn ac1_watane_js_is_the_host_library_with_page_headers() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-// HOST-F-11
+// HOST-F-11 (part): checks the page bytes and the content policy that allows only the mod's origin, on the mod's origin, and a 404 on the origin of a mod that is not installed; not that another installed mod's origin never serves this page, which a sibling checks.
 async fn ac4_page_bytes_headers_paths_and_both_loopbacks_host_f_11() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
