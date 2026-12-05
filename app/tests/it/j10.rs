@@ -7,7 +7,9 @@ use support::manage::*;
 
 #[test]
 #[ignore = "slow: journey J10"]
-fn ac3_journey_j10() {
+// APP-F-13 (part): checks that a mod window's `consent_answer` with the current request id is refused as not allowed and the request stays open; not other requests from outside.
+// APP-F-71 (part): checks the asker line of an install request, that nothing installs until approval and that a mod window cannot answer it; not the other actions.
+fn ac3_journey_j10_app_f_13_app_f_71() {
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);

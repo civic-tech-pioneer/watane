@@ -1365,6 +1365,33 @@ fn follow_installed_links(
 mod tests {
     use super::*;
     #[test]
+    // APP-F-11 (part): checks in the source that disable and remove close the window before they call the host; not a run-time window.
+    fn ac4_disable_and_remove_close_the_window_before_asking_the_host_app_f_11() {
+        let source = include_str!("core.rs");
+        let body = |from: &str, to: &str| {
+            source
+                .split(from)
+                .nth(1)
+                .expect("function start")
+                .split(to)
+                .next()
+                .expect("function end")
+                .to_owned()
+        };
+        let disable = body("pub fn disable(&self, local: &str)", "pub fn remove(&self");
+        assert!(
+            disable
+                .find("views::close_mod(")
+                .expect("closes the window")
+                < disable.find("self.host.disable(").expect("asks the host")
+        );
+        let remove = body("pub fn remove(&self", "pub fn judge_set(&self");
+        assert!(
+            remove.find("views::close_mod(").expect("closes the window")
+                < remove.find("self.host.remove(").expect("asks the host")
+        );
+    }
+    #[test]
     fn ac1_judge_view_keeps_the_origin_without_granted_hosts() {
         let mut grants = [
             GrantState {

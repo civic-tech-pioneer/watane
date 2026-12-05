@@ -77,7 +77,8 @@ fn rules(css: &str) -> Vec<(String, String)> {
 }
 
 #[test]
-fn ac5_tokens_themes_monograms_and_local_styles() {
+// APP-F-76 (part): checks that the style sheet declares Drift's light tokens on `:root` and its dark tokens inside `@media (prefers-color-scheme: dark)`; not a window.
+fn ac5_tokens_themes_monograms_and_local_styles_app_f_76() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let css = fs::read_to_string(root.join("ui/style.css")).unwrap();
     let (light, dark) = app_tokens(&css);

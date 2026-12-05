@@ -174,7 +174,8 @@ fn tree(path: &std::path::Path) -> std::collections::BTreeMap<std::path::PathBuf
 use crate::support;
 #[cfg(feature = "driver")]
 #[test]
-fn ac6_publish_through_consent_window_and_host_guards() {
+// APP-F-12 (part): checks that a dist publish request shows in the consent view, a deny refuses it and an approve publishes; not a host install request.
+fn ac6_publish_through_consent_window_and_host_guards_app_f_12() {
     use support::driver::App;
     use support::journey::*;
     use support::publish::*;

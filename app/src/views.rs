@@ -312,6 +312,21 @@ pub(crate) fn install_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
 #[cfg(test)]
 mod tests {
     #[test]
+    // APP-F-64 (part): checks the two accelerator strings and the item names in the menu source; not that the items fire or that the edit commands work in a page.
+    fn ac1_menu_shortcuts_are_cmd_or_ctrl_app_f_64() {
+        let source = include_str!("views.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .expect("production code");
+        assert!(
+            source.contains(r#"[("mods", "CmdOrCtrl+Shift+M"), ("settings", "CmdOrCtrl+,")]"#),
+            "Mods… is Cmd/Ctrl+Shift+M and Settings… is Cmd/Ctrl+,"
+        );
+        assert!(source.contains(r#".text("mods", "Mods…")"#));
+        assert!(source.contains(r#".text("settings", "Settings…")"#));
+    }
+
+    #[test]
     fn ac5_s90_only_main_disables_background_throttling() {
         let source = include_str!("views.rs")
             .split("#[cfg(test)]")
@@ -337,7 +352,8 @@ mod tests {
     }
 
     #[test]
-    fn ac6_drop_scripts_are_constant_class_changes_without_path_formatting() {
+    // APP-F-79 (part): checks that the drag-over and drag-leave scripts add and remove the `dropping` class; not what the page shows.
+    fn ac6_drop_scripts_are_constant_class_changes_without_path_formatting_app_f_79() {
         assert_eq!(
             super::DROP_ENTER_JS,
             "document.body.classList.add('dropping')"

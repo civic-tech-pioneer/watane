@@ -54,4 +54,4 @@ the driver's `ask`). If a sibling's API differs from section 15, adapt only
 `src/core.rs` and `src/confirm.rs`. If an item is missing, stub it there
 with code `unavailable` and record it in `NOTES.md`; never build it here.
 
-Find a pinned requirement by translating `APP-F-53` to `app_f_53`: `cargo test --features driver --test it -- --list | rg 'app_f_53(_|:|$)'`; run the full listed name with `cargo test --features driver --test it <full-name> -- --include-ignored --exact`.
+Find a pinned requirement by translating `APP-F-62` to `app_f_62`: `cargo test --features driver -- --list | rg 'app_f_62(_|:|$)'` lists every test of the `it` binary and of `src/` that names it. The line above a pinned test is `// APP-F-62` when the test checks the whole id, or `// APP-F-62 (part): checks …; not ….` when it checks less; several tests may name one id. Run one by its full listed name: `cargo test --features driver <full-name> -- --include-ignored --exact`.

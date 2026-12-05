@@ -562,7 +562,8 @@ mod tests {
     use std::time::Duration;
 
     #[test]
-    fn ac1_s82_stop_denies_only_manager_requests() {
+    // APP-F-72 (part): checks that stopping answers `deny` only for requests with an asker; not the buttons the view shows.
+    fn ac1_s82_stop_denies_only_manager_requests_app_f_72() {
         let asker = json!({"local":"desk","name":"Desk","publisher":null});
         let read = json!({"kind":"read","asked_by":asker,"link":"link","release":"release"});
         let manage = json!({"kind":"manage","asked_by":asker,"action":"enable","target":{"local":"weather","name":"Weather","version":"1.0.0","publisher":null},"grant":null,"users":[]});
@@ -879,7 +880,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac2_fifo_and_head_notifications() {
+    // APP-F-17 (part): checks that the broker keeps the first-in order and shows one head; not the window.
+    async fn ac2_fifo_and_head_notifications_app_f_17() {
         let b = Broker::new();
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
         let log = Arc::clone(&events);
@@ -1020,7 +1022,8 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ac6_deny_all_resolves_every_request() {
+    // APP-F-18 (part): checks that `deny_all`, the quit path, answers every request deny; not closing the view or the 10 minute timeout.
+    async fn ac6_deny_all_resolves_every_request_app_f_18() {
         let b = Broker::new();
         let mut a = pin!(b.ask(install()));
         let mut c = pin!(b.ask(install()));
@@ -1048,7 +1051,9 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn ac7_timeout_is_600_seconds_from_enqueue_even_behind_head() {
+    // APP-F-18 (part): checks that no answer for 600 seconds is `deny`; not closing the view or quitting.
+    // APP-F-75 (part): checks that no answer for 600 seconds is `deny`; not a deny or closing the view.
+    async fn ac7_timeout_is_600_seconds_from_enqueue_even_behind_head_app_f_18_app_f_75() {
         let b = Broker::new();
         let mut a = pin!(b.ask(install()));
         queue(a.as_mut()).await;

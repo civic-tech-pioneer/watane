@@ -83,7 +83,10 @@ fn ac5_s90_hidden_window_still_polls_library() {
 }
 
 #[test]
-fn ac4_s2_install_order_and_s2b_withhold_storage() {
+// APP-F-19 (part): checks that the plan lists reading-list before recommendations, both `local`, with the grant words and `uses reading-list (local)`, and that withholding the storage grant leaves it off; not headings, publishers or the `new` mark.
+// APP-F-20 (part): checks that chosen folders become one plan installed after approval; not dropped folders.
+// APP-F-23 (part): checks that a withheld grant is given back in the library with no consent view; not open, disable, enable, remove or withdraw.
+fn ac4_s2_install_order_and_s2b_withhold_storage_app_f_19_app_f_20_app_f_23() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -106,10 +109,23 @@ fn ac4_s2_install_order_and_s2b_withhold_storage() {
         "main",
         "document.querySelector('[data-local=reading-list] [data-key=storage] .sw').getAttribute('aria-checked') === 'false'",
     );
+    // A withheld grant is given back from the library, with no consent view.
+    invoke(
+        &app,
+        "grant_give",
+        json!({"local":"reading-list","key":"storage"}),
+    );
+    until(
+        &app,
+        "main",
+        "!!document.querySelector('[data-local=reading-list] [data-key=storage] .sw') && document.querySelector('[data-local=reading-list] [data-key=storage] .sw').getAttribute('aria-checked') === 'true'",
+    );
+    assert!(!app.windows().iter().any(|w| w["label"] == "consent"));
     assert!(app.quit().success());
 }
 #[test]
-fn ac7_idle_polling_disabled_entry_and_consent_focus() {
+// APP-F-23 (part): checks open, disable with its warning and enable in the library; not remove or the grants.
+fn ac7_idle_polling_disabled_entry_and_consent_focus_app_f_23() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     // WebKit reports `document.hidden` for a hidden or occluded window (NOTES S12a-2);
@@ -181,7 +197,76 @@ fn ac7_idle_polling_disabled_entry_and_consent_focus() {
     assert!(app.quit().success());
 }
 #[test]
-fn ac8_remove_defaults_to_keep_data_and_unknown_keys_fail() {
+// APP-F-20 (part): checks that dropped paths give one plan of both mods in install order, installed only after approval; not the folder chooser.
+fn ac9_s2_dropped_folders_ask_for_one_plan_and_install_after_consent_app_f_20() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    assert!(app.wait("main", TIMEOUT));
+    until(&app, "main", "document.body.dataset.ready === 'true'");
+    // The page's drop handler (`window.wataneDropped`) calls this command with the dropped paths.
+    app.eval(
+        "main",
+        &format!(
+            "window.__TAURI_INTERNALS__.invoke('install_paths', {{paths: {}}}); null",
+            json!(both())
+        ),
+    );
+    assert!(app.wait("consent", TIMEOUT));
+    until(&app, "consent", "document.body.dataset.ready === 'true'");
+    plan(&app);
+    assert!(
+        !home.path().join("mods").exists()
+            || std::fs::read_dir(home.path().join("mods"))
+                .unwrap()
+                .next()
+                .is_none(),
+        "nothing installs before the participant approves"
+    );
+    approve(&app);
+    for local in ["reading-list", "recommendations"] {
+        installed(&app, local);
+    }
+    assert!(app.quit().success());
+}
+#[test]
+// APP-F-21 (part): checks that one missing provider is named and nothing installs; not several missing providers.
+fn ac10_s2_missing_provider_is_named_and_nothing_installs_app_f_21() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    assert!(app.wait("main", TIMEOUT));
+    until(&app, "main", "document.body.dataset.ready === 'true'");
+    app.eval(
+        "main",
+        &format!(
+            "window.__result = null; window.__TAURI_INTERNALS__.invoke('install_paths', {{paths: {}}}).then(value => window.__result = {{ok:value}}, error => window.__result = {{error}}); null",
+            json!([fixture("recommendations")])
+        ),
+    );
+    until(&app, "main", "window.__result !== null");
+    let result = app.eval("main", "window.__result");
+    assert_eq!(result["error"]["code"], "missing_providers", "{result}");
+    assert!(
+        result["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("reading-list"),
+        "{result}"
+    );
+    assert!(!app.windows().iter().any(|w| w["label"] == "consent"));
+    assert!(
+        !home.path().join("mods").exists()
+            || std::fs::read_dir(home.path().join("mods"))
+                .unwrap()
+                .next()
+                .is_none()
+    );
+    assert!(app.quit().success());
+}
+#[test]
+// APP-F-24
+fn ac8_remove_defaults_to_keep_data_and_unknown_keys_fail_app_f_24() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -295,7 +380,8 @@ fn s113_reinstall_after_keep_data_restores_books() {
 
 #[test]
 #[ignore = "slow: journey J2"]
-fn ac5_journey_j2() {
+// APP-F-23 (part): checks open, disable, enable, remove, withdraw and give back one grant, and that the page shows the host's reason; not the words `not granted` on the page or giving back a withheld grant.
+fn ac5_journey_j2_app_f_23() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);

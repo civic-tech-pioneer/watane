@@ -123,7 +123,8 @@ fn ac3_s82_open_page_is_unique_and_dropped_during_consent() {
 }
 
 #[test]
-fn ac2_s43_grant_words() {
+// APP-F-70
+fn ac2_s43_grant_words_app_f_70() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -155,12 +156,25 @@ fn ac2_s43_grant_words() {
 }
 
 #[test]
-fn ac2_s44_disable_closes_page_and_restart_clears_notice() {
+// APP-F-74
+fn ac2_s44_disable_closes_page_and_restart_clears_notice_app_f_74() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     f.install(&app);
+    open(&app, "reading-list");
+    // Closing a page closes its window and turns nothing off.
+    click(&app, "close-page", json!({"local":"reading-list"}));
+    outcome(&app, "ok");
+    no_window(&app, "mod-reading-list");
+    assert!(
+        invoke(&app, "mods_list", json!({}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["local"] == "reading-list" && m["enabled"] == true && m["notice"].is_null())
+    );
     open(&app, "reading-list");
     click(&app, "disable", json!({"local":"reading-list"}));
     outcome(&app, "ok");
@@ -190,7 +204,10 @@ fn ac2_s44_disable_closes_page_and_restart_clears_notice() {
 }
 
 #[test]
-fn ac5_s45_install_denied_approved_and_unread_link_never_connects() {
+// APP-F-71 (part): checks the asker line of an install request and that nothing installs until the participant approves; not the other actions.
+// APP-F-72 (part): checks that the link of an unread channel first asks to read it and a deny contacts no host; not an update or the stop button.
+// APP-F-75 (part): checks that a deny leaves `<home>/mods/` unchanged and the page learns `denied`; not closing the view or the 10 minute timeout.
+fn ac5_s45_install_denied_approved_and_unread_link_never_connects_app_f_71_app_f_72_app_f_75() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -243,7 +260,41 @@ fn ac5_s45_install_denied_approved_and_unread_link_never_connects() {
 }
 
 #[test]
-fn ac2_s46_update_without_new_grants_still_asks() {
+// APP-F-75 (part): checks that closing the view ends the request as `denied` and changes nothing; not the deny button or the 10 minute timeout.
+fn ac5_s45_closing_the_consent_view_denies_a_managed_request_app_f_75() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let f = Fixture::new();
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    f.install(&app);
+    click(&app, "disable", json!({"local":"reading-list"}));
+    outcome(&app, "ok");
+    click(&app, "request-enable", json!({"local":"reading-list"}));
+    assert!(consent_text(&app).contains("Desk asks to turn on Weather"));
+    outcome(&app, "pending");
+    app.close("consent");
+    until(
+        &app,
+        DESK,
+        "document.querySelector('#request-id').value.length === 32",
+    );
+    let id = app.eval(DESK, "document.querySelector('#request-id').value");
+    click(&app, "request", json!({"request-id":id}));
+    outcome(&app, "denied");
+    assert!(
+        invoke(&app, "mods_list", json!({}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["local"] == "reading-list" && m["enabled"] == false)
+    );
+    assert!(app.quit().success());
+}
+
+#[test]
+// APP-F-72 (part): checks that an update that adds no grant shows the consent view with the asker line and the title `Update <name> to <version>`; not an unread channel or the stop button.
+// APP-F-71 (part): checks the asker line of an update request; not the other actions.
+fn ac2_s46_update_without_new_grants_still_asks_app_f_72_app_f_71() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -292,7 +343,10 @@ fn ac2_s46_update_without_new_grants_still_asks() {
 }
 
 #[test]
-fn ac2_s47_removal_deletes_state_and_names_users() {
+// APP-F-73
+// APP-F-11 (part): checks that a managing mod's removal closes the mod window; not a disable.
+// APP-F-71 (part): checks the asker line of a remove request; not the other actions.
+fn ac2_s47_removal_deletes_state_and_names_users_app_f_73_app_f_11_app_f_71() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -379,7 +433,8 @@ fn ac2_s47_removal_deletes_state_and_names_users() {
 }
 
 #[test]
-fn ac2_s48_enable_and_grant_wait_for_consent() {
+// APP-F-71 (part): checks that enable and grant requests show the asker line and change nothing until approved; not install, update and remove.
+fn ac2_s48_enable_and_grant_wait_for_consent_app_f_71() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -655,7 +710,8 @@ fn ac1_manage_calls_settle_across_grant_notification() {
 }
 
 #[test]
-fn ac3_s82_read_asked_before_fetch_then_install_and_follow() {
+// APP-F-72 (part): checks that the read question comes first, a deny contacts no host and an approve leads to the install consent with the asker line; not the stop button.
+fn ac3_s82_read_asked_before_fetch_then_install_and_follow_app_f_72() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -734,7 +790,8 @@ fn adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent(
 }
 
 #[test]
-fn ac4_s82_stop_asks_withdraws_manage_until_given_back() {
+// APP-F-72 (part): checks that `Deny and stop asks` denies the request and withdraws the grant to manage; not what the other requests show.
+fn ac4_s82_stop_asks_withdraws_manage_until_given_back_app_f_72() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();

@@ -618,7 +618,8 @@ mod tests {
         }
     }
     #[test]
-    fn s113_bound_call_consent_keeps_exact_words_and_storage_has_no_short_form() {
+    // APP-F-77 (part): checks that the consent line keeps the exact grant words beside the short form; not the switch in the details.
+    fn s113_bound_call_consent_keeps_exact_words_and_storage_has_no_short_form_app_f_77() {
         let parties = Parties::new();
         let provider = Provider {
             slug: "ratings".parse().unwrap(),
@@ -678,7 +679,8 @@ mod tests {
     }
 
     #[test]
-    fn ac3_short_grants_name_interfaces_providers_binds_and_you() {
+    // APP-F-77 (part): checks that the short words name the interface and the provider by its mod name, binds and `you`; not the switch.
+    fn ac3_short_grants_name_interfaces_providers_binds_and_you_app_f_77() {
         let key = "y".repeat(52);
         let parties = Parties::new();
         parties.insert(key.clone(), "Alice".into());
@@ -918,7 +920,9 @@ mod tests {
         );
     }
     #[test]
-    fn ac1_manager_words_and_asker_labels() {
+    // APP-F-70 (part): checks the words of the manage grant; not how the details view shows them.
+    // APP-F-71 (part): checks the asker labels `Desk (local)`, `Desk by Ivy (…)` and `Desk by you`; not the consent view.
+    fn ac1_manager_words_and_asker_labels_app_f_70_app_f_71() {
         let line = grant_line(&Grant::Manage, &Parties::new(), true, true);
         assert_eq!(line.key, "manage");
         assert_eq!(line.kind, GrantKind::Manage);
@@ -1115,7 +1119,9 @@ mod tests {
         }
     }
     #[test]
-    fn ac1_grant_words_match_section_four() {
+    // APP-F-19 (part): checks the words of each grant kind; not the order, the heading or the other fields.
+    // APP-F-22 (part): checks the words of each grant kind; not the name, version, publisher, page origin or package id.
+    fn ac1_grant_words_match_section_four_app_f_19_app_f_22() {
         let interface: watane_host::watane_pkg::InterfaceName =
             "mods:reading-list/books@0.1.0".parse().unwrap();
         let provider = Provider {

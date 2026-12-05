@@ -9,7 +9,9 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(root().join(path)).unwrap()
 }
 #[test]
-fn ac8_static_security_configuration() {
+// APP-F-8 (part): checks that only the `main` and `consent` windows have capability files, with the listed commands and no plugin permission; not a run-time attempt.
+// APP-F-13 (part): checks by a source search that only consent.rs, commands.rs and views.rs call `answer`; not a run-time request from outside.
+fn ac8_static_security_configuration_app_f_8_app_f_13() {
     let main = [
         "status",
         "chatgpt_sign_in",
@@ -195,6 +197,22 @@ fn ac8_static_security_configuration() {
     }
 }
 #[test]
+// APP-F-16 (part): checks the 800 ms constant, that deny takes the focus and approve never does; not how the gate behaves.
+fn ac10_consent_page_gates_approve_for_800_ms_and_focuses_deny_app_f_16() {
+    let source = read("ui/consent.js");
+    // The gate opens 800 ms after the focus, only if the page still has it.
+    assert!(
+        source.contains(
+            "timer = setTimeout(() => {\n    gateReady = document.hasFocus();\n    updateApprove();\n  }, 800);"
+        )
+    );
+    // The focus lands on deny, never on approve.
+    assert!(source.contains("deny.focus();"));
+    assert!(!source.contains("approve.focus"));
+    assert!(!source.contains("autofocus"));
+    assert!(!read("ui/consent.html").contains("autofocus"));
+}
+#[test]
 fn ac9_release_refuses_driver() {
     let source = read("src/lib.rs");
     assert!(source.contains("#[cfg(all(feature = \"driver\", not(debug_assertions)))]"));
@@ -204,14 +222,15 @@ fn ac9_release_refuses_driver() {
 }
 
 #[test]
-fn ac1_home_and_port_default_and_port_is_validated() {
+// APP-F-1 (part): checks the home and port from arguments and environment; not that the app opens the home.
+fn ac1_home_and_port_default_and_port_is_validated_app_f_1() {
     use watane_app::Config;
     // The variables are process-wide and every app test shares this binary: run alone in a child.
     if std::env::var_os("WATANE_STATIC_CONFIG_CHILD").is_none() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "static_config::ac1_home_and_port_default_and_port_is_validated",
+                "static_config::ac1_home_and_port_default_and_port_is_validated_app_f_1",
                 "--test-threads=1",
             ])
             .env("WATANE_STATIC_CONFIG_CHILD", "1")

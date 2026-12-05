@@ -70,7 +70,8 @@ fn fixtures() -> &'static Path {
 
 #[test]
 #[ignore = "front: takes the screen"]
-fn ac1_consent_stays_above_hostile_and_takes_focus() {
+// APP-F-14 (part): checks on macOS only (a front test) that the consent window is on top and focused over a mod window that is not, and `visible_on_all_workspaces(true)` in the source; not anything on Linux.
+fn ac1_consent_stays_above_hostile_and_takes_focus_app_f_14() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     // The driver has no field for all Spaces; this part is a source check.
     let views =
@@ -156,7 +157,10 @@ fn mods_entries(home: &Path) -> std::collections::BTreeMap<std::path::PathBuf, V
 }
 
 #[test]
-fn ac2_hostile_attacks_are_refused_without_side_effects() {
+// APP-F-8
+// APP-F-9 (part): checks that the navigation and new window attacks are blocked and every attack, downloads included, is refused; not that the app's download hook ran.
+// APP-F-13 (part): checks that the hostile page's `consent_answer` and every other command are refused; not an outside request over HTTP.
+fn ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let listener = Listener::start();
@@ -233,7 +237,8 @@ fn ac2_hostile_attacks_are_refused_without_side_effects() {
 }
 
 #[test]
-fn ac3_reopened_hostile_window_has_fresh_storage() {
+// APP-F-10
+fn ac3_reopened_hostile_window_has_fresh_storage_app_f_10() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let listener = Listener::start();
@@ -257,7 +262,8 @@ fn ac3_reopened_hostile_window_has_fresh_storage() {
 }
 
 #[test]
-fn ac4_disabling_hostile_closes_window_and_disables_catalog_entry() {
+// APP-F-11 (part): checks that the window is gone and the entry is off after a disable; not a removal or that the window closes before the host is asked.
+fn ac4_disabling_hostile_closes_window_and_disables_catalog_entry_app_f_11() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
     let listener = Listener::start();
@@ -296,7 +302,8 @@ fn ac4_disabling_hostile_closes_window_and_disables_catalog_entry() {
 }
 
 #[test]
-fn ac1_hidden_consent_retains_topmost_configuration() {
+// APP-F-14 (part): checks that the consent window is always on top over a mod window that is not and `visible_on_all_workspaces(true)` in the source; not the focus.
+fn ac1_hidden_consent_retains_topmost_configuration_app_f_14() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let views =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/views.rs")).unwrap();

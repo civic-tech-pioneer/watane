@@ -1912,7 +1912,7 @@ For Linux, run `app/scripts/linux-test.sh` from any directory (or
 driver suite, which includes the default tests, under `xvfb-run` with Openbox, including
 ignored slow tests such as J2. It compiles but skips every front test by name. The one test
 of the build without `driver` is plain logic; `cargo test` on macOS runs it.
-Extra arguments (for example `ac5_journey_j2`) go to the cargo run.
+Extra arguments (for example `ac5_journey_j2_app_f_23`) go to the cargo run.
 Named Docker volumes cache Cargo’s registry and `/linux-target`; the
 worktree’s macOS `target/` is untouched. The runner prints the image’s GLib,
 libsoup and WebKitGTK versions before testing, one line each as

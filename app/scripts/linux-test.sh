@@ -35,9 +35,9 @@ docker run --rm --init --shm-size=1g --add-host site.localhost:127.0.0.1 \
       sleep 0.1
     done
     cargo test -p watane-app "$@" --features driver -- --include-ignored \
-      --skip ac4_approve_delay_and_deny_focus \
-      --skip ac3_reopening_an_open_mod_focuses_it \
-      --skip ac3_consent_takes_focus \
-      --skip ac1_consent_stays_above_hostile_and_takes_focus
+      --skip ac4_approve_delay_and_deny_focus_app_f_16 \
+      --skip ac3_reopening_an_open_mod_focuses_it_app_f_7 \
+      --skip ac3_consent_takes_focus_app_f_14 \
+      --skip ac1_consent_stays_above_hostile_and_takes_focus_app_f_14
 DRIVER
   ' linux-test "$@"
