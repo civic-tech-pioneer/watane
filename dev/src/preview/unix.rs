@@ -737,13 +737,18 @@ mod tests {
     }
     use super::*;
     #[test]
-    fn s198_empty_preview_log_adds_no_tail() {
+    fn s198_empty_preview_log_adds_no_tail_dev_f_29() {
+        // DEV-F-29 (part): checks that the tail taken from the preview log is its last twenty
+        // lines, and nothing from an empty log; not that a failed start adds it to its message.
         let folder = tempfile::tempdir().unwrap();
         let log = folder.path().join("watane.log");
         fs::write(&log, "").unwrap();
         assert_eq!(log_tail(&log), "");
         fs::write(&log, "host failed\n").unwrap();
         assert_eq!(log_tail(&log), "\nhost failed");
+        let lines: Vec<String> = (1..=25).map(|n| format!("line {n}")).collect();
+        fs::write(&log, lines.join("\n")).unwrap();
+        assert_eq!(log_tail(&log), format!("\n{}", lines[5..].join("\n")));
     }
     #[test]
     fn regress_s172_reuse_needs_the_exact_recorded_answers() {
@@ -903,7 +908,10 @@ mod tests {
     }
 
     #[test]
-    fn ac6_serve_posts_all_folders_once_in_provider_order() {
+    fn ac6_serve_posts_all_folders_once_in_provider_order_dev_f_25() {
+        // DEV-F-25 (part): checks that the mod and its local providers are installed in one
+        // request in provider order and that each page address is reported; not the test
+        // before it, a started host, or the toolset's address and token.
         use std::io::Read;
         use std::net::TcpListener;
         let temp = tempfile::tempdir().unwrap();
@@ -1087,7 +1095,10 @@ mod tests {
     }
 
     #[test]
-    fn ac7_link_writes_default_script_once_and_keeps_the_makers() {
+    fn ac7_link_writes_default_script_once_and_keeps_the_makers_dev_f_52() {
+        // DEV-F-52 (part): checks that the preview's fake gets a default script once and keeps
+        // a script the maker wrote; not that `serve` passes the fake to the host, nor the
+        // warnings.
         let temp = tempfile::tempdir().unwrap();
         let program = temp.path().join("fake-claude-bin");
         fs::write(&program, "x").unwrap();

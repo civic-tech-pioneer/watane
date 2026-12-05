@@ -35,6 +35,10 @@ fn post(c: &reqwest::blocking::Client, body: &str) -> reqwest::blocking::Respons
 
 #[test]
 fn ac1_two_origins_and_one_authority_dev_f_51() {
+    // DEV-F-51 (part): checks that the Rust API serves a Responses origin and a judge origin
+    // on the loopback only, behind its own authority that a client with only the system
+    // roots refuses; not the scripted replies, the checks and records of requests, the judge's
+    // plays, or the program.
     let s = ScriptedResponses::start().unwrap();
     assert_ne!(s.responses_addr(), s.judge_addr());
     assert_eq!(s.responses_addr().ip().to_string(), "127.0.0.1");
@@ -71,7 +75,10 @@ fn ac1_two_origins_and_one_authority_dev_f_51() {
 }
 
 #[test]
-fn ac2_default_script_models_and_404() {
+fn ac2_default_script_models_and_404_dev_f_51() {
+    // DEV-F-51 (part): checks the default text reply, the scripted models and that every
+    // request is recorded, unknown paths included; not usage limits, errors, tool calls or
+    // the judge.
     let s = ScriptedResponses::start().unwrap();
     s.models(&["gpt-x", "gpt-y"]);
     let c = client(&s);
@@ -140,7 +147,9 @@ fn ac2_script_in_order_last_repeats() {
 }
 
 #[test]
-fn ac3_sse_events_each_one_write() {
+fn ac3_sse_events_each_one_write_dev_f_51() {
+    // DEV-F-51 (part): checks scripted text, tool calls, usage, a failure and raw lines in
+    // one stream; not usage limits, retryable statuses or the judge.
     let s = ScriptedResponses::start().unwrap();
     s.script(vec![Reply::Sse(vec![
         SseEvent::Delta("a".into()),
@@ -196,7 +205,9 @@ fn ac3_cut_has_no_completed() {
 }
 
 #[test]
-fn ac3_status_usage_limit_redirect_raw() {
+fn ac3_status_usage_limit_redirect_raw_dev_f_51() {
+    // DEV-F-51 (part): checks a retryable status, a usage limit, a redirect and a raw answer
+    // from the script; not streamed text, request checks or the judge.
     let s = ScriptedResponses::start().unwrap();
     s.script(vec![
         Reply::Status {
@@ -250,7 +261,9 @@ fn ac3_reset_and_stall() {
 }
 
 #[test]
-fn ac4_token_and_whole_requests() {
+fn ac4_token_and_whole_requests_dev_f_51() {
+    // DEV-F-51 (part): checks that a request without the expected token is refused and that
+    // every request is recorded whole; not the replies or the judge.
     let s = ScriptedResponses::start().unwrap();
     s.expect_token("t");
     let c = client(&s);
@@ -314,7 +327,10 @@ fn ac4_chunked_body_is_recorded_whole() {
 }
 
 #[test]
-fn ac5_judge_plays() {
+fn ac5_judge_plays_dev_f_51() {
+    // DEV-F-51 (part): checks that the judge answers scripted noul scores per question in
+    // TypeSafe System One's shape, is down, slow or unreadable, redirects, and counts every
+    // request; not the Responses origin or the program.
     let s = ScriptedResponses::start().unwrap();
     let j = s.judge();
     j.script(vec![
@@ -458,7 +474,9 @@ fn program_client(v: &serde_json::Value) -> reqwest::blocking::Client {
 }
 
 #[test]
-fn ac6_program_default_and_log() {
+fn ac6_program_default_and_log_dev_f_51() {
+    // DEV-F-51 (part): checks the program: its ready line with two loopback addresses, its
+    // default replies on both origins and its log of each request; not a script file.
     let dir = tempfile::tempdir().unwrap();
     let (_p, v) = start_program(&["--log", dir.path().to_str().unwrap()]);
     let mut keys: Vec<_> = v.as_object().unwrap().keys().map(String::as_str).collect();

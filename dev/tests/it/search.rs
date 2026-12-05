@@ -101,8 +101,9 @@ fn search(home: &Path, args: &[&str]) -> (i32, Value) {
 
 #[test]
 fn s33_results_pass_through_dev_f_37() {
-    // DEV-F-37 (part): does not check query filters.
-
+    // DEV-F-37 (part): checks that words are sent to the app and its verified results,
+    // their indexes and `via` marks are reported as given, with no request but the search;
+    // not --publisher or --interface.
     let home = tempfile::tempdir().unwrap();
     let answer = json!({"indexes":2,"results":[
         {"release":"key/reading@0.1.0", "publisher":{"key":"key","name":"Alice"},
@@ -175,8 +176,8 @@ fn s34_no_index_next() {
 
 #[test]
 fn ac1_words_empty_query_filters_and_environment_home_dev_f_37() {
-    // DEV-F-37 (part): does not check the verified result passthrough.
-
+    // DEV-F-37 (part): checks that words, --publisher and --interface (and an empty query)
+    // are sent to the app as given; not the reported results, nor that nothing is installed.
     let home = tempfile::tempdir().unwrap();
     let _host = start(home.path());
     for (n, args, text, publisher, interface) in [

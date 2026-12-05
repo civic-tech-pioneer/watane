@@ -254,6 +254,9 @@ fn ac3_exists_precedes_fetch_and_absent_app_writes_nothing() {
 }
 #[test]
 fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() {
+    // DEV-F-39 (part): checks that a release got by link or ReleaseRef becomes a dependency
+    // with its publisher, its WIT and its recorded release, package and link; not that the
+    // package and its released providers are kept for previews.
     let f = Fixture::new();
     let p = watane_pkg::pack(
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings"),
@@ -472,6 +475,14 @@ fn ac6_publish_unlisted_warning_provider_links_and_default_list_dev_f_42() {
             .unwrap()
             .contains(&format!("{}/ratings", key()))
     );
+    // DEV-F-42: the warning says why it matters.
+    assert_eq!(
+        v["warnings"][0]["message"],
+        format!(
+            "{}/ratings is not listed in your channel, so people who install stats need a channel or an index that names where it is published",
+            key()
+        )
+    );
 }
 
 fn run_mod(f: &Fixture, dir: &Path, command: &str, extra: &[&str], watane: &Path) -> (i32, Value) {
@@ -538,7 +549,12 @@ fn consumer(f: &Fixture) -> PathBuf {
     dir
 }
 #[test]
-fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_41() {
+fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_39_dev_f_41() {
+    // DEV-F-39 (part): checks that the kept package of a released provider is installed in a
+    // preview after the app is gone; not a released provider of that provider.
+    // DEV-F-41 (part): checks that `test` passes with the app gone and that `serve` installs
+    // the kept provider package before the consumer (fake host); not a run with networking
+    // cut.
     let mut f = Fixture::new();
     f.cache = support::cache().to_path_buf();
     let dir = consumer(&f);
@@ -597,7 +613,9 @@ fn ac6_publish_passes_recorded_provider_link() {
     assert_eq!(v["warnings"][0]["code"], "publish.provider_unlisted");
 }
 #[test]
-fn ac4_transitive_releases_are_fetched_by_reference_and_bounded() {
+fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
+    // DEV-F-39 (part): checks that a released provider of the added release is got through
+    // the app and recorded; not that a preview installs it.
     let mut f = Fixture::new();
     f.cache = support::cache().to_path_buf();
     let stats = consumer(&f);

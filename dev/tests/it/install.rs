@@ -7,7 +7,8 @@ use std::process::Command;
 
 #[test]
 fn ac1_no_host_precedes_pipeline_dev_f_34() {
-    // DEV-F-34 (part): does not check publish without a host.
+    // DEV-F-34 (part): checks that `install` with no home host fails with
+    // env.host_not_running and a fix that says to start the app; not `publish`.
 
     let home = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
@@ -242,7 +243,8 @@ mod fake {
 
     #[test]
     fn ac3_declined_dev_f_33() {
-        // DEV-F-33 (part): does not check the successful host answer.
+        // DEV-F-33 (part): checks that the participant's decline is reported as host.declined
+        // with exit 4; not a successful answer, the test before the request, or local providers.
 
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -358,7 +360,9 @@ mod fake {
     }
     #[test]
     fn ac4_page_only_result_and_failed_pipeline_dev_f_33() {
-        // DEV-F-33 (part): does not check dependency ordering.
+        // DEV-F-33 (part): checks that the host's successful answer is reported (home, the
+        // installed entry, its page) and that a failed check sends no request; not local
+        // providers or a decline.
 
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -396,7 +400,9 @@ mod fake {
     #[test]
     #[ignore = "slow: builds and tests two dependent Rust mods before installing them"]
     fn ac4_provider_order_result_and_failed_pipeline_dev_f_33() {
-        // DEV-F-33 (part): does not check a participant decline.
+        // DEV-F-33 (part): checks that the mod and its local provider are sent in provider
+        // order in one request and both reported, and that a failing provider is reported and
+        // sends nothing; not a decline.
 
         let root = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();

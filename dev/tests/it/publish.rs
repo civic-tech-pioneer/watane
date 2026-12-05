@@ -98,8 +98,8 @@ fn ac1_local_providers_precede_status_and_pipeline_dev_f_36() {
 
 #[test]
 fn ac2_no_app_precedes_pipeline_dev_f_34() {
-    // DEV-F-34 (part): does not check install without a host.
-
+    // DEV-F-34 (part): checks that `publish` with no home host fails with
+    // env.host_not_running and a fix that says to start the app; not `install`.
     let home = tempfile::tempdir().unwrap();
     let home = home.path().canonicalize().unwrap();
     let (code, value) = publish(&home, &home, &["--wait", "17"]);
@@ -159,6 +159,8 @@ fn approved(dir: &Path, home: &Path, number: usize, source: bool, slug: &str, ve
 }
 #[test]
 fn ac3_ac6_page_package_and_answer_dev_f_35() {
+    // DEV-F-35 (part): checks the package sent without and with its source (--no-source) and
+    // the reported release; not the test before sending, nor a refusal.
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     // This package-source proof uses a stale empty list; duplicate detection is tested separately.
@@ -184,7 +186,9 @@ fn ac3_logic_source_selection() {
     approved(&dir, home.path(), 2, true, "counter", "0.1.0");
 }
 #[test]
-fn ac5_failed_pipeline_sends_nothing() {
+fn ac5_failed_pipeline_sends_nothing_dev_f_35() {
+    // DEV-F-35 (part): checks that `publish` tests the mod first and sends nothing when the
+    // test fails; not a release or a refusal.
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let _host = start(home.path());
@@ -237,7 +241,9 @@ fn ac7_text_output_and_help_walk() {
 }
 
 #[test]
-fn ac4_declined_names_publishing_and_asks_before_retry() {
+fn ac4_declined_names_publishing_and_asks_before_retry_dev_f_35() {
+    // DEV-F-35 (part): checks that the participant's refusal is reported as host.declined;
+    // not a release or the test before sending.
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     fs::write(home.path().join("fake.json"), r#"{"answer":"decline"}"#).unwrap();

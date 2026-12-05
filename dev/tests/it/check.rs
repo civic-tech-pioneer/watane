@@ -12,7 +12,9 @@ fn run(dir: &Path, args: &[&str]) -> (i32, Value) {
 
 #[test]
 fn ac1_check_refuses_cargo_config_and_toolchain_file_dev_f_11() {
-    // DEV-F-11 (part): does not check build scripts, proc macros, links or outside dependencies.
+    // DEV-F-11 (part): checks that a cargo configuration and a toolchain file are refused and
+    // named; not a build script, a procedural macro, a link or a dependency outside the
+    // allowlist.
     for file in [
         "logic/.cargo/config.toml",
         "logic/rust-toolchain.toml",
@@ -98,6 +100,10 @@ fn ac1_s206_check_under_hidden_directory_churn_never_reports_internal() {
 #[cfg(unix)] // Uses a POSIX symlink fixture.
 #[test]
 fn ac2_check_counter_mod_and_rejections_dev_f_9_dev_f_10() {
+    // DEV-F-9 (part): checks that a pkg rule (a missing summary) and a builder constraint (a
+    // link) are each refused with their file; not several violations in one report.
+    // DEV-F-10 (part): checks the grants, exports and events of the template, and its imports
+    // as empty lists; not a non-empty import.
     let t = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink("missing", t.path().join("outside-link")).unwrap();
     let (c, v) = run(t.path(), &["check", "--json"]);
@@ -340,7 +346,41 @@ fn ac1_ac4_collect_outlet_named_like_slug() {
     assert_eq!(v["result"]["events"], json!(["mods:menu/menu@0.1.0"]));
 }
 #[test]
+fn ac2_check_reports_a_providers_imports_dev_f_10() {
+    // DEV-F-10 (part): checks the call and subscription imports of a mod that imports a
+    // provider; not grants, exports or events.
+    let t = tempfile::tempdir().unwrap();
+    for slug in ["consumer", "provider"] {
+        assert_eq!(run(t.path(), &["new", slug, "--json"]).0, 0);
+    }
+    let dir = t.path().join("consumer");
+    // Absolute: a relative provider is read from the process's folder in-process.
+    let provider = t.path().join("provider");
+    assert_eq!(
+        run(&dir, &["add", provider.to_str().unwrap(), "--json"]).0,
+        0
+    );
+    let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
+    fs::write(
+        dir.join("wit/world.wit"),
+        world.replace(
+            "world consumer {",
+            "world consumer {\n  import mods:provider/api@0.1.0;\n  export mods:provider/changes@0.1.0;",
+        ),
+    )
+    .unwrap();
+    let (c, v) = run(&dir, &["check", "--json"]);
+    assert_eq!(c, 0, "{v}");
+    assert_eq!(v["result"]["calls"], json!(["mods:provider/api@0.1.0"]));
+    assert_eq!(
+        v["result"]["subscriptions"],
+        json!(["mods:provider/changes@0.1.0"])
+    );
+}
+#[test]
 fn ac1_wit_syntax_error_has_file_line_and_column_dev_f_2() {
+    // DEV-F-2 (part): checks the code, file, line and column of a WIT syntax error; not its
+    // message or fix.
     let t = tempfile::tempdir().unwrap();
     assert_eq!(run(t.path(), &["new", "hello", "--json"]).0, 0);
     let dir = t.path().join("hello");
@@ -358,7 +398,10 @@ fn ac1_wit_syntax_error_has_file_line_and_column_dev_f_2() {
 }
 #[cfg(unix)] // Uses a POSIX symlink fixture.
 #[test]
-fn ac1_check_reports_pkg_hidden_rule_and_dev_link_scan_together_dev_f_11() {
+fn ac1_check_reports_pkg_hidden_rule_and_dev_link_scan_together_dev_f_9_dev_f_11() {
+    // DEV-F-9 (part): checks that one report holds two violations, dev's and pkg's, each
+    // with its file; not the result of a passing check.
+    // DEV-F-11 (part): checks that a symbolic link is refused and named; not the other items.
     let t = tempfile::tempdir().unwrap();
     assert_eq!(run(t.path(), &["new", "hello", "--json"]).0, 0);
     let dir = t.path().join("hello");

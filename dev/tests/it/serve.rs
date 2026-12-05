@@ -107,6 +107,10 @@ fn get(v: &Value, path: &str) -> (String, Vec<u8>) {
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac4 real preview serves page and csp"]
 fn ac4_real_preview_serves_page_and_csp_dev_f_25() {
+    // DEV-F-25 (part): checks that `serve` starts `watane` on a preview home in dev's cache,
+    // that the mod's page is served at the reported address, and the reported toolset address
+    // and token; not that the mod and its local providers are tested first, nor that local
+    // providers are installed.
     let m = Mod::new(true);
     let v = m.serve();
     assert_eq!(v["reused"], false);
@@ -156,7 +160,8 @@ fn ac4_real_preview_serves_page_and_csp_dev_f_25() {
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac5 serve reuses preview and updates page"]
 fn ac5_serve_reuses_preview_and_updates_page_dev_f_27() {
-    // DEV-F-27 (part): does not check data preservation.
+    // DEV-F-27 (part): checks that a second `serve` reuses the running preview on the same
+    // port and serves the edited page; not that the preview's data is kept.
 
     let m = Mod::new(true);
     let first = m.serve();
@@ -197,8 +202,75 @@ fn ac6_stop_closes_port_and_removes_preview_dev_f_28() {
     assert_eq!(v["result"]["stopped"], false);
 }
 #[test]
+#[ignore = "slow: needs WATANE_BIN; preview life cycle: the preview holds nothing of the participant's home"]
+fn preview_home_holds_nothing_of_the_participants_home_dev_f_26() {
+    // DEV-F-26 (part): checks that the preview home is dev's own folder in its cache, that the
+    // participant's home (WATANE_HOME) is left as it was and none of its bytes reach the
+    // preview folder, and that the declared storage grant works; not that an undeclared grant
+    // is refused.
+    fn files(root: &std::path::Path, dir: &std::path::Path, out: &mut Vec<String>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                files(root, &path, out);
+            } else {
+                out.push(path.strip_prefix(root).unwrap().display().to_string());
+            }
+        }
+    }
+    let m = Mod::new(true);
+    let participant = m.temp.path().join("participant");
+    fs::create_dir_all(participant.join("data")).unwrap();
+    let marker = b"S371-participant-bytes-never-in-a-preview-5521";
+    fs::write(participant.join("identity.key"), marker).unwrap();
+    fs::write(participant.join("data/notes.json"), marker).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
+        .current_dir(&m.dir)
+        .env("WATANE_DEV_CACHE", &m.cache)
+        .env("WATANE_BIN", &m.host)
+        .env("WATANE_HOME", &participant)
+        .args(["serve", "--json"])
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(out.status.code(), Some(0), "{v}");
+    let v = &v["result"];
+    let hash = blake3::hash(m.dir.canonicalize().unwrap().to_str().unwrap().as_bytes()).to_hex();
+    let folder = m
+        .cache
+        .canonicalize()
+        .unwrap()
+        .join(format!("previews/hello-{}", &hash[..8]));
+    assert_eq!(v["home"], folder.join("home").to_str().unwrap());
+    let mut listed = Vec::new();
+    files(&participant, &participant, &mut listed);
+    listed.sort();
+    assert_eq!(listed, ["data/notes.json", "identity.key"]);
+    assert_eq!(fs::read(participant.join("identity.key")).unwrap(), marker);
+    assert_eq!(
+        fs::read(participant.join("data/notes.json")).unwrap(),
+        marker
+    );
+    let mut previewed = Vec::new();
+    files(&folder, &folder, &mut previewed);
+    assert!(!previewed.is_empty());
+    for file in previewed {
+        let path = folder.join(&file);
+        if !path.is_file() {
+            continue;
+        }
+        let bytes = fs::read(&path).unwrap();
+        assert!(
+            !bytes.windows(marker.len()).any(|w| w == marker),
+            "{file} holds the participant's bytes"
+        );
+    }
+    assert_eq!(call(v, "api.add"), serde_json::json!({"value":1}));
+}
+#[test]
 fn ac7b_missing_host_has_environment_error_and_doctor_next_dev_f_29() {
-    // DEV-F-29 (part): does not check the tail of a failed preview log.
+    // DEV-F-29 (part): checks that a missing `watane` is reported as env.watane_missing with
+    // its fix; not a preview that does not start, nor the end of its log.
 
     let m = Mod::new(false);
     fs::remove_dir_all(m.dir.join("logic")).unwrap();
@@ -431,8 +503,6 @@ fn edited_counter() -> (Mod, Value, Vec<u8>) {
 #[test]
 #[ignore = "slow: needs WATANE_BIN; preview life cycle: ac2 edit keeps data and updates logic and page"]
 fn ac2_edit_keeps_data_and_updates_logic_and_page_dev_f_27() {
-    // DEV-F-27 (part): does not check a new revision being installed after a new serve.
-
     let (_m, _, _) = edited_counter();
 }
 
@@ -712,7 +782,9 @@ fn ac7a_successful_serve_gives_own_page_or_null() {
 /// consumer passes and sends the agent back to `serve`, a loop.
 #[test]
 #[ignore = "slow: S11 full consumer pipeline and reproducible provider next command"]
-fn regress_s11_provider_failure_next_reproduces_it() {
+fn regress_s11_provider_failure_next_reproduces_it_dev_f_25() {
+    // DEV-F-25 (part): checks that `serve` tests a local provider and refuses on its failure;
+    // not a started preview or its report.
     let mut m = Mod::new(false);
     m.cache = support::cache().to_path_buf();
     let out = Command::new(env!("CARGO_BIN_EXE_watane-dev"))

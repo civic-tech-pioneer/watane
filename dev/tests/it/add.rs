@@ -70,8 +70,8 @@ fn ac1_dev_s25_add_copies_wit_and_reports_lines_dev_f_31() {
 }
 #[test]
 fn ac2_dev_s26_cycle_changes_nothing_dev_f_32() {
-    // DEV-F-32 (part): does not check a self-provider refusal.
-
+    // DEV-F-32 (part): checks that a dependency cycle is refused and changes nothing; not the
+    // mod itself as its provider.
     let t = mods();
     let b = t.path().join("b");
     assert_eq!(run(&t.path().join("a"), &["add", "../b", "--json"]).0, 0);
@@ -83,8 +83,8 @@ fn ac2_dev_s26_cycle_changes_nothing_dev_f_32() {
 }
 #[test]
 fn ac3_self_and_missing_provider_dev_f_32() {
-    // DEV-F-32 (part): does not check a dependency cycle.
-
+    // DEV-F-32 (part): checks that the mod itself, by any path, is refused as its provider
+    // and nothing changes; not a dependency cycle.
     let t = mods();
     let b = t.path().join("b");
     let before = snapshot(&b);
