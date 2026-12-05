@@ -364,6 +364,7 @@ pub(crate) fn read(
         manage: false,
         http: false,
     };
+    let mut identity_sign = false;
     for (import, items) in [(true, &wit_world.imports), (false, &wit_world.exports)] {
         for (key, item) in items {
             if matches!(item, WorldItem::Type { .. }) {
@@ -452,6 +453,10 @@ pub(crate) fn read(
                             world.http = true;
                             true
                         }
+                        "watane:host/identity-sign@0.1.0" => {
+                            identity_sign = true;
+                            true
+                        }
                         "watane:host/agent-access@0.1.0" => slug.as_str() == "agent",
                         "watane:host/caller@0.1.0"
                         | "watane:host/claude-code@0.1.0"
@@ -488,6 +493,14 @@ pub(crate) fn read(
                 );
             }
         }
+    }
+    if world.manage && identity_sign {
+        violation(
+            violations,
+            Rule::Import,
+            "wit/world.wit",
+            "remove watane:host/identity-sign@0.1.0: a world that imports manage cannot also import identity-sign",
+        );
     }
     for list in [
         &mut world.exports,
