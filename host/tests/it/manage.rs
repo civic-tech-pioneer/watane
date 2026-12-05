@@ -393,7 +393,7 @@ fn ac5_s82_manager_component_exports_open_page() {
 }
 
 #[test]
-// HOST-F-51 (part): checks a grant request gets a 32 hex id, reaches the app as `Ask::Grant` by the manager, is pending then approved, and the host does not act itself; not install, update or remove requests, or the one-open-request limit (a sibling checks the limit).
+// HOST-F-51 (part): checks a grant request gets a 32 hex id, reaches the app as `Ask::Grant` by the manager, is pending then approved, and the host does not act itself; not install, update, enable or remove requests, or the one-open-request limit (siblings check the update and remove kinds and the limit).
 fn ac3_s42_a_request_is_pending_then_decided_by_the_app_host_f_51() {
     let w = World::standard();
     let grant = w.recs_call_grant();
