@@ -157,9 +157,9 @@ fn mods_entries(home: &Path) -> std::collections::BTreeMap<std::path::PathBuf, V
 }
 
 #[test]
-// APP-F-8
+// APP-F-8 (part): checks at run time that the hostile page's invoke of each command it tries (132 attacks) is refused; not the commands hostile.js never tries (chatgpt_sign_in, chatgpt_sign_out, claude_binary_pick, claude_binary_clear, consent_withdraw, judge_origin, judge_set, judge_remove, profile_manager_leases, profile_manager_end, install_paths, main_set, updates_done), which only the static capability lists refuse.
 // APP-F-9 (part): checks that the navigation and new window attacks are blocked and every attack, downloads included, is refused; not that the app's download hook ran.
-// APP-F-13 (part): checks that the hostile page's `consent_answer` and every other command are refused; not an outside request over HTTP.
+// APP-F-13 (part): checks that the hostile page's `consent_answer` and every other command it tries are refused; not an outside request over HTTP.
 fn ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();

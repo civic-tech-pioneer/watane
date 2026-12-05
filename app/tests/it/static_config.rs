@@ -9,7 +9,7 @@ fn read(path: &str) -> String {
     std::fs::read_to_string(root().join(path)).unwrap()
 }
 #[test]
-// APP-F-8 (part): checks that only the `main` and `consent` windows have capability files, with the listed commands and no plugin permission; not a run-time attempt.
+// APP-F-8 (part): checks that only the `main` and `consent` windows have capability files, with the listed commands and no plugin permission, which is the capability half (every command a mod window is not granted is refused); not a run-time attempt (see ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13).
 // APP-F-13 (part): checks by a source search that only consent.rs, commands.rs and views.rs call `answer`; not a run-time request from outside.
 fn ac8_static_security_configuration_app_f_8_app_f_13() {
     let main = [
@@ -197,7 +197,7 @@ fn ac8_static_security_configuration_app_f_8_app_f_13() {
     }
 }
 #[test]
-// APP-F-16 (part): checks the 800 ms constant, that deny takes the focus and approve never does; not how the gate behaves.
+// APP-F-16 (part): checks the 800 ms constant, that deny takes the focus and that the page source has no `approve.focus` and no `autofocus`; not how the gate behaves.
 fn ac10_consent_page_gates_approve_for_800_ms_and_focuses_deny_app_f_16() {
     let source = read("ui/consent.js");
     // The gate opens 800 ms after the focus, only if the page still has it.
