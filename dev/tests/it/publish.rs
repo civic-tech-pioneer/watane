@@ -778,8 +778,28 @@ fn s402_local_providers_publish_first_in_one_request_dev_f_54() {
     let _host = start(home.path());
     let c = chain(root.path());
     let before = fs::read(c.join("deps.json")).unwrap();
+    let tree = |dir: &Path| {
+        let mut files = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(path) = stack.pop() {
+            if path.is_dir() {
+                stack.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            } else {
+                files.push((path.clone(), fs::read(&path).unwrap()));
+            }
+        }
+        files.sort();
+        files
+    };
+    let maker = tree(root.path());
     let (code, value) = publish(&c, home.path(), &[]);
     assert_eq!(code, 0, "{value}");
+    // The staging copies are gone and the maker's folders are byte for byte as before.
+    assert!(tree(&home.path().join("build-cache/publish")).is_empty());
+    assert!(tree(root.path()) == maker);
+    let log = fs::read_to_string(home.path().join("requests.log")).unwrap();
+    let posts: Vec<_> = log.lines().filter(|l| l.starts_with("POST")).collect();
+    assert_eq!(posts, ["POST /api/publish-all"], "{log}");
     let sent: Vec<_> = (0..2).map(|i| entry(home.path(), i)).collect();
     assert!(!home.path().join("requests/1-publish-all-2").exists());
     let slugs: Vec<_> = sent

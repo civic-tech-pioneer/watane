@@ -1561,12 +1561,11 @@ fn publish(
             .clone();
         let pack_done = timing_started.elapsed();
         let decline_fix = format!("The person declined in the app. Ask them, then run: {rerun}");
-        let (answer, listed, published_first) = if let Some(key) = &own_key {
+        let (answer, listed, published_first) = if own_key.is_some() {
             let timeout = std::time::Duration::from_secs(
                 wait.unwrap_or(DEFAULT_WAIT)
                     .saturating_mul(packages.len() as u64 + foreign),
             );
-            let _ = key;
             let order_answer = client
                 .publish_order(&packages, timeout, &links)
                 .map_err(|e| {
@@ -1763,12 +1762,8 @@ fn pack_staged(
     source: bool,
     staging: &Path,
 ) -> Result<watane_pkg::Package, watane_pkg::PackageError> {
-    let hash = watane_pkg::PackageId::of(folder.as_os_str().as_encoded_bytes());
-    let h8: String = hash.as_bytes()[..4]
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let stage = staging.join(h8);
+    let hash = blake3::hash(folder.as_os_str().as_encoded_bytes()).to_hex();
+    let stage = staging.join(&hash[..8]);
     let io = |path: &Path, source| watane_pkg::PackageError::Io {
         path: path.into(),
         source,

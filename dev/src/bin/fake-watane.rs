@@ -202,11 +202,6 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
             continue;
         }
-        if path == "/api/publish-all" {
-            let answer = publish_all(&home, count, &body, &config, &mut releases)?;
-            request.respond(Response::from_string(answer.to_string()))?;
-            continue;
-        }
         if config["answer"] == "never" && matches!(path.as_str(), "/api/install" | "/api/publish") {
             // Hold this request unanswered (open) until the process is killed;
             // later requests are still answered.
@@ -224,6 +219,11 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                     .join(format!("{count}-provider-links")),
                 header.value.as_str(),
             )?;
+        }
+        if path == "/api/publish-all" {
+            let answer = publish_all(&home, count, &body, &config, &mut releases)?;
+            request.respond(Response::from_string(answer.to_string()))?;
+            continue;
         }
         let (status, value) = if path == "/api/search" {
             (

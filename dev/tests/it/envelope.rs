@@ -629,7 +629,7 @@ fn ac5_help_into_a_closed_pipe_exits_quietly() {
 /// S86 AC4 (goal 7), S402: a local provider with a known folder is no refusal of its own; the
 /// publish goes on to the app (here missing: env.host_not_running), and its folder is the order's.
 #[test]
-fn ac4_local_dependency_names_the_known_folder() {
+fn ac4_known_local_provider_goes_on_to_the_app() {
     let temp = tempfile::tempdir().unwrap();
     let dir = page(temp.path());
     fs::write(dir.join("deps.json"), r#"{"mods:a":null}"#).unwrap();
