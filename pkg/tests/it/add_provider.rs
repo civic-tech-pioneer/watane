@@ -44,6 +44,14 @@ fn setup() -> (tempfile::TempDir, tempfile::TempDir, Mod) {
     copy(&fixture("hello"), c.path());
     (p, c, provider)
 }
+fn setup_mod() -> (tempfile::TempDir, tempfile::TempDir, Mod) {
+    let p = tempfile::tempdir().unwrap();
+    copy(&fixture("recommendations"), p.path());
+    let provider = Mod::read(p.path()).unwrap();
+    let c = tempfile::tempdir().unwrap();
+    copy(&fixture("hello"), c.path());
+    (p, c, provider)
+}
 #[test]
 fn ac1_copies_provider_and_host_pkg_f_18() {
     let (p, c, m) = setup();
@@ -78,7 +86,6 @@ fn ac3_conflict_writes_nothing() {
     let (_p, c, m) = setup();
     fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
     fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
-    fs::write(c.path().join("deps.json"), r#"{"mods:watane-host":null}"#).unwrap();
     let before = snapshot(c.path());
     let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
         panic!("expected conflict")
@@ -87,36 +94,37 @@ fn ac3_conflict_writes_nothing() {
     assert_eq!(v[0].rule, Rule::Provider);
     assert_eq!(v[0].file, "wit/deps/watane-host");
     assert_eq!(snapshot(c.path()), before);
+    assert!(!c.path().join("deps.json").exists());
 }
 #[test]
 fn ac2_s402_fix2_unnamed_differing_copy_is_replaced() {
-    let (p, c, m) = setup();
-    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
-    fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
-    fs::write(c.path().join("wit/deps/watane-host/stale.wit"), "stale").unwrap();
+    let (p, c, m) = setup_mod();
+    fs::create_dir_all(c.path().join("wit/deps/reading-list")).unwrap();
+    fs::write(c.path().join("wit/deps/reading-list/host.wit"), "different").unwrap();
+    fs::write(c.path().join("wit/deps/reading-list/stale.wit"), "stale").unwrap();
     fs::write(c.path().join("deps.json"), r#"{"mods:other":null}"#).unwrap();
     add_provider(c.path(), &m, None).unwrap();
     assert_eq!(
-        snapshot(&c.path().join("wit/deps/watane-host")),
-        snapshot(&p.path().join("wit/deps/watane-host"))
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
     );
     assert_eq!(
         fs::read_to_string(c.path().join("deps.json")).unwrap(),
-        "{\n  \"mods:other\": null,\n  \"mods:reading-list\": null\n}\n"
+        "{\n  \"mods:other\": null,\n  \"mods:recommendations\": null\n}\n"
     );
 }
 #[cfg(unix)]
 #[test]
 fn ac4_s402_fix2_link_at_unnamed_copy_is_unlinked_not_followed() {
-    let (p, c, m) = setup();
+    let (p, c, m) = setup_mod();
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("keep.wit"), "keep").unwrap();
     fs::create_dir_all(c.path().join("wit/deps")).unwrap();
-    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/watane-host")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/reading-list")).unwrap();
     add_provider(c.path(), &m, None).unwrap();
     assert_eq!(
-        snapshot(&c.path().join("wit/deps/watane-host")),
-        snapshot(&p.path().join("wit/deps/watane-host"))
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
     );
     assert_eq!(snapshot(outside.path()).len(), 1);
     assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
@@ -184,68 +192,68 @@ fn linked_destination_is_refused() {
 #[cfg(unix)]
 #[test]
 fn ac4_s402_fix2_link_inside_unnamed_copy_is_unlinked_not_followed() {
-    let (p, c, m) = setup();
+    let (p, c, m) = setup_mod();
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("keep.wit"), "keep").unwrap();
-    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+    fs::create_dir_all(c.path().join("wit/deps/reading-list")).unwrap();
     std::os::unix::fs::symlink(
         outside.path().join("keep.wit"),
-        c.path().join("wit/deps/watane-host/host.wit"),
+        c.path().join("wit/deps/reading-list/host.wit"),
     )
     .unwrap();
     add_provider(c.path(), &m, None).unwrap();
     assert_eq!(
-        snapshot(&c.path().join("wit/deps/watane-host")),
-        snapshot(&p.path().join("wit/deps/watane-host"))
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
     );
     assert_eq!(snapshot(outside.path()).len(), 1);
     assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
 }
 #[test]
 fn ac2_s402_fix2_unnamed_file_at_copy_is_replaced() {
-    let (p, c, m) = setup();
+    let (p, c, m) = setup_mod();
     fs::create_dir_all(c.path().join("wit/deps")).unwrap();
-    fs::write(c.path().join("wit/deps/watane-host"), "file").unwrap();
+    fs::write(c.path().join("wit/deps/reading-list"), "file").unwrap();
     add_provider(c.path(), &m, None).unwrap();
     assert_eq!(
-        snapshot(&c.path().join("wit/deps/watane-host")),
-        snapshot(&p.path().join("wit/deps/watane-host"))
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
     );
 }
 #[test]
 fn ac3_s402_fix2_named_equal_copy_is_kept() {
-    let (p, c, m) = setup();
+    let (p, c, m) = setup_mod();
     copy(
-        &p.path().join("wit/deps/watane-host"),
-        &c.path().join("wit/deps/watane-host"),
+        &p.path().join("wit/deps/reading-list"),
+        &c.path().join("wit/deps/reading-list"),
     );
-    fs::write(c.path().join("deps.json"), r#"{"mods:watane-host":null}"#).unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:reading-list":null}"#).unwrap();
     add_provider(c.path(), &m, None).unwrap();
     assert_eq!(
-        snapshot(&c.path().join("wit/deps/watane-host")),
-        snapshot(&p.path().join("wit/deps/watane-host"))
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
     );
 }
 #[cfg(unix)]
 #[test]
 fn ac3_s402_fix2_named_link_at_copy_is_refused() {
-    let (_p, c, m) = setup();
+    let (_p, c, m) = setup_mod();
     let outside = tempfile::tempdir().unwrap();
     fs::write(outside.path().join("keep.wit"), "keep").unwrap();
     fs::create_dir_all(c.path().join("wit/deps")).unwrap();
-    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/watane-host")).unwrap();
-    fs::write(c.path().join("deps.json"), r#"{"mods:watane-host":null}"#).unwrap();
+    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/reading-list")).unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:reading-list":null}"#).unwrap();
     let before = snapshot(outside.path());
     let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
         panic!("expected refusal")
     };
     assert_eq!(v[0].rule, Rule::Path);
-    assert_eq!(v[0].file, "wit/deps/watane-host");
+    assert_eq!(v[0].file, "wit/deps/reading-list");
     assert!(
-        fs::symlink_metadata(c.path().join("wit/deps/watane-host"))
+        fs::symlink_metadata(c.path().join("wit/deps/reading-list"))
             .unwrap()
             .is_symlink()
     );
-    assert!(!c.path().join("wit/deps/reading-list").exists());
+    assert!(!c.path().join("wit/deps/recommendations").exists());
     assert_eq!(snapshot(outside.path()), before);
 }

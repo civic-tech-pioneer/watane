@@ -148,6 +148,17 @@ fn write_files(
     Ok(())
 }
 
+// Whether a copy's package line is `package mods:<name>@...` (or `;`).
+fn is_mod_package(name: &str, files: &Files) -> bool {
+    let at = format!("package mods:{name}@");
+    let bare = format!("package mods:{name};");
+    files.values().any(|bytes| {
+        String::from_utf8_lossy(bytes)
+            .lines()
+            .any(|l| l.trim_start().starts_with(&at) || l.trim_start().starts_with(&bare))
+    })
+}
+
 /// Copy a provider's WIT and record its publisher without reading the consumer world.
 pub fn add_provider(
     dir: &Path,
@@ -177,8 +188,10 @@ pub fn add_provider(
             #[cfg(all(test, unix))]
             hook::run_listed();
             let source = listed_files(source_root, &relative)?;
-            // A copy the consumer does not depend on itself is refreshed; one it names is refused.
-            let named = name.parse::<Slug>().is_ok_and(|s| deps.get(&s).is_some());
+            // Only a mod package the consumer does not name is a copy to refresh; any other
+            // differing entry (the host, a WASI package) or a named one is refused.
+            let named = !is_mod_package(&name, &source)
+                || name.parse::<Slug>().is_ok_and(|s| deps.get(&s).is_some());
             // An unnamed copy that cannot be read (a link at or inside it) is replaced as well.
             let existing = match directory(dir, &relative) {
                 Ok(None) => None,
