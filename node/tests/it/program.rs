@@ -20,7 +20,9 @@ use watane_node::{Node, words};
 const LO: &str = "127.0.0.1:0";
 
 fn command(home: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_watane-node"));
+    let mut c = Command::new(
+        option_env!("CARGO_BIN_EXE_watane-node").expect("cargo test builds watane-node"),
+    );
     c.env_remove("WATANE_NODE_HOME").arg("--home").arg(home);
     c
 }
@@ -525,18 +527,22 @@ fn program_bad_arguments_exit_2_with_the_usage_and_the_environment_stands_in_for
         assert_eq!(done.code, 2, "{args:?}");
         assert!(done.stderr.contains("usage:"), "{}", done.stderr);
     }
-    let out = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .arg("status")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let out = Command::new(
+        option_env!("CARGO_BIN_EXE_watane-node").expect("cargo test builds watane-node"),
+    )
+    .arg("status")
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(out.status.code(), Some(2));
-    let out = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .arg("status")
-        .env("WATANE_NODE_HOME", dir.path())
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let out = Command::new(
+        option_env!("CARGO_BIN_EXE_watane-node").expect("cargo test builds watane-node"),
+    )
+    .arg("status")
+    .env("WATANE_NODE_HOME", dir.path())
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(out.status.code(), Some(0));
 }
 
@@ -618,12 +624,14 @@ fn ac1_help_prints_the_usage_on_stdout_with_no_home() {
     ] {
         usage_ok(&run_end(&home, args));
     }
-    let bare = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .env_remove("WATANE_NODE_HOME")
-        .arg("--help")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let bare = Command::new(
+        option_env!("CARGO_BIN_EXE_watane-node").expect("cargo test builds watane-node"),
+    )
+    .env_remove("WATANE_NODE_HOME")
+    .arg("--help")
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(bare.status.code(), Some(0));
     assert!(String::from_utf8(bare.stdout).unwrap().contains("usage:"));
     assert!(!home.exists());
@@ -752,12 +760,14 @@ fn ac4_ac5_the_answer_gets_its_own_line_and_a_change_is_confirmed() {
 
 #[test]
 fn ac1_version_prints_name_and_crate_version_with_no_home() {
-    let bare = Command::new(env!("CARGO_BIN_EXE_watane-node"))
-        .env_remove("WATANE_NODE_HOME")
-        .arg("--version")
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
+    let bare = Command::new(
+        option_env!("CARGO_BIN_EXE_watane-node").expect("cargo test builds watane-node"),
+    )
+    .env_remove("WATANE_NODE_HOME")
+    .arg("--version")
+    .stdin(Stdio::null())
+    .output()
+    .unwrap();
     assert_eq!(bare.status.code(), Some(0));
     assert_eq!(
         String::from_utf8(bare.stdout).unwrap(),

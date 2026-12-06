@@ -36,9 +36,14 @@ struct App;
 impl Confirm for App {
     fn install(
         &self,
-        _: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
     }
     fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
         Some(Arc::new(Fake))
