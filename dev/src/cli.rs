@@ -3029,4 +3029,87 @@ mod tests {
             "Replace ratings with my-ratings (and ratings with my_ratings) at each result.mentions entry"
         );
     }
+
+    // Adversary S402: two publishes of one folder at once (two homes, or an agent that retries)
+    // share the staging folder `<cache>/publish/<h8>/`, so one may pack the other's deps.json or
+    // a half-removed tree: the package sent differs from the tested folder beyond its own key.
+    #[test]
+    fn adv_s402_concurrent_staging_mixes_packages() {
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let dest = to.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy(&entry.path(), &dest);
+                } else {
+                    std::fs::copy(entry.path(), dest).unwrap();
+                }
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().canonicalize().unwrap().join("item");
+        copy(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/item"),
+            &folder,
+        );
+        std::fs::create_dir_all(folder.join("ui")).unwrap();
+        std::fs::write(folder.join("ui/index.html"), "<title>item</title>").unwrap();
+        for i in 0..64 {
+            std::fs::write(folder.join(format!("ui/f{i}.js")), format!("// {i}")).unwrap();
+        }
+        std::fs::write(folder.join("deps.json"), r#"{"mods:menu":null}"#).unwrap();
+        let tested: std::collections::BTreeSet<String> = watane_pkg::pack(&folder, false)
+            .unwrap()
+            .paths()
+            .map(str::to_string)
+            .collect();
+        // The other publish (another home, key 9) runs the same steps on the same staging
+        // folder `<cache>/publish/<h8 of the canonical folder>/` (TECHNICAL 9.7.1 step 3): it
+        // writes its own deps.json there and removes the files when it is done.
+        let staging = root.path().join("cache/publish");
+        let hash = blake3::hash(folder.as_os_str().as_encoded_bytes()).to_hex();
+        let stage = staging.join(&hash[..8]);
+        let other = watane_pkg::PublisherKey::from_bytes([9; 32]);
+        let other_deps = json!({"mods:menu": other.to_string()}).to_string();
+        let key = watane_pkg::PublisherKey::from_bytes([7; 32]);
+        let done = std::sync::atomic::AtomicBool::new(false);
+        let mut bad = Vec::new();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                    if stage.join("deps.json").is_file() {
+                        let _ = std::fs::write(stage.join("deps.json"), &other_deps);
+                        let _ = std::fs::remove_file(stage.join("ui/f63.js"));
+                    }
+                }
+            });
+            let started = std::time::Instant::now();
+            while bad.is_empty() && started.elapsed() < std::time::Duration::from_secs(20) {
+                // A refusal is safe; a package that was packed is what is sent.
+                let Ok(package) = pack_staged(&folder, &key, false, &staging) else {
+                    continue;
+                };
+                let deps: serde_json::Value =
+                    serde_json::from_slice(package.file("deps.json").unwrap_or(b"null"))
+                        .unwrap_or(serde_json::Value::Null);
+                let files: std::collections::BTreeSet<String> =
+                    package.paths().map(str::to_string).collect();
+                if deps != json!({"mods:menu": key.to_string()}) || files != tested {
+                    bad.push(format!(
+                        "sent to the home of {key}: deps.json {deps}, {} of {} files",
+                        files.len(),
+                        tested.len()
+                    ));
+                }
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert!(
+            bad.is_empty(),
+            "{} mixed packages, e.g. {:?}",
+            bad.len(),
+            bad.first()
+        );
+    }
 }
