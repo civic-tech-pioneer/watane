@@ -877,7 +877,7 @@ host 12.1).
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
     Install { mods: Vec<PlanMod>, following: Vec<String>, by_program: bool, digest: String }, // install order; Requester::LocalApi
-    ConfigSave { identity: String, created_ms: u64, entries: Vec<PlanMod>, id: String }, // consent window only
+    ConfigSave { identity: String, created_ms: u64, entries: Vec<PlanMod>, id: String, digest: String }, // consent window only
     Sign { statement: Statement, signer: Party, details: Vec<Detail> },
     ModSign { asker: String, name: String, origin: String, origin_client: Option<String>, purpose: String, length: u32, digest: String }, // P17 (6.3.1); asker, name and origin from host transport and catalog
     /// Step 5 (9.7): the named provider of `consumer` is not available; pick one that fits.
@@ -913,7 +913,7 @@ pub struct PlanMod {
     pub uses: Vec<String>,            // providers, as {provider} of section 4
     pub origin: Option<String>,       // step 5: origin reference with installed name/party when known, the publisher's claim
     pub binds: Vec<String>,           // step 5: one line per new bind
-    pub edges: Vec<String>,           // every provider edge, including unchanged providers, words.rs: "<to> in place of <provider> (your pick)"
+    pub edges: Vec<String>,           // every provider edge, including unchanged providers; words.rs: "<consumer> needs <interface> from <provider>", words.rs: "<to> in place of <provider> (your pick)"
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Party { pub name: Option<String>, pub fingerprint: String, #[serde(default)] pub you: bool }
@@ -1062,7 +1062,7 @@ A `ConfigSave` request uses the same Broker queue, consent window, 6.4
 mark, focused Deny, 800 ms focus gate, 600 s timeout and main-window-only
 answer as `Sign`. It displays the complete entries, identity, creation
 time and bindings; only yes passes the checked body to dist's
-`sign_configuration`. A manager, agent, local API or page cannot open or
+`sign_configuration`. The view shows the lowercase BLAKE3 body digest supplied by dist, the exact identity, entries and bindings; the app never invents or changes that digest. A manager, agent, local API or page cannot open or
 answer this save prompt.
 
 ### 6.4 The consent mark
@@ -1560,8 +1560,10 @@ refuses an incomplete final plan. After one successful whole-plan install,
 install in place and is shown as a refresh failure.
 
 `configuration_save` reads the installed published mods, their exact
-verified releases, approved grants and bindings; dist encodes the body.
-The Broker's `ConfigSave` confirmation precedes dist signing. The app
+verified releases, approved grants and bindings; dist encodes the body,
+computes its digest and asks `Confirm::confirm(SignRequest::ConfigSave)`
+through the Broker under dist's own signing mutex. Dist signs only the
+approved body. The app
 writes the canonical signed file under `<home>/configurations/` through
 a private temporary file, file sync, rename and parent sync. It does not
 expose a save or import route in the local API, host manager, page API or
@@ -1572,10 +1574,14 @@ participant. In a newly created home, the participant first uses `identity_resto
 to replace the first-open identity with the matching backed-up identity
 (9.8). If the file names another identity, import gives a foreign-key
 error and prompts for restore; a configuration file alone contains no
-seed. Initial import finishes before the first 9.5 refresh tick is allowed. Dist verifies the file against that identity and resolves exact
-pins using signed bases. Only this empty-home path passes dist's verified
-body to `Host::install_initial_configuration`; an invalid signature or
-changed pin never enters it. In a continuing home every import, even an exact valid one, builds a normal whole plan, shows
+seed. Dist verifies the file against that identity and resolves exact
+pins using signed bases. Only the initial-home path passes the completed `Plan` and the sorted
+withheld set (each pinned release's grants minus its signed `approved`) to
+`Host::install_initial_configuration`. The app derives its pending one-shot
+digest only from dist's `VerifiedConfiguration`, and arms it only from the
+main-window `configuration_import` command. The digest covers that withheld
+set. Any invalid signature or non-exact pin, including a replacement chosen
+through 9.7, sends the entire plan through normal `Confirm::install`. In a continuing home every import, even an exact valid one, builds a normal whole plan, shows
 additions, existing mods absent from the file, grants and bindings, and
 calls `Host::install_existing_configuration`; an unchanged plan is still
 shown and explicitly accepted. Import never removes an existing mod
@@ -1976,9 +1982,11 @@ Without that variable, or in any build without `driver`, it is false, so
 window tests such as `tests/it/find.rs` keep checking the local-address refusal.
 A release build never reads the variable.
 
+## 11. Test plan
+
 S404/S405 acceptance: complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate. An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a choice; startup offers newer releases without changing the saved file. Tests use fake channels.
 
-## 11. Test plan
+
 
 `cargo test` runs the unit and static tests. `cargo test --features driver`
 also runs the quiet window tests; on macOS they need a logged-in session.
@@ -2194,17 +2202,12 @@ Busy-port startup uses `words::port_in_use(P)`:
 `Port P is in use, maybe by another watane app. Start this one with --port <n> or WATANE_PORT=<n> to use another port, or --port 0 for any free port.`
 The app stays open to show this; it never chooses another port by itself.
 
-S403 security property: only the main window exposes `configuration_save` and
-`configuration_import`; saving uses the Broker consent window, mark and
-focus gate (6.3, 6.4); only a participant-started verified new-home
-import gives host 12.1 a one-shot initial answer. A continuing-home import
-asks again even when its signed pins match. No local API, manager or agent
-route supplies that answer.
-
 ## 14. Security properties
+
 
 | Property | Enforced by | Test |
 |---|---|---|
+| Only a participant-started import can reuse signed consent | `configuration_import` exists only in main; its pending digest comes only from dist `VerifiedConfiguration`; a continuing-home import asks through Broker; save uses the Broker mark and focus gate (6.3, 6.4, 9.4.1) | S68, S405 |
 | A mod window reaches no app command | `build.rs` declares every command in `AppManifest::commands`, so the ACL checks app commands; the capabilities name only the windows `main` and `consent` and have no `remote` key; Tauri 2.12.5 refuses every command from a remote origin with no remote capability (`webview/mod.rs`, `on_message`) | static_config, S6 |
 | A mod origin is remote to Tauri | no `build.devUrl`; app assets are on `tauri://localhost`; mod pages on `http://<local>.localhost:<port>` | static_config |
 | No plugin command | no plugin permission in any capability; the dialog plugin is used from Rust only | static_config, S6 |
@@ -2263,7 +2266,6 @@ still needs the participant in the consent view.
 | The answers to the confirmations of `host` (install, new grant) and `dist` (signature), in process | `host`, `dist` | section 9.2 |
 | The grant words | the consent view; `dev` may print the same words | section 4 |
 | The driver protocol | the journey tests J2 to J4 | section 10 |
-| Configuration save and import, main window only | participant | 7, 9.4.1 |
 | `AccountSource` (`openai_token`, `judge`, `claude_binary`), handed over by `Confirm::accounts`; `Confirm::consent` (the three agent consents), in process (step 11) | `host` | 19.1 to 19.4 |
 | The agent consents and the grants to start Claude Code, in words (step 11) | the consent view; `dev` may print the grant words | 4, 19.2 |
 
@@ -2276,9 +2278,7 @@ own. Items marked **asked of host** or **asked of dist** are not there yet.
 From **dist** (4.1.1): `sign_configuration(ConfigBody)`,
 `verify_configuration(&[u8])`, `fetch_pinned(&ConfigPin)` and the distinct
 `PinDifference` causes. From **host** (2.1, 12.1):
-`install_initial_configuration(Plan)` with the one-shot `Confirm::initial_configuration` answer, and `install_existing_configuration(Plan)` for ordinary whole-plan consent only
-for a participant-started new-home import, `Plan::digest`, and the
-`InstallRequest`/`Answer` digest fields.
+`install_initial_configuration(Plan, withhold)` with the one-shot `Confirm::initial_configuration` answer only for a participant-started new-home import; `install_existing_configuration(Plan)` for ordinary whole-plan consent; `Plan::digest` and the `InstallRequest`/`Answer` digest fields.
 
 From **host** (`../host/TECHNICAL.md` sections 2, 3, 8, 10 to 12):
 

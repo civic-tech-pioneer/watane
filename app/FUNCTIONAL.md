@@ -448,3 +448,9 @@ key, which removes the section while the grant is withdrawn.
 **S66 Remove the provider** (APP-F-86). Given S63 with a key kept, when the
 participant removes the provider, its key file is gone, and a reinstall of the
 same mod shows no key kept.
+
+**S67 One plan** (APP-F-88). Given a mod with two providers and a required grant withheld, the consent view names every provider and the affected mods in one request. Withholding an optional grant shows no failure warning.
+
+**S68 Saved and replayed** (APP-F-89). Given a configuration saved after a Broker consent, an exact new-home import installs only its approved grants. Importing the same file into a continuing home after a withdrawal asks again. A missing pin is shown with a cancel or verified replacement choice.
+
+**S69 Startup offer** (APP-F-89). Given a home started from a pinned release, when its followed channel has a newer release, the app offers it under F-INST-7, and the saved configuration file remains byte-identical.
