@@ -839,13 +839,7 @@ fn test_local(dir: &Path) -> Outcome {
             tested.warnings = warnings;
             if provider != dir {
                 let slug = deps::label(&provider);
-                let mut path = provider.display().to_string();
-                if !path
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))
-                {
-                    path = format!("'{}'", path.replace('\'', "'\"'\"'"));
-                }
+                let path = quote(&provider);
                 let next = format!("watane-dev test --json --dir {path}");
                 tested.next = Some(next.clone());
                 for problem in &mut tested.errors {
@@ -1205,9 +1199,10 @@ fn home_arg(given: bool, home: &Path) -> String {
     }
 }
 
-/// Quotes a path for a POSIX shell `next` line.
+/// Quotes a path for a POSIX shell `next` line, in the form a person knows it: without the
+/// verbatim prefix (`\\?\C:\`, `\\?\UNC\`) that a canonicalize gives on Windows.
 pub(crate) fn quote(path: &Path) -> String {
-    let path = path.display().to_string();
+    let path = person_form(path);
     if !path.is_empty()
         && path
             .chars()
@@ -1217,6 +1212,24 @@ pub(crate) fn quote(path: &Path) -> String {
     } else {
         format!("'{}'", path.replace('\'', "'\"'\"'"))
     }
+}
+
+/// The path as a person writes it: Windows' verbatim drive or UNC prefix removed while the
+/// rest is a plain Win32 path (under `MAX_PATH`); the path unchanged anywhere else.
+fn person_form(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if !cfg!(windows) {
+        return shown;
+    }
+    let plain = match shown.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+            None => return shown,
+        },
+        None => return shown,
+    };
+    if plain.len() < 260 { plain } else { shown }
 }
 
 /// Resolve symlinks in the existing ancestor without creating the missing suffix.
@@ -1973,6 +1986,8 @@ mod tests {
 
     fn shell_path(path: impl AsRef<std::path::Path>) -> String {
         let path = path.as_ref().to_string_lossy();
+        // A person writes C:\x, not the verbatim \\?\C:\x of a canonicalize.
+        let path = path.strip_prefix(r"\\?\").map_or(path.clone(), Into::into);
         if cfg!(windows) && path.contains('\\') {
             format!("'{}'", path.replace('\'', "'\"'\"'"))
         } else {

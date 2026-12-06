@@ -138,7 +138,10 @@ fn regress_s402_provider_version_fix_runs_in_a_chain() {
         "{value}"
     );
     let fix = value["errors"][0]["fix"].as_str().unwrap();
-    assert!(fix.contains(&format!("--dir {}", c.display())), "{fix}");
+    assert!(
+        fix.contains(&format!("--dir {}", crate::support::shell_path(&c))),
+        "{fix}"
+    );
     let words = first_command(fix);
     let args: Vec<&str> = words[1..].iter().map(String::as_str).collect();
     let (code, value) = dev(root.path(), &[&*args, &["--json"]].concat(), &home);
@@ -165,16 +168,16 @@ fn regress_s402_provider_missing_fix_names_the_user_folder() {
     assert_eq!(value["errors"][0]["code"], "mod.provider_missing");
     let fix = value["errors"][0]["fix"].as_str().unwrap();
     assert!(
-        fix.contains(&format!("--dir {}", b.display())),
+        fix.contains(&format!("--dir {}", crate::support::shell_path(&b))),
         "the fix must say which mod folder needs the provider a: {fix}"
     );
     assert!(
         fix.ends_with(&format!(
             "then run: watane-dev publish --json --dir {}",
-            c.display()
+            crate::support::shell_path(&c)
         )) || fix.contains(&format!(
             "then run: watane-dev publish --json --dir {} ",
-            c.display()
+            crate::support::shell_path(&c)
         )),
         "the fix must end with publish's rerun (TECHNICAL 2.4): {fix}"
     );

@@ -312,8 +312,14 @@ pub(crate) fn child(dir: &Dir, name: &str) -> io::Result<Dir> {
     #[cfg(not(unix))]
     {
         let path = dir.path.join(name);
-        if std::fs::symlink_metadata(&path)?.file_type().is_symlink() {
+        let kind = std::fs::symlink_metadata(&path)?.file_type();
+        if kind.is_symlink() {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
+        // As O_DIRECTORY on Unix: any other non-directory is NotADirectory, never a handle
+        // that a later listing turns into OS error 267 (ERROR_DIRECTORY).
+        if !kind.is_dir() {
+            return Err(io::ErrorKind::NotADirectory.into());
         }
         Ok(Dir { path })
     }
