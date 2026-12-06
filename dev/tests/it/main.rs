@@ -54,6 +54,7 @@ mod p17;
 mod publish;
 #[cfg(unix)]
 mod regress_s172;
+mod regress_s402;
 mod regress_s78;
 mod scripted;
 mod scripted_host;
