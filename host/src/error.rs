@@ -58,6 +58,11 @@ pub enum HostError {
     AlreadyServing,
     #[error("plan no longer matches the catalog")]
     StalePlan,
+    #[error("cannot stage {local}: {reason}")]
+    StageFailure {
+        local: crate::LocalName,
+        reason: String,
+    },
     #[error("{local} does not declare {grant}")]
     NotDeclared {
         local: crate::LocalName,
@@ -74,6 +79,7 @@ impl HostError {
             Self::Verify { .. } => "verify",
             Self::Busy(_) => "busy",
             Self::StalePlan => "stale_plan",
+            Self::StageFailure { .. } => "stage_failure",
             Self::NotDeclared { .. } => "not_declared",
             Self::Refused(_) => "refused",
             Self::MissingProviders(_) => "missing_providers",

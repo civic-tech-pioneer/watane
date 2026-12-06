@@ -39,6 +39,13 @@ pub struct Bind {
     pub to: String,
 }
 #[derive(Clone, Debug, Serialize)]
+pub struct PlanEdge {
+    pub consumer: LocalName,
+    pub interface: InterfaceName,
+    pub required: Provider,
+    pub selected: LocalName,
+}
+#[derive(Clone, Debug, Serialize)]
 pub struct PlanEntry {
     pub local: LocalName,
     pub identity: String,
@@ -53,7 +60,12 @@ pub struct PlanEntry {
     pub change: Change,
     pub grants: Vec<Grant>,
     pub new_grants: Vec<Grant>,
+    /// Checked metadata from the package or release; an empty list means all grants are required.
+    pub optional_grants: Vec<String>,
+    /// Each withheld grant's affected installed or planned dependents.
+    pub affected_by_withheld: BTreeMap<String, Vec<LocalName>>,
     pub providers: Vec<LocalName>,
+    pub edges: Vec<PlanEdge>,
     pub binds: Vec<Bind>,
     pub kept_state: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -83,6 +95,8 @@ pub struct Plan {
     /// Identities of the sources the install was given; a bind-only entry is not among them.
     #[serde(skip)]
     supplied: BTreeSet<String>,
+    #[serde(skip)]
+    digest: [u8; 32],
 }
 #[derive(Debug)]
 struct Prepared(
@@ -105,6 +119,95 @@ impl Plan {
     pub fn needs_confirmation(&self) -> bool {
         self.confirmation
     }
+    pub fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+}
+
+fn plan_digest(
+    generation: u64,
+    entries: &[PlanEntry],
+    next: &[InstalledMod],
+) -> Result<[u8; 32], HostError> {
+    let mut ordered: Vec<_> = entries.iter().collect();
+    ordered.sort_by(|a, b| a.local.cmp(&b.local));
+    let mut edges: Vec<_> = next
+        .iter()
+        .flat_map(|m| {
+            m.links.iter().filter_map(move |link| {
+                link.provider.as_ref().map(|provider| {
+                    (
+                        &m.local,
+                        &link.interface,
+                        provider,
+                        &link.provider_interface,
+                    )
+                })
+            })
+        })
+        .collect();
+    edges.sort_by(|a, b| (&a.0, a.1.to_string(), &a.2).cmp(&(&b.0, b.1.to_string(), &b.2)));
+    let mut encoder = minicbor::Encoder::new(Vec::new());
+    encoder.array(3).unwrap().u64(generation).unwrap();
+    encoder.array(ordered.len() as u64).unwrap();
+    for entry in ordered {
+        // Fixed-position arrays and sorted collections make the CBOR canonical.
+        encoder
+            .array(9)
+            .unwrap()
+            .str(entry.local.as_ref())
+            .unwrap()
+            .str(&entry.identity)
+            .unwrap()
+            .bytes(entry.package.as_bytes())
+            .unwrap();
+        match &entry.release {
+            Some(release) => {
+                encoder.str(&release.to_string()).unwrap();
+            }
+            None => {
+                encoder.null().unwrap();
+            }
+        }
+        encoder.str(&serde_json::to_string(&entry.change)?).unwrap();
+        encoder.array(entry.grants.len() as u64).unwrap();
+        for grant in &entry.grants {
+            encoder.str(&serde_json::to_string(grant)?).unwrap();
+        }
+        encoder.array(entry.new_grants.len() as u64).unwrap();
+        for grant in &entry.new_grants {
+            encoder.str(&serde_json::to_string(grant)?).unwrap();
+        }
+        encoder.array(entry.optional_grants.len() as u64).unwrap();
+        for mark in &entry.optional_grants {
+            encoder.str(mark).unwrap();
+        }
+        encoder.array(entry.binds.len() as u64).unwrap();
+        for bind in &entry.binds {
+            encoder.str(&serde_json::to_string(bind)?).unwrap();
+        }
+    }
+    encoder.array(edges.len() as u64).unwrap();
+    for (consumer, interface, provider, selected_interface) in edges {
+        encoder
+            .array(4)
+            .unwrap()
+            .str(consumer.as_ref())
+            .unwrap()
+            .str(&interface.to_string())
+            .unwrap()
+            .str(provider.as_ref())
+            .unwrap();
+        match selected_interface {
+            Some(selected) => {
+                encoder.str(&selected.to_string()).unwrap();
+            }
+            None => {
+                encoder.null().unwrap();
+            }
+        }
+    }
+    Ok(*blake3::hash(&encoder.into_writer()).as_bytes())
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -123,6 +226,8 @@ pub struct InstalledMod {
     pub has_logic: bool,
     pub page: Option<String>,
     pub grants: Vec<GrantState>,
+    #[serde(default)]
+    pub optional_grants: Vec<String>,
     pub links: Vec<LinkView>,
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -200,6 +305,8 @@ struct Record {
     release: Option<ReleaseRef>,
     enabled: bool,
     grants: Vec<GrantState>,
+    #[serde(default)]
+    optional_grants: Vec<String>,
     links: Vec<LinkView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder_binding: Option<crate::picked_folder::FolderBinding>,
@@ -218,6 +325,7 @@ impl From<&InstalledMod> for Record {
             release: m.release.clone(),
             enabled: m.enabled,
             grants: m.grants.clone(),
+            optional_grants: m.optional_grants.clone(),
             links: m.links.clone(),
             folder_binding: m.folder_binding.clone(),
             binds: m.binds.clone(),
@@ -231,6 +339,128 @@ fn invalid(input: &Path, reason: impl ToString) -> HostError {
         input: input.display().to_string(),
         reason: reason.to_string(),
     }
+}
+
+fn catalog_root(home: &Path) -> Result<PathBuf, HostError> {
+    let pointer_path = home.join("catalog.current");
+    let pointer = match read_pointer(&pointer_path) {
+        Ok(pointer) => pointer,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(home.to_path_buf()),
+        Err(e) => return Err(e.into()),
+    };
+    let id = pointer.trim_end_matches('\n');
+    if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || pointer != format!("{id}\n") {
+        return Err(HostError::BadHome {
+            path: home.to_path_buf(),
+            reason: "invalid catalog.current".into(),
+        });
+    }
+    let generations = home.join("generations");
+    if !fs::symlink_metadata(&generations).is_ok_and(|meta| meta.file_type().is_dir()) {
+        return Err(HostError::BadHome {
+            path: home.to_path_buf(),
+            reason: "generations is not a directory".into(),
+        });
+    }
+    let root = generations.join(id);
+    if !fs::symlink_metadata(&root).is_ok_and(|meta| meta.file_type().is_dir()) {
+        return Err(HostError::BadHome {
+            path: home.to_path_buf(),
+            reason: format!("missing active generation {id}"),
+        });
+    }
+    Ok(root)
+}
+
+fn read_pointer(path: &Path) -> std::io::Result<String> {
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Mode, OFlags, openat};
+        use std::io::Read;
+        let parent = fs::File::open(path.parent().expect("pointer has parent"))?;
+        let fd = openat(
+            &parent,
+            "catalog.current",
+            OFlags::RDONLY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )?;
+        let mut file = fs::File::from(fd);
+        let mut result = String::new();
+        file.read_to_string(&mut result)?;
+        Ok(result)
+    }
+    #[cfg(not(unix))]
+    {
+        if fs::symlink_metadata(path)?.file_type().is_symlink() {
+            return Err(std::io::Error::other("catalog.current is a link"));
+        }
+        fs::read_to_string(path)
+    }
+}
+
+pub(crate) fn mods_root(home: &Path) -> Result<PathBuf, HostError> {
+    Ok(catalog_root(home)?.join("mods"))
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<(), HostError> {
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let src = entry.path();
+        let dst = to.join(entry.file_name());
+        let ty = entry.file_type()?;
+        if ty.is_dir() {
+            copy_tree(&src, &dst)?;
+        } else if ty.is_file() {
+            fs::copy(&src, &dst)?;
+            fs::File::open(&dst)?.sync_all()?;
+        } else {
+            return Err(HostError::Internal(format!(
+                "non-file in package tree: {}",
+                src.display()
+            )));
+        }
+    }
+    fs::File::open(to)?.sync_all()?;
+    Ok(())
+}
+
+fn migrate_legacy(home: &Path) -> Result<(), HostError> {
+    if home.join("catalog.current").exists() || !home.join("installed.json").exists() {
+        return Ok(());
+    }
+    let (id, generation) = loop {
+        let mut random = [0; 8];
+        getrandom::fill(&mut random).map_err(|e| HostError::Internal(e.to_string()))?;
+        let id = u64::from_be_bytes(random).to_string();
+        let path = home.join("generations").join(&id);
+        match fs::create_dir(&path) {
+            Ok(()) => break (id, path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e.into()),
+        }
+    };
+    copy_tree(&home.join("mods"), &generation.join("mods"))?;
+    fs::copy(
+        home.join("installed.json"),
+        generation.join("installed.json"),
+    )?;
+    fs::File::open(generation.join("installed.json"))?.sync_all()?;
+    fs::File::open(&generation)?.sync_all()?;
+    fs::File::open(home.join("generations"))?.sync_all()?;
+    let pointer = Stage::new(home)?;
+    let pointer_file = pointer.0.join("catalog.current");
+    use std::io::Write;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&pointer_file)?;
+    file.write_all(format!("{id}\n").as_bytes())?;
+    file.sync_all()?;
+    fs::File::open(&pointer.0)?.sync_all()?;
+    fs::rename(pointer_file, home.join("catalog.current"))?;
+    fs::File::open(home)?.sync_all()?;
+    Ok(())
 }
 
 fn preview_mod(dir: &Path) -> Result<Mod, HostError> {
@@ -261,6 +491,7 @@ fn view(m: &Mod, local: LocalName, package: PackageId) -> InstalledMod {
                 granted: true,
             })
             .collect(),
+        optional_grants: m.optional_grants().to_vec(),
         links: vec![],
         error: None,
         picked_folder: None,
@@ -310,9 +541,17 @@ impl Catalog {
         self.installs.insert(local.clone(), self.install_counter);
     }
     pub fn open(home: &Path, engine: &wasmtime::Engine) -> Result<Self, HostError> {
-        let disk = match fs::read(home.join("installed.json")) {
+        migrate_legacy(home)?;
+        let root = catalog_root(home)?;
+        for entry in fs::read_dir(home.join("generations"))? {
+            let entry = entry?;
+            if entry.path() != root {
+                home::remove_entry(&entry.path())?;
+            }
+        }
+        let disk = match fs::read(root.join("installed.json")) {
             Ok(bytes) => serde_json::from_slice::<DiskCatalog>(&bytes)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => DiskCatalog {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && root == home => DiskCatalog {
                 watane_installed: 1,
                 generation: 0,
                 mods: vec![],
@@ -334,7 +573,7 @@ impl Catalog {
             if !names.insert(r.local.clone()) || !identities.insert(r.identity.clone()) {
                 return Err(bad("duplicate installed mod"));
             }
-            let current = home.join("mods").join(r.local.as_ref());
+            let current = root.join("mods").join(r.local.as_ref());
             let old = current.with_extension("old");
             if old.is_dir()
                 && watane_pkg::pack(&current, r.release.is_some())
@@ -354,10 +593,12 @@ impl Catalog {
                 fs::rename(old, current)?;
             }
         }
-        for entry in fs::read_dir(home.join("mods"))? {
-            let entry = entry?;
-            if !names.iter().any(|n| entry.file_name() == n.as_ref()) {
-                home::remove_entry(&entry.path())?;
+        if root == home {
+            for entry in fs::read_dir(root.join("mods"))? {
+                let entry = entry?;
+                if !names.iter().any(|n| entry.file_name() == n.as_ref()) {
+                    home::remove_entry(&entry.path())?;
+                }
             }
         }
         let mut mods = Vec::new();
@@ -383,7 +624,7 @@ impl Catalog {
                     None,
                 ),
             };
-            let dir = home.join("mods").join(r.local.as_ref());
+            let dir = root.join("mods").join(r.local.as_ref());
             let mut installed = match preview_mod(&dir) {
                 Ok(m) if m.slug() == &slug => {
                     let mut installed = view(&m, r.local.clone(), r.package.clone());
@@ -415,6 +656,7 @@ impl Catalog {
                     has_logic: false,
                     page: None,
                     grants: vec![],
+                    optional_grants: vec![],
                     links: vec![],
                     binds: vec![],
                     consents: vec![],
@@ -436,6 +678,7 @@ impl Catalog {
             installed.release = r.release;
             installed.enabled = r.enabled;
             installed.grants = r.grants;
+            installed.optional_grants = r.optional_grants;
             installed.links = r.links;
             installed.binds = r.binds;
             installed.consents = r.consents;
@@ -496,7 +739,7 @@ impl Catalog {
         let mut seen = BTreeSet::new();
         let mut worlds = BTreeMap::new();
         for installed in &self.mods {
-            if let Ok(m) = Mod::read(&home.join("mods").join(installed.local.as_ref())) {
+            if let Ok(m) = Mod::read(&mods_root(home)?.join(installed.local.as_ref())) {
                 worlds.insert(installed.local.clone(), m.world().clone());
             }
         }
@@ -615,7 +858,10 @@ impl Catalog {
                 change,
                 grants,
                 new_grants,
+                optional_grants: m.optional_grants().to_vec(),
+                affected_by_withheld: BTreeMap::new(),
                 providers: vec![],
+                edges: vec![],
                 binds: vec![],
                 kept_state,
                 kept_folder: old.is_some_and(|m| m.folder_binding.is_some())
@@ -679,7 +925,10 @@ impl Catalog {
                     change: Change::Unchanged,
                     grants: m.grants.iter().map(|g| g.grant.clone()).collect(),
                     new_grants: vec![],
+                    optional_grants: m.optional_grants.clone(),
+                    affected_by_withheld: BTreeMap::new(),
                     providers: vec![],
+                    edges: vec![],
                     binds: vec![],
                     kept_state: false,
                     kept_folder: m.folder_binding.is_some(),
@@ -732,6 +981,30 @@ impl Catalog {
                 .collect::<BTreeSet<_>>()
                 .into_iter()
                 .collect();
+            e.edges = resolved
+                .links
+                .iter()
+                .filter_map(|link| {
+                    let selected = link.provider.as_ref()?;
+                    let required = e.grants.iter().find_map(|grant| match grant {
+                        Grant::Call {
+                            interface,
+                            provider,
+                        }
+                        | Grant::Subscribe {
+                            interface,
+                            provider,
+                        } if interface == &link.interface => Some(provider.clone()),
+                        _ => None,
+                    })?;
+                    Some(PlanEdge {
+                        consumer: e.local.clone(),
+                        interface: link.interface.clone(),
+                        required,
+                        selected: selected.clone(),
+                    })
+                })
+                .collect();
         }
         prepared.sort_by_key(|p| {
             order
@@ -745,6 +1018,35 @@ impl Catalog {
                 .position(|n| n == &e.local)
                 .expect("the order names every planned mod")
         });
+        for entry in &mut entries {
+            for grant in &entry.grants {
+                let key = grant.optional_mark();
+                if entry.optional_grants.contains(&key) {
+                    continue;
+                }
+                let mut affected = BTreeSet::from([entry.local.clone()]);
+                loop {
+                    let before = affected.len();
+                    for dependent in &next {
+                        if dependent
+                            .links
+                            .iter()
+                            .filter_map(|link| link.provider.as_ref())
+                            .any(|provider| affected.contains(provider))
+                        {
+                            affected.insert(dependent.local.clone());
+                        }
+                    }
+                    if affected.len() == before {
+                        break;
+                    }
+                }
+                entry
+                    .affected_by_withheld
+                    .insert(key, affected.into_iter().collect());
+            }
+        }
+        let digest = plan_digest(self.generation, &entries, &next)?;
         let confirmation = !preview
             && entries.iter().any(|e| {
                 matches!(e.change, Change::New)
@@ -763,6 +1065,7 @@ impl Catalog {
             home: home.into(),
             confirmation,
             supplied,
+            digest,
         })
     }
 
@@ -854,33 +1157,45 @@ impl Catalog {
         }
         let prepared = plan.prepared;
         let next = plan.next;
-        let mut moved: Vec<(PathBuf, bool)> = Vec::new();
         let changed = prepared.iter().any(|Prepared(_, m, unchanged, _)| {
             !unchanged
                 || self.mods.iter().any(|old| {
                     old.identity == m.identity && (old.binds != m.binds || old.enabled != m.enabled)
                 })
         });
-        let transaction = (|| -> Result<(), HostError> {
-            for Prepared(staging, installed, unchanged, _) in &prepared {
-                if *unchanged {
-                    continue;
+        if changed {
+            let previous = mods_root(home)?;
+            let (id, generation_dir) = loop {
+                let mut random = [0; 8];
+                getrandom::fill(&mut random).map_err(|e| HostError::Internal(e.to_string()))?;
+                let id = u64::from_be_bytes(random).to_string();
+                let dir = home.join("generations").join(&id);
+                match fs::create_dir(&dir) {
+                    Ok(()) => break (id, dir),
+                    Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => return Err(e.into()),
                 }
-                let dest = home.join("mods").join(installed.local.as_ref());
-                let new = dest.with_extension("new");
-                let old = dest.with_extension("old");
-                fs::rename(staging.0.join("mod"), &new)?;
-                let update = dest.exists();
-                if update && let Err(e) = fs::rename(&dest, &old) {
-                    let _ = fs::remove_dir_all(&new);
-                    return Err(e.into());
+            };
+            let stage_result = (|| -> Result<(), HostError> {
+                let mods = generation_dir.join("mods");
+                fs::create_dir(&mods)?;
+                for installed in &next {
+                    let source = prepared
+                        .iter()
+                        .find(|Prepared(_, m, _, _)| m.local == installed.local);
+                    let from = match source {
+                        Some(Prepared(stage, _, false, _)) => stage.0.join("mod"),
+                        _ => previous.join(installed.local.as_ref()),
+                    };
+                    copy_tree(&from, &mods.join(installed.local.as_ref())).map_err(|e| {
+                        HostError::StageFailure {
+                            local: installed.local.clone(),
+                            reason: e.to_string(),
+                        }
+                    })?;
                 }
-                moved.push((dest.clone(), update));
-                fs::rename(new, &dest)?;
-            }
-            if changed {
                 home::write_json(
-                    &home.join("installed.json"),
+                    &generation_dir.join("installed.json"),
                     &DiskCatalog {
                         watane_installed: 1,
                         generation: self.generation + 1,
@@ -889,23 +1204,34 @@ impl Catalog {
                         orphan_folders: self.orphan_folders.clone(),
                     },
                 )?;
+                fs::File::open(&mods)?.sync_all()?;
+                fs::File::open(&generation_dir)?.sync_all()?;
+                fs::File::open(home.join("generations"))?.sync_all()?;
+                let pointer = Stage::new(home)?;
+                let pointer_file = pointer.0.join("catalog.current");
+                let mut file = fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&pointer_file)?;
+                use std::io::Write;
+                file.write_all(format!("{id}\n").as_bytes())?;
+                file.sync_all()?;
+                fs::File::open(&pointer.0)?.sync_all()?;
+                fs::rename(&pointer_file, home.join("catalog.current"))?;
+                if let Err(error) = fs::File::open(home).and_then(|dir| dir.sync_all()) {
+                    // The rename has committed in the running process; keep the
+                    // in-memory catalog aligned with the visible pointer.
+                    eprintln!("watane: sync catalog pointer: {error}");
+                }
+                Ok(())
+            })();
+            if let Err(error) = stage_result {
+                // The old pointer still owns the catalog unless the rename happened.
+                if catalog_root(home)? != generation_dir {
+                    let _ = fs::remove_dir_all(&generation_dir);
+                }
+                return Err(error);
             }
-            Ok(())
-        })();
-        if let Err(error) = transaction {
-            for (dest, update) in moved.iter().rev() {
-                if dest.exists() {
-                    home::remove_entry(dest)?;
-                }
-                if *update {
-                    fs::rename(dest.with_extension("old"), dest)?;
-                }
-                let new = dest.with_extension("new");
-                if new.exists() {
-                    home::remove_entry(&new)?;
-                }
-            }
-            return Err(error);
         }
         for Prepared(_, installed, unchanged, component) in &prepared {
             if !unchanged {
@@ -922,19 +1248,15 @@ impl Catalog {
         if changed {
             self.generation += 1;
         }
-        for (dest, update) in moved {
-            if update && let Err(e) = fs::remove_dir_all(dest.with_extension("old")) {
-                eprintln!("watane: remove old mod: {e}");
-            }
-        }
         Ok(prepared.into_iter().map(|Prepared(_, m, _, _)| m).collect())
     }
     pub fn relink(&mut self, home: &Path, preview: bool) -> Result<(), HostError> {
+        let mods_root = mods_root(home)?;
         let worlds = self
             .mods
             .iter()
             .filter_map(|m| {
-                Mod::read(&home.join("mods").join(m.local.as_ref()))
+                Mod::read(&mods_root.join(m.local.as_ref()))
                     .ok()
                     .map(|v| (m.local.clone(), v.world().clone()))
             })
@@ -978,7 +1300,7 @@ impl Catalog {
     }
     pub fn save(&mut self, home: &Path) -> Result<(), HostError> {
         home::write_json(
-            &home.join("installed.json"),
+            &catalog_root(home)?.join("installed.json"),
             &DiskCatalog {
                 watane_installed: 1,
                 generation: self.generation + 1,

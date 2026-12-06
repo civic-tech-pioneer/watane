@@ -364,7 +364,10 @@ fn file(host: &Host, local: &LocalName, method: &Method, encoded: &str) -> Respo
     }) {
         return not_found();
     }
-    let root = host.home().join("mods").join(local.as_ref()).join("ui");
+    let Ok(mods) = crate::catalog::mods_root(host.home()) else {
+        return not_found();
+    };
+    let root = mods.join(local.as_ref()).join("ui");
     let Ok(root) = root.canonicalize() else {
         return not_found();
     };

@@ -164,9 +164,11 @@ impl Confirm for App {
     fn identity_signer(&self) -> Option<Arc<dyn IdentitySigner>> {
         self.0.clone().map(|s| s as Arc<dyn IdentitySigner>)
     }
-    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async {
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        Box::pin(async move {
             Answer::Approve {
+                digest,
                 withhold: vec![(local("signer-bystander"), Grant::IdentitySign)],
             }
         })

@@ -168,7 +168,7 @@ impl Home {
                 });
             }
         }
-        for dir in ["mods", "staging"] {
+        for dir in ["mods", "staging", "generations"] {
             fs::create_dir_all(path.join(dir))?;
         }
         for entry in fs::read_dir(path.join("staging"))? {

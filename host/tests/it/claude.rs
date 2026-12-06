@@ -673,9 +673,15 @@ struct App(Option<Arc<dyn watane_host::AccountSource>>);
 impl watane_host::Confirm for App {
     fn install(
         &self,
-        _: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        let digest = request.digest;
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn accounts(&self) -> Option<Arc<dyn watane_host::AccountSource>> {
         self.0.clone()

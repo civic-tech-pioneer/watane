@@ -191,10 +191,16 @@ impl Confirm for Approve {
         &self,
         request: InstallRequest,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        let digest = request.digest;
         assert_eq!(request.entries.len(), 1);
         assert!(request.entries[0].publisher.is_some());
         assert!(request.entries[0].release.is_some());
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 #[tokio::test]
@@ -288,7 +294,7 @@ async fn ac4_recovery_restores_committed_release_bytes_including_source() {
         host.install(plan, Requester::App).await.unwrap();
         drop(host);
         // A crash after the folder swap but before the catalog commit.
-        let current = home.path().join("mods/counter");
+        let current = crate::active_mods(home.path()).join("counter");
         fs::rename(&current, current.with_extension("old")).unwrap();
         let (package, _) = release();
         package.unpack(&current).unwrap();

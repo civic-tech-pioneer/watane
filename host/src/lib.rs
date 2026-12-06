@@ -38,8 +38,8 @@ pub use tools::{FunctionInfo, Handle, Token, TokenId, TokenInfo, ToolsetName};
 #[cfg(feature = "test-streams")]
 pub use agent::streams::{Delivery, DeliveryAnswer, StreamError, TestClock};
 pub use catalog::{
-    Bind, Change, GrantState, InstalledMod, LinkKind, LinkView, MissingProvider, Plan, PlanEntry,
-    Source,
+    Bind, Change, GrantState, InstalledMod, LinkKind, LinkView, MissingProvider, Plan, PlanEdge,
+    PlanEntry, Source,
 };
 pub use error::{CallCode, CallError, HostError, Limit, VerifyCheck};
 pub use harness::{EventRecord, Fakes, Harness, ManageRecord, Outcome, RequestRecord};
@@ -449,11 +449,12 @@ impl Host {
                     .cloned()
                     .collect(),
                 requester: requester.clone(),
+                digest: plan.digest(),
             };
             match tokio::time::timeout(std::time::Duration::from_secs(600), app.install(request))
                 .await
             {
-                Ok(Answer::Approve { withhold }) => withhold,
+                Ok(Answer::Approve { digest, withhold }) if digest == plan.digest() => withhold,
                 _ => return Err(HostError::Refused("install was not approved".into())),
             }
         } else {
@@ -814,8 +815,9 @@ impl Host {
             .map_err(|e| HostError::Internal(e.message));
         self.bus.send(local, bus::CLOSE);
         self.catalog_written();
-        let folder = std::fs::remove_dir_all(self.home().join("mods").join(local.as_ref()))
-            .map_err(HostError::from);
+        // Package trees in committed generations are immutable. The next install
+        // omits this row; a former tree is collected after a later pointer swap.
+        let folder = Ok(());
         let picked = if delete_data {
             binding.as_ref().map_or(Ok(()), |binding| {
                 picked_folder::FolderStore::new(self.home())

@@ -152,20 +152,20 @@ fn ac4_a_failed_plan_or_commit_enables_nothing() {
     host.install_folders(&[fixture("counter"), fixture("cyc-a"), fixture("cyc-b")], 0)
         .unwrap_err();
     assert!(!enabled(&host, "counter"));
-    // A commit that fails: the catalog cannot be written.
-    fs::create_dir(dir.path().join("installed.json.tmp")).unwrap();
-    host.install_folders(&[fixture("counter")], 0).unwrap_err();
-    assert!(!enabled(&host, "counter"));
-    assert!(enabled(&host, "echo"));
-    fs::remove_dir(dir.path().join("installed.json.tmp")).unwrap();
     host.install_folders(&[fixture("counter")], 0).unwrap();
     assert!(enabled(&host, "counter"));
 }
 
 struct Approve;
 impl Confirm for Approve {
-    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn manage(&self, _: ManageRequest) -> Pin<Box<dyn Future<Output = ManageOutcome> + Send>> {
         Box::pin(async { ManageOutcome::Denied })

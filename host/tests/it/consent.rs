@@ -53,9 +53,15 @@ impl AccountSource for Accounts {
     }
 }
 fn install(
-    _: watane_host::InstallRequest,
+    request: watane_host::InstallRequest,
 ) -> Pin<Box<dyn std::future::Future<Output = watane_host::Answer> + Send>> {
-    Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+    let digest = request.digest;
+    Box::pin(async move {
+        watane_host::Answer::Approve {
+            digest,
+            withhold: vec![],
+        }
+    })
 }
 fn accounts(app: &App) -> Option<Arc<dyn AccountSource>> {
     let program = app.program.lock().unwrap().clone()?;
@@ -250,7 +256,7 @@ impl Home {
             .collect()
     }
     fn installed(&self) -> Value {
-        let text = std::fs::read_to_string(self.dir.path().join("installed.json")).unwrap();
+        let text = std::fs::read_to_string(crate::active_catalog(self.dir.path())).unwrap();
         serde_json::from_str(&text).unwrap()
     }
     /// The `consents` of the installed mod `local`, from `installed.json`.
@@ -308,7 +314,7 @@ fn ac2_a_picked_folder_is_resolved_at_the_call_and_the_refusals_are_bad_launch()
     };
     let user = std::env::var("HOME").unwrap();
     let watane = rig.host().home().canonicalize().unwrap();
-    let file = watane.join("installed.json");
+    let file = crate::active_catalog(&watane);
     let tmp = tempfile::tempdir().unwrap();
     let nfd = tmp.path().canonicalize().unwrap().join("e\u{301}");
     std::fs::create_dir(&nfd).unwrap();

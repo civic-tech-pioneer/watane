@@ -91,6 +91,7 @@ pub struct Installed {
 pub struct InstallRequest {
     pub entries: Vec<PlanEntry>,
     pub requester: Requester,
+    pub digest: [u8; 32],
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Requester {
@@ -101,7 +102,10 @@ pub enum Requester {
 }
 #[derive(Clone, Debug)]
 pub enum Answer {
-    Approve { withhold: Vec<(LocalName, Grant)> },
+    Approve {
+        digest: [u8; 32],
+        withhold: Vec<(LocalName, Grant)>,
+    },
     Deny,
 }
 

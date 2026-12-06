@@ -19,9 +19,11 @@ fn local(name: &str) -> LocalName {
 }
 struct App;
 impl Confirm for App {
-    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async {
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        Box::pin(async move {
             Answer::Approve {
+                digest,
                 withhold: vec![(local("folder-bystander"), Grant::PickedFolder)],
             }
         })
@@ -75,7 +77,7 @@ fn p16_folder_two_fixture_contract() {
     let holder = host.get(&local("folder-holder")).unwrap();
     let path = holder.picked_folder.unwrap();
     let installed: Value =
-        serde_json::from_slice(&std::fs::read(dir.path().join("installed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(crate::active_catalog(dir.path())).unwrap()).unwrap();
     let row = installed["mods"]
         .as_array()
         .unwrap()
@@ -223,7 +225,7 @@ fn folder_withdraw_keep_return_and_delete() {
     host.remove(&local("folder-holder"), false).unwrap();
     assert!(first.exists());
     let installed: Value =
-        serde_json::from_slice(&std::fs::read(dir.path().join("installed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(crate::active_catalog(dir.path())).unwrap()).unwrap();
     assert_eq!(
         installed["kept_folders"]["local/folder-holder"]["name"],
         first.file_name().unwrap().to_string_lossy().as_ref()
@@ -266,7 +268,7 @@ fn failed_delete_becomes_inaccessible_orphan_and_does_not_block_open() {
     assert!(host.get(&local("folder-holder")).is_none());
     assert!(path.exists());
     let installed: Value =
-        serde_json::from_slice(&std::fs::read(dir.path().join("installed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&std::fs::read(crate::active_catalog(dir.path())).unwrap()).unwrap();
     let orphan = &installed["orphan_folders"][0];
     assert_eq!(orphan["identity"], "local/folder-holder");
     assert_eq!(

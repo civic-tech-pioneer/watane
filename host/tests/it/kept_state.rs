@@ -26,8 +26,14 @@ struct App {
 struct AppRef(Arc<App>);
 impl Confirm for AppRef {
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
         self.0.requests.lock().unwrap().push(request.entries);
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn manage(
         &self,

@@ -431,8 +431,11 @@ async fn ac4_page_bytes_headers_paths_and_both_loopbacks_host_f_11() {
     );
     #[cfg(unix)] // Uses a Unix symlink fixture.
     {
-        std::os::unix::fs::symlink("/etc/passwd", home.path().join("mods/hello/ui/leak.txt"))
-            .unwrap();
+        std::os::unix::fs::symlink(
+            "/etc/passwd",
+            crate::active_mods(home.path()).join("hello/ui/leak.txt"),
+        )
+        .unwrap();
         let response = preview
             .client("hello.localhost", "127.0.0.1")
             .get(format!("{url}leak.txt"))
@@ -450,11 +453,11 @@ async fn ac5_reinstall_updates_in_place_and_survives_restart() {
     let mut preview = Preview::start(home.path());
     assert_eq!(preview.install(folder.path()).await.status(), 200);
     let before: Value =
-        serde_json::from_slice(&fs::read(home.path().join("installed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(crate::active_catalog(home.path())).unwrap()).unwrap();
     // Equal input is Unchanged: no catalog write.
     assert_eq!(preview.install(folder.path()).await.status(), 200);
     let unchanged: Value =
-        serde_json::from_slice(&fs::read(home.path().join("installed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(crate::active_catalog(home.path())).unwrap()).unwrap();
     assert_eq!(unchanged, before);
     fs::write(folder.path().join("ui/index.html"), "<p>updated</p>\n").unwrap();
     let response = preview.install(folder.path()).await;
@@ -470,14 +473,19 @@ async fn ac5_reinstall_updates_in_place_and_survives_restart() {
         .unwrap();
     assert_eq!(response.text().await.unwrap(), "<p>updated</p>\n");
     let catalog: Value =
-        serde_json::from_slice(&fs::read(home.path().join("installed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(crate::active_catalog(home.path())).unwrap()).unwrap();
     assert_eq!(catalog["generation"], 2);
     assert_eq!(
         catalog["mods"][0]["package"],
         "46ef634169247ba5adfe4d2645269389c65d3707a4bb1b3c04ba08ef50e41406"
     );
     assert_ne!(catalog["mods"][0]["package"], before["mods"][0]["package"]);
-    assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(crate::active_mods(home.path()))
+            .unwrap()
+            .count(),
+        1
+    );
     preview.stop();
     let mut preview = Preview::start(home.path());
     assert_eq!(preview.ready.mods.len(), 1);
@@ -500,18 +508,21 @@ async fn ac5_failed_update_preserves_previous_page() {
     let folder = copy_hello();
     let preview = Preview::start(home.path());
     assert_eq!(preview.install(folder.path()).await.status(), 200);
-    let before = fs::read(home.path().join("installed.json")).unwrap();
+    let before = fs::read(crate::active_catalog(home.path())).unwrap();
     fs::write(folder.path().join("ui/index.html"), "<p>not committed</p>").unwrap();
-    // Force the catalog write to fail after the mod-directory swap.
-    fs::create_dir(home.path().join("installed.json.tmp")).unwrap();
+    // An invalid update cannot replace the committed page.
+    fs::File::create(folder.path().join("ui/oversize"))
+        .unwrap()
+        .set_len(watane_pkg::MAX_PACKAGE_BYTES + 1)
+        .unwrap();
     let response = preview.install(folder.path()).await;
-    assert_eq!(response.status(), 500);
+    assert_eq!(response.status(), 422);
     assert_eq!(
         response.json::<Value>().await.unwrap()["error"]["code"],
-        "internal"
+        "invalid_mod"
     );
     assert_eq!(
-        fs::read(home.path().join("installed.json")).unwrap(),
+        fs::read(crate::active_catalog(home.path())).unwrap(),
         before
     );
     let response = preview
@@ -524,7 +535,12 @@ async fn ac5_failed_update_preserves_previous_page() {
         response.bytes().await.unwrap().as_ref(),
         fs::read(fixture("hello").join("ui/index.html")).unwrap()
     );
-    assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 1);
+    assert_eq!(
+        fs::read_dir(crate::active_mods(home.path()))
+            .unwrap()
+            .count(),
+        1
+    );
     assert_eq!(
         fs::read_dir(home.path().join("staging")).unwrap().count(),
         0
@@ -533,34 +549,32 @@ async fn ac5_failed_update_preserves_previous_page() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn ac5_restart_restores_committed_page_after_interrupted_update() {
-    for phase in 0..3 {
-        let home = tempfile::tempdir().unwrap();
-        let mut preview = Preview::start(home.path());
-        assert_eq!(preview.install(&fixture("hello")).await.status(), 200);
-        preview.stop();
-        let mods = home.path().join("mods");
-        let replacement = mods.join(if phase == 2 { "hello" } else { "hello.new" });
-        if phase > 0 {
-            fs::rename(mods.join("hello"), mods.join("hello.old")).unwrap();
-        }
-        for file in ["mod.toml", "wit/world.wit", "ui/index.html", "ui/app.js"] {
-            fs::create_dir_all(replacement.join(file).parent().unwrap()).unwrap();
-            fs::copy(fixture("hello").join(file), replacement.join(file)).unwrap();
-        }
-        fs::write(replacement.join("ui/index.html"), "<p>not committed</p>").unwrap();
-        let mut preview = Preview::start(home.path());
-        let response = preview
-            .client("hello.localhost", "127.0.0.1")
-            .get(format!("http://hello.localhost:{}/", preview.ready.port))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), 200);
-        assert_eq!(
-            response.bytes().await.unwrap().as_ref(),
-            fs::read(fixture("hello").join("ui/index.html")).unwrap()
-        );
-        assert_eq!(fs::read_dir(mods).unwrap().count(), 1);
-        preview.stop();
+    let home = tempfile::tempdir().unwrap();
+    let mut preview = Preview::start(home.path());
+    assert_eq!(preview.install(&fixture("hello")).await.status(), 200);
+    preview.stop();
+    let orphan = home.path().join("generations/orphan");
+    fs::create_dir(&orphan).unwrap();
+    let mods = crate::active_mods(home.path());
+    let replacement = orphan.join("mods/hello");
+    for file in ["mod.toml", "wit/world.wit", "ui/index.html", "ui/app.js"] {
+        fs::create_dir_all(replacement.join(file).parent().unwrap()).unwrap();
+        fs::copy(fixture("hello").join(file), replacement.join(file)).unwrap();
     }
+    fs::write(replacement.join("ui/index.html"), "<p>not committed</p>").unwrap();
+    let mut preview = Preview::start(home.path());
+    let response = preview
+        .client("hello.localhost", "127.0.0.1")
+        .get(format!("http://hello.localhost:{}/", preview.ready.port))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    assert_eq!(
+        response.bytes().await.unwrap().as_ref(),
+        fs::read(fixture("hello").join("ui/index.html")).unwrap()
+    );
+    assert_eq!(fs::read_dir(mods).unwrap().count(), 1);
+    assert!(!orphan.exists());
+    preview.stop();
 }

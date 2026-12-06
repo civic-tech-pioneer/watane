@@ -247,7 +247,11 @@ fn ac2_install_checks_staged_component_and_grants_declarations_host_f_5_host_f_2
         serde_json::to_value(&installed[0].grants).unwrap(),
         serde_json::json!([{"grant":{"kind":"storage"},"granted":true}])
     );
-    assert!(home.path().join("mods/counter/logic.wasm").is_file());
+    assert!(
+        crate::active_mods(home.path())
+            .join("counter/logic.wasm")
+            .is_file()
+    );
     for bytes in [b"\0asm\x01\0\0\0".as_slice(), b"not wasm"] {
         let invalid = copy_fixture("counter");
         fs::write(invalid.path().join("logic.wasm"), bytes).unwrap();
@@ -679,7 +683,12 @@ fn ac2_links_require_a_provider_on_preview_install() {
             .code(),
         "missing_providers"
     );
-    assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 0);
+    assert_eq!(
+        fs::read_dir(crate::active_mods(home.path()))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 #[test]
 fn ac11_fixtures_are_components_available_without_a_wasm_toolchain() {
@@ -715,8 +724,13 @@ fn ac2_invalid_core_code_is_refused_before_catalog_commit() {
         .unwrap_err();
     assert_eq!(error.code(), "invalid_mod");
     assert_eq!(error.status(), 422);
-    assert!(!home.path().join("installed.json").exists());
-    assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 0);
+    assert!(!crate::active_catalog(home.path()).exists());
+    assert_eq!(
+        fs::read_dir(crate::active_mods(home.path()))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]

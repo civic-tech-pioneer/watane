@@ -475,8 +475,17 @@ async fn serve_agent() -> Served {
 }
 struct PendingConsent;
 impl Confirm for PendingConsent {
-    fn install(&self, _: InstallRequest) -> std::pin::Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    fn install(
+        &self,
+        request: InstallRequest,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn consent(
         &self,
@@ -828,7 +837,7 @@ async fn ac85_access_questions_are_bound_to_the_page_channel_and_ephemeral() {
         agent_result(&w, &format!("ended/{manager2}")).await,
         "closed"
     );
-    let installed = std::fs::read_to_string(w._env.dir.path().join("installed.json")).unwrap();
+    let installed = std::fs::read_to_string(crate::active_catalog(w._env.dir.path())).unwrap();
     assert!(
         !installed.contains("profilemanager")
             && !installed.contains("profileaccess")

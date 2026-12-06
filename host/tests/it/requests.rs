@@ -522,9 +522,15 @@ struct ApproveAll;
 impl watane_host::Confirm for ApproveAll {
     fn install(
         &self,
-        _request: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        let digest = request.digest;
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 

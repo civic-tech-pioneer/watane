@@ -308,9 +308,15 @@ struct Asking(Arc<App>);
 impl Confirm for Asking {
     fn install(
         &self,
-        _: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        let digest = request.digest;
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
         let tokens = self.0.tokens.lock().unwrap().clone()?;
@@ -478,7 +484,7 @@ impl Rig {
     }
     /// The consents of `local` in `installed.json`.
     fn consents_of(&self, local_name: &str) -> Value {
-        let text = std::fs::read_to_string(self.dir.path().join("installed.json")).unwrap();
+        let text = std::fs::read_to_string(crate::active_catalog(self.dir.path())).unwrap();
         let all: Value = serde_json::from_str(&text).unwrap();
         all["mods"]
             .as_array()

@@ -161,7 +161,7 @@ const PROTECTED_HOME: [&str; 12] = [
     "Library/Keychains/**",
 ];
 /// The watane home's own files, under the home.
-const PROTECTED_WATANE: [&str; 9] = [
+const PROTECTED_WATANE: [&str; 14] = [
     "app/**",
     "dist/**",
     "log/**",
@@ -170,6 +170,11 @@ const PROTECTED_WATANE: [&str; 9] = [
     "folders",
     "folders/**",
     "installed.json",
+    "generations",
+    "generations/**",
+    "staging",
+    "staging/**",
+    "catalog.current",
     "toolsets.json",
 ];
 /// The folder patterns of `PROTECTED_PATHS` that are also written nested, `<root>/**/<folder>/**`.

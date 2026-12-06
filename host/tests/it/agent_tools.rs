@@ -43,9 +43,15 @@ impl AccountSource for Accounts {
 impl Confirm for Asking {
     fn install(
         &self,
-        _: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> Pin<Box<dyn std::future::Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        let digest = request.digest;
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
         let program = self.0.program.lock().unwrap().clone()?;
@@ -265,7 +271,7 @@ impl Home {
         let _ = tx.send(answer);
     }
     fn consents_of(&self, local: &str) -> Value {
-        let text = std::fs::read_to_string(self.dir.path().join("installed.json")).unwrap();
+        let text = std::fs::read_to_string(crate::active_catalog(self.dir.path())).unwrap();
         let all: Value = serde_json::from_str(&text).unwrap();
         all["mods"]
             .as_array()
