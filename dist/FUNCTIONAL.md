@@ -398,3 +398,7 @@ its own local host.
   of entry 2, then the next statement has seq 3; with another id or seq 1
   it gives `HeadNotStored` and a statement stays `OwnHeadUnconfirmed`.
   (DIST-F-59)
+
+## S403: exact pinned releases
+
+- **DIST-F-S403-1** dist shall resolve each configuration pin to that exact verified release or name why it cannot, without choosing a later release. Traces: F-CONF-3, F-CONF-4.

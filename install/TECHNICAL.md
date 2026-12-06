@@ -2129,3 +2129,7 @@ otherwise.
 | IN-38 | 8.5 rule 3 resolves the holding folder against its install folder, and rule 2 refuses a `bin/` name ending in `.mine`. | A link inside an install folder must not lead a removal into the rest of the home. |
 | IN-39 | An install folder must resolve strictly below the resolved home, in 3.4.1, in 8.5 rule 3 and for the closing `rmdir`; a link to the home itself is refused, a link to another folder below it still works. | A link `~/.local/bin -> ~` made the removal rule reach `~/watane-x` and the home's top level. |
 | IN-40 | The archive tree includes the bundle’s `_CodeSignature` folder and its four files when `codesign` is on `PATH`; fake bundles have none without it. | Ad-hoc signing adds these files on macOS; the same tree test must also pass on Linux without signing tools (4.2, 12.1). |
+
+## S403. Scope of configuration startup
+
+A home may be created from a saved configuration only after the matching identity is restored and app 20 has verified the file. This is a home and app operation, not a change to the OS installer or its archive verification. The command-line installer does not read a configuration file or grant consent.

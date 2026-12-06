@@ -908,3 +908,7 @@ confirmation after a restore ties the key to the store.
     with an explicit corrupt-store diagnostic instead. The public error
     shape stays unchanged. The L6 oracle uses section 8.1, not another
     `Log`, so it checks the reader independently of the writer.
+
+## S403. Configuration signatures and storage
+
+A configuration body is canonical CBOR, and the 64-byte pure Ed25519 signature covers `watane/config/1\0` followed by the body. `sign_configuration` accepts structured fields, checks the current key against the body identity, rejects a keyless home, unconfirmed restored head or compromised own channel, and records the existing durable signed marker before returning bytes. Only the app invokes it after its confirmation. `verify_configuration` checks the prefix, strict canonical decoding, signature and equality with the current home's public key; foreign keys are never consent for that home. The domain differs from entry and P17 signed bytes (4.4). A configuration is stored as a private regular file under `<home>/configurations/`, written via temporary file, sync and rename, never as a channel entry. The exported file carries the body and signature; an absent or malformed signature never confers consent. The signature and durable marker count as identity use for `drop_identity` and `restore_identity`.

@@ -4656,3 +4656,11 @@ pub enum DeliveryAnswer { Taken, Deferred, Failed }
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TestStats { pub commits: u64, pub commit_time: Duration, pub host_commits: u64, pub host_commit_time: Duration, pub state_bytes_read: u64, pub state_bytes_written: u64 }
 ```
+
+## 20. Whole install plan and configuration replay (S403 design; F-INST-12, F-INST-13, F-CONF-2)
+
+`plan_with` closes the provider graph transitively before consent. Each node is one concrete local package or verified `ReleaseRef` plus entry id and package id; each edge records the requiring interface, requirement and selected provider. Identical repeated nodes collapse. A cycle, incompatible requirement, inconsistent binding, absent source or failed verification gives a named planning error, without a side effect. A provider pick rebuilds the graph. The plan includes already installed nodes on which a proposed node depends. Canonical node and edge order, exact grant approval choices, binding choices and catalog generation form the plan digest. `install` checks that digest and generation again after consent; a changed plan returns to consent.
+
+The entire resulting installed catalog, package set, provider bindings, grant approvals and derived follow records are staged before mutation. The host writes a complete new generation, syncs it, then atomically switches the active-generation pointer and syncs its parent; a startup recovery resumes or discards staging before any mod starts. A failure before switch leaves the old generation, and a failure after switch activates the complete new one. Runtime registry replacement follows the committed generation. Stage errors name the failed mod or provider and the underlying cause. Deleting mod data is a separate operation. No mod starts during staging.
+
+For configuration import, exact signed pins and approved grant subsets authorize only those exact release, package, grant and binding values. The host keeps the last accepted configuration id and sequence in durable home state; a sequence no greater than the accepted sequence is a same-home replay. Changed values produce a fresh whole plan for normal app confirmation. Invalid signatures grant no consent. The stored sequence never substitutes for the log signature check (log S403).
