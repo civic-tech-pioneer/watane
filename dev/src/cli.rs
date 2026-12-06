@@ -3147,9 +3147,13 @@ mod tests {
         let run = |key: watane_pkg::PublisherKey| {
             let mut bad = Vec::new();
             for _ in 0..100 {
-                // A refusal is safe; a package that was packed is what is sent.
-                let Ok(package) = pack_staged(&folder, &key, false, &staging) else {
-                    continue;
+                // Each publish packs its own stage: a refusal here is a collision too.
+                let package = match pack_staged(&folder, &key, false, &staging) {
+                    Ok(package) => package,
+                    Err(e) => {
+                        bad.push(format!("the publish to the home of {key} was refused: {e}"));
+                        continue;
+                    }
                 };
                 let deps: serde_json::Value =
                     serde_json::from_slice(package.file("deps.json").unwrap_or(b"null"))
