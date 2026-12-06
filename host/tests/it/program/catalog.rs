@@ -22,7 +22,7 @@ fn page() -> tempfile::TempDir {
 }
 
 fn catalog(home: &Path) -> Value {
-    serde_json::from_slice(&fs::read(crate::active_catalog(&home)).unwrap()).unwrap()
+    serde_json::from_slice(&fs::read(crate::active_catalog(home)).unwrap()).unwrap()
 }
 
 #[tokio::test]
@@ -97,6 +97,22 @@ fn s404_generation_recovery_ignores_uncommitted_stage_and_opens_committed_plan()
         std::fs::read_to_string(home.path().join("catalog.current")).unwrap(),
         old
     );
+}
+
+#[test]
+fn s404_legacy_empty_catalog_migration_has_noninitial_revision() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    drop(host);
+    fs::write(
+        home.path().join("installed.json"),
+        r#"{"watane_installed":1,"generation":0,"mods":[]}"#,
+    )
+    .unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    assert_eq!(catalog(home.path())["generation"], 1);
+    assert!(host.mods().is_empty());
+    assert!(home.path().join("catalog.current").is_file());
 }
 
 #[tokio::test]

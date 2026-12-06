@@ -343,7 +343,7 @@ pub struct PlanEntry {
     pub edges: Vec<PlanEdge>, // exact requiring interface and selected provider
     pub binds: Vec<Bind>,                                    // step 5: the binds in force for this entry (4.5)
     pub optional_grants: Vec<String>,                  // verified pkg mark keys, empty for an old release
-    pub affected_by_withheld: BTreeMap<String, Vec<LocalName>>, // each grant key to affected dependents
+    pub affected_by_withheld: BTreeMap<String, Vec<LocalName>>, // Grant::optional_mark() key (pkg 4.2) to affected dependents
     pub kept_state: bool,                                    // 4.2 step 6: a `New` entry whose identity's state was kept (S118)
     pub kept_folder: bool,                                   // P16: identity has a kept root; consent must name existing files
 }
@@ -720,7 +720,7 @@ identity: the second is an update of the first.
 
 A plan with `missing` entries is valid for app 9.4 provider resolution, but cannot be shown for final consent or installed. The app closes the graph by fetching `Source`s through dist; host never fetches a channel or package. If the final plan still has `missing`, `install` refuses `missing_providers`. A conflicting bind or two requirements for one identity that cannot both fit returns `plan_conflict` with the consumer and reason.
 
-The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. For a normal answer the digest excludes withheld choices, which arrive in `Answer::Approve`. For initial configuration import, `Plan::initial_digest(withhold)` is BLAKE3 of the plan digest followed by deterministic CBOR of each withheld pair `[local: tstr, grant: pkg 7.2 grant]`, sorted bytewise by the encoded pair; it binds the exact signed approved set. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
+The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. For a normal answer the digest excludes withheld choices, which arrive in `Answer::Approve`. For initial configuration import, `Plan::initial_digest(withhold)` is BLAKE3 of the plan digest followed by deterministic CBOR of each withheld pair `[local: tstr, grant: pkg 7.2 grant]`, sorted bytewise by the encoded pair; it binds the exact signed approved set. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` uses each grant's `Grant::optional_mark()` key (pkg 4.2) and is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
 
 ### 4.3 Install
 
@@ -2031,9 +2031,9 @@ than `Unchanged`, whatever `needs_confirmation` says (6.10). Then:
 |---|---|
 | preview | never asks; withholds nothing (W5) |
 | participant home, no app | `refused` ("no app is attached to confirm the install") |
-| participant home, app | calls `install` once with the entries that are not `Unchanged`; `Deny` or no answer in 600 s is `refused` |
+| participant home, app | calls `install` once with every plan entry, including unchanged supplied providers; `Deny` or no answer in 600 s is `refused` |
 
-A withheld grant that the entry does not declare is ignored. The host asks
+A withheld grant in an ordinary `Answer::Approve` that the entry does not declare is ignored. The initial-configuration path instead refuses an undeclared withheld pair before applying any entry. The host asks
 nothing for a plan that needs no confirmation.
 
 ### 12.2 The program
@@ -2137,7 +2137,7 @@ run on the preview install path.
 | `tests/it/program/events.rs` | S24, S26; order: `add("A")`, `add("B")`, `add("C")` → `received` = `["A","B","C"]`; a failed call emits nothing | literal lists and counts |
 | `tests/it/program/pages.rs` | S11, S12, S13; a page answers alike over `127.0.0.1` and `[::1]`; path refusals (`/../x`, `/a//b`, `/.env`, `/%2e%2e/x`, `/a\b`); unknown `Host` → 421; `/watane.js` bytes equal `src/watane.js` read from disk; a 404 has `text/plain` | status codes, literal header strings, file bytes |
 | `tests/it/mcp.rs` | S14, S15; `tools/call` output for ok, err and a trap; batch → `-32600`; notification → 202; `initialize` version choice | literal JSON-RPC responses |
-| `tests/it/program/catalog.rs` | S16 to S23, S25, S28, S29; the pinned publisher (a provider of another publisher does not link); an update keeps a withdrawn grant withdrawn | a `Confirm` fake that counts calls and answers from a script; directory listings of `mods/`; `installed.json` parsed as plain JSON |
+| `tests/it/program/catalog.rs` | S16 to S23, S25, S28, S29; the pinned publisher (a provider of another publisher does not link); an update keeps a withdrawn grant withdrawn | a `Confirm` fake that counts calls and answers from a script; directory listings of the active `generations/<id>/mods/`; its `installed.json` parsed as plain JSON |
 | `tests/it/program/api.rs` | the four endpoints; `Origin` → 403; S22; S30; W37: a `POST /api/install` of two new folders calls `Confirm::installed` once with `requester` `LocalApi` and both names in `new` in install order; a denied install and a failing plan call it never; an unknown API route → 404 `not_found`; a `/call` dropped mid-spin leaves the server answering and `Served::shutdown` within its 5 s bound | status codes, literal JSON; the `Confirm` fake's record of calls |
 | `tests/it/program.rs` | S1, S2, S3 through `env!("CARGO_BIN_EXE_watane")`; SIGTERM removes `run.json`; `--bad` exits 2 | the stdout line parsed as plain JSON; exit codes; file presence |
 | `tests/it/program/hostile.rs` | `/call` with a subscription function → 404 (`ac12_s11_page_cannot_call_a_subscription_function_host_f_12`); a body field `caller` → 400; `/call` with the origin of another mod → 403; `/api/...` with any `Origin` → 403; `Host: evil.example:<port>` → 421; a token of toolset `a` on `/mcp/b` → 403; a 2 MiB `/call` body → 413; `counter` without storage grant cannot read state that it wrote before the revoke (`ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36`); exact and repeated Host checks on both loopbacks; preflight without CORS; streamed and declared oversized bodies; mod/API route isolation; raw path tricks; cross-origin events; S11 to S13 through the program | status codes, literal headers and JSON, fixture page bytes; every step-1 probe uses `Preview` |
@@ -2172,7 +2172,7 @@ S404 acceptance: a diamond provider graph and conflict; a required versus option
 | State is private | one table per identity; host functions touch only the calling mod's table (7) | runtime |
 | A collect asks only granted subscribers, and does not name them | the set of 9.2 step 4, read from the current catalog at each collect; the answer list carries no source (9.4) | S36 |
 | A collect cannot deadlock | collect links are cycle edges (4.2 step 8) | S38 |
-| Only a participant-started new-home import reuses signed consent | `install_initial_configuration` requires the app's one-shot confirmation bound to the initial empty home and plan digest; `LocalApi`, `Mod` and ordinary `install` never use it; continuing-home imports call `install_existing_configuration` and `Confirm::install` (4.3, 12.1; app 7, 9.4.1) | S405 replay and caller tests |
+| Only a participant-started new-home import reuses signed consent | `install_initial_configuration` requires the app's one-shot confirmation bound to catalog revision 0, the initial empty home and plan digest; `LocalApi`, `Mod` and ordinary `install` never use it; continuing-home imports call `install_existing_configuration` and `Confirm::install` (4.3, 12.1; app 7, 9.4.1) | S405 replay and caller tests |
 | A manager only reduces on its own | reads and the three reductions are the only acting functions; each addition is an `Ask` that only the app decides; a manager-started install asks whenever its plan changes a mod, and a plan of only `Unchanged` entries installs nothing, asks nothing and follows nothing (6.10, 12.1; app 17.3) | S41 to S44 |
 | A manager acts only while it holds the grant | the grant check at each function and again before each effect; pending requests dropped when it loses the grant (6.10) | S45 |
 | A failed manager call changes nothing | manage effects join the chain only on the manager's success (6.10) | S46 |

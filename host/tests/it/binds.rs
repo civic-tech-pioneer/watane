@@ -96,7 +96,7 @@ fn home(path: &Path, fake: Arc<ConfirmFake>) -> Arc<Host> {
     Host::open(path, Mode::Home { app: Some(fake) }, Limits::default()).unwrap()
 }
 fn disk(path: &Path) -> Value {
-    serde_json::from_slice(&fs::read(crate::active_catalog(&path)).unwrap()).unwrap()
+    serde_json::from_slice(&fs::read(crate::active_catalog(path)).unwrap()).unwrap()
 }
 fn rec(value: &Value) -> &Value {
     value["mods"]

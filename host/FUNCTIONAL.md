@@ -207,7 +207,8 @@ API, the HTTP server or the program `watane`.
   both.
 - **S21 Confirmation** (HOST-F-25). Given a home with an app that denies.
   When `counter` is installed, then the app was asked once, the result is
-  code `refused`, and `mods/` holds no `counter`. With an app that approves
+  code `refused`, and the active catalog has no `counter`.
+  With an app that approves
   with the storage grant withheld, `counter` is installed without it.
 - **S22 No app** (HOST-F-26). Given a home host with no app. When
   `POST /api/install` asks for `counter`, then the answer is 403 with code

@@ -469,11 +469,9 @@ fn migrate_legacy(home: &Path) -> Result<(), HostError> {
         }
     };
     copy_tree(&home.join("mods"), &generation.join("mods"))?;
-    fs::copy(
-        home.join("installed.json"),
-        generation.join("installed.json"),
-    )?;
-    fs::File::open(generation.join("installed.json"))?.sync_all()?;
+    let mut disk: DiskCatalog = serde_json::from_slice(&fs::read(home.join("installed.json"))?)?;
+    disk.generation = disk.generation.max(1);
+    home::write_json(&generation.join("installed.json"), &disk)?;
     fs::File::open(&generation)?.sync_all()?;
     fs::File::open(home.join("generations"))?.sync_all()?;
     let pointer = Stage::new(home)?;
@@ -1279,6 +1277,11 @@ impl Catalog {
                 file.write_all(format!("{id}\n").as_bytes())?;
                 file.sync_all()?;
                 fs::File::open(&pointer.0)?.sync_all()?;
+                // The catalog mutex is held for the whole stage; this is the
+                // final revision check immediately before the commit point.
+                if self.generation != plan.generation {
+                    return Err(HostError::StalePlan);
+                }
                 fs::rename(&pointer_file, home.join("catalog.current"))?;
                 if let Err(error) = fs::File::open(home).and_then(|dir| dir.sync_all()) {
                     // The rename has committed in the running process; keep the
