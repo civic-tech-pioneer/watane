@@ -188,7 +188,7 @@ pub struct PlanMod {
     pub origin: Option<String>,
     #[serde(default)]
     pub binds: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edges: Vec<String>,
     /// The providers (as `{provider}` of section 4) of Claude Code that its calls reach (19.2).
     #[serde(default)]
@@ -210,9 +210,9 @@ pub struct GrantLine {
     pub text: String,
     pub granted: bool,
     pub new: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub affected: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picked_folder: Option<String>,
