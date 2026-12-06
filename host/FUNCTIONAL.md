@@ -542,3 +542,9 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   held items dropped and `ended` `consumer-failed` after the 5 minutes of S49
   (the test clock advanced), also when a producer end is pending; the items
   count against the budgets of S51 until delivered or dropped.
+
+## S403: whole plan and saved configuration
+
+- **HOST-F-S403-1** The host shall form one closed plan for a mod and all of its providers before consent, and reject a conflict or missing source with its cause. Traces: F-INST-12, F-INST-13.
+- **HOST-F-S403-2** A failed install shall leave none of that plan installed; a crash shall recover the old or the complete new catalog. Traces: F-INST-12.
+- **HOST-F-S403-3** A signed configuration shall authorize only its exact pinned releases, approved grants and provider bindings. Changed parts need a new whole-plan confirmation; a same-home older accepted configuration cannot silently roll back the home. Traces: F-CONF-2, F-CONF-3, F-CONF-4.

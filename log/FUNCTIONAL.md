@@ -127,3 +127,7 @@ directory.
 - **S31** (LOG-F-24) Given a directory opened with no identity, when the caller appends, asks for a backup, restores a backup or confirms the own head, then each fails with "holds no identity", and no file changes.
 - **S32** (LOG-F-25) Given an identity with no entry, when the caller deletes it, then the key file is gone, an append fails with "holds no identity", and a reopen with no identity succeeds. Given an identity with one entry, the delete fails with "identity in use" and the key file is unchanged.
 - **S33** (LOG-F-26) Given stored channels of three authors, when the caller lists the channels, then it gives the three keys in key order.
+
+## S403: configuration signature
+
+- **LOG-F-S403-1** log shall sign a configuration for this home's identity in its own signature domain, verify it strictly, and remember that this identity signed. A foreign or changed file grants no consent. Traces: F-CONF-1, F-CONF-3.

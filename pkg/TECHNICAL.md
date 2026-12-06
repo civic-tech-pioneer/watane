@@ -1196,3 +1196,9 @@ Each answer below is the one that this specification uses.
     gains no `[tools]` table, so 4.2 refuses one as an unknown table, and
     pkg adds no API; host 19.5 drops its `[tools]` alternative. Cost to
     undo: a new optional table in 4.2 and an accessor on `Mod`.
+
+## S403. Optional grants (F-INST-16)
+
+`mod.toml` may contain `optional_grants = [<GrantLine.key>, ...]` at its root. Keys are UTF-8 strings from the canonical `GrantLine.key` form (app 6.2), sorted bytewise and unique. Each key must name exactly one grant returned by `Mod::grants()`; an unknown, duplicated, unsorted or wrong-type key is a `mod-toml` violation at `mod.toml`. Absence means an empty set. `Mod::optional_grants()` returns that checked set. Optionality never changes `Grant` or the authority of a grant. A mark on a call or subscription pertains to that exact interface and provider binding.
+
+The published release encoding in section 7.2 gains version `2`: the first 12 fields are identical to version 1, followed by `optional_grants: [* tstr]` in the same canonical order. Version 1 decodes with an empty set; its bytes and golden fixture remain unchanged. Version 2 is emitted when the mod has any optional mark. `Release::check` compares this set to the packaged `mod.toml`; a mismatch refuses the release. A version 2 decoder refuses a key that is not a grant in that release, duplicates or noncanonical bytes. Older readers reject version 2. A release body cannot make a grant optional without the matching signed package.

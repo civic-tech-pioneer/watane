@@ -445,3 +445,8 @@ key, which removes the section while the grant is withdrawn.
 **S66 Remove the provider** (APP-F-86). Given S63 with a key kept, when the
 participant removes the provider, its key file is gone, and a reinstall of the
 same mod shows no key kept.
+
+## S403: one decision and saved configuration
+
+- **APP-F-S403-1** The app shall show every mod, provider binding and grant in one plan and ask for one decision. Withholding a grant without an optional mark names the mods it may stop; withholding an optional grant does not. Traces: F-INST-13, F-INST-16.
+- **APP-F-S403-2** The app shall ask before signing a saved configuration, name any invalid or differing part at import, and offer updates on startup without silently changing pinned releases. Traces: F-CONF-1 to F-CONF-4, F-INST-15.
