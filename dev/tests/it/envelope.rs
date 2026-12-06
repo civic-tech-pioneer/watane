@@ -651,6 +651,25 @@ fn ac4_known_local_provider_goes_on_to_the_app() {
     assert_eq!(value["errors"][0]["code"], "mod.provider_missing");
 }
 
+/// S402-fix3 (TECHNICAL 2.2): serve's `mod.provider_missing` fix names the user folder and
+/// ends in serve's own rerun, once; the walk stops before any build or preview.
+#[cfg(unix)] // serve is unavailable on Windows.
+#[test]
+fn s402_provider_missing_fix_ends_in_serve_rerun() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = page(temp.path());
+    fs::write(dir.join("deps.json"), r#"{"mods:a":null}"#).unwrap();
+    let (code, value) = run(&dir, &["serve", "--json", "--dir", "."]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "mod.provider_missing");
+    let dir = crate::support::shell_path(&dir);
+    let expected = format!(
+        "Run: watane-dev add <folder of a> --dir {dir}, then run: watane-dev serve --json --dir {dir}"
+    );
+    assert_eq!(value["errors"][0]["fix"], expected.as_str());
+    assert_eq!(value["next"], expected.as_str());
+}
+
 /// S155: `new` that cannot create its folder names the path, also when the parent is a file.
 #[cfg(unix)] // A regular file as a path component gives ENOTDIR.
 #[test]

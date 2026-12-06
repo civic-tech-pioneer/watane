@@ -1154,13 +1154,9 @@ fn install(dir: &Path, home: Option<PathBuf>, wait: Option<u64>, args: &str) -> 
             return Err(tested.errors);
         }
         outcome.warnings.append(&mut tested.warnings);
+        // test_local walked the same order: its mod.provider_missing ended in this rerun.
         let folders: Vec<_> = deps::local_order(&dir)
-            .map_err(|e| {
-                vec![provider_missing_in_rerun(
-                    e,
-                    &rerun(&home_arg(given, &home), wait),
-                )]
-            })?
+            .map_err(|e| vec![e])?
             .into_iter()
             .filter(|p| !is_cached_provider(p))
             .collect();
