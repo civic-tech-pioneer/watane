@@ -257,3 +257,28 @@ fn ac3_s402_fix2_named_link_at_copy_is_refused() {
     assert!(!c.path().join("wit/deps/recommendations").exists());
     assert_eq!(snapshot(outside.path()), before);
 }
+#[test]
+fn ac2_s402_fix4_host_copy_with_mod_line_in_comment_or_nested_package_is_refused() {
+    let extras = [
+        "\n/*\npackage mods:watane-host@1.0.0;\n*/\n",
+        "\npackage mods:watane-host@1.0.0 {\n  interface x {}\n}\n",
+    ];
+    for extra in extras {
+        let (p, c, _) = setup();
+        let host = p.path().join("wit/deps/watane-host/host.wit");
+        let text = fs::read_to_string(&host).unwrap() + extra;
+        fs::write(&host, text).unwrap();
+        let m = Mod::read(p.path()).unwrap();
+        fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+        fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
+        let before = snapshot(c.path());
+        let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
+            panic!("expected conflict for {extra:?}")
+        };
+        assert_eq!(
+            (v[0].rule, v[0].file.as_str()),
+            (Rule::Provider, "wit/deps/watane-host")
+        );
+        assert_eq!(snapshot(c.path()), before);
+    }
+}

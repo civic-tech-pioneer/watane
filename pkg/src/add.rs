@@ -148,15 +148,20 @@ fn write_files(
     Ok(())
 }
 
-// Whether a copy's package line is `package mods:<name>@...` (or `;`).
+// Whether the copy parses as one package named `mods:<name>`: the package line itself, never a
+// comment or a nested package (a copy that does not parse, or panics the parser, is not one).
 fn is_mod_package(name: &str, files: &Files) -> bool {
-    let at = format!("package mods:{name}@");
-    let bare = format!("package mods:{name};");
-    files.values().any(|bytes| {
-        String::from_utf8_lossy(bytes)
-            .lines()
-            .any(|l| l.trim_start().starts_with(&at) || l.trim_start().starts_with(&bare))
+    std::panic::catch_unwind(|| {
+        let mut map = wit_parser::SourceMap::default();
+        for (file, bytes) in files {
+            map.push(Path::new(file), std::str::from_utf8(bytes).ok()?);
+        }
+        let main = map.parse().ok()?.main.name;
+        Some(main.namespace == "mods" && main.name == name)
     })
+    .ok()
+    .flatten()
+    .unwrap_or(false)
 }
 
 /// Copy a provider's WIT and record its publisher without reading the consumer world.
