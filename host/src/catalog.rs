@@ -148,62 +148,90 @@ fn plan_digest(
         .collect();
     edges.sort_by(|a, b| (&a.0, a.1.to_string(), &a.2).cmp(&(&b.0, b.1.to_string(), &b.2)));
     let mut encoder = minicbor::Encoder::new(Vec::new());
-    encoder.array(3).unwrap().u64(generation).unwrap();
-    encoder.array(ordered.len() as u64).unwrap();
+    encoder
+        .array(3)
+        .expect("Vec encoder is infallible")
+        .u64(generation)
+        .expect("Vec encoder is infallible");
+    encoder
+        .array(ordered.len() as u64)
+        .expect("Vec encoder is infallible");
     for entry in ordered {
         // Fixed-position arrays and sorted collections make the CBOR canonical.
         encoder
             .array(9)
-            .unwrap()
+            .expect("Vec encoder is infallible")
             .str(entry.local.as_ref())
-            .unwrap()
+            .expect("Vec encoder is infallible")
             .str(&entry.identity)
-            .unwrap()
+            .expect("Vec encoder is infallible")
             .bytes(entry.package.as_bytes())
-            .unwrap();
+            .expect("Vec encoder is infallible");
         match &entry.release {
             Some(release) => {
-                encoder.str(&release.to_string()).unwrap();
+                encoder
+                    .str(&release.to_string())
+                    .expect("Vec encoder is infallible");
             }
             None => {
-                encoder.null().unwrap();
+                encoder.null().expect("Vec encoder is infallible");
             }
         }
-        encoder.str(&serde_json::to_string(&entry.change)?).unwrap();
-        encoder.array(entry.grants.len() as u64).unwrap();
+        encoder
+            .str(&serde_json::to_string(&entry.change)?)
+            .expect("Vec encoder is infallible");
+        encoder
+            .array(entry.grants.len() as u64)
+            .expect("Vec encoder is infallible");
         for grant in &entry.grants {
-            encoder.str(&serde_json::to_string(grant)?).unwrap();
+            encoder
+                .str(&serde_json::to_string(grant)?)
+                .expect("Vec encoder is infallible");
         }
-        encoder.array(entry.new_grants.len() as u64).unwrap();
+        encoder
+            .array(entry.new_grants.len() as u64)
+            .expect("Vec encoder is infallible");
         for grant in &entry.new_grants {
-            encoder.str(&serde_json::to_string(grant)?).unwrap();
+            encoder
+                .str(&serde_json::to_string(grant)?)
+                .expect("Vec encoder is infallible");
         }
-        encoder.array(entry.optional_grants.len() as u64).unwrap();
+        encoder
+            .array(entry.optional_grants.len() as u64)
+            .expect("Vec encoder is infallible");
         for mark in &entry.optional_grants {
-            encoder.str(mark).unwrap();
+            encoder.str(mark).expect("Vec encoder is infallible");
         }
-        encoder.array(entry.binds.len() as u64).unwrap();
+        encoder
+            .array(entry.binds.len() as u64)
+            .expect("Vec encoder is infallible");
         for bind in &entry.binds {
-            encoder.str(&serde_json::to_string(bind)?).unwrap();
+            encoder
+                .str(&serde_json::to_string(bind)?)
+                .expect("Vec encoder is infallible");
         }
     }
-    encoder.array(edges.len() as u64).unwrap();
+    encoder
+        .array(edges.len() as u64)
+        .expect("Vec encoder is infallible");
     for (consumer, interface, provider, selected_interface) in edges {
         encoder
             .array(4)
-            .unwrap()
+            .expect("Vec encoder is infallible")
             .str(consumer.as_ref())
-            .unwrap()
+            .expect("Vec encoder is infallible")
             .str(&interface.to_string())
-            .unwrap()
+            .expect("Vec encoder is infallible")
             .str(provider.as_ref())
-            .unwrap();
+            .expect("Vec encoder is infallible");
         match selected_interface {
             Some(selected) => {
-                encoder.str(&selected.to_string()).unwrap();
+                encoder
+                    .str(&selected.to_string())
+                    .expect("Vec encoder is infallible");
             }
             None => {
-                encoder.null().unwrap();
+                encoder.null().expect("Vec encoder is infallible");
             }
         }
     }
@@ -942,6 +970,40 @@ impl Catalog {
             }
         }
         let missing = bind(&mut next, &worlds, &seen, harness, preview, true)?;
+        let mut selections: BTreeMap<Provider, (LocalName, LocalName)> = BTreeMap::new();
+        for consumer in &next {
+            for link in &consumer.links {
+                let Some(selected) = &link.provider else {
+                    continue;
+                };
+                let Some(required) = consumer.grants.iter().find_map(|grant| match &grant.grant {
+                    Grant::Call {
+                        interface,
+                        provider,
+                    }
+                    | Grant::Subscribe {
+                        interface,
+                        provider,
+                    } if interface == &link.interface => Some(provider),
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                if let Some((other_consumer, other_selected)) = selections.get(required) {
+                    if other_selected != selected {
+                        return Err(HostError::PlanConflict {
+                            consumer: consumer.local.clone(),
+                            reason: format!(
+                                "{} selects {other_selected}, but {} selects {selected} for {required}",
+                                other_consumer, consumer.local
+                            ),
+                        });
+                    }
+                } else {
+                    selections.insert(required.clone(), (consumer.local.clone(), selected.clone()));
+                }
+            }
+        }
         let order = provider_order(&next, &worlds)?;
         next.sort_by_key(|m| {
             order
@@ -1247,6 +1309,21 @@ impl Catalog {
         self.kept_folders = kept_folders;
         if changed {
             self.generation += 1;
+            if let (Ok(active), Ok(entries)) =
+                (catalog_root(home), fs::read_dir(home.join("generations")))
+            {
+                for entry in entries {
+                    match entry {
+                        Ok(entry) if entry.path() != active => {
+                            if let Err(error) = home::remove_entry(&entry.path()) {
+                                eprintln!("watane: remove former catalog generation: {error}");
+                            }
+                        }
+                        Err(error) => eprintln!("watane: list former catalog generation: {error}"),
+                        _ => {}
+                    }
+                }
+            }
         }
         Ok(prepared.into_iter().map(|Prepared(_, m, _, _)| m).collect())
     }

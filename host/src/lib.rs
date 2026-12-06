@@ -442,12 +442,7 @@ impl Host {
                 ));
             };
             let request = InstallRequest {
-                entries: plan
-                    .entries()
-                    .iter()
-                    .filter(|e| !matches!(e.change, Change::Unchanged))
-                    .cloned()
-                    .collect(),
+                entries: plan.entries().to_vec(),
                 requester: requester.clone(),
                 digest: plan.digest(),
             };

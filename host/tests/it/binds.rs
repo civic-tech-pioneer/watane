@@ -164,6 +164,33 @@ async fn ac1_picked_release_links_and_calls_host_f_44() {
         .unwrap_err();
     assert_eq!(error.code, watane_host::CallCode::NotGranted);
 }
+
+#[test]
+fn s404_conflicting_selected_provider_refuses_whole_plan() {
+    let r = Releases::new();
+    let dir = tempfile::tempdir().unwrap();
+    let host = home(dir.path(), Arc::default());
+    let first = r.bind();
+    let second = Bind {
+        consumer: format!("{}/recs", r.k3.identity().unwrap()),
+        provider: first.provider.clone(),
+        to: format!("{}/shelf", r.k2.identity().unwrap()),
+    };
+    let error = host
+        .plan_with(
+            vec![
+                r.recs(),
+                r.source(&r.k3, &r.recs),
+                r.shelf(),
+                r.source(&r.k2, &fixture("shelf")),
+            ],
+            vec![first, second],
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "plan_conflict");
+    assert!(error.to_string().contains("shelf"));
+    assert!(host.mods().is_empty());
+}
 #[tokio::test]
 // HOST-F-43
 // HOST-F-44 (part): checks that the bind survives a restart; not the other clauses, which siblings check.
