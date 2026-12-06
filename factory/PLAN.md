@@ -7,7 +7,7 @@ the spec that owns them.
 
 ## Slices
 
-The main line: collective-stack ST5 in watane: P16 (S319, S391) and P17 (S390) are done; release 0.1.4 carries them; next P21 (fetch from a followed member's host: design S399 merged, build S400). No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
+The main line: collective-stack ST5 in watane: P16, P17 and P21 are done (S400 merged #447; v0.1.5-rc.1 carries P21); ST5 goes to `/decompose collective-stack` next. Beside it, the human's saved-configuration direction (spec #449, 2026-12-06: plans decided whole, publish with providers, signed saved configurations) ranks at steps 2 and 3: S402 builds publish with providers; S403 designs the two formats it needs that are costly to undo; S404 (plan decided whole) and S405 (start from a saved configuration) build on S403. No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
 The human chose (2026-11-21, "the bridge") to build the agent layer next, driven by the collection's
 product owner (watane-mods `/po`, `factory/config.toml` here; watane keeps its own foreman, agents,
 check.sh and CI). The design lives in `watane-mods/agentic-harness/design/` (VISION, FUNCTIONAL,
@@ -15,6 +15,25 @@ TECHNICAL; N1 to N11 and R1 are the human's answers there). Its TECHNICAL 15 is 
 watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane part and its
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
+
+### S402 watane: publishing a mod publishes its local providers first (step 3)
+Sketched 2026-12-06 ~15:45 UTC by Deputy Scissors, from the trace (spec #449). Builder Claude (rule 3: the last two handed out, S400 and G1, were both Codex), reviewer Codex.
+1. A maker runs `watane-dev publish` on a mod that depends on a local provider with no release, which in turn depends on another local provider with no release: dev publishes the deepest provider first, then each one before the mods that depend on it, in one request; the app asks the participant to confirm each release as today, and each lands on the participant's channel with its own release. F-PUB-9, DEV-F-54.
+2. A provider with no release that has no folder dev knows makes `publish` fail before any request, naming the provider (DEV-S-30 replaced by a row for DEV-F-54). DEV-F-54.
+3. Declining one confirmation publishes none of the releases after it in the order, and the result names what was published and what was not. F-PUB-9.
+4. A second machine that follows the channel installs the top mod and gets its providers from the same channel. F-PUB-9.
+- Touches: `dev/` (publish), `app/` (the publish request and its confirmations), `dist/` if the order needs it; `dev/FUNCTIONAL.md` scenario table. Interfaces: the dev-to-app publish request (local, not public). Not a security boundary beyond the existing confirmation floor (F-AGENT-4: one confirmation per release stays).
+- Constraints: one confirmation for the whole publish is later (F-PUB-9). The design is the first task (spec TECHNICAL 9: "the slice that builds them designs them").
+- Size: one capability across dev and app, ~1,500 lines with tests.
+
+### S403 watane: design of the plan decided whole and of the signed saved configuration (design slice)
+Sketched 2026-12-06 ~15:45 UTC by Deputy Scissors, from the trace (spec #449). A design slice: it fixes two formats that are costly to undo (Door C) before S404 and S405 build on them. Builder Codex, reviewer Claude.
+1. A design under `spec/design/` and a spec patch (FUNCTIONAL and TECHNICAL of the subsystems it touches) for the plan decided whole: how the host forms one plan over a mod and every provider it needs, installs it all or none and names the cause of a failure, and how a mod marks a grant optional in `pkg` (the `mod.toml` and release form, with its compatibility for releases that carry no mark). F-INST-12, F-INST-13, F-INST-16.
+2. The same for the saved configuration: its format (each release, its approved grants, its provider bindings; room for local mods from its first version), its signature by the home's identity, domain-separated from statements and from P17, where it is kept, how a home starts from one, pinned releases, the plan shown for a part that differs or a configuration that does not verify, and the startup check that offers updates. F-CONF-1 to F-CONF-5, F-INST-15.
+3. The design names the attacker for the configuration (a changed file, a file from another identity, a replayed older configuration) and what stops each, against spec TECHNICAL 6's confirmation floor row.
+- Touches: `spec/`, `spec/design/`, and the FUNCTIONAL and TECHNICAL of `pkg`, `host`, `app`, `install`, `log`, `dist` as needed. No code beyond throwaway probes.
+- Constraints: F-INST-14 (the update setting, auditor statements) stays out; the human: "I just want to get something simple working here." F-INST-7 stays as it is. The graph view is a may. The S404 and S405 build slices are sketched when this merges.
+- Size: a design slice (exempt; it settles Door C before code depends on it).
 
 ## Suite time
 
@@ -130,6 +149,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Deputy decisions
 - S400 r2 (Paper, 2026-12-06): A2.1 (a timed-out DNS lookup leaves a detached resolver thread; only a granted mod against a followed host with slow DNS) and A2.2 (`explicit_followed` not checked as a subset of `explicit_given` when `follows.json` loads; only a local program that can edit the home) accepted as risks. Undo: a fix slice.
+- 2026-12-06 Deputy Scissors: the trace on c480f118 listed 12 ids from spec #449; S402 (F-PUB-9, DEV-F-54) and S403 (design: F-INST-12, 13, 15, 16, F-CONF-1 to 5) place 11, an issue holds F-INST-14 (the human: "something simple" first). Both sketched without their own spec-check: #449 went through spec-change, which checks its own diff, 1.5 h before. S404 and S405 build on S403 and are sketched when it merges. Undo: re-scope at the next sketch.
 - 2026-12-06 Deputy Scissors: S400 (P21 build) sketched without its own spec-check: its outcome 1 applies the S399 patch, reviewed three rounds, to the very lines a check would read. Door H read as (a) from the human's "already given this approval" (Human answers); veto here if you meant otherwise.
 - 2026-12-05 Deputy Paper: S399 r3 approved; A3.1 -> unfollow clears the new explicit_followed mark (build slice); A3.2 accepted (dist address-translation limit, cited on the P21 Not protected line); P3.1-P3.8 carried into the P21 build sketch. Merge waits on the Door H answer.
 - 2026-12-05 Deputy Paper: S399 r2 stalled (5/4 after 5/3): ruled narrow: F2.1 explicit-follow provenance + honest words; F2.2 dist accessor; F2.3 list in host 6.14, one resolution; F2.4 narrowed to a build line + stale lines; F2.5 preview files in fixture rows; A2.1 accepted (dist S107 limit); A2.2 folded into failed. The data-channel exposure goes to the human (Waiting on the human). Earlier the same day: S397 P2.1 raised to a requirement (F-SHR-7 plain words); Q2.1 keep 8.5 + Not protected line; Q2.2 removal after ST5.
