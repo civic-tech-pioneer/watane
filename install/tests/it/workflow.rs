@@ -539,7 +539,10 @@ fn ac2_unsafe_additions_and_substitutions_are_rejected() {
         ("-- --locked", "--"),
         ("-- --locked", "--\n      - run: echo -- --locked"),
         ("|| 'release' }}", "|| 'staging' }}"),
-        ("&& 'prerelease' || 'release' }}", "&& 'prerelease' || 'prerelease' }}"),
+        (
+            "&& 'prerelease' || 'release' }}",
+            "&& 'prerelease' || 'prerelease' }}",
+        ),
         ("contains(github.ref_name, '-')", "true"),
         ("steps:\n", "steps:\n      - uses: actions/cache@v4\n"),
         ("steps:\n", "steps:\n      - uses: Swatinem/rust-cache@v2\n"),
