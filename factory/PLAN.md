@@ -7,7 +7,7 @@ the spec that owns them.
 
 ## Slices
 
-The main line: collective-stack ST5 in watane: P16, P17 and P21 are done (S400 merged #447; v0.1.5-rc.1 carries P21); ST5 goes to `/decompose collective-stack` next. Beside it, the human's saved-configuration direction (spec #449, 2026-12-06: plans decided whole, publish with providers, signed saved configurations) ranks at steps 2 and 3: S402 builds publish with providers; S403 designed the two formats (merged 5716f092, `spec/design/S403.md`); S404 (plan decided whole) builds now, and S405 (start from a saved configuration) builds on S404 once it merges. No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
+The main line: collective-stack ST5 in watane: P16, P17 and P21 are done (S400 merged #447; v0.1.5-rc.1 carries P21); ST5 goes to `/decompose collective-stack` next. Beside it, the human's saved-configuration direction (spec #449, 2026-12-06: plans decided whole, publish with providers, signed saved configurations) ranks at steps 2 and 3: S402 built publish with providers (merged 36fb2eb7); S403 designed the two formats (merged 5716f092, `spec/design/S403.md`); S404 (plan decided whole) builds now, and S405 (start from a saved configuration) builds on S404 once it merges. No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
 The human chose (2026-11-21, "the bridge") to build the agent layer next, driven by the collection's
 product owner (watane-mods `/po`, `factory/config.toml` here; watane keeps its own foreman, agents,
 check.sh and CI). The design lives in `watane-mods/agentic-harness/design/` (VISION, FUNCTIONAL,
@@ -15,16 +15,6 @@ TECHNICAL; N1 to N11 and R1 are the human's answers there). Its TECHNICAL 15 is 
 watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane part and its
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
-
-### S402 watane: publishing a mod publishes its local providers first (step 3)
-Sketched 2026-12-06 ~15:45 UTC by Deputy Scissors, from the trace (spec #449). Builder Claude (rule 3: the last two handed out, S400 and G1, were both Codex), reviewer Codex.
-1. A maker runs `watane-dev publish` on a mod that depends on a local provider with no release, which in turn depends on another local provider with no release: dev publishes the deepest provider first, then each one before the mods that depend on it, in one request; the app asks the participant to confirm each release as today, and each lands on the participant's channel with its own release. F-PUB-9, DEV-F-54.
-2. A provider with no release that has no folder dev knows makes `publish` fail before any request, naming the provider (DEV-S-30 replaced by a row for DEV-F-54). DEV-F-54.
-3. Declining one confirmation publishes none of the releases after it in the order, and the result names what was published and what was not. F-PUB-9.
-4. A second machine that follows the channel installs the top mod and gets its providers from the same channel. F-PUB-9.
-- Touches: `dev/` (publish), `app/` (the publish request and its confirmations), `dist/` if the order needs it; `dev/FUNCTIONAL.md` scenario table. Interfaces: the dev-to-app publish request (local, not public). Not a security boundary beyond the existing confirmation floor (F-AGENT-4: one confirmation per release stays).
-- Constraints: one confirmation for the whole publish is later (F-PUB-9). The design is the first task (spec TECHNICAL 9: "the slice that builds them designs them").
-- Size: one capability across dev and app, ~1,500 lines with tests.
 
 ### S404 watane: the participant decides a plan whole (step 2)
 Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (`spec/design/S403.md`; host 4.2, 4.3, 14; pkg 4.2, 7; app 6.2, 9.4.1) and the trace. Builder Codex (rule 3: S408 Codex, S409 Claude), reviewer Claude.
