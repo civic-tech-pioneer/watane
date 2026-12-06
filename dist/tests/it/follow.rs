@@ -267,6 +267,7 @@ fn ac7_refresh_fork_stops_fetch_and_requests_dist_f_26() {
         bob.refresh()[0].outcome,
         Outcome::Compromised { seq: 1 }
     ));
+    assert!(bob.followed_explicit().unwrap().is_empty());
     assert!(matches!(
         bob.fetch(&release.info.reference),
         Err(DistError::Compromised { seq: 1, .. })

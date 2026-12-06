@@ -110,7 +110,7 @@ try {
           const label = document.createElement('label');
           const input = document.createElement('input');
           input.type = 'checkbox';
-          input.checked = grant.kind !== 'picked-folder' || (!grant.new && !grant.kept);
+          input.checked = !['picked-folder', 'followed-read'].includes(grant.kind) || (!grant.new && !grant.kept);
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
           section.append(label);

@@ -472,11 +472,10 @@ pub(crate) fn read(
                         | "watane:host/host-info@0.1.0" => true,
                         _ => false,
                     },
-                    "wasi" if v.major == 0 && v.minor == 2 => match pkg {
-                        "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets" => true,
-                        "http" => false,
-                        _ => false,
-                    },
+                    "wasi" if v.major == 0 && v.minor == 2 => matches!(
+                        pkg,
+                        "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets"
+                    ),
                     _ => false,
                 };
             if !accepted {

@@ -64,6 +64,16 @@ pub(crate) fn add_base(record: &mut Follow, base: &str) -> bool {
 pub(crate) fn listed_read(record: &Follow, base: &str) -> bool {
     (!record.followed && !record.index) || !record.given.iter().any(|b| b == base)
 }
+/// A given base remains authority for followed-read only while it is still given.
+pub(crate) fn note_follow_base(record: &mut Follow, base: &str, explicit_follow: bool) {
+    note_given(&mut record.given, base);
+    record
+        .explicit_followed
+        .retain(|given| record.given.contains(given));
+    if explicit_follow {
+        note_given(&mut record.explicit_followed, base);
+    }
+}
 /// A listed-only record becoming followed or chosen drops its listing's bases.
 pub(crate) fn adopt_base(record: &mut Follow, base: &str) {
     if !record.followed && !record.index {
@@ -212,15 +222,25 @@ impl Dist {
 
     /// Follows a link explicitly supplied by the participant.
     pub fn follow(&self, link: &Link) -> Result<RefreshReport, DistError> {
-        self.follow_link(link, true)
+        self.follow_link(link, true, true)
+    }
+
+    /// A mod link supplied to Install gives its base for ordinary reads but is not an explicit follow.
+    pub(crate) fn follow_opened(&self, link: &Link) -> Result<RefreshReport, DistError> {
+        self.follow_link(link, true, false)
     }
 
     /// Follows a result from discovery or a fetched release without giving its base.
     pub fn follow_derived(&self, link: &Link) -> Result<RefreshReport, DistError> {
-        self.follow_link(link, false)
+        self.follow_link(link, false, false)
     }
 
-    fn follow_link(&self, link: &Link, given: bool) -> Result<RefreshReport, DistError> {
+    fn follow_link(
+        &self,
+        link: &Link,
+        given: bool,
+        explicit_follow: bool,
+    ) -> Result<RefreshReport, DistError> {
         if Some(link.channel()) == self.identity() {
             return Err(DistError::OwnChannel);
         }
@@ -253,8 +273,7 @@ impl Dist {
         adopt_base(record, link.base());
         record.followed = true;
         if given {
-            note_given(&mut record.given, link.base());
-            note_given(&mut record.explicit_followed, link.base());
+            note_follow_base(record, link.base(), explicit_follow);
         }
         let learned = add_base(record, link.base());
         record._last_attempt = time;
@@ -306,7 +325,7 @@ impl Dist {
                 adopt_base(record, link.base());
                 record.followed = true;
             }
-            note_given(&mut record.given, link.base());
+            note_follow_base(record, link.base(), false);
             add_base(record, link.base());
         }
         self.save_follows(&mut records, next)?;
@@ -666,6 +685,17 @@ mod tests {
         assert_eq!(list.len(), 16);
         assert_eq!(list[0], "http://h4/");
         assert_eq!(list[15], "http://h19/");
+    }
+    #[test]
+    fn explicit_followed_stays_within_given_after_eviction() {
+        let mut record = record_at("http://h0/");
+        note_follow_base(&mut record, "http://h0/", true);
+        for n in 1..=16 {
+            note_follow_base(&mut record, &format!("http://h{n}/"), false);
+        }
+        assert_eq!(record.given.len(), 16);
+        assert!(!record.given.contains(&"http://h0/".to_owned()));
+        assert!(record.explicit_followed.is_empty());
     }
     fn record_at(base: &str) -> Follow {
         Follow {

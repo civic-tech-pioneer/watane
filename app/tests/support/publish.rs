@@ -237,16 +237,9 @@ pub fn update_package(version: &str, network: bool) -> Vec<u8> {
     }
     std::fs::write(wasm, bytes).unwrap();
     if network {
-        let dep = temp.path().join("wit/deps/http");
-        std::fs::create_dir_all(&dep).unwrap();
-        std::fs::write(
-            dep.join("http.wit"),
-            "package wasi:http@0.2.0; interface outgoing-handler {} ",
-        )
-        .unwrap();
         wit = wit.replace(
             "world reading-list {",
-            "world reading-list { import wasi:http/outgoing-handler@0.2.0;",
+            "world reading-list { import watane:host/https-stream@0.1.0;",
         );
         let meta = temp.path().join("mod.toml");
         let mut text = std::fs::read_to_string(&meta).unwrap();

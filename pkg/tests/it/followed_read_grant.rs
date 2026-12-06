@@ -72,22 +72,33 @@ fn wasi_http_import_is_refused() {
     put(
         dir.path(),
         "mod.toml",
-        "name = 'Hello'\nsummary = 'HTTP.'\n[http]\nhosts = ['example.com']\n",
+        "name = 'Hello'\nsummary = 'HTTP.'\n",
     );
     put(dir.path(), "ui/index.html", "<p>hello</p>");
     put(dir.path(), "logic/Cargo.toml", "");
-    put(
-        dir.path(),
-        "wit/world.wit",
-        "package mods:hello@0.1.0; interface api { count: func() -> u32; } world hello { import wasi:http/outgoing-handler@0.2.0; export api; }",
-    );
-    put(
-        dir.path(),
-        "wit/deps/http/http.wit",
-        "package wasi:http@0.2.0; interface outgoing-handler { f: func(); }",
-    );
-    let Err(ModError::Invalid(violations)) = Mod::read(dir.path()) else {
-        panic!("expected import refusal")
-    };
-    assert!(violations.iter().any(|v| v.rule == Rule::Import));
+    for (interface, declaration) in [
+        (
+            "outgoing-handler",
+            "interface outgoing-handler { f: func(); }",
+        ),
+        ("types", "interface types { f: func(); }"),
+    ] {
+        put(
+            dir.path(),
+            "wit/world.wit",
+            &format!(
+                "package mods:hello@0.1.0; interface api {{ count: func() -> u32; }} world hello {{ import wasi:http/{interface}@0.2.0; export api; }}"
+            ),
+        );
+        put(
+            dir.path(),
+            "wit/deps/http/http.wit",
+            &format!("package wasi:http@0.2.0; {declaration}"),
+        );
+        let Err(ModError::Invalid(violations)) = Mod::read(dir.path()) else {
+            panic!("expected import refusal")
+        };
+        assert!(violations.iter().any(|v| v.rule == Rule::Import));
+        assert!(!violations.iter().any(|v| v.rule == Rule::Http));
+    }
 }
