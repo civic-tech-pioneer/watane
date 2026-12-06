@@ -71,7 +71,7 @@ async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
     let host = Host::open(
         home.path(),
         Mode::Home {
-            app: Some(capture.clone()),
+            app: Some(Arc::<Capture>::clone(&capture)),
         },
         Limits::default(),
     )

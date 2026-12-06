@@ -7,12 +7,25 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 use watane_dist::{Confirm, Decision, Dist, Entry, Link, PublicKey, SignRequest};
+
+/// Cargo supplies the binary path when running tests. `cargo build --all-targets`
+/// compiles the test binary without that value, so locate it beside `deps` then.
+pub fn node_executable() -> PathBuf {
+    if let Some(path) = option_env!("CARGO_BIN_EXE_watane-node") {
+        return PathBuf::from(path);
+    }
+    let mut path = std::env::current_exe().expect("test executable has a path");
+    path.pop();
+    path.pop();
+    path.push(format!("watane-node{}", std::env::consts::EXE_SUFFIX));
+    path
+}
 
 pub struct Approve(pub Mutex<usize>);
 impl Approve {
