@@ -278,6 +278,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `test.contract_file` | 1 | a test file does not parse or has a wrong field | serde's text, or the field | `See the contract test form in AGENTS.md` |
 | `test.contract` | 1 | each failed contract step | `<file> step <n> (<call>): expected <x>, got <y>` | — |
 | `publish.version_exists` | 1 | the app already published this slug and WIT package version, or POST races with another publish (409 `version_exists`) | `<slug> <version> is already published as <release>; its link is <link>`; if null: `...; it has no link yet: set your site's URL in the watane app`; for POST: the app's message unchanged | `This version is already published. To publish changes, raise the version in wit/world.wit, then run: <rerun>` (file `wit/world.wit`) |
+| `publish.provider_version` | 1 | 9.7.1: a user of a local provider in the publish order names, in `wit/deps/<slug>/`, another version than the provider folder holds | `<user slug> depends on <slug> <deps version>, and the folder <absolute provider folder> holds <slug> <folder version>` | `Run: watane-dev add <provider folder> --dir <user folder>, then run: <rerun>` |
 | `usage.no_source` | 2 | `new --from` of a release whose package holds no source (step 5) | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
 | `mod.release_provider_missing` | 1 | a provider in `deps.json` with a publisher has no package in the cache (step 5, 10.1) | `the provider <ReleaseRef> is not in the cache of watane-dev` | `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
 | `env.git_missing` | 3 | step 6: `publish --push` finds no `git` on `PATH` (10.4) | `the program git was not found on PATH` | `Install git, then run: <rerun>` |
@@ -1710,8 +1711,18 @@ publish order instead of the single package of step 5.
    its release is `<own key>/<slug>@<version>`. Every other folder is **sent**. Step 2b
    still applies to `dir` alone: a released `dir` is `publish.version_exists` and
    nothing is sent.
+   Before anything is sent, for each user of a local provider in the order, the
+   version of `wit/deps/<slug>/` must equal the version in the provider folder's
+   `wit/world.wit`; else `publish.provider_version`, exit 1, message `<user slug>
+   depends on <slug> <deps version>, and the folder <absolute provider folder> holds
+   <slug> <folder version>`, fix `Run: watane-dev add <provider folder> --dir <user
+   folder>, then run: <rerun>` (S402 adversary). Reuse compares slug and version only:
+   a provider changed since its release at the same version, or a withdrawn release,
+   is reused as it is (a limit; `/api/releases` carries no package id or withdrawal).
 3. Each sent folder is packed (`--no-source` applies to every one) from a staging
-   copy `<cache>/publish/<h8 of the canonical folder>/`, created fresh: the files
+   copy in a uniquely named folder created under `<cache>/publish/` for this run
+   alone (a temporary folder, removed after packing, so two publishes of one folder
+   never share it; S402 adversary): the files
    that `pack` reads from that folder, with `deps.json` rewritten by `Deps::write`
    so that each provider with no publisher names the own key. The maker's folders
    are never changed. The package's provider identity is then
