@@ -104,7 +104,27 @@ async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
     let requests = capture.0.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].entries.len(), 4);
+    for (slug, grants) in [("s404-a", 2), ("s404-b", 1), ("s404-c", 1), ("s404-d", 0)] {
+        assert_eq!(
+            requests[0]
+                .entries
+                .iter()
+                .find(|entry| entry.slug.as_str() == slug)
+                .unwrap()
+                .grants
+                .len(),
+            grants,
+            "{slug} grant count"
+        );
+    }
     assert_eq!(host.mods().len(), 4);
+    assert_eq!(
+        host.read_installed_mod(&watane_host::LocalName::parse("s404-d").unwrap())
+            .unwrap()
+            .slug()
+            .as_str(),
+        "s404-d"
+    );
 }
 
 #[tokio::test]
