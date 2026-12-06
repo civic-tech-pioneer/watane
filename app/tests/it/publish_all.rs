@@ -249,6 +249,10 @@ async fn ac4_other_failures_stop_with_their_code() {
     assert_eq!(body["published"], json!([]));
     assert_eq!(body["stopped"]["index"], 0);
     assert_eq!(body["stopped"]["error"]["code"], "version_exists");
+    assert!(
+        confirm.kinds().is_empty(),
+        "nothing after the stop is asked"
+    );
     let (_, _, body) = send(
         Some(Arc::clone(&dist)),
         "POST",
@@ -260,6 +264,7 @@ async fn ac4_other_failures_stop_with_their_code() {
     assert_eq!(body["published"].as_array().unwrap().len(), 1);
     assert_eq!(body["stopped"]["index"], 1);
     assert_eq!(body["stopped"]["error"]["code"], "invalid_package");
+    assert_eq!(confirm.kinds(), ["release"], "only b is asked");
 }
 
 #[tokio::test]
@@ -333,7 +338,20 @@ async fn ac5_framing_refusals_ask_and_publish_nothing() {
         assert_eq!(headers["allow"], "POST");
         assert_eq!(answer["error"]["code"], "method_not_allowed");
     }
+    // A repeated `Watane-Provider-Links` header is refused (8.1), though each value parses.
+    let one = format!("watane:{key}@https://example.org/mods/#ratings");
+    let repeated = |times: usize| {
+        let mut request = Request::post("/api/publish-all").header("content-type", ORDER);
+        for _ in 0..times {
+            request = request.header("Watane-Provider-Links", one.as_str());
+        }
+        watane_app::api::router(Some(Arc::clone(&dist)))
+            .oneshot(request.body(Body::from(good.clone())).unwrap())
+    };
+    let response = repeated(2).await.unwrap();
+    assert_eq!(response.status().as_u16(), 400);
     assert!(confirm.kinds().is_empty());
+    assert_eq!(repeated(1).await.unwrap().status().as_u16(), 200);
 }
 
 #[tokio::test(flavor = "multi_thread")]

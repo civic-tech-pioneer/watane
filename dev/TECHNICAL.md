@@ -1699,10 +1699,9 @@ When `deps.json` of the mod names a local provider (step 1), publish sends one
 publish order instead of the single package of step 5.
 
 1. The own key: `GET /api/releases` (step 2b) also answers `key`, the own publisher
-   key, or null for a keyless home (app 8.1.1). A null key with a local provider is
-   `host.refused`, message `[no_identity] the watane app of <home> has no identity
-   yet`, fix `Ask the person to create or restore their identity in the watane app,
-   then run: <rerun>`; nothing is sent.
+   key (app 8.1.1). A keyless home answers 409 `no_identity` there, which step 2b
+   makes `host.refused` with `[no_identity] <message>`, fix `Ask the person to create
+   or restore their identity in the watane app, then run: <rerun>`; nothing is sent.
 2. The order is `deps::local_order(dir)` (9.2) restricted to the mod folder and the
    folders reached through providers with no publisher, providers before their
    users, `dir` last. Each folder runs the test pipeline as 9.2 says, before anything
