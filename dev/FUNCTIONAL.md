@@ -70,7 +70,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 ## 4. Publish (step 3)
 
 - **DEV-F-35** When the maker runs `publish`, dev shall test the mod, pack it with its source unless the maker gives `--no-source`, send it to the running home host, and report the release or the refusal. Traces: F-PUB-2, F-PUB-4, F-AGENT-4, J3.
-- **DEV-F-36** If the mod depends on a provider with no release, then `publish` shall fail before it sends anything, and name the provider. Traces: F-PUB-2.
+- **DEV-F-54** (replaces DEV-F-36) When the mod depends on a local provider with no release, `publish` shall publish that provider first, and each of its own local providers before it, in one request, confirmed as F-PUB-9 says. If a provider with no release has no folder that dev knows, then `publish` shall fail before it sends anything, and name the provider. Traces: F-PUB-2.
 
 ## 5. Find and build on (steps 4 and 5)
 
@@ -139,7 +139,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 | DEV-S-27 | no home host runs | `install --json` | exit 3; error `env.host_not_running`; the fix says to start the app. |
 | DEV-S-28 | a home host that the participant answers with "no" | `install --json` | exit 4; error `host.declined`. |
 | DEV-S-29 | `b` depends on local `a`, a home host that approves | in `b`: `install --json` | exit 0; the host received the folders of `a` and `b`, `a` first; `result.installed` lists both. |
-| DEV-S-30 | a mod with a local provider | `publish --json` | exit 1; error `publish.local_dependency` names the provider; the host received no request. |
+| DEV-S-30 | (DEV-F-36, retired; the slice that builds DEV-F-54 replaces this row) a mod with a local provider | `publish --json` | exit 1; error `publish.local_dependency` names the provider; the host received no request. |
 | DEV-S-31 | a mod with no local provider, a home host that approves | `publish --no-source --json` | exit 0; `result.release` is set; the sent package holds no `logic/src/`. |
 | DEV-S-32 | any command | `--json` | standard output parses as one JSON object with the fields of the envelope. |
 | DEV-S-33 | a home app whose search answers one result | `search reading --json` | exit 0; `result.results` equals the app's results; the app received `{"text":"reading","publisher":null,"interface":null}`; `next` is null. |
