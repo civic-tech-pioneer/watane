@@ -95,9 +95,9 @@ fn regress_s12b_no_host_next_keeps_dir() {
     let next = value["next"].as_str().unwrap_or("");
     let dir = mod_dir.path().canonicalize().unwrap();
     assert!(
-        next.contains("--dir") && next.contains(dir.to_str().unwrap()),
+        next.contains(&format!("--dir {}", crate::support::shell_path(&dir))),
         "next should keep --dir {} so it runs from any folder, got {next:?}",
-        crate::support::shell_path(dir)
+        crate::support::shell_path(&dir)
     );
     assert_eq!(
         next,

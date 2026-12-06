@@ -1988,7 +1988,7 @@ mod tests {
         let path = path.as_ref().to_string_lossy();
         // A person writes C:\x, not the verbatim \\?\C:\x of a canonicalize.
         let path = path.strip_prefix(r"\\?\").map_or(path.clone(), Into::into);
-        if cfg!(windows) && path.contains('\\') {
+        if path.contains(['\\', ' ', '\'']) {
             format!("'{}'", path.replace('\'', "'\"'\"'"))
         } else {
             path.into_owned()
@@ -2345,8 +2345,8 @@ mod tests {
         assert_eq!(
             outcome.next,
             Some(format!(
-                "Create the parent folder, then run: watane-dev new notes --json --dir '{}'",
-                dir.display().to_string().replace('\'', "'\"'\"'")
+                "Create the parent folder, then run: watane-dev new notes --json --dir {}",
+                shell_path(&dir)
             ))
         );
     }
@@ -2902,8 +2902,8 @@ mod tests {
         std::fs::write(provider.join("logic/build.rs"), "fn main() {}").unwrap();
         let tested = test_local(&consumer.canonicalize().unwrap());
         let expected = format!(
-            "watane-dev test --json --dir '{}'",
-            provider.canonicalize().unwrap().display()
+            "watane-dev test --json --dir {}",
+            shell_path(provider.canonicalize().unwrap())
         );
         assert_eq!(tested.next.as_deref(), Some(expected.as_str()));
     }
