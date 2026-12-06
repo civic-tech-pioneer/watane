@@ -206,7 +206,7 @@ fn ac2_s44_disable_closes_page_and_restart_clears_notice_app_f_74() {
 #[test]
 // APP-F-71 (part): checks the asker line of an install request and that nothing installs until the participant approves; not the other actions.
 // APP-F-72 (part): checks that the link of an unread channel first asks to read it and a deny contacts no host; not an update or the stop button.
-// APP-F-75 (part): checks that a deny leaves `<home>/mods/` unchanged and the page learns `denied`; not closing the view or the 10 minute timeout.
+// APP-F-75 (part): checks that a deny leaves the active installed mods unchanged and the page learns `denied`; not closing the view or the 10 minute timeout.
 fn ac5_s45_install_denied_approved_and_unread_link_never_connects_app_f_71_app_f_72_app_f_75() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();
@@ -223,7 +223,7 @@ fn ac5_s45_install_denied_approved_and_unread_link_never_connects_app_f_71_app_f
         app.eval("consent", "document.querySelector('main > p').textContent"),
         ASKED
     );
-    assert!(!app.home.join("mods/counter").exists());
+    assert!(!active_mods(&app.home).join("counter").exists());
     outcome(&app, "pending");
     deny(&app);
     outcome(&app, "denied");
@@ -232,7 +232,7 @@ fn ac5_s45_install_denied_approved_and_unread_link_never_connects_app_f_71_app_f
     assert!(consent_text(&app).contains(ASKED));
     approve(&app);
     outcome(&app, "approved");
-    assert!(app.home.join("mods/counter").is_dir());
+    assert!(active_mods(&app.home).join("counter").is_dir());
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let unknown = "47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy";
@@ -396,10 +396,10 @@ fn ac2_s47_removal_deletes_state_and_names_users_app_f_73_app_f_11_app_f_71() {
         app.eval("consent", "document.querySelector('h1').textContent"),
         "Desk asks to remove Notes and delete its data"
     );
-    assert!(app.home.join("mods/recommendations").exists());
+    assert!(active_mods(&app.home).join("recommendations").exists());
     approve(&app);
     outcome(&app, "approved");
-    assert!(!app.home.join("mods/recommendations").exists());
+    assert!(!active_mods(&app.home).join("recommendations").exists());
     no_window(&app, "mod-recommendations");
     begin_install(&app, std::slice::from_ref(&f.notes));
     approve(&app);
@@ -428,7 +428,7 @@ fn ac2_s47_removal_deletes_state_and_names_users_app_f_73_app_f_11_app_f_71() {
     );
     deny(&app);
     outcome(&app, "denied");
-    assert!(app.home.join("mods/reading-list").is_dir());
+    assert!(active_mods(&app.home).join("reading-list").is_dir());
     assert!(app.quit().success());
 }
 
@@ -677,7 +677,7 @@ fn ac1_manage_calls_settle_across_grant_notification() {
     no_window(&app, "consent");
     app.eval(DESK, "window.releaseResponse(); null");
     outcome(&app, cancelled.as_str().unwrap());
-    assert!(home.path().join("mods/recommendations").is_dir());
+    assert!(active_mods(&home.path()).join("recommendations").is_dir());
     click(&app, "mods", json!({}));
     outcome(&app, "not_granted");
 
@@ -733,10 +733,10 @@ fn ac3_s82_read_asked_before_fetch_then_install_and_follow_app_f_72() {
         "Install Book club"
     );
     assert!(consent_text(&app).contains(ASKED));
-    assert!(!app.home.join("mods/counter").exists());
+    assert!(!active_mods(&app.home).join("counter").exists());
     approve(&app);
     outcome(&app, "approved");
-    assert!(app.home.join("mods/counter").is_dir());
+    assert!(active_mods(&app.home).join("counter").is_dir());
     let channels = invoke(&app, "channels_list", json!({}));
     assert!(
         channels

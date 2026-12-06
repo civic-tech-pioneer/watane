@@ -178,7 +178,7 @@ mod windows {
         assert_eq!(follows["channels"][key]["followed"], true);
     }
     fn empty(home: &std::path::Path) {
-        assert_eq!(std::fs::read_dir(home.join("mods")).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(active_mods(home)).unwrap().count(), 0);
     }
     fn body(app: &App, window: &str) -> String {
         app.eval(window, "document.body.textContent")

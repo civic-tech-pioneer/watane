@@ -12,7 +12,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 use support::driver::App;
 use support::journey::{
-    HIDDEN_MOD_TIMEOUT, approve, begin_install, copy_dir, installed, until_within,
+    HIDDEN_MOD_TIMEOUT, active_mods, approve, begin_install, copy_dir, installed, until_within,
 };
 use support::pages::Listener;
 
@@ -152,7 +152,8 @@ fn mods_entries(home: &Path) -> std::collections::BTreeMap<std::path::PathBuf, V
         }
     }
     let mut tree = std::collections::BTreeMap::new();
-    walk(&home.join("mods"), &home.join("mods"), &mut tree);
+    let mods = active_mods(home);
+    walk(&mods, &mods, &mut tree);
     tree
 }
 

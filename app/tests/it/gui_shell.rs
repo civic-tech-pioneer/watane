@@ -85,8 +85,8 @@ fn ac1_new_home_has_empty_launcher_and_mark_app_f_1_app_f_3_app_f_4() {
     assert_eq!(words.len(), 2);
     assert!(words.iter().all(|w| watane_app::mark::WORDS.contains(w)));
     assert!(
-        !app.home.join("mods").exists()
-            || std::fs::read_dir(app.home.join("mods"))
+        !active_mods(&app.home).exists()
+            || std::fs::read_dir(active_mods(&app.home))
                 .unwrap()
                 .next()
                 .is_none()
