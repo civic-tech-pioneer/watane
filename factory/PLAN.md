@@ -48,7 +48,7 @@ that subsystem's next slice a test-cost slice.
 
 ## Waiting on the human
 
-- **Ahead (needed by attitudes P18 fetch and the ST5 demo, ~after S400 merges): release watane 0.1.5** carrying P21. The standing OK G1 covered 0.1.4 only. Recommended: the same standing OK for 0.1.5 once S400 is merged and green (approve the `release` environment, then bump the mods' WATANE_VERSION).
+- **After S400 merges: the deputy cuts `v0.1.5-rc.1` itself** (prerelease environment, no reviewer: install TECHNICAL 7.1, Q16); the mods that need P21 pin it exactly. A full `0.1.5` stays the human's (`release` environment); nothing waits on it.
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
