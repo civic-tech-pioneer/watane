@@ -101,6 +101,21 @@ fn regress_s400_open_link_does_not_mark_explicit_followed() {
 }
 
 #[test]
+fn regress_s400_open_link_on_followed_channel_keeps_marks() {
+    let w = world();
+    let (a, b) = (w.a(), w.b());
+    w.bob.follow(&w.link(&a)).unwrap();
+    let mod_link = Link::new(w.key, &b, Some(&"reading-list".parse().unwrap())).unwrap();
+    w.bob.open_link(&mod_link).unwrap();
+    assert!(bases(w.bob_home.path(), w.key).contains(&b));
+    assert_eq!(w.bob.followed_explicit().unwrap(), vec![(w.key, a.clone())]);
+    assert_eq!(
+        record(w.bob_home.path(), w.key)["explicit_followed"],
+        serde_json::json!([a])
+    );
+}
+
+#[test]
 fn followed_explicit_provenance_and_unfollow() {
     let w = world();
     let key = w.key;
