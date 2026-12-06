@@ -281,7 +281,7 @@ fn ac1_journey_j5_app_f_42_app_f_47_app_f_49() {
         false
     );
     assert_eq!(
-        fs::read_dir(active_mods(&fresh_home.path()))
+        fs::read_dir(active_mods(fresh_home.path()))
             .unwrap()
             .count(),
         0

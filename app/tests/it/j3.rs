@@ -23,7 +23,7 @@ fn ac7_journey_j3_identity_publish_install_and_tamper_app_f_28_app_f_29_app_f_31
     assert_eq!(initial["identity"]["ownConfirmed"], true);
     assert_eq!(initial["site"]["link"], serde_json::Value::Null);
     assert_eq!(
-        std::fs::read_dir(active_mods(&alice_home.path()))
+        std::fs::read_dir(active_mods(alice_home.path()))
             .unwrap()
             .count(),
         0
@@ -148,7 +148,7 @@ fn ac7_journey_j3_identity_publish_install_and_tamper_app_f_28_app_f_29_app_f_31
     std::fs::write(package_path, bytes).unwrap();
     let fresh_home = tempfile::tempdir().unwrap();
     let fresh = App::start(fresh_home.path(), &[]);
-    let before = std::fs::read_dir(active_mods(&fresh_home.path()))
+    let before = std::fs::read_dir(active_mods(fresh_home.path()))
         .unwrap()
         .count();
     begin(&fresh, "install_link", json!({"link":link}));
@@ -160,7 +160,7 @@ fn ac7_journey_j3_identity_publish_install_and_tamper_app_f_28_app_f_29_app_f_31
         "{message}"
     );
     assert_eq!(
-        std::fs::read_dir(active_mods(&fresh_home.path()))
+        std::fs::read_dir(active_mods(fresh_home.path()))
             .unwrap()
             .count(),
         before

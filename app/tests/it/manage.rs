@@ -401,6 +401,14 @@ fn ac2_s47_removal_deletes_state_and_names_users_app_f_73_app_f_11_app_f_71() {
     outcome(&app, "approved");
     assert!(!active_mods(&app.home).join("recommendations").exists());
     no_window(&app, "mod-recommendations");
+    // A hidden main window polls every 10 s; until it reloads, its stale Notes entry would let
+    // `installed` pass before the reinstall commits.
+    refresh(&app);
+    until(
+        &app,
+        "main",
+        "document.querySelector('section[data-local=recommendations]') === null",
+    );
     begin_install(&app, std::slice::from_ref(&f.notes));
     approve(&app);
     installed(&app, "recommendations");
@@ -677,7 +685,7 @@ fn ac1_manage_calls_settle_across_grant_notification() {
     no_window(&app, "consent");
     app.eval(DESK, "window.releaseResponse(); null");
     outcome(&app, cancelled.as_str().unwrap());
-    assert!(active_mods(&home.path()).join("recommendations").is_dir());
+    assert!(active_mods(home.path()).join("recommendations").is_dir());
     click(&app, "mods", json!({}));
     outcome(&app, "not_granted");
 
