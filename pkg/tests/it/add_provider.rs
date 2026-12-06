@@ -201,3 +201,51 @@ fn ac4_s402_fix2_link_inside_unnamed_copy_is_unlinked_not_followed() {
     assert_eq!(snapshot(outside.path()).len(), 1);
     assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
 }
+#[test]
+fn ac2_s402_fix2_unnamed_file_at_copy_is_replaced() {
+    let (p, c, m) = setup();
+    fs::create_dir_all(c.path().join("wit/deps")).unwrap();
+    fs::write(c.path().join("wit/deps/watane-host"), "file").unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/watane-host")),
+        snapshot(&p.path().join("wit/deps/watane-host"))
+    );
+}
+#[test]
+fn ac3_s402_fix2_named_equal_copy_is_kept() {
+    let (p, c, m) = setup();
+    copy(
+        &p.path().join("wit/deps/watane-host"),
+        &c.path().join("wit/deps/watane-host"),
+    );
+    fs::write(c.path().join("deps.json"), r#"{"mods:watane-host":null}"#).unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/watane-host")),
+        snapshot(&p.path().join("wit/deps/watane-host"))
+    );
+}
+#[cfg(unix)]
+#[test]
+fn ac3_s402_fix2_named_link_at_copy_is_refused() {
+    let (_p, c, m) = setup();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep.wit"), "keep").unwrap();
+    fs::create_dir_all(c.path().join("wit/deps")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/watane-host")).unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:watane-host":null}"#).unwrap();
+    let before = snapshot(outside.path());
+    let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
+        panic!("expected refusal")
+    };
+    assert_eq!(v[0].rule, Rule::Path);
+    assert_eq!(v[0].file, "wit/deps/watane-host");
+    assert!(
+        fs::symlink_metadata(c.path().join("wit/deps/watane-host"))
+            .unwrap()
+            .is_symlink()
+    );
+    assert!(!c.path().join("wit/deps/reading-list").exists());
+    assert_eq!(snapshot(outside.path()), before);
+}
