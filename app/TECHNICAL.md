@@ -1560,7 +1560,7 @@ refuses an incomplete final plan. After one successful whole-plan install,
 install in place and is shown as a refresh failure.
 
 `configuration_save` reads the installed published mods, their exact
-verified releases, approved grants and bindings; dist encodes the body,
+verified releases, approved grants and bindings through `Dist::pin_for`; it refuses and names any mod whose provider binding cannot be pinned, including a local bind; dist encodes the body,
 computes its digest and asks `Confirm::confirm(SignRequest::ConfigSave)`
 through the Broker under dist's own signing mutex. Dist signs only the
 approved body. The app
@@ -1575,13 +1575,10 @@ to replace the first-open identity with the matching backed-up identity
 (9.8). If the file names another identity, import gives a foreign-key
 error and prompts for restore; a configuration file alone contains no
 seed. Dist verifies the file against that identity and resolves exact
-pins using signed bases. Only the initial-home path passes the completed `Plan` and the sorted
-withheld set (each pinned release's grants minus its signed `approved`) to
-`Host::install_initial_configuration`. The app derives its pending one-shot
+pins using signed bases. For an exact verified file, the app calls `Host::install_initial_configuration` (host 3.3, 12.1) with the completed `Plan` and sorted
+withheld set (each pinned release's grants minus its signed `approved`); host falls back to whole-plan `Confirm::install` if the catalog revision is not 0 or the one-shot answer is false. The app derives its pending one-shot
 digest only from dist's `VerifiedConfiguration`, and arms it only from the
-main-window `configuration_import` command. The digest covers that withheld
-set. Any invalid signature or non-exact pin, including a replacement chosen
-through 9.7, sends the entire plan through normal `Confirm::install`. In a continuing home every import, even an exact valid one, builds a normal whole plan, shows
+main-window `configuration_import` command. The digest is `plan.initial_digest(&withhold)`. The initial path requires a one-to-one match between the completed plan entries and verified file pins (identity, entry id, package id), and between every plan edge and signed binding; any extra entry or different edge, including a 9.7 replacement, sends the whole plan through normal `Confirm::install`. After `BadSignature`, the app may call dist `decode_configuration` to show a bounded canonical file as an unverified plan; that body grants no consent and goes only through `install_existing_configuration` or `Confirm::install` (F-CONF-3). In a continuing home every import, even an exact valid one, builds a normal whole plan, shows
 additions, existing mods absent from the file, grants and bindings, and
 calls `Host::install_existing_configuration`; an unchanged plan is still
 shown and explicitly accepted. Import never removes an existing mod
@@ -2207,7 +2204,7 @@ The app stays open to show this; it never chooses another port by itself.
 
 | Property | Enforced by | Test |
 |---|---|---|
-| Only a participant-started import can reuse signed consent | `configuration_import` exists only in main; its pending digest comes only from dist `VerifiedConfiguration`; a continuing-home import asks through Broker; save uses the Broker mark and focus gate (6.3, 6.4, 9.4.1) | S68, S405 |
+| Only a participant-started import can reuse signed consent | `configuration_import` exists only in main; its pending digest comes only from dist `VerifiedConfiguration`; a continuing-home import asks through Broker; save uses the Broker mark and focus gate (6.3, 6.4, 9.4.1) | S71, S405 |
 | A mod window reaches no app command | `build.rs` declares every command in `AppManifest::commands`, so the ACL checks app commands; the capabilities name only the windows `main` and `consent` and have no `remote` key; Tauri 2.12.5 refuses every command from a remote origin with no remote capability (`webview/mod.rs`, `on_message`) | static_config, S6 |
 | A mod origin is remote to Tauri | no `build.devUrl`; app assets are on `tauri://localhost`; mod pages on `http://<local>.localhost:<port>` | static_config |
 | No plugin command | no plugin permission in any capability; the dialog plugin is used from Rust only | static_config, S6 |

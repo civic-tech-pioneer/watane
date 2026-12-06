@@ -113,6 +113,8 @@ impl Dist {
     pub fn own_confirmed(&self) -> Result<bool, DistError>;
     /// Configuration body codec and opaque log signature, with dist confirmation (4.1.1, 5.2).
     pub fn sign_configuration(&self, body: ConfigBody) -> Result<SignedConfiguration, DistError>;
+    pub fn decode_configuration(&self, file: &[u8]) -> Result<ConfigBody, ConfigError>; // bounded canonical read only; no consent authority
+    pub fn pin_for(&self, release: &ReleaseRef) -> Result<ConfigPin, DistError>; // exact entry id and fetch link for save
     pub fn verify_configuration(&self, file: &[u8]) -> Result<VerifiedConfiguration, DistError>;
     pub fn has_signed(&self) -> Result<bool, DistError>; // own head or durable P17 marker; app join guard
 
@@ -584,10 +586,14 @@ binding = [interface: tstr, provider: [publisher: bstr .size 32,
 file = [body: bstr, signature: bstr .size 64]
 ```
 
+`approved` is strictly ascending by pkg `Grant` order, as release `grants` are; `bindings` are strictly ascending by interface text then provider bytes, with at most one binding per interface. Other orders or duplicates are `NotCanonical`.
+
 `grant` is pkg 7.2's encoding. Every base parses as a `Link` whose key
 equals the entry publisher, and is subject to the 4.5 address rule. The
 body is signed under log 4.4's domain. All heads are shortest, lengths
 definite; decode re-encodes and byte-compares body and outer file.
+
+`decode_configuration` enforces the same size and canonical form without checking signature or identity and gives no consent authority; `verify_configuration` remains the only source of signed consent.
 
 `dist` owns `ConfigBody`, `ConfigPin`, `SignedConfiguration`,
 `VerifiedConfiguration` and `PinDifference`. It decodes the canonical CBOR
@@ -602,10 +608,7 @@ to log 4.4, then decodes and checks the rest of the body. `sign_configuration` e
 mutex, dist computes BLAKE3 of the exact encoded body and asks `Confirm::confirm(SignRequest::ConfigSave { identity, id, created_ms, entries, digest })`. A refusal returns `DistError::Refused` without signing. After yes, dist checks the own identity still matches the body and signs only those same bytes through log 4.4 and returns the canonical file; it cannot switch bodies after approval. The app maps this request to its Broker consent window (app 6.3), which displays the digest. Verification has no confirmation.
 A malformed file, bad signature and foreign identity have separate errors.
 
-Each published `ConfigPin` includes a `Link` channel base with the exact
-publisher key and a normal HTTPS URL, signed in the body. It is a location
-hint, never a substitute identity. `fetch_pinned` reads that base through
-4.5 without adding a follow record, verifies the exact entry id, release
+Each published `ConfigPin` takes its `base` from the channel link dist used to fetch that exact release, explicit or derived; `Dist::pin_for(&ReleaseRef)` gives save its entry id and that link. The base is only a location hint because the publisher key is pinned; `fetch_pinned` reads it under the listed policy (5.9) and adds no follow record, verifies the exact entry id, release
 body and package through 5.7, and returns `PinDifference` with the pin,
 `Missing`, `Withdrawn`, `Unavailable` or `Mismatched` as cause. A signed approved grant absent from the fetched release is `Mismatched`, checked only after fetch; it is not a decode-time error. For an exact pin, the host receives the release grants minus signed `approved` as `withhold`, so only approved grants become live. A replacement chosen for any entry makes the whole plan non-exact and sends all entries through normal app consent.
 It never chooses a newer release. A missing pin remains a disabled row in
@@ -613,6 +616,8 @@ the proposed plan with its cause; the participant may cancel or choose an
 available replacement through app 9.7, then confirm the rebuilt whole plan.
 After a successful import, the app calls `follow_derived` for every pinned
 channel using its signed link. Thus 9.5 can offer newer releases.
+
+A configuration does not carry an installed mod's enabled or disabled state; a disabled mod may start enabled in a new home, with only its signed approved grants (accepted limit A3.5).
 
 ### 4.2 Link
 
