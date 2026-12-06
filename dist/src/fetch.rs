@@ -527,7 +527,7 @@ impl Dist {
                     self.refresh_channel(&link.channel())?;
                 }
             } else {
-                self.follow(link)?;
+                self.follow_opened(link)?;
             }
         }
         let info = self

@@ -294,7 +294,7 @@ impl Dist {
             .or_insert_with(|| Self::new_record(false, true, false));
         follow::adopt_base(r, link.base());
         if !derived {
-            follow::note_given(&mut r.given, link.base());
+            follow::note_follow_base(r, link.base(), false);
         }
         r.index = true;
         let learned = follow::add_base(r, link.base());

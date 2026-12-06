@@ -86,6 +86,21 @@ impl World {
 }
 
 #[test]
+fn regress_s400_open_link_does_not_mark_explicit_followed() {
+    // dist 4.4: an installed mod link never grants followed-read authority.
+    let w = world();
+    let b = w.b();
+    let mod_link = Link::new(w.key, &b, Some(&"reading-list".parse().unwrap())).unwrap();
+    w.bob.open_link(&mod_link).unwrap();
+    assert!(w.bob.followed_explicit().unwrap().is_empty());
+    assert!(
+        record(w.bob_home.path(), w.key)
+            .get("explicit_followed")
+            .is_none()
+    );
+}
+
+#[test]
 fn followed_explicit_provenance_and_unfollow() {
     let w = world();
     let key = w.key;
@@ -102,16 +117,15 @@ fn followed_explicit_provenance_and_unfollow() {
     );
     w.bob.unfollow(&key).unwrap();
     assert!(w.bob.followed_explicit().unwrap().is_empty());
-    // A later derived follow can restore the followed flag but cannot restore
-    // the authority cleared by unfollow.
-    let path = w.bob_home.path().join("dist/follows.json");
-    let mut file: serde_json::Value =
-        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    file["channels"][key.to_string()]["followed"] = serde_json::json!(true);
-    drop(w.bob);
-    std::fs::write(&path, file.to_string()).unwrap();
-    let bob = open(w.bob_home.path());
-    assert!(bob.followed_explicit().unwrap().is_empty());
+    // The chosen index keeps the record; a derived re-follow cannot restore
+    // the explicit mark cleared by unfollow.
+    w.bob.follow_derived(&w.link(&a)).unwrap();
+    assert!(w.bob.followed_explicit().unwrap().is_empty());
+    assert!(
+        record(w.bob_home.path(), key)
+            .get("explicit_followed")
+            .is_none()
+    );
 }
 
 #[test]
@@ -133,11 +147,22 @@ fn followed_explicit_selects_marked_current_base_and_legacy_empty_bases() {
     let bob = open(&home);
     assert_eq!(bob.followed_explicit().unwrap(), vec![(key, b.clone())]);
     drop(bob);
+    // A marked base evicted from the current base list cannot grant reach.
+    file["channels"][key.to_string()]["bases"] = serde_json::json!([a]);
+    std::fs::write(&path, file.to_string()).unwrap();
+    let bob = open(&home);
+    assert!(bob.followed_explicit().unwrap().is_empty());
+    drop(bob);
     file["channels"][key.to_string()]["base"] = serde_json::json!(b);
     file["channels"][key.to_string()]["bases"] = serde_json::json!([]);
     std::fs::write(&path, file.to_string()).unwrap();
     let bob = open(&home);
     assert_eq!(bob.followed_explicit().unwrap(), vec![(key, b)]);
+    drop(bob);
+    file["channels"][key.to_string()]["explicit_followed"] = serde_json::json!([]);
+    std::fs::write(&path, file.to_string()).unwrap();
+    let bob = open(&home);
+    assert!(bob.followed_explicit().unwrap().is_empty());
 }
 
 #[test]

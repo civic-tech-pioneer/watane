@@ -143,6 +143,129 @@ impl watane_host::Confirm for MemberApp {
     }
 }
 
+struct WithholdingApp;
+impl watane_host::Confirm for WithholdingApp {
+    fn followed_read(&self) -> Option<std::sync::Arc<dyn watane_host::FollowedReadSource>> {
+        Some(std::sync::Arc::new(MemberSource))
+    }
+    fn install(
+        &self,
+        request: watane_host::InstallRequest,
+    ) -> std::pin::Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
+        let local = request
+            .entries
+            .iter()
+            .find(|entry| entry.slug.as_str() == "followed-reader-holder")
+            .expect("holder in install request")
+            .local
+            .clone();
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                withhold: vec![(local, Grant::FollowedRead)],
+            }
+        })
+    }
+}
+
+struct UnavailableSource;
+impl watane_host::FollowedReadSource for UnavailableSource {
+    fn list(&self) -> Result<Vec<watane_host::FollowedReadRow>, watane_host::FollowedReadError> {
+        Err(watane_host::FollowedReadError::Unavailable)
+    }
+}
+struct MissingOrUnavailableApp(bool);
+impl watane_host::Confirm for MissingOrUnavailableApp {
+    fn followed_read(&self) -> Option<std::sync::Arc<dyn watane_host::FollowedReadSource>> {
+        self.0.then(|| std::sync::Arc::new(UnavailableSource) as _)
+    }
+    fn install(
+        &self,
+        _: watane_host::InstallRequest,
+    ) -> std::pin::Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
+        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+    }
+}
+
+#[test]
+fn followed_read_missing_and_unavailable_source() {
+    for (has_source, expected) in [(false, "no-app"), (true, "unavailable")] {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(
+            home.path(),
+            Mode::Home {
+                app: Some(std::sync::Arc::new(MissingOrUnavailableApp(has_source))),
+            },
+            Limits::default(),
+        )
+        .unwrap();
+        let plan = host
+            .plan(vec![watane_host::Source::Folder(fixture(
+                "followed-reader-holder",
+            ))])
+            .unwrap();
+        let installed = tokio::runtime::Runtime::new()
+            .unwrap()
+            .block_on(host.install(plan, watane_host::Requester::App))
+            .unwrap();
+        let result = host
+            .call(
+                &Caller::Page,
+                &installed[0].local,
+                "api.read",
+                json!({"key":"member","path":"hello.txt"}),
+            )
+            .unwrap();
+        assert!(result.as_str().unwrap().contains(expected), "{result}");
+    }
+}
+
+#[test]
+fn followed_read_absent_grant_has_no_connection() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let address = listener.local_addr().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(
+        home.path(),
+        Mode::Home {
+            app: Some(std::sync::Arc::new(WithholdingApp)),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    host.set_followed_read_test_net(watane_host::FollowedReadTestNet {
+        routes: vec![("member.example".into(), vec![address])],
+        allowed_server: Some(address),
+        root_pem: String::new(),
+    });
+    let plan = host
+        .plan(vec![watane_host::Source::Folder(fixture(
+            "followed-reader-holder",
+        ))])
+        .unwrap();
+    let installed = tokio::runtime::Runtime::new()
+        .unwrap()
+        .block_on(host.install(plan, watane_host::Requester::App))
+        .unwrap();
+    let holder = &installed[0].local;
+    assert_eq!(
+        host.call(
+            &Caller::Page,
+            holder,
+            "api.read",
+            json!({"key":"member","path":"hello.txt"}),
+        )
+        .unwrap_err()
+        .code,
+        CallCode::NotGranted
+    );
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock,
+        "withheld grant must not open a TCP connection"
+    );
+}
+
 #[test]
 fn followed_read_real_https_connection_count() {
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};

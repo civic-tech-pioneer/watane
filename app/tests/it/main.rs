@@ -11,6 +11,7 @@ mod channels;
 mod find;
 mod fixtures;
 mod folder;
+mod followed_read;
 mod gui_isolation;
 mod gui_shell;
 mod identity;

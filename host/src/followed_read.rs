@@ -442,7 +442,7 @@ pub(crate) fn get(
         if remaining.is_zero() {
             return Err("timeout");
         }
-        runtime.block_on(async {
+        let result = runtime.block_on(async {
             tokio::time::timeout(
                 remaining,
                 fetch(
@@ -453,7 +453,11 @@ pub(crate) fn get(
             )
             .await
             .map_err(|_| "timeout")?
-        })
+        });
+        // A timed-out getaddrinfo may still occupy Tokio's blocking pool. Dropping the
+        // runtime would wait for it and hold the mod call past its chain deadline.
+        runtime.shutdown_background();
+        result
     };
     let result = std::thread::spawn(run).join().unwrap_or(Err("failed"));
     match result {
@@ -475,6 +479,35 @@ mod tests {
         );
         for path in ["../x", "%2e%2e/x", "x//y", "/x", "x;y", "x?y"] {
             assert!(checked_path(path).is_err());
+        }
+        for base in [
+            "http://example.org/base/",
+            "https://user@example.org/base/",
+            "https://example.org/base/?q=1",
+            "https://example.org/base/#fragment",
+        ] {
+            assert_eq!(destination(base, "file.txt"), Err("invalid-base"), "{base}");
+        }
+        for base in [
+            "https://127.0.0.1/",
+            "https://[::1]/",
+            "https://a.localhost/",
+        ] {
+            let row = FollowedReadRow {
+                key: "k".into(),
+                base: base.into(),
+            };
+            assert_eq!(
+                get(
+                    &row,
+                    "file.txt",
+                    Instant::now() + std::time::Duration::from_secs(1),
+                    #[cfg(feature = "test-net")]
+                    None
+                ),
+                serde_json::json!({"err":"failed"}),
+                "{base}"
+            );
         }
         for ip in [
             "127.0.0.1",
@@ -601,22 +634,12 @@ mod tests {
             allowed_server: Some(addr),
             root_pem: ca_cert.pem(),
         };
-        assert_eq!(
-            get(
-                &row,
-                "hello.txt",
-                Instant::now() + std::time::Duration::from_secs(5),
-                Some(net.clone())
-            ),
-            serde_json::json!({"ok":{"status":200,"body":[72,105]}})
-        );
-        server.join().unwrap();
         let mixed = FollowedReadTestNet {
             routes: vec![(
                 "member.example".into(),
                 vec![addr, "127.0.0.2:443".parse().unwrap()],
             )],
-            ..net
+            ..net.clone()
         };
         assert_eq!(
             get(
@@ -627,6 +650,16 @@ mod tests {
             ),
             serde_json::json!({"err":"failed"})
         );
+        assert_eq!(
+            get(
+                &row,
+                "hello.txt",
+                Instant::now() + std::time::Duration::from_secs(5),
+                Some(net.clone())
+            ),
+            serde_json::json!({"ok":{"status":200,"body":[72,105]}})
+        );
+        server.join().unwrap();
     }
 }
 

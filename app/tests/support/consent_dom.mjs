@@ -137,6 +137,14 @@ if (process.argv[2] === 's82') {
     target:{name:'Notes',version:'1.0.0',publisher:null},users:[],grant:{short,text:exact}});
   const para = main.children.filter(n => n.tagName === 'p').map(n => n.textContent).find(t => t.includes('mods:eve'));
   assert.ok(para.startsWith(exact), para);
+} else if (process.argv[2] === 'regress_s400_followed_read_new_unchecked') {
+  const grant = {kind:'followed-read', key:'followed-read', new:true, text:'Read public files from web locations you explicitly followed, except compromised channels. Local and private network addresses are blocked. The file names this mod requests can carry your data to those locations. Its requests tell the mod and those hosts whom you follow; the mod may share what it reads.'};
+  await load({kind:'install',mods:[{name:'Reader',version:'1.0.0',local:'reader',publisher:null,uses:[],grants:[grant]}]});
+  assert.ok(main.textContent.includes(`Allow: ${grant.text} · new`));
+  assert.equal(all(main).find(n => n.tagName === 'input').checked, false);
+  expire();
+  await nodes['#approve'].click();
+  assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,withheld:[{local:'reader',key:'followed-read'}],choice:null}});
 } else if (process.argv[2] === 's118') {
   const storage = 'Keep its own data on this device';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
