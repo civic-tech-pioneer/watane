@@ -465,9 +465,15 @@ impl Net {
             // The router and the endpoint are told to stop at once; the wait for
             // the other side's goodbyes is bounded, and what is left of it ends
             // by itself on the runtime.
-            let _ = self.runtime()?.block_on(async {
+            let shutdown = self.runtime()?.block_on(async {
                 tokio::time::timeout(CLOSE_WAIT, current.router.shutdown()).await
             });
+            if shutdown.is_err() {
+                // Router shutdown can be delayed in a protocol handler. Its
+                // deadline must not leave the endpoint's other connections
+                // alive: the router closes them only after those handlers.
+                self.runtime()?.block_on(current.router.endpoint().close());
+            }
             // Give the store a separate budget to release redb's exclusive lock.
             // If it runs out, the next open still reports its own result.
             let store = current.store.clone();

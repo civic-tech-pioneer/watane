@@ -293,6 +293,7 @@ fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
     );
     let b = node(MemHoldings::empty(), Some(quick()));
     pair_into(&a, &b, Role::Full);
+    let b_events = b.net.events();
     let lists = [
         vec!["http://127.0.0.1:1/".parse().unwrap()],
         vec!["http://127.0.0.1:2/".parse().unwrap()],
@@ -305,6 +306,13 @@ fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
             })
             .unwrap_or_else(|e| panic!("rebuild {i}: {e:?}"));
     }
+    // The pair's old kept link closes asynchronously during the rebuilds.
+    // Wait for that transition before testing a call to the new address;
+    // otherwise a one-second hello can spend its whole budget on the old link.
+    assert!(
+        (0..20).any(|_| matches!(b_events.recv_timeout(Duration::from_secs(1)), Ok(Event::PeerDown(k)) if k == a.key)),
+        "b did not observe a's old link closing"
+    );
     b.net.add_addrs(&a.key, &a.net.addrs());
     b.net.hello(&a.key).unwrap();
 }

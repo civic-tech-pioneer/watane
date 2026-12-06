@@ -385,7 +385,9 @@ fn ac6_holder_returns_while_refresh_waits_on_host_dist_f_58() {
     // `store_package` and `package_file` each return within a second while a refresh waits on a
     // host that answers late.
     for _ in 0..7 {
-        assert!(rx.recv_timeout(Duration::from_secs(1)).unwrap() < Duration::from_secs(1));
+        // The channel wait includes time before the worker is scheduled on a busy CI
+        // machine. The elapsed value measures only the holder call under test.
+        assert!(rx.recv_timeout(Duration::from_secs(30)).unwrap() < Duration::from_secs(1));
     }
     holder_thread.join().unwrap();
     release_tx.send(()).unwrap();
