@@ -920,6 +920,16 @@ fn end_prose_in_rerun(errors: &mut [Problem], next: &mut Option<String>, rerun: 
     }
 }
 
+/// A `mod.provider_missing` fix ends in the command's own rerun (TECHNICAL 2.2, 2.4).
+fn provider_missing_in_rerun(mut error: Problem, rerun: &str) -> Problem {
+    if error.code == crate::outcome::Code::ModProviderMissing
+        && let Some(fix) = error.fix.take()
+    {
+        error.fix = Some(format!("{fix}, then run: {rerun}"));
+    }
+    error
+}
+
 fn failed_test_next(errors: &[Problem], command: &str, args: &str) -> String {
     errors
         .first()
@@ -1145,7 +1155,12 @@ fn install(dir: &Path, home: Option<PathBuf>, wait: Option<u64>, args: &str) -> 
         }
         outcome.warnings.append(&mut tested.warnings);
         let folders: Vec<_> = deps::local_order(&dir)
-            .map_err(|e| vec![e])?
+            .map_err(|e| {
+                vec![provider_missing_in_rerun(
+                    e,
+                    &rerun(&home_arg(given, &home), wait),
+                )]
+            })?
             .into_iter()
             .filter(|p| !is_cached_provider(p))
             .collect();
@@ -1345,17 +1360,6 @@ fn publish(
     let home_given = home.is_some();
     let result = (|| {
         let providers = watane_pkg::Deps::read(dir).map_err(check::mod_problems)?;
-        // The local providers to publish first, deepest first, then `dir` (TECHNICAL 9.7 step 1).
-        let has_local = providers.iter().any(|(_, publisher)| publisher.is_none());
-        let order: Vec<PathBuf> = if has_local {
-            deps::local_order(dir)
-                .map_err(|e| vec![e])?
-                .into_iter()
-                .filter(|p| !is_cached_provider(p))
-                .collect()
-        } else {
-            Vec::new()
-        };
         let rerun_for = |home: &str, wait: Option<u64>| {
             let mut rerun = format!("watane-dev publish --json --dir {}{home}", quote(dir));
             if push {
@@ -1371,6 +1375,20 @@ fn publish(
                 rerun.push_str(&format!(" --wait {wait}"));
             }
             rerun
+        };
+        // The local providers to publish first, deepest first, then `dir` (TECHNICAL 9.7 step 1).
+        let has_local = providers.iter().any(|(_, publisher)| publisher.is_none());
+        let order: Vec<PathBuf> = if has_local {
+            let given_home = home.as_ref().map_or_else(String::new, |h| {
+                home_arg(true, &resolved_path(h).unwrap_or_else(|_| h.clone()))
+            });
+            deps::local_order(dir)
+                .map_err(|e| vec![provider_missing_in_rerun(e, &rerun_for(&given_home, wait))])?
+                .into_iter()
+                .filter(|p| !is_cached_provider(p))
+                .collect()
+        } else {
+            Vec::new()
         };
         let (home, client) = app_client(&mut outcome, home, &rerun_for, wait)?;
         let rerun = rerun_for(&home_arg(home_given, &home), wait);
