@@ -17,7 +17,8 @@ mod issuer;
 use crate::support::GUI;
 use crate::support::driver::App;
 use crate::support::journey::{
-    TIMEOUT, approve, begin_install, copy_dir, deny, fixture, installed, invoke, open, until,
+    TIMEOUT, active_mods, approve, begin_install, copy_dir, deny, fixture, installed, invoke, open,
+    until,
 };
 use crate::support::manage::host_fixture;
 use serde_json::{Value, json};
@@ -352,7 +353,12 @@ impl Claude {
         );
     }
     fn consents(&self) -> Value {
-        let text = fs::read_to_string(self.home.path().join("installed.json")).unwrap();
+        // The catalog sits beside the active generation's mods (S404).
+        let catalog = active_mods(self.home.path())
+            .parent()
+            .unwrap()
+            .join("installed.json");
+        let text = fs::read_to_string(catalog).unwrap();
         let all: Value = serde_json::from_str(&text).unwrap();
         let m = all["mods"]
             .as_array()
