@@ -150,6 +150,8 @@ impl Host {
     pub async fn install_existing_configuration(&self, plan: Plan) -> Result<Vec<InstalledMod>, HostError>;
     pub fn mods(&self) -> Vec<InstalledMod>;                       // sorted by local name
     pub fn get(&self, local: &LocalName) -> Option<InstalledMod>;
+    /// Read the checked mod from its active catalog tree under the catalog mutex (4.3).
+    pub fn read_installed_mod(&self, local: &LocalName) -> Result<Mod, HostError>;
     pub fn enable(&self, local: &LocalName) -> Result<(), HostError>;
     pub fn disable(&self, local: &LocalName) -> Result<(), HostError>;
     pub fn remove(&self, local: &LocalName, delete_data: bool) -> Result<(), HostError>;
@@ -722,6 +724,8 @@ A plan with `missing` entries is valid for app 9.4 provider resolution, but cann
 
 The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. For a normal answer the digest excludes withheld choices, which arrive in `Answer::Approve`. For initial configuration import, `Plan::initial_digest(withhold)` is BLAKE3 of the plan digest followed by deterministic CBOR of each withheld pair `[local: tstr, grant: pkg 7.2 grant]`, sorted bytewise by the encoded pair; it binds the exact signed approved set. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` uses each grant's `Grant::optional_mark()` key (pkg 4.2) and is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
 
+Accepted S404 risk: the app echoes the host's digest, so this check adds no independent guarantee beyond the generation check while host forms the view and plan from one `Plan`. S405's one-shot import must derive its digest in app from the verified signed configuration rather than echoing a host-supplied value. A local program of the same OS user that deletes `catalog.current` can make open re-migrate legacy files; this is within spec/TECHNICAL 6's local-home-control limit.
+
 ### 4.3 Install
 
 `Host::install(plan, requester)`:
@@ -821,8 +825,10 @@ bind field (section 11), so `/api/install` can never pass one.
    `to` whose slug is `provider.slug`, whose identity differs from the
    pinned identity of `provider`, and that is installed or a source of the
    plan (so a pick always takes effect in the install that confirms it); at
-   most one given bind per consumer and `provider`; else `bad_request`
-   naming the bind.
+   most one given bind per consumer and `provider`. Two different `to`
+   selections for that same pair return `plan_conflict`; a repeated identical
+   bind or another invalid bind returns `bad_request` naming the bind. Different
+   consumers may pick different providers for the same pinned `Provider`.
 2. The binds of an entry are the given binds for its identity, then the
    binds of the installed mod with that identity (an update keeps its
    picks), one per `provider`, given ones first. A bind whose `provider` is
@@ -3558,7 +3564,7 @@ folder patterns also in their nested form (`//<root>/**/.git/**`,
 `//<root>/**/.husky/**`), so a workspace added with `--add-dir` and a nested
 `sub/.git` are covered (section 18, Q49, option (a), decided by S103's foreman).
 
-Accepted limit (A3.2): a revoke committed while an install stages may be lost at the catalog pointer swap; this thread race predates S403 and is left to S404.
+S404 closes A3.2: install holds the catalog mutex through staging and checks the revision again immediately before the pointer rename. A revoke cannot commit between that check and the catalog swap.
 
 **Protected reads** (S63; Q42 closed by S220; Q41: the third rule resolves symlinks). A file in the participant's home folder is as
 readable to `claude` as to the participant, and the mod that consumes the

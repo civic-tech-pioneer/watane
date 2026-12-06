@@ -352,6 +352,11 @@ fn ac6_the_settings_hold_the_protected_paths_the_protected_reads_and_no_unsandbo
         "folders",
         "folders/**",
         "installed.json",
+        "generations",
+        "generations/**",
+        "staging",
+        "staging/**",
+        "catalog.current",
         "toolsets.json",
     ]
     .iter()

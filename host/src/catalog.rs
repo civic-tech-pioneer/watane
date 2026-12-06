@@ -371,6 +371,12 @@ fn invalid(input: &Path, reason: impl ToString) -> HostError {
 
 fn catalog_root(home: &Path) -> Result<PathBuf, HostError> {
     let pointer_path = home.join("catalog.current");
+    if fs::symlink_metadata(&pointer_path).is_ok_and(|meta| meta.file_type().is_symlink()) {
+        return Err(HostError::BadHome {
+            path: home.to_path_buf(),
+            reason: "catalog.current is a link".into(),
+        });
+    }
     let pointer = match read_pointer(&pointer_path) {
         Ok(pointer) => pointer,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(home.to_path_buf()),
@@ -601,7 +607,8 @@ impl Catalog {
             }
             let current = root.join("mods").join(r.local.as_ref());
             let old = current.with_extension("old");
-            if old.is_dir()
+            if root == home
+                && old.is_dir()
                 && watane_pkg::pack(&current, r.release.is_some())
                     .map(|p| p.id())
                     .ok()
@@ -902,6 +909,25 @@ impl Catalog {
             next.push(installed.clone());
         }
         for (index, pick) in binds.iter().enumerate() {
+            if let Some(previous) = binds[..index]
+                .iter()
+                .find(|other| other.consumer == pick.consumer && other.provider == pick.provider)
+                && previous.to != pick.to
+            {
+                return Err(HostError::PlanConflict {
+                    consumer: next
+                        .iter()
+                        .find(|mod_| mod_.identity == pick.consumer)
+                        .map(|mod_| mod_.local.clone())
+                        .ok_or_else(|| {
+                            HostError::BadRequest(format!("unknown consumer: {}", pick.consumer))
+                        })?,
+                    reason: format!(
+                        "{} selects both {} and {} for {}",
+                        pick.consumer, previous.to, pick.to, pick.provider
+                    ),
+                });
+            }
             let consumer = next.iter().find(|m| m.identity == pick.consumer);
             let valid = consumer.is_some_and(|m| declares(m, &pick.provider))
                 && parse_identity(&pick.to).is_some_and(|p| p.slug == pick.provider.slug)
@@ -968,40 +994,6 @@ impl Catalog {
             }
         }
         let missing = bind(&mut next, &worlds, &seen, harness, preview, true)?;
-        let mut selections: BTreeMap<Provider, (LocalName, LocalName)> = BTreeMap::new();
-        for consumer in &next {
-            for link in &consumer.links {
-                let Some(selected) = &link.provider else {
-                    continue;
-                };
-                let Some(required) = consumer.grants.iter().find_map(|grant| match &grant.grant {
-                    Grant::Call {
-                        interface,
-                        provider,
-                    }
-                    | Grant::Subscribe {
-                        interface,
-                        provider,
-                    } if interface == &link.interface => Some(provider),
-                    _ => None,
-                }) else {
-                    continue;
-                };
-                if let Some((other_consumer, other_selected)) = selections.get(required) {
-                    if other_selected != selected {
-                        return Err(HostError::PlanConflict {
-                            consumer: consumer.local.clone(),
-                            reason: format!(
-                                "{} selects {other_selected}, but {} selects {selected} for {required}",
-                                other_consumer, consumer.local
-                            ),
-                        });
-                    }
-                } else {
-                    selections.insert(required.clone(), (consumer.local.clone(), selected.clone()));
-                }
-            }
-        }
         let order = provider_order(&next, &worlds)?;
         next.sort_by_key(|m| {
             order

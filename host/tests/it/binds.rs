@@ -172,7 +172,7 @@ fn s404_conflicting_selected_provider_refuses_whole_plan() {
     let host = home(dir.path(), Arc::default());
     let first = r.bind();
     let second = Bind {
-        consumer: format!("{}/recs", r.k3.identity().unwrap()),
+        consumer: first.consumer.clone(),
         provider: first.provider.clone(),
         to: format!("{}/shelf", r.k2.identity().unwrap()),
     };
@@ -190,6 +190,26 @@ fn s404_conflicting_selected_provider_refuses_whole_plan() {
     assert_eq!(error.code(), "plan_conflict");
     assert!(error.to_string().contains("shelf"));
     assert!(host.mods().is_empty());
+}
+#[tokio::test]
+async fn two_consumers_may_pick_different_providers() {
+    let r = Releases::new();
+    let dir = tempfile::tempdir().unwrap();
+    let host = home(dir.path(), Arc::default());
+    let plan = host
+        .plan_with(vec![r.recs(), r.shelf()], vec![r.bind()])
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let second = Bind {
+        consumer: format!("{}/recs", r.k3.identity().unwrap()),
+        provider: r.bind().provider,
+        to: format!("{}/shelf", r.k2.identity().unwrap()),
+    };
+    host.plan_with(
+        vec![r.source(&r.k3, &r.recs), r.source(&r.k2, &fixture("shelf"))],
+        vec![second],
+    )
+    .unwrap();
 }
 #[tokio::test]
 // HOST-F-43

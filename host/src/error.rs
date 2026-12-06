@@ -56,7 +56,7 @@ pub enum HostError {
     PortInUse(u16),
     #[error("host is already serving")]
     AlreadyServing,
-    #[error("plan no longer matches the catalog")]
+    #[error("The plan changed. Review it and try installing again.")]
     StalePlan,
     #[error("conflicting provider binding for {consumer}: {reason}")]
     PlanConflict {

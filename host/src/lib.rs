@@ -450,6 +450,7 @@ impl Host {
                 .await
             {
                 Ok(Answer::Approve { digest, withhold }) if digest == plan.digest() => withhold,
+                Ok(Answer::Approve { .. }) => return Err(HostError::StalePlan),
                 _ => return Err(HostError::Refused("install was not approved".into())),
             }
         } else {
@@ -558,6 +559,21 @@ impl Host {
     }
     pub fn get(&self, local: &LocalName) -> Option<InstalledMod> {
         self.mods().into_iter().find(|m| &m.local == local)
+    }
+    /// Read a checked installed mod from the current catalog tree while the catalog is stable.
+    pub fn read_installed_mod(&self, local: &LocalName) -> Result<watane_pkg::Mod, HostError> {
+        let catalog = self
+            .catalog
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        if !catalog.mods.iter().any(|m| &m.local == local) {
+            return Err(HostError::NoSuchMod(local.to_string()));
+        }
+        let path = catalog::mods_root(self.home())?.join(local.as_ref());
+        watane_pkg::Mod::read(&path).map_err(|error| HostError::InvalidMod {
+            input: path.display().to_string(),
+            reason: error.to_string(),
+        })
     }
     /// Changes the whole catalog in one write: nothing changes if `change` fails.
     fn change_catalog(
@@ -812,7 +828,6 @@ impl Host {
         self.catalog_written();
         // Package trees in committed generations are immutable. The next install
         // omits this row; a former tree is collected after a later pointer swap.
-        let folder = Ok(());
         let picked = if delete_data {
             binding.as_ref().map_or(Ok(()), |binding| {
                 picked_folder::FolderStore::new(self.home())
@@ -833,12 +848,7 @@ impl Host {
                 Ok(())
             })?;
         }
-        folder
-            .and(data)
-            .and(rewritten)
-            .and(scratch)
-            .and(sessions)
-            .and(picked)
+        data.and(rewritten).and(scratch).and(sessions).and(picked)
     }
 }
 impl Drop for Host {

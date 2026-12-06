@@ -463,7 +463,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   under the firing reads `none`. When `notes` is
   removed and a local mod is installed under the local name `notes` and given
   a consent for `F`, then `z`'s fired timer still asks with `origin` `z`.
-- **S63 Protected reads** (HOST-F-74). The protected watane-home set includes the active `generations/` catalog, `catalog.current`, `staging/`, `configurations/`, legacy `mods/` and `installed.json`, in both spellings of a linked home. A launch with `allow`
+- **S63 Protected reads** (HOST-F-74). The protected watane-home set includes the active `generations/` catalog, `catalog.current`, `staging/`, `configurations/` and legacy `installed.json`, in both spellings of a linked home. A launch with `allow`
   `Read(//<home>/app/accounts/openai.json)`, `Read(~/.claude/**)` or
   `Read(../x)` fails `bad-launch {field: "allow"}`; `Read(src/**)` passes.
   The `--settings=` file that `fake-claude` records holds the deny rules

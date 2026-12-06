@@ -26,8 +26,91 @@ fn catalog(home: &Path) -> Value {
 }
 
 #[tokio::test]
+async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use watane_host::{Answer, Confirm, InstallRequest, Mode, Requester, Source};
+    #[derive(Default)]
+    struct Capture(Mutex<Vec<InstallRequest>>);
+    impl Confirm for Capture {
+        fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+            let digest = request.digest;
+            self.0.lock().unwrap().push(request);
+            Box::pin(async move {
+                Answer::Approve {
+                    digest,
+                    withhold: vec![],
+                }
+            })
+        }
+    }
+    let home = tempfile::tempdir().unwrap();
+    let capture = Arc::new(Capture::default());
+    let host = Host::open(
+        home.path(),
+        Mode::Home {
+            app: Some(capture.clone()),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s404-a", "s404-b", "s404-c", "s404-d"]
+                .into_iter()
+                .map(|slug| Source::Folder(fixture(slug)))
+                .collect(),
+        )
+        .unwrap();
+    assert!(plan.missing().is_empty());
+    assert_eq!(plan.entries().len(), 4);
+    assert_eq!(
+        plan.entries()
+            .iter()
+            .filter(|entry| entry.slug.as_str() == "s404-d")
+            .count(),
+        1
+    );
+    let edges: Vec<_> = plan
+        .entries()
+        .iter()
+        .flat_map(|entry| &entry.edges)
+        .map(|edge| {
+            (
+                edge.consumer.to_string(),
+                edge.selected.to_string(),
+                edge.interface.to_string(),
+                edge.required.slug.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(edges.len(), 4);
+    for (consumer, provider) in [
+        ("s404-a", "s404-b"),
+        ("s404-a", "s404-c"),
+        ("s404-b", "s404-d"),
+        ("s404-c", "s404-d"),
+    ] {
+        assert!(
+            edges
+                .iter()
+                .any(|(from, to, interface, required)| from == consumer
+                    && to == provider
+                    && interface == &format!("mods:{provider}/api@0.1.0")
+                    && required == provider)
+        );
+    }
+    host.install(plan, Requester::App).await.unwrap();
+    let requests = capture.0.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].entries.len(), 4);
+    assert_eq!(host.mods().len(), 4);
+}
+
+#[tokio::test]
 async fn s404_changed_digest_after_confirmation_installs_nothing() {
-    use std::{pin::Pin, sync::Arc};
+    use std::pin::Pin;
+    use std::sync::Arc;
     use watane_host::{Answer, Confirm, InstallRequest, Mode, Requester, Source};
     struct WrongDigest;
     impl Confirm for WrongDigest {
@@ -53,10 +136,54 @@ async fn s404_changed_digest_after_confirmation_installs_nothing() {
     assert_ne!(plan.digest(), [0; 32]);
     assert_eq!(
         host.install(plan, Requester::App).await.unwrap_err().code(),
-        "refused"
+        "stale_plan"
     );
     assert!(host.mods().is_empty());
     assert!(!home.path().join("catalog.current").exists());
+}
+
+#[test]
+fn s404_digest_binds_plan_content_and_revision() {
+    use watane_host::{Mode, Source};
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let counter = || host.plan(vec![Source::Folder(fixture("counter"))]).unwrap();
+    let first = counter().digest();
+    assert_eq!(first, counter().digest());
+    assert_ne!(
+        first,
+        host.plan(vec![Source::Folder(fixture("hello"))])
+            .unwrap()
+            .digest()
+    );
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    assert_ne!(first, counter().digest());
+}
+
+#[test]
+fn s404_only_active_generation_remains_after_two_installs() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    host.install_folders(&[fixture("hello")], 0).unwrap();
+    assert_eq!(
+        fs::read_dir(home.path().join("generations"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert_eq!(host.mods().len(), 2);
+}
+
+#[test]
+fn s404_bad_catalog_pointer_fails_closed() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    drop(host);
+    fs::write(home.path().join("catalog.current"), "../outside\n").unwrap();
+    let error = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap_err();
+    assert_eq!(error.code(), "bad_home");
 }
 
 #[test]
@@ -140,6 +267,12 @@ async fn s404_late_stage_failure_leaves_every_mod_uninstalled() {
     assert!(error.to_string().contains("hello"));
     assert!(host.mods().is_empty());
     assert!(!home.path().join("catalog.current").exists());
+    assert_eq!(
+        fs::read_dir(home.path().join("generations"))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]
