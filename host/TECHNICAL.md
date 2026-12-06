@@ -518,8 +518,7 @@ do not continue doing host work in a forked copy of the process.
 2. If no entry other than `lock` exists, create `home.json` for `mode`.
    Else read `home.json`; a missing or unknown file is `bad_home`; another
    mode is `mode_mismatch`.
-3. No `catalog.current` and no legacy `installed.json` means an empty catalog at revision 0; no package generation exists until the first install. No pointer while `generations/` holds a tree is `bad_home`.
-3. For a home created before the whole-plan build, migrate `installed.json` and its
+3. No pointer and no legacy `installed.json`: discard every `generations/` tree (an uncommitted first install); the catalog is empty at revision 0. For a home created before the whole-plan build, migrate `installed.json` and its
    `mods/` tree once into `generations/<tree-id>/`, then write and sync
    `catalog.current`. On every open read only the generation named by the
    pointer, validate its `installed.json` and package files, discard any
