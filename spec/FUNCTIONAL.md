@@ -41,6 +41,8 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 | release | A statement in a channel that publishes one package. |
 | mod repository | A public git repository with the source of one mod. The mod names it. |
 | index | A channel that lists mods, also of other participants, and that a participant chose to search. |
+| auditor | A channel that the participant chose to trust to state that a release is safe to update to. It can be any channel, the publisher's own included: it is only a signature, and the participant judges whether it warrants trust. |
+| configuration | A list of installed releases with the grants that the participant approved for each and the providers each is bound to, signed with the participant's identity. |
 | own machine | A machine of the participant, paired with the home that holds the identity. It holds no identity of its own. (step 8) |
 | full machine | An own machine that keeps everything that any own machine holds. (step 8) |
 | house style | Drift: the one look that the app and a new mod share, with its colours for a light and a dark theme, its type, its shapes and its rules. |
@@ -76,7 +78,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 ### 2.3 Install (step 2)
 
 - **F-INST-1** Before an install, watane shows a plan: the mod, its publisher or "local", the grants it asks for, and the provider mods it needs.
-- **F-INST-2** watane installs a mod only after the participant approves the plan, and only with the approved grants. The participant can withhold each grant.
+- **F-INST-2** watane installs a mod only after the participant approves the plan, or after the participant signed a configuration that lists that release with those grants (F-CONF-2), and only with the approved grants. The participant can withhold each grant.
 - **F-INST-3** A mod that was made on this device installs without a signature. watane marks it as local.
 - **F-INST-4** watane installs the provider mods of a mod first.
 - **F-INST-5** The participant can open, disable, enable and remove each mod, and withdraw each grant at any time. A removal asks whether to delete the data of the mod.
@@ -86,6 +88,11 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-INST-9** A mod manages mods only with the grant to manage them. With it, the mod sees the installed mods, their grants and how they connect. (step 10)
 - **F-INST-10** A managing mod can make things do less on its own: disable a mod, withdraw a grant, close a page. (step 10)
 - **F-INST-11** A managing mod only asks for anything more: an install, an update, a grant, a pick of a provider, or a removal that deletes data. The participant decides each request in the consent view, as if they had started it in the app. A managing mod never signs, never answers a consent and never reaches the identity. (step 10)
+- **F-INST-12** watane should install the mods of one plan together or not at all: when one of them cannot be installed, it installs none of them and names the cause. A half-installed chain of mods is what the participant decided against (F-INST-13). (inferred)
+- **F-INST-13** The plan shows the whole change before the participant decides: each mod, the providers it needs, and each grant between them. The participant decides the plan as one: approving it installs every mod in it, with each grant that the participant did not withhold (F-INST-2, F-INST-16). The participant can only judge a chain of mods from the whole of it. The app may show the plan as a graph of the mods and the grants between them.
+- **F-INST-14** A change to how an update that asks for no new grant arrives should come as a setting that the participant makes, for each mod or each publisher (assumed), not as a new default: installing such an update without a question (F-INST-7) suits many mods. One choice of that setting can be to install without a question only when an auditor of the participant signed the release as safe. Until the setting exists, F-INST-7 stays as it is. (V5, V6)
+- **F-INST-15** When the app starts, it should check the followed channels for updates and offer each update that it does not install without a question, so that a participant who starts from a known configuration sees what is newer.
+- **F-INST-16** A mod can mark a grant that it asks for as optional (inferred). When the participant withholds a grant that is not optional, the plan gives feedback that the mod can fail to work as the participant wants or as its maker intended, and names each mod in the plan that the withheld grant stops from working. Withholding an optional grant gives no such feedback.
 
 ### 2.4 App (step 2)
 
@@ -104,7 +111,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-AGENT-1** The participant defines toolsets. An agent reaches only the calls of its toolset.
 - **F-AGENT-2** An agent uses a toolset only with a token. The host gives a token only when the participant asks for one, or when the participant consents to a toolset for a client mod (an agent's handle; step 11, agentic-harness 6 and 8), and the participant can end it.
 - **F-AGENT-3** Each tool has a name that identifies its mod, so no mod can hide or replace a tool of another mod.
-- **F-AGENT-4** **The confirmation floor.** No agent, tool or command installs a mod, approves a grant, or signs a statement without the confirmation of the participant in the app.
+- **F-AGENT-4** **The confirmation floor.** No agent, tool or command installs a mod, approves a grant, or signs a statement without the confirmation of the participant in the app. A configuration that the participant signed after a confirmation in the app counts as that confirmation for the installs and grants it lists (F-CONF-2).
 - **F-AGENT-5** With the participant's consent, a mod can run agent sessions on the participant's own Claude or ChatGPT subscription. watane holds no key of its own and runs no service for it. (agent layer)
 - **F-AGENT-6** An agent session is private to the client that started it. The client may publish what it chooses.
 - **F-AGENT-7** The participant decides, for each client mod, the folders, the plan and the toolsets its agents may use, sees them, and withdraws each one.
@@ -121,6 +128,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-PUB-6** The participant can follow a channel from a link. watane keeps a followed channel up to date and verifies each statement.
 - **F-PUB-7** If two validly signed statements of one channel cannot both be in it (two at the same position, or two that follow the same statement), watane marks the channel as compromised and stops updates from it.
 - **F-PUB-8** The maker tools push the site to a GitHub repository of the maker and each mod to its own GitHub repository, with the maker's own git login. The link reads the site from the repository's raw URL by default; GitHub Pages or any other static host also works. (step 6)
+- **F-PUB-9** When the participant publishes a mod whose providers on this device have no release, watane publishes those providers first, each before the mods that depend on it, and the participant confirms each release as today (F-AGENT-4). One confirmation for the whole publish is for later.
 
 ### 2.7 Find (step 4)
 
@@ -174,6 +182,14 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-VAULT-2** A mod that needs a credential to reach a service should reach it through a gateway mod: the gateway adds the credential, and the calling mod does not read it.
 - **F-VAULT-4** A mod can state a request scope for each interface that it calls. watane shows the scope, as the mod's text and set apart from the app's own, with the call grant at install and in the manager; the participant grants or withholds the two together. The provider reads, for each call, the scope that the participant approved for that caller and that provider, and nothing else; a caller with no approved scope gives none. A changed scope is a new grant (F-INST-7), and picking another provider (F-BUILD-3) asks again. A provider that the participant granted is trusted to honour the scope: watane does not check it.
 - **F-VAULT-5** A mod can be granted the host's environment variables whose names start with a stated prefix, such as `WATANE_VAULT_` for a vault. A prefix is capital letters, digits and `_`, at least three characters before a final `_`. The mod never gets a variable that the host itself uses (its own `WATANE_` settings outside that prefix, and the variables of a Claude Code start). watane shows the names that match at install. A preview gets fixture variables only, never the host's environment.
+
+### 2.14 Saved configuration (serves V1, V5)
+
+- **F-CONF-1** The participant can save the installed published mods as a configuration: the release of each mod, the grants that the participant approved for it, and the provider that each mod is bound to. watane signs the configuration with the identity after a confirmation in the app.
+- **F-CONF-2** When the participant starts a home from a configuration that the identity of that home signed, watane installs its releases with its grants and bindings without a further confirmation.
+- **F-CONF-3** watane treats a configuration as consent only when its signature verifies against the identity of the home: an unsigned file is too easy to change. For a configuration that does not verify, and for each part of one that differs from what watane can install (a release it cannot fetch or verify, a grant that a release no longer asks for or a new one it asks for), watane shows a plan in the consent view (inferred).
+- **F-CONF-4** A home started from a configuration should install the pinned releases, not newer ones, so that it starts from the state that the participant knew to be safe; updates then follow F-INST-7, F-INST-14 and F-INST-15. (inferred)
+- **F-CONF-5** A configuration can also hold local mods, which have no release. The first build that delivers F-CONF-1 may hold published mods only; its format should leave room for local mods, which a later build adds.
 
 ## 3. Journeys
 
@@ -299,7 +315,8 @@ withdraws the folder consent, and Notes' next session there asks again.
 
 These are not in the first version (see `VISION.md`):
 
-- audits, auditors and trust policies;
+- audits other than an auditor's statement that a release is safe to update
+  to (F-INST-14), and trust policies;
 - a tool grant for each agent, a confirmation setting for each tool, and a
   record of tool calls;
 - direct transfer between friends and strangers, and helper services (`PEERS.md` 10);

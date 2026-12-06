@@ -2,6 +2,33 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-06: plans approved whole, publishing with providers, signed configurations, audited updates
+
+The human, on a publish that needs several statements: "How it is viewed is indeed separate. My ideal would be a visualization of the graph of mods, their dependencies, and their required grants between them that you can as a batch accept. After all, it's usually not that useful if you want to install some top-level app and it has a requirement that you install a whole bunch of other apps, but ultimately fail to grant one mandatory thing that makes the whole app chain impossible. So regardless of how we provide the overview, I do think it's important to be able to understand the totality of the required change and accept that as a whole, or not."
+
+The human, earlier in the same conversation: "every mod should be able to declare its dependencies. And we need to be able to resolve those dependencies and install them in reverse topological order." and "we ought to be able to save our configuration and start the app from that saved configuration. If I want to just start with the previous configuration, I should not have to reinstall every app and re-approve every grant." and "we start from a safe configuration and then get offered updated releases at startup time."
+
+The human, on a saved configuration: "Yes, I want this. And indeed, a signature is a requirement in order to be counted as consent; otherwise, it's too easy to manipulate a config file."
+
+The human, on updates: "Yes, automatic installation should be possible when no new grants are required, but I do want there to be a kind of safeguard in place that the upgrade is a safe one. That the logic has not been manipulated in bad ways. But that builds on top of the trust system and signatures. So, if it is signed as safe by a trusted channel, then indeed we can consider it safe to upgrade."
+
+The human's answers to the open points: on withholding, "Yes. No warnings for optionally demanded grants. With some kind of feedback when leaving out a required grant that the app may not operate as desired by the user or intended by the developer."; on a publisher as its own auditor, "Yes. In the end it is just a signature. It is up to the consumer whether they feel that the signature warrants trust in the release."; on local mods in a configuration, "Fine to start with public mods. But local mods are a definite requirement, so we should build for extensibility there."; on updates, "if we change the behavior at all, I'd prefer it to be a configuration option per mod or mod provider or so (e.g. auto-update). I'd prefer to not make changes until we introduce that option, because what's currently there is also a desirable behavior in many cases"
+
+- terms auditor (any channel, the publisher's own included: said, with the human's reason), configuration added (said)
+- F-INST-12 added (should, inferred): installing a plan all or none follows from "accept that as a whole, or not"; the human said nothing about failed installs
+- F-INST-13 added (decided, said: "important to be able to understand the totality of the required change and accept that as a whole, or not"); the graph view is may ("My ideal would be", "How it is viewed is indeed separate")
+- F-INST-14 added (should, said "I'd prefer"): a change to updates comes as a setting; granularity assumed ("per mod or mod provider or so"); the auditor condition is one choice of it; F-INST-7 and APP-F-39 are unchanged ("I'd prefer to not make changes until we introduce that option")
+- F-INST-15 added (should, said "we start from a safe configuration and then get offered updated releases at startup time")
+- F-INST-16 added (said, option c): withholding stays; feedback for a withheld required grant ("some kind of feedback": the form is open); the optional mark on a grant is inferred from "optionally demanded grants"
+- F-PUB-9 added: dependencies first (said: "resolve those dependencies and install them in reverse topological order"); each release keeps its own confirmation, and one confirmation for the whole publish is later. The human, asked about the dist VISION line: "I really have trouble to through all of these details right now. I just want to get something simple working here." So the dist VISION stays unchanged.
+- F-CONF-1, F-CONF-2 added (said: "Yes, I want this"); F-CONF-3 signature as the condition of consent (said), the plan for differing parts inferred; F-CONF-4 pinned releases (should, inferred); F-CONF-5 local mods (said: "a definite requirement"), room in the format should ("we should build for extensibility there")
+- F-INST-2, F-AGENT-4 widened: a signed configuration counts as the confirmation (said)
+- spec/TECHNICAL 6 confirmation floor row: the configuration check (inferred)
+- dev DEV-F-54 replaces DEV-F-36
+- retired: DEV-F-36 (replaced, see the line above)
+- Later: audits narrowed to those other than F-INST-14
+- deferred: F-INST-12 to F-INST-16, F-PUB-9, DEV-F-54, F-CONF-1 to F-CONF-4 in spec/TECHNICAL 9, Not designed yet
+
 ## 2026-12-05: watane stays a thin layer; mods do the work
 
 Asked whether stage-5 sharing (signing, publishing and verifying shared batches) is done by the attitudes mod on watane's general capabilities rather than by watane itself, the human answered, and stated it as a general preference: "Yes. Watane should stay a thin layer between the OS and the mods. The mods should do the work whenever possible"
