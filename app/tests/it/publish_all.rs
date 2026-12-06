@@ -287,6 +287,7 @@ async fn ac5_framing_refusals_ask_and_publish_nothing() {
     past[..8].copy_from_slice(&(a.len() as u64 + 1).to_be_bytes());
     let mut huge = good.clone();
     huge[..8].copy_from_slice(&u64::MAX.to_be_bytes());
+    let huge_again = huge.clone();
     let many = order(&vec![vec![1u8]; 34]);
     let cases = [
         ("wrong type", "application/octet-stream", good.clone(), None),
@@ -306,6 +307,10 @@ async fn ac5_framing_refusals_ask_and_publish_nothing() {
         assert_eq!(status, 400, "{name}: {answer}");
         assert_eq!(answer["error"]["code"], "bad_request", "{name}");
     }
+    // A length over `MAX_PACKAGE_BYTES` is refused as such, before the bytes are counted.
+    let (_, _, answer) = send(Some(Arc::clone(&dist)), "POST", ORDER, huge_again, None).await;
+    let message = answer["error"]["message"].as_str().unwrap();
+    assert!(message.contains("has length"), "{message}");
     assert!(confirm.kinds().is_empty());
     assert!(
         releases(&dist).await["releases"]
