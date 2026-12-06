@@ -955,3 +955,45 @@ fn s402_failing_provider_pipeline_sends_nothing_dev_f_54() {
     );
     assert!(!home.path().join("requests").exists());
 }
+
+// DEV-F-54 (part): checks that a stale wit/deps copy of a local provider sends nothing.
+#[test]
+fn s402_provider_version_mismatch_sends_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    fs::write(
+        home.path().join("fake.json"),
+        json!({"key": key()}).to_string(),
+    )
+    .unwrap();
+    let _host = start(home.path());
+    let c = chain(root.path());
+    let world = c.join("wit/deps/menu/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    assert!(text.contains("menu@0.1.0"));
+    fs::write(&world, text.replace("menu@0.1.0", "menu@0.0.9")).unwrap();
+    let (code, value) = publish(&c, home.path(), &[]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(
+        value["errors"][0]["code"], "publish.provider_version",
+        "{value}"
+    );
+    let menu = root.path().join("menu").canonicalize().unwrap();
+    assert_eq!(
+        value["errors"][0]["message"],
+        format!(
+            "item depends on menu 0.0.9, and the folder {} holds menu 0.1.0",
+            menu.display()
+        )
+    );
+    let fix = value["errors"][0]["fix"].as_str().unwrap();
+    assert!(
+        fix.starts_with(&format!(
+            "Run: watane-dev add {} --dir {}, then run: watane-dev publish",
+            crate::support::shell_path(&menu),
+            crate::support::shell_path(&c)
+        )),
+        "{fix}"
+    );
+    assert!(!home.path().join("requests").exists());
+}

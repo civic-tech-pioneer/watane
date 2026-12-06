@@ -1472,6 +1472,9 @@ fn publish(
             None
         };
         let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        for user in &order {
+            provider_versions(user, &rerun).map_err(|e| vec![e])?;
+        }
         let mut tested = if has_local {
             test_local(&canonical)
         } else {
@@ -1754,6 +1757,65 @@ fn publish(
     }
 }
 
+/// The version of `package <ns>:<name>@<version>;` in the `.wit` files of `folder`.
+fn wit_version(folder: &Path) -> Option<String> {
+    let mut files: Vec<_> = std::fs::read_dir(folder)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .filter(|p| p.extension().is_some_and(|x| x == "wit"))
+        .collect();
+    files.sort();
+    files.iter().find_map(|file| {
+        let text = std::fs::read_to_string(file).ok()?;
+        text.lines().find_map(|line| {
+            let rest = line.trim().strip_prefix("package ")?;
+            let (_, version) = rest.split_once('@')?;
+            Some(version.trim_end_matches(';').trim().to_string())
+        })
+    })
+}
+
+/// Refuses a user of a local provider whose `wit/deps/<slug>/` holds another version than the
+/// provider folder (TECHNICAL 9.7.1 step 2).
+fn provider_versions(user: &Path, rerun: &str) -> Result<(), crate::outcome::Problem> {
+    use crate::outcome::Code;
+    let Ok(deps) = watane_pkg::Deps::read(user) else {
+        return Ok(());
+    };
+    let config = deps::read_config(user)?;
+    for (slug, publisher) in deps.iter() {
+        let (None, Some(path)) = (publisher, config.local_providers.get(slug.as_str())) else {
+            continue;
+        };
+        let Ok(provider) = user.join(path).canonicalize() else {
+            continue;
+        };
+        let (Some(wanted), Ok(held)) = (
+            wit_version(&user.join("wit/deps").join(slug.as_str())),
+            watane_pkg::Mod::read(&provider),
+        ) else {
+            continue;
+        };
+        if wanted != held.version().to_string() {
+            return Err(Problem::new(
+                Code::PublishProviderVersion,
+                format!(
+                    "{} depends on {slug} {wanted}, and the folder {} holds {slug} {}",
+                    deps::label(user),
+                    provider.display(),
+                    held.version()
+                ),
+            )
+            .fix(format!(
+                "Run: watane-dev add {} --dir {}, then run: {rerun}",
+                quote(&provider),
+                quote(user)
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Packs `folder` from a fresh staging copy whose `deps.json` names `key` for each local provider
 /// (TECHNICAL 9.7.1 step 3); the maker's folder is not changed.
 fn pack_staged(
@@ -1762,8 +1824,6 @@ fn pack_staged(
     source: bool,
     staging: &Path,
 ) -> Result<watane_pkg::Package, watane_pkg::PackageError> {
-    let hash = blake3::hash(folder.as_os_str().as_encoded_bytes()).to_hex();
-    let stage = staging.join(&hash[..8]);
     let io = |path: &Path, source| watane_pkg::PackageError::Io {
         path: path.into(),
         source,
@@ -1775,13 +1835,32 @@ fn pack_staged(
     {
         return Ok(original);
     }
-    match std::fs::remove_dir_all(&stage) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(io(&stage, e)),
-        _ => {}
-    }
     std::fs::create_dir_all(staging).map_err(|e| io(staging, e))?;
-    original.unpack(&stage)?;
-    let mut deps = watane_pkg::Deps::read(&stage)?;
+    // A folder of this run alone, removed when dropped (also on error).
+    struct Stage(PathBuf);
+    impl Drop for Stage {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let stage = loop {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = staging.join(format!("stage-{}-{nanos:x}-{count}", std::process::id()));
+        match std::fs::create_dir(&path) {
+            Ok(()) => break Stage(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io(&path, e)),
+        }
+    };
+    // `unpack` makes its folder itself.
+    let stage = stage.0.join("pkg");
+    let stage = stage.as_path();
+    original.unpack(stage)?;
+    let mut deps = watane_pkg::Deps::read(stage)?;
     let local: Vec<_> = deps
         .iter()
         .filter(|(_, publisher)| publisher.is_none())
@@ -1790,10 +1869,8 @@ fn pack_staged(
     for slug in local {
         deps.set(slug, Some(key.clone()));
     }
-    deps.write(&stage)?;
-    let packed = watane_pkg::pack(&stage, source);
-    let _ = std::fs::remove_dir_all(&stage);
-    packed
+    deps.write(stage)?;
+    watane_pkg::pack(stage, source)
 }
 
 /// The success `next` of `publish --push` without a link (TECHNICAL 10.4.1).
