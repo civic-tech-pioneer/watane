@@ -4,7 +4,7 @@
 use crate::folder::{invalid, io};
 use crate::open::{self, Dir, Kind};
 use crate::refusal::{self, CHANGED, DIRECTORY, SPECIAL};
-use crate::{Deps, Mod, ModError, PublisherKey, Rule};
+use crate::{Deps, Mod, ModError, PublisherKey, Rule, Slug, Version};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
@@ -148,6 +148,42 @@ fn write_files(
     Ok(())
 }
 
+// The package a copy declares, as parsed: never a comment or a nested package (a copy that does
+// not parse, or panics the parser, declares none).
+fn parsed_package(files: &Files) -> Option<wit_parser::PackageName> {
+    if files.values().any(|bytes| crate::world::too_deep(bytes)) {
+        return None;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "defense in depth: wit-parser may panic on untrusted WIT"
+    )]
+    let parsed = std::panic::catch_unwind(|| {
+        let mut map = wit_parser::SourceMap::default();
+        for (file, bytes) in files {
+            map.push(Path::new(file), std::str::from_utf8(bytes).ok()?);
+        }
+        Some(map.parse().ok()?.main.name)
+    });
+    parsed.ok().flatten()
+}
+
+// Whether the copy parses as one package named `mods:<name>`.
+fn is_mod_package(name: &str, files: &Files) -> bool {
+    parsed_package(files).is_some_and(|p| p.namespace == "mods" && p.name == name)
+}
+
+/// The version of `<dir>/wit/deps/<slug>/` when its `.wit` files parse as the package
+/// `mods:<slug>` (4.8); `None` when absent or not that package.
+pub fn provider_copy_version(dir: &Path, slug: &Slug) -> Option<Version> {
+    let files = files(dir, &format!("wit/deps/{slug}")).ok()?;
+    let package = parsed_package(&files)?;
+    if package.namespace != "mods" || package.name != slug.as_str() {
+        return None;
+    }
+    package.version?.to_string().parse().ok()
+}
+
 /// Copy a provider's WIT and record its publisher without reading the consumer world.
 pub fn add_provider(
     dir: &Path,
@@ -159,6 +195,7 @@ pub fn add_provider(
     let source_root = provider.dir();
     directory(source_root, "wit")?;
     let main = files(source_root, "wit")?;
+    let mut deps = Deps::read(dir)?;
     let mut copies = BTreeMap::new();
     if let Some(handle) = directory(source_root, "wit/deps")? {
         for open::Entry { name, stat, .. } in
@@ -176,22 +213,34 @@ pub fn add_provider(
             #[cfg(all(test, unix))]
             hook::run_listed();
             let source = listed_files(source_root, &relative)?;
-            if directory(dir, &relative)?.is_some() {
-                if files(dir, &relative)? != source {
+            // Only a mod package the consumer does not name is a copy to refresh; any other
+            // differing entry (the host, a WASI package) or a named one is refused.
+            let named = !is_mod_package(&name, &source)
+                || name.parse::<Slug>().is_ok_and(|s| deps.get(&s).is_some());
+            // An unnamed copy that cannot be read (a link at or inside it) is replaced as well.
+            let existing = match directory(dir, &relative) {
+                Ok(None) => None,
+                Ok(Some(_)) => Some(files(dir, &relative)),
+                Err(e) => Some(Err(e)),
+            };
+            match existing {
+                Some(Ok(files)) if files == source => {}
+                Some(Ok(_)) if named => {
                     return Err(invalid(
                         Rule::Provider,
                         &relative,
                         "provider dependency differs",
                     ));
                 }
-            } else {
-                copies.insert(name.into_owned(), source);
+                Some(Err(e)) if named => return Err(e),
+                _ => {
+                    copies.insert(name.into_owned(), source);
+                }
             }
         }
     }
     let relative = format!("wit/deps/{}", provider.slug());
     directory(dir, &relative)?;
-    let mut deps = Deps::read(dir)?;
     deps.set(provider.slug().clone(), publisher);
     if deps.iter().count() > 32 {
         return Err(invalid(Rule::DepsJson, "deps.json", "at most 32 providers"));
@@ -206,7 +255,17 @@ pub fn add_provider(
     hook::run();
     write_files(dir, &handle, &relative, target, &main)?;
     for (name, files) in copies {
-        write_files(dir, &handle, &format!("wit/deps/{name}"), None, &files)?;
+        let relative = format!("wit/deps/{name}");
+        let target = match open::child(&handle, &name) {
+            Ok(dir) => Some(dir),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) if open::is_link(&e) || e.kind() == ErrorKind::NotADirectory => {
+                open::remove(&handle, &name, false).map_err(|e| failed(dir, &relative, e))?;
+                None
+            }
+            Err(e) => return Err(failed(dir, &relative, e)),
+        };
+        write_files(dir, &handle, &relative, target, &files)?;
     }
     deps.write(dir)
 }

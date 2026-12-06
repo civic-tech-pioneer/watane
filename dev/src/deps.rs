@@ -41,12 +41,15 @@ pub(crate) fn write_config(dir: &Path, config: &Local) -> Result<(), Problem> {
     let text = serde_json::to_string_pretty(config).map_err(Problem::internal)?;
     fs::write(dir.join(".watane-dev.json"), format!("{text}\n")).map_err(Problem::internal)
 }
-fn missing(slug: &str) -> Problem {
+fn missing(slug: &str, user: &Path) -> Problem {
     Problem::new(
         Code::ModProviderMissing,
         format!("the local provider {slug} has no known folder"),
     )
-    .fix(format!("Run: watane-dev add <folder of {slug}>"))
+    .fix(format!(
+        "Run: watane-dev add <folder of {slug}> --dir {}",
+        crate::cli::quote(user)
+    ))
 }
 pub(crate) fn label(dir: &Path) -> String {
     Mod::read(dir)
@@ -113,13 +116,13 @@ fn visit(
             let path = config
                 .local_providers
                 .get(&slug.to_string())
-                .ok_or_else(|| missing(slug.as_str()))?;
+                .ok_or_else(|| missing(slug.as_str(), dir))?;
             let provider = dir
                 .join(path)
                 .canonicalize()
-                .map_err(|_| missing(slug.as_str()))?;
+                .map_err(|_| missing(slug.as_str(), dir))?;
             if !provider.join("mod.toml").is_file() {
-                return Err(missing(slug.as_str()));
+                return Err(missing(slug.as_str(), dir));
             }
             provider
         };
@@ -409,12 +412,12 @@ mod tests {
 
     #[test]
     fn ac3_missing_provider_text_and_fix() {
-        let error = missing("a");
+        let error = missing("a", Path::new("/w/b"));
         assert_eq!(error.code, Code::ModProviderMissing);
         assert_eq!(error.message, "the local provider a has no known folder");
         assert_eq!(
             error.fix.as_deref(),
-            Some("Run: watane-dev add <folder of a>")
+            Some("Run: watane-dev add <folder of a> --dir /w/b")
         );
         assert_eq!(error.file, None);
         assert_eq!(error.line, None);
@@ -457,7 +460,16 @@ mod tests {
             let e = local_order(&c).unwrap_err();
             assert_eq!(e.code.as_str(), "mod.provider_missing");
             assert_eq!(e.message, "the local provider a has no known folder");
-            assert_eq!(e.fix.as_deref(), Some("Run: watane-dev add <folder of a>"));
+            assert_eq!(
+                e.fix.as_deref(),
+                Some(
+                    format!(
+                        "Run: watane-dev add <folder of a> --dir {}",
+                        crate::cli::quote(&b.canonicalize().unwrap())
+                    )
+                    .as_str()
+                )
+            );
         }
     }
 }

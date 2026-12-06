@@ -626,28 +626,48 @@ fn ac5_help_into_a_closed_pipe_exits_quietly() {
     assert!(!stderr.contains("panicked"), "{stderr}");
 }
 
-/// S86 AC4 (goal 7): a local provider with a known folder names it.
+/// S86 AC4 (goal 7), S402: a local provider with a known folder is no refusal of its own; the
+/// publish goes on to the app (here missing: env.host_not_running), and its folder is the order's.
 #[test]
-fn ac4_local_dependency_names_the_known_folder() {
+fn ac4_known_local_provider_goes_on_to_the_app() {
     let temp = tempfile::tempdir().unwrap();
     let dir = page(temp.path());
     fs::write(dir.join("deps.json"), r#"{"mods:a":null}"#).unwrap();
     let provider = temp.path().join("a");
     fs::create_dir(&provider).unwrap();
+    fs::write(provider.join("mod.toml"), "name = \"a\"\nsummary = \"a\"\n").unwrap();
     fs::write(
         dir.join(".watane-dev.json"),
         json!({"local_providers":{"a":"../a"},"release_providers":{}}).to_string(),
     )
     .unwrap();
     let (code, value) = run(&dir, &["publish", "--json", "--home", "/nowhere"]);
+    assert_eq!(code, 3, "{value}");
+    assert_eq!(value["errors"][0]["code"], "env.host_not_running");
+    // Without a mod.toml the folder is unknown: the walk stops first.
+    fs::remove_file(provider.join("mod.toml")).unwrap();
+    let (code, value) = run(&dir, &["publish", "--json", "--home", "/nowhere"]);
     assert_eq!(code, 1, "{value}");
-    assert_eq!(
-        value["errors"][0]["message"],
-        format!(
-            "mods:a is a local provider (deps.json names its folder {}, not a release), and a published mod can depend only on released providers",
-            provider.canonicalize().unwrap().display()
-        )
+    assert_eq!(value["errors"][0]["code"], "mod.provider_missing");
+}
+
+/// S402-fix3 (TECHNICAL 2.2): serve's `mod.provider_missing` fix names the user folder and
+/// ends in serve's own rerun, once; the walk stops before any build or preview.
+#[cfg(unix)] // serve is unavailable on Windows.
+#[test]
+fn s402_provider_missing_fix_ends_in_serve_rerun() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = page(temp.path());
+    fs::write(dir.join("deps.json"), r#"{"mods:a":null}"#).unwrap();
+    let (code, value) = run(&dir, &["serve", "--json", "--dir", "."]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "mod.provider_missing");
+    let dir = crate::support::shell_path(&dir);
+    let expected = format!(
+        "Run: watane-dev add <folder of a> --dir {dir}, then run: watane-dev serve --json --dir {dir}"
     );
+    assert_eq!(value["errors"][0]["fix"], expected.as_str());
+    assert_eq!(value["next"], expected.as_str());
 }
 
 /// S155: `new` that cannot create its folder names the path, also when the parent is a file.

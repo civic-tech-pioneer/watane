@@ -44,6 +44,14 @@ fn setup() -> (tempfile::TempDir, tempfile::TempDir, Mod) {
     copy(&fixture("hello"), c.path());
     (p, c, provider)
 }
+fn setup_mod() -> (tempfile::TempDir, tempfile::TempDir, Mod) {
+    let p = tempfile::tempdir().unwrap();
+    copy(&fixture("recommendations"), p.path());
+    let provider = Mod::read(p.path()).unwrap();
+    let c = tempfile::tempdir().unwrap();
+    copy(&fixture("hello"), c.path());
+    (p, c, provider)
+}
 #[test]
 fn ac1_copies_provider_and_host_pkg_f_18() {
     let (p, c, m) = setup();
@@ -87,6 +95,39 @@ fn ac3_conflict_writes_nothing() {
     assert_eq!(v[0].file, "wit/deps/watane-host");
     assert_eq!(snapshot(c.path()), before);
     assert!(!c.path().join("deps.json").exists());
+}
+#[test]
+fn ac2_s402_fix2_unnamed_differing_copy_is_replaced() {
+    let (p, c, m) = setup_mod();
+    fs::create_dir_all(c.path().join("wit/deps/reading-list")).unwrap();
+    fs::write(c.path().join("wit/deps/reading-list/host.wit"), "different").unwrap();
+    fs::write(c.path().join("wit/deps/reading-list/stale.wit"), "stale").unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:other":null}"#).unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
+    );
+    assert_eq!(
+        fs::read_to_string(c.path().join("deps.json")).unwrap(),
+        "{\n  \"mods:other\": null,\n  \"mods:recommendations\": null\n}\n"
+    );
+}
+#[cfg(unix)]
+#[test]
+fn ac4_s402_fix2_link_at_unnamed_copy_is_unlinked_not_followed() {
+    let (p, c, m) = setup_mod();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep.wit"), "keep").unwrap();
+    fs::create_dir_all(c.path().join("wit/deps")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/reading-list")).unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
+    );
+    assert_eq!(snapshot(outside.path()).len(), 1);
+    assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
 }
 #[test]
 fn ac4_preserves_members_canonically() {
@@ -147,4 +188,138 @@ fn linked_destination_is_refused() {
     assert_eq!(v[0].file, "wit/deps/reading-list");
     assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
     assert!(!c.path().join("deps.json").exists());
+}
+#[cfg(unix)]
+#[test]
+fn ac4_s402_fix2_link_inside_unnamed_copy_is_unlinked_not_followed() {
+    let (p, c, m) = setup_mod();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep.wit"), "keep").unwrap();
+    fs::create_dir_all(c.path().join("wit/deps/reading-list")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("keep.wit"),
+        c.path().join("wit/deps/reading-list/host.wit"),
+    )
+    .unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
+    );
+    assert_eq!(snapshot(outside.path()).len(), 1);
+    assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
+}
+#[test]
+fn ac2_s402_fix2_unnamed_file_at_copy_is_replaced() {
+    let (p, c, m) = setup_mod();
+    fs::create_dir_all(c.path().join("wit/deps")).unwrap();
+    fs::write(c.path().join("wit/deps/reading-list"), "file").unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
+    );
+}
+#[test]
+fn ac3_s402_fix2_named_equal_copy_is_kept() {
+    let (p, c, m) = setup_mod();
+    copy(
+        &p.path().join("wit/deps/reading-list"),
+        &c.path().join("wit/deps/reading-list"),
+    );
+    fs::write(c.path().join("deps.json"), r#"{"mods:reading-list":null}"#).unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/reading-list")),
+        snapshot(&p.path().join("wit/deps/reading-list"))
+    );
+}
+#[cfg(unix)]
+#[test]
+fn ac3_s402_fix2_named_link_at_copy_is_refused() {
+    let (_p, c, m) = setup_mod();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep.wit"), "keep").unwrap();
+    fs::create_dir_all(c.path().join("wit/deps")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/reading-list")).unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:reading-list":null}"#).unwrap();
+    let before = snapshot(outside.path());
+    let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
+        panic!("expected refusal")
+    };
+    assert_eq!(v[0].rule, Rule::Path);
+    assert_eq!(v[0].file, "wit/deps/reading-list");
+    assert!(
+        fs::symlink_metadata(c.path().join("wit/deps/reading-list"))
+            .unwrap()
+            .is_symlink()
+    );
+    assert!(!c.path().join("wit/deps/recommendations").exists());
+    assert_eq!(snapshot(outside.path()), before);
+}
+#[test]
+fn ac2_s402_fix4_host_copy_with_mod_line_in_comment_or_nested_package_is_refused() {
+    let host = fs::read_to_string(fixture("reading-list/wit/deps/watane-host/host.wit")).unwrap();
+    let texts = [
+        host.clone() + "\n/*\npackage mods:watane-host@1.0.0;\n*/\n",
+        host + "\npackage mods:watane-host@1.0.0 {\n  interface x {}\n}\n",
+        "package mods:other@1.0.0;\ninterface x {}\n".to_owned(),
+    ];
+    for text in texts {
+        let (p, c, m) = setup();
+        fs::write(p.path().join("wit/deps/watane-host/host.wit"), &text).unwrap();
+        fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+        fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
+        let before = snapshot(c.path());
+        let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
+            panic!("expected conflict for {text:?}")
+        };
+        assert_eq!(
+            (v[0].rule, v[0].file.as_str()),
+            (Rule::Provider, "wit/deps/watane-host")
+        );
+        assert_eq!(snapshot(c.path()), before);
+    }
+}
+// S402 r1 F1.1: the copy's version is its parsed declaration; comments and other packages give none.
+#[test]
+fn s402_r1_provider_copy_version_reads_the_parsed_declaration() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("wit/deps/menu");
+    fs::create_dir_all(&copy).unwrap();
+    let slug = "menu".parse().unwrap();
+    let version = |text: &str| {
+        fs::write(copy.join("world.wit"), text).unwrap();
+        watane_pkg::provider_copy_version(dir.path(), &slug).map(|v| v.to_string())
+    };
+    let real = "package mods:menu@0.0.9;\ninterface menu {}\n";
+    assert_eq!(version(real).as_deref(), Some("0.0.9"));
+    for faked in [
+        format!("// package mods:menu@0.1.0;\n{real}"),
+        format!("/*\npackage mods:menu@0.1.0;\n*/\n{real}"),
+    ] {
+        assert_eq!(version(&faked).as_deref(), Some("0.0.9"), "{faked}");
+    }
+    assert_eq!(version("package mods:other@0.1.0;\ninterface x {}\n"), None);
+    assert_eq!(version("package mods:menu;\ninterface x {}\n"), None);
+    assert_eq!(version("not wit"), None);
+    fs::remove_dir_all(&copy).unwrap();
+    assert_eq!(watane_pkg::provider_copy_version(dir.path(), &slug), None);
+}
+// S402 r1 P1.2: a differing mod copy that deps.json names is refused and nothing is written.
+#[test]
+fn ac3_s402_r1_named_differing_copy_is_refused() {
+    let (_p, c, m) = setup_mod();
+    fs::create_dir_all(c.path().join("wit/deps/reading-list")).unwrap();
+    fs::write(c.path().join("wit/deps/reading-list/host.wit"), "different").unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:reading-list":null}"#).unwrap();
+    let before = snapshot(c.path());
+    let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
+        panic!("expected conflict")
+    };
+    assert_eq!(
+        (v[0].rule, v[0].file.as_str()),
+        (Rule::Provider, "wit/deps/reading-list")
+    );
+    assert_eq!(snapshot(c.path()), before);
 }

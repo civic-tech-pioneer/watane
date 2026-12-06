@@ -61,7 +61,7 @@ fn is_list(resolve: &Resolve, t: &Type) -> bool {
 }
 
 // This scan runs before handing any WIT to the parser. Comments may nest.
-fn too_deep(bytes: &[u8]) -> bool {
+pub(crate) fn too_deep(bytes: &[u8]) -> bool {
     let (mut i, mut depth, mut comments) = (0, 0usize, 0usize);
     while i < bytes.len() {
         let pair = bytes.get(i..i + 2);

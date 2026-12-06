@@ -839,13 +839,7 @@ fn test_local(dir: &Path) -> Outcome {
             tested.warnings = warnings;
             if provider != dir {
                 let slug = deps::label(&provider);
-                let mut path = provider.display().to_string();
-                if !path
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c))
-                {
-                    path = format!("'{}'", path.replace('\'', "'\"'\"'"));
-                }
+                let path = quote(&provider);
                 let next = format!("watane-dev test --json --dir {path}");
                 tested.next = Some(next.clone());
                 for problem in &mut tested.errors {
@@ -918,6 +912,16 @@ fn end_prose_in_rerun(errors: &mut [Problem], next: &mut Option<String>, rerun: 
         }
         error.fix = Some(new);
     }
+}
+
+/// A `mod.provider_missing` fix ends in the command's own rerun (TECHNICAL 2.2, 2.4).
+fn provider_missing_in_rerun(mut error: Problem, rerun: &str) -> Problem {
+    if error.code == crate::outcome::Code::ModProviderMissing
+        && let Some(fix) = error.fix.take()
+    {
+        error.fix = Some(format!("{fix}, then run: {rerun}"));
+    }
+    error
 }
 
 fn failed_test_next(errors: &[Problem], command: &str, args: &str) -> String {
@@ -1144,6 +1148,7 @@ fn install(dir: &Path, home: Option<PathBuf>, wait: Option<u64>, args: &str) -> 
             return Err(tested.errors);
         }
         outcome.warnings.append(&mut tested.warnings);
+        // test_local walked the same order: its mod.provider_missing ended in this rerun.
         let folders: Vec<_> = deps::local_order(&dir)
             .map_err(|e| vec![e])?
             .into_iter()
@@ -1194,9 +1199,10 @@ fn home_arg(given: bool, home: &Path) -> String {
     }
 }
 
-/// Quotes a path for a POSIX shell `next` line.
+/// Quotes a path for a POSIX shell `next` line, in the form a person knows it: without the
+/// verbatim prefix (`\\?\C:\`, `\\?\UNC\`) that a canonicalize gives on Windows.
 pub(crate) fn quote(path: &Path) -> String {
-    let path = path.display().to_string();
+    let path = person_form(path);
     if !path.is_empty()
         && path
             .chars()
@@ -1206,6 +1212,24 @@ pub(crate) fn quote(path: &Path) -> String {
     } else {
         format!("'{}'", path.replace('\'', "'\"'\"'"))
     }
+}
+
+/// The path as a person writes it: Windows' verbatim drive or UNC prefix removed while the
+/// rest is a plain Win32 path (under `MAX_PATH`); the path unchanged anywhere else.
+fn person_form(path: &Path) -> String {
+    let shown = path.display().to_string();
+    if !cfg!(windows) {
+        return shown;
+    }
+    let plain = match shown.strip_prefix(r"\\?\") {
+        Some(rest) => match rest.strip_prefix(r"UNC\") {
+            Some(share) => format!(r"\\{share}"),
+            None if rest.as_bytes().get(1) == Some(&b':') => rest.to_owned(),
+            None => return shown,
+        },
+        None => return shown,
+    };
+    if plain.len() < 260 { plain } else { shown }
 }
 
 /// Resolve symlinks in the existing ancestor without creating the missing suffix.
@@ -1345,60 +1369,6 @@ fn publish(
     let home_given = home.is_some();
     let result = (|| {
         let providers = watane_pkg::Deps::read(dir).map_err(check::mod_problems)?;
-        let mut local_deps = providers
-            .iter()
-            .filter(|(_, publisher)| publisher.is_none())
-            .peekable();
-        if local_deps.peek().is_some() {
-            let local = deps::read_local(dir).unwrap_or_default();
-            let mut errors = Vec::new();
-            let shown_home = home
-                .as_deref()
-                .map(|path| resolved_path(path).unwrap_or_else(|_| path.to_path_buf()));
-            let home_arg = shown_home
-                .as_deref()
-                .map_or_else(String::new, |path| format!(" --home {}", quote(path)));
-            let add = format!(
-                "watane-dev add --release <release> --json --dir {}{home_arg}",
-                quote(dir)
-            );
-            for (slug, _) in local_deps {
-                let folder = local.get(slug.as_str()).map(|path| {
-                    let path = dir.join(path);
-                    path.canonicalize().unwrap_or(path)
-                });
-                let names = folder.as_ref().map_or_else(
-                    || "no release for it".to_string(),
-                    |path| format!("its folder {}, not a release", path.display()),
-                );
-                let fix = match folder {
-                    Some(path) => {
-                        let mut command =
-                            format!("watane-dev publish --json --dir {}{home_arg}", quote(&path));
-                        if let Some(owner) = requested_owner {
-                            command.push_str(&format!(" --push --owner {owner}"));
-                        }
-                        let fix = format!(
-                            "Run {command} to publish the provider or find its existing release, then replace <release> and run: {add}"
-                        );
-                        outcome.next.get_or_insert(command);
-                        fix
-                    }
-                    None => format!(
-                        "Publish {slug} first or get its existing release link, then replace <release> and run: {add}"
-                    ),
-                };
-                errors.push(
-                    Problem::new(
-                        Code::PublishLocalDependency,
-                        format!("mods:{slug} is a local provider (deps.json names {names}), and a published mod can depend only on released providers"),
-                    )
-                    .at("deps.json", None, None)
-                    .fix(fix)
-                );
-            }
-            return Err(errors);
-        }
         let rerun_for = |home: &str, wait: Option<u64>| {
             let mut rerun = format!("watane-dev publish --json --dir {}{home}", quote(dir));
             if push {
@@ -1414,6 +1384,20 @@ fn publish(
                 rerun.push_str(&format!(" --wait {wait}"));
             }
             rerun
+        };
+        // The local providers to publish first, deepest first, then `dir` (TECHNICAL 9.7 step 1).
+        let has_local = providers.iter().any(|(_, publisher)| publisher.is_none());
+        let order: Vec<PathBuf> = if has_local {
+            let given_home = home.as_ref().map_or_else(String::new, |h| {
+                home_arg(true, &resolved_path(h).unwrap_or_else(|_| h.clone()))
+            });
+            deps::local_order(dir)
+                .map_err(|e| vec![provider_missing_in_rerun(e, &rerun_for(&given_home, wait))])?
+                .into_iter()
+                .filter(|p| !is_cached_provider(p))
+                .collect()
+        } else {
+            Vec::new()
         };
         let (home, client) = app_client(&mut outcome, home, &rerun_for, wait)?;
         let rerun = rerun_for(&home_arg(home_given, &home), wait);
@@ -1469,6 +1453,27 @@ fn publish(
                 .fix(format!("This version is already published. To publish changes, raise the version in wit/world.wit, then run: {rerun}")),
             ]);
         }
+        let own_key = if has_local {
+            let key = releases["key"]
+                .as_str()
+                .and_then(|key| key.parse::<watane_pkg::PublisherKey>().ok());
+            Some(key.ok_or_else(|| {
+                vec![
+                    Problem::new(
+                        Code::HostRefused,
+                        format!(
+                            "[no_identity] the watane app of {} has no identity yet",
+                            home.display()
+                        ),
+                    )
+                    .fix(format!(
+                        "Ask the person to create or restore their identity in the watane app, then run: {rerun}"
+                    )),
+                ]
+            })?)
+        } else {
+            None
+        };
         let login = if push {
             Some(crate::share::owner(dir, &rerun).map_err(|e| vec![e])?)
         } else {
@@ -1493,45 +1498,200 @@ fn publish(
         } else {
             None
         };
-        let mut tested = test(dir);
+        let canonical = dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf());
+        for user in &order {
+            provider_versions(user, &rerun).map_err(|e| vec![e])?;
+        }
+        let mut tested = if has_local {
+            test_local(&canonical)
+        } else {
+            test(dir)
+        };
         let pipeline_done = timing_started.elapsed();
         outcome.dir = tested.dir;
         outcome.warnings.append(&mut tested.warnings);
         if !tested.ok {
-            end_prose_in_rerun(&mut tested.errors, &mut tested.next, &rerun);
+            // A provider's failure already names its own `test --dir` rerun.
+            if outcome.dir.as_deref() == Some(canonical.as_path()) || !has_local {
+                end_prose_in_rerun(&mut tested.errors, &mut tested.next, &rerun);
+            }
             outcome.next = tested.next;
             return Err(tested.errors);
         }
-        let package = watane_pkg::pack(dir, !no_source).map_err(|e| match e {
+        let pack_error = |e: watane_pkg::PackageError| match e {
             watane_pkg::PackageError::Mod(e) => check::mod_problems(e),
             e => vec![
                 Problem::new(Code::ModInvalid, e.to_string())
                     .fix(format!("Fix the package contents, then run: {rerun}")),
             ],
-        })?;
-        let pack_done = timing_started.elapsed();
+        };
         let config = deps::read_config(dir).map_err(|e| vec![e])?;
-        let links: Vec<_> = providers
-            .iter()
-            .filter_map(|(slug, _)| {
-                config
-                    .release_providers
-                    .get(slug.as_str())
-                    .and_then(|r| r.link.clone())
-            })
-            .collect();
-        let timeout = publish_timeout(&providers, &releases, wait.unwrap_or(DEFAULT_WAIT));
-        let answer = client
-            .publish_with_links(&package, timeout, &links)
-            .map_err(|mut e| {
-                if e.code == Code::HostDeclined {
-                    let slug = deps::label(dir);
-                    e.message =
-                        format!("The person declined publishing {slug} from their watane app");
+        let mut sent = Vec::new();
+        let mut reused = Vec::new();
+        let mut packages = Vec::new();
+        let mut links = Vec::new();
+        let mut foreign = 0;
+        if let Some(key) = &own_key {
+            let cache = crate::env::Env::from_process().map_err(|e| vec![e])?.cache;
+            let released = releases["releases"].as_array().cloned().unwrap_or_default();
+            for folder in &order {
+                let m = watane_pkg::Mod::read(folder).map_err(check::mod_problems)?;
+                if folder != &canonical
+                    && released.iter().any(|r| {
+                        r["slug"] == m.slug().as_str() && r["version"] == m.version().to_string()
+                    })
+                {
+                    reused.push(format!("{key}/{}@{}", m.slug(), m.version()));
+                    continue;
                 }
-                outcome.next = retry_next(e.code).or_else(|| e.fix.clone());
-                vec![e]
-            })?;
+                let folder_deps = watane_pkg::Deps::read(folder).map_err(check::mod_problems)?;
+                foreign += folder_deps
+                    .iter()
+                    .filter(|(_, p)| p.is_some_and(|p| p != key))
+                    .count() as u64;
+                let folder_config = deps::read_config(folder).map_err(|e| vec![e])?;
+                for (slug, _) in folder_deps.iter() {
+                    if let Some(link) = folder_config
+                        .release_providers
+                        .get(slug.as_str())
+                        .and_then(|r| r.link.clone())
+                        && !links.contains(&link)
+                    {
+                        links.push(link);
+                    }
+                }
+                sent.push((m.slug().to_string(), m.version().to_string()));
+                packages.push(
+                    pack_staged(folder, key, !no_source, &cache.join("publish"))
+                        .map_err(&pack_error)?,
+                );
+            }
+            if links.len() > 32 {
+                return Err(vec![
+                    Problem::new(Code::HostRefused, "more than 32 provider links").fix(format!(
+                        "Remove provider links from .watane-dev.json, then run: {rerun}"
+                    )),
+                ]);
+            }
+        } else {
+            packages.push(watane_pkg::pack(dir, !no_source).map_err(&pack_error)?);
+            links = providers
+                .iter()
+                .filter_map(|(slug, _)| {
+                    config
+                        .release_providers
+                        .get(slug.as_str())
+                        .and_then(|r| r.link.clone())
+                })
+                .collect();
+        }
+        let package = packages
+            .last()
+            .expect("the mod itself is always packed")
+            .clone();
+        let pack_done = timing_started.elapsed();
+        let decline_fix = format!("The person declined in the app. Ask them, then run: {rerun}");
+        let (answer, listed, published_first) = if own_key.is_some() {
+            let timeout = std::time::Duration::from_secs(
+                wait.unwrap_or(DEFAULT_WAIT)
+                    .saturating_mul(packages.len() as u64 + foreign),
+            );
+            let order_answer = client
+                .publish_order(&packages, timeout, &links)
+                .map_err(|e| {
+                    outcome.next = retry_next(e.code).or_else(|| e.fix.clone());
+                    vec![e]
+                })?;
+            let answers = order_answer["published"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            let stopped = &order_answer["stopped"];
+            if !stopped.is_null() {
+                let index = stopped["index"].as_u64().unwrap_or(0) as usize;
+                let slug = sent
+                    .get(index)
+                    .map(|(slug, _)| slug.clone())
+                    .unwrap_or_default();
+                let code = stopped["error"]["code"].as_str().unwrap_or("unknown");
+                let message = stopped["error"]["message"]
+                    .as_str()
+                    .unwrap_or("unknown host error");
+                let problem = match code {
+                    "refused" => Problem::new(
+                        Code::HostDeclined,
+                        format!("The person declined publishing {slug} from their watane app"),
+                    )
+                    .fix(decline_fix),
+                    "version_exists" => Problem::new(Code::PublishVersionExists, message)
+                        .at("wit/world.wit", None, None)
+                        .fix(format!("This version is already published. To publish changes, raise the version in wit/world.wit, then run: {rerun}")),
+                    _ => Problem::new(Code::HostRefused, format!("[{code}] {message}")).fix(format!(
+                        "The watane app could not complete this command; ask the person to check the watane app, then run: {rerun}"
+                    )),
+                };
+                outcome.next = retry_next(problem.code).or_else(|| problem.fix.clone());
+                outcome.result = Some(serde_json::json!({
+                    "home": home,
+                    "published": answers.iter().map(|a| a["release"].clone()).collect::<Vec<_>>(),
+                    "not_published": sent[index.min(sent.len())..]
+                        .iter()
+                        .map(|(slug, version)| format!("{slug}@{version}"))
+                        .collect::<Vec<_>>(),
+                }));
+                return Err(vec![problem]);
+            }
+            if answers.len() != sent.len() {
+                return Err(vec![
+                    Problem::new(
+                        Code::HostRefused,
+                        format!(
+                            "[bad_answer] the watane app published {} of {} packages and reported no stop",
+                            answers.len(),
+                            sent.len()
+                        ),
+                    )
+                    .fix(format!(
+                        "The watane app answered with a publish order that does not match the request; ask the person to update the watane app, then run: {rerun}"
+                    )),
+                ]);
+            }
+            let mut listed = Vec::new();
+            let mut first = Vec::new();
+            for (i, a) in answers.iter().enumerate() {
+                listed.extend(a["providers"].as_array().cloned().unwrap_or_default());
+                if i + 1 < answers.len() {
+                    first.push(serde_json::json!({
+                        "release": a["release"], "package": packages[i].id(),
+                        "site": a["site"], "link": a["link"]
+                    }));
+                }
+            }
+            (
+                answers.last().cloned().unwrap_or_default(),
+                listed,
+                Some(first),
+            )
+        } else {
+            let timeout = publish_timeout(&providers, &releases, wait.unwrap_or(DEFAULT_WAIT));
+            let answer = client
+                .publish_with_links(&package, timeout, &links)
+                .map_err(|mut e| {
+                    if e.code == Code::HostDeclined {
+                        let slug = deps::label(dir);
+                        e.message =
+                            format!("The person declined publishing {slug} from their watane app");
+                    }
+                    outcome.next = retry_next(e.code).or_else(|| e.fix.clone());
+                    vec![e]
+                })?;
+            let listed = answer
+                .get("providers")
+                .and_then(|p| p.as_array())
+                .cloned()
+                .unwrap_or_default();
+            (answer, listed, None)
+        };
         if let Some(path) = crate::env::var_os("WATANE_DEV_PUBLISH_TIMING") {
             let post_done = timing_started.elapsed();
             let phases = format!(
@@ -1541,17 +1701,11 @@ fn publish(
             );
             let _ = std::fs::write(path, phases);
         }
-        let listed = answer
-            .get("providers")
-            .cloned()
-            .unwrap_or_else(|| serde_json::json!([]));
-        if let Some(providers) = listed.as_array() {
-            for provider in providers.iter().filter(|p| p["listed"] == false) {
-                let name = provider["provider"].as_str().unwrap_or_default();
-                let slug = deps::label(dir);
-                outcome.warnings.push(Problem::new(Code::PublishProviderUnlisted, format!("{name} is not listed in your channel, so people who install {slug} need a channel or an index that names where it is published"))
-                    .fix(format!("Ask the person to list {name} in their own index in the watane app")));
-            }
+        for provider in listed.iter().filter(|p| p["listed"] == false) {
+            let name = provider["provider"].as_str().unwrap_or_default();
+            let slug = deps::label(dir);
+            outcome.warnings.push(Problem::new(Code::PublishProviderUnlisted, format!("{name} is not listed in your channel, so people who install {slug} need a channel or an index that names where it is published"))
+                .fix(format!("Ask the person to list {name} in their own index in the watane app")));
         }
         outcome.next = Some(match answer["link"].as_str() {
             None => format!(
@@ -1563,6 +1717,10 @@ fn publish(
             ),
         });
         let mut value = serde_json::json!({"home": home, "release": answer["release"], "site": answer["site"], "link": answer["link"], "package": package.id(), "source": package.has_source(), "providers": listed});
+        if let Some(first) = published_first {
+            value["published_first"] = first.into();
+            value["reused"] = reused.into();
+        }
         if let Some(owner) = owner {
             let (pushed, errors) = crate::share::push(
                 dir,
@@ -1624,6 +1782,105 @@ fn publish(
             outcome.fail(errors)
         }
     }
+}
+
+/// Refuses a user of a local provider whose `wit/deps/<slug>/` holds another version than the
+/// provider folder (TECHNICAL 9.7.1 step 2).
+fn provider_versions(user: &Path, rerun: &str) -> Result<(), crate::outcome::Problem> {
+    use crate::outcome::Code;
+    let Ok(deps) = watane_pkg::Deps::read(user) else {
+        return Ok(());
+    };
+    let config = deps::read_config(user)?;
+    for (slug, publisher) in deps.iter() {
+        let (None, Some(path)) = (publisher, config.local_providers.get(slug.as_str())) else {
+            continue;
+        };
+        let Ok(provider) = user.join(path).canonicalize() else {
+            continue;
+        };
+        // The parsed declaration of the copy (pkg 4.8), never a text line a comment can fake.
+        let (Some(wanted), Ok(held)) = (
+            watane_pkg::provider_copy_version(user, slug),
+            watane_pkg::Mod::read(&provider),
+        ) else {
+            continue;
+        };
+        if &wanted != held.version() {
+            return Err(Problem::new(
+                Code::PublishProviderVersion,
+                format!(
+                    "{} depends on {slug} {wanted}, and the folder {} holds {slug} {}",
+                    deps::label(user),
+                    provider.display(),
+                    held.version()
+                ),
+            )
+            .fix(format!(
+                "Run: watane-dev add {} --dir {}, then run: {rerun}",
+                quote(&provider),
+                quote(user)
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Packs `folder` from a fresh staging copy whose `deps.json` names `key` for each local provider
+/// (TECHNICAL 9.7.1 step 3); the maker's folder is not changed.
+fn pack_staged(
+    folder: &Path,
+    key: &watane_pkg::PublisherKey,
+    source: bool,
+    staging: &Path,
+) -> Result<watane_pkg::Package, watane_pkg::PackageError> {
+    let io = |path: &Path, source| watane_pkg::PackageError::Io {
+        path: path.into(),
+        source,
+    };
+    let original = watane_pkg::pack(folder, source)?;
+    if watane_pkg::Deps::read(folder)?
+        .iter()
+        .all(|(_, p)| p.is_some())
+    {
+        return Ok(original);
+    }
+    std::fs::create_dir_all(staging).map_err(|e| io(staging, e))?;
+    // A folder of this run alone, removed when dropped (also on error).
+    struct Stage(PathBuf);
+    impl Drop for Stage {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let stage = loop {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let count = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = staging.join(format!("stage-{}-{nanos:x}-{count}", std::process::id()));
+        match std::fs::create_dir(&path) {
+            Ok(()) => break Stage(path),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(io(&path, e)),
+        }
+    };
+    // `unpack` makes its folder itself.
+    let stage = stage.0.join("pkg");
+    let stage = stage.as_path();
+    original.unpack(stage)?;
+    let mut deps = watane_pkg::Deps::read(stage)?;
+    let local: Vec<_> = deps
+        .iter()
+        .filter(|(_, publisher)| publisher.is_none())
+        .map(|(slug, _)| slug.clone())
+        .collect();
+    for slug in local {
+        deps.set(slug, Some(key.clone()));
+    }
+    deps.write(stage)?;
+    watane_pkg::pack(stage, source)
 }
 
 /// The success `next` of `publish --push` without a link (TECHNICAL 10.4.1).
@@ -1729,7 +1986,9 @@ mod tests {
 
     fn shell_path(path: impl AsRef<std::path::Path>) -> String {
         let path = path.as_ref().to_string_lossy();
-        if cfg!(windows) && path.contains('\\') {
+        // A person writes C:\x, not the verbatim \\?\C:\x of a canonicalize.
+        let path = path.strip_prefix(r"\\?\").map_or(path.clone(), Into::into);
+        if path.contains(['\\', ' ', '\'']) {
             format!("'{}'", path.replace('\'', "'\"'\"'"))
         } else {
             path.into_owned()
@@ -2086,8 +2345,8 @@ mod tests {
         assert_eq!(
             outcome.next,
             Some(format!(
-                "Create the parent folder, then run: watane-dev new notes --json --dir '{}'",
-                dir.display().to_string().replace('\'', "'\"'\"'")
+                "Create the parent folder, then run: watane-dev new notes --json --dir {}",
+                shell_path(&dir)
             ))
         );
     }
@@ -2643,8 +2902,8 @@ mod tests {
         std::fs::write(provider.join("logic/build.rs"), "fn main() {}").unwrap();
         let tested = test_local(&consumer.canonicalize().unwrap());
         let expected = format!(
-            "watane-dev test --json --dir '{}'",
-            provider.canonicalize().unwrap().display()
+            "watane-dev test --json --dir {}",
+            shell_path(provider.canonicalize().unwrap())
         );
         assert_eq!(tested.next.as_deref(), Some(expected.as_str()));
     }
@@ -2858,5 +3117,84 @@ mod tests {
             replace_text("ratings", "my-ratings"),
             "Replace ratings with my-ratings (and ratings with my_ratings) at each result.mentions entry"
         );
+    }
+
+    // Adversary S402: two publishes of one folder at once (two homes, or an agent that retries)
+    // share the staging folder `<cache>/publish/<h8>/`, so one may pack the other's deps.json or
+    // a half-removed tree: the package sent differs from the tested folder beyond its own key.
+    #[test]
+    fn adv_s402_concurrent_staging_mixes_packages() {
+        fn copy(from: &Path, to: &Path) {
+            std::fs::create_dir_all(to).unwrap();
+            for entry in std::fs::read_dir(from).unwrap() {
+                let entry = entry.unwrap();
+                let dest = to.join(entry.file_name());
+                if entry.file_type().unwrap().is_dir() {
+                    copy(&entry.path(), &dest);
+                } else {
+                    std::fs::copy(entry.path(), dest).unwrap();
+                }
+            }
+        }
+        let root = tempfile::tempdir().unwrap();
+        let folder = root.path().canonicalize().unwrap().join("item");
+        copy(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/item"),
+            &folder,
+        );
+        std::fs::create_dir_all(folder.join("ui")).unwrap();
+        std::fs::write(folder.join("ui/index.html"), "<title>item</title>").unwrap();
+        for i in 0..64 {
+            std::fs::write(folder.join(format!("ui/f{i}.js")), format!("// {i}")).unwrap();
+        }
+        std::fs::write(folder.join("deps.json"), r#"{"mods:menu":null}"#).unwrap();
+        let tested: std::collections::BTreeSet<String> = watane_pkg::pack(&folder, false)
+            .unwrap()
+            .paths()
+            .map(str::to_string)
+            .collect();
+        // The other publish (another home, key 9) runs the same steps on the same folder and the
+        // same `<cache>/publish/` at once (TECHNICAL 9.7.1 step 3).
+        let staging = root.path().join("cache/publish");
+        let run = |key: watane_pkg::PublisherKey| {
+            let mut bad = Vec::new();
+            for _ in 0..100 {
+                // Each publish packs its own stage: a refusal here is a collision too.
+                let package = match pack_staged(&folder, &key, false, &staging) {
+                    Ok(package) => package,
+                    Err(e) => {
+                        bad.push(format!("the publish to the home of {key} was refused: {e}"));
+                        continue;
+                    }
+                };
+                let deps: serde_json::Value =
+                    serde_json::from_slice(package.file("deps.json").unwrap_or(b"null"))
+                        .unwrap_or(serde_json::Value::Null);
+                let files: std::collections::BTreeSet<String> =
+                    package.paths().map(str::to_string).collect();
+                if deps != json!({"mods:menu": key.to_string()}) || files != tested {
+                    bad.push(format!(
+                        "sent to the home of {key}: deps.json {deps}, {} of {} files",
+                        files.len(),
+                        tested.len()
+                    ));
+                }
+            }
+            bad
+        };
+        let bad: Vec<String> = std::thread::scope(|scope| {
+            let other = scope.spawn(|| run(watane_pkg::PublisherKey::from_bytes([9; 32])));
+            let mut bad = run(watane_pkg::PublisherKey::from_bytes([7; 32]));
+            bad.extend(other.join().unwrap());
+            bad
+        });
+        assert!(
+            bad.is_empty(),
+            "{} mixed packages, e.g. {:?}",
+            bad.len(),
+            bad.first()
+        );
+        // Each stage is removed after packing.
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
     }
 }

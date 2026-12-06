@@ -2,7 +2,7 @@
 //! Re-exports only; no logic.
 
 mod add;
-pub use add::add_provider;
+pub use add::{add_provider, provider_copy_version};
 mod component;
 mod deps;
 mod folder;

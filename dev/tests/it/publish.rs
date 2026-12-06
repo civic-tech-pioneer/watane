@@ -57,46 +57,6 @@ fn publish(dir: &Path, home: &Path, args: &[&str]) -> (i32, Value) {
     in_process::dev(dir, &all, &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))])
 }
 #[test]
-fn ac1_local_providers_precede_status_and_pipeline_dev_f_36() {
-    let root = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
-    let _host = start(home.path());
-    let dir = page(root.path());
-    fs::write(dir.join("deps.json"), r#"{"mods:a":null,"mods:b":null}"#).unwrap();
-    fs::write(dir.join("mod.toml"), "invalid").unwrap();
-    for running in [true, false] {
-        if !running {
-            fs::remove_file(home.path().join("run.json")).unwrap();
-        }
-        let (code, value) = publish(&dir, home.path(), &[]);
-        assert_eq!(code, 1, "{value}");
-        assert_eq!(value["errors"].as_array().unwrap().len(), 2);
-        for (error, slug) in value["errors"].as_array().unwrap().iter().zip(["a", "b"]) {
-            assert_eq!(error["code"], "publish.local_dependency");
-            assert_eq!(
-                error["message"],
-                format!(
-                    "mods:{slug} is a local provider (deps.json names no release for it), and a published mod can depend only on released providers"
-                )
-            );
-            assert_eq!(
-                error["fix"],
-                format!(
-                    "Publish {slug} first or get its existing release link, then replace <release> and run: watane-dev add --release <release> --json --dir {} --home {}",
-                    crate::support::shell_path(dir.canonicalize().unwrap()),
-                    crate::support::shell_path(home.path().canonicalize().unwrap())
-                )
-            );
-            assert_eq!(error["file"], "deps.json");
-        }
-        assert_eq!(value["next"], value["errors"][0]["fix"]);
-        assert!(value["result"].is_null());
-        assert!(!home.path().join("requests").exists());
-        assert!(!home.path().join("build-cache").exists());
-    }
-}
-
-#[test]
 fn ac2_no_app_precedes_pipeline_dev_f_34() {
     // DEV-F-34 (part): checks that `publish` with no home host fails with
     // env.host_not_running and a fix that says to start the app; not `install`.
@@ -440,52 +400,6 @@ fn regress_s196_push_lookup_hands_over_the_pushed_link() {
     );
 }
 
-#[test]
-fn ac3_local_provider_next_preserves_home_and_quotes_paths() {
-    let root = tempfile::tempdir().unwrap();
-    let dir = page(root.path());
-    let provider = root.path().join("Bob's provider");
-    fs::create_dir(&provider).unwrap();
-    fs::write(dir.join("deps.json"), r#"{"mods:a":null,"mods:b":null}"#).unwrap();
-    fs::write(
-        dir.join(".watane-dev.json"),
-        r#"{"local_providers":{"b":"../Bob's provider"}}"#,
-    )
-    .unwrap();
-    let home = dir.join("Bob's home");
-    fs::create_dir(&home).unwrap();
-    let _host = start(&home);
-    for home_arg in [Some(home.as_path()), Some(Path::new("Bob's home")), None] {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_watane-dev"));
-        command.current_dir(&dir).args(["publish", "--json"]);
-        if let Some(home_arg) = home_arg {
-            command.arg("--home").arg(home_arg);
-        }
-        let output = command.output().unwrap();
-        assert_eq!(output.status.code(), Some(1));
-        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let shown_home = home_arg.map_or_else(String::new, |_| {
-            format!(
-                " --home {}",
-                crate::support::shell_path(home.canonicalize().unwrap())
-            )
-        });
-        let expected = format!(
-            "watane-dev publish --json --dir {}{shown_home}",
-            crate::support::shell_path(provider.canonicalize().unwrap())
-        );
-        assert_eq!(value["next"], expected);
-        assert_eq!(
-            value["errors"][1]["fix"],
-            format!(
-                "Run {expected} to publish the provider or find its existing release, then replace <release> and run: watane-dev add --release <release> --json --dir {}{shown_home}",
-                crate::support::shell_path(dir.canonicalize().unwrap())
-            )
-        );
-        assert!(!home.join("requests").exists());
-    }
-}
-
 fn releases(home: &Path) -> Value {
     let run: Value = serde_json::from_slice(&fs::read(home.join("run.json")).unwrap()).unwrap();
     ureq::get(format!("http://127.0.0.1:{}/api/releases", run["port"]))
@@ -780,4 +694,314 @@ fn regress_s93_declined_and_version_exists_fixes_end_in_a_command() {
     assert_eq!(value["errors"][0]["code"], "publish.version_exists");
     let fix = value["errors"][0]["fix"].as_str().unwrap();
     assert!(fix.ends_with(&rerun(&dir, home.path())), "{fix}");
+}
+
+fn key() -> String {
+    watane_pkg::PublisherKey::from_bytes([7; 32]).to_string()
+}
+/// The prebuilt fixtures `menu` (the provider) and `item` (which needs it): a real component
+/// each, so that the pipeline runs without a build. Returns the folder of `item`.
+fn chain(root: &Path) -> PathBuf {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let destination = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &destination);
+            } else {
+                fs::copy(entry.path(), destination).unwrap();
+            }
+        }
+    }
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for (name, contract) in [
+        ("menu", json!({"steps":[{"call":"api.items","returns":[]}]})),
+        (
+            "item",
+            json!({"steps":[{"deliver":"menu.ask","returns":["a"]}]}),
+        ),
+    ] {
+        copy(&fixtures.join(name), &root.join(name));
+        fs::create_dir_all(root.join(name).join("tests")).unwrap();
+        fs::write(root.join(name).join("tests/c.json"), contract.to_string()).unwrap();
+    }
+    fs::write(
+        root.join("item/.watane-dev.json"),
+        r#"{"local_providers":{"menu":"../menu"}}"#,
+    )
+    .unwrap();
+    root.join("item").canonicalize().unwrap()
+}
+fn entry(home: &Path, index: usize) -> watane_pkg::Package {
+    watane_pkg::Package::from_bytes(
+        fs::read(home.join(format!("requests/1-publish-all-{index}"))).unwrap(),
+    )
+    .unwrap()
+}
+fn deps_of(package: &watane_pkg::Package) -> Value {
+    serde_json::from_slice(package.file("deps.json").unwrap()).unwrap()
+}
+
+// DEV-S-30 (part): checks that an unknown provider folder stops before any request; not the order.
+#[test]
+fn s402_unknown_provider_folder_sends_nothing_dev_f_54() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let _host = start(home.path());
+    let c = chain(root.path());
+    fs::write(c.join(".watane-dev.json"), "{}").unwrap();
+    let (code, value) = publish(&c, home.path(), &[]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "mod.provider_missing");
+    assert!(
+        value["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("menu"),
+        "{value}"
+    );
+    assert!(!home.path().join("requests.log").exists());
+    assert!(!home.path().join("requests").exists());
+}
+
+// DEV-S-69 (part): checks the order, the staged deps.json and the answer; not a decline.
+#[test]
+fn s402_local_providers_publish_first_in_one_request_dev_f_54() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    fs::write(
+        home.path().join("fake.json"),
+        json!({"key": key()}).to_string(),
+    )
+    .unwrap();
+    let _host = start(home.path());
+    let c = chain(root.path());
+    let before = fs::read(c.join("deps.json")).unwrap();
+    let tree = |dir: &Path| {
+        let mut files = Vec::new();
+        let mut stack = vec![dir.to_path_buf()];
+        while let Some(path) = stack.pop() {
+            if path.is_dir() {
+                stack.extend(fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()));
+            } else {
+                files.push((path.clone(), fs::read(&path).unwrap()));
+            }
+        }
+        files.sort();
+        files
+    };
+    let maker = tree(root.path());
+    let (code, value) = publish(&c, home.path(), &[]);
+    assert_eq!(code, 0, "{value}");
+    // The staging copies are gone and the maker's folders are byte for byte as before.
+    assert!(tree(&home.path().join("build-cache/publish")).is_empty());
+    assert!(tree(root.path()) == maker);
+    let log = fs::read_to_string(home.path().join("requests.log")).unwrap();
+    let posts: Vec<_> = log.lines().filter(|l| l.starts_with("POST")).collect();
+    assert_eq!(posts, ["POST /api/publish-all"], "{log}");
+    let sent: Vec<_> = (0..2).map(|i| entry(home.path(), i)).collect();
+    assert!(!home.path().join("requests/1-publish-all-2").exists());
+    let slugs: Vec<_> = sent
+        .iter()
+        .map(|p| {
+            let wit = String::from_utf8(p.file("wit/world.wit").unwrap().to_vec()).unwrap();
+            wit.split([':', '@']).nth(1).unwrap().to_string()
+        })
+        .collect();
+    assert_eq!(slugs, ["menu", "item"]);
+    assert!(sent[0].file("deps.json").is_none());
+    assert_eq!(deps_of(&sent[1]), json!({"mods:menu": key()}));
+    assert_eq!(fs::read(c.join("deps.json")).unwrap(), before);
+    let result = &value["result"];
+    assert_eq!(result["release"], format!("{}/item@0.1.0", key()));
+    assert_eq!(
+        result["published_first"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["release"].clone())
+            .collect::<Vec<_>>(),
+        [json!(format!("{}/menu@0.1.0", key()))]
+    );
+    assert_eq!(
+        result["published_first"][0]["package"],
+        sent[0].id().to_string()
+    );
+    assert_eq!(result["reused"], json!([]));
+    assert_eq!(result["package"], sent[1].id().to_string());
+}
+
+// DEV-F-54 (part): checks that a provider already released by the own channel is reused.
+#[test]
+fn s402_released_provider_is_reused_dev_f_54() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    fs::write(
+        home.path().join("fake.json"),
+        json!({"key": key(), "releases": [{"slug":"menu","version":"0.1.0","release":format!("{}/menu@0.1.0", key()),"seq":1,"link":null}]}).to_string(),
+    )
+    .unwrap();
+    let _host = start(home.path());
+    let c = chain(root.path());
+    let (code, value) = publish(&c, home.path(), &[]);
+    assert_eq!(code, 0, "{value}");
+    assert!(!home.path().join("requests/1-publish-all-1").exists());
+    assert_eq!(deps_of(&entry(home.path(), 0)), json!({"mods:menu": key()}));
+    assert_eq!(
+        value["result"]["reused"],
+        json!([format!("{}/menu@0.1.0", key())])
+    );
+    assert_eq!(value["result"]["published_first"], json!([]));
+}
+
+// DEV-S-70 (part): checks a decline in the middle of the order; not a decline of the mod itself.
+#[test]
+fn s402_declined_provider_stops_the_order_dev_f_54() {
+    for (at, name, published, not_published) in [
+        (0, "menu", json!([]), json!(["menu@0.1.0", "item@0.1.0"])),
+        (
+            1,
+            "item",
+            json!([format!("{}/menu@0.1.0", key())]),
+            json!(["item@0.1.0"]),
+        ),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        fs::write(
+            home.path().join("fake.json"),
+            json!({"key": key(), "decline_at": at}).to_string(),
+        )
+        .unwrap();
+        let _host = start(home.path());
+        let c = chain(root.path());
+        let (code, value) = publish(&c, home.path(), &[]);
+        assert_eq!(code, 4, "{value}");
+        assert_eq!(value["errors"][0]["code"], "host.declined");
+        assert!(
+            value["errors"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(&format!(" {name} ")),
+            "{value}"
+        );
+        assert_eq!(value["result"]["published"], published, "{value}");
+        assert_eq!(value["result"]["not_published"], not_published, "{value}");
+    }
+}
+
+// DEV-F-54 (part): checks the two refusals that send nothing; not a decline.
+#[test]
+fn s402_no_identity_and_released_mod_send_nothing_dev_f_54() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let _host = start(home.path());
+    let c = chain(root.path());
+    for config in [json!({}), json!({"key": null})] {
+        fs::write(home.path().join("fake.json"), config.to_string()).unwrap();
+        let (code, value) = publish(&c, home.path(), &[]);
+        assert_eq!(code, 4, "{value}");
+        assert_eq!(value["errors"][0]["code"], "host.refused");
+        assert!(
+            value["errors"][0]["message"]
+                .as_str()
+                .unwrap()
+                .starts_with("[no_identity] "),
+            "{value}"
+        );
+        assert!(!home.path().join("requests").exists());
+    }
+    fs::write(
+        home.path().join("fake.json"),
+        json!({"key": key(), "releases": [{"slug":"item","version":"0.1.0","release":format!("{}/item@0.1.0", key()),"seq":1,"link":null}]}).to_string(),
+    )
+    .unwrap();
+    let (code, value) = publish(&c, home.path(), &[]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "publish.version_exists");
+    assert!(!home.path().join("requests").exists());
+}
+
+// DEV-F-54 (part): checks that a failing provider test sends nothing and names the provider.
+#[test]
+fn s402_failing_provider_pipeline_sends_nothing_dev_f_54() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    fs::write(
+        home.path().join("fake.json"),
+        json!({"key": key()}).to_string(),
+    )
+    .unwrap();
+    let _host = start(home.path());
+    let c = chain(root.path());
+    fs::write(root.path().join("menu/mod.toml"), "invalid").unwrap();
+    let (code, value) = publish(&c, home.path(), &[]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "mod.invalid");
+    assert!(
+        value["errors"][0]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("menu: "),
+        "{value}"
+    );
+    assert_eq!(
+        value["next"],
+        format!(
+            "watane-dev test --json --dir {}",
+            crate::support::shell_path(root.path().join("menu").canonicalize().unwrap())
+        )
+    );
+    assert!(!home.path().join("requests").exists());
+}
+
+// DEV-F-54 (part): checks that a stale wit/deps copy of a local provider sends nothing.
+#[test]
+fn s402_provider_version_mismatch_sends_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    fs::write(
+        home.path().join("fake.json"),
+        json!({"key": key()}).to_string(),
+    )
+    .unwrap();
+    let _host = start(home.path());
+    let c = chain(root.path());
+    let world = c.join("wit/deps/menu/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    assert!(text.contains("menu@0.1.0"));
+    // A comment that names the folder's version must not hide the stale declaration (r1 F1.1).
+    fs::write(
+        &world,
+        format!(
+            "// package mods:menu@0.1.0;\n/*\npackage mods:menu@0.1.0;\n*/\n{}",
+            text.replace("menu@0.1.0", "menu@0.0.9")
+        ),
+    )
+    .unwrap();
+    let (code, value) = publish(&c, home.path(), &[]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(
+        value["errors"][0]["code"], "publish.provider_version",
+        "{value}"
+    );
+    let menu = root.path().join("menu").canonicalize().unwrap();
+    assert_eq!(
+        value["errors"][0]["message"],
+        format!(
+            "item depends on menu 0.0.9, and the folder {} holds menu 0.1.0",
+            menu.display()
+        )
+    );
+    let fix = value["errors"][0]["fix"].as_str().unwrap();
+    assert!(
+        fix.starts_with(&format!(
+            "Run: watane-dev add {} --dir {}, then run: watane-dev publish",
+            crate::support::shell_path(&menu),
+            crate::support::shell_path(&c)
+        )),
+        "{fix}"
+    );
+    assert!(!home.path().join("requests").exists());
 }
