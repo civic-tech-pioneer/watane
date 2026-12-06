@@ -26,15 +26,6 @@ Sketched 2026-12-06 ~15:45 UTC by Deputy Scissors, from the trace (spec #449). B
 - Constraints: one confirmation for the whole publish is later (F-PUB-9). The design is the first task (spec TECHNICAL 9: "the slice that builds them designs them").
 - Size: one capability across dev and app, ~1,500 lines with tests.
 
-### S403 watane: design of the plan decided whole and of the signed saved configuration (design slice)
-Sketched 2026-12-06 ~15:45 UTC by Deputy Scissors, from the trace (spec #449). A design slice: it fixes two formats that are costly to undo (Door C) before S404 and S405 build on them. Builder Codex, reviewer Claude.
-1. A design under `spec/design/` and a spec patch (FUNCTIONAL and TECHNICAL of the subsystems it touches) for the plan decided whole: how the host forms one plan over a mod and every provider it needs, installs it all or none and names the cause of a failure, and how a mod marks a grant optional in `pkg` (the `mod.toml` and release form, with its compatibility for releases that carry no mark). F-INST-12, F-INST-13, F-INST-16.
-2. The same for the saved configuration: its format (each release, its approved grants, its provider bindings; room for local mods from its first version), its signature by the home's identity, domain-separated from statements and from P17, where it is kept, how a home starts from one, pinned releases, the plan shown for a part that differs or a configuration that does not verify, and the startup check that offers updates. F-CONF-1 to F-CONF-5, F-INST-15.
-3. The design names the attacker for the configuration (a changed file, a file from another identity, a replayed older configuration) and what stops each, against spec TECHNICAL 6's confirmation floor row.
-- Touches: `spec/`, `spec/design/`, and the FUNCTIONAL and TECHNICAL of `pkg`, `host`, `app`, `install`, `log`, `dist` as needed. No code beyond throwaway probes.
-- Constraints: F-INST-14 (the update setting, auditor statements) stays out; the human: "I just want to get something simple working here." F-INST-7 stays as it is. The graph view is a may. The S404 and S405 build slices are sketched when this merges.
-- Size: a design slice (exempt; it settles Door C before code depends on it).
-
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
