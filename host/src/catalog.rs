@@ -447,7 +447,7 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), HostError> {
             copy_tree(&src, &dst)?;
         } else if ty.is_file() {
             fs::copy(&src, &dst)?;
-            fs::File::open(&dst)?.sync_all()?;
+            sync_file(&dst)?;
         } else {
             return Err(HostError::Internal(format!(
                 "non-file in package tree: {}",
@@ -455,7 +455,36 @@ fn copy_tree(from: &Path, to: &Path) -> Result<(), HostError> {
             )));
         }
     }
-    fs::File::open(to)?.sync_all()?;
+    sync_directory(to)?;
+    Ok(())
+}
+
+fn sync_file(path: &Path) -> Result<(), HostError> {
+    // FlushFileBuffers needs a writable handle on Windows. Unix accepts a read handle.
+    #[cfg(windows)]
+    fs::OpenOptions::new().write(true).open(path)?.sync_all()?;
+    #[cfg(not(windows))]
+    fs::File::open(path)?.sync_all()?;
+    Ok(())
+}
+
+fn sync_directory(path: &Path) -> Result<(), HostError> {
+    #[cfg(unix)]
+    fs::File::open(path)?.sync_all()?;
+    #[cfg(windows)]
+    {
+        // std File::open cannot open a directory for FlushFileBuffers on Windows.
+        // Every staged file is flushed; publish() makes the pointer rename write-through.
+        let _ = path;
+    }
+    Ok(())
+}
+
+fn publish_pointer(from: &Path, to: &Path) -> Result<(), HostError> {
+    #[cfg(windows)]
+    watane_log_windows_fs::publish(from, to, true)?;
+    #[cfg(not(windows))]
+    fs::rename(from, to)?;
     Ok(())
 }
 
@@ -478,8 +507,8 @@ fn migrate_legacy(home: &Path) -> Result<(), HostError> {
     let mut disk: DiskCatalog = serde_json::from_slice(&fs::read(home.join("installed.json"))?)?;
     disk.generation = disk.generation.max(1);
     home::write_json(&generation.join("installed.json"), &disk)?;
-    fs::File::open(&generation)?.sync_all()?;
-    fs::File::open(home.join("generations"))?.sync_all()?;
+    sync_directory(&generation)?;
+    sync_directory(&home.join("generations"))?;
     let pointer = Stage::new(home)?;
     let pointer_file = pointer.0.join("catalog.current");
     use std::io::Write;
@@ -489,9 +518,10 @@ fn migrate_legacy(home: &Path) -> Result<(), HostError> {
         .open(&pointer_file)?;
     file.write_all(format!("{id}\n").as_bytes())?;
     file.sync_all()?;
-    fs::File::open(&pointer.0)?.sync_all()?;
-    fs::rename(pointer_file, home.join("catalog.current"))?;
-    fs::File::open(home)?.sync_all()?;
+    drop(file);
+    sync_directory(&pointer.0)?;
+    publish_pointer(&pointer_file, &home.join("catalog.current"))?;
+    sync_directory(home)?;
     Ok(())
 }
 
@@ -1251,9 +1281,9 @@ impl Catalog {
                         orphan_folders: self.orphan_folders.clone(),
                     },
                 )?;
-                fs::File::open(&mods)?.sync_all()?;
-                fs::File::open(&generation_dir)?.sync_all()?;
-                fs::File::open(home.join("generations"))?.sync_all()?;
+                sync_directory(&mods)?;
+                sync_directory(&generation_dir)?;
+                sync_directory(&home.join("generations"))?;
                 let pointer = Stage::new(home)?;
                 let pointer_file = pointer.0.join("catalog.current");
                 let mut file = fs::OpenOptions::new()
@@ -1263,14 +1293,15 @@ impl Catalog {
                 use std::io::Write;
                 file.write_all(format!("{id}\n").as_bytes())?;
                 file.sync_all()?;
-                fs::File::open(&pointer.0)?.sync_all()?;
+                drop(file);
+                sync_directory(&pointer.0)?;
                 // The catalog mutex is held for the whole stage; this is the
                 // final revision check immediately before the commit point.
                 if self.generation != plan.generation {
                     return Err(HostError::StalePlan);
                 }
-                fs::rename(&pointer_file, home.join("catalog.current"))?;
-                if let Err(error) = fs::File::open(home).and_then(|dir| dir.sync_all()) {
+                publish_pointer(&pointer_file, &home.join("catalog.current"))?;
+                if let Err(error) = sync_directory(home) {
                     // The rename has committed in the running process; keep the
                     // in-memory catalog aligned with the visible pointer.
                     eprintln!("watane: sync catalog pointer: {error}");

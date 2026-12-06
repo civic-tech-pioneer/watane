@@ -1704,6 +1704,7 @@ fn s100_fix4_ac5_no_answered_is_pushed_when_the_answer_cannot_be_written() {
     let rig = Rig::new(&[("lines", &lines), ("closein", b"")]);
     let s = rig.start_ok(ASKING);
     rig.wait_items(&s, 3);
+    rig.wait_log("stdin closed", |l| l.iter().any(|e| e == "CLOSEDIN"));
     // The fake has closed its stdin: the answer is accepted at the call, its write fails.
     assert_eq!(rig.decide(&s, "1", "allow"), "ok");
     std::thread::sleep(Duration::from_millis(400));
