@@ -115,10 +115,14 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 release["link"] = link.clone();
             }
         }
+        // Every request, for a test that proves a command sent none.
+        log(&home, request.method(), &path)?;
         if request.method() == &tiny_http::Method::Get && path == "/api/releases" {
-            request.respond(Response::from_string(
-                json!({"releases":releases}).to_string(),
-            ))?;
+            let mut answer = json!({"releases":releases});
+            if let Some(key) = config.get("key") {
+                answer["key"] = key.clone();
+            }
+            request.respond(Response::from_string(answer.to_string()))?;
             continue;
         }
         if request.method() == &tiny_http::Method::Get && path == "/api/status" {
@@ -131,7 +135,7 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         if request.method() != &tiny_http::Method::Post
             || !matches!(
                 path.as_str(),
-                "/api/install" | "/api/publish" | "/api/search" | "/api/fetch"
+                "/api/install" | "/api/publish" | "/api/publish-all" | "/api/search" | "/api/fetch"
             )
         {
             request.respond(Response::from_string("{}").with_status_code(404))?;
@@ -198,13 +202,18 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             }
             continue;
         }
+        if path == "/api/publish-all" {
+            let answer = publish_all(&home, count, &body, &config, &mut releases)?;
+            request.respond(Response::from_string(answer.to_string()))?;
+            continue;
+        }
         if config["answer"] == "never" && matches!(path.as_str(), "/api/install" | "/api/publish") {
             // Hold this request unanswered (open) until the process is killed;
             // later requests are still answered.
             parked.push(request);
             continue;
         }
-        if path == "/api/publish"
+        if matches!(path.as_str(), "/api/publish" | "/api/publish-all")
             && let Some(header) = request
                 .headers()
                 .iter()
@@ -230,44 +239,16 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
                 json!({"error":{"code":"refused","message":"declined"}}),
             )
         } else if path == "/api/publish" {
-            let unpacked = home.join(format!("publish-{count}"));
-            let site_package = body.clone();
-            let result =
-                watane_pkg::Package::from_bytes(body).and_then(|package| package.unpack(&unpacked));
-            let answer = match result {
-                Ok(m) => {
-                    let seq = releases
-                        .iter()
-                        .filter_map(|r| r["seq"].as_u64())
-                        .max()
-                        .unwrap_or(0)
-                        + 1;
-                    let release = format!("{}/{}@{}", "y".repeat(52), m.slug(), m.version());
-                    let link = config
-                        .get("link")
-                        .cloned()
-                        .unwrap_or_else(|| json!(format!("https://fake.invalid/#{}", m.slug())));
-                    releases.push(json!({"slug":m.slug(), "version":m.version(), "release":release, "seq":seq, "link":link}));
-                    fs::write(home.join("releases.json"), serde_json::to_vec(&releases)?)?;
-                    let package = watane_pkg::Package::from_bytes(site_package)?;
-                    fs::create_dir_all(home.join("site/packages"))?;
-                    fs::write(
-                        home.join("site/packages").join(package.id().to_string()),
-                        package.as_bytes(),
-                    )?;
-                    fs::write(home.join("site/head"), format!("{release}\n"))?;
-                    (
-                        200,
-                        json!({"release":release, "seq":seq, "site":home.join("site"), "link":link, "providers":config.get("providers").cloned().unwrap_or_else(|| json!([]))}),
-                    )
-                }
-                Err(e) => (
-                    400,
-                    json!({"error":{"code":"invalid_package","message":e.to_string()}}),
-                ),
-            };
-            let _ = fs::remove_dir_all(unpacked);
-            answer
+            match publish_one(
+                &home,
+                &format!("publish-{count}"),
+                body,
+                &config,
+                &mut releases,
+            ) {
+                Ok(answer) => (200, answer),
+                Err(error) => (400, error),
+            }
         } else {
             let result = (|| -> Result<Vec<InstalledMod>, Box<dyn std::error::Error>> {
                 let value: Value = serde_json::from_slice(&body)?;
@@ -288,4 +269,113 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         request.respond(Response::from_string(value.to_string()).with_status_code(status))?;
     }
     Ok(())
+}
+
+/// The fake's own release key: `key` of fake.json, else the one the single publish route uses.
+fn own_key(config: &Value) -> String {
+    config["key"]
+        .as_str()
+        .map_or_else(|| "y".repeat(52), str::to_owned)
+}
+
+/// Signs nothing: records the release and the site files, and answers as app 8.1 does.
+fn publish_one(
+    home: &Path,
+    scratch: &str,
+    body: Vec<u8>,
+    config: &Value,
+    releases: &mut Vec<Value>,
+) -> Result<Value, Value> {
+    let unpacked = home.join(scratch);
+    let site_package = body.clone();
+    let invalid = |e: String| json!({"error":{"code":"invalid_package","message":e}});
+    let m = watane_pkg::Package::from_bytes(body)
+        .and_then(|package| package.unpack(&unpacked))
+        .map_err(|e| invalid(e.to_string()));
+    let _ = fs::remove_dir_all(&unpacked);
+    let m = m?;
+    let seq = releases
+        .iter()
+        .filter_map(|r| r["seq"].as_u64())
+        .max()
+        .unwrap_or(0)
+        + 1;
+    let release = format!("{}/{}@{}", own_key(config), m.slug(), m.version());
+    let link = config
+        .get("link")
+        .cloned()
+        .unwrap_or_else(|| json!(format!("https://fake.invalid/#{}", m.slug())));
+    releases.push(
+        json!({"slug":m.slug(), "version":m.version(), "release":release, "seq":seq, "link":link}),
+    );
+    let package =
+        watane_pkg::Package::from_bytes(site_package).map_err(|e| invalid(e.to_string()))?;
+    let write = || -> std::io::Result<()> {
+        fs::write(home.join("releases.json"), serde_json::to_vec(&releases)?)?;
+        fs::create_dir_all(home.join("site/packages"))?;
+        fs::write(
+            home.join("site/packages").join(package.id().to_string()),
+            package.as_bytes(),
+        )?;
+        fs::write(home.join("site/head"), format!("{release}\n"))
+    };
+    write().map_err(|e| invalid(e.to_string()))?;
+    Ok(
+        json!({"release":release, "seq":seq, "site":home.join("site"), "link":link, "providers":config.get("providers").cloned().unwrap_or_else(|| json!([]))}),
+    )
+}
+
+/// App 8.1.2: the entries are recorded as `requests/<n>-publish-all-<index>`; `decline_at`
+/// of fake.json is the index that the person refuses (the order stops there).
+fn publish_all(
+    home: &Path,
+    count: usize,
+    body: &[u8],
+    config: &Value,
+    releases: &mut Vec<Value>,
+) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+    let mut entries = Vec::new();
+    let mut rest = body;
+    while !rest.is_empty() {
+        let (length, tail) = rest.split_at(8);
+        let length = u64::from_be_bytes(length.try_into()?) as usize;
+        let (entry, tail) = tail.split_at(length);
+        entries.push(entry.to_vec());
+        rest = tail;
+    }
+    let mut published = Vec::new();
+    let mut stopped = Value::Null;
+    for (index, entry) in entries.into_iter().enumerate() {
+        fs::write(
+            home.join("requests")
+                .join(format!("{count}-publish-all-{index}")),
+            &entry,
+        )?;
+        if config["decline_at"].as_u64() == Some(index as u64) {
+            stopped = json!({"index":index,"error":{"code":"refused","message":"declined"}});
+            break;
+        }
+        match publish_one(
+            home,
+            &format!("publish-{count}-{index}"),
+            entry,
+            config,
+            releases,
+        ) {
+            Ok(answer) => published.push(answer),
+            Err(error) => {
+                stopped = json!({"index":index,"error":error["error"]});
+                break;
+            }
+        }
+    }
+    Ok(json!({"published":published,"stopped":stopped}))
+}
+
+fn log(home: &Path, method: &tiny_http::Method, path: &str) -> io::Result<()> {
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(home.join("requests.log"))?;
+    writeln!(file, "{method} {path}")
 }

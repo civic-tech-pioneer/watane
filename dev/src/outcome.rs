@@ -19,7 +19,6 @@ pub enum Code {
     UsageSlug,
     UsageExists,
     UsageProvider,
-    PublishLocalDependency,
     PublishVersionExists,
     ModSelfDependency,
     ModDependencyCycle,
@@ -79,7 +78,6 @@ impl Code {
             Self::UsageSlug => "usage.slug",
             Self::UsageExists => "usage.exists",
             Self::UsageProvider => "usage.provider",
-            Self::PublishLocalDependency => "publish.local_dependency",
             Self::PublishVersionExists => "publish.version_exists",
             Self::ModSelfDependency => "mod.self_dependency",
             Self::ModDependencyCycle => "mod.dependency_cycle",
@@ -153,7 +151,6 @@ impl Code {
             | Self::EnvAllowlist => Class::Env,
             Self::ModReleaseProviderMissing
             | Self::PublishVersionExists
-            | Self::PublishLocalDependency
             | Self::ModInvalid
             | Self::ModSelfDependency
             | Self::ModDependencyCycle
@@ -463,7 +460,6 @@ mod tests {
             | Code::UsageSlug
             | Code::UsageExists
             | Code::UsageProvider
-            | Code::PublishLocalDependency
             | Code::PublishVersionExists
             | Code::EnvPreviewStart
             | Code::EnvHostNotRunning
@@ -511,7 +507,6 @@ mod tests {
         UsageSlug,
         UsageExists,
         UsageProvider,
-        PublishLocalDependency,
         PublishVersionExists,
         ModSelfDependency,
         ModDependencyCycle,
