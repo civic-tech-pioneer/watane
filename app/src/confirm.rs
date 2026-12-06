@@ -256,12 +256,26 @@ fn request_view(
             binds: e
                 .binds
                 .iter()
-                .filter(|b| {
-                    !host
-                        .and_then(|h| h.get(&e.local))
-                        .is_some_and(|m| m.binds.contains(b))
-                })
                 .map(|b| words::bind_line(b, parties))
+                .collect(),
+            edges: e
+                .grants
+                .iter()
+                .filter_map(|g| match g {
+                    watane_host::watane_pkg::Grant::Call {
+                        interface,
+                        provider,
+                    }
+                    | watane_host::watane_pkg::Grant::Subscribe {
+                        interface,
+                        provider,
+                    } => Some(format!(
+                        "{} needs {interface} from {}",
+                        e.local,
+                        words::provider_bound(provider, &e.binds, parties)
+                    )),
+                    _ => None,
+                })
                 .collect(),
             local: e.local.to_string(),
             name: e.name.clone(),
@@ -282,6 +296,16 @@ fn request_view(
                 .map(|g| {
                     let new = e.new_grants.contains(g);
                     let mut line = words::consent_grant_line(g, &e.binds, parties, true, new);
+                    line.optional = e.optional_grants.contains(&g.optional_mark());
+                    if !line.optional {
+                        line.affected = e
+                            .affected_by_withheld
+                            .get(&g.to_string())
+                            .into_iter()
+                            .flatten()
+                            .map(ToString::to_string)
+                            .collect();
+                    }
                     // S118: a reinstall after `Keep data` finds its data again.
                     if e.kept_folder
                         && new
@@ -372,7 +396,10 @@ fn host_answer(answer: consent::Answer, request: &InstallRequest) -> Answer {
                 };
                 withhold.push((local, grant));
             }
-            Answer::Approve { withhold }
+            Answer::Approve {
+                digest: request.digest,
+                withhold,
+            }
         }
     }
 }
@@ -1371,6 +1398,7 @@ mod tests {
             &InstallRequest {
                 entries: vec![],
                 requester: Requester::Mod(by.clone()),
+                digest: [0; 32],
             },
             &Parties::new(),
             Some(&host),
@@ -1571,11 +1599,14 @@ mod tests {
             kept_state,
             kept_folder: false,
             providers: vec![],
+            optional_grants: vec![],
+            affected_by_withheld: BTreeMap::new(),
         };
         let lines = |kept_state: bool| {
             let request = InstallRequest {
                 entries: vec![entry(kept_state)],
                 requester: Requester::LocalApi,
+                digest: [0; 32],
             };
             let consent::Request::Install { mut mods, .. } =
                 request_view(&request, &Parties::new(), None)
@@ -1622,10 +1653,13 @@ mod tests {
                 kept_state: false,
                 kept_folder,
                 providers: vec![],
+                optional_grants: vec![],
+                affected_by_withheld: BTreeMap::new(),
             };
             let request = InstallRequest {
                 entries: vec![entry],
                 requester: Requester::LocalApi,
+                digest: [0; 32],
             };
             let consent::Request::Install { mut mods, .. } =
                 request_view(&request, &Parties::new(), None)
@@ -1668,6 +1702,8 @@ mod tests {
             binds: vec![],
             kept_state: false,
             kept_folder: false,
+            optional_grants: vec![],
+            affected_by_withheld: BTreeMap::new(),
         };
         let request = InstallRequest {
             entries: vec![
@@ -1676,6 +1712,7 @@ mod tests {
                 entry("third", "mods:a/scores@0.1.0"),
             ],
             requester: Requester::App,
+            digest: [0; 32],
         };
         let consent::Request::Install { mods, .. } = request_view(&request, &Parties::new(), None)
         else {
@@ -1728,6 +1765,8 @@ mod tests {
             binds: vec![bind.clone()],
             kept_state: false,
             kept_folder: false,
+            optional_grants: vec![],
+            affected_by_withheld: BTreeMap::new(),
         };
         let provider_entry = PlanEntry {
             local: LocalName::parse("ratings").unwrap(),
@@ -1747,10 +1786,13 @@ mod tests {
             binds: vec![],
             kept_state: false,
             kept_folder: false,
+            optional_grants: vec![],
+            affected_by_withheld: BTreeMap::new(),
         };
         let request = InstallRequest {
             entries: vec![provider_entry, entry],
             requester: Requester::App,
+            digest: [0; 32],
         };
         let consent::Request::Install { mods, .. } = request_view(&request, &parties, None) else {
             panic!()
@@ -1841,6 +1883,7 @@ mod tests {
         let request = InstallRequest {
             entries: plan.entries().to_vec(),
             requester: Requester::App,
+            digest: [0; 32],
         };
         let consent::Request::Install { mods, .. } =
             request_view(&request, &Parties::new(), Some(&host))
@@ -2060,17 +2103,28 @@ mod tests {
             kept_state: false,
             kept_folder: false,
             providers: vec![],
+            optional_grants: vec![],
+            affected_by_withheld: BTreeMap::new(),
         };
         let mut first = entry("reading-list", vec![storage.clone()]);
         first.change = Change::Update {
             from_version: "0.1.0".parse().unwrap(),
         };
         first.new_grants.clear();
+        first.optional_grants.push(storage.optional_mark());
         let mut second = entry("recommendations", vec![call.clone()]);
         second.providers.push(first.local.clone());
+        second.affected_by_withheld.insert(
+            call.to_string(),
+            vec![
+                second.local.clone(),
+                LocalName::parse("reading-list").unwrap(),
+            ],
+        );
         let request = InstallRequest {
             entries: vec![first, second],
             requester: Requester::LocalApi,
+            digest: [0; 32],
         };
         let consent::Request::Install {
             mods, by_program, ..
@@ -2085,7 +2139,14 @@ mod tests {
         );
         assert_eq!(mods[0].replaces.as_deref(), Some("0.1.0"));
         assert!(!mods[0].grants[0].new);
+        assert!(mods[0].grants[0].optional);
+        assert!(mods[0].grants[0].affected.is_empty());
         assert!(mods[1].grants[0].new);
+        assert!(!mods[1].grants[0].optional);
+        assert_eq!(
+            mods[1].grants[0].affected,
+            ["recommendations", "reading-list"]
+        );
         assert_eq!(mods[1].uses, ["reading-list (local)"]);
         let answer = host_answer(
             consent::Answer::Approve {
@@ -2096,9 +2157,10 @@ mod tests {
             },
             &request,
         );
-        let Answer::Approve { withhold } = answer else {
+        let Answer::Approve { digest, withhold } = answer else {
             panic!("approve expected")
         };
+        assert_eq!(digest, request.digest);
         assert_eq!(
             withhold,
             vec![(LocalName::parse("recommendations").unwrap(), call)]
@@ -2132,6 +2194,7 @@ mod tests {
         let request = InstallRequest {
             entries: plan.entries().to_vec(),
             requester: Requester::App,
+            digest: [0; 32],
         };
         let consent::Request::Install {
             mods, by_program, ..

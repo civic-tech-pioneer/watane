@@ -10,8 +10,13 @@ use watane_host::{
 
 struct Approve;
 impl Confirm for Approve {
-    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 fn local() -> LocalName {

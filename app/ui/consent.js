@@ -104,6 +104,7 @@ try {
         text(section, 'p', mod.publisher ? `${mod.slug} ${mod.version} by ${party(mod.publisher)} · signature verified — ${mod.release}` : 'local');
         if (mod.origin) text(section, 'p', `made from ${mod.origin} (the publisher says so)`);
         for (const bind of mod.binds || []) text(section, 'p', bind);
+        for (const edge of mod.edges || []) text(section, 'p', edge);
         if (mod.replaces) text(section, 'p', `replaces ${mod.replaces}`);
         if (mod.becomes_main) text(section, 'p', `${mod.name} opens when watane starts, in place of the manager.`);
         for (const grant of mod.grants) {
@@ -114,6 +115,12 @@ try {
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
           section.append(label);
+          if (grant.optional) text(section, 'p', 'Optional: this mod can install without this grant.');
+          if (!grant.optional && grant.affected?.length) {
+            const warning = text(section, 'p', `Without this grant, these mods may not work: ${grant.affected.join(', ')}.`);
+            warning.hidden = input.checked;
+            input.onchange = () => { warning.hidden = input.checked; };
+          }
           if (grant.kind === 'picked-folder' && (grant.new || grant.kept)) text(section, 'p', grant.kept ? 'Your folder and its files were kept from before. Allowing this mod brings them back.' : 'Watane will make a new empty folder for this mod.');
           grants.push({input, local: mod.local, key: grant.key});
         }

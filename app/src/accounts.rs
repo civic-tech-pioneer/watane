@@ -790,8 +790,16 @@ mod tests {
 
         struct JudgeConfirm(Arc<Accounts>);
         impl Confirm for JudgeConfirm {
-            fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-                Box::pin(async { Answer::Approve { withhold: vec![] } })
+            fn install(
+                &self,
+                request: InstallRequest,
+            ) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+                Box::pin(async move {
+                    Answer::Approve {
+                        digest: request.digest,
+                        withhold: vec![],
+                    }
+                })
             }
             fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
                 Some(Arc::new(Source(Arc::clone(&self.0))))
@@ -930,8 +938,16 @@ hosts = ["judge.test"]
 
         struct JudgeConfirm(Arc<Accounts>);
         impl Confirm for JudgeConfirm {
-            fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-                Box::pin(async { Answer::Approve { withhold: vec![] } })
+            fn install(
+                &self,
+                request: InstallRequest,
+            ) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+                Box::pin(async move {
+                    Answer::Approve {
+                        digest: request.digest,
+                        withhold: vec![],
+                    }
+                })
             }
             fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
                 Some(Arc::new(Source(Arc::clone(&self.0))))
@@ -1056,8 +1072,16 @@ hosts = ["judge.test"]
 
         struct JudgeConfirm(Arc<Accounts>);
         impl Confirm for JudgeConfirm {
-            fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-                Box::pin(async { Answer::Approve { withhold: vec![] } })
+            fn install(
+                &self,
+                request: InstallRequest,
+            ) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+                Box::pin(async move {
+                    Answer::Approve {
+                        digest: request.digest,
+                        withhold: vec![],
+                    }
+                })
             }
             fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
                 Some(Arc::new(Source(Arc::clone(&self.0))))
@@ -1166,8 +1190,16 @@ hosts = ["judge.test"]
 
         struct OpenAiConfirm(Arc<Accounts>);
         impl Confirm for OpenAiConfirm {
-            fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-                Box::pin(async { Answer::Approve { withhold: vec![] } })
+            fn install(
+                &self,
+                request: InstallRequest,
+            ) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+                Box::pin(async move {
+                    Answer::Approve {
+                        digest: request.digest,
+                        withhold: vec![],
+                    }
+                })
             }
             fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
                 Some(Arc::new(Source(Arc::clone(&self.0))))
