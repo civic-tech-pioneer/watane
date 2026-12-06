@@ -95,9 +95,9 @@ fn regress_s12b_no_host_next_keeps_dir() {
     let next = value["next"].as_str().unwrap_or("");
     let dir = mod_dir.path().canonicalize().unwrap();
     assert!(
-        next.contains("--dir") && next.contains(dir.to_str().unwrap()),
+        next.contains(&format!("--dir {}", crate::support::shell_path(&dir))),
         "next should keep --dir {} so it runs from any folder, got {next:?}",
-        crate::support::shell_path(dir)
+        crate::support::shell_path(&dir)
     );
     assert_eq!(
         next,
@@ -570,6 +570,27 @@ mod fake {
         assert!(text.contains("install: ok"));
         assert!(text.contains("installed.0.slug: counter\n"));
         assert!(text.contains("Give the person this page:"));
+    }
+    // S402-fix3 (TECHNICAL 2.2): an unknown local provider's fix names the user folder and
+    // ends in install's own rerun, once.
+    #[test]
+    fn s402_provider_missing_fix_ends_in_install_rerun() {
+        let root = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let (_host, _) = start(&home, "--home");
+        let dir = page(root.path(), "demo");
+        fs::write(dir.join("deps.json"), r#"{"mods:a":null}"#).unwrap();
+        let (code, value) = install(&dir, &home);
+        assert_eq!(code, 1, "{value}");
+        assert_eq!(value["errors"][0]["code"], "mod.provider_missing");
+        let dir = crate::support::shell_path(&dir);
+        let expected = format!(
+            "Run: watane-dev add <folder of a> --dir {dir}, then run: watane-dev install --json --dir {dir} --home {}",
+            crate::support::shell_path(&home)
+        );
+        assert_eq!(value["errors"][0]["fix"], expected.as_str());
+        assert_eq!(value["next"], expected.as_str());
     }
 }
 

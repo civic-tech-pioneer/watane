@@ -22,7 +22,7 @@ pkg/
   src/grant.rs      Grant, Provider, Requirement                     (section 5)
   src/meta.rs       mod.toml                                         (section 4.2)
   src/deps.rs       Deps, deps.json                                  (section 4.3)
-  src/add.rs        add_provider                                     (section 4.8)
+  src/add.rs        add_provider, provider_copy_version              (section 4.8)
   src/world.rs      WIT reading, World, classification               (sections 4.4, 4.5)
   src/folder.rs     Mod, Mod::read, Violation, Rule, ModError        (sections 4.6, 4.7)
   src/component.rs  Mod::check_component                             (section 4.9)
@@ -412,10 +412,17 @@ does not yet pass `Mod::read`.
 
 1. For each entry `E` of `<provider>/wit/deps/` (as the walk of 4.7 sees
    it): if `<dir>/wit/deps/E` exists and its files or bytes differ, refuse
-   with rule `provider`, file `wit/deps/E`, and write nothing.
+   with rule `provider`, file `wit/deps/E`, and write nothing, unless the
+   provider's copy of `E` is a mod package (its package line is `mods:E`) and the
+   consumer's `deps.json` does not name `mods:E`. Such an `E` is only a copy
+   that an earlier `add` brought in for another provider: it is replaced by the
+   provider's copy in step 3. A host or other non-mod entry (`watane-host`, ...)
+   that differs is always refused (S402: after a chain of local providers raises its
+   versions, re-adding the middle provider refreshes the consumer).
 2. Replace `<dir>/wit/deps/<provider slug>/` with a copy of the top-level
    `.wit` files of `<provider>/wit/`.
-3. Copy each entry of step 1 that does not exist yet.
+3. Copy each entry of step 1 that does not exist yet, and replace each one that
+   step 1 found differing and not named by `deps.json`.
 4. Read `deps.json` (absent means empty), set `mods:<slug>` to `publisher`,
    and write it (4.3).
 
@@ -439,6 +446,13 @@ listed `.wit` that changed before it is read is rule `path`, never rule `limit`:
 `expected a regular file, found a directory`; a FIFO, socket or device the special-file cause of
 4.7; a link the link cause of 4.7; gone, or below a part that is no longer a directory, the
 `changed` cause at that part.
+
+`provider_copy_version(dir, slug)` gives the version of the package that the
+top-level `.wit` files of `<dir>/wit/deps/<slug>/` declare, read through the same handles and
+parsed by `wit-parser` as in step 1 (depth-checked, panic-guarded), never from a text line, so a
+comment or a nested package cannot change it. It is `None` when the folder is absent, does not
+parse, or declares another package than `mods:<slug>`. It does not read the consumer's world, so
+it works when a stale copy makes `Mod::read` fail (dev 9.7.1 step 2, `publish.provider_version`).
 
 ### 4.9 `Mod::check_component`
 
@@ -887,6 +901,7 @@ impl Deps {
     pub fn iter(&self) -> impl Iterator<Item = (&Slug, Option<&PublisherKey>)>;
 }
 pub fn add_provider(dir: &Path, provider: &Mod, publisher: Option<PublisherKey>) -> Result<(), ModError>;
+pub fn provider_copy_version(dir: &Path, slug: &Slug) -> Option<Version>;   // 4.8
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModError {
@@ -1121,7 +1136,7 @@ when step 4 starts.
 | `Slug`, `Version`, `InterfaceName`, `HttpHost`, `PublisherKey`, `PackageId`, `ReleaseRef`, `NameError`, `compatible` | all |
 | `Mod` (read, check_component, accessors), `World`, `Violation`, `Rule`, `ModError` | host, dev |
 | `Grant`, `Provider`, `Requirement` (one shape and one JSON form everywhere; step 11: `ClaudeCode`, `ClaudeCodeShell`) | host, app (through host), dev |
-| `Deps`, `add_provider` | dev |
+| `Deps`, `add_provider`, `provider_copy_version` | dev |
 | `pack`, `Package`, `PackageError`, `MAX_PACKAGE_BYTES` | host, dev, dist |
 | `Release`, `RELEASE_KIND`, `MAX_RELEASE_BYTES`, `ReleaseError` | dist, host |
 | the classification rows of 4.5 for the interfaces of host 19.1 (step 11), through `World` and `Mod::grants` | host (links the interfaces that a world imports and exports), dev (`check`, templates) |

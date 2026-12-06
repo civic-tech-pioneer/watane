@@ -654,13 +654,9 @@ fn ac1_owner_preserved_in_recovery_commands() {
     .unwrap();
     let run = f.push(&["--owner", "acme"], |_| None);
     assert_eq!(run.code, 1, "{}", run.value);
-    assert_eq!(run.value["errors"][0]["code"], "publish.local_dependency");
-    assert!(
-        run.value["next"]
-            .as_str()
-            .unwrap()
-            .ends_with("--push --owner acme")
-    );
+    // The provider's folder is unknown: the walk of 9.7 step 1 stops before any request.
+    assert_eq!(run.value["errors"][0]["code"], "mod.provider_missing");
+    assert_eq!(run.value["next"], run.value["errors"][0]["fix"]);
 }
 
 #[test]

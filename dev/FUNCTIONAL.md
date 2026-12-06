@@ -139,7 +139,9 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 | DEV-S-27 | no home host runs | `install --json` | exit 3; error `env.host_not_running`; the fix says to start the app. |
 | DEV-S-28 | a home host that the participant answers with "no" | `install --json` | exit 4; error `host.declined`. |
 | DEV-S-29 | `b` depends on local `a`, a home host that approves | in `b`: `install --json` | exit 0; the host received the folders of `a` and `b`, `a` first; `result.installed` lists both. |
-| DEV-S-30 | (DEV-F-36, retired; the slice that builds DEV-F-54 replaces this row) a mod with a local provider | `publish --json` | exit 1; error `publish.local_dependency` names the provider; the host received no request. |
+| DEV-S-30 | a mod with a local provider that has no release and whose folder dev does not know | `publish --json` | exit 1; error `mod.provider_missing` names the provider; the host received no request. |
+| DEV-S-69 | `c` depends on local `b`, `b` on local `a`, none released, a home app that approves | in `c`: `publish --json` | exit 0; the app received one request with the packages of `a`, `b`, `c` in that order; the packages of `b` and `c` name the own key for their providers; `result.published_first` lists `a` then `b`. |
+| DEV-S-70 | as DEV-S-69, an app whose participant declines `b` | in `c`: `publish --json` | exit 4; error `host.declined` names `b`; `result.published` lists `a`'s release; `result.not_published` lists `b` and `c`. |
 | DEV-S-31 | a mod with no local provider, a home host that approves | `publish --no-source --json` | exit 0; `result.release` is set; the sent package holds no `logic/src/`. |
 | DEV-S-32 | any command | `--json` | standard output parses as one JSON object with the fields of the envelope. |
 | DEV-S-33 | a home app whose search answers one result | `search reading --json` | exit 0; `result.results` equals the app's results; the app received `{"text":"reading","publisher":null,"interface":null}`; `next` is null. |

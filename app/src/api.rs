@@ -97,6 +97,12 @@ fn routes(dist: Option<Home>, parties: Arc<crate::words::Parties>) -> Router {
                 .layer(DefaultBodyLimit::max(67_108_864)),
         )
         .route(
+            "/api/publish-all",
+            post(publish_all)
+                .fallback(method_post)
+                .layer(DefaultBodyLimit::max(67_108_864)),
+        )
+        .route(
             "/api/releases",
             get(releases).head(method_get).fallback(method_get),
         )
@@ -136,7 +142,8 @@ async fn releases(State(dist): State<Option<Home>>) -> Response {
         );
     };
     match tauri::async_runtime::spawn_blocking(move || {
-        dist.own()?
+        let releases = dist
+            .own()?
             .releases
             .into_iter()
             .map(|info| {
@@ -153,11 +160,14 @@ async fn releases(State(dist): State<Option<Home>>) -> Response {
                     "link": link,
                 }))
             })
-            .collect::<Result<Vec<_>, DistError>>()
+            .collect::<Result<Vec<_>, DistError>>()?;
+        Ok((dist.identity().map(|key| key.to_string()), releases))
     })
     .await
     {
-        Ok(Ok(releases)) => Json(serde_json::json!({"releases": releases})).into_response(),
+        Ok(Ok((key, releases))) => {
+            Json(serde_json::json!({"key": key, "releases": releases})).into_response()
+        }
         Ok(Err(e @ DistError::NoIdentity)) => {
             error(StatusCode::CONFLICT, "no_identity", e.to_string())
         }
@@ -213,71 +223,174 @@ async fn publish(
         Ok(links) => links,
         Err(cause) => return error(StatusCode::BAD_REQUEST, "bad_request", cause),
     };
-    let publish_bytes = bytes.clone();
-    match tauri::async_runtime::spawn_blocking(move || {
-        let p = dist.publish(bytes.to_vec())?;
-        let providers = publish_providers(&dist, &p.info.release, &links);
-        Ok::<_, DistError>(serde_json::json!({
+    match tauri::async_runtime::spawn_blocking(move || publish_one(&dist, bytes.to_vec(), &links))
+        .await
+    {
+        Ok(Ok(body)) => Json(body).into_response(),
+        Ok(Err(f)) => error(f.status, f.code, f.message),
+        Err(e) => error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "unavailable",
+            e.to_string(),
+        ),
+    }
+}
+
+/// One failed publish: the status, code and message of 8.1's table.
+struct Failure {
+    status: StatusCode,
+    code: &'static str,
+    message: String,
+}
+
+/// 8.1 for one package: `dist.publish`, the link and the provider listing.
+fn publish_one(
+    dist: &Home,
+    bytes: Vec<u8>,
+    links: &[watane_dist::Link],
+) -> Result<serde_json::Value, Failure> {
+    let published = dist.publish(bytes.clone()).map(|p| {
+        let providers = publish_providers(dist, &p.info.release, links);
+        serde_json::json!({
             "release": p.info.reference.to_string(),
             "site": p.site.dir,
             "link": p.link.map(|l| l.to_string()),
             "providers": providers,
-        }))
+        })
+    });
+    let e = match published {
+        Ok(body) => return Ok(body),
+        Err(e) => e,
+    };
+    let (status, code) = match &e {
+        DistError::NoIdentity => (StatusCode::CONFLICT, "no_identity"),
+        DistError::Refused => (StatusCode::FORBIDDEN, "refused"),
+        DistError::VersionExists { .. } => (StatusCode::CONFLICT, "version_exists"),
+        DistError::Package(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_package"),
+        DistError::SiteNotWritten { .. } => (StatusCode::INTERNAL_SERVER_ERROR, "site_not_written"),
+        _ => (StatusCode::CONFLICT, "publish_refused"),
+    };
+    let message = match e {
+        DistError::Refused => match crate::core::publish_denied(bytes) {
+            Ok(message) => message,
+            Err(cause) => crate::words::sign_denied(
+                "publish",
+                &format!(
+                    "the requested release (could not read its label: {})",
+                    cause.message
+                ),
+            ),
+        },
+        DistError::Package(watane_host::watane_pkg::PackageError::Mod(
+            watane_host::watane_pkg::ModError::Invalid(mut violations),
+        )) => {
+            // pkg names the file in both the location and some diagnostic texts.
+            for violation in &mut violations {
+                if let Some(message) = violation
+                    .message
+                    .strip_prefix(&format!("{} ", violation.file))
+                {
+                    violation.message = message.to_owned();
+                }
+            }
+            watane_host::watane_pkg::ModError::Invalid(violations).to_string()
+        }
+        other => CmdError::from(other).message,
+    };
+    Err(Failure {
+        status,
+        code,
+        message,
+    })
+}
+
+const ORDER_TYPE: &str = "application/vnd.watane.publish-order";
+const MAX_ORDER: usize = 33;
+
+/// The packages of an order body (8.1.2): `u64` big-endian length, then the bytes.
+fn parse_order(mut body: &[u8]) -> Result<Vec<Vec<u8>>, String> {
+    let mut packages = Vec::new();
+    while !body.is_empty() {
+        if packages.len() == MAX_ORDER {
+            return Err(format!("at most {MAX_ORDER} packages in one order"));
+        }
+        let (head, rest) = body
+            .split_first_chunk::<8>()
+            .ok_or("an order entry has no length")?;
+        let n = u64::from_be_bytes(*head);
+        if n == 0 || n > watane_host::watane_pkg::MAX_PACKAGE_BYTES {
+            return Err(format!("entry {} has length {n}", packages.len()));
+        }
+        let n = usize::try_from(n).map_err(|e| e.to_string())?;
+        if rest.len() < n {
+            return Err(format!("entry {} is cut short", packages.len()));
+        }
+        let (package, rest) = rest.split_at(n);
+        packages.push(package.to_vec());
+        body = rest;
+    }
+    Ok(packages)
+}
+
+async fn publish_all(
+    State(dist): State<Option<Home>>,
+    headers: HeaderMap,
+    bytes: Result<Bytes, BytesRejection>,
+) -> Response {
+    let Some(dist) = dist else {
+        return error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "unavailable",
+            "dist did not open",
+        );
+    };
+    if headers.get("content-type").and_then(|v| v.to_str().ok()) != Some(ORDER_TYPE) {
+        return error(
+            StatusCode::BAD_REQUEST,
+            "bad_request",
+            format!("expected {ORDER_TYPE}"),
+        );
+    }
+    let bytes = match bytes {
+        Ok(b) if !b.is_empty() => b,
+        Ok(_) => return error(StatusCode::BAD_REQUEST, "bad_request", "empty order body"),
+        Err(e) => {
+            return error(
+                e.status(),
+                if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                    "too_large"
+                } else {
+                    "bad_request"
+                },
+                crate::cause_chain(&e),
+            );
+        }
+    };
+    let links = match provider_links(&headers) {
+        Ok(links) => links,
+        Err(cause) => return error(StatusCode::BAD_REQUEST, "bad_request", cause),
+    };
+    let packages = match parse_order(&bytes) {
+        Ok(packages) => packages,
+        Err(cause) => return error(StatusCode::BAD_REQUEST, "bad_request", cause),
+    };
+    match tauri::async_runtime::spawn_blocking(move || {
+        let mut published = Vec::new();
+        let mut stopped = serde_json::Value::Null;
+        for (index, package) in packages.into_iter().enumerate() {
+            match publish_one(&dist, package, &links) {
+                Ok(body) => published.push(body),
+                Err(f) => {
+                    stopped = serde_json::json!({"index": index, "error": CmdError::new(f.code, f.message)});
+                    break;
+                }
+            }
+        }
+        serde_json::json!({"published": published, "stopped": stopped})
     })
     .await
     {
-        Ok(Ok(body)) => Json(body).into_response(),
-        Ok(Err(e)) => {
-            let (status, code) = match &e {
-                DistError::NoIdentity => (StatusCode::CONFLICT, "no_identity"),
-                DistError::Refused => (StatusCode::FORBIDDEN, "refused"),
-                DistError::VersionExists { .. } => (StatusCode::CONFLICT, "version_exists"),
-                DistError::Package(_) => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_package"),
-                DistError::SiteNotWritten { .. } => {
-                    (StatusCode::INTERNAL_SERVER_ERROR, "site_not_written")
-                }
-                _ => (StatusCode::CONFLICT, "publish_refused"),
-            };
-            let message = match e {
-                DistError::Refused => {
-                    match tauri::async_runtime::spawn_blocking(move || {
-                        crate::core::publish_denied(publish_bytes.to_vec())
-                    })
-                    .await
-                    {
-                        Ok(Ok(message)) => message,
-                        Ok(Err(cause)) => crate::words::sign_denied(
-                            "publish",
-                            &format!(
-                                "the requested release (could not read its label: {})",
-                                cause.message
-                            ),
-                        ),
-                        Err(cause) => crate::words::sign_denied(
-                            "publish",
-                            &format!("the requested release (could not read its label: {cause})"),
-                        ),
-                    }
-                }
-
-                DistError::Package(watane_host::watane_pkg::PackageError::Mod(
-                    watane_host::watane_pkg::ModError::Invalid(mut violations),
-                )) => {
-                    // pkg names the file in both the location and some diagnostic texts.
-                    for violation in &mut violations {
-                        if let Some(message) = violation
-                            .message
-                            .strip_prefix(&format!("{} ", violation.file))
-                        {
-                            violation.message = message.to_owned();
-                        }
-                    }
-                    watane_host::watane_pkg::ModError::Invalid(violations).to_string()
-                }
-                other => CmdError::from(other).message,
-            };
-            error(status, code, message)
-        }
+        Ok(body) => Json(body).into_response(),
         Err(e) => error(
             StatusCode::INTERNAL_SERVER_ERROR,
             "unavailable",
@@ -688,10 +801,12 @@ mod tests {
     #[tokio::test]
     async fn ac1_releases_empty_unavailable_and_wrong_methods() {
         let home = tempfile::tempdir().unwrap();
-        let app = router(Some(open(&home)));
+        let dist = open(&home);
+        let dist_key = dist.identity().unwrap().to_string();
+        let app = router(Some(dist));
         let (status, _, body) = request(app.clone(), Method::GET, "/api/releases", vec![]).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(body, json!({"releases":[]}));
+        assert_eq!(body, json!({"key":dist_key,"releases":[]}));
         let (status, _, body) = request(router(None), Method::GET, "/api/releases", vec![]).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(
@@ -734,7 +849,7 @@ mod tests {
         let (_, _, body) = request(app.clone(), Method::GET, "/api/releases", vec![]).await;
         assert_eq!(
             body,
-            json!({"releases":[
+            json!({"key":dist.identity().unwrap().to_string(),"releases":[
                 {"slug":"reading-list","version":"0.1.0","release":first.info.reference.to_string(),"seq":1,"link":null},
                 {"slug":"hostile","version":"0.1.0","release":second.info.reference.to_string(),"seq":2,"link":null}
             ]})

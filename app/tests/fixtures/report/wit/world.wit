@@ -1,0 +1,3 @@
+package mods:report@0.1.0;
+interface api { total: func() -> u32; }
+world report { import mods:stats/api@0.1.0; export api; }

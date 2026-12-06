@@ -74,6 +74,8 @@ fn warm() -> (PathBuf, std::fs::File) {
 /// The path token expected in a shell recovery command.
 pub fn shell_path(path: impl AsRef<Path>) -> String {
     let path = path.as_ref().to_string_lossy();
+    // A person writes C:\x, not the verbatim \\?\C:\x of a canonicalize.
+    let path = path.strip_prefix(r"\\?\").map_or(path.clone(), Into::into);
     if path.contains(['\\', ' ', '\'']) {
         format!("'{}'", path.replace('\'', "'\"'\"'"))
     } else {

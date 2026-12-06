@@ -419,6 +419,27 @@ impl Client {
         .map_err(|e| self.home_wait_error(e, wait))
     }
 
+    /// One `POST /api/publish-all` of the packages in order, each framed as app 8.1.2 says.
+    pub fn publish_order(
+        &self,
+        packages: &[watane_pkg::Package],
+        wait: Duration,
+        links: &[String],
+    ) -> Result<Value, Problem> {
+        let mut body = Vec::new();
+        for package in packages {
+            body.extend_from_slice(&(package.as_bytes().len() as u64).to_be_bytes());
+            body.extend_from_slice(package.as_bytes());
+        }
+        self.request_headers(
+            "publish-all",
+            Some(("application/vnd.watane.publish-order", &body)),
+            wait,
+            links,
+        )
+        .map_err(|e| self.home_wait_error(e, wait))
+    }
+
     fn home_wait_error(&self, mut e: Problem, wait: Duration) -> Problem {
         if e.code == Code::HostNoAnswer {
             e.message = format!("no answer from the home host in {} s", wait.as_secs());
