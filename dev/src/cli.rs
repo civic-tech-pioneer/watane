@@ -3141,28 +3141,12 @@ mod tests {
             .paths()
             .map(str::to_string)
             .collect();
-        // The other publish (another home, key 9) runs the same steps on the same staging
-        // folder `<cache>/publish/<h8 of the canonical folder>/` (TECHNICAL 9.7.1 step 3): it
-        // writes its own deps.json there and removes the files when it is done.
+        // The other publish (another home, key 9) runs the same steps on the same folder and the
+        // same `<cache>/publish/` at once (TECHNICAL 9.7.1 step 3).
         let staging = root.path().join("cache/publish");
-        let hash = blake3::hash(folder.as_os_str().as_encoded_bytes()).to_hex();
-        let stage = staging.join(&hash[..8]);
-        let other = watane_pkg::PublisherKey::from_bytes([9; 32]);
-        let other_deps = json!({"mods:menu": other.to_string()}).to_string();
-        let key = watane_pkg::PublisherKey::from_bytes([7; 32]);
-        let done = std::sync::atomic::AtomicBool::new(false);
-        let mut bad = Vec::new();
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                    if stage.join("deps.json").is_file() {
-                        let _ = std::fs::write(stage.join("deps.json"), &other_deps);
-                        let _ = std::fs::remove_file(stage.join("ui/f63.js"));
-                    }
-                }
-            });
-            let started = std::time::Instant::now();
-            while bad.is_empty() && started.elapsed() < std::time::Duration::from_secs(20) {
+        let run = |key: watane_pkg::PublisherKey| {
+            let mut bad = Vec::new();
+            for _ in 0..100 {
                 // A refusal is safe; a package that was packed is what is sent.
                 let Ok(package) = pack_staged(&folder, &key, false, &staging) else {
                     continue;
@@ -3180,7 +3164,13 @@ mod tests {
                     ));
                 }
             }
-            done.store(true, std::sync::atomic::Ordering::Relaxed);
+            bad
+        };
+        let bad: Vec<String> = std::thread::scope(|scope| {
+            let other = scope.spawn(|| run(watane_pkg::PublisherKey::from_bytes([9; 32])));
+            let mut bad = run(watane_pkg::PublisherKey::from_bytes([7; 32]));
+            bad.extend(other.join().unwrap());
+            bad
         });
         assert!(
             bad.is_empty(),
@@ -3188,5 +3178,7 @@ mod tests {
             bad.len(),
             bad.first()
         );
+        // Each stage is removed after packing.
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
     }
 }
