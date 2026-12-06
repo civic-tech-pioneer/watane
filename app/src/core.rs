@@ -1861,6 +1861,7 @@ mod stage_d_tests {
                 events: vec![],
                 grants: vec![],
                 origin: None,
+                optional_grants: vec![],
             },
             reference,
             withdrawn: withdrawn.map(|reason| Withdrawal {

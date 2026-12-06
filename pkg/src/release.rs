@@ -25,6 +25,7 @@ pub struct Release {
     pub events: Vec<InterfaceName>,
     pub grants: Vec<Grant>,
     pub origin: Option<ReleaseRef>,
+    pub optional_grants: Vec<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -53,7 +54,7 @@ impl Release {
                 });
             }
         }
-        Ok(Self {
+        let release = Self {
             slug: m.slug().clone(),
             version: m.version().clone(),
             name: m.name().into(),
@@ -65,7 +66,13 @@ impl Release {
             events: m.world().events.clone(),
             grants,
             origin: m.origin().cloned(),
-        })
+            optional_grants: m.optional_grants().to_vec(),
+        };
+        let size = release.encode().len();
+        if size > MAX_RELEASE_BYTES {
+            return Err(ReleaseError::TooLarge { size });
+        }
+        Ok(release)
     }
 
     pub fn encode(&self) -> Vec<u8> {
@@ -79,15 +86,23 @@ impl Release {
         &self,
         e: &mut Encoder<Vec<u8>>,
     ) -> Result<(), minicbor::encode::Error<Infallible>> {
-        e.array(12)?
-            .u8(1)?
-            .str(self.slug.as_str())?
-            .str(&self.version.to_string())?
-            .str(&self.name)?
-            .str(&self.summary)?
-            .bytes(self.package.as_bytes())?
-            .u64(self.size)?
-            .bool(self.source)?;
+        e.array(if self.optional_grants.is_empty() {
+            12
+        } else {
+            13
+        })?
+        .u8(if self.optional_grants.is_empty() {
+            1
+        } else {
+            2
+        })?
+        .str(self.slug.as_str())?
+        .str(&self.version.to_string())?
+        .str(&self.name)?
+        .str(&self.summary)?
+        .bytes(self.package.as_bytes())?
+        .u64(self.size)?
+        .bool(self.source)?;
         for interfaces in [&self.offers, &self.events] {
             e.array(interfaces.len() as u64)?;
             for interface in interfaces {
@@ -161,6 +176,12 @@ impl Release {
                 e.null()?;
             }
         }
+        if !self.optional_grants.is_empty() {
+            e.array(self.optional_grants.len() as u64)?;
+            for key in &self.optional_grants {
+                e.str(key)?;
+            }
+        }
         Ok(())
     }
 
@@ -169,10 +190,14 @@ impl Release {
             return Err(ReleaseError::TooLarge { size: bytes.len() });
         }
         let mut r = Reader(Decoder::new(bytes));
-        r.exact_array(12, "")?;
+        let len = r.array(13, "")?;
         let format = r.read("format", "an unsigned integer", |d| d.u64())?;
-        if format != 1 {
-            return Err(expected("format", "1", format.to_string()));
+        if !matches!((len, format), (12, 1) | (13, 2)) {
+            return Err(expected(
+                "format",
+                "12 fields with version 1 or 13 fields with version 2",
+                format!("{len} fields with version {format}"),
+            ));
         }
         let slug: Slug = r.name("slug")?;
         let version: Version = r.name("version")?;
@@ -270,6 +295,32 @@ impl Release {
                 version: r.name("origin version")?,
             })
         };
+        let optional_grants = if format == 2 {
+            let count = r.array(88, "optional_grants")?;
+            if count == 0 {
+                return Err(malformed("optional_grants must not be empty in version 2"));
+            }
+            let mut keys = Vec::new();
+            for _ in 0..count {
+                keys.push(r.text("optional_grant")?.to_owned());
+            }
+            ascending(&keys, "optional_grants")?;
+            for key in &keys {
+                if grants
+                    .iter()
+                    .filter(|grant| grant.optional_mark() == *key)
+                    .count()
+                    != 1
+                {
+                    return Err(malformed(format!(
+                        "optional_grants key `{key}` must match exactly one grant"
+                    )));
+                }
+            }
+            keys
+        } else {
+            Vec::new()
+        };
         let result = Self {
             slug,
             version,
@@ -282,6 +333,7 @@ impl Release {
             events,
             grants,
             origin,
+            optional_grants,
         };
         if result.encode() != bytes {
             return Err(ReleaseError::NotCanonical);
@@ -295,7 +347,18 @@ impl Release {
             ($($field:ident),+ $(,)?) => { $(if self.$field != expected.$field { return Err(ReleaseError::Mismatch { field: stringify!($field) }); })+ };
         }
         compare!(
-            slug, version, name, summary, package, size, source, offers, events, grants, origin
+            slug,
+            version,
+            name,
+            summary,
+            package,
+            size,
+            source,
+            offers,
+            events,
+            grants,
+            origin,
+            optional_grants
         );
         Ok(())
     }

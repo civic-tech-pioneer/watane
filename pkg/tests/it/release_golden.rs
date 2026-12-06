@@ -25,6 +25,7 @@ fn literal() -> Release {
         events: vec![],
         grants: vec![],
         origin: None,
+        optional_grants: vec![],
     }
 }
 
@@ -40,6 +41,25 @@ fn ac1_release_golden_pkg_f_20() {
     assert_eq!(Release::decode(&hex(GOLDEN)).unwrap(), literal());
     assert_eq!(RELEASE_KIND, "release");
     assert_eq!(MAX_RELEASE_BYTES, 32768);
+}
+#[test]
+fn s404_v2_optional_grant_vector() {
+    let mut r = literal();
+    r.grants = vec![Grant::Storage];
+    r.optional_grants = vec!["storage".into()];
+    let bytes = hex(concat!(
+        "8d026568656c6c6f65302e312e306548656c6c6f6b536179732068656c6c6f2e5820",
+        "0866e9df433265eaf0d959c589d82f1c2020d5b07faf7a530b012ec9f62ff87b",
+        "189ff48080818100f6816773746f72616765"
+    ));
+    assert_eq!(r.encode(), bytes);
+    assert_eq!(Release::decode(&bytes).unwrap(), r);
+    let mut bad = r;
+    bad.optional_grants = vec!["manage".into()];
+    assert!(matches!(
+        Release::decode(&bad.encode()),
+        Err(ReleaseError::Malformed(_))
+    ));
 }
 #[test]
 fn ac2_grants_and_origin_golden_pkg_f_25() {

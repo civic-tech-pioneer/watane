@@ -11,6 +11,8 @@ use std::path::Path;
 pub(crate) struct Meta {
     pub name: String,
     pub summary: String,
+    #[serde(default)]
+    pub optional_grants: Vec<String>,
     #[serde(default, rename = "http")]
     http: Option<Http>,
     #[serde(default, rename = "origin")]

@@ -131,6 +131,23 @@ impl fmt::Display for Grant {
     }
 }
 impl Grant {
+    /// Stable mod.toml key for optional consent wording; provider identity and
+    /// interface version do not change a maker's mark.
+    pub fn optional_mark(&self) -> String {
+        match self {
+            Self::Call { interface, .. } => format!(
+                "call mods:{}/{}",
+                interface.package(),
+                interface.interface()
+            ),
+            Self::Subscribe { interface, .. } => format!(
+                "subscribe mods:{}/{}",
+                interface.package(),
+                interface.interface()
+            ),
+            _ => self.to_string(),
+        }
+    }
     pub fn same_authority(&self, other: &Self) -> bool {
         match (self, other) {
             (

@@ -67,6 +67,49 @@ fn ac3_rules_collect_independent_failures_pkg_f_2() {
     let io_path = dir.path().join("mod.toml");
     assert!(matches!(Mod::read(&io_path), Err(ModError::Io { .. })));
 }
+#[test]
+fn s404_optional_grant_marks_are_checked() {
+    let valid = temporary("http-valid");
+    put(
+        valid.path(),
+        "mod.toml",
+        "name = \"Hello\"\nsummary = \"Says hello.\"\noptional_grants = [\"http a.example\"]\n[http]\nhosts = [\"b.example\", \"a.example\"]\n",
+    );
+    assert_eq!(
+        Mod::read(valid.path()).unwrap().optional_grants(),
+        &["http a.example"]
+    );
+    let m = Mod::read(valid.path()).unwrap();
+    let p = pack(valid.path(), false).unwrap();
+    let release = Release::new(&m, &p).unwrap();
+    assert_eq!(release.optional_grants, vec!["http a.example"]);
+    assert_eq!(Release::decode(&release.encode()).unwrap(), release);
+    let dir = temporary("hello");
+    let base = "name = \"Hello\"\nsummary = \"Says hello.\"\n";
+    for keys in [
+        "[\"storage\"]",
+        "[\"unknown\"]",
+        "[\"storage\", \"storage\"]",
+    ] {
+        put(
+            dir.path(),
+            "mod.toml",
+            format!("{base}optional_grants = {keys}\n"),
+        );
+        let violation = refused(dir.path(), Rule::ModToml, "mod.toml");
+        assert!(
+            violation
+                .iter()
+                .any(|v| v.message.contains("optional_grants"))
+        );
+    }
+    put(
+        dir.path(),
+        "mod.toml",
+        format!("{base}optional_grants = []\n"),
+    );
+    assert!(Mod::read(dir.path()).unwrap().optional_grants().is_empty());
+}
 
 #[test]
 fn ac3_rules_paths() {

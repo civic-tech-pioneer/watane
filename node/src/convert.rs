@@ -141,6 +141,7 @@ mod tests {
                 },
             ],
             origin: None,
+            optional_grants: vec![],
         }
     }
 

@@ -17,6 +17,7 @@ fn literal() -> Release {
         events: vec![],
         grants: vec![],
         origin: None,
+        optional_grants: vec![],
     }
 }
 
@@ -27,7 +28,7 @@ fn ac5_every_field_and_first_difference_pkg_f_23() {
     let m = Mod::read(dir.path()).unwrap();
     let fields = [
         "slug", "version", "name", "summary", "package", "size", "source", "offers", "events",
-        "grants", "origin",
+        "grants", "origin", "optional_grants",
     ];
     for field in fields {
         let mut r = literal();
@@ -42,6 +43,7 @@ fn ac5_every_field_and_first_difference_pkg_f_23() {
             "offers" => r.offers = vec!["mods:hello/api@0.1.0".parse().unwrap()],
             "events" => r.events = vec!["mods:hello/events@0.1.0".parse().unwrap()],
             "grants" => r.grants = vec![Grant::Storage],
+            "optional_grants" => r.optional_grants = vec!["storage".into()],
             "origin" => {
                 r.origin = Some(ReleaseRef {
                     publisher: PublisherKey::from_bytes([1; 32]),
