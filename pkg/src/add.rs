@@ -151,17 +151,22 @@ fn write_files(
 // Whether the copy parses as one package named `mods:<name>`: the package line itself, never a
 // comment or a nested package (a copy that does not parse, or panics the parser, is not one).
 fn is_mod_package(name: &str, files: &Files) -> bool {
-    std::panic::catch_unwind(|| {
+    if files.values().any(|bytes| crate::world::too_deep(bytes)) {
+        return false;
+    }
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "defense in depth: wit-parser may panic on untrusted WIT"
+    )]
+    let parsed = std::panic::catch_unwind(|| {
         let mut map = wit_parser::SourceMap::default();
         for (file, bytes) in files {
             map.push(Path::new(file), std::str::from_utf8(bytes).ok()?);
         }
         let main = map.parse().ok()?.main.name;
         Some(main.namespace == "mods" && main.name == name)
-    })
-    .ok()
-    .flatten()
-    .unwrap_or(false)
+    });
+    parsed.ok().flatten().unwrap_or(false)
 }
 
 /// Copy a provider's WIT and record its publisher without reading the consumer world.
