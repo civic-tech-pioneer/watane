@@ -259,21 +259,20 @@ fn ac3_s402_fix2_named_link_at_copy_is_refused() {
 }
 #[test]
 fn ac2_s402_fix4_host_copy_with_mod_line_in_comment_or_nested_package_is_refused() {
-    let extras = [
-        "\n/*\npackage mods:watane-host@1.0.0;\n*/\n",
-        "\npackage mods:watane-host@1.0.0 {\n  interface x {}\n}\n",
+    let host = fs::read_to_string(fixture("reading-list/wit/deps/watane-host/host.wit")).unwrap();
+    let texts = [
+        host.clone() + "\n/*\npackage mods:watane-host@1.0.0;\n*/\n",
+        host + "\npackage mods:watane-host@1.0.0 {\n  interface x {}\n}\n",
+        "package mods:other@1.0.0;\ninterface x {}\n".to_owned(),
     ];
-    for extra in extras {
-        let (p, c, _) = setup();
-        let host = p.path().join("wit/deps/watane-host/host.wit");
-        let text = fs::read_to_string(&host).unwrap() + extra;
-        fs::write(&host, text).unwrap();
-        let m = Mod::read(p.path()).unwrap();
+    for text in texts {
+        let (p, c, m) = setup();
+        fs::write(p.path().join("wit/deps/watane-host/host.wit"), &text).unwrap();
         fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
         fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
         let before = snapshot(c.path());
         let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
-            panic!("expected conflict for {extra:?}")
+            panic!("expected conflict for {text:?}")
         };
         assert_eq!(
             (v[0].rule, v[0].file.as_str()),
