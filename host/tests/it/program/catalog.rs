@@ -21,6 +21,28 @@ fn page() -> tempfile::TempDir {
     folder
 }
 
+#[test]
+fn s404_conflicting_packages_for_one_identity_refuse_whole_plan() {
+    use watane_host::{Mode, Source};
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let changed = page();
+    fs::write(
+        changed.path().join("mod.toml"),
+        "name = \"Different Hello\"\nsummary = \"Different package for one identity\"\n",
+    )
+    .unwrap();
+    let error = host
+        .plan(vec![
+            Source::Folder(fixture("hello")),
+            Source::Folder(changed.path().to_owned()),
+        ])
+        .unwrap_err();
+    assert_eq!(error.code(), "plan_conflict");
+    assert!(error.to_string().contains("local/hello"));
+    assert!(host.mods().is_empty());
+}
+
 fn catalog(home: &Path) -> Value {
     serde_json::from_slice(&fs::read(crate::active_catalog(home)).unwrap()).unwrap()
 }

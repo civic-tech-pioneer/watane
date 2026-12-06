@@ -770,6 +770,7 @@ impl Catalog {
         let mut entries = Vec::new();
         let mut prepared = Vec::new();
         let mut seen = BTreeSet::new();
+        let mut seen_packages = BTreeMap::new();
         let mut worlds = BTreeMap::new();
         for installed in &self.mods {
             if let Ok(m) = Mod::read(&mods_root(home)?.join(installed.local.as_ref())) {
@@ -839,9 +840,22 @@ impl Catalog {
                 publisher: publisher.clone(),
             }
             .to_string();
-            if !seen.insert(identity.clone()) {
+            let package_id = package.id();
+            if let Some(first) = seen_packages.insert(identity.clone(), package_id.clone()) {
+                if first != package_id {
+                    return Err(HostError::PlanConflict {
+                        consumer: prepared
+                            .iter()
+                            .find_map(|Prepared(_, installed, _, _)| {
+                                (installed.identity == identity).then(|| installed.local.clone())
+                            })
+                            .expect("the first source has a prepared entry"),
+                        reason: format!("{identity} has two different packages in one plan"),
+                    });
+                }
                 return Err(invalid(folder, "twice in one plan"));
             }
+            seen.insert(identity.clone());
             let component = crate::runtime::compile(engine, &m)?;
             let package = package.id();
             let old = self.mods.iter().find(|m| m.identity == identity);
@@ -909,25 +923,6 @@ impl Catalog {
             next.push(installed.clone());
         }
         for (index, pick) in binds.iter().enumerate() {
-            if let Some(previous) = binds[..index]
-                .iter()
-                .find(|other| other.consumer == pick.consumer && other.provider == pick.provider)
-                && previous.to != pick.to
-            {
-                return Err(HostError::PlanConflict {
-                    consumer: next
-                        .iter()
-                        .find(|mod_| mod_.identity == pick.consumer)
-                        .map(|mod_| mod_.local.clone())
-                        .ok_or_else(|| {
-                            HostError::BadRequest(format!("unknown consumer: {}", pick.consumer))
-                        })?,
-                    reason: format!(
-                        "{} selects both {} and {} for {}",
-                        pick.consumer, previous.to, pick.to, pick.provider
-                    ),
-                });
-            }
             let consumer = next.iter().find(|m| m.identity == pick.consumer);
             let valid = consumer.is_some_and(|m| declares(m, &pick.provider))
                 && parse_identity(&pick.to).is_some_and(|p| p.slug == pick.provider.slug)

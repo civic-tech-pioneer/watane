@@ -679,7 +679,8 @@ identity: the second is an update of the first.
    child. `package.unpack(staging/<16 random hex>/mod/)` gives the `Mod`.
    Remove the parent and its contents when staging ends, including on error. For a
    release, run the check `mismatch` (5.2). Run the import check (5.3).
-3. Two sources with one identity: `invalid_mod` ("twice in one plan").
+3. Two identical sources with one identity: `invalid_mod` ("twice in one plan").
+   Two different packages for one identity: `plan_conflict`, naming that identity.
 4. `change`: no installed mod with the identity gives `New`; the same
    package id gives `Unchanged`; else `Update { from_version }`.
 5. `local`: kept for an update; derived for a new mod (section 3.2).
@@ -825,9 +826,8 @@ bind field (section 11), so `/api/install` can never pass one.
    `to` whose slug is `provider.slug`, whose identity differs from the
    pinned identity of `provider`, and that is installed or a source of the
    plan (so a pick always takes effect in the install that confirms it); at
-   most one given bind per consumer and `provider`. Two different `to`
-   selections for that same pair return `plan_conflict`; a repeated identical
-   bind or another invalid bind returns `bad_request` naming the bind. Different
+   most one given bind per consumer and `provider`; duplicate or invalid binds
+   return `bad_request` naming the bind. Different
    consumers may pick different providers for the same pinned `Provider`.
 2. The binds of an entry are the given binds for its identity, then the
    binds of the installed mod with that identity (an update keeps its

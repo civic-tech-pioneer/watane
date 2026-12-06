@@ -165,32 +165,6 @@ async fn ac1_picked_release_links_and_calls_host_f_44() {
     assert_eq!(error.code, watane_host::CallCode::NotGranted);
 }
 
-#[test]
-fn s404_conflicting_selected_provider_refuses_whole_plan() {
-    let r = Releases::new();
-    let dir = tempfile::tempdir().unwrap();
-    let host = home(dir.path(), Arc::default());
-    let first = r.bind();
-    let second = Bind {
-        consumer: first.consumer.clone(),
-        provider: first.provider.clone(),
-        to: format!("{}/shelf", r.k2.identity().unwrap()),
-    };
-    let error = host
-        .plan_with(
-            vec![
-                r.recs(),
-                r.source(&r.k3, &r.recs),
-                r.shelf(),
-                r.source(&r.k2, &fixture("shelf")),
-            ],
-            vec![first, second],
-        )
-        .unwrap_err();
-    assert_eq!(error.code(), "plan_conflict");
-    assert!(error.to_string().contains("shelf"));
-    assert!(host.mods().is_empty());
-}
 #[tokio::test]
 async fn two_consumers_may_pick_different_providers() {
     let r = Releases::new();
