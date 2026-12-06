@@ -290,22 +290,37 @@ async fn ac4_recovery_restores_committed_release_bytes_including_source() {
             Limits::default(),
         )
         .unwrap();
-        let plan = host.plan(vec![Source::Release { package, entry }]).unwrap();
+        let plan = host
+            .plan(vec![Source::Release {
+                package: package.clone(),
+                entry,
+            }])
+            .unwrap();
         host.install(plan, Requester::App).await.unwrap();
         drop(host);
-        // A crash after the folder swap but before the catalog commit.
+        // A crash after staging a complete generation but before the pointer swap.
         let current = crate::active_mods(home.path()).join("counter");
-        fs::rename(&current, current.with_extension("old")).unwrap();
-        let (package, _) = release();
-        package.unpack(&current).unwrap();
-        fs::write(current.join("ui/index.html"), b"uncommitted page").unwrap();
+        let staged = home.path().join("generations").join("999999999");
+        assert_ne!(staged, crate::active_root(home.path()));
+        fs::create_dir_all(staged.join("mods")).unwrap();
+        package.unpack(&staged.join("mods/counter")).unwrap();
+        fs::copy(
+            crate::active_catalog(home.path()),
+            staged.join("installed.json"),
+        )
+        .unwrap();
+        fs::write(
+            staged.join("mods/counter/ui/index.html"),
+            b"uncommitted page",
+        )
+        .unwrap();
         let host = Host::open(home.path(), Mode::Home { app: None }, Limits::default()).unwrap();
         assert_eq!(
             fs::read(current.join("ui/index.html")).unwrap(),
             b"<button id=\"add\">Add</button><script src=\"app.js\"></script>\n"
         );
         assert_eq!(current.join("tests/source.txt").exists(), include_source);
-        assert!(!current.with_extension("old").exists());
+        assert!(!staged.exists());
         assert_eq!(
             host.mods()[0].release.as_ref().unwrap().to_string(),
             format!("{}/counter@0.1.0", log.identity().unwrap())
