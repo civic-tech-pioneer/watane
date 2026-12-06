@@ -20,11 +20,12 @@ pub fn node_executable() -> PathBuf {
     if let Some(path) = option_env!("CARGO_BIN_EXE_watane-node") {
         return PathBuf::from(path);
     }
-    let mut path = std::env::current_exe().expect("test executable has a path");
-    path.pop();
-    path.pop();
-    path.push(format!("watane-node{}", std::env::consts::EXE_SUFFIX));
-    path
+    let path = std::env::current_exe().expect("test executable has a path");
+    let name = format!("watane-node{}", std::env::consts::EXE_SUFFIX);
+    path.ancestors()
+        .map(|parent| parent.join(&name))
+        .find(|candidate| candidate.is_file())
+        .expect("cargo test builds watane-node beside its test artifacts")
 }
 
 pub struct Approve(pub Mutex<usize>);
