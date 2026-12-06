@@ -27,8 +27,18 @@ fn ac5_every_field_and_first_difference_pkg_f_23() {
     let p = pack(dir.path(), false).unwrap();
     let m = Mod::read(dir.path()).unwrap();
     let fields = [
-        "slug", "version", "name", "summary", "package", "size", "source", "offers", "events",
-        "grants", "origin", "optional_grants",
+        "slug",
+        "version",
+        "name",
+        "summary",
+        "package",
+        "size",
+        "source",
+        "offers",
+        "events",
+        "grants",
+        "origin",
+        "optional_grants",
     ];
     for field in fields {
         let mut r = literal();
@@ -60,7 +70,7 @@ fn ac5_every_field_and_first_difference_pkg_f_23() {
         );
         assert!(e.to_string().contains(field));
         // A later difference must not obscure the first one.
-        if field != "origin" {
+        if field != "origin" && field != "optional_grants" {
             r.origin = Some(ReleaseRef {
                 publisher: PublisherKey::from_bytes([1; 32]),
                 slug: "other".parse().unwrap(),

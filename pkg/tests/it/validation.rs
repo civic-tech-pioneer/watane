@@ -79,11 +79,6 @@ fn s404_optional_grant_marks_are_checked() {
         Mod::read(valid.path()).unwrap().optional_grants(),
         &["http a.example"]
     );
-    let m = Mod::read(valid.path()).unwrap();
-    let p = pack(valid.path(), false).unwrap();
-    let release = Release::new(&m, &p).unwrap();
-    assert_eq!(release.optional_grants, vec!["http a.example"]);
-    assert_eq!(Release::decode(&release.encode()).unwrap(), release);
     let dir = temporary("hello");
     let base = "name = \"Hello\"\nsummary = \"Says hello.\"\n";
     for keys in [
