@@ -306,3 +306,20 @@ fn s402_r1_provider_copy_version_reads_the_parsed_declaration() {
     fs::remove_dir_all(&copy).unwrap();
     assert_eq!(watane_pkg::provider_copy_version(dir.path(), &slug), None);
 }
+// S402 r1 P1.2: a differing mod copy that deps.json names is refused and nothing is written.
+#[test]
+fn ac3_s402_r1_named_differing_copy_is_refused() {
+    let (_p, c, m) = setup_mod();
+    fs::create_dir_all(c.path().join("wit/deps/reading-list")).unwrap();
+    fs::write(c.path().join("wit/deps/reading-list/host.wit"), "different").unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:reading-list":null}"#).unwrap();
+    let before = snapshot(c.path());
+    let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
+        panic!("expected conflict")
+    };
+    assert_eq!(
+        (v[0].rule, v[0].file.as_str()),
+        (Rule::Provider, "wit/deps/reading-list")
+    );
+    assert_eq!(snapshot(c.path()), before);
+}
