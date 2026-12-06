@@ -1,7 +1,24 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use crate::support;
+use std::fs;
 use watane_pkg::*;
+
+#[test]
+fn s404_release_new_carries_checked_optional_mark() {
+    let dir = support::built_fixture("reading-list");
+    let path = dir.path().join("mod.toml");
+    let mut metadata = fs::read_to_string(&path).unwrap();
+    metadata.push_str("optional_grants = [\"storage\"]\n");
+    fs::write(&path, metadata).unwrap();
+    let module = Mod::read(dir.path()).unwrap();
+    let package = pack(dir.path(), false).unwrap();
+    let release = Release::new(&module, &package).unwrap();
+    assert_eq!(release.optional_grants, ["storage"]);
+    assert_eq!(&release.encode()[..2], &[0x8d, 0x02]);
+    assert_eq!(Release::decode(&release.encode()).unwrap(), release);
+    release.check(&module, &package).unwrap();
+}
 fn literal() -> Release {
     Release {
         slug: "hello".parse().unwrap(),

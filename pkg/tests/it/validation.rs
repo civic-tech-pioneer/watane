@@ -79,8 +79,31 @@ fn s404_optional_grant_marks_are_checked() {
         Mod::read(valid.path()).unwrap().optional_grants(),
         &["http a.example"]
     );
-    let dir = temporary("hello");
     let base = "name = \"Hello\"\nsummary = \"Says hello.\"\n";
+    for (keys, named) in [
+        ("[\"http b.example\", \"http a.example\"]", "http a.example"),
+        ("[\"http a.example\", \"http a.example\"]", "http a.example"),
+        ("[\"http unknown.example\"]", "http unknown.example"),
+    ] {
+        put(
+            valid.path(),
+            "mod.toml",
+            format!(
+                "{base}optional_grants = {keys}\n[http]\nhosts = [\"b.example\", \"a.example\"]\n"
+            ),
+        );
+        let violations = refused(valid.path(), Rule::ModToml, "mod.toml");
+        assert!(violations.iter().any(|v| v.message.contains(named)));
+    }
+    put(
+        valid.path(),
+        "mod.toml",
+        format!(
+            "{base}optional_grants = [\"http a.example\", \"http b.example\"]\n[http]\nhosts = [\"b.example\", \"a.example\"]\n"
+        ),
+    );
+    assert_eq!(Mod::read(valid.path()).unwrap().optional_grants().len(), 2);
+    let dir = temporary("hello");
     for keys in [
         "[\"storage\"]",
         "[\"unknown\"]",

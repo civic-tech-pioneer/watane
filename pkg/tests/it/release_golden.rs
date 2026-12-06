@@ -61,6 +61,86 @@ fn s404_v2_optional_grant_vector() {
         Err(ReleaseError::Malformed(_))
     ));
 }
+
+#[test]
+fn s404_v2_refuses_ambiguous_and_malformed_optional_marks() {
+    let mut release = literal();
+    let provider = Provider {
+        slug: "reading-list".parse().unwrap(),
+        publisher: Some(PublisherKey::from_bytes([1; 32])),
+    };
+    release.grants = ["0.1.0", "0.1.1"]
+        .into_iter()
+        .map(|version| Grant::Call {
+            interface: format!("mods:reading-list/books@{version}")
+                .parse()
+                .unwrap(),
+            provider: provider.clone(),
+        })
+        .collect();
+    release.grants.sort();
+    release.optional_grants = vec!["call mods:reading-list/books".into()];
+    let error = Release::decode(&release.encode()).unwrap_err().to_string();
+    assert!(error.contains("call mods:reading-list/books"), "{error}");
+
+    let mut valid = literal();
+    valid.grants = vec![Grant::Storage];
+    valid.optional_grants = vec!["storage".into()];
+    let bytes = valid.encode();
+    let mut wrong_length = bytes.clone();
+    wrong_length[0] = 0x8c; // Twelve fields, version two.
+    assert!(
+        Release::decode(&wrong_length)
+            .unwrap_err()
+            .to_string()
+            .contains("format")
+    );
+    let mut too_many = bytes.clone();
+    too_many[0] = 0x8e;
+    assert!(
+        Release::decode(&too_many)
+            .unwrap_err()
+            .to_string()
+            .contains("12 or 13")
+    );
+    let mut wrong_version = bytes.clone();
+    wrong_version[1] = 1; // Thirteen fields, version one.
+    assert!(
+        Release::decode(&wrong_version)
+            .unwrap_err()
+            .to_string()
+            .contains("format")
+    );
+    let mut empty = bytes.clone();
+    empty.truncate(empty.len() - 8); // Drop the single text key, leaving the array head.
+    *empty.last_mut().unwrap() = 0x80;
+    assert!(
+        Release::decode(&empty)
+            .unwrap_err()
+            .to_string()
+            .contains("optional_grants")
+    );
+    let mut unsorted = literal();
+    unsorted.grants = vec![
+        Grant::Storage,
+        Grant::Http {
+            host: "a.example".parse().unwrap(),
+        },
+    ];
+    unsorted.optional_grants = vec!["storage".into(), "http a.example".into()];
+    assert!(
+        Release::decode(&unsorted.encode())
+            .unwrap_err()
+            .to_string()
+            .contains("ascending")
+    );
+    let mut oversized = bytes;
+    oversized.resize(MAX_RELEASE_BYTES + 1, 0);
+    assert!(matches!(
+        Release::decode(&oversized),
+        Err(ReleaseError::TooLarge { .. })
+    ));
+}
 #[test]
 fn ac2_grants_and_origin_golden_pkg_f_25() {
     // PKG-F-25 (part): does not check reading origin from mod.toml or deriving a release from it.

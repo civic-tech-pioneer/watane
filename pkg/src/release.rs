@@ -190,7 +190,14 @@ impl Release {
             return Err(ReleaseError::TooLarge { size: bytes.len() });
         }
         let mut r = Reader(Decoder::new(bytes));
-        let len = r.array(13, "")?;
+        let len = r.array_len("", "an array of 12 or 13 items")?;
+        if !matches!(len, 12 | 13) {
+            return Err(expected(
+                "",
+                "an array of 12 or 13 items",
+                format!("an array of {len} items"),
+            ));
+        }
         let format = r.read("format", "an unsigned integer", |d| d.u64())?;
         if !matches!((len, format), (12, 1) | (13, 2)) {
             return Err(expected(
