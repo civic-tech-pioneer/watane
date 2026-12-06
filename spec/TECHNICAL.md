@@ -426,7 +426,6 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 
 - F-INST-12, F-INST-13, F-INST-16: not designed yet (host plans, an optional mark on a grant in `pkg`, app consent view); the slice that builds them designs them.
 - F-INST-14, F-INST-15: not designed yet (the update setting per mod and per publisher, a `dist` statement by which an auditor marks a release safe, the app's choice of auditors, the check at start); the slice that builds them designs them.
-- F-PUB-9 and DEV-F-54: not designed yet (`dev` publish order); the slice that builds them designs them.
 - F-CONF-1, F-CONF-2, F-CONF-3, F-CONF-4, F-CONF-5: not designed yet (the configuration format, with room for local mods from its first version, its signature domain-separated from statements and from P17, where `log` keeps it, how a home starts from one); the slice that builds them designs them.
 - F-LOOK-1 and F-LOOK-4 for the app are designed (`app/TECHNICAL.md` 5.3.1 and 5.2). Not designed yet: the menu of stage I beyond its tokens, and mod windows.
 

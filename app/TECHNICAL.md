@@ -1325,7 +1325,9 @@ file name, which the location already gives, so the file is named once:
 ### 8.1.1 `GET /api/releases` (step 3)
 
 In `spawn_blocking`: read `dist.own().releases` in seq order. Answer 200
-`{"releases":[{"slug":string,"version":string,"release":string,"seq":number,"link":string|null}]}`,
+`{"key":string|null,"releases":[{"slug":string,"version":string,"release":string,"seq":number,"link":string|null}]}`,
+`key` being the own publisher key, null on a keyless home (S402: dev packs a
+local provider's users against it, dev 9.7.1);
 one object per own release, including withdrawn releases, with no withdrawal
 field yet. An empty channel answers `{"releases":[]}`. Each link comes from
 `dist.own_link(Some(&slug))` using the current site URL; `NoSiteUrl` means
@@ -1336,6 +1338,37 @@ No dist handle gives 503 `unavailable`, with message `dist did not open`.
 Other read failures give 500 `unavailable` with the cause. Other methods
 return 405, `Allow: GET`, and `method_not_allowed` with message `use GET`, in the common
 built-in API routes do (HEAD has no response body).
+
+### 8.1.2 `POST /api/publish-all` (F-PUB-9, APP-F-32; S402)
+
+One request that publishes a mod together with the local providers that it needs
+first (dev 9.7.1). Request: `Content-Type: application/vnd.watane.publish-order`;
+the body is 1 to 33 entries, each an 8-byte big-endian length `n` (1 to
+`MAX_PACKAGE_BYTES`) followed by `n` bytes of one package; the whole body is at most
+67,108,864 bytes (the same `DefaultBodyLimit` as 8.1). The optional
+`Watane-Provider-Links` header follows 8.1, once for the whole order.
+
+The route checks the framing and the header before anything is published: a wrong
+content type, an empty body, a length of 0, past the end or over the limit, more
+than 33 entries, trailing bytes, or a header 8.1 refuses is 400 `bad_request`; an
+oversized body is 413 `too_large`; no dist is 503 `unavailable`. The route does not
+check that the order is a dependency order: each release gets its own
+confirmation, and dist refuses what it would refuse alone.
+
+Then, in one `spawn_blocking`, for each package in order, exactly what 8.1 does
+for one: `dist.publish(bytes)` (one `release` confirmation each, F-AGENT-4), the
+link, and the provider listing of 8.1 with the shared header. The first package
+whose publish fails stops the order: nothing after it is published or asked
+(F-PUB-9). A provider listing that is refused never stops it (8.1). The answer is
+200
+`{"published":[<8.1 published body>, ...],"stopped":null|{"index":<0-based>,"error":{"code","message"}}}`,
+`published` in order, `stopped.error` the code and message that 8.1's table gives
+that failure (`refused`, `invalid_package`, `version_exists`, `site_not_written`,
+`no_identity`, `publish_refused`). `site_not_written` stops the order though its
+release is signed; it is in `stopped`, not in `published`.
+
+A second machine that follows the channel installs the last release and gets its
+providers from the same channel, since each names the own key (dist 5.11).
 
 ### 8.2 `POST /api/search` (step 4)
 

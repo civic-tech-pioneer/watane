@@ -278,7 +278,6 @@ The exit status is the class of the first error; 0 when there is none.
 | `test.contract_file` | 1 | a test file does not parse or has a wrong field | serde's text, or the field | `See the contract test form in AGENTS.md` |
 | `test.contract` | 1 | each failed contract step | `<file> step <n> (<call>): expected <x>, got <y>` | — |
 | `publish.version_exists` | 1 | the app already published this slug and WIT package version, or POST races with another publish (409 `version_exists`) | `<slug> <version> is already published as <release>; its link is <link>`; if null: `...; it has no link yet: set your site's URL in the watane app`; for POST: the app's message unchanged | `This version is already published. To publish changes, raise the version in wit/world.wit, then run: <rerun>` (file `wit/world.wit`) |
-| `publish.local_dependency` | 1 | a provider in `deps.json` is local (`null`) | `mods:<slug> is a local provider (deps.json names no release for it), and a published mod can depend only on released providers`; when `.watane-dev.json` knows the folder: `mods:<slug> is a local provider (deps.json names its folder <absolute folder>, not a release), and ...` | If the folder is known, show the provider's publish command to publish or find its existing release, then tell the maker to add that release. Otherwise ask for the release and show the add command with a placeholder. Both commands preserve the explicit home. |
 | `usage.no_source` | 2 | `new --from` of a release whose package holds no source (step 5) | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
 | `mod.release_provider_missing` | 1 | a provider in `deps.json` with a publisher has no package in the cache (step 5, 10.1) | `the provider <ReleaseRef> is not in the cache of watane-dev` | `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
 | `env.git_missing` | 3 | step 6: `publish --push` finds no `git` on `PATH` (10.4) | `the program git was not found on PATH` | `Install git, then run: <rerun>` |
@@ -636,12 +635,9 @@ Every publish refusal has a `next`:
 - `publish.version_exists`: with a link and `--push`, `Give the person this link to share: <link>`; with a link and no `--push`, `Put the site folder from the first publish result on your static web host, then give the person this link: <link>`; without a link, `Ask the person to set your site's URL in the watane app, then run: <rerun>`. The error fix offers a version increase for changed code.
 - `host.no_answer`: `Run again with a longer --wait: <rerun with --wait doubled>` (2.2).
   The timeout next uses the complete canonical publish rerun of 9.7; error fixes stay as in 2.2.
-- `publish.local_dependency`: `watane-dev publish --json --dir <absolute provider folder>`
-  for the first local provider whose folder `.watane-dev.json` knows; quote the
-  paths for the shell as above. If `--home <h>` was passed (only then), append
-  `--home <absolute h>` to keep the same home, without contacting it.
-  With an explicit owner, also append `--push --owner <account>`.
-  If none is known, use the fallback of 2.1.
+- A provider with no release and no known folder: `mod.provider_missing` of 9.2, with
+  its fix, before any request (DEV-F-54; `publish.local_dependency` is retired, S402).
+- `host.declined` and the other errors of one package in a publish order: 9.7.1.
 - `env.host_not_running`: repeat publish with `--json`, canonical `--dir`,
   home and explicit wait, as in 9.7 step 2; other environment gaps use doctor.
 - Pipeline failures retain their test `next`; other failures follow the rule of 2.1.
@@ -1639,9 +1635,12 @@ next command and fixes of `serve`.
 
 ### 9.7 `publish` (step 3)
 
-1. Read `Deps::read(dir)` before validating the mod or contacting a host.
-   Each provider with no publisher is one `publish.local_dependency` at
-   `deps.json`; report all local providers and stop before the pipeline.
+1. Before validating the mod or contacting a host, read `Deps::read(dir)`. If a
+   provider has no publisher, walk the local providers as 9.2 does (folders from
+   `.watane-dev.json`, depth first) without running a pipeline yet: a provider with no
+   known folder or no `mod.toml` is `mod.provider_missing`, a cycle
+   `mod.dependency_cycle`, and the command stops before any request (DEV-F-54). The
+   publish order of 9.7.1 starts from this walk.
 2. Resolve the home and check app status through the same path as `install`
    (9.6), before the pipeline. Missing-app `next` repeats `publish` with
    the canonical mod folder, home and any explicit `--wait` (shell quoted).
@@ -1693,6 +1692,55 @@ This includes default homes and timeouts while listing releases, and does
 not change error fix texts.
 Other errors are `host.refused` with `[<code>] <message>` and `next` equal
 to the fix. Success chooses the link-dependent instruction of 2.4.
+
+### 9.7.1 Publishing local providers first (DEV-F-54, F-PUB-9; S402)
+
+When `deps.json` of the mod names a local provider (step 1), publish sends one
+publish order instead of the single package of step 5.
+
+1. The own key: `GET /api/releases` (step 2b) also answers `key`, the own publisher
+   key, or null for a keyless home (app 8.1.1). A null key with a local provider is
+   `host.refused`, message `[no_identity] the watane app of <home> has no identity
+   yet`, fix `Ask the person to create or restore their identity in the watane app,
+   then run: <rerun>`; nothing is sent.
+2. The order is `deps::local_order(dir)` (9.2) restricted to the mod folder and the
+   folders reached through providers with no publisher, providers before their
+   users, `dir` last. Each folder runs the test pipeline as 9.2 says, before anything
+   is sent. A provider folder whose slug and version (from its `wit/world.wit`) the
+   own channel already lists in `/api/releases` is **reused**: it is not sent, and
+   its release is `<own key>/<slug>@<version>`. Every other folder is **sent**. Step 2b
+   still applies to `dir` alone: a released `dir` is `publish.version_exists` and
+   nothing is sent.
+3. Each sent folder is packed (`--no-source` applies to every one) from a staging
+   copy `<cache>/publish/<h8 of the canonical folder>/`, created fresh: the files
+   that `pack` reads from that folder, with `deps.json` rewritten by `Deps::write`
+   so that each provider with no publisher names the own key. The maker's folders
+   are never changed. The package's provider identity is then
+   `<own key>/<slug>@<version in wit/deps/<slug>/>`, which the earlier part of the
+   order (or a reused release) provides.
+4. `Client::publish_order(&packages, wait, &links)` posts the packages, in order, to
+   `POST /api/publish-all` (app 8.1.2) with the framing of app 8.1.2 and one
+   `Watane-Provider-Links` header holding the distinct non-null links of the
+   `release_providers` of every sent folder (at most 32; more is `host.refused`
+   before sending, message `more than 32 provider links`). The request timeout is
+   `--wait` times (the number of sent packages + the providers with another
+   publisher's key across them).
+5. The app answers `published`, one 8.1 answer per release in order, and `stopped`.
+   With `stopped` null, the result is that of step 5 for the last answer (the
+   mod's own), its `providers` the concatenation of every answer's `providers`,
+   plus `published_first`: `[{"release", "package", "site", "link"}]` for each
+   sent provider in order, and `reused`: `[<ReleaseRef>]` for each reused one. With
+   `stopped` set, the command fails with the error of the stopped package mapped
+   as for a single publish (403 `refused` is `host.declined` naming that package's
+   slug, 409 `version_exists` is `publish.version_exists`, other codes
+   `host.refused` with `[<code>] <message>`), and `result` is `{"home",
+   "published": [<ReleaseRef>], "not_published": ["<slug>@<version>"]}`: the
+   releases signed before the stop, and the stopped package with every one after
+   it (F-PUB-9). A rerun reuses the published ones.
+6. `--push` (step 6) pushes the mod's own repository and the site, as today; the
+   providers published first get no repository push. That is a limit: their
+   releases carry no repository tag until each provider is published with `--push`
+   on its own, which reuses nothing and reports `publish.version_exists`.
 
 ## 10. Step 4: `search`; step 5: `new --from`, `add --release`; step 6: GitHub
 
@@ -2488,7 +2536,9 @@ rules belong to 15.1.
 | DEV-S-27 | `install::ac1_no_host_precedes_pipeline_dev_f_34`; `api::tests::ac2_wrong_host_status`; `install::ac2_real_home_without_app` | integration without build; loopback unit; slow real host |
 | DEV-S-28 | `install::fake::ac3_declined_dev_f_33` | integration: page-only, no Rust build |
 | DEV-S-29 | `install::fake::ac4_page_only_result_and_failed_pipeline_dev_f_33`; `install::fake::ac4_provider_order_result_and_failed_pipeline_dev_f_33` | integration: page-only result, next and no request on failure; slow integration: order of two dependent Rust templates |
-| DEV-S-30 | `publish::ac1_local_providers_precede_status_and_pipeline_dev_f_36` | integration: no build or host request |
+| DEV-S-30 | `publish::s402_unknown_provider_folder_sends_nothing_dev_f_54` | integration: no build or host request |
+| DEV-S-69 | `publish::s402_local_providers_publish_first_in_one_request_dev_f_54` | integration against `fake-watane` |
+| DEV-S-70 | `publish::s402_declined_provider_stops_the_order_dev_f_54` | integration against `fake-watane` |
 | DEV-S-31 | `publish::ac3_ac6_page_package_and_answer_dev_f_35`, `publish::ac3_logic_source_selection` | page-only integration; slow Rust source selection |
 | DEV-S-33 | `search::s33_results_pass_through_dev_f_37` | integration against `fake-watane` |
 | DEV-S-34 | `search::s34_no_index_next` | integration against `fake-watane` |
