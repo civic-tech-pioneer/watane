@@ -10,7 +10,7 @@ use crate::support::GUI;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 use support::driver::App;
-use support::journey::{approve, begin_install, copy_dir, fixture, installed};
+use support::journey::{active_mods, approve, begin_install, copy_dir, fixture, installed};
 const TIMEOUT: Duration = Duration::from_secs(30);
 fn until(app: &App, label: &str, js: &str) {
     let deadline = Instant::now() + TIMEOUT;
