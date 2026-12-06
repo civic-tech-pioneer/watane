@@ -285,7 +285,7 @@ async fn ac2_search_http_rows_and_own_release_shape() {
 }
 
 #[path = "../support/api.rs"]
-mod api_support;
+pub(crate) mod api_support;
 use api_support::{Recording, Site, StatementOf, open};
 async fn api_request(
     dist: Option<Arc<watane_dist::Dist>>,

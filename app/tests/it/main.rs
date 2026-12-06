@@ -30,6 +30,7 @@ mod machines;
 mod manage;
 mod manager;
 mod p17;
+mod publish_all;
 mod regress_s193;
 mod regress_s55;
 mod settings_dom;

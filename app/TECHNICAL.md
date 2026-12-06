@@ -1326,10 +1326,11 @@ file name, which the location already gives, so the file is named once:
 
 In `spawn_blocking`: read `dist.own().releases` in seq order. Answer 200
 `{"key":string|null,"releases":[{"slug":string,"version":string,"release":string,"seq":number,"link":string|null}]}`,
-`key` being the own publisher key, null on a keyless home (S402: dev packs a
-local provider's users against it, dev 9.7.1);
+`key` being the own publisher key (S402: dev packs a local provider's users
+against it, dev 9.7.1); a keyless home answers 409 `no_identity` as before, so
+`key` is never null;
 one object per own release, including withdrawn releases, with no withdrawal
-field yet. An empty channel answers `{"releases":[]}`. Each link comes from
+field yet. An empty channel answers `{"key":"<key>","releases":[]}`. Each link comes from
 `dist.own_link(Some(&slug))` using the current site URL; `NoSiteUrl` means
 `null`. No confirmation is needed. This lets an agent discover a completed
 publish before building or after its publish wait expired.
