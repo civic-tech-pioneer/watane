@@ -47,6 +47,29 @@ fn catalog(home: &Path) -> Value {
     serde_json::from_slice(&fs::read(crate::active_catalog(home)).unwrap()).unwrap()
 }
 
+#[test]
+fn s404_removal_publishes_a_tree_without_the_removed_mod() {
+    use watane_host::Mode;
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("hello"), fixture("counter")], 0)
+        .unwrap();
+    let before = fs::read_to_string(home.path().join("catalog.current")).unwrap();
+    let mods = crate::active_mods(home.path());
+    assert!(mods.join("hello").is_dir());
+    assert!(mods.join("counter").is_dir());
+
+    host.remove(&watane_host::LocalName::parse("hello").unwrap(), true)
+        .unwrap();
+
+    let after = fs::read_to_string(home.path().join("catalog.current")).unwrap();
+    assert_ne!(before, after);
+    let active = crate::active_mods(home.path());
+    assert!(!active.join("hello").exists());
+    assert!(active.join("counter").is_dir());
+    assert_eq!(catalog(home.path())["mods"].as_array().unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
     use std::pin::Pin;

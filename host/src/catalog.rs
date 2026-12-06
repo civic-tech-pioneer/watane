@@ -1410,6 +1410,73 @@ impl Catalog {
         self.generation += 1;
         Ok(())
     }
+
+    /// Publish a removal as a new tree, so the active folder set agrees with installed.json.
+    pub fn save_removed(&mut self, home: &Path) -> Result<(), HostError> {
+        let previous = mods_root(home)?;
+        let (id, generation_dir) = loop {
+            let mut random = [0; 8];
+            getrandom::fill(&mut random).map_err(|e| HostError::Internal(e.to_string()))?;
+            let id = u64::from_be_bytes(random).to_string();
+            let dir = home.join("generations").join(&id);
+            match fs::create_dir(&dir) {
+                Ok(()) => break (id, dir),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e.into()),
+            }
+        };
+        let stage_result = (|| -> Result<(), HostError> {
+            let mods = generation_dir.join("mods");
+            fs::create_dir(&mods)?;
+            for installed in &self.mods {
+                copy_tree(
+                    &previous.join(installed.local.as_ref()),
+                    &mods.join(installed.local.as_ref()),
+                )
+                .map_err(|e| HostError::StageFailure {
+                    local: installed.local.clone(),
+                    reason: e.to_string(),
+                })?;
+            }
+            home::write_json(
+                &generation_dir.join("installed.json"),
+                &DiskCatalog {
+                    watane_installed: 1,
+                    generation: self.generation + 1,
+                    mods: self.mods.iter().map(Record::from).collect(),
+                    kept_folders: self.kept_folders.clone(),
+                    orphan_folders: self.orphan_folders.clone(),
+                },
+            )?;
+            sync_directory(&mods)?;
+            sync_directory(&generation_dir)?;
+            sync_directory(&home.join("generations"))?;
+            let pointer = Stage::new(home)?;
+            let pointer_file = pointer.0.join("catalog.current");
+            use std::io::Write;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&pointer_file)?;
+            file.write_all(format!("{id}\n").as_bytes())?;
+            file.sync_all()?;
+            drop(file);
+            sync_directory(&pointer.0)?;
+            publish_pointer(&pointer_file, &home.join("catalog.current"))?;
+            if let Err(error) = sync_directory(home) {
+                eprintln!("watane: sync catalog pointer: {error}");
+            }
+            Ok(())
+        })();
+        if let Err(error) = stage_result {
+            if catalog_root(home)? != generation_dir {
+                let _ = fs::remove_dir_all(&generation_dir);
+            }
+            return Err(error);
+        }
+        self.generation += 1;
+        Ok(())
+    }
 }
 
 fn declares(m: &InstalledMod, provider: &Provider) -> bool {

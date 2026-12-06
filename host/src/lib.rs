@@ -781,7 +781,7 @@ impl Host {
             // A later mod under this local name reaches no agent until a new consent (4.4, S68).
             next.drop_toolset_names(local);
             next.relink(self.home(), self.is_preview())?;
-            next.save(self.home())?;
+            next.save_removed(self.home())?;
             *catalog = next;
             held = Some(catalog);
             Ok(())
