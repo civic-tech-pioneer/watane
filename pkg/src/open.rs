@@ -364,7 +364,7 @@ pub(crate) fn clear(dir: &Dir) -> io::Result<()> {
     }
     Ok(())
 }
-fn remove(dir: &Dir, name: &str, is_dir: bool) -> io::Result<()> {
+pub(crate) fn remove(dir: &Dir, name: &str, is_dir: bool) -> io::Result<()> {
     #[cfg(unix)]
     {
         use rustix::fs::{AtFlags, unlinkat};

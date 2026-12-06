@@ -4,7 +4,7 @@
 use crate::folder::{invalid, io};
 use crate::open::{self, Dir, Kind};
 use crate::refusal::{self, CHANGED, DIRECTORY, SPECIAL};
-use crate::{Deps, Mod, ModError, PublisherKey, Rule};
+use crate::{Deps, Mod, ModError, PublisherKey, Rule, Slug};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
@@ -159,6 +159,7 @@ pub fn add_provider(
     let source_root = provider.dir();
     directory(source_root, "wit")?;
     let main = files(source_root, "wit")?;
+    let mut deps = Deps::read(dir)?;
     let mut copies = BTreeMap::new();
     if let Some(handle) = directory(source_root, "wit/deps")? {
         for open::Entry { name, stat, .. } in
@@ -176,22 +177,28 @@ pub fn add_provider(
             #[cfg(all(test, unix))]
             hook::run_listed();
             let source = listed_files(source_root, &relative)?;
-            if directory(dir, &relative)?.is_some() {
-                if files(dir, &relative)? != source {
-                    return Err(invalid(
-                        Rule::Provider,
-                        &relative,
-                        "provider dependency differs",
-                    ));
-                }
-            } else {
+            // A copy the consumer does not depend on itself is refreshed; one it names is refused.
+            let named = name.parse::<Slug>().is_ok_and(|s| deps.get(&s).is_some());
+            let same = match directory(dir, &relative) {
+                Ok(None) => false,
+                Ok(Some(_)) => files(dir, &relative)? == source,
+                Err(_) if !named => false,
+                Err(e) => return Err(e),
+            };
+            if !same && named && directory(dir, &relative)?.is_some() {
+                return Err(invalid(
+                    Rule::Provider,
+                    &relative,
+                    "provider dependency differs",
+                ));
+            }
+            if !same {
                 copies.insert(name.into_owned(), source);
             }
         }
     }
     let relative = format!("wit/deps/{}", provider.slug());
     directory(dir, &relative)?;
-    let mut deps = Deps::read(dir)?;
     deps.set(provider.slug().clone(), publisher);
     if deps.iter().count() > 32 {
         return Err(invalid(Rule::DepsJson, "deps.json", "at most 32 providers"));
@@ -206,7 +213,17 @@ pub fn add_provider(
     hook::run();
     write_files(dir, &handle, &relative, target, &main)?;
     for (name, files) in copies {
-        write_files(dir, &handle, &format!("wit/deps/{name}"), None, &files)?;
+        let relative = format!("wit/deps/{name}");
+        let target = match open::child(&handle, &name) {
+            Ok(dir) => Some(dir),
+            Err(e) if e.kind() == ErrorKind::NotFound => None,
+            Err(e) if open::is_link(&e) || e.kind() == ErrorKind::NotADirectory => {
+                open::remove(&handle, &name, false).map_err(|e| failed(dir, &relative, e))?;
+                None
+            }
+            Err(e) => return Err(failed(dir, &relative, e)),
+        };
+        write_files(dir, &handle, &relative, target, &files)?;
     }
     deps.write(dir)
 }

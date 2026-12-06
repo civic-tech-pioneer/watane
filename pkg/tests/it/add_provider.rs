@@ -78,6 +78,7 @@ fn ac3_conflict_writes_nothing() {
     let (_p, c, m) = setup();
     fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
     fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:watane-host":null}"#).unwrap();
     let before = snapshot(c.path());
     let Err(ModError::Invalid(v)) = add_provider(c.path(), &m, None) else {
         panic!("expected conflict")
@@ -86,7 +87,38 @@ fn ac3_conflict_writes_nothing() {
     assert_eq!(v[0].rule, Rule::Provider);
     assert_eq!(v[0].file, "wit/deps/watane-host");
     assert_eq!(snapshot(c.path()), before);
-    assert!(!c.path().join("deps.json").exists());
+}
+#[test]
+fn ac2_s402_fix2_unnamed_differing_copy_is_replaced() {
+    let (p, c, m) = setup();
+    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+    fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
+    fs::write(c.path().join("wit/deps/watane-host/stale.wit"), "stale").unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/watane-host")),
+        snapshot(&p.path().join("wit/deps/watane-host"))
+    );
+    assert_eq!(
+        fs::read_to_string(c.path().join("deps.json")).unwrap(),
+        "{\n  \"mods:reading-list\": null\n}\n"
+    );
+}
+#[cfg(unix)]
+#[test]
+fn ac4_s402_fix2_link_at_unnamed_copy_is_unlinked_not_followed() {
+    let (p, c, m) = setup();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep.wit"), "keep").unwrap();
+    fs::create_dir_all(c.path().join("wit/deps")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), c.path().join("wit/deps/watane-host")).unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/watane-host")),
+        snapshot(&p.path().join("wit/deps/watane-host"))
+    );
+    assert_eq!(snapshot(outside.path()).len(), 1);
+    assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
 }
 #[test]
 fn ac4_preserves_members_canonically() {
