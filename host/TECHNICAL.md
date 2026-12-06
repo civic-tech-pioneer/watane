@@ -328,6 +328,7 @@ impl Plan {
     pub fn entries(&self) -> &[PlanEntry];             // install order: providers first
     pub fn missing(&self) -> &[MissingProvider];
     pub fn digest(&self) -> [u8; 32];   // BLAKE3 of canonical plan content below
+    pub fn initial_digest(&self, withhold: &[(LocalName, Grant)]) -> [u8; 32]; // 4.2, 12.1
     pub fn needs_confirmation(&self) -> bool;          // section 12.1
 }
 // Serialize as {"entries":[PlanEntry], "missing":[MissingProvider]}. Drop removes the staging dirs.
@@ -517,8 +518,9 @@ do not continue doing host work in a forked copy of the process.
 2. If no entry other than `lock` exists, create `home.json` for `mode`.
    Else read `home.json`; a missing or unknown file is `bad_home`; another
    mode is `mode_mismatch`.
+3. No `catalog.current` and no legacy `installed.json` means an empty catalog at revision 0; no package generation exists until the first install. No pointer while `generations/` holds a tree is `bad_home`.
 3. For a home created before the whole-plan build, migrate `installed.json` and its
-   `mods/` tree once into `generations/<generation>/`, then write and sync
+   `mods/` tree once into `generations/<tree-id>/`, then write and sync
    `catalog.current`. On every open read only the generation named by the
    pointer, validate its `installed.json` and package files, discard any
    unreferenced `staging/` or `generations/` tree, and rebuild the runtime
@@ -719,7 +721,7 @@ identity: the second is an update of the first.
 
 A plan with `missing` entries is valid for app 9.4 provider resolution, but cannot be shown for final consent or installed. The app closes the graph by fetching `Source`s through dist; host never fetches a channel or package. If the final plan still has `missing`, `install` refuses `missing_providers`. A conflicting bind or two requirements for one identity that cannot both fit returns `plan_conflict` with the consumer and reason.
 
-The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. For a normal answer the digest excludes withheld choices, which arrive in `Answer::Approve`. For initial configuration import, the one-shot digest is BLAKE3 of the plan digest followed by deterministic CBOR of the sorted withheld `(local, grant)` pairs; it binds the exact signed approved set. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
+The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. For a normal answer the digest excludes withheld choices, which arrive in `Answer::Approve`. For initial configuration import, `Plan::initial_digest(withhold)` is BLAKE3 of the plan digest followed by deterministic CBOR of each withheld pair `[local: tstr, grant: pkg 7.2 grant]`, sorted bytewise by the encoded pair; it binds the exact signed approved set. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
 
 ### 4.3 Install
 
@@ -734,7 +736,7 @@ The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]
    `new_grants` minus withheld; so a withdrawn grant stays withdrawn.
    P16 folder: the existing grant formula carries a held `PickedFolder` binding through confirmed and automatic updates alike. Withholding applies only to a newly imported grant. If an update drops the import, the root remains bound to the identity but is unreachable; a later re-import, once approved, reattaches that same identity-checked root. A first grant with no kept root creates one at commit. A withheld reinstall retains the kept root without access; its `InstalledMod.picked_folder` still shows the kept path. A denied or failed install grants no access; a crash root is an accepted limit (spec 6 R1.3).
 4. Materialize all changed packages under a new `generations/<id>/`, copy or hard-link unchanged packages from the active generation, and write its complete `installed.json` with newly calculated links. No mod starts during this work. Package verification is already complete in `plan`; a failed stage returns `stage_failure` naming its mod and leaves the old pointer active.
-5. Sync every new file and directory. Rename a temporary pointer to `catalog.current`, then sync the home directory. This is the one commit point: a crash exposes the old or the complete new generation, never a partial plan. A pointer sync failure is reported; reopen reads the durable pointer and recovers deterministically.
+5. Sync every new file and directory. Create the temporary pointer under `staging/` with no-follow exclusive create, sync it, rename it to `catalog.current`, then sync the home directory. This is the one commit point: a crash exposes the old or the complete new generation, never a partial plan. A pointer sync failure is reported; reopen reads the durable pointer and recovers deterministically.
 6. Build and swap the runtime registry from the committed generation, then send reloads and call `Confirm::installed`; return the `InstalledMod` of each plan entry. On restart, 3.1 performs the same registry build. Delete orphan generations after the swap; their cleanup failure cannot undo the install. Dist's follow records stay outside this generation: app 9.4 step 5 follows only after success, and a failed follow does not undo an install.
 
 **Preview install (D002).** When the mode of `home.json` is `preview` (3.1),
@@ -2009,10 +2011,10 @@ any error, or for a plan whose entries are all `Unchanged`. It is how the
 app learns of an install over `POST /api/install` (11), whose answer it
 does not see; the host gives no other meaning to it.
 
-`install_initial_configuration` is available only while the durable catalog generation in 3.3 is the initial one: no install, import or legacy migration has ever committed. An empty catalog after remove-all is continuing. The method requires the attached `Confirm::initial_configuration(initial_digest)`
+`install_initial_configuration` uses the initial path only while the durable catalog revision in 3.3 is 0: no install, import or legacy migration has ever committed. An empty catalog after remove-all is continuing. The method asks the attached `Confirm::initial_configuration(plan.initial_digest(&withhold))`
 to answer true for the app's pending main-window import after dist verified
 the signature, identity, exact pins and approved grant subset. `initial_digest` covers `Plan::digest()` and the sorted `withhold` set as specified in 4.2. This one-shot answer is consumed
-before commit; the host checks the catalog generation is still initial, that every pin is exact, and that the digest still matches. A public caller cannot construct a bypass token. It grants exactly the signed approved grants and reports `Installed.requester = Requester::App`. It skips `Confirm::install` only for those exact entries; a replacement chosen in the app sends the entire plan through ordinary `Confirm::install`. A direct
+before commit; the host checks only what its plan exposes: every entry is `New` from a verified `Source::Release`, every withheld pair names a grant of that entry, and the digest still matches. The app compares the plan with the signed pins and bindings (app 9.4.1). A nonzero revision or a false one-shot answer falls back to `Confirm::install` with `Requester::App` on the whole plan, exactly as `install_existing_configuration` does. A public caller cannot construct a bypass token. It grants exactly the signed approved grants and reports `Installed.requester = Requester::App`. It skips `Confirm::install` only for those exact entries; a replacement chosen in the app sends the entire plan through ordinary `Confirm::install`. A direct
 `install` by `Requester::App`, `LocalApi` or `Mod` never consults a saved
 configuration for consent, even when its plan happens to match. Every import into a continuing home uses `install_existing_configuration`,
 which always calls `Confirm::install` with `Requester::App` and the complete
@@ -3556,6 +3558,8 @@ folder patterns also in their nested form (`//<root>/**/.git/**`,
 `//<root>/**/.claude/**`, `//<root>/**/.agents/**`, `//<root>/**/.codex/**`,
 `//<root>/**/.husky/**`), so a workspace added with `--add-dir` and a nested
 `sub/.git` are covered (section 18, Q49, option (a), decided by S103's foreman).
+
+Accepted limit (A3.2): a revoke committed while an install stages may be lost at the catalog pointer swap; this thread race predates S403 and is left to S404.
 
 **Protected reads** (S63; Q42 closed by S220; Q41: the third rule resolves symlinks). A file in the participant's home folder is as
 readable to `claude` as to the participant, and the mod that consumes the

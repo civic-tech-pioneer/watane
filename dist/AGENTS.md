@@ -14,7 +14,7 @@
 ## Rules that matter most here
 
 1. `sign_and_append` alone calls `Log::append`, and `sign_mod_bytes` alone
-   calls the fixed-domain `Log::sign_mod_message`. Each asks `Confirm` first,
+   calls the fixed-domain `Log::sign_mod_message`, and `sign_configuration` alone calls log 4.4's configuration signer. Each asks `Confirm` first,
    under the own mutex; there is no other signing path, including test helpers.
 2. Verify before use: `Entry::decode` for each entry file, the key of the
    link, the seq of the file name, BLAKE3 for each package. Nothing
