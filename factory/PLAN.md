@@ -28,6 +28,13 @@ Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (`spec/d
 - Constraints: S402 runs beside it in `pkg/`, `dev/` and `app/` publish paths: edit none of S402's files; if a task's `## Files` must, wait for S402 to merge and merge main. Saved configurations, import and the startup offer are S405. F-INST-14 stays out; F-INST-7 stays as it is. The graph view is a may. Acceptance list: host TECHNICAL "S404 acceptance", app TECHNICAL 9.4.1, pkg TECHNICAL `optional_grants`.
 - Size: one capability across pkg, host and app, well over 1,500 lines with tests.
 
+### S412 watane: guard: three flaky tests that rerun main's CI (#440, #404, #451)
+Sketched 2026-12-06 ~22:00 UTC by Deputy Paper. Guard lane (the plan allows guards while main-line work is open): each flake costs a rerun on every slice's CI. Smaller than the size rule: a guard. Builder Codex, reviewer Claude.
+1. #440 `adv_s322::ac7_net_off_closes_every_connection_a_dial_made`, #404 `reach::ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers` and #451 `holder::ac6_holder_returns_while_refresh_waits_on_host_dist_f_58` each pass 50 runs in a row on Linux with `--test-threads` at the CI value, and on each OS in CI; the PR names the race found in each and how the fix removes it (never a longer timeout alone, never a retry).
+2. A test that guards a real behaviour keeps guarding it: the fix changes the test's waiting or the code's race, not what the test checks.
+- Touches: `net/` (tests, and src only where the race is in it), `node/tests/it/reach.rs`, `dist/` tests (holder). Not `node/tests/support/mod.rs`, `dist/src/search.rs`, `dist/src/view.rs`: S404's PR edits them. No interfaces change.
+- Constraints: `Fixes #440`, `Fixes #404`, `Fixes #451`. A flake whose cause is in a file S404 edits is reported in the PR, not fixed.
+
 ### S405 watane: start a home from a signed saved configuration (step 3; next in this lane, after S404 merges)
 Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (log 4.4, host 12.1, app 9.4.1 and 9.5, dist 4.1.1). Builds on S404's whole-plan install; hand it out when S404 merges. Builder by rule 3 at hand-out.
 1. Alice saves her installed published mods as a configuration: the app asks once in the consent window, and the file holds each release, its approved grants and its provider bindings, signed by her home's identity in its own domain (not a statement, not P17). F-CONF-1, APP-F-89, LOG-F-27, LOG-F-25.
@@ -223,5 +230,6 @@ that subsystem's next slice a test-cost slice.
 - 2026-12-06 Scissors: S404 and S405 sketched with spec-lint only (0 errors on a74e330d..bcf92b64, the S403 diff), not the full spec-check: S403's spec patch had five Claude review rounds. The trace's new ids (APP-F-88/89, DIST-F-63, HOST-F-74/76/77/78, LOG-F-25/27) are placed in their outcomes. spec-check bcf92b64.
 
 ## Friction
+- 2026-12-06 S404 r1: the build team delivered a PR whose workspace did not compile. Codex cloud cannot build the app, but the foreman gate must still run `cargo build --all-targets` on the crates it can build, and say which it could not.
 - 2026-12-05 S390: Codex cloud cannot install GUI system libraries, so a Codex review of a watane app slice cannot run its user-sim; the Claude cloud can. Also: S390 had merge commits of main and was merged with --rebase, not --squash (merge.md step 3).
 - 2026-12-05 (sync session, for the human): the real-Jev round passed through three deputies within an hour (Paper, Scissors, Rock), and the human got its consent steps one at a time. A human-facing run that spans a handover should ask for every consent step in one batch up front, and the handover note should carry it as one wait.
