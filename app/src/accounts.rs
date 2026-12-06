@@ -1050,11 +1050,7 @@ hosts = ["judge.test"]
             .unwrap();
         host.install(plan, Requester::App).await.unwrap();
         let updated = host.get(&local).unwrap();
-        assert!(
-            !watane_host::watane_pkg::Mod::read(&home.path().join("mods/https"))
-                .unwrap()
-                .judge()
-        );
+        assert!(!host.read_installed_mod(&local).unwrap().judge());
         accounts.prune_judges([updated.identity.as_str()]).unwrap();
         assert_eq!(
             accounts.kept_judge_origin(&updated.identity),

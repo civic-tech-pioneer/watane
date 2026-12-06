@@ -1174,7 +1174,10 @@ mod tests {
             assert_eq!(main.get(), None);
             assert!(!host.home().join("app/main").exists());
             assert!(!crate::main_mod::proposes(&host, "absent"));
-            std::fs::write(host.home().join("mods/desk/mod.toml"), "invalid").unwrap();
+            let installed_desk = host
+                .read_installed_mod(&LocalName::parse("desk").unwrap())
+                .unwrap();
+            std::fs::write(installed_desk.dir().join("mod.toml"), "invalid").unwrap();
             assert!(!crate::main_mod::proposes(&host, "desk"));
         }
     }
