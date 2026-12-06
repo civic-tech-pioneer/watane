@@ -408,11 +408,17 @@ in `dir`. It does not read the consumer's world, so it works on a mod that
 does not yet pass `Mod::read`.
 
 1. For each entry `E` of `<provider>/wit/deps/` (as the walk of 4.7 sees
-   it): if `<dir>/wit/deps/E` exists and its files or bytes differ, refuse
-   with rule `provider`, file `wit/deps/E`, and write nothing.
+   it): if `<dir>/wit/deps/E` exists and its files or bytes differ, and the
+   consumer's `deps.json` names `mods:E` (a provider the consumer itself
+   depends on), refuse with rule `provider`, file `wit/deps/E`, and write
+   nothing. When `deps.json` does not name it, `E` is only a copy that an
+   earlier `add` brought in for another provider: it is replaced by the
+   provider's copy in step 3 (S402: after a chain of local providers raises its
+   versions, re-adding the middle provider refreshes the consumer).
 2. Replace `<dir>/wit/deps/<provider slug>/` with a copy of the top-level
    `.wit` files of `<provider>/wit/`.
-3. Copy each entry of step 1 that does not exist yet.
+3. Copy each entry of step 1 that does not exist yet, and replace each one that
+   step 1 found differing and not named by `deps.json`.
 4. Read `deps.json` (absent means empty), set `mods:<slug>` to `publisher`,
    and write it (4.3).
 
