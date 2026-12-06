@@ -4,7 +4,7 @@
 use crate::folder::{invalid, io};
 use crate::open::{self, Dir, Kind};
 use crate::refusal::{self, CHANGED, DIRECTORY, SPECIAL};
-use crate::{Deps, Mod, ModError, PublisherKey, Rule, Slug};
+use crate::{Deps, Mod, ModError, PublisherKey, Rule, Slug, Version};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
@@ -148,11 +148,11 @@ fn write_files(
     Ok(())
 }
 
-// Whether the copy parses as one package named `mods:<name>`: the package line itself, never a
-// comment or a nested package (a copy that does not parse, or panics the parser, is not one).
-fn is_mod_package(name: &str, files: &Files) -> bool {
+// The package a copy declares, as parsed: never a comment or a nested package (a copy that does
+// not parse, or panics the parser, declares none).
+fn parsed_package(files: &Files) -> Option<wit_parser::PackageName> {
     if files.values().any(|bytes| crate::world::too_deep(bytes)) {
-        return false;
+        return None;
     }
     #[expect(
         clippy::disallowed_methods,
@@ -163,10 +163,25 @@ fn is_mod_package(name: &str, files: &Files) -> bool {
         for (file, bytes) in files {
             map.push(Path::new(file), std::str::from_utf8(bytes).ok()?);
         }
-        let main = map.parse().ok()?.main.name;
-        Some(main.namespace == "mods" && main.name == name)
+        Some(map.parse().ok()?.main.name)
     });
-    parsed.ok().flatten().unwrap_or(false)
+    parsed.ok().flatten()
+}
+
+// Whether the copy parses as one package named `mods:<name>`.
+fn is_mod_package(name: &str, files: &Files) -> bool {
+    parsed_package(files).is_some_and(|p| p.namespace == "mods" && p.name == name)
+}
+
+/// The version of `<dir>/wit/deps/<slug>/` when its `.wit` files parse as the package
+/// `mods:<slug>` (4.8); `None` when absent or not that package.
+pub fn provider_copy_version(dir: &Path, slug: &Slug) -> Option<Version> {
+    let files = files(dir, &format!("wit/deps/{slug}")).ok()?;
+    let package = parsed_package(&files)?;
+    if package.namespace != "mods" || package.name != slug.as_str() {
+        return None;
+    }
+    package.version?.to_string().parse().ok()
 }
 
 /// Copy a provider's WIT and record its publisher without reading the consumer world.

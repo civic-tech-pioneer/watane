@@ -1771,24 +1771,6 @@ fn publish(
     }
 }
 
-/// The version of `package <ns>:<name>@<version>;` in the `.wit` files of `folder`.
-fn wit_version(folder: &Path) -> Option<String> {
-    let mut files: Vec<_> = std::fs::read_dir(folder)
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.extension().is_some_and(|x| x == "wit"))
-        .collect();
-    files.sort();
-    files.iter().find_map(|file| {
-        let text = std::fs::read_to_string(file).ok()?;
-        text.lines().find_map(|line| {
-            let rest = line.trim().strip_prefix("package ")?;
-            let (_, version) = rest.split_once('@')?;
-            Some(version.trim_end_matches(';').trim().to_string())
-        })
-    })
-}
-
 /// Refuses a user of a local provider whose `wit/deps/<slug>/` holds another version than the
 /// provider folder (TECHNICAL 9.7.1 step 2).
 fn provider_versions(user: &Path, rerun: &str) -> Result<(), crate::outcome::Problem> {
@@ -1804,13 +1786,14 @@ fn provider_versions(user: &Path, rerun: &str) -> Result<(), crate::outcome::Pro
         let Ok(provider) = user.join(path).canonicalize() else {
             continue;
         };
+        // The parsed declaration of the copy (pkg 4.8), never a text line a comment can fake.
         let (Some(wanted), Ok(held)) = (
-            wit_version(&user.join("wit/deps").join(slug.as_str())),
+            watane_pkg::provider_copy_version(user, slug),
             watane_pkg::Mod::read(&provider),
         ) else {
             continue;
         };
-        if wanted != held.version().to_string() {
+        if &wanted != held.version() {
             return Err(Problem::new(
                 Code::PublishProviderVersion,
                 format!(

@@ -281,3 +281,28 @@ fn ac2_s402_fix4_host_copy_with_mod_line_in_comment_or_nested_package_is_refused
         assert_eq!(snapshot(c.path()), before);
     }
 }
+// S402 r1 F1.1: the copy's version is its parsed declaration; comments and other packages give none.
+#[test]
+fn s402_r1_provider_copy_version_reads_the_parsed_declaration() {
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("wit/deps/menu");
+    fs::create_dir_all(&copy).unwrap();
+    let slug = "menu".parse().unwrap();
+    let version = |text: &str| {
+        fs::write(copy.join("world.wit"), text).unwrap();
+        watane_pkg::provider_copy_version(dir.path(), &slug).map(|v| v.to_string())
+    };
+    let real = "package mods:menu@0.0.9;\ninterface menu {}\n";
+    assert_eq!(version(real).as_deref(), Some("0.0.9"));
+    for faked in [
+        format!("// package mods:menu@0.1.0;\n{real}"),
+        format!("/*\npackage mods:menu@0.1.0;\n*/\n{real}"),
+    ] {
+        assert_eq!(version(&faked).as_deref(), Some("0.0.9"), "{faked}");
+    }
+    assert_eq!(version("package mods:other@0.1.0;\ninterface x {}\n"), None);
+    assert_eq!(version("package mods:menu;\ninterface x {}\n"), None);
+    assert_eq!(version("not wit"), None);
+    fs::remove_dir_all(&copy).unwrap();
+    assert_eq!(watane_pkg::provider_copy_version(dir.path(), &slug), None);
+}

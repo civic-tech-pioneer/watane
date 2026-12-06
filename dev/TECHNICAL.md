@@ -1712,7 +1712,8 @@ publish order instead of the single package of step 5.
    still applies to `dir` alone: a released `dir` is `publish.version_exists` and
    nothing is sent.
    Before anything is sent, for each user of a local provider in the order, the
-   version of `wit/deps/<slug>/` must equal the version in the provider folder's
+   version of `wit/deps/<slug>/` (its parsed `package` declaration,
+   `watane_pkg::provider_copy_version`, pkg 4.8; never a text line) must equal the version in the provider folder's
    `wit/world.wit`; else `publish.provider_version`, exit 1, message `<user slug>
    depends on <slug> <deps version>, and the folder <absolute provider folder> holds
    <slug> <folder version>`, fix `Run: watane-dev add <provider folder> --dir <user
@@ -2180,6 +2181,11 @@ a clone (git has no limit dev can set); the history before the tag, which
 is the publisher's and unchecked (only the tree at the tag is checked),
 and which a derived mod's first push carries into its maker's repository;
 a mod repository created before a person declines stays empty and public.
+Accepted risk (S402 r1): the WIT of a provider's own providers, which
+`add` copies into `wit/deps/` and every later read of the mod parses, could
+be crafted to make that parse slow or fail; this is availability only (the
+parse is size- and depth-bounded and a failure refuses the mod), and is not
+proven.
 
 ## 12. Public Rust API
 

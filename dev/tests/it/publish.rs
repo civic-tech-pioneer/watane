@@ -971,7 +971,15 @@ fn s402_provider_version_mismatch_sends_nothing() {
     let world = c.join("wit/deps/menu/world.wit");
     let text = fs::read_to_string(&world).unwrap();
     assert!(text.contains("menu@0.1.0"));
-    fs::write(&world, text.replace("menu@0.1.0", "menu@0.0.9")).unwrap();
+    // A comment that names the folder's version must not hide the stale declaration (r1 F1.1).
+    fs::write(
+        &world,
+        format!(
+            "// package mods:menu@0.1.0;\n/*\npackage mods:menu@0.1.0;\n*/\n{}",
+            text.replace("menu@0.1.0", "menu@0.0.9")
+        ),
+    )
+    .unwrap();
     let (code, value) = publish(&c, home.path(), &[]);
     assert_eq!(code, 1, "{value}");
     assert_eq!(
