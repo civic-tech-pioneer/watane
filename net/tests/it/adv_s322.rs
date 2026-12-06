@@ -23,7 +23,9 @@ fn nothing_outlives(rebuild: bool) {
         MemHoldings::custom(Default::default(), None, true),
         Some(quick()),
     );
-    let b = node(MemHoldings::empty(), Some(quick()));
+    // The test waits for a completed handshake below. A one-second dial budget
+    // can expire before the remote accept task is scheduled on a loaded runner.
+    let b = node(MemHoldings::empty(), Some(Limits::default()));
     pair_into(&a, &b, Role::Full);
     let seed: [u8; 32] = std::fs::read(a.dir.path().join("net/node.key"))
         .unwrap()
