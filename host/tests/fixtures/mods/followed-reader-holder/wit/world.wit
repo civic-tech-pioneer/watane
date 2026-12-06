@@ -1,0 +1,3 @@
+package mods:followed-reader-holder@0.1.0;
+interface api { read: func(key: string, path: string) -> string; }
+world reader { import watane:host/followed-read@0.1.0; export api; }

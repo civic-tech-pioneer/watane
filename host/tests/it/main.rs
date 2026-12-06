@@ -15,6 +15,7 @@ mod collect;
 mod consent;
 mod follow;
 mod followed_keys;
+mod followed_read;
 mod harness;
 #[cfg(unix)] // Uses the Unix Claude process-group fixtures.
 mod host_info;

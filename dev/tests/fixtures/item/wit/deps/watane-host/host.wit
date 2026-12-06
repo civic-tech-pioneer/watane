@@ -24,6 +24,13 @@ interface followed-keys {
   %list: func() -> result<list<followed-key>, error>;
 }
 
+/// P21: a bounded public GET from an explicitly followed channel's host.
+interface followed-read {
+  enum error { no-app, unavailable, not-eligible, invalid-base, invalid-path, too-large, timeout, failed }
+  record response { status: u16, body: list<u8> }
+  get: func(key: string, path: string) -> result<response, error>;
+}
+
 /// P17: a granted read of the person's public key, and one signature that the
 /// person confirms in the app. The host passes the asker; a mod cannot name it.
 interface identity-sign {
@@ -50,7 +57,7 @@ interface picked-folder {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.

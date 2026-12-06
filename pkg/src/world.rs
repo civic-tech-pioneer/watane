@@ -462,6 +462,7 @@ pub(crate) fn read(
                         | "watane:host/claude-code@0.1.0"
                         | "watane:host/claude-code-shell@0.1.0"
                         | "watane:host/followed-keys@0.1.0"
+                        | "watane:host/followed-read@0.1.0"
                         | "watane:host/picked-folder@0.1.0"
                         | "watane:host/streams@0.1.0"
                         | "watane:host/claude-types@0.1.0"
@@ -473,14 +474,7 @@ pub(crate) fn read(
                     },
                     "wasi" if v.major == 0 && v.minor == 2 => match pkg {
                         "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets" => true,
-                        "http" => match interface.interface() {
-                            "outgoing-handler" => {
-                                world.http = true;
-                                true
-                            }
-                            "types" => true,
-                            _ => false,
-                        },
+                        "http" => false,
                         _ => false,
                     },
                     _ => false,

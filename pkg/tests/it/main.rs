@@ -10,6 +10,7 @@ mod component;
 mod deps_json;
 mod folder;
 mod followed_keys_grant;
+mod followed_read_grant;
 mod grant_claude_code;
 mod grant_manage;
 mod grants;

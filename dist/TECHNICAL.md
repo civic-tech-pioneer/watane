@@ -138,6 +138,8 @@ impl Dist {
     // Views, derived from the stored entries on each call (section 5.6).
     pub fn own(&self) -> Result<ChannelView, DistError>;
     pub fn followed(&self) -> Result<Vec<ChannelView>, DistError>;
+    /// P21: current followed, non-compromised rows, each with its first base in bases that was given by an explicit follow call; no selected base means no row.
+    pub fn followed_explicit(&self) -> Result<Vec<(PublicKey, String)>, DistError>;
     pub fn channel(&self, channel: &PublicKey) -> Result<ChannelView, DistError>;
     /// The release of `slug` with the highest seq that is not withdrawn.
     pub fn latest(&self, channel: &PublicKey, slug: &Slug) -> Result<Option<ReleaseInfo>, DistError>;
@@ -643,7 +645,7 @@ file reads from `base` alone). It holds at most four bases, and `base`
 equals the first element when `bases` is nonempty. The optional
 `"explicit_given": [text]` field holds up to 16 bases verified after a
 participant supplied a link to `follow`, `choose_index`, or `open_link`.
-It can retain permission for bases evicted from the four-base list. A
+It can retain permission for bases evicted from the four-base list. P21 adds `"explicit_followed": [text]` (default `[]`), a subset of `explicit_given` marked only after a successful participant `follow(link)`, never by `open_link`, `install_link`, `choose_index` or derived operations. A channel-only link pasted into Install calls `follow` and marks the base; installing a mod link does not. An explicit follow of a base already in `explicit_given` marks it. Keep at most 16; prune with the record. Unfollow clears this mark even if another reason keeps the record. The P21 accessor returns the first current `bases` entry in `explicit_followed` for a `followed` non-compromised row. When `bases` is empty, the legacy `base` is eligible only if it is in `explicit_followed`; an evicted base is not returned. A
 derived follow or derived index choice adds no permissions. Pruning a
 record removes its permissions.
 Records written before S107 lack explicit provenance and their bases are
@@ -1489,6 +1491,7 @@ literal values, `std::fs`, the `blake3` crate, and `watane_log` and
 | `own_refuse_*` | A2 for publish, withdraw, set_name: own head and site files unchanged | `head` of a second `Log::open(<home>/log)`; directory listing |
 | `own_request_*` | A3; A20; A4 and A5 refuse before `confirm` is called | recorded requests; `Release::decode` of the stored body |
 | `site_*` | A6, A7, A8; files equal the stored entries and the package bytes | `Entry::bytes` of `Log::entries`; `blake3::hash`; literal file set |
+| `followed_explicit_provenance` | `follow` marks `explicit_followed`; `open_link`/mod install does not; a mirror in front is skipped for the first eligible current base; empty `bases` uses a marked `base`; compromised or unfollowed rows are omitted; unfollow clears the mark before a derived re-follow | literal `follows.json`, returned key/base pairs |
 | `follow_*` | A10, A12, A13; a failed first read adds nothing (DIST-F-23); own link refused (DIST-F-30) | bytes Alice published; request counts; `follows.json` read with `serde_json` |
 | `refresh_*` | A14, A15 (no request after the fork), A16 | the test's own list of what Alice published |
 | `fetch_*` | A11, A17, A18; no cache file after a failed fetch; `fetch` of a `ReleaseRef` parsed from literal text | `blake3::hash`; `std::fs` |

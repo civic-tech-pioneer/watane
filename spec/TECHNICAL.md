@@ -102,13 +102,14 @@ imports and exports. There is no second list.
 | In the world | Grant |
 |---|---|
 | import `watane:host/state` | private storage |
-| import `wasi:http/outgoing-handler`, with hosts in `mod.toml` | network access to those hosts |
+| import `watane:host/https-stream`, with hosts in `mod.toml` | network access to those hosts; `wasi:http/outgoing-handler` is refused at `Mod::read` |
 | import an interface of another package | a call to that interface of the provider in `deps.json` |
 | export an interface of another package | a subscription to those events and collects of that provider |
 | import an interface of its own package | none: these are the events and collects that the mod sends |
 | import `watane:host/caller` | none: always present |
 | import `watane:host/picked-folder` (P16) | `PickedFolder`; host-created empty folder for this installed mod |
 | import `watane:host/followed-keys` (P16) | `FollowedKeys`; followed public keys, optional locations and compromised flags |
+| import `watane:host/followed-read` (P21) | `FollowedRead`; bounded GET beneath an explicitly followed base of a non-compromised channel |
 | import `watane:host/identity-sign` (P17) | `IdentitySign`; read own public key and ask for one app-confirmed signature |
 | import `watane:host/manage` (step 10) | the management of mods (W35) |
 | import `watane:host/claude-code` (step 11) | `ClaudeCode`: start Claude Code to read and change files in folders the participant chose (W38) |
@@ -166,6 +167,7 @@ interface caller {            // "page", "agent:<handle>" or "mod:<local name>"
 }
 interface picked-folder { ... } // P16: signature and confinement in host 6.13
 interface followed-keys { ... } // P16: signature in host 6.11
+interface followed-read { ... } // P21: signature and checks in host 6.14
 interface identity-sign { ... } // P17: signature in host 6.12
 interface manage { ... }      // step 10 (W35): reads, reductions, requests; host 6.4, 6.10
 // step 11 (W38): streams, claude-types, claude-code, claude-code-shell, claude-session,
@@ -200,6 +202,7 @@ accounts, the tools, the requests, the consents and the errors are in
   whole call with the code `not_granted`, which the page shows. The mod
   itself still loads and runs its other calls.
 - `watane:host/picked-folder@0.1.0` uses the W9 stub when ungranted. The host gives it checked operations on its bound root, never a WASI preopen or a page-supplied path.
+- `watane:host/followed-read@0.1.0` uses the W9 stub when ungranted. A granted call asks the app for current eligible key/base pairs and permits only bounded GET; no mod-supplied URL is used (host 6.14).
 - `watane:host/followed-keys@0.1.0` uses the W9 stub when ungranted, so a call fails the whole chain with `not_granted`. With a live grant it gets an app snapshot, not direct dist access.
 - The base WASI interfaces are linked with nothing behind them: no
   directory, no environment variable and no socket.
@@ -239,7 +242,8 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 |---|---|---|
 | Sandbox | The device and the host from a logic part | Wasmtime; fuel, memory and time limits for each call |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
-| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | same scheme and exact hostname checks as host 6.8 and 19.4; the grant permits data to be sent and remote state to change |
+| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `https-stream` (host 19.4) checks HTTPS and the exact granted hostname; `wasi:http` is refused at `Mod::read` |
+| Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
 | Host-made folder (P16) | Projects, configuration, account files and other mods' roots from a granted mod | the host creates an empty root beneath its fixed private parent, outside these locations; it stores the root identity per installed identity, refuses links, hard links and escapes, and rechecks every operation (host 6.13). The app cannot submit a path. Agent protected reads also deny `folders/` (host 19.3). |
 | Followed keys (P16) | The participant's follow graph and installed publisher inventory from ungranted mods | per-mod `FollowedKeys` check on each call; app provides only `Dist::followed()` public key, optional base and compromised flag; no private identity material (host 6.11) |
 | Mod signing (P17) | The participant's identity from hostile or ungranted mods | `IdentitySign` checked before public-key read and before and after each app confirmation; one yes for one purpose and payload digest; key stays in log; domain-separated signed bytes (host 6.12, app 6, dist 5) |
@@ -273,6 +277,7 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
+- P21: file names the mod requests can carry its data to explicitly followed locations; eligibility responses reveal to the mod whom the person follows, and requests reveal that interest and the person's IP to those hosts. A granted mod may retain or relay bytes it read. A followed host may track requests or lie about content; TLS authenticates the host name, not the member. An in-flight request may finish after withdrawal or unfollow. A person-given name may resolve inside their network; the local-address check refuses the connection. Dist 4.5 records the address-translation limit for embedded IPv4 forms interpreted only by a local translator (including network-specific NAT64 and Teredo).
 - P16 folder (A3.1): a granted mod may plant scripts or data in its own folder; if a person later deliberately runs or opens them, they execute with that person's authority. Data already read or copied out cannot be recalled after withdrawal. A granted provider can relay folder contents to a caller with only a `Call` grant.
 - P16 folder host cost: host-side work per call is bounded by the folder operation limits, not the mod memory limit.
 - P16 folder R1.3: a crash between exclusive creation and catalog commit can leave an unbound random root; the host does not sweep unrecorded roots, because a sweep cannot distinguish them from a person’s files. The root is inaccessible to mods and must be cleaned up by the person.
@@ -517,7 +522,7 @@ release (a new field of the release body, pkg 5.1 and 7.2), shown in the
 install consent and read by that provider for its caller; pkg and the
 host check only its size and form (inferred). A mod may set its own
 `Authorization`, `Cookie` and `Proxy-*` headers on `https-stream` to its
-granted `Http` hosts, as it may on `wasi:http` (host 6.8); the host still
+granted `Http` hosts, under the same header restriction; the host still
 refuses them on a request with `account` (the human; host 19.4 and its S64
 test change in that slice). Left to the slice: how the provider reads the
 scope (for example a function of `caller`), the scope's byte limit and

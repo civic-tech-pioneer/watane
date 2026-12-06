@@ -92,6 +92,75 @@ impl Drop for Preview {
 }
 
 #[test]
+#[ignore = "slow: needs development WATANE_BIN; followed-read preview lifecycle"]
+fn followed_read_fixture() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../host/tests/fixtures/mods/followed-reader-holder");
+    for file in [
+        "mod.toml",
+        "logic.wasm",
+        "wit/world.wit",
+        "wit/deps/watane-host/host.wit",
+    ] {
+        fs::copy(source.join(file), preview.mod_dir().join(file)).unwrap();
+    }
+    fs::write(
+        preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"fakes":{"watane:host/followed-read":{"get":{"ok":{"status":200,"body":[72,105]}}}},"steps":[{"call":"api.read","args":{"key":"member","path":"hello.txt"},"returns":"200:Hi"}]}"#,
+    ).unwrap();
+    let fixture = preview.0.path().join("member.json");
+    fs::write(&fixture,
+        br#"[{"key":"member","base":"https://member.example/base/","explicit_followed":true,"compromised":false,"files":{"hello.txt":"SGk="}}]"#,
+    ).unwrap();
+    let fake = preview.host_stub("exit 1");
+    let started = preview.started(&["--followed-read-fixture", "member.json"], false, &fake);
+    assert_eq!(
+        preview_call(
+            &started,
+            "api.read",
+            json!({"key":"member","path":"hello.txt"})
+        ),
+        json!("200:Hi")
+    );
+    assert_eq!(
+        preview_call(
+            &started,
+            "api.read",
+            json!({"key":"member","path":"missing.txt"})
+        ),
+        json!("404:")
+    );
+    assert!(
+        preview_call(
+            &started,
+            "api.read",
+            json!({"key":"other","path":"hello.txt"})
+        )
+        .as_str()
+        .unwrap()
+        .contains("not-eligible")
+    );
+    assert_eq!(
+        preview.started(&["--followed-read-fixture", "member.json"], true, &fake)["api"],
+        started["api"]
+    );
+    fs::write(&fixture,
+        br#"[{"key":"member","base":"https://member.example/base/","explicit_followed":true,"compromised":false,"files":{"hello.txt":"Qnll"}}]"#,
+    ).unwrap();
+    let changed = preview.started(&["--followed-read-fixture", "member.json"], false, &fake);
+    assert_eq!(
+        preview_call(
+            &changed,
+            "api.read",
+            json!({"key":"member","path":"hello.txt"})
+        ),
+        json!("200:Bye")
+    );
+}
+
+#[test]
 fn s209_failed_restart_removes_the_old_answer_record() {
     let preview = Preview::new();
     let host = preview.host_stub("exit 1");
@@ -152,7 +221,8 @@ fn s209_restart_refuses_an_unremovable_answer_record() {
 fn preview_call(result: &Value, function: &str, args: Value) -> Value {
     let url = reqwest::Url::parse(result["api"].as_str().unwrap()).unwrap();
     let port = url.port().unwrap();
-    let host = format!("https.localhost:{port}");
+    let local = result["pages"][0]["local"].as_str().unwrap();
+    let host = format!("{local}.localhost:{port}");
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
         .timeout(Duration::from_secs(15))
