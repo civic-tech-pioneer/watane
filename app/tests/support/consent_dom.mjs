@@ -46,7 +46,9 @@ const candidate = (choice, name) => ({choice, name, summary:'Book scores', versi
   publisher:{name:'Frank',fingerprint:'frank-key'}, origin:'alice/books@1.0.0', installed:true, checked_at:0});
 if (process.argv[2] === 's404') {
   await load({kind:'install',mods:[
-    {name:'Provider',version:'1.0.0',local:'provider',publisher:null,uses:[],binds:[],edges:[],grants:[]},
+    {name:'Provider',version:'1.0.0',local:'provider',publisher:null,uses:[],binds:[],edges:[],grants:[
+      {key:'storage',kind:'storage',text:'Keep old data',held:true,granted:false,new:false}
+    ]},
     {name:'Consumer',version:'1.0.0',local:'consumer',publisher:null,uses:['provider (local)'],
       binds:['provider chosen'],edges:['consumer needs mods:provider/items@1.0.0 from provider'],grants:[
       {key:'storage',kind:'storage',text:'Keep its own data',new:true,optional:true,affected:[]},
@@ -56,6 +58,7 @@ if (process.argv[2] === 's404') {
   assert.equal(nodes.h1.textContent, 'Install 2 mods');
   assert.ok(main.textContent.includes('provider chosen'));
   assert.ok(main.textContent.includes('consumer needs mods:provider/items@1.0.0 from provider'));
+  assert.ok(main.textContent.includes('Current: Keep old data — withdrawn.'));
   const inputs = all(main).filter(n => n.type === 'checkbox');
   const warning = all(main).find(n => n.textContent.startsWith('Without this grant'));
   assert.equal(warning.hidden, true);

@@ -101,9 +101,9 @@ pub(crate) fn store_judge(
     let provider = host
         .get(name)
         .ok_or_else(|| watane_host::HostError::NoSuchMod(name.to_string()))?;
-    let declared =
-        watane_host::watane_pkg::Mod::read(&host.home().join("mods").join(provider.local.as_ref()))
-            .is_ok_and(|m| m.judge());
+    let declared = host
+        .read_installed_mod(&provider.local)
+        .is_ok_and(|m| m.judge());
     judge_may_store(&provider.grants, declared, origin)?;
     accounts.save_judge(host, provider.identity, key, origin)
 }
@@ -487,10 +487,7 @@ impl Core {
             .and_then(|r| watane_dist::PublicKey::from_bytes(r.publisher.as_bytes()).ok())
             .and_then(|key| channels.get(&key));
         let derived_from_label = origin_label(m.origin.as_ref(), origin_channel, &self.parties);
-        let metadata = watane_host::watane_pkg::Mod::read(
-            &self.host.home().join("mods").join(m.local.as_ref()),
-        )
-        .ok();
+        let metadata = self.host.read_installed_mod(&m.local).ok();
         let consents = m
             .consents
             .iter()

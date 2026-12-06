@@ -209,6 +209,9 @@ pub struct GrantLine {
     pub kind: GrantKind,
     pub text: String,
     pub granted: bool,
+    /// An installed grant is shown with its current state, not offered as a choice.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     pub new: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
@@ -467,7 +470,8 @@ impl Broker {
                 for grant in withheld {
                     let known = match &entry.request {
                         Request::Install { mods, .. } => mods.iter().any(|m| {
-                            m.local == grant.local && m.grants.iter().any(|g| g.key == grant.key)
+                            m.local == grant.local
+                                && m.grants.iter().any(|g| g.key == grant.key && !g.held)
                         }),
                         Request::Sign { .. }
                         | Request::ModSign { .. }
@@ -1104,6 +1108,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn s404_installed_grant_cannot_be_withheld_as_a_new_choice() {
+        let b = Broker::new();
+        let mut request = install();
+        let Request::Install { mods, .. } = &mut request else {
+            panic!()
+        };
+        mods[0].grants[0].held = true;
+        let mut asking = pin!(b.ask(request));
+        queue(asking.as_mut()).await;
+        let id = b.current().unwrap().0;
+        assert!(matches!(
+            b.answer(
+                &id,
+                Answer::Approve {
+                    withheld: vec![Withheld {
+                        local: "reading-list".into(),
+                        key: "storage".into()
+                    }]
+                }
+            ),
+            Err(ConsentError::UnknownGrant(_))
+        ));
+        assert!(b.current().is_some());
+        b.deny_all();
+    }
+
+    #[tokio::test]
     async fn ac5_dropping_ask_removes_it_and_notifies() {
         let b = Broker::new();
         let (tx, rx) = std::sync::mpsc::channel();
@@ -1253,6 +1284,7 @@ mod stage_c_tests {
             events: vec![],
             grants: vec![],
             origin: None,
+            optional_grants: vec![],
         };
         let reference: watane_dist::ReleaseRef =
             format!("{channel}/reading-list@0.1.0").parse().unwrap();

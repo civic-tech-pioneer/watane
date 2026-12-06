@@ -108,6 +108,10 @@ try {
         if (mod.replaces) text(section, 'p', `replaces ${mod.replaces}`);
         if (mod.becomes_main) text(section, 'p', `${mod.name} opens when watane starts, in place of the manager.`);
         for (const grant of mod.grants) {
+          if (grant.held) {
+            text(section, 'p', `Current: ${grantText(grant)} — ${grant.granted ? 'granted' : 'withdrawn'}.`);
+            continue;
+          }
           const label = document.createElement('label');
           const input = document.createElement('input');
           input.type = 'checkbox';
@@ -115,7 +119,7 @@ try {
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
           section.append(label);
-          if (grant.optional) text(section, 'p', 'Optional: this mod can install without this grant.');
+          if (grant.optional) text(section, 'p', 'Optional: this mod can install without this grant. Features that need it may be unavailable.');
           if (!grant.optional && grant.affected?.length) {
             const warning = text(section, 'p', `Without this grant, these mods may not work: ${grant.affected.join(', ')}.`);
             warning.hidden = input.checked;

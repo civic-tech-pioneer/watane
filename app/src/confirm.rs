@@ -256,25 +256,29 @@ fn request_view(
             binds: e
                 .binds
                 .iter()
+                .filter(|b| {
+                    !host
+                        .and_then(|h| h.get(&e.local))
+                        .is_some_and(|m| m.binds.contains(b))
+                })
                 .map(|b| words::bind_line(b, parties))
                 .collect(),
             edges: e
-                .grants
+                .edges
                 .iter()
-                .filter_map(|g| match g {
-                    watane_host::watane_pkg::Grant::Call {
-                        interface,
-                        provider,
+                .map(|edge| {
+                    let required = words::provider(&edge.required, parties);
+                    let selected = resolve_provider(request, host, &edge.selected)
+                        .map(|(provider, _)| words::provider(&provider, parties))
+                        .unwrap_or_else(|| edge.selected.to_string());
+                    if selected == required {
+                        format!("{} needs {} from {required}", edge.consumer, edge.interface)
+                    } else {
+                        format!(
+                            "{} needs {} from {selected} in place of {required} (your pick)",
+                            edge.consumer, edge.interface
+                        )
                     }
-                    | watane_host::watane_pkg::Grant::Subscribe {
-                        interface,
-                        provider,
-                    } => Some(format!(
-                        "{} needs {interface} from {}",
-                        e.local,
-                        words::provider_bound(provider, &e.binds, parties)
-                    )),
-                    _ => None,
                 })
                 .collect(),
             local: e.local.to_string(),
@@ -300,7 +304,7 @@ fn request_view(
                     if !line.optional {
                         line.affected = e
                             .affected_by_withheld
-                            .get(&g.to_string())
+                            .get(&g.optional_mark())
                             .into_iter()
                             .flatten()
                             .map(ToString::to_string)
@@ -315,6 +319,14 @@ fn request_view(
                     }
                     if e.kept_state && new && matches!(g, watane_host::watane_pkg::Grant::Storage) {
                         (line.new, line.kept) = (false, true);
+                    }
+                    if let Some(previous) = host.and_then(|h| h.get(&e.local)).and_then(|m| {
+                        m.grants
+                            .into_iter()
+                            .find(|state| state.grant.same_authority(g))
+                    }) {
+                        line.granted = previous.granted;
+                        line.held = true;
                     }
                     line
                 })
@@ -1601,6 +1613,7 @@ mod tests {
             providers: vec![],
             optional_grants: vec![],
             affected_by_withheld: BTreeMap::new(),
+            edges: vec![],
         };
         let lines = |kept_state: bool| {
             let request = InstallRequest {
@@ -1655,6 +1668,7 @@ mod tests {
                 providers: vec![],
                 optional_grants: vec![],
                 affected_by_withheld: BTreeMap::new(),
+                edges: vec![],
             };
             let request = InstallRequest {
                 entries: vec![entry],
@@ -1704,6 +1718,7 @@ mod tests {
             kept_folder: false,
             optional_grants: vec![],
             affected_by_withheld: BTreeMap::new(),
+            edges: vec![],
         };
         let request = InstallRequest {
             entries: vec![
@@ -1767,6 +1782,7 @@ mod tests {
             kept_folder: false,
             optional_grants: vec![],
             affected_by_withheld: BTreeMap::new(),
+            edges: vec![],
         };
         let provider_entry = PlanEntry {
             local: LocalName::parse("ratings").unwrap(),
@@ -1788,6 +1804,7 @@ mod tests {
             kept_folder: false,
             optional_grants: vec![],
             affected_by_withheld: BTreeMap::new(),
+            edges: vec![],
         };
         let request = InstallRequest {
             entries: vec![provider_entry, entry],
@@ -2045,6 +2062,7 @@ mod tests {
                         events: vec![],
                         grants: vec![],
                         origin: parent.as_ref().map(|o| o.parse().unwrap()),
+                        optional_grants: vec![],
                     },
                 };
                 let consent::Request::Sign { details, .. } =
@@ -2105,6 +2123,7 @@ mod tests {
             providers: vec![],
             optional_grants: vec![],
             affected_by_withheld: BTreeMap::new(),
+            edges: vec![],
         };
         let mut first = entry("reading-list", vec![storage.clone()]);
         first.change = Change::Update {
@@ -2115,7 +2134,7 @@ mod tests {
         let mut second = entry("recommendations", vec![call.clone()]);
         second.providers.push(first.local.clone());
         second.affected_by_withheld.insert(
-            call.to_string(),
+            call.optional_mark(),
             vec![
                 second.local.clone(),
                 LocalName::parse("reading-list").unwrap(),
@@ -2124,7 +2143,7 @@ mod tests {
         let request = InstallRequest {
             entries: vec![first, second],
             requester: Requester::LocalApi,
-            digest: [0; 32],
+            digest: [7; 32],
         };
         let consent::Request::Install {
             mods, by_program, ..
@@ -2160,7 +2179,7 @@ mod tests {
         let Answer::Approve { digest, withhold } = answer else {
             panic!("approve expected")
         };
-        assert_eq!(digest, request.digest);
+        assert_eq!(digest, [7; 32]);
         assert_eq!(
             withhold,
             vec![(LocalName::parse("recommendations").unwrap(), call)]
@@ -2207,6 +2226,147 @@ mod tests {
         assert_eq!(mods[0].uses, ["reading-list (local)"]);
         // Its granted grants hold no Claude Code grant: no plan line (19.2).
         assert!(mods[0].agents_via.is_empty());
+    }
+
+    #[test]
+    fn regress_s404_withheld_required_call_grant_names_affected_mods() {
+        let call = Grant::Call {
+            interface: "mods:base/api@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "base".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let local = watane_host::LocalName::parse("left").unwrap();
+        let mut entry = watane_host::PlanEntry {
+            local: local.clone(),
+            identity: "local/left".into(),
+            slug: "left".parse().unwrap(),
+            name: "left".into(),
+            summary: String::new(),
+            version: "0.1.0".parse().unwrap(),
+            publisher: None,
+            package: "00".repeat(32).parse().unwrap(),
+            release: None,
+            origin: None,
+            change: Change::New,
+            grants: vec![call.clone()],
+            new_grants: vec![call.clone()],
+            binds: vec![],
+            kept_state: false,
+            kept_folder: false,
+            providers: vec![],
+            optional_grants: vec![],
+            affected_by_withheld: BTreeMap::new(),
+            edges: vec![],
+        };
+        entry.affected_by_withheld.insert(
+            call.optional_mark(),
+            vec![local, watane_host::LocalName::parse("top").unwrap()],
+        );
+        let request = InstallRequest {
+            entries: vec![entry],
+            requester: Requester::App,
+            digest: [0; 32],
+        };
+        let consent::Request::Install { mods, .. } = request_view(&request, &Parties::new(), None)
+        else {
+            panic!()
+        };
+        assert!(!mods[0].grants[0].optional);
+        assert_eq!(mods[0].grants[0].affected, ["left", "top"]);
+    }
+
+    #[tokio::test]
+    async fn regress_s404_installed_withdrawn_grant_is_read_only() {
+        use watane_host::{Host, Mode, Source};
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Default::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let provider = watane_host::LocalName::parse("reading-list").unwrap();
+        let plan = host
+            .plan(vec![Source::Folder(fixtures.join("reading-list"))])
+            .unwrap();
+        host.install(plan, Requester::App).await.unwrap();
+        host.revoke(&provider, &Grant::Storage).unwrap();
+        let plan = host
+            .plan(vec![
+                Source::Folder(fixtures.join("recommendations")),
+                Source::Folder(fixtures.join("reading-list")),
+            ])
+            .unwrap();
+        let request = InstallRequest {
+            entries: plan.entries().to_vec(),
+            requester: Requester::App,
+            digest: plan.digest(),
+        };
+        let consent::Request::Install { mods, .. } =
+            request_view(&request, &Parties::new(), Some(&host))
+        else {
+            panic!()
+        };
+        let reading_list = mods.iter().find(|m| m.local == "reading-list").unwrap();
+        let storage = reading_list
+            .grants
+            .iter()
+            .find(|g| g.key == "storage")
+            .unwrap();
+        assert!(storage.held);
+        assert!(!storage.granted);
+        assert!(reading_list.binds.is_empty());
+    }
+
+    #[tokio::test]
+    async fn s404_diamond_has_one_consent_and_installs_each_provider_once() {
+        use watane_host::{Host, Mode, Source};
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Default::default()).unwrap();
+        let fixtures =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods");
+        let plan = host
+            .plan(
+                ["s404-a", "s404-b", "s404-c", "s404-d"]
+                    .into_iter()
+                    .map(|name| Source::Folder(fixtures.join(name)))
+                    .collect(),
+            )
+            .unwrap();
+        assert_eq!(plan.entries().len(), 4);
+        let request = InstallRequest {
+            entries: plan.entries().to_vec(),
+            requester: Requester::App,
+            digest: plan.digest(),
+        };
+        let consent::Request::Install { mods, .. } =
+            request_view(&request, &Parties::new(), Some(&host))
+        else {
+            panic!()
+        };
+        assert_eq!(mods.len(), 4);
+        assert_eq!(mods.iter().filter(|m| m.local == "s404-d").count(), 1);
+        let edges: Vec<_> = mods
+            .iter()
+            .flat_map(|m| m.edges.iter().map(String::as_str))
+            .collect();
+        assert_eq!(edges.len(), 4);
+        for expected in [
+            "s404-a needs mods:s404-b/api@0.1.0 from s404-b (local)",
+            "s404-a needs mods:s404-c/api@0.1.0 from s404-c (local)",
+            "s404-b needs mods:s404-d/api@0.1.0 from s404-d (local)",
+            "s404-c needs mods:s404-d/api@0.1.0 from s404-d (local)",
+        ] {
+            assert!(edges.contains(&expected), "missing edge: {expected}");
+        }
+        let Answer::Approve { digest, withhold } =
+            host_answer(consent::Answer::Approve { withheld: vec![] }, &request)
+        else {
+            panic!()
+        };
+        assert_eq!(digest, plan.digest());
+        assert!(withhold.is_empty());
+        let installed = host.install(plan, Requester::App).await.unwrap();
+        assert_eq!(installed.len(), 4);
+        assert_eq!(host.mods().len(), 4);
     }
 }
 

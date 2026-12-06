@@ -57,6 +57,19 @@ fn consent_dom() {
     );
 }
 #[test]
+fn s404_whole_plan_dom() {
+    let result = std::process::Command::new("node")
+        .args(["tests/support/consent_dom.mjs", "s404"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+#[test]
 fn folder_line_new_unchecked() {
     consent_dom();
 }
