@@ -135,6 +135,9 @@ holds none (W33). A machine is named by its short key (8 characters).
 - **APP-F-74** When a managing mod disables a mod or closes its page, the app shall close that mod's window, and the details of a disabled mod shall say which mod turned it off, until the app restarts. Traces: F-INST-10, F-APP-9, J10.
 - **APP-F-75** When the participant denies a request, closes the consent view or does not answer in 10 minutes, nothing shall change, and the managing mod shall learn that the request was denied. Traces: F-INST-11, W19.
 
+- **APP-F-88** The app shall show every mod, provider binding and grant in one plan and ask for one decision. Withholding a grant without an optional mark names the mods it may stop; withholding an optional grant does not. Traces: F-INST-13, F-INST-16.
+- **APP-F-89** The app shall ask in the consent window before signing a saved configuration, name any invalid or differing part at import, and offer updates on startup without changing a saved file. Only a participant-started new-home import may reuse signed consent. Traces: F-CONF-1 to F-CONF-4, F-INST-15.
+
 ## Acceptance scenarios
 
 Each scenario is a test (TECHNICAL.md section 9 names the test).
@@ -445,3 +448,9 @@ key, which removes the section while the grant is withdrawn.
 **S66 Remove the provider** (APP-F-86). Given S63 with a key kept, when the
 participant removes the provider, its key file is gone, and a reinstall of the
 same mod shows no key kept.
+
+**S67 One plan** (APP-F-88). Given a mod with two providers and a required grant withheld, the consent view names every provider and the affected mods in one request. Withholding an optional grant shows no failure warning.
+
+**S68 Saved and replayed** (APP-F-89). Given a configuration saved after a Broker consent, an exact new-home import installs only its approved grants. Importing the same file into a continuing home after a withdrawal asks again. A missing pin is shown with a cancel or verified replacement choice.
+
+**S69 Startup offer** (APP-F-89). Given a home started from a pinned release, when its followed channel has a newer release, the app offers it under F-INST-7, and the saved configuration file remains byte-identical.

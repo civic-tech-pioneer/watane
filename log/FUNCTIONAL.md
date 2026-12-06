@@ -72,8 +72,10 @@ W33, F-OWN-3).
 - **LOG-F-22** When the caller opens a directory with no identity, `log` shall create no key, and shall read, verify and store channels as with an identity. Traces: F-OWN-3, J8.
 - **LOG-F-23** If a directory opened with no identity holds a key file, then `log` shall refuse the open, name the file, and leave it unchanged. Traces: F-OWN-3, F-QUAL-3.
 - **LOG-F-24** While `log` holds no identity, it shall refuse each signature, backup and restore, and name the cause. Traces: F-OWN-3, W33.
-- **LOG-F-25** When the caller deletes an identity that signed no entry, `log` shall remove its key, and hold no identity from then on. If the identity signed an entry, then `log` shall refuse and keep it. Traces: F-OWN-3, F-PUB-7.
+- **LOG-F-25** When the caller deletes an identity that signed no entry, `log` shall remove its key, and hold no identity from then on. If the identity signed an entry, a P17 message or a configuration, then `log` shall refuse and keep it. Traces: F-OWN-3, F-PUB-7.
 - **LOG-F-26** `log` shall list the authors of every stored channel. Traces: F-OWN-4.
+
+- **LOG-F-27** log shall sign and verify opaque configuration bytes in a domain distinct from statements and mod signatures, and remember that this identity signed. A changed signature or foreign expected identity is refused. Traces: F-CONF-1, F-CONF-3.
 
 ## Acceptance scenarios
 
@@ -127,3 +129,6 @@ directory.
 - **S31** (LOG-F-24) Given a directory opened with no identity, when the caller appends, asks for a backup, restores a backup or confirms the own head, then each fails with "holds no identity", and no file changes.
 - **S32** (LOG-F-25) Given an identity with no entry, when the caller deletes it, then the key file is gone, an append fails with "holds no identity", and a reopen with no identity succeeds. Given an identity with one entry, the delete fails with "identity in use" and the key file is unchanged.
 - **S33** (LOG-F-26) Given stored channels of three authors, when the caller lists the channels, then it gives the three keys in key order.
+
+- **S34** (LOG-F-27) Given the RFC 8032 seed, signing the 4.4 configuration vector gives its stated bytes; flipping one bit of body or signature refuses verification, and a foreign expected identity is named.
+- **S35** (LOG-F-27) Given an empty or over-1-MiB body or a keyless home, signing refuses. After a successful configuration signature, `drop_identity` and replacing that identity refuse `IdentityInUse` after reopen.

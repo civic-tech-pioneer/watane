@@ -876,7 +876,8 @@ host 12.1).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
-    Install { mods: Vec<PlanMod>, following: Vec<String>, by_program: bool }, // install order; Requester::LocalApi
+    Install { mods: Vec<PlanMod>, following: Vec<String>, by_program: bool, digest: String }, // install order; Requester::LocalApi
+    ConfigSave { identity: String, created_ms: u64, entries: Vec<PlanMod>, id: String, digest: String }, // consent window only
     Sign { statement: Statement, signer: Party, details: Vec<Detail> },
     ModSign { asker: String, name: String, origin: String, origin_client: Option<String>, purpose: String, length: u32, digest: String }, // P17 (6.3.1); asker, name and origin from host transport and catalog
     /// Step 5 (9.7): the named provider of `consumer` is not available; pick one that fits.
@@ -911,12 +912,15 @@ pub struct PlanMod {
     pub grants: Vec<GrantLine>,
     pub uses: Vec<String>,            // providers, as {provider} of section 4
     pub origin: Option<String>,       // step 5: origin reference with installed name/party when known, the publisher's claim
-    pub binds: Vec<String>,           // step 5: one line per new bind, words.rs: "<to> in place of <provider> (your pick)"
+    pub binds: Vec<String>,           // step 5: one line per new bind
+    pub edges: Vec<String>,           // every provider edge, including unchanged providers; words.rs: "<consumer> needs <interface> from <provider>", words.rs: "<to> in place of <provider> (your pick)"
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Party { pub name: Option<String>, pub fingerprint: String, #[serde(default)] pub you: bool }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GrantLine { pub key: String, pub kind: GrantKind, pub text: String, pub granted: bool, pub new: bool,
+                       #[serde(default)] pub optional: bool,
+                       #[serde(default)] pub affected: Vec<String>, // dependent local names if withheld
                        #[serde(default)] pub picked_folder: Option<String>, // P16: native view only; no manager WIT path
                        #[serde(default)] pub short: String,    // W37: section 4, short form
                        #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub kept: bool } // S118: 6.3
@@ -929,6 +933,14 @@ pub enum Statement { Profile, Release, Withdraw, List, Include, Unlist }   // st
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Detail { pub label: String, pub value: String }
 ```
+
+The install `digest` is lowercase hex of host `Plan::digest()` (host 2.4).
+`HostConfirm` copies every edge and optional mark from `PlanEntry`; it
+computes no authority from app words. For each grant, `GrantLine.key`
+remains pkg 5.1 Display; `optional` is true only when the corresponding
+pkg 4.2 mark key is in the release-verified `PlanEntry.optional_grants`. The answer sends the same digest
+and withheld keys to host 12.1. A required withheld grant shows `affected`
+including its holder; an optional grant shows no warning.
 
 `GrantLine.granted` is used in `ModView`; in a request it is `true`.
 `HostConfirm` sets `PlanMod.becomes_main` for only the first proposing entry
@@ -1046,6 +1058,13 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
 
 For `IdentitySign`, dist creates `SignRequest::ModSign` (dist 3); the app maps it to its own `Request::ModSign` through the existing Broker, separately on every `sign` call. The view is built in `ui/consent.js` from the request, every text through `textContent`. The title is `Sign bytes for <name>?`, `<name>` the installed local name (host 6.12). Exact body: `Asked by <name> (<origin>)` (`origin` is the publisher key or `local`), `Asker identity: <asker>` (`<publisher>/<slug>` or `local/<slug>`), `From agent tool <origin client>` only when an agent tool started the call, `Purpose: <purpose>`, `Bytes: <length>`, `BLAKE3: <lowercase hex digest>`, and `Anyone given this signature can show that you signed these bytes, even after you remove the grant.` The digest is computed by dist from the exact payload. The asker, name and origin come from host transport and catalog, never mod arguments. Deny is focused by default; Approve is disabled at load, on blur, and until the 800 ms focus gate of 6.3 passes. The 6.4 consent mark applies. W19 timeout and closing answer Deny. Only `Approve` with no withheld grants or choice, or `Deny`, is valid. No manager, page, agent, CLI or HTTP route answers. Requests queue individually. Dist calls the host-provided live-grant callback before the prompt and after yes, before signing; withdrawal during a prompt prevents signing, while the open prompt may remain until answered or timed out. The host 6.3 consent wait excludes that wait from the active call deadline. On a keyless home it returns `no-identity`; after restore with an unconfirmed own head it returns `own-head-unconfirmed`; a compromised own channel returns `compromised`. No real identity is available in preview. The public-key read requires the grant but no per-read prompt. `Status.identity.signed` includes the durable P17 marker; the join flow, the first-publish warning and restore checks treat it like an own head.
 
+A `ConfigSave` request uses the same Broker queue, consent window, 6.4
+mark, focused Deny, 800 ms focus gate, 600 s timeout and main-window-only
+answer as `Sign`. It displays the complete entries, identity, creation
+time and bindings; only yes passes the checked body to dist's
+`sign_configuration`. The view shows the lowercase BLAKE3 body digest supplied by dist, the exact identity, entries and bindings; the app never invents or changes that digest. A manager, agent, local API or page cannot open or
+answer this save prompt.
+
 ### 6.4 The consent mark
 
 Two words that a mod cannot know. `mark::read_or_create(home)` reads
@@ -1100,6 +1119,8 @@ An error is `CmdError { code, message }` (section 13). Each command takes
 | `release_withdraw` | main | `release` (ReleaseRef text), `reason` | null | D |
 | `identity_set_name` | main | `name` | `null` | C |
 | `site_set_url` | main | `url` | `Status` | C |
+| `configuration_save` | main | — | `{path}` or `null` on decline | S405 |
+| `configuration_import` | main | `path` (user-selected) | `{installed: [local], differences: [string]}` or decline | S405 |
 | `identity_backup` | main | `passphrase` | `{path} \| null` (cancelled) | C |
 | `identity_restore` | main | `passphrase` | `{fingerprint} \| null` | C |
 | `identity_confirm_own` | main | `link: string \| null` | `Status` | C |
@@ -1529,6 +1550,50 @@ may be the row's `title`; the visible row text uses the party and status words.
 
 dist and host verify. The app passes their cause through (APP-F-37).
 
+### 9.4.1 Complete plan and saved configuration (S403)
+
+The app, not host, repeats the `plan_with`/`dist.fetch_for` loop of 9.4
+until no provider is missing. A failed fetch invokes the existing 9.7
+pick; no source is silently substituted after approval. `host.install`
+refuses an incomplete final plan. After one successful whole-plan install,
+9.4 step 5 follows provider channels; a follow failure leaves the complete
+install in place and is shown as a refresh failure.
+
+`configuration_save` reads the installed published mods, their exact
+verified releases, approved grants and bindings; dist encodes the body,
+computes its digest and asks `Confirm::confirm(SignRequest::ConfigSave)`
+through the Broker under dist's own signing mutex. Dist signs only the
+approved body. The app
+writes the canonical signed file under `<home>/configurations/` through
+a private temporary file, file sync, rename and parent sync. It does not
+expose a save or import route in the local API, host manager, page API or
+agent toolset.
+
+`configuration_import` is a main-window action explicitly started by the
+participant. In a newly created home, the participant first uses `identity_restore`
+to replace the first-open identity with the matching backed-up identity
+(9.8). If the file names another identity, import gives a foreign-key
+error and prompts for restore; a configuration file alone contains no
+seed. Dist verifies the file against that identity and resolves exact
+pins using signed bases. Only the initial-home path passes the completed `Plan` and the sorted
+withheld set (each pinned release's grants minus its signed `approved`) to
+`Host::install_initial_configuration`. The app derives its pending one-shot
+digest only from dist's `VerifiedConfiguration`, and arms it only from the
+main-window `configuration_import` command. The digest covers that withheld
+set. Any invalid signature or non-exact pin, including a replacement chosen
+through 9.7, sends the entire plan through normal `Confirm::install`. In a continuing home every import, even an exact valid one, builds a normal whole plan, shows
+additions, existing mods absent from the file, grants and bindings, and
+calls `Host::install_existing_configuration`; an unchanged plan is still
+shown and explicitly accepted. Import never removes an existing mod
+implicitly. A changed,
+foreign or unsigned file has no consent authority anywhere. Missing or
+withdrawn pins are shown as disabled differences; the participant may
+cancel or pick a verified replacement through 9.7 and confirm the rebuilt
+whole plan. After success, the app calls `dist.follow_derived` for every
+pinned channel using its signed link. Its failures are shown and retried
+by refresh. The view shows creation time, not an unprovable "older" label.
+No offer, update or install writes a saved configuration file.
+
 ### 9.5 Refresh loop
 
 A tokio task with `interval(600 s)`; the first tick is at once. Each tick
@@ -1919,6 +1984,10 @@ A release build never reads the variable.
 
 ## 11. Test plan
 
+S404/S405 acceptance: complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate. An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a choice; startup offers newer releases without changing the saved file. Tests use fake channels.
+
+
+
 `cargo test` runs the unit and static tests. `cargo test --features driver`
 also runs the quiet window tests; on macOS they need a logged-in session.
 For Linux, run `app/scripts/linux-test.sh` from any directory (or
@@ -2135,8 +2204,10 @@ The app stays open to show this; it never chooses another port by itself.
 
 ## 14. Security properties
 
+
 | Property | Enforced by | Test |
 |---|---|---|
+| Only a participant-started import can reuse signed consent | `configuration_import` exists only in main; its pending digest comes only from dist `VerifiedConfiguration`; a continuing-home import asks through Broker; save uses the Broker mark and focus gate (6.3, 6.4, 9.4.1) | S68, S405 |
 | A mod window reaches no app command | `build.rs` declares every command in `AppManifest::commands`, so the ACL checks app commands; the capabilities name only the windows `main` and `consent` and have no `remote` key; Tauri 2.12.5 refuses every command from a remote origin with no remote capability (`webview/mod.rs`, `on_message`) | static_config, S6 |
 | A mod origin is remote to Tauri | no `build.devUrl`; app assets are on `tauri://localhost`; mod pages on `http://<local>.localhost:<port>` | static_config |
 | No plugin command | no plugin permission in any capability; the dialog plugin is used from Rust only | static_config, S6 |
@@ -2203,6 +2274,11 @@ still needs the participant in the consent view.
 Each subsystem's TECHNICAL.md is the contract for its API (D-A3). The app
 uses host's and dist's API as written there and defines no version of its
 own. Items marked **asked of host** or **asked of dist** are not there yet.
+
+From **dist** (4.1.1): `sign_configuration(ConfigBody)`,
+`verify_configuration(&[u8])`, `fetch_pinned(&ConfigPin)` and the distinct
+`PinDifference` causes. From **host** (2.1, 12.1):
+`install_initial_configuration(Plan, withhold)` with the one-shot `Confirm::initial_configuration` answer only for a participant-started new-home import; `install_existing_configuration(Plan)` for ordinary whole-plan consent; `Plan::digest` and the `InstallRequest`/`Answer` digest fields.
 
 From **host** (`../host/TECHNICAL.md` sections 2, 3, 8, 10 to 12):
 

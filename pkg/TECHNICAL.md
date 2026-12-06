@@ -131,6 +131,7 @@ summary = "Keep a list of books."      # required; 1..=280 chars
 repository = "https://github.com/alice/reading-list"   # optional (step 6)
 main = true                            # optional (W36); a boolean; only with ui/
 judge = true                           # optional (S241); a boolean; only with [http]
+optional_grants = ["call mods:shelf/items"] # optional (F-INST-16); checked grant marks
 
 [http]                                 # optional
 hosts = ["api.openlibrary.org"]        # 1..=16 HttpHost, no duplicates
@@ -138,6 +139,8 @@ hosts = ["api.openlibrary.org"]        # 1..=16 HttpHost, no duplicates
 [origin]                               # optional (step 5); written by dev
 release = "<ReleaseRef>"               # the release this mod was made from
 ```
+
+`optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; it deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
 
 `name` and `summary`: no character of Unicode category Cc (this includes
 newlines), no leading or trailing white space, length counted in `char`.
@@ -504,6 +507,7 @@ pub enum Grant {
   `storage`, `http <host>`, `call <interface> from <provider>`,
   `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
   `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21).
+- `Grant::mark_key(&self) -> String` gives the 4.2 optional-mark key; for `Call` and `Subscribe` it drops publisher and interface version, and for other grants it uses the stable 5.1 text. Host and app call this one rule.
 - (step 4) `Grant::same_authority(&self, other) -> bool`: equal after
   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
 
@@ -706,6 +710,7 @@ pub struct Release {
     pub events: Vec<InterfaceName>,      // World::events, sorted
     pub grants: Vec<Grant>,              // Mod::grants(), sorted; every provider has a publisher
     pub origin: Option<ReleaseRef>,      // mod.toml [origin] (step 5)
+    pub optional_grants: Vec<String>,    // 4.2 mark keys, bytewise sorted; empty for v1
 }
 ```
 
@@ -721,6 +726,11 @@ release = [ 1, slug: tstr, version: tstr, name: tstr, summary: tstr,
             package: bstr .size 32, size: uint, source: bool,
             offers: [* tstr], events: [* tstr], grants: [* grant],
             origin: null / [publisher: bstr .size 32, slug: tstr, version: tstr] ]
+        / [ 2, slug: tstr, version: tstr, name: tstr, summary: tstr,
+            package: bstr .size 32, size: uint, source: bool,
+            offers: [* tstr], events: [* tstr], grants: [* grant],
+            origin: null / [publisher: bstr .size 32, slug: tstr, version: tstr],
+            optional_grants: [+ tstr] ]
 grant   = [0] / [1, host: tstr]
         / [2, interface: tstr, publisher: bstr .size 32 / null]
         / [3, interface: tstr, publisher: bstr .size 32 / null]
@@ -734,7 +744,7 @@ grant   = [0] / [1, host: tstr]
 ```
 
 `Release::decode(bytes)` refuses: more than `MAX_RELEASE_BYTES`; anything
-but an array of 12 with first item `1`; a value that breaks its type in
+but an array of 12 with first item `1` or an array of 13 with first item `2`; a value that breaks its type in
 section 3 or 4.2; `offers`, `events` or `grants` not strictly ascending; an
 offer or event whose package is not `mods:<slug>@<version>` of the
 release; a grant whose interface is not `mods:` of another slug; a `null`
@@ -743,11 +753,10 @@ publisher in a grant (`ReleaseError::LocalProvider`); more than 32 offers,
 subscriptions, 1 manage, 1 each of `ClaudeCode` and `ClaudeCodeShell`,
 1 `FollowedKeys`, 1 `IdentitySign`, 1 `PickedFolder` and 1 `FollowedRead`); bytes that differ from `encode` of the result
 (`ReleaseError::NotCanonical`, which also covers trailing bytes,
-indefinite lengths and long heads).
+indefinite lengths and long heads). Version 1 has no optional marks. Version 2 requires a nonempty `optional_grants` array of bytewise strictly ascending mark keys, each matching exactly one grant of that release under 4.2; empty marks must use version 1. Readers before version 2 reject it. A mark mismatch between release and package is `Mismatch { field: "optional_grants" }`.
 
 `Release::new(m, package)`: build the fields from `m` and `package`; refuse
-a local provider (`LocalProvider { slug }`). The largest body that `Mod`
-allows is below 26 KiB, so `new` never exceeds the limit.
+a local provider (`LocalProvider { slug }`). `new` emits version 1 when marks are empty and version 2 otherwise. It checks the encoded length against `MAX_RELEASE_BYTES` and returns `ReleaseError::TooLarge { size }` rather than emitting a release its decoder would refuse. The current 16 KiB `mod.toml` limit also bounds the mark list, but does not itself prove a 32 KiB release bound.
 
 `Release::check(&self, m, package)`: `Release::new(m, package)?` must equal
 `self`; else `Mismatch { field }` with the first differing field in the
@@ -795,6 +804,16 @@ Origin `K/reading-list@0.1.0`:
 `835820` + 32 × `01` + `6c72656164696e672d6c69737465302e312e30`.
 These were made by a hand-written CBOR encoder in Python.
 
+A hand-encoded v2 example uses the section 7.3 hello fields, one `[0]` storage grant and `optional_grants = ["storage"]`. This illustrates the wire form; it is not the committed hello package's release because that package requests no storage. Its bytes (hex) are:
+
+```text
+8d026568656c6c6f65302e312e306548656c6c6f6b536179732068656c6c6f2e5820
+0866e9df433265eaf0d959c589d82f1c2020d5b07faf7a530b012ec9f62ff87b
+189ff48080818100f6816773746f72616765
+```
+
+The first `8d` is 13 items and the first value `02` selects v2. An independent minimal Python CBOR encoder of the stated fields produced the same 84 bytes. The section 7.3 v1 golden remains byte-identical.
+
 ## 8. Public API
 
 All items are re-exported at the crate root.
@@ -818,6 +837,7 @@ pub struct ReleaseRef { pub publisher: PublisherKey, pub slug: Slug, pub version
 pub struct NameError { pub kind: &'static str, pub text: String, pub reason: &'static str }  // text cut to 80 chars
 
 // grant.rs: section 5
+impl Grant { pub fn mark_key(&self) -> String; } // 4.2, 5.1
 pub struct Provider { .. }  pub enum Grant { .. }  pub struct Requirement { .. }
 
 // folder.rs, world.rs, component.rs, deps.rs: section 4
@@ -833,6 +853,7 @@ impl Mod {
     pub fn summary(&self) -> &str;
     pub fn http_hosts(&self) -> &[HttpHost];       // sorted
     pub fn origin(&self) -> Option<&ReleaseRef>;
+    pub fn optional_grants(&self) -> &[String]; // 4.2
     pub fn repository(&self) -> Option<&str>;        // step 6, 4.2
     pub fn main(&self) -> bool;                      // W36, 4.2
     pub fn judge(&self) -> bool;                     // S241, 4.2
@@ -1038,8 +1059,9 @@ expected value.
 | `unpack` | the files on disk equal the package map; modes 0644 and 0755; A17; A18 | a directory walk compared with a literal map |
 | `round_trip` | 200 file sets from a seeded generator: `from_bytes(pack(dir))` gives back each file | the generated map |
 | `add_provider` | A20; a conflicting `wit/deps` entry writes nothing | literal files |
+| `optional_grants` (S404) | mark absent, one call mark after add/publish/provider version bump, duplicate or unknown mark, v2 encode/decode and hand-made 7.3 vector, v1 bytes unchanged, v2 over-size returns `TooLarge` | hand-made CBOR |
 | `release_golden` | A21; `decode` of the hex of 7.3 equals the literal struct; the grant and origin hex of 7.3 | hex of 7.3 |
-| `release_refusals` | A22, A23, a `null` publisher, unsorted offers, 13 items, format `2` | hand-edited hex |
+| `release_refusals` | A22, A23, a `null` publisher, unsorted offers, 13 items with format `1`, format `2` with empty marks or invalid mark keys | hand-edited hex |
 | `release_check` | A24 and one case for each field | literal structs |
 
 S22 tests: `ac1_s22_hidden_links` and `ac1_s22_hidden_regular_files_omitted`
