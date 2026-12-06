@@ -65,19 +65,6 @@ pub(crate) fn serve_with_script(
 }
 
 #[cfg(windows)]
-pub(crate) fn serve_with_fixture(
-    _: &std::path::Path,
-    _: &crate::env::Env,
-    _: &str,
-    _: Option<ScriptInput>,
-    _: Option<PathBuf>,
-    _: [Option<String>; 3],
-    _: &mut Vec<Problem>,
-) -> Result<serde_json::Value, Vec<Problem>> {
-    Err(vec![unavailable()])
-}
-
-#[cfg(windows)]
 pub(crate) fn serve_with_fixtures(
     _: &std::path::Path,
     _: &crate::env::Env,
