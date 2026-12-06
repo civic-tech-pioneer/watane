@@ -96,8 +96,9 @@ Each scenario is one test. The expected values come from this file or from
 |---|---|---|---|---|
 | A1 | the folder `reading-list` of `TECHNICAL.md` section 9 | it is read | slug `reading-list`, version `0.1.0`, a page and a logic part, offers `mods:reading-list/books@0.1.0`, events `mods:reading-list/events@0.1.0`, grants exactly `[storage]` | PKG-F-1, PKG-F-5 |
 | A2 | the folder `recommendations` of section 9, with a local provider | it is read | grants exactly `[storage, call mods:reading-list/books@0.1.0 from local/reading-list, subscribe mods:reading-list/events@0.1.0 from local/reading-list]`; one requirement: `local/reading-list` at `0.1.0` | PKG-F-5, PKG-F-7, PKG-F-16 |
-| A3 | a world that imports `wasi:http/outgoing-handler@0.2.0` and `mod.toml` with hosts `a.example` and `b.example` | it is read | grants include `http a.example` and `http b.example` | PKG-F-6 |
-| A4 | the same world with no `[http]` hosts | it is read | refused with rule `http`, file `mod.toml` | PKG-F-2 |
+| A3 | a world that imports `watane:host/https-stream@0.1.0` and `mod.toml` with hosts `a.example` and `b.example` | it is read | grants include `http a.example` and `http b.example` | PKG-F-6 |
+| A4 | the same `https-stream` world with no `[http]` hosts | it is read | refused with rule `http`, file `mod.toml` | PKG-F-2 |
+| A3b | a world that imports `wasi:http/outgoing-handler@0.2.0` | it is read | refused with rule `import` before instantiate | PKG-F-6 |
 | A5 | a world that imports `wasi:keyvalue/store@0.2.0` | it is read | refused with rule `import`, and the message names `wasi:keyvalue/store@0.2.0` | PKG-F-8 |
 | A6 | a world that imports `mods:tags/api@0.1.0` and `deps.json` without `mods:tags` | it is read | refused with rule `provider`, file `deps.json` | PKG-F-7 |
 | A7 | a folder with no `ui/index.html` and a world with no export | it is read | refused with rule `parts` | PKG-F-3 |

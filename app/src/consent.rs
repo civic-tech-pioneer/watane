@@ -227,6 +227,8 @@ pub enum GrantKind {
     ClaudeCodeShell,
     #[serde(rename = "followed-keys")]
     FollowedKeys,
+    #[serde(rename = "followed-read")]
+    FollowedRead,
     #[serde(rename = "identity-sign")]
     IdentitySign,
     #[serde(rename = "picked-folder")]

@@ -220,11 +220,10 @@ API, the HTTP server or the program `watane`.
   with code `not_granted`, and `recs`'s `api.ping` still succeeds.
 - **S26 Hop limit** (HOST-F-33). Given two mods that each re-emit the
   event they receive. When one emits, then exactly 8 deliveries happen.
-- **S27 Network** (HOST-F-34). Given `net` granted `example.org` only.
+- **S27 Network** (HOST-F-34). Given `https` granted `example.org` only.
   When it requests `https://example.com/` or `http://example.org/`, then
-  the request fails with `HTTP-request-denied` and no connection is made.
-  A request to `https://example.org/` succeeds (a network test, not run by
-  default).
+  the request fails with `destination` and no connection is made.
+  A request to `https://example.org/` succeeds in `tests/it/https_stream.rs` against the test HTTPS server.
 - **S28 Restart** (HOST-F-37). Given S24. When the host is closed and
   opened again, then `recs`'s `api.suggest` still returns `"Dune"`.
 - **S29 Remove** (HOST-F-35). When `counter` is removed with

@@ -27,7 +27,6 @@ watane-pkg = { path = "../pkg" }
 watane-log = { path = "../log" }            # added in stage 8 (section 15)
 wasmtime = "48.0.11"                          # LTS line; default features
 wasmtime-wasi = "48.0.11"
-wasmtime-wasi-http = "48.0.11"
 wit-parser = "0.254.2"                       # doc comments; version already resolved in Cargo.lock
 axum = "0.8.9"
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time", "io-util"] }
@@ -46,7 +45,7 @@ hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
 http-body-util = "0.1"                       # the body's frames, a `Full` request body
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-webpki-roots = "1"                           # the roots of every connection (6.8: webpki roots)
+webpki-roots = "1"                           # the roots of every connection (19.4: webpki roots)
 url = "2"                                    # the one parse of a request URL (19.4)
 # and the tokio feature `io-util`. All were in Cargo.lock already. No `reqwest`: it follows
 # redirects unless told, adds headers and retries; hyper's connection does none of them.
@@ -70,7 +69,7 @@ Evidence: wasmtime 48 (an LTS line) asks for `wit-parser` ^0.254.1 in its
 one copy. Since the colos prototype
 (wasmtime 38): `LinkerInstance::func_new` takes a closure
 `Fn(StoreContextMut<T>, ComponentFunc, &[Val], &mut [Val])`, and HTTP
-interception is `WasiHttpHooks::send_request`. Local toolchain: rustc 1.97,
+requests use the `https-stream` client of 19.4. Local toolchain: rustc 1.97,
 target `wasm32-wasip2`.
 
 ### 1.1 Layout
@@ -157,6 +156,7 @@ impl Host {
     pub fn withdraw_consent(&self, local: &LocalName, consent: &Consent) -> Result<(), HostError>;
     pub fn account_changed(&self, account: &Account);
     pub fn set_followed_keys_fixture(&self, path: &Path) -> Result<(), HostError>; // preview only; [] by default
+    pub fn set_followed_read_fixture(&self, path: &Path) -> Result<(), HostError>; // preview only; decoded files in memory
     pub fn set_fake_claude(&self, program: &Path) -> Result<(), HostError>;   // a preview only
     #[cfg(feature = "test-net")]
     pub fn set_test_net(&self, net: TestNet);
@@ -427,6 +427,7 @@ pub struct RequestRecord { pub function: String, pub args: Value /* object by na
 
 P16: a `watane:host/picked-folder` fake accepts `list`, `read`, `write`, `remove` and `rename` with the WIT result shape of 6.13. With no fake, Harness uses its disposable preview root. Fake operations do not touch a participant home; F-MAKE-3 can assert a refused path and a granted read.
 
+P21: a `watane:host/followed-read` Harness fake supplies `get` as `{"ok":{"status":200,"body":[...]}}` or any 6.14 error. An absent fake returns `not-eligible`; it never opens app, dist or the network.
 P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
 P17: a `watane:host/identity-sign` fake maps `own-public-key` to `{"ok":"<key>"}` and `sign` to `{"ok":{"asker":"<transport identity>","signature":[<64 u8 values>]}}`; either function may also give `{"err":"<e>"}` for any value of the 6.12 `error` enum. No fake means `no-identity` for both. The fake receives the transport-derived asker, exact purpose and bytes; it never opens app or log.
 
@@ -479,6 +480,7 @@ in `Outcome.value`.
   net/             reserved for `net` (step 8, ../net/TECHNICAL.md 4.5)
 ```
 
+P21 preview: `--followed-read <file>` supplies fixture rows `{key,base,explicit_followed,compromised,files:{path:base64}}`; omitted means no eligible keys. The host answers from those bytes without a socket; a missing file is 404 with an empty body. No test trust root or loopback exemption is in a normal build.
 P16 preview: `home.json` retains its existing shape. `--followed-keys <file>` supplies only fixture JSON to `Host::set_followed_keys_fixture`, empty by default; no fixture is written to the preview home.
 
 `host` never reads or writes the four reserved names. P16 adds only `folders/` as a host-owned name; it is created at open for existing and new homes, with 0700 on Unix or an owner-only ACL on Windows. Open checks `folders/` itself without following links: it must be a directory owned by the participant with 0700 on Unix or an owner-only ACL on Windows; otherwise open fails closed. It retries only recorded `{path,root_identity}` orphans by the no-follow deletion rule of 6.13. A failed cleanup is logged and skipped, never aborts `Host::open` or other mods, and is retried later. The host never sweeps unrecorded roots, even empty ones; a crash between creation and catalog commit can leave an inaccessible root for the person to remove. Every fixture copy of `host.wit` gains the new interface and manager variant; any plan hash that includes `host.wit` must be recalculated. A preview home has none of them (W5); it does have `state/`,
@@ -855,10 +857,11 @@ component against `mod.world()`. Allowed imports:
 
 - `wasi:cli`, `wasi:io`, `wasi:clocks`, `wasi:random`, `wasi:filesystem`,
   `wasi:sockets` interfaces at `0.2.x`;
-- `wasi:http/*@0.2.x`, only if `world().http`;
+- `wasi:http/*@0.2.x` is not linked; pkg refuses the import at `Mod::read`;
 - `watane:host/state@0.1.0` only if `world().storage`; `watane:host/caller@0.1.0`;
   `watane:host/manage@0.1.0` only if `world().manage` (step 10);
   `watane:host/followed-keys@0.1.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
+  `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
   `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
 - an interface in `world().events` whose functions each return nothing
   (an event) or a `list` (a collect, step 9; pkg 4.5);
@@ -958,7 +961,7 @@ interface caller {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -1013,12 +1016,13 @@ The linker of a mod is built once per registry and kept as an
 | Import | Linked to |
 |---|---|
 | base WASI | `wasmtime_wasi::p2::add_to_linker_sync`, with the empty context of 6.5 |
-| `wasi:http/*` | `wasmtime_wasi_http::p2::add_only_http_to_linker_sync`, hooks of 6.8 |
+| `wasi:http/*` | not linked; pkg refuses it at `Mod::read` |
 | `watane:host/state` | the state transaction; each function first checks the `Storage` grant, else `not_granted` ("<local> has no grant for watane:host/state") |
 | `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
 | step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
 | `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
 | `watane:host/picked-folder` (P16) | each operation checks the live `PickedFolder` grant and bound root (6.13); W9 stub when ungranted, preview root or Harness fake in those modes |
+| `watane:host/followed-read` (P21) | `get` checks the live `FollowedRead` grant and current app source before connect (6.14); fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
 | outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
@@ -1117,17 +1121,7 @@ failure of the host itself (redb, I/O) is `internal`.
 
 ### 6.8 Network grant
 
-Linked only when the component imports `wasi:http`. The hooks
-(`WasiHttpHooks`):
-- `send_request`: if the scheme is not `https`, return the error code
-  `HTTP-request-denied` without a connection. Lowercase the URI host and
-  strip one trailing `.`. If it is not exactly one of the mod's granted
-  `Http` hosts, return `HTTP-request-denied` too. Else cap the connect,
-  first-byte and between-bytes timeouts at the remaining chain time, and
-  delegate to `default_send_request` (webpki roots).
-
-HTTPS only also keeps a mod off the plain-HTTP loopback server of the host,
-even through a DNS name that resolves to a loopback address.
+`wasi:http` is not built or linked; pkg refuses its import at `Mod::read` with rule `import`. The implemented network path is `watane:host/https-stream` (19.4), which checks the live `Http` host grant and HTTPS destination. It does not reach the host's plain-HTTP loopback server. P21 followed-read uses the same checked HTTPS transport with the narrower 6.14 authority.
 
 ### 6.9 JSON encoding of WIT values
 
@@ -1186,6 +1180,7 @@ the WIT `grant` variant, which maps one to one to pkg's `Grant`
 (`provider` is the identity text of pkg's `Provider`, 4.1). A name that
 does not parse is the failure `bad_request`.
 P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
+P21: `followed-read` maps one to one to `Grant::FollowedRead` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
 Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with A2's `claude-code` cases.
 
@@ -1360,6 +1355,24 @@ interface picked-folder {
 ```
 
 Paths are `/`-separated UTF-8 components of 1–255 bytes, at most 4096 bytes total. Only `list("")` names the root. Reject `.`, `..`, empty components, leading/trailing slash, backslash, colon, NUL, controls, trailing space or dot and Windows device names `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `CLOCK$`, `COM1`–`COM9`, `LPT1`–`LPT9` and superscript `COM¹`–`COM³` / `LPT¹`–`LPT³` (case-insensitive, including extensions). Open every intermediate component descriptor-relative with `O_NOFOLLOW|O_DIRECTORY` (Windows: handle-relative `FILE_OPEN_REPARSE_POINT`); reject symlinks, junctions and reparse points, special files, and regular files with `nlink > 1`. Open leaves nonblocking and check with `fstat`. `write` creates missing parent directories and replaces a regular file by an exclusive temporary 0600 file plus atomic rename, never inheriting executable bits. `remove` takes a file or empty directory, never the root. `rename` moves a regular file or directory within the same root and refuses an existing target. `bad-path` covers grammar; `outside-root` covers escape, link or root replacement; `not-found` a missing source; `not-regular` a special or hard-linked file or wrong file type; `too-large` byte and listing limits; `exists` a rename target; `not-empty` a nonempty directory; `io` other errors. Recursive deletion, including an orphan retry, starts from the saved root path and identity, opens each component descriptor-relative and no-follow, checks root identity first, and never crosses the root device or volume. A link is unlinked as a link, never traversed; a mount point is refused and left for manual cleanup. A replaced root is never deleted. Each root has a 256 MiB total regular-file byte quota and 10,000 total file and directory entries, checked before write, rename or directory creation; quota refusal is `too-large`. A single read, write or list result is at most 8 MiB; depth is at most 32 components, and at most 64 operations run per call. `write` and `rename` enforce the cap on supplied paths; moving a subtree can exceed it and make deletion fail (spec 6 delete-data limit). Deletion is iterative with a bounded number of descriptors, not one descriptor per level. A hostile granted mod can still make delete-data fail; such a root remains inaccessible, and failed orphan cleanup at open is logged and skipped without aborting `Host::open` or other mods. These are the concrete bounds (P3.2). A revoked or withheld grant uses the W9 `not_granted` failure, not a WIT error. A started operation may finish after revocation (AR1).
+
+### 6.14 Followed member read (P21)
+
+```wit
+interface followed-read {
+  enum error { no-app, unavailable, not-eligible, invalid-base, invalid-path, too-large, timeout, failed }
+  record response { status: u16, body: list<u8> }
+  get: func(key: string, path: string) -> result<response, error>;
+}
+```
+
+The `FollowedRead` grant is derived only from this import; an ungranted import uses the W9 `not_granted` stub. Types: `FollowedReadRow { key: String, base: String }`; `FollowedReadError { Unavailable }`; `FollowedReadSource: Send + Sync + 'static` has `fn list(&self) -> Result<Vec<FollowedReadRow>, FollowedReadError>`. `Confirm::followed_read(&self) -> Option<Arc<dyn FollowedReadSource>>` provides the app source; `None` maps to `no-app`, `Unavailable` to `unavailable`. App source uses `Dist::followed_explicit()` (dist 4.4): only an explicit follow call marks provenance, and only while `followed == true` and status is not `Compromised`. An install of a mod link does not mark it; a channel-only link pasted into Install is an explicit follow (app 9.4 step 1). The base used is the first of `bases` that is in `explicit_followed`; for a legacy record with empty `bases`, `base` is eligible only when it is also in `explicit_followed`. Otherwise the key is `not-eligible`; an evicted base is not selected. A derived, learned, mirror, listed, index or merely installed publisher base is ineligible. The host checks grant and source before connecting; unavailable source gives `unavailable`, absent app `no-app`, missing or ineligible key `not-eligible`, malformed base `invalid-base`.
+
+No invitation-only key is eligible until app/dist TECHNICAL define the accepted-invitation record and its removal; a link from a mod, a listing or an index is never an invitation.
+
+The base must be HTTPS, without userinfo, query or fragment. Path is at most 2048 bytes, slash-separated nonempty segments made solely of ASCII `A-Za-z0-9-._~`, excluding `.` and `..`; `%` and `;` are refused. Parse and join once, compare whole segments of the parsed URL against the base path, then connect to that URL. `invalid-path` covers grammar and escape. Only GET; no request body, caller headers, account, cookie, redirect or retry. Send `Accept-Encoding: identity`; do not decompress. Return only status and body, no headers. Response head is capped at 32 KiB and body at 4 MiB per call; excess gives `too-large` with no partial body. Connection and read waits fit the chain deadline (`timeout`), and transport errors yield `failed` without credentials in their text.
+
+The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. Under `test-net` only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
 
 ## 7. State
 
@@ -1988,7 +2001,7 @@ nothing for a plan that needs no confirmation.
 
 ```text
 watane [--home <dir>] [--port <n>]
-watane --preview <dir> [--port <n>] [--install <folder>]... [--fake-claude <path>] [--followed-keys <file>]
+watane --preview <dir> [--port <n>] [--install <folder>]... [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>]
     [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny]
     [--fake-profile-change-answer allow|deny]
     [--scripted-openai <program> [--openai-script <file>]]
@@ -2090,7 +2103,7 @@ run on the preview install path.
 | `tests/it/program.rs` | S1, S2, S3 through `env!("CARGO_BIN_EXE_watane")`; SIGTERM removes `run.json`; `--bad` exits 2 | the stdout line parsed as plain JSON; exit codes; file presence |
 | `tests/it/program/hostile.rs` | `/call` with a subscription function → 404 (`ac12_s11_page_cannot_call_a_subscription_function_host_f_12`); a body field `caller` → 400; `/call` with the origin of another mod → 403; `/api/...` with any `Origin` → 403; `Host: evil.example:<port>` → 421; a token of toolset `a` on `/mcp/b` → 403; a 2 MiB `/call` body → 413; `counter` without storage grant cannot read state that it wrote before the revoke (`ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_host_f_36`); exact and repeated Host checks on both loopbacks; preflight without CORS; streamed and declared oversized bodies; mod/API route isolation; raw path tricks; cross-origin events; S11 to S13 through the program | status codes, literal headers and JSON, fixture page bytes; every step-1 probe uses `Preview` |
 | `tests/it/binds.rs` | S33 to S35: signed picks, persistence, bind-only updates, removal, validation, preview matching and local API rejection | literal binds, links, JSON, caller and confirmation count |
-| `tests/net.rs` | S27: `https://example.com/` and `http://example.org/` fail without a socket; `https://example.org/` succeeds (`#[ignore]`, needs network) | literal error code |
+| `tests/it/https_stream.rs` | S27: wrong host and scheme give `destination` without a socket; a granted HTTPS host succeeds | literal error and test server request count |
 | `tests/it/manage.rs` (stage 11) | S40 to S47 with `manager`, `counter`, `shelf`, `recs` in a participant home whose `Confirm` fake records `reduced`, `manage` and `install` calls and answers `manage` from a script; the harness rows of 6.10; `manager` refused at plan when the world lacks `manage` but the component imports it (5.3) | literal `mod-info` JSON; `installed.json` parsed as plain JSON; the fake's recorded calls; request ids matched by the regex `^[0-9a-f]{32}$`; page-bus messages read from `/events` of a served manager |
 | `tests/it/streams.rs` (A1) | agentic-harness cases 7, 36 and 51 (host parts) and 58, with `relay`, `latch` and the test streams of 19.9 (feature `test-streams`: `Host::test_stream`, `TestConsumer::Held`, `TestClock`; no H2 to H4): 19.2 and FUNCTIONAL S48 to S52; a page consumer through a served `relay` and a `reqwest` reader of `/events`; a page that stops reading is a reader that stops polling the body, with items of 64 KiB so the socket buffers fill | literal item numbers and bodies read from the consumer's state; `ended` lines; `TestStream::deliveries()` |
 | `tests/it/requests.rs` (A1) | agentic-harness cases 20 and 21 with `relay`; the rows of 19.6 (limits, replacement, rollback); with `relay-front` for the nested rollback; FUNCTIONAL S53 to S56 | literal `fired` lines; `timers` table read from `state/state.redb` after `drop(host)`; a restart on the same home |
@@ -2123,7 +2136,8 @@ run on the preview install path.
 | A failed manager call changes nothing | manage effects join the chain only on the manager's success (6.10) | S46 |
 | A manager holds at most one request in the consent view | one pending request per manager (6.10); it may ask again after an answer, until the participant withdraws `Manage` | S44 |
 | A manager reaches no identity, signature or consent answer | `watane:host/manage` has no such function; the host never signs; only the app answers `Confirm` (W35) | review rule |
-| A network grant is narrow | HTTPS only, exact host list (6.8) | S27 |
+| A network grant is narrow | HTTPS only, exact host list (19.4) | S27 |
+| A followed read is narrow | explicit-follow provenance, checked address and base path (6.14) | P21 host tests |
 | A preview never holds participant data | mode fixed in `home.json`; one host per home (3.1) | S2, S3 |
 | No path escapes `ui/` | path rules and canonical prefix (8.3) | pages |
 | A mod cannot widen `claude` past its launch (step 11) | the grammar and one argument per value; `--restricted`; fixed flags; closed subagent keys; the host owns stdin; the `initialize` and `init` checks (19.3). Files: `src/agent/claude/launch.rs`, `init.rs`, `control.rs`, `run.rs` | A2: agentic-harness cases 12 to 17 |
@@ -2352,6 +2366,7 @@ is added.
 | 11 Manage (step 10) | `manage` in `wit/host.wit`; the linker row and 6.10 (reads, reductions, the request table, effects after the chain, the grant checks); `Confirm::{manage, reduced}`, `Requester::Mod`, `ManageRequest`, `Ask`, `ManageOutcome`, `Reduction`; the 12.1 rule for `Requester::Mod`; the `catalog` page message; the 5.3 rule; manage fakes and `Outcome.manages` in `Harness`; fixture `manager` | stage 5; `pkg` stage 11 (`Grant::Manage`, `World::manage`) | none; the stage waits for pkg | S40 to S47 pass (`tests/it/manage.rs`); J10 with `dev` and `app` |
 | 12 Installed hook (W37) | `Confirm::installed` and `Installed` (12.1), called from `install` | stage 5 | none | the W37 row of `tests/it/program/api.rs` passes; every earlier test passes unchanged (the default body) |
 | P16 Folder | `tests/it/folder.rs::p16_folder_two_fixture_contract` with `folder-holder` and `folder-bystander`: holder reads the host-made root, bystander fails; `folder_no_supplied_path`, `folder_withdraw_keep_return_and_delete`, `failed_delete_becomes_inaccessible_orphan_and_does_not_block_open`, `folder_manager_withdraw_keeps_files_and_cannot_request_grant`, `tests/it/folder_store.rs::host_created_root_rejects_replacement_and_confines_read_write`; `tests/it/claude.rs::settings_deny_folders` | pkg PickedFolder; fixed parent | `std::fs` and literal `<home>/folders/` prefix, never host path report; F-RUN-7, F-RUN-13, F-INST-5, spec 6 |
+| P21 Followed read | `tests/it/followed_read.rs`: `followed_read_two_fixture_contract` (preview eligibility, path, withdrawal and bystander), `followed_read_real_https_connection_count` (granted holder, refusal before a connection, no new read after withdrawal), `followed_read_harness_fake`, `followed_read_fixture_is_preview_only`; `src/followed_read.rs` tests: `paths_and_addresses`, `checked_https_get_uses_one_resolution_and_stays_beneath_base`, `redirect_head_body_and_timeout_are_bounded`; fixture mods `followed-reader-holder` and `followed-reader-bystand` | pkg FollowedRead; app source; preview fixture | literal HTTPS server connection count and request paths; F-RUN-14/15 |
 | P16 Followed keys | `tests/it/followed_keys.rs`: fixture scope, missing location, compromised flag, withdrawal, home refusal and Harness fake result shape; `https_stream` keeps legacy POST | pkg FollowedKeys | fixture mod and hand-written JSON | F-RUN-7, F-RUN-10, F-RUN-11 |
 | A1 Streams, requests, timers (step 11) | `streams`, `timers`, `caller.identity`, the host-only exports in `wit/host.wit` (19.1); H1 (19.2) with the page connection id (8.2, 8.4, 8.5, 9.3); H5 (19.6, the chain rule of requests and stream effects, 6.6 step 4) and H7 timers with the `timers` table (7); the linker rows and fakes (6.4, 19.1); fixtures `latch`, `relay`, `relay-front`; `Outcome.requests`; the feature `test-streams` (19.9) | stage 5; `pkg` stage 12 (the step 11 rows of 4.5, `World::host_exports`, 4.6) | `RawMod` and the test streams of 19.9 for host streams | agentic-harness cases 7, 20, 21; 36 and 51 (host parts); 58 (host part); S48 to S56 of FUNCTIONAL; the budgets of stage A; V8 recorded (`tests/it/streams.rs`, `requests.rs`, `agent_load.rs`) |
 | A2 Claude Code (step 11) | H2 (19.3): launch, run, control protocol, folders, the `ask-resolved` and `wrapped` items (19.3; Q35, Q36); `host-info` (19.1, Q34 decided: the interface in `wit/host.wit`, its linker row, the `host` table of 7, the fake); the doc comment of `caller` in `wit/host.wit` lists `host` among `who()`'s values (19.1; S96's user-sim; with it every fixture copy of `host.wit` and the plan hashes that include one); the connection-replaced message of `watane.js` (8.5); R7: a stream that ends from the producer side while its consumer holds a deferred batch delivers the held and queued items after `resume`, then `ended` (19.2, Deferred batch; S69); `claude-code`, `claude-code-shell`, `claude-session`; `claude-types`; `AccountSource::claude_binary` (19.4); the grant checks and stubs; dev's `fake-claude`; `set_fake_claude` and `watane --fake-claude` (19.9) | A1; `pkg` stage 12 (`Grant::ClaudeCode`, `ClaudeCodeShell`; the `host-info` row of pkg 4.5, added in the same slice); dev 18 | `Mode::Home` with no app: `no-app` | agentic-harness cases 10 to 18 (host parts) and the host parts of the other stage B cases; no workspace consent yet (scratch workspace only); `host-info` and the restart rule: `generation()` is raised by one at each `Host::open` and is the same between; S63, S64 (`say` part), S67, S69 |
@@ -3260,7 +3275,8 @@ Linking (rows of 6.4):
 | `host-info` (stage A2) | `generation()` of this section at every call; no grant to check |
 | `claude-types` | types only |
 | `claude-code`, `claude-code-shell` | each function first checks `Grant::ClaudeCode` / `Grant::ClaudeCodeShell` granted in the current catalog, else the call traps `not_granted` ("<local> has no grant for watane:host/claude-code"): the stub of W9 |
-| `https-stream` | 19.4; the hosts are those of the mod's granted `Http` grants (6.8) |
+| `https-stream` | 19.4; the hosts are those of the mod's granted `Http` grants (19.4) |
+| `followed-read` | `get` checks `FollowedRead` and the current eligible explicit base, then the address and path rules (6.14) |
 | `followed-keys` | `list` checks `Grant::FollowedKeys` before and after the source snapshot; home app, preview fixture or Harness fake (6.11) |
 | exports `stream-sink`, `stream-producer`, `timer-sink` | allowed export names (5.3); never a call: `no_function` on `/call` and in tools (6.6 step 2); only the host invokes them, as top-level calls with caller `host` (or the producer, 19.2) |
 
@@ -3894,7 +3910,7 @@ checks of the table above are made at the call.
   - After the last item the stream ends `closed`; the connection is closed.
 - **Refused at the call, before a byte leaves** (the `start-error`): a URL that
   is not `https`, with userinfo, or whose host is not exactly one of the mod's granted `Http`
-  hosts: `destination`. The host is read as 6.8 reads it (lower case, one trailing dot
+  hosts: `destination`. The host is read as 19.4 reads it (lower case, one trailing dot
   dropped: `API.OpenAI.com` and `api.openai.com.` are the granted `api.openai.com`;
   `api.openai.com..` is not), and the port is part of the grant's text: the URL's port
   `443`, written or not, is the grant `host`; any other port needs the grant `host:port`.
@@ -3923,7 +3939,7 @@ checks of the table above are made at the call.
   `idle-s`, its first item delivered). The clock does not run while the host waits for room in
   the stream or for the participant (19.7).
 - **The connection.** One connection per stream, `HTTP/1.1` over TLS 1.2 or 1.3 with the
-  webpki roots and no client certificate (6.8); the name is the URL's host. Certificate and
+  webpki roots and no client certificate (19.4); the name is the URL's host. Certificate and
   name checks are never off, also under `test-net` (19.9: the test root is an added root).
   A connect, TLS or HTTP failure ends the stream `failed("<what>")` (a message that holds no
   token). A connection that the server resets or closes before the response head ends the stream

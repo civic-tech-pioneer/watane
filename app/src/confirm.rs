@@ -388,6 +388,9 @@ impl Confirm for HostConfirm {
     fn followed_keys(&self) -> Option<Arc<dyn watane_host::FollowedKeySource>> {
         Some(Arc::new(AppFollowedKeys(Weak::clone(self.core.get()?))))
     }
+    fn followed_read(&self) -> Option<Arc<dyn watane_host::FollowedReadSource>> {
+        Some(Arc::new(AppFollowedRead(Weak::clone(self.core.get()?))))
+    }
     fn identity_signer(&self) -> Option<Arc<dyn watane_host::IdentitySigner>> {
         Some(Arc::new(AppIdentitySigner(Weak::clone(self.dist.get()?))))
     }
@@ -570,6 +573,26 @@ fn sign_error(error: watane_dist::DistError) -> watane_host::IdentitySignError {
 }
 
 struct AppFollowedKeys(Weak<crate::core::Core>);
+struct AppFollowedRead(Weak<crate::core::Core>);
+impl watane_host::FollowedReadSource for AppFollowedRead {
+    fn list(&self) -> Result<Vec<watane_host::FollowedReadRow>, watane_host::FollowedReadError> {
+        let core = self
+            .0
+            .upgrade()
+            .ok_or(watane_host::FollowedReadError::Unavailable)?;
+        let rows = core
+            .dist
+            .followed_explicit()
+            .map_err(|_| watane_host::FollowedReadError::Unavailable)?;
+        Ok(rows
+            .into_iter()
+            .map(|(key, base)| watane_host::FollowedReadRow {
+                key: key.to_string(),
+                base,
+            })
+            .collect())
+    }
+}
 impl watane_host::FollowedKeySource for AppFollowedKeys {
     fn list(&self) -> Result<Vec<watane_host::FollowedKey>, watane_host::FollowedKeyError> {
         let core = self

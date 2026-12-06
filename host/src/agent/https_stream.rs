@@ -99,7 +99,7 @@ enum RequestAccount {
 /// A checked request of `https-stream.start` (19.4).
 #[derive(Debug)]
 pub(crate) struct Request {
-    /// The host as 6.8 reads it: lower case, one trailing dot dropped.
+    /// The host as 19.4 reads it: lower case, one trailing dot dropped.
     pub name: String,
     pub port: u16,
     /// What the `Http` grants are compared with: `name`, or `name:port` for a port but 443.
@@ -261,7 +261,7 @@ struct Endpoint {
     target: String,
 }
 impl Endpoint {
-    /// 19.4: `https`, no userinfo, a host that 6.8 matches (lower case, one trailing dot dropped)
+    /// 19.4: `https`, no userinfo, a host that 19.4 matches (lower case, one trailing dot dropped)
     /// to one of the mod's `Http` grants. The URL crate drops the port 443.
     fn parse(text: &str, grants: &[String]) -> Result<Self, Refusal> {
         // The parsed URL drops empty userinfo, but the request contract refuses it too.
@@ -989,7 +989,7 @@ impl Sse {
 }
 
 impl Host {
-    /// The mod's granted `Http` hosts (6.8), as the grants name them.
+    /// The mod's granted `Http` hosts (19.4), as the grants name them.
     pub(crate) fn http_grants(&self, local: &crate::LocalName) -> Vec<String> {
         self.catalog
             .lock()

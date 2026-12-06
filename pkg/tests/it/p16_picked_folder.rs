@@ -49,8 +49,8 @@ fn release_tag_nine_round_trips() {
     unordered[tag] = 8;
     assert!(Release::decode(&unordered).is_err(), "out of order [9][8]");
     let mut unknown = encoded.clone();
-    unknown[tag] = 10;
-    assert!(Release::decode(&unknown).is_err(), "unknown grant tag [10]");
+    unknown[tag] = 11;
+    assert!(Release::decode(&unknown).is_err(), "unknown grant tag [11]");
 }
 
 fn put(root: &Path, name: &str, body: &str) {

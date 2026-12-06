@@ -1,0 +1,3 @@
+package mods:followed-reader-bystand@0.1.0;
+interface api { read: func(key: string, path: string) -> string; }
+world reader {  export api; }

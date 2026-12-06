@@ -372,6 +372,13 @@ struct Follow {
         skip_serializing_if = "Vec::is_empty"
     )]
     given: Vec<String>,
+    /// Bases reached through a successful participant `follow(link)` call (4.4).
+    #[serde(
+        default,
+        rename = "explicit_followed",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    explicit_followed: Vec<String>,
     #[serde(rename = "followed_at")]
     _followed_at: u64,
     #[serde(rename = "last_attempt")]

@@ -90,6 +90,81 @@ pub(super) fn linker(
     )?;
     let ty = component.component_type();
     link_agent(&mut linker, engine, component)?;
+    const FOLLOWED_READ: &str = "watane:host/followed-read@0.1.0";
+    if let Some(import) = ty.get_import(engine, FOLLOWED_READ) {
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(HostError::Internal("followed-read is not an interface".into()).into());
+        };
+        let mut interface = linker.instance(FOLLOWED_READ)?;
+        for (name, item) in instance.exports(engine) {
+            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                continue;
+            }
+            interface.func_new(name, move |ctx, ty, values, results| {
+                let inv = ctx.data().invocation.clone();
+                inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
+                let args: Vec<_> = values
+                    .iter()
+                    .map(super::json::encode)
+                    .collect::<Result<_, _>>()?;
+                let Some((key, path)) = args
+                    .first()
+                    .and_then(|v| v.as_str())
+                    .zip(args.get(1).and_then(|v| v.as_str()))
+                else {
+                    return Err(CallError::internal("followed-read.get: bad argument").into());
+                };
+                let value = if let Some(fakes) = &inv.chain.fakes {
+                    fakes
+                        .get("watane:host/followed-read")
+                        .and_then(|functions| functions.get("get"))
+                        .cloned()
+                        .unwrap_or_else(|| serde_json::json!({"err":"not-eligible"}))
+                } else if inv.chain.host.is_preview() {
+                    let rows = inv
+                        .chain
+                        .host
+                        .followed_read_fixture
+                        .lock()
+                        .expect("followed read fixture lock poisoned")
+                        .clone()
+                        .unwrap_or_default();
+                    crate::followed_read::fixture_get(&rows, key, path)
+                } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
+                    match app.followed_read() {
+                        Some(source) => match source.list() {
+                            Ok(rows) => match rows.iter().find(|row| row.key == key) {
+                                Some(row) => crate::followed_read::get(
+                                    row,
+                                    path,
+                                    inv.chain.deadline.get(),
+                                    #[cfg(feature = "test-net")]
+                                    inv.chain
+                                        .host
+                                        .followed_read_net
+                                        .lock()
+                                        .expect("followed read net lock poisoned")
+                                        .clone(),
+                                ),
+                                None => serde_json::json!({"err":"not-eligible"}),
+                            },
+                            Err(crate::FollowedReadError::Unavailable) => {
+                                serde_json::json!({"err":"unavailable"})
+                            }
+                        },
+                        None => serde_json::json!({"err":"no-app"}),
+                    }
+                } else {
+                    serde_json::json!({"err":"no-app"})
+                };
+                inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
+                for (result_ty, result) in ty.results().zip(results) {
+                    *result = super::json::decode(&result_ty, &value, "$")?;
+                }
+                Ok(())
+            })?;
+        }
+    }
     const FOLLOWED_KEYS: &str = "watane:host/followed-keys@0.1.0";
     if let Some(import) = ty.get_import(engine, FOLLOWED_KEYS) {
         let ComponentItem::ComponentInstance(instance) = import.ty else {

@@ -7,6 +7,9 @@ use std::sync::Arc;
 use watane_pkg::{Grant, ReleaseRef};
 
 pub trait Confirm: Send + Sync + 'static {
+    fn followed_read(&self) -> Option<Arc<dyn FollowedReadSource>> {
+        None
+    }
     fn followed_keys(&self) -> Option<Arc<dyn FollowedKeySource>> {
         None
     }
@@ -63,6 +66,19 @@ pub enum FollowedKeyError {
 }
 pub trait FollowedKeySource: Send + Sync + 'static {
     fn list(&self) -> Result<Vec<FollowedKey>, FollowedKeyError>;
+}
+/// The current explicitly followed base of a channel (TECHNICAL 6.14).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FollowedReadRow {
+    pub key: String,
+    pub base: String,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FollowedReadError {
+    Unavailable,
+}
+pub trait FollowedReadSource: Send + Sync + 'static {
+    fn list(&self) -> Result<Vec<FollowedReadRow>, FollowedReadError>;
 }
 /// The changed plan entries, in install order, after the catalog commit.
 #[derive(Debug, Clone, PartialEq)]

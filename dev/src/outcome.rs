@@ -53,6 +53,7 @@ pub enum Code {
     PreviewFakeClaudeMissing,
     PreviewScriptedOpenaiMissing,
     PreviewFollowedKeysFixture,
+    PreviewFollowedReadFixture,
     PreviewJudgeGrantMissing,
     EnvGitMissing,
     EnvGhMissing,
@@ -112,6 +113,7 @@ impl Code {
             Self::PreviewFakeClaudeMissing => "preview.fake_claude_missing",
             Self::PreviewScriptedOpenaiMissing => "preview.scripted_openai_missing",
             Self::PreviewFollowedKeysFixture => "preview.followed_keys_fixture",
+            Self::PreviewFollowedReadFixture => "preview.followed_read_fixture",
             Self::PreviewJudgeGrantMissing => "preview.judge_grant_missing",
             Self::EnvGitMissing => "env.git_missing",
             Self::EnvGhMissing => "env.gh_missing",
@@ -141,7 +143,8 @@ impl Code {
             | Self::UsageSlug
             | Self::UsageExists
             | Self::UsageProvider
-            | Self::PreviewFollowedKeysFixture => Class::Usage,
+            | Self::PreviewFollowedKeysFixture
+            | Self::PreviewFollowedReadFixture => Class::Usage,
             Self::EnvWataneMissing
             | Self::EnvHostNotRunning
             | Self::EnvPreviewStart
@@ -472,6 +475,7 @@ mod tests {
             | Code::PreviewFakeClaudeMissing
             | Code::PreviewScriptedOpenaiMissing
             | Code::PreviewFollowedKeysFixture
+            | Code::PreviewFollowedReadFixture
             | Code::PreviewJudgeGrantMissing
             | Code::EnvGitMissing
             | Code::EnvGhMissing
@@ -541,6 +545,7 @@ mod tests {
         PreviewFakeClaudeMissing,
         PreviewScriptedOpenaiMissing,
         PreviewFollowedKeysFixture,
+        PreviewFollowedReadFixture,
         PreviewJudgeGrantMissing,
         EnvGitMissing,
         EnvGhMissing,

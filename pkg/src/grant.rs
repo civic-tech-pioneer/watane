@@ -39,6 +39,7 @@ pub enum Grant {
     FollowedKeys,
     IdentitySign,
     PickedFolder,
+    FollowedRead,
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -61,6 +62,7 @@ enum RawGrant {
     FollowedKeys,
     IdentitySign,
     PickedFolder,
+    FollowedRead,
 }
 impl TryFrom<RawGrant> for Grant {
     type Error = &'static str;
@@ -73,6 +75,7 @@ impl TryFrom<RawGrant> for Grant {
             RawGrant::FollowedKeys => Self::FollowedKeys,
             RawGrant::IdentitySign => Self::IdentitySign,
             RawGrant::PickedFolder => Self::PickedFolder,
+            RawGrant::FollowedRead => Self::FollowedRead,
             RawGrant::Http { host } => Self::Http { host },
             RawGrant::Call {
                 interface,
@@ -114,6 +117,7 @@ impl fmt::Display for Grant {
             Self::FollowedKeys => f.write_str("followed-keys"),
             Self::IdentitySign => f.write_str("identity-sign"),
             Self::PickedFolder => f.write_str("picked-folder"),
+            Self::FollowedRead => f.write_str("followed-read"),
             Self::Http { host } => write!(f, "http {host}"),
             Self::Call {
                 interface,

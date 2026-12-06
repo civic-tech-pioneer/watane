@@ -9,14 +9,18 @@ pub use agent::accounts::{Account, AccountError, AccountSource, JudgeAccount, ju
 pub use agent::consent::{Consent, ConsentAnswer, ConsentRequest};
 #[cfg(feature = "test-net")]
 pub use agent::https_stream::TestNet;
+#[cfg(feature = "test-net")]
+pub use followed_read::FollowedReadTestNet;
 mod api;
 mod bus;
 mod catalog;
 mod confirm;
 mod error;
+mod followed_read;
 pub use confirm::{
-    Answer, Ask, Confirm, FollowedKey, FollowedKeyError, FollowedKeySource, InstallRequest,
-    Installed, ManageOutcome, ManageRequest, Reduction, RequestId, Requester,
+    Answer, Ask, Confirm, FollowedKey, FollowedKeyError, FollowedKeySource, FollowedReadError,
+    FollowedReadRow, FollowedReadSource, InstallRequest, Installed, ManageOutcome, ManageRequest,
+    Reduction, RequestId, Requester,
 };
 mod harness;
 mod home;
@@ -115,6 +119,9 @@ pub struct Host {
     /// A preview only: the program run in place of `claude` (19.9).
     fake_claude: Mutex<Option<PathBuf>>,
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
+    followed_read_fixture: Mutex<Option<Vec<followed_read::FixtureRow>>>,
+    #[cfg(feature = "test-net")]
+    followed_read_net: Mutex<Option<FollowedReadTestNet>>,
     /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
     fake_identity_asks: Mutex<Vec<IdentitySignAsk>>,
     /// The handles of `agent-tools` (19.5).
@@ -133,6 +140,26 @@ pub struct Host {
 }
 
 impl Host {
+    #[cfg(feature = "test-net")]
+    pub fn set_followed_read_test_net(&self, net: FollowedReadTestNet) {
+        *self
+            .followed_read_net
+            .lock()
+            .expect("followed read net lock poisoned") = Some(net);
+    }
+    pub fn set_followed_read_fixture(&self, path: &Path) -> Result<(), HostError> {
+        if !self.is_preview() {
+            return Err(HostError::BadRequest(
+                "followed read fixture requires preview mode".into(),
+            ));
+        }
+        let rows = followed_read::read_fixture(path)?;
+        *self
+            .followed_read_fixture
+            .lock()
+            .expect("followed read fixture lock poisoned") = Some(rows);
+        Ok(())
+    }
     pub fn set_followed_keys_fixture(&self, path: &Path) -> Result<(), HostError> {
         if !self.is_preview() {
             return Err(HostError::BadRequest(
@@ -202,6 +229,9 @@ impl Host {
             agent_gate: agent::tools::AgentGate::default(),
             fake_claude: Mutex::new(None),
             followed_keys_fixture: Mutex::new(None),
+            followed_read_fixture: Mutex::new(None),
+            #[cfg(feature = "test-net")]
+            followed_read_net: Mutex::new(None),
             fake_identity_asks: Mutex::new(Vec::new()),
             tools: Mutex::new(tools),
             bus: bus::PageBus::new(1024),

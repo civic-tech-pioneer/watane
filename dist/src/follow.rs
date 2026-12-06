@@ -81,6 +81,7 @@ impl Dist {
             kept,
             bases: Vec::new(),
             given: Vec::new(),
+            explicit_followed: Vec::new(),
             _followed_at: time,
             _last_attempt: if kept { 0 } else { time },
             last_success: None,
@@ -253,6 +254,7 @@ impl Dist {
         record.followed = true;
         if given {
             note_given(&mut record.given, link.base());
+            note_given(&mut record.explicit_followed, link.base());
         }
         let learned = add_base(record, link.base());
         record._last_attempt = time;
@@ -347,6 +349,7 @@ impl Dist {
             return Err(DistError::NothingToUnfollow { channel: *channel });
         };
         record.followed = false;
+        record.explicit_followed.clear();
         let saved = self.save_follows(&mut records, next);
         drop(records);
         let result = saved.and_then(|()| self.prune_listed());
@@ -367,6 +370,38 @@ impl Dist {
             .map(|(k, _)| *k)
             .collect();
         keys.iter().map(|key| self.channel(key)).collect()
+    }
+    /// Current, non-compromised follows and the first still-current base that
+    /// was marked by a successful explicit follow (TECHNICAL 4.4).
+    pub fn followed_explicit(&self) -> Result<Vec<(PublicKey, String)>, DistError> {
+        let rows: Vec<_> = self
+            .follows
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it")
+            .iter()
+            .filter_map(|(key, record)| {
+                if !record.followed {
+                    return None;
+                }
+                let selected = if record.bases.is_empty() {
+                    // Legacy step-3/4 records have `base` but no `bases`.
+                    std::slice::from_ref(&record.base)
+                } else {
+                    record.bases.as_slice()
+                };
+                selected
+                    .iter()
+                    .find(|base| record.explicit_followed.contains(base))
+                    .map(|base| (*key, base.clone()))
+            })
+            .collect();
+        rows.into_iter()
+            .filter_map(|(key, base)| match self.log.status(&key) {
+                Ok(watane_log::Status::Ok) => Some(Ok((key, base))),
+                Ok(watane_log::Status::Compromised(_)) => None,
+                Err(error) => Some(Err(error.into())),
+            })
+            .collect()
     }
     pub fn refresh(&self) -> Vec<RefreshReport> {
         let _guard = self
@@ -640,6 +675,7 @@ mod tests {
             kept: false,
             bases: Vec::new(),
             given: Vec::new(),
+            explicit_followed: Vec::new(),
             _followed_at: 0,
             _last_attempt: 0,
             last_success: None,
