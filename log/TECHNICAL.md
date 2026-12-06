@@ -276,7 +276,7 @@ to back. The container of a published folder is `dist`'s (section 11).
 
 P17 has one other fixed domain: signed bytes are ASCII `watane/mod-sign/1` and `00`, then big-endian u16 asker byte length, asker UTF-8 bytes, big-endian u16 purpose byte length, purpose ASCII bytes, big-endian u32 payload byte length, and payload bytes. The asker is the exact installed identity `<publisher>/<slug>` or `local/<slug>` from host transport, under the pkg identity grammar; purpose is 1–64 bytes with host 6.12 grammar; payload is 0–65,536 bytes. `sign_mod_message` accepts these fields, never an arbitrary prebuilt message, and returns a 64-byte pure Ed25519 signature. It checks `expected` against the current identity and refuses a mismatch, unconfirmed restored head, keyless home, or compromised own channel. It signs under the log lock, writes and syncs a durable signed marker in `meta` for that identity before returning a signature. A failed marker write returns an error and no signature to the caller, even if an internal signature was computed. The marker survives reopen, and `has_signed`, `drop_identity` and `restore_identity` treat it like an own head. It is not a channel entry. The app still must obtain a fresh dist confirmation; this fixed-domain log method is not exposed to a mod. The prefix differs from `watane/entry/1\0`, so an entry verifier cannot accept it.
 
-Configuration signatures use pure Ed25519 over ASCII `watane/config/1`, one zero byte and an opaque body of 1..=1,048,576 bytes. `sign_configuration(body, expected)` checks the live identity against `expected`, refuses a keyless home, unconfirmed restored head or compromised own channel, signs under the log lock, and persists the same signed marker used by P17 before returning. `verify_configuration` checks `expected` equals this home's live identity, then verifies the signature over that domain and the exact passed bytes; it does not decode the body or a pkg type. `dist` alone calls these methods after the app's consent-window confirmation (dist 4.4). A malformed body is `BadConfigurationBody`, a wrong `expected` identity `ForeignConfiguration`, and a bad signature `BadConfigurationSignature`. The prefix cannot equal an entry or P17 message.
+Configuration signatures use pure Ed25519 over ASCII `watane/config/1`, one zero byte and an opaque body of 1..=1,048,576 bytes. `sign_configuration(body, expected)` checks the live identity against `expected`, refuses a keyless home, unconfirmed restored head or compromised own channel, signs under the log lock, and persists the same signed marker used by P17 before returning. `verify_configuration` checks `expected` equals this home's live identity, then verifies the signature over that domain and the exact passed bytes; it does not decode the body or a pkg type. `dist` alone calls these methods for signing after the app's consent-window confirmation (dist 4.1.1); verification requires no confirmation. A malformed body is `BadConfigurationBody`, a wrong `expected` identity `ForeignConfiguration`, and a bad signature `BadConfigurationSignature`. The prefix cannot equal an entry or P17 message.
 
 Configuration domain golden (opaque body `80`, an empty CBOR array only
 for this signature test): with the RFC 8032 test-1 seed below, message hex
@@ -668,7 +668,7 @@ is a directory without `identity.key`.
   ignored by an open. Then open the store (4.8). No key is created.
 - On a keyless `Log`: `identity()` is `None`; `append`,
   `export_identity`, `restore_identity`, `confirm_own_head` and
-  `drop_identity` are `NoIdentity`; `own_head_confirmed()` is `Ok(true)`
+  `drop_identity` and `sign_configuration` are `NoIdentity`; `own_head_confirmed()` is `Ok(true)`
   (nothing waits for a confirmation); `ingest`, `entries`, `head`,
   `status` and `channels` work as on any `Log`. A `meta` row
   `unconfirmed` is ignored.
@@ -796,7 +796,7 @@ The oracle never calls `watane_log` to compute an expected value.
 - `sign(seed, msg)`: `ed25519-compact`, an Ed25519 implementation
   independent of ed25519-dalek.
 - `blake3`: the `blake3` crate is the hash primitive, not code under test.
-- The golden vectors of sections 4.4 and 4.9, made with Node.js.
+- The entry and backup golden vectors of 4.4 and 4.9 were made with Node.js; the 4.4 configuration signature vector was made with Python `cryptography` Ed25519.
 - `model::Chain`: an in-memory model of section 5.2 written in the test
   (a `BTreeMap<seq, id>`, a head, an optional fork pair), for S28.
 - The RFC 8032 test 1 key pair.
@@ -815,6 +815,7 @@ The oracle never calls `watane_log` to compute an expected value.
 | `corrupt.rs` | S26 | the test drops the update trigger with its own `rusqlite::Connection`, flips one byte of `raw`, and expects `CorruptStore` on `head`, `entries` and `status` | the test's own SQL |
 | `backup.rs` | S7–S13 | golden vector restores to the RFC 8032 key; export then restore gives the same key; the export decrypts with `argon2` + `chacha20poly1305` called directly in the test; NFC; bounds refused fast (< 50 ms); `IdentityInUse` | golden vector; direct crate calls |
 | `restore_head.rs` | S14 | `OwnHeadUnconfirmed`, ingest of the own entries, confirm, next append at seq 3 with prev = id of entry 2 | entries made by a first `Log` in another directory |
+| `configuration_sign.rs` (S405) | S34, S35 | 4.4 vector, flipped signature, foreign expected key, size bounds, keyless refusal and durable `IdentityInUse` after reopen | independent Python `cryptography` vector; `ed25519-compact` verify |
 | `keyless.rs` (L6) | S29–S33 | no key file after `open_keyless`; `HasIdentity` leaves the key file byte-equal; each signing path `NoIdentity`; ingest and reads as on a keyed `Log`; `drop_identity` removes the file and refuses with an entry; `channels` | entries built by hand and signed with `ed25519-compact`; `std::fs` |
 | `concurrency.rs` | S27 | two `Log`s on one directory, two threads, 50 appends each; then seq 0..99 and every prev link | `cbor::` re-check of each prev with `blake3` |
 | `model.rs` | S28 | proptest: random batches of valid, duplicate, gapped and forked entries of 2 authors | `model::Chain` |

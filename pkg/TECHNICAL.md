@@ -140,7 +140,7 @@ hosts = ["api.openlibrary.org"]        # 1..=16 HttpHost, no duplicates
 release = "<ReleaseRef>"               # the release this mod was made from
 ```
 
-`optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; it deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` returns the checked `Vec<String>`.
+`optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; it deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
 
 `name` and `summary`: no character of Unicode category Cc (this includes
 newlines), no leading or trailing white space, length counted in `char`.
@@ -507,6 +507,7 @@ pub enum Grant {
   `storage`, `http <host>`, `call <interface> from <provider>`,
   `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
   `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21).
+- `Grant::mark_key(&self) -> String` gives the 4.2 optional-mark key; for `Call` and `Subscribe` it drops publisher and interface version, and for other grants it uses the stable 5.1 text. Host and app call this one rule.
 - (step 4) `Grant::same_authority(&self, other) -> bool`: equal after
   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
 
@@ -806,12 +807,12 @@ These were made by a hand-written CBOR encoder in Python.
 A hand-encoded v2 example uses the section 7.3 hello fields, one `[0]` storage grant and `optional_grants = ["storage"]`. This illustrates the wire form; it is not the committed hello package's release because that package requests no storage. Its bytes (hex) are:
 
 ```text
-8d016568656c6c6f65302e312e306548656c6c6f6b536179732068656c6c6f2e5820
+8d026568656c6c6f65302e312e306548656c6c6f6b536179732068656c6c6f2e5820
 0866e9df433265eaf0d959c589d82f1c2020d5b07faf7a530b012ec9f62ff87b
 189ff48080818100f6816773746f72616765
 ```
 
-The first `8d` is 13 items and the first value `02` selects v2. The section 7.3 v1 golden remains byte-identical.
+The first `8d` is 13 items and the first value `02` selects v2. An independent minimal Python CBOR encoder of the stated fields produced the same 84 bytes. The section 7.3 v1 golden remains byte-identical.
 
 ## 8. Public API
 
@@ -836,6 +837,7 @@ pub struct ReleaseRef { pub publisher: PublisherKey, pub slug: Slug, pub version
 pub struct NameError { pub kind: &'static str, pub text: String, pub reason: &'static str }  // text cut to 80 chars
 
 // grant.rs: section 5
+impl Grant { pub fn mark_key(&self) -> String; } // 4.2, 5.1
 pub struct Provider { .. }  pub enum Grant { .. }  pub struct Requirement { .. }
 
 // folder.rs, world.rs, component.rs, deps.rs: section 4

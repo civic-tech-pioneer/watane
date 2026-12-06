@@ -145,7 +145,7 @@ impl Host {
     pub fn plan_with(&self, sources: Vec<Source>, binds: Vec<Bind>) -> Result<Plan, HostError>;
     pub async fn install(&self, plan: Plan, requester: Requester) -> Result<Vec<InstalledMod>, HostError>;
     /// A participant-started import into a newly created home only (4.3, 12.1).
-    pub async fn install_initial_configuration(&self, plan: Plan) -> Result<Vec<InstalledMod>, HostError>;
+    pub async fn install_initial_configuration(&self, plan: Plan, withhold: Vec<(LocalName, Grant)>) -> Result<Vec<InstalledMod>, HostError>;
     /// Existing-home import: always call Confirm::install, even for an unchanged plan.
     pub async fn install_existing_configuration(&self, plan: Plan) -> Result<Vec<InstalledMod>, HostError>;
     pub fn mods(&self) -> Vec<InstalledMod>;                       // sorted by local name
@@ -486,8 +486,8 @@ in `Outcome.value`.
   state/state.redb the private state of every mod (section 7)
   folders/        P16: owner-only fixed parent for host-created per-identity roots (6.13)
   staging/         plan scratch; interrupted uncommitted generations removed at open
-  generations/<id>/  complete immutable package tree and installed.json for one catalog generation
-  catalog.current   decimal active generation id; atomic rename is the catalog commit point
+  generations/<id>/  immutable package tree and its current installed.json catalog
+  catalog.current   decimal active package-tree id; install swaps this pointer atomically
   configurations/  reserved for app-owned signed snapshots; host never reads file bodies
   runs/            step 11 (A2): one folder per `claude` run and `runs/pids`; emptied at open (19.3)
   runs.*.gone/     a former `runs/` moved aside at open, then removed (3.1 step 3)
@@ -629,7 +629,7 @@ An update keeps the local name of the installed mod.
 
 P16: `folder_binding` defaults to null in older rows. It stores a generated name below `<home>/folders`, never a full path, plus `device` and `inode` (the volume serial and file id on Windows). The host resolves the native-only `InstalledMod.picked_folder` path from this binding. It is keyed by installed identity, not merely local name, and remains bound if the import is dropped or the grant withdrawn. A top-level `kept_folders` map (serde default empty) holds `identity -> {name,device,inode}` for roots retained by a keep-data removal; only one root per identity is allowed. An `orphan_folders` top-level list (serde default empty) holds `{identity,binding:{name,device,inode}}` for cleanup retry, never a local name or full path. A new install of the same identity reports `PlanEntry.kept_folder = true` when a kept root exists. It reattaches the identity-checked root only after the new grant is approved. A withheld reinstall retains the root in `kept_folders`, unreachable to the mod; the native installed view still shows its path and delete-data words. An identity mismatch fails closed; no different root is silently substituted.
 
-`generation` here is the durable catalog generation named by `catalog.current`.
+`generation` is the durable catalog revision in the active `installed.json`. It starts at the initial value 0 and increases on every committed install or lifecycle write. `catalog.current` names the active package-tree id; only an install changes that pointer. A legacy migration commits a noninitial revision even when it imports an empty catalog. The initial-import guard checks this existing revision, not the mod count.
 The state table's `generation` raised at each `Host::open` (3.1 step 5) is
 `run_generation`; it fences live agent work and is independent of the catalog
 number. `optional_grants` on each mod row is a bytewise sorted list of the
@@ -639,6 +639,8 @@ consent view uses the new verified marks.
 
 The active catalog file is `generations/<id>/installed.json`; legacy
 `<home>/installed.json` is read only during the one-time 3.1 migration.
+The existing catalog revision is the new-home guard even when the mods array
+later becomes empty; no second import marker is kept.
 
 `release` is the `ReleaseRef` text, or `null` for a local mod; the
 publisher is the release's. `binds` (step 5, serde default `[]`, so a step 4
@@ -652,9 +654,7 @@ origin client (19.7; omitted from the file while empty): `{"kind":"workspace","v
 `{"kind":"account","via":"<identity>","account":"openai"}`, `{"kind":"toolset","toolset":"<name>","functions":["<local>_<interface>_<function>", ...]}` (the functions the participant consented to, 19.5).
 They follow the record's life like grants: kept across an update, deleted by
 `remove`. Slug, version, name, summary and origin are
-read from `mods/<local>/` at open; they are not repeated here. Each write: serialize, write
-`installed.json.tmp`, `sync_all`, rename over `installed.json`, sync the
-directory. `generation` increases by one on each write.
+read from `generations/<active-id>/mods/<local>/` at open; they are not repeated here. A lifecycle write (enable, disable, grant, revoke, consent, bind or remove) rewrites the active `generations/<id>/installed.json` in place: serialize with `generation + 1`, write `installed.json.tmp`, sync it, rename over `installed.json`, then sync the generation directory. Only package trees are immutable. An install instead writes the new catalog and package tree under a new generation directory and swaps `catalog.current` (4.3); it also increments the catalog revision once. The active tree id and catalog revision are distinct values.
 
 ## 4. Catalog
 
@@ -719,7 +719,7 @@ identity: the second is an update of the first.
 
 A plan with `missing` entries is valid for app 9.4 provider resolution, but cannot be shown for final consent or installed. The app closes the graph by fetching `Source`s through dist; host never fetches a channel or package. If the final plan still has `missing`, `install` refuses `missing_providers`. A conflicting bind or two requirements for one identity that cannot both fit returns `plan_conflict` with the consumer and reason.
 
-The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. The digest excludes the answer's withheld choices. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
+The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]`: entries sorted by local name contain identity, exact package id and release reference, change, every requested grant, its default approval and optional mark; edges sorted by consumer, interface and provider contain the selected binding. For a normal answer the digest excludes withheld choices, which arrive in `Answer::Approve`. For initial configuration import, the one-shot digest is BLAKE3 of the plan digest followed by deterministic CBOR of the sorted withheld `(local, grant)` pairs; it binds the exact signed approved set. `Plan::digest()` and `InstallRequest.digest` carry the same 32 bytes. `Approve` returns this digest with the withheld set. The host checks both digest and catalog generation after the answer; a mismatch is `stale_plan` and the app replans. `affected_by_withheld` is the transitive reverse dependency set of a grant's provider edge (including its holder), sorted by local name.
 
 ### 4.3 Install
 
@@ -728,19 +728,19 @@ The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]
 1. Take the install mutex (one install at a time). If the generation
    changed since the plan: `stale_plan`. If `missing` is not empty:
    `missing_providers`.
-2. Confirmation (section 12.1). It gives the withheld grants.
+2. Confirmation (section 12.1) gives the withheld grants. The initial-configuration path takes `withhold` from the exact signed configuration: for each release, its declared grants minus the signed approved grants. It checks every pair belongs to that entry, and the one-shot app answer binds the plan and withheld set. A changed or substituted entry cannot use this path: the entire plan goes through `Confirm::install`.
 3. Granted set of each entry: `New`: `grants` minus withheld. `Update`:
    each grant of `grants` whose same-authority grant was granted, plus
    `new_grants` minus withheld; so a withdrawn grant stays withdrawn.
    P16 folder: the existing grant formula carries a held `PickedFolder` binding through confirmed and automatic updates alike. Withholding applies only to a newly imported grant. If an update drops the import, the root remains bound to the identity but is unreachable; a later re-import, once approved, reattaches that same identity-checked root. A first grant with no kept root creates one at commit. A withheld reinstall retains the kept root without access; its `InstalledMod.picked_folder` still shows the kept path. A denied or failed install grants no access; a crash root is an accepted limit (spec 6 R1.3).
 4. Materialize all changed packages under a new `generations/<id>/`, copy or hard-link unchanged packages from the active generation, and write its complete `installed.json` with newly calculated links. No mod starts during this work. Package verification is already complete in `plan`; a failed stage returns `stage_failure` naming its mod and leaves the old pointer active.
 5. Sync every new file and directory. Rename a temporary pointer to `catalog.current`, then sync the home directory. This is the one commit point: a crash exposes the old or the complete new generation, never a partial plan. A pointer sync failure is reported; reopen reads the durable pointer and recovers deterministically.
-6. Build and swap the runtime registry from the committed generation, then send reloads and call `Confirm::installed`. On restart, 3.1 performs the same registry build. Delete orphan generations after the swap; their cleanup failure cannot undo the install. Dist's follow records stay outside this generation: app 9.4 step 5 follows only after success, and a failed follow does not undo an install.
+6. Build and swap the runtime registry from the committed generation, then send reloads and call `Confirm::installed`; return the `InstalledMod` of each plan entry. On restart, 3.1 performs the same registry build. Delete orphan generations after the swap; their cleanup failure cannot undo the install. Dist's follow records stay outside this generation: app 9.4 step 5 follows only after success, and a failed follow does not undo an install.
 
 **Preview install (D002).** When the mode of `home.json` is `preview` (3.1),
-step 6 also sets `enabled = true` on every mod the install was supplied (new,
+step 4 also sets `enabled = true` on every mod the install was supplied (new,
 updated or unchanged), in the same `installed.json` write; the write happens when any
-`enabled` flag changes even if every package is unchanged. Step 7 then sends
+`enabled` flag changes even if every package is unchanged. Step 6 then sends
 `reload` to the pages of each mod that became enabled and reloads the timers,
 as `enable` does (4.4, 19.6). The state of the mod is untouched. A mod outside
 the supplied set keeps its flag, one in the plan only through a changed bind
@@ -767,7 +767,7 @@ Install checks the generation again before committing (Q24).
   configured call duration (6.3). If it expires, the error names the mod
   whose call did not finish. Removal leaves the mod installed and releases
   the removal lock. After getting the call lock, removal drops the mod from
-  the registry and deletes `mods/<local>/`. If `delete_data`, it deletes its state
+  the registry; the unreferenced package stays in the active immutable tree until the next install builds a new tree. If `delete_data`, it deletes its state
   (section 7) while it still holds the catalog mutex, so that no plan sees
   the new catalog without the deletion (4.2 step 6). The lock order is the
   write transaction first, then the catalog mutex, as in a timer commit
@@ -1536,7 +1536,7 @@ The call runs as `Caller::Page` on a 16 MiB thread. Success: 200
 
 ### 8.3 Page files and headers
 
-`GET` and `HEAD` of any other path serve a file of `mods/<local>/ui/`:
+`GET` and `HEAD` of any other path serve a file of `generations/<active-id>/mods/<local>/ui/`:
 - Percent-decode the path (it must be UTF-8). `/` is `index.html`.
 - Refuse (404) a path with an empty segment other than the leading `/`, a
   segment that starts with `.`, a `\` or a NUL byte, or a path whose
@@ -1870,7 +1870,7 @@ both. The name `agent` is reserved as `preview` is (`bad_name` at
 and keeps it: it is listed and can be removed, but no token reaches it, since
 `/mcp/agent` takes handle tokens only (`issue_token` fails `no_toolset`, 10.2), and no
 handle can open it (`agent-tools.open` fails `not-granted`; review r1 of S103, F1.3). Description: the WIT doc comment
-of the function (`Resolve::push_dir` on `mods/<local>/wit/`, then
+of the function (`Resolve::push_dir` on `generations/<active-id>/mods/<local>/wit/`, then
 `Function::docs.contents`; both exist in wit-parser 0.254), else its
 signature `<function>: func(<p>: <type>, ...) -> <type>`. Input schema:
 `{"type":"object","properties":{<param>: <schema>},"required":[non-option
@@ -2009,12 +2009,10 @@ any error, or for a plan whose entries are all `Unchanged`. It is how the
 app learns of an install over `POST /api/install` (11), whose answer it
 does not see; the host gives no other meaning to it.
 
-`install_initial_configuration` is available only in a home with an empty
-installed catalog and no earlier configuration import; it requires the attached `Confirm::initial_configuration(plan.digest())`
+`install_initial_configuration` is available only while the durable catalog generation in 3.3 is the initial one: no install, import or legacy migration has ever committed. An empty catalog after remove-all is continuing. The method requires the attached `Confirm::initial_configuration(initial_digest)`
 to answer true for the app's pending main-window import after dist verified
-the signature, identity and exact pins. This one-shot answer is consumed
-before commit; the host checks the home is still empty and the digest still
-matches. A public caller cannot construct a bypass token. It skips `Confirm::install` only for those exact entries. A direct
+the signature, identity, exact pins and approved grant subset. `initial_digest` covers `Plan::digest()` and the sorted `withhold` set as specified in 4.2. This one-shot answer is consumed
+before commit; the host checks the catalog generation is still initial, that every pin is exact, and that the digest still matches. A public caller cannot construct a bypass token. It grants exactly the signed approved grants and reports `Installed.requester = Requester::App`. It skips `Confirm::install` only for those exact entries; a replacement chosen in the app sends the entire plan through ordinary `Confirm::install`. A direct
 `install` by `Requester::App`, `LocalApi` or `Mod` never consults a saved
 configuration for consent, even when its plan happens to match. Every import into a continuing home uses `install_existing_configuration`,
 which always calls `Confirm::install` with `Requester::App` and the complete
@@ -3048,9 +3046,6 @@ Raised by S95's adversary step (none blocks A1):
   `]`, because Claude does not re-open a project path with a glob character
   under its read block. A watane home path containing a glob character is an
   accepted limit: its scratch workspace can have such a path and fails closed.
-  For S403, the `claude` file-tool deny paths also include the entire
-  `<home>/configurations/**` tree, in both path spellings where 19.3
-  already needs them; this does not authorize an `allow` outside a workspace.
   The host narrowly denies global git configuration, Claude's login file,
   shell snapshots, `~/.claude/session-env` and `~/.claude/plugins/data`, which
   Claude otherwise re-opens. Other re-opened `~/.claude` folders, including
@@ -3570,11 +3565,12 @@ not keep a credential from a mod on their own. Three rules do:
 - The host's `--settings=` also denies `Read`, `Glob`, `Grep`, `Edit`,
   `Write` and `NotebookEdit` (so, under the shell grant, the sandbox's reads
   and writes too) on: the watane home's `app/`, `dist/`, `log/`, `net/`,
-  `state/`, `folders/`, `installed.json` and `toolsets.json`; `~/.claude/**`,
+  `state/`, `folders/`, `generations/`, `catalog.current`, `staging/`,
+  `configurations/`, `mods/`, legacy `installed.json` and `toolsets.json`; `~/.claude/**`,
   `~/.claude.json`, `~/.codex/**`, `~/.ssh/**`, `~/.aws/**`, `~/.gnupg/**`,
   `~/.netrc`, `~/.git-credentials`, `~/.config/gh/**`, `~/.docker/**`,
   `~/.kube/**` and `~/Library/Keychains/**`, each as an absolute `//` rule
-  after canonicalization. No launch can remove them.
+  after canonicalization, including both spellings of a linked home. No launch can remove them.
 - An `allow` rule on `Read`, `Glob`, `Grep`, `Edit`, `Write` or
   `NotebookEdit` (deny rules only narrow) is refused `bad-launch {field: "allow"}`
   unless it has an argument and the argument is a relative pattern (not empty and not exactly
