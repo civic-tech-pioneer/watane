@@ -111,6 +111,9 @@ impl Dist {
     /// head is exactly this one, learned from the participant's machines (5.12).
     pub fn confirm_own_head(&self, seq: u64, id: &EntryId) -> Result<(), DistError>;
     pub fn own_confirmed(&self) -> Result<bool, DistError>;
+    /// Configuration body codec and opaque log signature, after app consent (4.4).
+    pub fn sign_configuration(&self, body: ConfigBody) -> Result<SignedConfiguration, DistError>;
+    pub fn verify_configuration(&self, file: &[u8]) -> Result<VerifiedConfiguration, DistError>;
     pub fn has_signed(&self) -> Result<bool, DistError>; // own head or durable P17 marker; app join guard
 
     // Own statements. Each one asks `confirm` exactly once (section 5.2).
@@ -145,6 +148,8 @@ impl Dist {
     pub fn latest(&self, channel: &PublicKey, slug: &Slug) -> Result<Option<ReleaseInfo>, DistError>;
 
     // Packages (section 5.7).
+    /// Exact pin from a signed body, using its explicit channel base (5.7).
+    pub fn fetch_pinned(&self, pin: &ConfigPin) -> Result<Fetched, PinDifference>;
     pub fn fetch(&self, release: &ReleaseRef) -> Result<Fetched, DistError>;
     pub fn open_link(&self, link: &Link) -> Result<Fetched, DistError>;  // the link must have a slug
     /// Step 5 (5.11): `fetch` of a provider; `consumer` is the publisher of the release that needs it.
@@ -541,6 +546,62 @@ mod is worth finding" and where to read its publisher's channel. It names
 no version and no package id: the versions, the withdrawals and the bytes
 come only from the publisher's own channel (DD-18).
 
+The configuration codec of 4.1.1 adds `ConfigError::Malformed`,
+`ConfigError::NotCanonical`, `ConfigError::ForeignIdentity`,
+`ConfigError::BadSignature` and `ConfigError::UnsupportedEntryKind(u8)`;
+the reserved local kind 1 gives the last error for the whole file.
+`PinDifference` names `Missing`, `Withdrawn`, `Unavailable`, `Mismatched`
+and `NewGrant` separately. These are returned to app as named causes, not
+coalesced into `Internal`.
+
+### 4.1.1 Saved configuration body (S403)
+
+The v1 body and exported file are definite-length deterministic CBOR:
+
+```text
+body = [1, identity: bstr .size 32, id: bstr .size 16,
+        created_ms: uint, entries: [* entry]]
+entry = [0, release: [publisher: bstr .size 32, slug: tstr, version: tstr],
+         entry_id: bstr .size 32, package_id: bstr .size 32,
+         base: tstr, approved: [* grant], bindings: [* binding]]
+      / [1, local_source: any] ; reserved; v1 refuses the whole file
+binding = [interface: tstr, provider: [publisher: bstr .size 32,
+           slug: tstr, version: tstr], entry_id: bstr .size 32]
+file = [body: bstr, signature: bstr .size 64]
+```
+
+`grant` is pkg 7.2's encoding. Every base parses as a `Link` whose key
+equals the entry publisher, and is subject to the 4.5 address rule. The
+body is signed under log 4.4's domain. All heads are shortest, lengths
+definite; decode re-encodes and byte-compares body and outer file.
+
+`dist` owns `ConfigBody`, `ConfigPin`, `SignedConfiguration`,
+`VerifiedConfiguration` and `PinDifference`. It decodes the canonical CBOR
+body and file above, using pkg's `ReleaseRef`, `Slug`,
+`Version` and grant encoding (pkg 7.2). It caps a file at 1 MiB and 256
+entries, refuses unknown entry kinds (including reserved local kind 1),
+noncanonical encodings, duplicate entries or bindings, a grant absent from
+the verified release, and a binding that does not equal the named provider
+entry's exact release and entry id. Entry order is strict bytewise order of
+publisher bytes then slug UTF-8 bytes. `verify_configuration` first parses the bounded file and the body's fixed 32-byte signer field, compares that signer with this home's identity
+(foreign identity has its own error), passes the opaque body and signature
+to log 4.4, then decodes and checks the rest of the body. `sign_configuration`
+encodes a checked body, calls log's fixed-domain method and returns the
+canonical file. The app supplies confirmation; dist never shows consent.
+A malformed file, bad signature and foreign identity have separate errors.
+
+Each published `ConfigPin` includes a `Link` channel base with the exact
+publisher key and a normal HTTPS URL, signed in the body. It is a location
+hint, never a substitute identity. `fetch_pinned` reads that base through
+4.5 without adding a follow record, verifies the exact entry id, release
+body and package through 5.7, and returns `PinDifference` with the pin,
+`Missing`, `Withdrawn`, `Unavailable`, `Mismatched` or `NewGrant` as cause.
+It never chooses a newer release. A missing pin remains a disabled row in
+the proposed plan with its cause; the participant may cancel or choose an
+available replacement through app 9.7, then confirm the rebuilt whole plan.
+After a successful import, the app calls `follow_derived` for every pinned
+channel using its signed link. Thus 9.5 can offer newer releases.
+
 ### 4.2 Link
 
 ```abnf
@@ -923,7 +984,7 @@ small, and one derivation keeps one rule.
 
 ### 5.7 Fetch (verification order)
 
-`fetch(reference)`:
+`fetch(reference)`; `fetch_pinned(pin)` first reads the signed base in the pin, then applies these same checks to the exact reference and entry id:
 
 1. `channel = PublicKey::from_bytes(reference.publisher.as_bytes())`
    (`BadKey`). `log.status(&channel)` compromised: `Compromised`.
@@ -1462,6 +1523,8 @@ An embedded IPv4 form that only a translator or tunnel on the participant's
 network interprets as a local address is not protected by dist's local-address
 check.
 
+S405 acceptance: strict body and outer-file canonical decoding, wrong signature and foreign identity separately, exact pin from a signed base in an unfollowed new home, missing/withdrawn pin as a named difference, no newer substitution, and derived follow records after success. All channels use local fakes.
+
 ## 7. Test plan
 
 Rules: a test computes its expectation without `watane_dist`. Oracles are
@@ -1719,7 +1782,3 @@ are `list` and `include` statements of 4.1.
 | DD-46 | A listed-only record that becomes followed or chosen by `follow` or `choose_index` holds only the base the link gave: `base` is the link's base, `bases` is empty. Foreman decision S105. | The listing's bases were read as the participant's own, which skipped the redirect check of DD-43 (A35). The alternative, a per-base origin in `follows.json`, is a format change. Undo: cheap (follow.rs). |
 | DD-47 | A base of a followed or chosen record without explicit provenance is read as listed. The initial base and every redirect target use the local-address rule, and the listed entry limit applies. A cached package is still usable. | Records written before S107 can hold bases learned from discovery. Treating those permissions as unknown lets participants reauthorize a LAN mirror by opening or pasting its link. Undo: cheap in dist (follow.rs, index.rs). |
 | DD-48 | S107 replaces the S105 seen history with an explicit follow interface. A base can be given by a participant's `follow`, `choose_index`, or `open_link`. Discovery and fetched-release links use `follow_derived`. Channel-row index links use `choose_index_derived`. Derived links give no base, even after pruning or mirror churn. Listing preflight is always listed. | Permission comes from the entry point that receives the link. Record history no longer has to stand in for its origin. Undo: requires changing the dist, node and app call sites. |
-
-## S403. Pinned configuration resolution
-
-Configuration import fetches the exact `ReleaseRef` and release-entry id of each published entry, verifies the entry signature, body and package digest by section 5.7, and checks its grants against the signed configuration. A later compatible release is not a substitute. Missing, withdrawn, mismatching or unavailable pins are returned as named differences for app 20; dist never approves a replacement. Startup refresh still offers newer releases under F-INST-7 and F-INST-15. It does not mutate the saved pin.

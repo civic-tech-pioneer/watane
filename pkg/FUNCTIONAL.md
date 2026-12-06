@@ -87,6 +87,8 @@ What `pkg` does, free of implementation. `TECHNICAL.md` says how. Ids in
 - **PKG-F-29** (step 11) pkg shall give a mod whose world imports an agent-layer interface of the host its own grant, or none, as the table of `TECHNICAL.md` 4.5 says: importing the unchecked Claude Code start gives the grant to start Claude Code, importing the one with shell and web gives the grant to start Claude Code with shell and web, and the other agent-layer interfaces give none. pkg shall allow a mod to export the three host-only interfaces for streams and timers and no other host interface, and shall carry the two Claude Code grants in the release body like any other grant.
   Traces: F-RUN-7, F-INST-1, F-INST-9, F-AGENT-5, F-AGENT-7.
 
+- **PKG-F-30** pkg shall read a maker's optional mark only for a grant the mod requests, preserve it in a published release and verify that the release and package agree. A release without marks means all grants are required for consent wording. Traces: F-INST-16.
+
 ## Acceptance scenarios
 
 Each scenario is one test. The expected values come from this file or from
@@ -130,7 +132,3 @@ Each scenario is one test. The expected values come from this file or from
 | A33 | a world that imports `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and exports `stream-sink`, `stream-producer`, `timer-sink`; a world that imports `state` and `https-stream`, with and without `[http] hosts`; a world that exports `watane:host/state@0.1.0`; each also with a page and an export of its own, so it has a logic part | each is read | the first: grants exactly `[storage]`; the second: `http` hosts as listed, and without hosts rule `http`; the third: rule `export` | PKG-F-8, PKG-F-29 |
 | A34 | the mod of A32 with both starts | its release body is made and encoded | the grants array is the hex `83 8100 8105 8106`; decode gives `[Storage, ClaudeCode, ClaudeCodeShell]` back; the golden hex of `TECHNICAL.md` 7.3 is unchanged | PKG-F-22, PKG-F-29 |
 | A35 | a world that imports `watane:host/state@0.1.0` and `watane:host/streams@0.1.0`, exports `stream-sink` and `timer-sink`, has no page and no export of its own | it is read | no violation; `World::host_exports` lists both; the mod has a logic part; the same world with no export at all is refused with rule `parts` | PKG-F-29 |
-
-## S403: optional grant declaration
-
-- **PKG-F-30** pkg shall read a maker's optional mark only for a grant that the mod actually requests, preserve it in a published release and verify that the release and package agree. A release without the mark means all grants are required for consent wording. Traces: F-INST-16.
