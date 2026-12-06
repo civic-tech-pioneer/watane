@@ -230,6 +230,8 @@ that subsystem's next slice a test-cost slice.
 
 - 2026-12-04 Paper: the ids S350 reported as not built or partly pinned (DEV-F-4, -5, -17, -24, -26, INST-F-6, -23, PKG-F-25) stay in their open pin issues #362, #365, #369, which the trace counts as planned; a later watane upkeep slice tests or reports each. #386 holds the S350 r2 polish.
 
+- 2026-12-06 Scissors: S404 and S405 sketched with spec-lint only (0 errors on a74e330d..bcf92b64, the S403 diff), not the full spec-check: S403's spec patch had five Claude review rounds. The trace's new ids (APP-F-88/89, DIST-F-63, HOST-F-74/76/77/78, LOG-F-25/27) are placed in their outcomes. spec-check bcf92b64.
+
 ## Friction
 - 2026-12-05 S390: Codex cloud cannot install GUI system libraries, so a Codex review of a watane app slice cannot run its user-sim; the Claude cloud can. Also: S390 had merge commits of main and was merged with --rebase, not --squash (merge.md step 3).
 - 2026-12-05 (sync session, for the human): the real-Jev round passed through three deputies within an hour (Paper, Scissors, Rock), and the human got its consent steps one at a time. A human-facing run that spans a handover should ask for every consent step in one batch up front, and the handover note should carry it as one wait.
