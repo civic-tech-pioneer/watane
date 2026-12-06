@@ -111,6 +111,11 @@ impl Dist {
     /// head is exactly this one, learned from the participant's machines (5.12).
     pub fn confirm_own_head(&self, seq: u64, id: &EntryId) -> Result<(), DistError>;
     pub fn own_confirmed(&self) -> Result<bool, DistError>;
+    /// Configuration body codec and opaque log signature, with dist confirmation (4.1.1, 5.2).
+    pub fn sign_configuration(&self, body: ConfigBody) -> Result<SignedConfiguration, DistError>;
+    pub fn decode_configuration(&self, file: &[u8]) -> Result<ConfigBody, ConfigError>; // bounded canonical read only; no consent authority
+    pub fn pin_for(&self, release: &ReleaseRef) -> Result<ConfigPin, DistError>; // exact entry id and fetch link for save
+    pub fn verify_configuration(&self, file: &[u8]) -> Result<VerifiedConfiguration, DistError>;
     pub fn has_signed(&self) -> Result<bool, DistError>; // own head or durable P17 marker; app join guard
 
     // Own statements. Each one asks `confirm` exactly once (section 5.2).
@@ -145,6 +150,8 @@ impl Dist {
     pub fn latest(&self, channel: &PublicKey, slug: &Slug) -> Result<Option<ReleaseInfo>, DistError>;
 
     // Packages (section 5.7).
+    /// Exact pin from a signed body, using its explicit channel base (5.7).
+    pub fn fetch_pinned(&self, pin: &ConfigPin) -> Result<Fetched, PinDifference>;
     pub fn fetch(&self, release: &ReleaseRef) -> Result<Fetched, DistError>;
     pub fn open_link(&self, link: &Link) -> Result<Fetched, DistError>;  // the link must have a slug
     /// Step 5 (5.11): `fetch` of a provider; `consumer` is the publisher of the release that needs it.
@@ -230,6 +237,7 @@ pub struct ModSignRequest { pub asker: String, pub name: String, pub origin: Str
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SignRequest {
+    ConfigSave { identity: PublicKey, id: [u8; 16], created_ms: u64, entries: usize, digest: String }, // lowercase hex BLAKE3 of exact body
     Statement { channel: PublicKey, fingerprint: String, statement: Statement },
     ModSign { asker: String, name: String, origin: String, origin_client: Option<String>,
               purpose: String, length: u32, digest: String }, // digest: lowercase hex BLAKE3-256 of the bytes
@@ -409,6 +417,7 @@ pub enum DistError {
     Corrupt { path: PathBuf, cause: String },          // follows.json, site.json
     Log(#[from] watane_log::Error),                    // shown unchanged; it names its cause
     Package(#[from] PackageError),                     // publish: the bytes are no valid package
+    Configuration(#[from] ConfigError),                // malformed, noncanonical, foreign, bad signature, unsupported kind
     Release(#[from] ReleaseError),                     // publish: Release::new refused (not LocalProvider)
     // Own statements
     Refused,
@@ -469,6 +478,26 @@ pub enum DistError {
     TooManyKept { max: usize },              // keep: max_kept kept records already
 }
 ```
+
+```rust
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    Malformed, NotCanonical, ForeignIdentity, BadSignature,
+    UnsupportedEntryKind(u8), // kind 1 reserved for later local mods
+}
+pub enum PinDifference {
+    Missing { pin: ConfigPin, cause: String },
+    Withdrawn { pin: ConfigPin, reason: String },
+    Unavailable { pin: ConfigPin, cause: String },
+    Mismatched { pin: ConfigPin, cause: String },
+}
+```
+
+`Compromised`, `BadKey` and signature, body or package mismatches are
+`Mismatched`; `StaleBases` is `Missing`; network and timeout errors are
+`Unavailable`, retaining the cause. The signed base is read under the
+listed-base policy of 5.9 and DD-48, including address checks on each
+redirect, as `follow_derived` is.
 
 ## 4. Data formats
 
@@ -540,6 +569,55 @@ A listing is **live** while it has no `unlisted`. A `list` says only "this
 mod is worth finding" and where to read its publisher's channel. It names
 no version and no package id: the versions, the withdrawals and the bytes
 come only from the publisher's own channel (DD-18).
+
+### 4.1.1 Saved configuration body (S403)
+
+The v1 body and exported file are definite-length deterministic CBOR:
+
+```text
+body = [1, identity: bstr .size 32, id: bstr .size 16,
+        created_ms: uint, entries: [* entry]]
+entry = [0, release: [publisher: bstr .size 32, slug: tstr, version: tstr],
+         entry_id: bstr .size 32, package_id: bstr .size 32,
+         base: tstr, approved: [* grant], bindings: [* binding]]
+      / [1, local_source: any] ; reserved; v1 refuses the whole file
+binding = [interface: tstr, provider: [publisher: bstr .size 32,
+           slug: tstr, version: tstr], entry_id: bstr .size 32]
+file = [body: bstr, signature: bstr .size 64]
+```
+
+`approved` is strictly ascending by pkg `Grant` order, as release `grants` are; `bindings` are strictly ascending by interface text then provider bytes, with at most one binding per interface. Other orders or duplicates are `NotCanonical`.
+
+`grant` is pkg 7.2's encoding. Every base parses as a `Link` whose key
+equals the entry publisher, and is subject to the 4.5 address rule. The
+body is signed under log 4.4's domain. All heads are shortest, lengths
+definite; decode re-encodes and byte-compares body and outer file.
+
+`decode_configuration` enforces the same size and canonical form without checking signature or identity and gives no consent authority; `verify_configuration` remains the only source of signed consent.
+
+`dist` owns `ConfigBody`, `ConfigPin`, `SignedConfiguration`,
+`VerifiedConfiguration` and `PinDifference`. It decodes the canonical CBOR
+body and file above, using pkg's `ReleaseRef`, `Slug`,
+`Version` and grant encoding (pkg 7.2). It caps a file at 1 MiB and 256
+entries, refuses unknown entry kinds (including reserved local kind 1),
+noncanonical encodings, duplicate entries or bindings, and a binding that does not equal the named provider
+entry's exact release and entry id. Entry order is strict bytewise order of
+publisher bytes then slug UTF-8 bytes. `verify_configuration` first parses the bounded file and the body's fixed 32-byte signer field, compares that signer with this home's identity
+(foreign identity has its own error), passes the opaque body and signature
+to log 4.4, then decodes and checks the rest of the body. `sign_configuration` encodes a checked body once. Under the own signing
+mutex, dist computes BLAKE3 of the exact encoded body and asks `Confirm::confirm(SignRequest::ConfigSave { identity, id, created_ms, entries, digest })`. A refusal returns `DistError::Refused` without signing. After yes, dist checks the own identity still matches the body and signs only those same bytes through log 4.4 and returns the canonical file; it cannot switch bodies after approval. The app maps this request to its Broker consent window (app 6.3), which displays the digest. Verification has no confirmation.
+A malformed file, bad signature and foreign identity have separate errors.
+
+Each published `ConfigPin` takes its `base` from the channel link dist used to fetch that exact release, explicit or derived; `Dist::pin_for(&ReleaseRef)` gives save its entry id and that link. The base is only a location hint because the publisher key is pinned; `fetch_pinned` reads it under the listed policy (5.9) and adds no follow record, verifies the exact entry id, release
+body and package through 5.7, and returns `PinDifference` with the pin,
+`Missing`, `Withdrawn`, `Unavailable` or `Mismatched` as cause. A signed approved grant absent from the fetched release is `Mismatched`, checked only after fetch; it is not a decode-time error. For an exact pin, the host receives the release grants minus signed `approved` as `withhold`, so only approved grants become live. A replacement chosen for any entry makes the whole plan non-exact and sends all entries through normal app consent.
+It never chooses a newer release. A missing pin remains a disabled row in
+the proposed plan with its cause; the participant may cancel or choose an
+available replacement through app 9.7, then confirm the rebuilt whole plan.
+After a successful import, the app calls `follow_derived` for every pinned
+channel using its signed link. Thus 9.5 can offer newer releases.
+
+A configuration does not carry an installed mod's enabled or disabled state; a disabled mod may start enabled in a new home, with only its signed approved grants (accepted limit A3.5).
 
 ### 4.2 Link
 
@@ -923,7 +1001,7 @@ small, and one derivation keeps one rule.
 
 ### 5.7 Fetch (verification order)
 
-`fetch(reference)`:
+`fetch(reference)`; `fetch_pinned(pin)` first reads the signed base in the pin, then applies these same checks to the exact reference and entry id:
 
 1. `channel = PublicKey::from_bytes(reference.publisher.as_bytes())`
    (`BadKey`). `log.status(&channel)` compromised: `Compromised`.
@@ -1437,6 +1515,7 @@ sets the site URL again.
 | A provider hint cannot reach the local network or read without bound | the local-address rule and the limits of a listed read (5.9) hold for hint bases and for `read_link`, also for each redirect target (4.5); a provider fetch tries the next eligible base after a refused redirect; at most 4 bases per fetch | A37 |
 | A third party cannot crowd out the consumer's hint | hint channels by trust: own, the consumer, followed, chosen, listed; on a cache miss, the follow after an install uses the first base, in trust order, that served the channel and the verified package (5.11 step 5); cache-hit links follow 5.7 step 8 | A39 |
 | A local program cannot add a follow | `read_link` creates no record; only the participant's own acts follow (open a link, install) | A40 |
+| A saved configuration signature needs one yes for its exact body | `sign_configuration` encodes once and computes BLAKE3, asks `Confirm::confirm(SignRequest::ConfigSave)` under the own mutex, then signs only the approved bytes under `watane/config/1\0` (4.1.1, 5.2; log 4.4). Verification never asks. | S405 signature consent and digest test |
 | A mod signature needs one yes and a live grant (P17, W13) | `sign_mod_bytes` alone calls `Log::sign_mod_message`; it calls `still_granted` before `confirm` and after yes, under the own mutex; refuses keyless, unconfirmed and compromised before asking; the signed bytes are in the `watane/mod-sign/1` domain, never an entry (5.1.1, log 4.4) | `p17_refusal_and_compromise`, `p17_domain_separation` |
 | A replica cannot sign (W33, step 8) | `open_keyless` over `Log::open_keyless`: no key file; every signing path is `NoIdentity` before `confirm`; `log` refuses again | A42 |
 | An own machine cannot store an unverified object (step 8) | `ingest` goes through `log.ingest` (decode, chain, fork); `store_package` runs the hash, package and release checks of 5.7 against a stored live release | A44, A46 |
@@ -1461,6 +1540,8 @@ given that same base and creates no new address for another party. Clearing
 An embedded IPv4 form that only a translator or tunnel on the participant's
 network interprets as a local address is not protected by dist's local-address
 check.
+
+S405 acceptance: strict body and outer-file canonical decoding, wrong signature and foreign identity separately, exact pin from a signed base in an unfollowed new home, missing/withdrawn pin as a named difference, no newer substitution, and derived follow records after success. All channels use local fakes.
 
 ## 7. Test plan
 

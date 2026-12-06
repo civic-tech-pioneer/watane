@@ -122,8 +122,12 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-71** In a preview, the host shall never run the participant's `claude` and shall refuse both accounts: a Claude Code start shall run only the fake program the preview was given, else end `no-binary`. Traces: W5, AGT-F-31.
 - **HOST-F-72** When the app reports that an account changed (a sign-out, a judge key removed), the host shall end every live stream that used that account `gone`. Traces: F-AGENT-9.
 - **HOST-F-73** The host shall run an event delivery and a collect answer with the subscriber as origin client, never the emitter or the collector, and shall check at apply and at each timer firing that the origin client is still installed and enabled with the identity it carried; removing a mod shall leave no timer carrying it, so a later install with the same identity gains no authority from one. Traces: F-RUN-6, F-AGENT-7.
-- **HOST-F-74** The host shall keep the participant's credentials (the watane home's account and data files, Claude's and other tools' login files) out of reach of `claude`'s file tools and sandbox, shall refuse a file-tool `allow` rule that is bare or not relative, and shall refuse an `allow` answer to a file tool whose path or pattern reaches outside the launch's workspaces. Traces: F-AGENT-5, F-AGENT-7.
+- **HOST-F-74** The host shall keep the participant's credentials (the watane home's catalog generations, configurations, account and data files, Claude's and other tools' login files) out of reach of `claude`'s file tools and sandbox, shall refuse a file-tool `allow` rule that is bare or not relative, and shall refuse an `allow` answer to a file tool whose path or pattern reaches outside the launch's workspaces. Traces: F-AGENT-5, F-AGENT-7.
 - **HOST-F-75** A toolset consent shall cover only the functions its words named; a function the toolset gains later, a function of a mod that has since gained `Manage`, and a function of a different mod installed under a removed mod's local name shall reach no agent until the participant consents again. Traces: F-AGENT-1, F-AGENT-4, F-AGENT-7.
+
+- **HOST-F-76** The host shall check that the app-supplied plan covers a mod and all its providers before consent, and reject a conflict or missing source with its cause. Traces: F-INST-12, F-INST-13.
+- **HOST-F-77** A failed install shall leave none of that plan installed; a crash shall recover the old or the complete new catalog. Traces: F-INST-12.
+- **HOST-F-78** Only a participant-started new-home import of an exact verified configuration may reuse consent. Every import into a continuing home asks for normal whole-plan consent, even for an older or exact file. Traces: F-CONF-2, F-CONF-3, F-CONF-4.
 
 ## 3. Acceptance scenarios
 
@@ -458,7 +462,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   under the firing reads `none`. When `notes` is
   removed and a local mod is installed under the local name `notes` and given
   a consent for `F`, then `z`'s fired timer still asks with `origin` `z`.
-- **S63 Protected reads** (HOST-F-74). A launch with `allow`
+- **S63 Protected reads** (HOST-F-74). The protected watane-home set includes the active `generations/` catalog, `catalog.current`, `staging/`, `configurations/`, legacy `mods/` and `installed.json`, in both spellings of a linked home. A launch with `allow`
   `Read(//<home>/app/accounts/openai.json)`, `Read(~/.claude/**)` or
   `Read(../x)` fails `bad-launch {field: "allow"}`; `Read(src/**)` passes.
   The `--settings=` file that `fake-claude` records holds the deny rules
@@ -542,3 +546,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   held items dropped and `ended` `consumer-failed` after the 5 minutes of S49
   (the test clock advanced), also when a producer end is pending; the items
   count against the budgets of S51 until delivered or dropped.
+
+- **S70 Whole graph** (HOST-F-76). Given a diamond of providers, when the app supplies every source, host returns one plan with each provider once; conflicting binds are refused with the consumer named.
+- **S71 One commit** (HOST-F-77). Given a late stage failure, no node of the plan is installed. A crash before or after `catalog.current` switches reopens the old or the complete new plan, and a changed catalog revision makes an approved plan `stale_plan`.
+- **S72 No replay** (HOST-F-78). Given a saved configuration followed by a withdrawn grant, importing into the continuing home asks for normal consent. Removing every mod and importing still asks. A `Requester::Mod` install matching the file asks. A fresh home at initial catalog revision may import exact pins and their withheld grants with the one-shot app answer.

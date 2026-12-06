@@ -7,7 +7,7 @@ the spec that owns them.
 
 ## Slices
 
-The main line: collective-stack ST5 in watane: P16, P17 and P21 are done (S400 merged #447; v0.1.5-rc.1 carries P21); ST5 goes to `/decompose collective-stack` next. Beside it, the human's saved-configuration direction (spec #449, 2026-12-06: plans decided whole, publish with providers, signed saved configurations) ranks at steps 2 and 3: S402 builds publish with providers; S403 designs the two formats it needs that are costly to undo; S404 (plan decided whole) and S405 (start from a saved configuration) build on S403. No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
+The main line: collective-stack ST5 in watane: P16, P17 and P21 are done (S400 merged #447; v0.1.5-rc.1 carries P21); ST5 goes to `/decompose collective-stack` next. Beside it, the human's saved-configuration direction (spec #449, 2026-12-06: plans decided whole, publish with providers, signed saved configurations) ranks at steps 2 and 3: S402 builds publish with providers; S403 designed the two formats (merged 5716f092, `spec/design/S403.md`); S404 (plan decided whole) builds now, and S405 (start from a saved configuration) builds on S404 once it merges. No new upkeep or pin slices while main-line work is open (the human, 2026-12-05: "real progress, not busywork"); guards still go in. The agent layer (step 11) runs in civic-tech-pioneer/watane-factory and agentic-harness (their PLAN.md).
 The human chose (2026-11-21, "the bridge") to build the agent layer next, driven by the collection's
 product owner (watane-mods `/po`, `factory/config.toml` here; watane keeps its own foreman, agents,
 check.sh and CI). The design lives in `watane-mods/agentic-harness/design/` (VISION, FUNCTIONAL,
@@ -26,14 +26,29 @@ Sketched 2026-12-06 ~15:45 UTC by Deputy Scissors, from the trace (spec #449). B
 - Constraints: one confirmation for the whole publish is later (F-PUB-9). The design is the first task (spec TECHNICAL 9: "the slice that builds them designs them").
 - Size: one capability across dev and app, ~1,500 lines with tests.
 
-### S403 watane: design of the plan decided whole and of the signed saved configuration (design slice)
-Sketched 2026-12-06 ~15:45 UTC by Deputy Scissors, from the trace (spec #449). A design slice: it fixes two formats that are costly to undo (Door C) before S404 and S405 build on them. Builder Codex, reviewer Claude.
-1. A design under `spec/design/` and a spec patch (FUNCTIONAL and TECHNICAL of the subsystems it touches) for the plan decided whole: how the host forms one plan over a mod and every provider it needs, installs it all or none and names the cause of a failure, and how a mod marks a grant optional in `pkg` (the `mod.toml` and release form, with its compatibility for releases that carry no mark). F-INST-12, F-INST-13, F-INST-16.
-2. The same for the saved configuration: its format (each release, its approved grants, its provider bindings; room for local mods from its first version), its signature by the home's identity, domain-separated from statements and from P17, where it is kept, how a home starts from one, pinned releases, the plan shown for a part that differs or a configuration that does not verify, and the startup check that offers updates. F-CONF-1 to F-CONF-5, F-INST-15.
-3. The design names the attacker for the configuration (a changed file, a file from another identity, a replayed older configuration) and what stops each, against spec TECHNICAL 6's confirmation floor row.
-- Touches: `spec/`, `spec/design/`, and the FUNCTIONAL and TECHNICAL of `pkg`, `host`, `app`, `install`, `log`, `dist` as needed. No code beyond throwaway probes.
-- Constraints: F-INST-14 (the update setting, auditor statements) stays out; the human: "I just want to get something simple working here." F-INST-7 stays as it is. The graph view is a may. The S404 and S405 build slices are sketched when this merges.
-- Size: a design slice (exempt; it settles Door C before code depends on it).
+### S404 watane: the participant decides a plan whole (step 2)
+Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (`spec/design/S403.md`; host 4.2, 4.3, 14; pkg 4.2, 7; app 6.2, 9.4.1) and the trace. Builder Codex (rule 3: S408 Codex, S409 Claude), reviewer Claude.
+1. Alice installs a mod whose providers form a diamond (two providers that both need a third): the app shows one plan with every mod, each provider binding and each grant between them, and asks one question; on yes every mod of the plan is installed with each grant she did not withhold. F-INST-13, APP-F-88, HOST-F-76.
+2. A mod marks a grant optional in its `mod.toml` and its release carries the mark (release v2; a v1 release without marks still installs as before). Withholding a grant that is not optional names each mod in the plan that it may stop; withholding an optional one shows no warning. F-INST-16, APP-F-88.
+3. A plan with conflicting provider bindings, or a provider with no source, is refused before the question, naming the cause. HOST-F-76, F-INST-12.
+4. When a later package of the plan fails to verify after earlier providers were staged, none of the plan is installed and the cause is named; a crash at either side of the catalog generation swap leaves the old or the complete new catalog. The new `generations/`, `staging/` and `catalog.current` paths are in the protected set of a `claude` launch. F-INST-12, HOST-F-77, HOST-F-74.
+5. A plan that changes after Alice confirmed it is not installed under that confirmation.
+- Touches: `pkg/` (mod.toml mark, release v2 encode/decode), `host/` (plan check, staged install, generations and recovery, protected paths), `app/` (the one-plan consent view); their FUNCTIONAL/TECHNICAL only to fix what the build finds. Interfaces: the release format v2 (public, on disk and on the wire: Door C, designed in S403, pkg 7.3 vector) and the app-to-host plan. Security boundary: the confirmation floor (spec TECHNICAL 6; F-AGENT-4): one decision covers the whole plan and nothing beyond it.
+- From watane#455 (S403's cut), this slice takes: P3.8 (pkg spec fixes), P3.9 (host spec fixes), A3.2 (optional: under the catalog mutex, recheck the revision, then rename, host 4.3 step 5; build it if it is cheap now that the swap is touched, else keep it as the recorded accepted risk). Not wanted unless the build shows a need: a host revision accessor or a new error code.
+- Constraints: S402 runs beside it in `pkg/`, `dev/` and `app/` publish paths: edit none of S402's files; if a task's `## Files` must, wait for S402 to merge and merge main. Saved configurations, import and the startup offer are S405. F-INST-14 stays out; F-INST-7 stays as it is. The graph view is a may. Acceptance list: host TECHNICAL "S404 acceptance", app TECHNICAL 9.4.1, pkg TECHNICAL `optional_grants`.
+- Size: one capability across pkg, host and app, well over 1,500 lines with tests.
+
+### S405 watane: start a home from a signed saved configuration (step 3; next in this lane, after S404 merges)
+Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (log 4.4, host 12.1, app 9.4.1 and 9.5, dist 4.1.1). Builds on S404's whole-plan install; hand it out when S404 merges. Builder by rule 3 at hand-out.
+1. Alice saves her installed published mods as a configuration: the app asks once in the consent window, and the file holds each release, its approved grants and its provider bindings, signed by her home's identity in its own domain (not a statement, not P17). F-CONF-1, APP-F-89, LOG-F-27, LOG-F-25.
+2. She starts a new home from that file: the exact pinned releases (not newer ones) are installed with those grants and bindings and no further question, also when the new home follows no channel yet. F-CONF-2, F-CONF-4, DIST-F-63, HOST-F-78.
+3. A changed file, a file signed by another identity, a reserved local entry, or an import into a home that continues (even of her own exact file) gets no reused consent: the app shows a whole plan for it and names each part that differs (a release it cannot fetch or verify, a grant no longer asked or newly asked). F-CONF-3, F-CONF-5, APP-F-89, HOST-F-78.
+4. When the app starts, it checks the followed channels and offers each update it does not install without a question, without changing the saved file. F-INST-15, APP-F-89.
+5. The `configurations/` folder is in the protected set of a `claude` launch; an identity that signed a configuration cannot be deleted. HOST-F-74, LOG-F-25.
+- Touches: `log/` (configuration signing), `dist/` (decode, `fetch_pinned` from a signed base), `host/` (initial import), `app/` (save, import, startup offer). Interfaces: the saved configuration file format v1 (public, on disk: Door C, designed in S403, log 4.4 vector) and the app-to-dist/host import path. Security boundary: the confirmation floor; the attackers are named in `spec/design/S403.md` (changed file, other identity, replayed older file).
+- From watane#455 this slice takes the rest: P3.4, P3.6, P3.7, P3.10, and states what `fetch_pinned` does on a `Behind` channel. Its PR says "Fixes #455".
+- Constraints: local mods in a configuration stay reserved (F-CONF-5's later build). F-INST-14 stays out. Acceptance lists: dist TECHNICAL "S405 acceptance", app TECHNICAL 9.4.1, log `configuration_sign.rs`.
+- Size: one capability across log, dist, host and app, well over 1,500 lines with tests.
 
 ## Suite time
 
@@ -214,6 +229,8 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-28 (Deputy Rock, from Scissors' handover): JF1-1 merged with user-sim `not run (environment)` (watane-factory PLAN; evidence civic-tech-pioneer/watane-factory#7); S165 r3 P3.4 LOG index waived; S166 #114 out of the slice (option B, agentic-harness PLAN). Cut: S164 #106 (needs a macOS probe). Undo: reopen as slices.
 
 - 2026-12-04 Paper: the ids S350 reported as not built or partly pinned (DEV-F-4, -5, -17, -24, -26, INST-F-6, -23, PKG-F-25) stay in their open pin issues #362, #365, #369, which the trace counts as planned; a later watane upkeep slice tests or reports each. #386 holds the S350 r2 polish.
+
+- 2026-12-06 Scissors: S404 and S405 sketched with spec-lint only (0 errors on a74e330d..bcf92b64, the S403 diff), not the full spec-check: S403's spec patch had five Claude review rounds. The trace's new ids (APP-F-88/89, DIST-F-63, HOST-F-74/76/77/78, LOG-F-25/27) are placed in their outcomes. spec-check bcf92b64.
 
 ## Friction
 - 2026-12-05 S390: Codex cloud cannot install GUI system libraries, so a Codex review of a watane app slice cannot run its user-sim; the Claude cloud can. Also: S390 had merge commits of main and was merged with --rebase, not --squash (merge.md step 3).

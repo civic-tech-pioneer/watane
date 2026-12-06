@@ -167,6 +167,8 @@ is the product that answers each confirmation. Ids of `spec/` are cited in
 - **DIST-F-60** dist shall delete an identity only when it signed no statement.
   Traces: F-OWN-3, F-PUB-7.
 
+- **DIST-F-63** dist shall decode a canonical saved configuration and resolve each pin to that exact verified release, using its signed channel base, or name why it cannot. It never substitutes a later release. Traces: F-CONF-3, F-CONF-4.
+
 ## 3. Acceptance scenarios
 
 Each scenario is one test. "Alice" and "Bob" are two homes on one device.
@@ -398,3 +400,6 @@ its own local host.
   of entry 2, then the next statement has seq 3; with another id or seq 1
   it gives `HeadNotStored` and a statement stays `OwnHeadUnconfirmed`.
   (DIST-F-59)
+
+- **A49 Pinned fresh-home fetch.** Given a signed configuration and an unfollowed new home, when `fetch_pinned` reads the signed base, it returns the exact verified release and package, or a named missing or withdrawn difference; a newer release is never substituted. (DIST-F-63)
+- **A50 Signed body.** Given an approved grant subset, when dist signs and reopens the configuration, its exact pins, approved grants and bindings survive; a changed file or foreign signer is refused, and a reserved local entry kind is named. (DIST-F-63)

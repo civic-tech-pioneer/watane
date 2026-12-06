@@ -115,7 +115,9 @@ impl Log {
     pub fn append(&self, kind: &str, body: &[u8]) -> Result<Entry, Error>;
     /// P17: fixed-domain, length-checked message only; durable signed marker (4.4, 5.5).
     pub fn sign_mod_message(&self, asker: &str, purpose: &str, bytes: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>;
-    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or durable P17 marker
+    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or durable P17/configuration marker
+    pub fn sign_configuration(&self, body: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>; // opaque body, dist caller only
+    pub fn verify_configuration(&self, body: &[u8], signature: &[u8; 64], expected: &PublicKey) -> Result<(), Error>;
     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error>;
     pub fn entries(&self, author: &PublicKey, from_seq: u64, limit: usize) -> Result<Vec<Entry>, Error>;
     pub fn head(&self, author: &PublicKey) -> Result<Option<Head>, Error>;
@@ -176,6 +178,12 @@ pub enum Error {
     Kind(String),
     #[error("the body has {0} bytes; the limit is 65536")]
     BodyTooLarge(usize),
+    #[error("configuration body is empty or exceeds 1 MiB")]
+    BadConfigurationBody,
+    #[error("configuration signature does not verify")]
+    BadConfigurationSignature,
+    #[error("configuration signer is not the expected home identity")]
+    ForeignConfiguration,
     #[error("invalid P17 asker, purpose or payload")]
     InvalidModSign,
     #[error("the own identity changed during P17 signing")]
@@ -267,6 +275,15 @@ to back. The container of a published folder is `dist`'s (section 11).
 - **Entry id** = BLAKE3-256 of the whole entry encoding (all 7 items).
 
 P17 has one other fixed domain: signed bytes are ASCII `watane/mod-sign/1` and `00`, then big-endian u16 asker byte length, asker UTF-8 bytes, big-endian u16 purpose byte length, purpose ASCII bytes, big-endian u32 payload byte length, and payload bytes. The asker is the exact installed identity `<publisher>/<slug>` or `local/<slug>` from host transport, under the pkg identity grammar; purpose is 1–64 bytes with host 6.12 grammar; payload is 0–65,536 bytes. `sign_mod_message` accepts these fields, never an arbitrary prebuilt message, and returns a 64-byte pure Ed25519 signature. It checks `expected` against the current identity and refuses a mismatch, unconfirmed restored head, keyless home, or compromised own channel. It signs under the log lock, writes and syncs a durable signed marker in `meta` for that identity before returning a signature. A failed marker write returns an error and no signature to the caller, even if an internal signature was computed. The marker survives reopen, and `has_signed`, `drop_identity` and `restore_identity` treat it like an own head. It is not a channel entry. The app still must obtain a fresh dist confirmation; this fixed-domain log method is not exposed to a mod. The prefix differs from `watane/entry/1\0`, so an entry verifier cannot accept it.
+
+Configuration signatures use pure Ed25519 over ASCII `watane/config/1`, one zero byte and an opaque body of 1..=1,048,576 bytes. `sign_configuration(body, expected)` checks the live identity against `expected`, refuses a keyless home, unconfirmed restored head or compromised own channel, signs under the log lock, and persists the same signed marker used by P17 before returning. `verify_configuration` checks `expected` equals this home's live identity, then verifies the signature over that domain and the exact passed bytes; it does not decode the body or a pkg type. `dist` alone calls these methods for signing after the app's consent-window confirmation (dist 4.1.1); verification requires no confirmation. A malformed body is `BadConfigurationBody`, a wrong `expected` identity `ForeignConfiguration`, and a bad signature `BadConfigurationSignature`. The prefix cannot equal an entry or P17 message.
+
+Configuration domain golden (opaque body `80`, an empty CBOR array only
+for this signature test): with the RFC 8032 test-1 seed below, message hex
+`776174616e652f636f6e6669672f310080` has signature hex
+`127b5c26aa5fb26a6065f0fff015c8f45ecd1e6abb6411fbea61de777d93645235ce894e4366d5382819e51b077b21ec810b0e9323490fb5739f6c067d168904`.
+Computed independently with Python `cryptography` Ed25519; this body is not
+a valid dist configuration and log deliberately does not know that grammar.
 
 P17 golden vector: the RFC 8032 test-1 seed below, asker `local/signer-holder`, purpose `attitudes/vote`, payload ASCII `yes`. Message hex is `776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573`; signature hex is `b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00`. The build test checks these fixed bytes with the independent `ed25519-compact` oracle and strict verification; Node.js `crypto.sign` independently generated the stated signature.
 
@@ -510,7 +527,7 @@ PRAGMA user_version = 1;
 - `entries.raw` is the entry encoding; `author`, `seq` and `id` are copies
   for lookup. `forks.chain` and `forks.other` are the encodings of the two
   entries of the proof.
-- `meta` holds `key = 'unconfirmed'`, `value` = the 32 bytes of an identity restored in this directory whose own head is not confirmed. `key = 'mod-signed'`, `value` = the 32 bytes of the identity that made a P17 signature in this directory: the durable signed marker, written in the same transaction (synchronous FULL) before `sign_mod_message` returns. The local marker is not carried by the identity backup.
+- `meta` holds `key = 'unconfirmed'`, `value` = the 32 bytes of an identity restored in this directory whose own head is not confirmed. `key = 'mod-signed'`, `value` = the 32 bytes of the identity that made a P17 or configuration signature in this directory: the durable signed marker, written in the same transaction (synchronous FULL) before either signing method returns. The local marker is not carried by the identity backup.
 - **Read check.** Each read of a row decodes `raw` with `Entry::decode` and
   checks that the columns equal the decoded author, seq and id. A fork row
   must decode to two entries of its `author` in the relation of `Fork`. A
@@ -618,7 +635,7 @@ follows. Nothing deletes an entry or a proof.
   1. Decode and decrypt (section 4.9) before taking the lock, because
      Argon2id takes about a second. Derive the public key P.
   2. Lock. If P is the current identity: return P, change nothing.
-  3. If the own channel of the current identity has an entry or its P17 signed marker exists:
+  3. If the own channel of the current identity has an entry or its P17/configuration signed marker exists:
      `IdentityInUse`.
   4. In one transaction, write the `meta` row `unconfirmed` = P.
   5. Replace the key file (section 4.7). Once the rename has published the new key, the new
@@ -651,7 +668,7 @@ is a directory without `identity.key`.
   ignored by an open. Then open the store (4.8). No key is created.
 - On a keyless `Log`: `identity()` is `None`; `append`,
   `export_identity`, `restore_identity`, `confirm_own_head` and
-  `drop_identity` are `NoIdentity`; `own_head_confirmed()` is `Ok(true)`
+  `drop_identity` and `sign_configuration` are `NoIdentity`; `own_head_confirmed()` is `Ok(true)`
   (nothing waits for a confirmation); `ingest`, `entries`, `head`,
   `status` and `channels` work as on any `Log`. A `meta` row
   `unconfirmed` is ignored.
@@ -736,7 +753,7 @@ colos file `src/zbase32.rs` does exactly this.
 |---|---|
 | The secret key stays on the device | It is read into `Zeroizing` and a `SigningKey` (zeroized on drop). No API returns it. `Debug` shows only the public key. The only output is the encrypted backup. |
 | Other users cannot read or plant the key | The directory and key must deny other users access. Unix uses mode bits and Windows uses an owner-only DACL. The key must be a regular file with one link and the current user as its owner. Creation checks for an absent key and publishes under the lock (4.7). On Unix every key operation is relative to the checked directory handle, so a swapped parent path redirects none of them; SQLite's open of `channels.db` is by path, and a swap is only detected there (4.8, below). |
-| No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the one fixed P17 mod-sign domain (4.4), whose durable marker prevents key deletion or replacement. The participant approves each P17 call in dist before log signs. |
+| No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the fixed P17 mod-sign and configuration domains (4.4), whose durable marker prevents key deletion or replacement. The participant approves each P17 call and configuration save in the app consent window before dist asks log to sign. |
 | One rule for everyone | `Entry` has no public constructor except `decode` and `append`, and `decode` applies section 4.6 in full. |
 | One byte form, one id | The decoder re-encodes and compares (section 4.6 step 3). |
 | Forks are found and kept | Section 5.2; the fork row is immutable; a compromised channel takes no further entry, and the own channel takes no append. |
@@ -779,7 +796,7 @@ The oracle never calls `watane_log` to compute an expected value.
 - `sign(seed, msg)`: `ed25519-compact`, an Ed25519 implementation
   independent of ed25519-dalek.
 - `blake3`: the `blake3` crate is the hash primitive, not code under test.
-- The golden vectors of sections 4.4 and 4.9, made with Node.js.
+- The entry and backup golden vectors of 4.4 and 4.9 were made with Node.js; the 4.4 configuration signature vector was made with Python `cryptography` Ed25519.
 - `model::Chain`: an in-memory model of section 5.2 written in the test
   (a `BTreeMap<seq, id>`, a head, an optional fork pair), for S28.
 - The RFC 8032 test 1 key pair.
@@ -798,6 +815,7 @@ The oracle never calls `watane_log` to compute an expected value.
 | `corrupt.rs` | S26 | the test drops the update trigger with its own `rusqlite::Connection`, flips one byte of `raw`, and expects `CorruptStore` on `head`, `entries` and `status` | the test's own SQL |
 | `backup.rs` | S7–S13 | golden vector restores to the RFC 8032 key; export then restore gives the same key; the export decrypts with `argon2` + `chacha20poly1305` called directly in the test; NFC; bounds refused fast (< 50 ms); `IdentityInUse` | golden vector; direct crate calls |
 | `restore_head.rs` | S14 | `OwnHeadUnconfirmed`, ingest of the own entries, confirm, next append at seq 3 with prev = id of entry 2 | entries made by a first `Log` in another directory |
+| `configuration_sign.rs` (S405) | S34, S35 | 4.4 vector, flipped signature, foreign expected key, size bounds, keyless refusal and durable `IdentityInUse` after reopen | independent Python `cryptography` vector; `ed25519-compact` verify |
 | `keyless.rs` (L6) | S29–S33 | no key file after `open_keyless`; `HasIdentity` leaves the key file byte-equal; each signing path `NoIdentity`; ingest and reads as on a keyed `Log`; `drop_identity` removes the file and refuses with an entry; `channels` | entries built by hand and signed with `ed25519-compact`; `std::fs` |
 | `concurrency.rs` | S27 | two `Log`s on one directory, two threads, 50 appends each; then seq 0..99 and every prev link | `cbor::` re-check of each prev with `blake3` |
 | `model.rs` | S28 | proptest: random batches of valid, duplicate, gapped and forked entries of 2 authors | `model::Chain` |

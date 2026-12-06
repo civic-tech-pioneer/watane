@@ -9,6 +9,9 @@ are cited elsewhere and defined only here.
 
 Stage 1 of section 11 is built (S50b-1: `install.sh` and `tests/it/script.rs`); `NOTES.md` records where the build differed from the first draft.
 
+A saved configuration belongs to the home, app and dist contracts; the OS
+installer does not read it or grant consent (F-CONF-2; app 9.4.1).
+
 ## 1. What `install` owns
 
 | Item | Value |
