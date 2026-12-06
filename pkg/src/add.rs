@@ -179,21 +179,25 @@ pub fn add_provider(
             let source = listed_files(source_root, &relative)?;
             // A copy the consumer does not depend on itself is refreshed; one it names is refused.
             let named = name.parse::<Slug>().is_ok_and(|s| deps.get(&s).is_some());
-            let same = match directory(dir, &relative) {
-                Ok(None) => false,
-                Ok(Some(_)) => files(dir, &relative)? == source,
-                Err(_) if !named => false,
-                Err(e) => return Err(e),
+            // An unnamed copy that cannot be read (a link at or inside it) is replaced as well.
+            let existing = match directory(dir, &relative) {
+                Ok(None) => None,
+                Ok(Some(_)) => Some(files(dir, &relative)),
+                Err(e) => Some(Err(e)),
             };
-            if !same && named && directory(dir, &relative)?.is_some() {
-                return Err(invalid(
-                    Rule::Provider,
-                    &relative,
-                    "provider dependency differs",
-                ));
-            }
-            if !same {
-                copies.insert(name.into_owned(), source);
+            match existing {
+                Some(Ok(files)) if files == source => {}
+                Some(Ok(_)) if named => {
+                    return Err(invalid(
+                        Rule::Provider,
+                        &relative,
+                        "provider dependency differs",
+                    ));
+                }
+                Some(Err(e)) if named => return Err(e),
+                _ => {
+                    copies.insert(name.into_owned(), source);
+                }
             }
         }
     }

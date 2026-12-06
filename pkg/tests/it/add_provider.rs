@@ -94,6 +94,7 @@ fn ac2_s402_fix2_unnamed_differing_copy_is_replaced() {
     fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
     fs::write(c.path().join("wit/deps/watane-host/host.wit"), "different").unwrap();
     fs::write(c.path().join("wit/deps/watane-host/stale.wit"), "stale").unwrap();
+    fs::write(c.path().join("deps.json"), r#"{"mods:other":null}"#).unwrap();
     add_provider(c.path(), &m, None).unwrap();
     assert_eq!(
         snapshot(&c.path().join("wit/deps/watane-host")),
@@ -101,7 +102,7 @@ fn ac2_s402_fix2_unnamed_differing_copy_is_replaced() {
     );
     assert_eq!(
         fs::read_to_string(c.path().join("deps.json")).unwrap(),
-        "{\n  \"mods:reading-list\": null\n}\n"
+        "{\n  \"mods:other\": null,\n  \"mods:reading-list\": null\n}\n"
     );
 }
 #[cfg(unix)]
@@ -179,4 +180,24 @@ fn linked_destination_is_refused() {
     assert_eq!(v[0].file, "wit/deps/reading-list");
     assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
     assert!(!c.path().join("deps.json").exists());
+}
+#[cfg(unix)]
+#[test]
+fn ac4_s402_fix2_link_inside_unnamed_copy_is_unlinked_not_followed() {
+    let (p, c, m) = setup();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("keep.wit"), "keep").unwrap();
+    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+    std::os::unix::fs::symlink(
+        outside.path().join("keep.wit"),
+        c.path().join("wit/deps/watane-host/host.wit"),
+    )
+    .unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/watane-host")),
+        snapshot(&p.path().join("wit/deps/watane-host"))
+    );
+    assert_eq!(snapshot(outside.path()).len(), 1);
+    assert_eq!(fs::read(outside.path().join("keep.wit")).unwrap(), b"keep");
 }
