@@ -133,3 +133,7 @@ directory.
 
 - **S34** (LOG-F-27) Given the RFC 8032 seed, signing the 4.4 configuration vector gives its stated bytes; flipping one bit of body or signature refuses verification, and a foreign expected identity is named.
 - **S35** (LOG-F-27) Given an empty or over-1-MiB body or a keyless home, signing refuses. After a successful configuration signature, `drop_identity` and replacing that identity refuse `IdentityInUse` after reopen.
+
+### Reserved release (S425)
+
+- **S36** (LOG-F-28) Given a disposable seed, its expected public key and a verified predecessor, signing the same reserved `release` twice gives the same canonical bytes. The independent entry oracle verifies author, kind, sequence, predecessor, timestamp and body. A substituted key, sequence or predecessor is refused without signed bytes or a file change.
