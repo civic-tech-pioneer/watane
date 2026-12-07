@@ -49,6 +49,15 @@ install/
 `host` (`watane`), `dev` (`watane-dev`, its allowlist vendor folder),
 `node` (`watane-node`) and `app` (the app).
 
+For release-managed maker projects (dev 10.3.1), the distribution includes
+dist's `watane-fetch` under `<prefix>/share/watane-dev/bin/`. The matching
+maker bundle covers it in the release archive checksum and installer
+receipt, and supports an exact-version, app-free extraction for CI. Dev
+finds the helper relative to its own executable. It uses the same
+path, ownership, staging and upgrade rules as the other installed files.
+
+Realises: F-BUILD-5, INST-F-2.
+
 ## 2. Where things are
 
 The paths are fixed (the human's decision, 2026-11-18); a test moves them by moving `HOME`. `~` is `$HOME`.

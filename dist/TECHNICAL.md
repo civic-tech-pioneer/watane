@@ -929,7 +929,7 @@ and no `Confirm`. See 5.12.
 
 `Confirm` cannot call another signing method of this `Dist` during step 3 (the mutex is held), as in 5.1.1. `has_signed` is true afterwards. `verify_configuration`, `decode_configuration` and `pin_for` never ask.
 
-### 5.2 Sign and append (the only path to `Log::append`)
+### 5.2 Sign and append from the app (the only path to `Log::append`)
 
 `own.rs::sign_and_append(guard, kind, body)`, where `guard` is the
 `MutexGuard` of the own-channel mutex. The caller took it before its own
@@ -971,6 +971,39 @@ and `check_component`. The folder is removed when the `TempDir` drops.
    file when this call created it.
 7. Return `Published`, with `link = own_link(Some(slug))` when the site
    URL is set.
+
+#### 5.2.1 Authorize and sign an unattended release (S425)
+
+Realises: F-PUB-10, F-AGENT-4, DIST-F-5, DIST-F-10.
+
+The controller supplies a verified authoritative channel head, a durable
+reservation for the next entry, the immutable staged package and the
+participant-provisioned seed to the isolated release signer. Dist runs
+the package/body checks and version uniqueness rules of 5.2. It also checks
+exact provider release availability and live foreign listings before
+reserving. A key mismatch, missing provider listing, withdrawn provider,
+compromised channel or an unconfirmed enrollment head stops before signing.
+The signer uses only log 4.4.1 to make the reserved `release` entry. It
+has no app confirmation stub, arbitrary body signing or key output.
+
+The controller journals the source revision, exact package and entry body,
+fixed time, sequence, prior entry id, request id and site destination in a
+single durable reservation on the protected state branch. Only a verified,
+fast-forward transition from the expected prior state can reserve or commit
+the entry. Resume uses that same reservation. A committed entry needs no
+new signature. Export through 5.3 and verify the site through 5.7.1.
+A stale Pages head supplies no signing input. A conflicting or unexpectedly
+advanced site head blocks signing pending reconciliation.
+
+For an enrolled channel, only the current writer may append. The workflow
+holds its writer mode until the participant pauses and drains it and the
+controller verifies or completes any pending reservation. A durable handoff
+fences the workflow and grants the app the exclusive writer slot at an
+exact verified head. Appends use 5.2 with the app confirmation floor. The
+app irrevocably closes its slot under its own append mutex and returns the
+complete signed continuation for verified commit by the controller before
+unattended mode can resume. A missing or ambiguous handoff freezes the
+channel writer. [S425 handoff and recovery](../spec/design/S425.md#one-writer-and-durable-resume)
 
 ### 5.3 Export
 
@@ -1110,6 +1143,34 @@ a new or unknown base as in 5.9. If the base cannot be learned, refresh
 the existing channel. A `Failed` refresh can still use the stored channel,
 and `checked_at` shows its age. Then call `latest(slug)` (`NoRelease`)
 and `fetch(&info.reference)`.
+
+#### 5.7.1 Exact keyless reads for makers (S425)
+
+Realises: F-BUILD-5, DIST-F-31, DIST-F-34, DIST-F-50.
+
+`watane-fetch` is a one-shot tool of dist for dev. It opens a dedicated
+`open_keyless` cache (5.12) with no access to the participant home, no
+listener and no signing, installation or approval operation. For each exact
+`ReleaseRef` dev gives the channel link, which has to name the same key,
+and the expected entry id and package id when already pinned. The tool
+reports the verified reference, entry, package id and cached package, the
+verified provider hints and the channel head it checked. Direct links and
+provider hints use the guarded listed read rules of 4.5 and 5.11. The helper
+shares the exact-read and package verifier with 5.7 and the app. It verifies
+the signed chain, publisher, exact release and entry, BLAKE3 package id,
+package format and release/package agreement. It refuses to give an input
+if the channel is compromised or the release is withdrawn.
+
+Offline reads perform no request and use verified stored channel evidence
+and package bytes. Cache reads recheck the selected evidence and bytes.
+Online preparation attempts to refresh the pinned base before reusing a
+package. Only an unavailable or behind web host can fall back to valid
+cached evidence, with the held head and freshness reported. A verification
+failure refuses the input in either mode.
+Offline and fallback reads cannot promise discovery of a new withdrawal.
+Release completion uses online verification at the chosen site, requiring
+that the site itself serves the signed entries and expected package bytes.
+This mode requests the package even on a cache hit and forbids fallback.
 
 ### 5.8 Updates and withdrawals as the follower sees them
 
@@ -1544,7 +1605,7 @@ sets the site URL again.
 
 | Property | Enforcement | Test |
 |---|---|---|
-| No signature without a confirmation (F-AGENT-4, W13) | `sign_and_append` is the only caller of `append`; it calls `confirm` first | A2, `own_refuse_*` |
+| App signatures need confirmation. Unattended signing is release-only (F-AGENT-4, W13) | `sign_and_append` calls `confirm` before `append`. The enrolled release signer uses 5.2.1 and log 4.4.1 under the writer reservation | A2, `own_refuse_*`, S425 build acceptance |
 | What is shown is what is signed | the request is decoded from the body bytes that are then appended; the own lock is held from confirm to append | A3 |
 | A web host cannot forge | `log` decodes and verifies each entry; the key comes from the link; the seq must match the file name; packages by BLAKE3 against the signed release | A11, A12, A13 |
 | A web host cannot swap the channel | the link pins the key; `follows.json` is keyed by the key; a new base never changes the key | A13 |
@@ -1553,7 +1614,7 @@ sets the site URL again.
 | Bounded reads | body limits, whole-request timeouts, at most `max_entries_per_read` files per read, at most 5 redirects | A17, `http_*` |
 | No path from remote data to a local path | local paths are built from a seq (u64) and a hash that dist computed or read from a verified release; never from a URL or a name; `unpack` writes only below a new temp folder (pkg 6.4) | `site_*` review |
 | The site folder holds only public data | export writes only own entries and own packages, only under `head`, `entries/`, `packages/` | A6 |
-| Private data stays private | `<home>/dist/` is 0700; the secret key never leaves `log` except in an encrypted backup | `open_modes` |
+| Private data stays private | `<home>/dist/` is 0700; ordinary backup exports are encrypted. The participant provisions the S425 release secret directly | `open_modes` |
 | One writer per home | `File::try_lock` on `<home>/dist/lock` | `open_twice_is_locked` |
 | Untrusted text cannot steer a terminal | errors print URLs, paths, names and host causes escaped and unquoted | `error_text_escapes_controls` |
 | An index cannot vouch for bytes or versions (F-FIND-4) | a `list` names a mod, never a version or a package id; a hit's release comes only from the publisher's verified channel; a channel read through a listing is checked against the key in the listing | A23 |
@@ -1794,7 +1855,7 @@ are `list` and `include` statements of 4.1.
 | Q4 | F-PUB-6 | "keeps a followed channel up to date" has no trigger: static files cannot push. | `dist` has no timer. The app calls `refresh` at start, every 10 minutes, and on request (APP-F-36). |
 | Q5 | F-PUB-2, F-PUB-5 | Whether the bytes of a withdrawn version stay published. | The statement stays forever, the built-in `site/` removes withdrawn package files (DD-12), and external exports retain them for the maker to remove from the host if needed. |
 | Q6 | W15 | The body of `profile` is not specified. | Name only (4.1). The key is the identity; the name is a claim the app shows beside the fingerprint. |
-| Q7 | F-PUB-1, F-PUB-7 | One identity on two devices forks its channel. | The first version supports one device per identity. Document it in spec §6 "Not protected". |
+| Q7 | F-PUB-1, F-PUB-7 | One identity on two devices forks its channel. | One device writes at a time. S425 adds an exclusive handoff between the app and the enrolled release workflow (5.2.1). |
 | Q8 | TECHNICAL §2 | `app` depends on `host` and `dist` only, but the backup (F-APP-6) is `log`'s. | `dist` passes `backup`, `restore` and `confirm_own` through; only `dist` opens `<home>/log/`. Say so in §2. |
 | Q9 | spec/ (none) | spec/ sets no limit on the size of a package; `pkg` drafts 64 MiB. | 64 MiB everywhere: `pkg` refuses at pack and decode, `dist` at publish and as the body limit of a fetch. Name it in spec §3. |
 | Q11 | spec TECHNICAL §9, W15 | The four open points of step 4 (S26). | Decided in 4.1, 5.9, 5.10 and DD-18 to DD-24; spec W20 to W23 name them. |

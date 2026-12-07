@@ -11,7 +11,7 @@ test; `TECHNICAL.md` section 15 names its oracle.
 - **DEV-F-2** dev shall give each error a stable code, a message, the file and line where the error has one, and a fix where dev knows one. Traces: F-MAKE-5, F-QUAL-3.
 - **DEV-F-3** When a command fails, dev shall exit with the status of the class of its first error: 1 for the mod, 2 for the use of the command, 3 for the environment, 4 for a refusal by the host or the participant, 5 for an internal error. Traces: F-MAKE-5.
 - **DEV-F-4** dev shall hold no key, need no account, sign nothing and approve nothing. `publish --push` (step 6) uses the maker's own login of the GitHub CLI; dev holds no token of it. Traces: F-MAKE-6, F-AGENT-4, F-PUB-8.
-- **DEV-F-5** dev shall open no network connection, except HTTP to `localhost`, on the port that a host of watane names in its own files. In step 6, the maker's own `git` and `gh`, which dev runs, connect to the maker's code host. Traces: F-QUAL-1, F-MAKE-6, F-PUB-8.
+- **DEV-F-5** dev shall open no network connection, except HTTP to `localhost`, on the port that a host of watane names in its own files. DEV-F-56 delegates public reads to the keyless dist helper. In step 6, the maker's own `git` and `gh`, which dev runs, connect to the maker's code host. Traces: F-QUAL-1, F-MAKE-6, F-PUB-8.
 
 ## 2. Make (step 1)
 
@@ -71,6 +71,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 
 - **DEV-F-35** When the maker runs `publish`, dev shall test the mod, pack it with its source unless the maker gives `--no-source`, send it to the running home host, and report the release or the refusal. Traces: F-PUB-2, F-PUB-4, F-AGENT-4, J3.
 - **DEV-F-54** (replaces DEV-F-36) When the mod depends on a local provider with no release, `publish` shall publish that provider first, and each of its own local providers before it, in one request, confirmed as F-PUB-9 says. If a provider with no release has no folder that dev knows, then `publish` shall fail before it sends anything, and name the provider. Traces: F-PUB-2.
+- **DEV-F-55** `release` dispatches the participant-authorized release workflow for an exact source commit and mod version, reports the request and its public result, and can resume the same request. The workflow uses the release-only signer and refuses to sign a consumer until its pinned providers are public and verified. Traces: F-PUB-10, F-PUB-8, F-PUB-9, F-AGENT-4, DEV-F-4.
 
 ## 5. Find and build on (steps 4 and 5)
 
@@ -80,6 +81,8 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 - **DEV-F-40** (step 5) If the release of `new --from` holds no source, then dev shall refuse it and write nothing. Traces: F-BUILD-1, F-PUB-4.
 - **DEV-F-41** (step 5) When a mod depends on a published provider, `test` shall need no network, and `serve` shall install the kept package of that provider in the preview. Traces: F-BUILD-2, F-MAKE-4, J5.
 - **DEV-F-42** (step 5) When `publish` succeeds and the app could not list a provider of another publisher in the own index, dev shall warn and say why it matters. Traces: F-BUILD-2, W25.
+
+- **DEV-F-56** A release-managed project pins exact provider releases and its Watane distribution. The keyless dist helper verifies them without the app. Preparation, dependency verification, updates, builds and tests work offline with their verified local inputs. They report the required input when it is absent. Only an explicit online read fetches remote channel entries or packages. `deps update` changes only explicitly selected inputs and the affected graph, and reports what changed. Traces: F-BUILD-5, F-QUAL-1, DEV-F-4, DEV-F-5.
 
 ## 5a. Share on GitHub (step 6)
 

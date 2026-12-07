@@ -1414,6 +1414,20 @@ release is signed; it is in `stopped`, not in `published`.
 A second machine that follows the channel installs the last release and gets its
 providers from the same channel, since each names the own key (dist 5.11).
 
+### 8.1.3 App publication on an enrolled channel (S425)
+
+Realises: F-PUB-10, F-AGENT-4.
+
+For an enrolled own channel, app publication and every app channel
+statement require a current exclusive app writer slot from dist 5.2.1.
+Import and verify the exact head at handoff. Recheck the holder before
+appending under the own mutex. When the workflow has the slot, show the
+handoff required before attempting a statement. While the app has the
+slot, each release, listing, withdrawal or other statement goes through
+its ordinary app confirmation. Return the complete signed continuation
+on handoff and stop using the slot before the workflow can resume.
+Configuration and P17 signatures still use their own app paths.
+
 ### 8.2 `POST /api/search` (step 4)
 
 Request: `Content-Type: application/json`,

@@ -454,6 +454,21 @@ comment or a nested package cannot change it. It is `None` when the folder is ab
 parse, or declares another package than `mods:<slug>`. It does not read the consumer's world, so
 it works when a stale copy makes `Mod::read` fail (dev 9.7.1 step 2, `publish.provider_version`).
 
+#### 4.8.1 Materialized release inputs (S425)
+
+Realises: F-BUILD-5.
+
+Dev passes a staging directory with `deps.json` and `wit/deps/` in the
+layout of 4.1 to pkg. Pkg obtains each provider's WIT package from its
+verified mod folder using the 4.7 and 4.8 path and parse rules. It checks
+embedded mod dependency snapshots against the verified selected WIT,
+checks the staged world against the distribution's host WIT, and refuses
+conflicting bytes in one WIT slot. Dist establishes the verification of
+provider artifacts. Pkg owns parsing, validation and packing the staged
+folder. The dev lock is a maker file. Packages carry the materialized WIT
+and `deps.json` so the wire format, release body and installed-reader
+contract remain as in sections 6 and 7.
+
 ### 4.9 `Mod::check_component`
 
 Needed only when the mod has a logic part; otherwise it returns `Ok`.

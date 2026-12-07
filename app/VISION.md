@@ -12,7 +12,7 @@ participant's home in one process and answers their confirmations there.
 | Goal | How `app` serves it |
 |---|---|
 | V1 Own environment | The launcher starts empty and shows only what the participant added. |
-| V5 Safe by default | The consent view is the only path to an install, a grant or a signature (F-AGENT-4). Mod views reach no app command. |
+| V5 Safe by default | In the app the consent view is the only path to an install, a grant or a signature (F-AGENT-4). Mod views reach no app command. |
 | V4 No center | The app creates the identity on the device, with no server. It publishes to a folder, not to a service. |
 | V2 Stigmergy | The app installs the mods of others from a link and shows where each mod came from. |
 | V6 Chosen trust | The app shows the publisher and the verification result of each mod. The participant decides. |
