@@ -72,6 +72,12 @@ impl Carol {
     }
 }
 
+fn epoch_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as u64
+}
 fn start(home: &Path) -> App {
     let app = App::start(home, ENV);
     until(&app, "main", "document.body.dataset.ready === 'true'");
@@ -167,6 +173,7 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
     consent(&a);
     until(&a, "consent", "document.body.dataset.ready === 'true'");
     let text = consent_text(&a);
+    let saving_ms = epoch_ms();
     let fingerprint = invoke(&a, "status", json!({}))["identity"]["fingerprint"]
         .as_str()
         .unwrap()
@@ -186,6 +193,14 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
     ] {
         assert!(text.contains(value), "{value} in {text}");
     }
+    // The connection names the provider's own release, not another installed mod.
+    assert_eq!(
+        a.eval(
+            "consent",
+            "(l => l.length > 0 && l.every(p => p.textContent.includes('/ratings@0.1.0 by')))([...document.querySelectorAll('p')].filter(p => p.textContent.startsWith('stats needs')))"
+        ),
+        json!(true)
+    );
     let digest = text.split("BLAKE3: ").nth(1).unwrap();
     assert!(
         digest[..64].bytes().all(|b| b.is_ascii_hexdigit()),
@@ -253,6 +268,12 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
     let own = dist(a_home.path());
     let verified = own.verify_configuration(&bytes).unwrap();
     assert_eq!(verified.body.entries.len(), 3);
+    // The creation time is the save's own clock time.
+    assert!(
+        (saving_ms.saturating_sub(60_000)..=epoch_ms()).contains(&verified.body.created_ms),
+        "{}",
+        verified.body.created_ms
+    );
     assert_eq!(verified.file, bytes);
     drop(own);
 
