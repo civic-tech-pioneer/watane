@@ -1641,9 +1641,11 @@ shown and explicitly accepted. Import never removes an existing mod
 implicitly. A changed,
 foreign or unsigned file has no consent authority anywhere. Missing or
 withdrawn pins are shown as disabled differences; the participant may
-cancel or pick a verified replacement through 9.7 and confirm the rebuilt
-whole plan. The 9.7 pick replaces a pin that another plan entry needs as
-its provider; a pin nothing needs has no pick and is only shown. A file
+cancel or, for a provider pin, pick a verified replacement through 9.7 and
+confirm the rebuilt whole plan. The 9.7 pick replaces a pin that another
+plan entry needs as its provider; a top-level pin (one nothing needs) has
+no pick and is shown with its cause and a cancel choice only. Replacing a
+withdrawn top-level release is not built yet (watane#477). A file
 whose every pin is unavailable still opens whole-plan consent, with no
 mod and each disabled difference; Deny changes nothing. Only a file that
 lists no mods gives the `configuration` error. After success, the app calls `dist.follow_derived` for every
@@ -2043,7 +2045,7 @@ A release build never reads the variable.
 
 ## 11. Test plan
 
-S404/S405 acceptance (`tests/it/configuration.rs`): complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate, Deny writes nothing, and a local mod or a pin dist cannot make is named (AC1, AC2). An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a disabled difference and a replacement pick sends the whole plan through consent (AC6); a flipped signature, another identity and a local entry get no reused consent (AC5); startup offers newer releases without changing the saved file. Tests use fake channels.
+S404/S405 acceptance (`tests/it/configuration.rs`): complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate, Deny writes nothing, and a local mod or a pin dist cannot make is named (AC1, AC2). An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a disabled difference with its cause, a provider's replacement pick sends the whole plan through consent, and a sole top-level pin offers only cancel (AC6; top-level replacement is watane#477); a flipped signature, another identity and a local entry get no reused consent (AC5); startup offers newer releases without changing the saved file. Tests use fake channels.
 
 
 
