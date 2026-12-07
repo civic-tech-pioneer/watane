@@ -23,9 +23,15 @@ fn nothing_outlives(rebuild: bool) {
         MemHoldings::custom(Default::default(), None, true),
         Some(quick()),
     );
-    // The test waits for a completed handshake below. A one-second dial budget
-    // can expire before the remote accept task is scheduled on a loaded runner.
-    let b = node(MemHoldings::empty(), Some(Limits::default()));
+    // b's call outlasts the test: only net off can end it in time
+    let b = node(
+        MemHoldings::empty(),
+        Some(Limits {
+            deadline: Duration::from_secs(30),
+            connect_timeout: Duration::from_secs(30),
+            ..Limits::default()
+        }),
+    );
     pair_into(&a, &b, Role::Full);
     let seed: [u8; 32] = std::fs::read(a.dir.path().join("net/node.key"))
         .unwrap()
@@ -64,11 +70,6 @@ fn nothing_outlives(rebuild: bool) {
         (ep, addr)
     });
     b.net.add_addrs(&node_key_of_seed(seed), &[real]);
-    b.net.hello(&node_key_of_seed(seed)).unwrap_err();
-    assert!(
-        wait_for(5, || !held.lock().unwrap().is_empty()),
-        "the dial never reached a"
-    );
     let live = || {
         held.lock()
             .unwrap()
@@ -76,16 +77,23 @@ fn nothing_outlives(rebuild: bool) {
             .filter(|c| c.close_reason().is_none())
             .count()
     };
+    // a takes b's connection and never answers; net turns off while
+    // the connection is open at a
+    let caller = b.net.clone();
+    let call = std::thread::spawn(move || caller.hello(&node_key_of_seed(seed)));
+    assert!(wait_for(10, || live() > 0), "the dial never reached a");
     if rebuild {
         b.net.set_options(Options::default()).unwrap();
     } else {
         b.net.close();
     }
+    // long before the call's deadline: net off closed them
     assert!(
         wait_for(5, || live() == 0),
         "{} connections under b's key are still open",
         live()
     );
+    call.join().unwrap().unwrap_err();
     rt.block_on(ep.close());
 }
 
