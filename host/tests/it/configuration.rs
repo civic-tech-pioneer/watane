@@ -420,3 +420,39 @@ fn ac4_a_withheld_grant_of_another_interface_version_is_refused() {
     assert!(rig.host.mods().is_empty());
     assert!(rig.fake.initials.lock().unwrap().is_empty());
 }
+
+/// A `Confirm` that keeps the default `initial_configuration`.
+struct Plain(Arc<Fake>);
+impl Confirm for Plain {
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        self.0.installs.lock().unwrap().push(request);
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
+    }
+}
+
+#[test]
+// HOST-F-78 (part): checks an app that does not answer the one-shot question gets `Confirm::install` in a fresh home; not an answer of false, which a sibling checks.
+fn ac3_the_default_one_shot_answer_is_no() {
+    let fake = Fake::new(Armed::No, true);
+    let dir = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(Plain(Arc::clone(&fake)));
+    let host = Host::open(dir.path(), Mode::Home { app: Some(app) }, Limits::default()).unwrap();
+    let rig = Rig {
+        dir,
+        host,
+        fake,
+        rt: tokio::runtime::Runtime::new().unwrap(),
+    };
+    let pair = release(&rig, "counter", "a");
+    let plan = plan_of(&rig, &pair);
+    rig.rt
+        .block_on(rig.host.install_initial_configuration(plan, vec![]))
+        .unwrap();
+    assert_eq!(rig.fake.installs.lock().unwrap().len(), 1);
+}
