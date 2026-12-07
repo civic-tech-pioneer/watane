@@ -28,6 +28,14 @@ Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (log 4.4
 - Constraints: local mods in a configuration stay reserved (F-CONF-5's later build). F-INST-14 stays out. Acceptance lists: dist TECHNICAL "S405 acceptance", app TECHNICAL 9.4.1, log `configuration_sign.rs`.
 - Size: one capability across log, dist, host and app, well over 1,500 lines with tests.
 
+### S416 watane: guard: three flaky tests and a stale digest (#459, #427, #446, #469)
+Sketched 2026-12-07 ~02:00 UTC by Deputy Paper. Guard lane (the plan allows guards while main-line work is open): each flake reruns a slice's CI. Smaller than the size rule: a guard. Builder Codex, reviewer Claude.
+1. #459 `claude::s100_fix4_ac5_no_answered_is_pushed_when_the_answer_cannot_be_written`, #427 `consent::ac8_sessions_belong_to_the_origin_client_that_ran_them` and #446 `tokens::s11_a_toolset_names_its_calls_by_mcp_tool_name_and_can_be_removed_app_f_25` each pass 50 runs in a row on Linux with `--test-threads` at the CI value, and on each OS in CI; the PR names the race found in each and how the fix removes it (never a longer timeout alone, never a retry).
+2. A test that guards a real behaviour keeps guarding it: the fix changes the test's waiting or the code's race, not what the test checks.
+3. #469: the ignored `agent::ac5_s63b` passes when run; its package digest is derived from the fixture, not a literal, so a fixture change cannot make it stale again.
+- Touches: `host/tests/it/claude.rs`, `host/tests/it/consent.rs`, `app/tests/it/tokens.rs`, `app/tests/it/agent.rs`, and src of host or app only where a race is in it. Not `tests/it/main.rs`, `log/`, `dist/`, nor any file on `slice/S405` (S405 builds in host and app now): a flake whose cause is in such a file is reported in the PR, not fixed. No interfaces change.
+- Constraints: `Fixes #459`, `Fixes #427`, `Fixes #446`, `Fixes #469`.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
