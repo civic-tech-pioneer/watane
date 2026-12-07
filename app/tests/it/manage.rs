@@ -774,6 +774,7 @@ fn adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent(
     outcome(&app, "approved");
 
     let publisher = f.ivy.identity().unwrap().to_string();
+    let first_request = app.eval(DESK, "document.querySelector('#request-id').value");
     invoke(&app, "channel_unfollow", json!({"channel":publisher}));
     app.eval(
         DESK,
@@ -781,8 +782,27 @@ fn adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent(
     );
     f.ask_install(&app);
     assert!(consent_text(&app).contains(&format!("Desk asks to read {}", f.link)));
+    // The Desk fixture refreshes #result asynchronously after a request. Its
+    // earlier refresh can write "approved" after the next click clears it, so
+    // that text alone does not prove this request has finished (#472).
+    until(
+        &app,
+        DESK,
+        &format!(
+            "document.querySelector('#request-id').value !== {}",
+            first_request
+        ),
+    );
+    app.eval(
+        DESK,
+        "window.s419Request = document.querySelector('#request-id').value; window.s419State = null; window.s419Polling = false; null",
+    );
     approve(&app);
-    outcome(&app, "approved");
+    until(
+        &app,
+        DESK,
+        "window.s419State === 'approved' || (window.s419Polling || (window.s419Polling = true, watane.call('api.request', {id: window.s419Request}).then(value => { window.s419State = value.ok; window.s419Polling = false; })), false)",
+    );
     no_window(&app, "consent");
 
     let channels = invoke(&app, "channels_list", json!({}));
