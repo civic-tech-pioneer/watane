@@ -19,7 +19,7 @@ function readRefresh() {
   return refresh().catch(e => { throw taggedError(e, id); });
 }
 async function action(cmd, args = {}) {
-  const installing = ['install_link', 'install_folders', 'install_paths', 'install_release'].includes(cmd);
+  const installing = ['install_link', 'install_folders', 'install_paths', 'install_release', 'configuration_import'].includes(cmd);
   const before = new Set(currentMods.map(mod => mod.local));
   if (installing) dismissInstalled();
   const result = await runAction(() => call(cmd, args));
@@ -631,6 +631,22 @@ $('#identity-backup').onclick = async () => {
 $('#identity-restore').onclick = async () => {
   try { await action('identity_restore', {passphrase: $('#passphrase').value}); } catch (e) { showError(e); }
   finally { $('#passphrase').value = ''; $('#passphrase-repeat').value = ''; }
+};
+function configurationNote(text) { $('#configuration-note').textContent = text; }
+$('#configuration-save').onclick = async () => {
+  errors.begin(); configurationNote('');
+  try {
+    const result = await action('configuration_save');
+    configurationNote(result ? `Saved to ${result.path}` : 'Nothing was saved.');
+  } catch (e) { showError(e); }
+};
+$('#configuration-import').onclick = async () => {
+  errors.begin(); configurationNote('');
+  try {
+    const result = await action('configuration_import', {path: null});
+    const lines = [result.declined ? result.declined : `Installed ${result.installed.length} mod${result.installed.length === 1 ? '' : 's'}.`, ...(result.notice ? [result.notice] : []), ...result.differences];
+    configurationNote(lines.join(' '));
+  } catch (e) { showError(e); }
 };
 $('#confirm-identity').onclick = () => {
   errors.begin();

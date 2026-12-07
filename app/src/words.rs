@@ -10,6 +10,8 @@ pub struct Parties {
     pub(crate) channels: crate::core::ChannelMemo,
     names: std::sync::RwLock<BTreeMap<String, String>>,
     own: std::sync::RwLock<Option<String>>,
+    /// The one-shot state of saving and importing a configuration (9.4.1), shared by the adapters.
+    pub(crate) config: crate::configuration::Pending,
 }
 impl std::fmt::Debug for Parties {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -529,6 +531,51 @@ pub(crate) fn bad_note(cause: &str) -> String {
         "Give a note of at most 280 characters.".into()
     } else {
         format!("This note cannot be used: {cause}.")
+    }
+}
+
+/// The named reason a saved configuration file has no consent authority (9.4.1). `signer` is the
+/// label of the identity the file names, when its body decoded.
+pub(crate) fn config_error(error: &watane_dist::ConfigError, signer: Option<&str>) -> String {
+    use watane_dist::ConfigError;
+    match error {
+        ConfigError::Malformed => {
+            "This file is malformed: it is not a saved configuration this version can read.".into()
+        }
+        ConfigError::NotCanonical => {
+            "This file is malformed: it is not in the canonical form of a saved configuration."
+                .into()
+        }
+        ConfigError::BadSignature => {
+            "This file has a bad signature: it was changed after it was signed, or it is not signed."
+                .into()
+        }
+        ConfigError::ForeignIdentity => format!(
+            "This file was signed by another identity{}, not by this home's. Its approvals cannot be reused here. To use them, restore the identity that signed it first (Settings, Back up or restore identity).",
+            signer.map(|s| format!(" ({s})")).unwrap_or_default()
+        ),
+        ConfigError::UnsupportedEntryKind(kind) => format!(
+            "This file holds an entry of kind {kind}, such as a local mod, which this version cannot install."
+        ),
+    }
+}
+/// A pinned release the file names that could not be fetched, as a disabled difference.
+pub(crate) fn pin_cause(difference: &watane_dist::PinDifference) -> (String, String) {
+    use watane_dist::PinDifference as P;
+    match difference {
+        P::Missing { pin, cause } => (pin.release.to_string(), format!("not found: {cause}")),
+        P::Withdrawn { pin, reason } => (
+            pin.release.to_string(),
+            format!("withdrawn by its publisher: {reason}"),
+        ),
+        P::Unavailable { pin, cause } => (
+            pin.release.to_string(),
+            format!("could not be read: {cause}"),
+        ),
+        P::Mismatched { pin, cause } => (
+            pin.release.to_string(),
+            format!("does not match the file: {cause}"),
+        ),
     }
 }
 

@@ -69,7 +69,7 @@ try {
   if (view) {
     document.querySelector('.mark').textContent = view.mark;
     const request = view.request;
-    document.querySelector('h1').textContent = request.kind === 'agent' ? view.title : request.kind === 'read' ? `${request.asked_by.name} asks to read ${request.link}` : request.kind === 'manage' ? manageTitle(request) : request.kind === 'install' ? (request.mods.length === 1 ? (request.mods[0].replaces ? `Update ${request.mods[0].name} to ${request.mods[0].version}` : `Install ${request.mods[0].name}`) : `Install ${request.mods.length} mods`) : request.kind === 'pick' ? `Choose a mod for ${request.consumer}` : request.kind === 'join' ? 'Pair a machine' : request.kind === 'mod_sign' ? `Sign bytes for ${request.name}?` : request.kind === 'reach' ? (request.what === 'relay' ? 'Use a relay' : 'Turn on the DHT') : signTitle(request.statement);
+    document.querySelector('h1').textContent = request.kind === 'agent' ? view.title : request.kind === 'read' ? `${request.asked_by.name} asks to read ${request.link}` : request.kind === 'manage' ? manageTitle(request) : request.kind === 'config_save' ? 'Save your configuration?' : request.kind === 'install' && request.import ? `Import a saved configuration (${request.mods.length} mod${request.mods.length === 1 ? '' : 's'})` : request.kind === 'install' ? (request.mods.length === 1 ? (request.mods[0].replaces ? `Update ${request.mods[0].name} to ${request.mods[0].version}` : `Install ${request.mods[0].name}`) : `Install ${request.mods.length} mods`) : request.kind === 'pick' ? `Choose a mod for ${request.consumer}` : request.kind === 'join' ? 'Pair a machine' : request.kind === 'mod_sign' ? `Sign bytes for ${request.name}?` : request.kind === 'reach' ? (request.what === 'relay' ? 'Use a relay' : 'Turn on the DHT') : signTitle(request.statement);
     const heading = document.querySelector('h1').textContent;
     deny.title = `Deny: ${heading}`;
     deny.setAttribute('aria-label', deny.title);
@@ -93,7 +93,30 @@ try {
         if (request.action === 'remove_data' && request.folder_files) text(main, 'p', 'This also deletes the files in its Watane folder.');
         if (request.users.length) text(main, 'p', `Used by: ${request.users.join(', ')}`);
       }
+    } else if (request.kind === 'config_save') {
+      text(main, 'p', `Identity: ${request.identity}`);
+      text(main, 'p', `Configuration id: ${request.id}`);
+      text(main, 'p', `Created: ${new Date(request.created_ms).toISOString()}`);
+      text(main, 'p', `BLAKE3: ${request.digest}`);
+      text(main, 'p', 'The file records exactly these releases, the grants you allowed and their connections. Anyone holding it can see what you installed.');
+      for (const mod of request.entries) {
+        const section = document.createElement('section');
+        main.append(section);
+        text(section, 'h2', mod.name);
+        text(section, 'p', `${mod.slug} ${mod.version} — ${mod.release}`);
+        for (const edge of mod.edges || []) text(section, 'p', edge);
+        for (const grant of mod.grants) text(section, 'p', `${grant.granted ? 'Allowed' : 'Withheld'}: ${grantText(grant)}`);
+      }
     } else if (request.kind === 'install') {
+      if (request.import) {
+        const file = request.import;
+        text(main, 'p', file.verified ? `A file signed by ${file.signer}, created ${new Date(file.created_ms).toISOString()}, signature verified.` : `A file naming ${file.signer}, created ${new Date(file.created_ms).toISOString()}. It is not trusted: everything below needs your approval.`);
+        if (file.notice) text(main, 'p', file.notice);
+        for (const pin of file.missing) text(main, 'p', `Not available: ${pin.release} — ${pin.cause}`);
+        for (const name of file.absent) text(main, 'p', `Installed here and not in the file: ${name}. It stays installed.`);
+        for (const line of file.differences) text(main, 'p', `Differs: ${line}`);
+        text(main, 'p', 'Approving also follows each pinned channel for updates.');
+      }
       if (request.by_program) text(main, 'p', 'Asked by a program on this device');
       for (const label of request.following || []) text(main, 'p', `Approving also follows ${label} for updates.`);
       for (const mod of request.mods) {
@@ -116,6 +139,7 @@ try {
           const input = document.createElement('input');
           input.type = 'checkbox';
           input.checked = !['picked-folder', 'followed-read'].includes(grant.kind) || (!grant.new && !grant.kept);
+          if (request.import?.withheld.some(w => w.local === mod.local && w.key === grant.key)) input.checked = false;
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
           section.append(label);

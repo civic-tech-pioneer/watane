@@ -384,6 +384,7 @@ fn request_view(
         },
         by_program: matches!(request.requester, Requester::LocalApi),
         following: INSTALL_FOLLOWS.try_with(Clone::clone).unwrap_or_default(),
+        import: None,
         mods,
     }
 }
@@ -533,10 +534,19 @@ impl Confirm for HostConfirm {
             core.post_open(local.clone());
         }
     }
+    fn initial_configuration(&self, digest: [u8; 32]) -> bool {
+        self.parties.config.initial_answer(digest)
+    }
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
         let broker = Arc::clone(&self.broker);
         let host = self.host.get().and_then(Weak::upgrade);
         let mut view = request_view(&request, &self.parties, host.as_deref());
+        if matches!(request.requester, Requester::App)
+            && let consent::Request::Install { import, .. } = &mut view
+        {
+            // Only a participant-started import sets this slot (9.4.1).
+            *import = self.parties.config.import();
+        }
         let core = self.core.get().and_then(Weak::upgrade);
         Box::pin(async move {
             if let Some(core) = core {
@@ -840,6 +850,38 @@ impl std::fmt::Debug for DistConfirm {
 impl watane_dist::Confirm for DistConfirm {
     fn confirm(&self, request: &watane_dist::SignRequest) -> watane_dist::Decision {
         let (channel, fingerprint, statement) = match request {
+            watane_dist::SignRequest::ConfigSave {
+                identity,
+                id,
+                created_ms,
+                entries,
+                digest,
+            } => {
+                // Dist's request carries only the count; the entries come from the save in progress.
+                let Some(ask) = self.parties.config.take_save() else {
+                    return watane_dist::Decision::Refuse;
+                };
+                let id: String = id.iter().map(|b| format!("{b:02x}")).collect();
+                if ask.key != identity.to_string()
+                    || ask.id != id
+                    || ask.created_ms != *created_ms
+                    || ask.entries.len() != *entries
+                {
+                    return watane_dist::Decision::Refuse;
+                }
+                return match self.broker.ask_blocking(consent::Request::ConfigSave {
+                    identity: ask.identity,
+                    created_ms: *created_ms,
+                    entries: ask.entries,
+                    id,
+                    digest: digest.clone(),
+                }) {
+                    consent::Answer::Approve { withheld } if withheld.is_empty() => {
+                        watane_dist::Decision::Approve
+                    }
+                    _ => watane_dist::Decision::Refuse,
+                };
+            }
             watane_dist::SignRequest::Statement {
                 channel,
                 fingerprint,
@@ -1567,6 +1609,7 @@ mod tests {
             asked_by: None,
             by_program: false,
             following: vec![],
+            import: None,
             mods: vec![],
         }));
         assert!(

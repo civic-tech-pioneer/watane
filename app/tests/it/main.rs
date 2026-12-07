@@ -8,6 +8,7 @@ mod agent;
 mod api;
 mod build_on;
 mod channels;
+mod configuration;
 mod find;
 mod fixtures;
 mod folder;

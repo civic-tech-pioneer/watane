@@ -876,7 +876,7 @@ host 12.1).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Request {
-    Install { mods: Vec<PlanMod>, following: Vec<String>, by_program: bool, digest: String }, // install order; Requester::LocalApi
+    Install { mods: Vec<PlanMod>, following: Vec<String>, by_program: bool, import: Option<ImportView> }, // install order; Requester::LocalApi; `import` only for 9.4.1
     ConfigSave { identity: String, created_ms: u64, entries: Vec<PlanMod>, id: String, digest: String }, // consent window only
     Sign { statement: Statement, signer: Party, details: Vec<Detail> },
     ModSign { asker: String, name: String, origin: String, origin_client: Option<String>, purpose: String, length: u32, digest: String }, // P17 (6.3.1); asker, name and origin from host transport and catalog
@@ -887,6 +887,19 @@ pub enum Request {
     /// Step 8 (9.8): a choice that lets someone else's endpoint in (W32).
     Reach { what: Reach, url: Option<String>, text: String },  // text: node::words::relay_add or dht_on
 }
+/// 9.4.1: what an imported file says beside the plan. Every string is untrusted file content or a cause (textContent only).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportView {
+    pub signer: String,                  // party label of the identity the file names
+    pub created_ms: u64,                 // shown as the creation time; never "older"
+    pub verified: bool,                  // dist verified the signature for this home's identity
+    pub notice: Option<String>,          // the named error of an unverified file (malformed, bad signature, foreign identity)
+    pub missing: Vec<MissingPin>,        // disabled differences: pins that could not be fetched, with the cause
+    pub absent: Vec<String>,             // installed mods the file does not name (they stay)
+    pub differences: Vec<String>,        // every difference in words, `missing` and `absent` included
+    pub withheld: Vec<Withheld>,         // the file's own withheld grants, unchecked at load; empty unless `verified`
+}
+pub struct MissingPin { pub release: String, pub cause: String }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role { Full, Light }                                    // step 8
@@ -1062,9 +1075,16 @@ For `IdentitySign`, dist creates `SignRequest::ModSign` (dist 3); the app maps i
 
 A `ConfigSave` request uses the same Broker queue, consent window, 6.4
 mark, focused Deny, 800 ms focus gate, 600 s timeout and main-window-only
-answer as `Sign`. It displays the complete entries, identity, creation
-time and bindings; only yes passes the checked body to dist's
-`sign_configuration`. The view shows the lowercase BLAKE3 body digest supplied by dist, the exact identity, entries and bindings; the app never invents or changes that digest. A manager, agent, local API or page cannot open or
+answer as `Sign`. The order is dist's: `configuration_save` builds the body and
+calls `Dist::sign_configuration`; dist encodes it once, computes the digest and asks
+`Confirm::confirm(SignRequest::ConfigSave)` once under its own mutex (9.2); only yes
+lets dist sign. The app signs nothing and passes no body. Dist's request carries only
+the entry count, so `configuration_save` leaves the entries to show (`PlanMod`s of the
+installed mods: every grant allowed or withheld, every connection) in a one-shot slot that
+`DistConfirm` takes; a request with no save in progress, or whose identity, id, time or
+count differs from it, is refused without asking. The view shows the identity, the id, the creation time
+(UTC), the lowercase BLAKE3 body digest supplied by dist, every entry and its bindings; the app never invents or
+changes that digest. `Approve` takes no withheld grants (`WrongAnswer`). A manager, agent, local API or page cannot open or
 answer this save prompt.
 
 ### 6.4 The consent mark
@@ -1122,7 +1142,7 @@ An error is `CmdError { code, message }` (section 13). Each command takes
 | `identity_set_name` | main | `name` | `null` | C |
 | `site_set_url` | main | `url` | `Status` | C |
 | `configuration_save` | main | — | `{path}` or `null` on decline | S405 |
-| `configuration_import` | main | `path` (user-selected) | `{installed: [local], differences: [string]}` or decline | S405 |
+| `configuration_import` | main | `path: string \| null` (a file the participant chose; null opens the native chooser) | `{installed: [local], differences: [string], notice: null \| string}`, or `{declined: message, differences, notice}` | S405 |
 | `identity_backup` | main | `passphrase` | `{path} \| null` (cancelled) | C |
 | `identity_restore` | main | `passphrase` | `{fingerprint} \| null` | C |
 | `identity_confirm_own` | main | `link: string \| null` | `Status` | C |
@@ -1527,7 +1547,7 @@ pub(crate) struct DistConfirm { pub broker: Arc<Broker>, pub parties: Arc<Partie
   from `providers` (looked up in `entries`, else `host.get`). It awaits
   `broker.ask`, and maps each `{local, key}` to the `(LocalName, Grant)` of
   `Answer::Approve { withhold }`.
-- `DistConfirm` maps `SignRequest::Statement` (dist 3) to `Request::Sign` with the details of section 6.2 and `signer` from its channel and fingerprint. It maps `SignRequest::ModSign` to the app-owned `Request::ModSign` of 6.2, field by field. It calls `broker.ask_blocking` for both, and maps only Approve and Deny to dist `Decision`. It never calls `set_name`, `publish` or `withdraw` (dist holds its own lock during the call). P17 `AppIdentitySigner` (over a `Weak<Dist>`) implements host 6.12 `IdentitySigner`, and `HostConfirm::identity_signer` returns it from its own `dist: OnceLock<Weak<Dist>>`, set when the node opens (before that it returns `None`, host `no-app`): `public_key` reads `Dist::identity`, and `sign` maps the host-owned ask field by field to dist 3 `ModSignRequest` and calls `Dist::sign_mod_bytes` on the host's calling thread with the live-grant callback. It returns the host-owned `IdentitySignResult` or maps dist 3.1 errors, and their log equivalents, by the table of host 6.12.
+- `DistConfirm` maps dist `SignRequest::ConfigSave` to `Request::ConfigSave` (6.3) and refuses it when no `configuration_save` is in progress. It maps `SignRequest::Statement` (dist 3) to `Request::Sign` with the details of section 6.2 and `signer` from its channel and fingerprint. It maps `SignRequest::ModSign` to the app-owned `Request::ModSign` of 6.2, field by field. It calls `broker.ask_blocking` for both, and maps only Approve and Deny to dist `Decision`. It never calls `set_name`, `publish` or `withdraw` (dist holds its own lock during the call). P17 `AppIdentitySigner` (over a `Weak<Dist>`) implements host 6.12 `IdentitySigner`, and `HostConfirm::identity_signer` returns it from its own `dist: OnceLock<Weak<Dist>>`, set when the node opens (before that it returns `None`, host `no-app`): `public_key` reads `Dist::identity`, and `sign` maps the host-owned ask field by field to dist 3 `ModSignRequest` and calls `Dist::sign_mod_bytes` on the host's calling thread with the live-grant callback. It returns the host-owned `IdentitySignResult` or maps dist 3.1 errors, and their log equivalents, by the table of host 6.12.
 
 ### 9.3 Follow
 
@@ -1595,7 +1615,7 @@ refuses an incomplete final plan. After one successful whole-plan install,
 9.4 step 5 follows provider channels; a follow failure leaves the complete
 install in place and is shown as a refresh failure.
 
-`configuration_save` reads the installed published mods, their exact
+`configuration_save` first requires an identity and a confirmed own head (`dist.own_confirmed()`; after a restore the participant confirms it, 9.1, else dist and log refuse and the app names it). It reads the installed published mods, their exact
 verified releases, approved grants and bindings through `Dist::pin_for`; it refuses and names any mod whose provider binding cannot be pinned, including a local bind; dist encodes the body,
 computes its digest and asks `Confirm::confirm(SignRequest::ConfigSave)`
 through the Broker under dist's own signing mutex. Dist signs only the
@@ -1616,7 +1636,7 @@ withheld set (each pinned release's grants minus its signed `approved`); host fa
 digest only from dist's `VerifiedConfiguration`, and arms it only from the
 main-window `configuration_import` command. The digest is `plan.initial_digest(&withhold)`. The initial path requires a one-to-one match between the completed plan entries and verified file pins (identity, entry id, package id), and between every plan edge and signed binding; any extra entry or different edge, including a 9.7 replacement, sends the whole plan through normal `Confirm::install`. After `BadSignature` or a foreign identity, the app calls `decode_configuration` and shows the body as an unverified plan (beside the restore prompt for a foreign file); it goes only through `install_existing_configuration` or `Confirm::install`. In a continuing home every import, even an exact valid one, builds a normal whole plan, shows
 additions, existing mods absent from the file, grants and bindings, and
-calls `Host::install_existing_configuration`; an unchanged plan is still
+calls `Host::install_existing_configuration` (the app asks for the initial path only while it holds no installed mod; host also checks catalog revision 0 and falls back to `Confirm::install`); an unchanged plan is still
 shown and explicitly accepted. Import never removes an existing mod
 implicitly. A changed,
 foreign or unsigned file has no consent authority anywhere. Missing or
@@ -1626,6 +1646,8 @@ whole plan. After success, the app calls `dist.follow_derived` for every
 pinned channel using its signed link. Its failures are shown and retried
 by refresh. The view shows creation time, not an unprovable "older" label.
 No offer, update or install writes a saved configuration file.
+
+Built as: `src/configuration.rs` holds the one-shot slots in `Parties.config` (the save in progress for `DistConfirm`, the `ImportView` that `HostConfirm::install` attaches to a `Requester::App` install, and the armed initial digest that `Confirm::initial_configuration` takes once). Only `Core::configuration_import` arms the digest, and clears all three slots when the host call returns. The `configuration_save` file is `<home>/configurations/configuration-<created_ms>-<id hex>.watane-config`, 0600 in a 0700 folder. A file that fails verification with `BadSignature` or `ForeignIdentity` and still decodes gives the named `notice` and a whole plan with no withheld defaults; a file that does not decode (malformed, not canonical, a local entry) gives the `configuration` error code with the named reason and no plan. Named differences: a pin not fetched (`missing`), a release not in the file, a version change, a grant the file allowed that is withdrawn here (or the reverse), a binding that differs, and installed mods absent from the file (`absent`).
 
 ### 9.5 Refresh loop
 
@@ -2017,7 +2039,7 @@ A release build never reads the variable.
 
 ## 11. Test plan
 
-S404/S405 acceptance: complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate. An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a choice; startup offers newer releases without changing the saved file. Tests use fake channels.
+S404/S405 acceptance (`tests/it/configuration.rs`): complete one-plan consent with the affected required-grant names; optional grants have no warning. Save uses Broker mark and focus gate, Deny writes nothing, and a local mod or a pin dist cannot make is named (AC1, AC2). An old file imported into a continuing home asks again after a grant withdrawal; a verified new-home import installs exact pins without a second prompt; missing pins show a disabled difference and a replacement pick sends the whole plan through consent (AC6); a flipped signature, another identity and a local entry get no reused consent (AC5); startup offers newer releases without changing the saved file. Tests use fake channels.
 
 
 
@@ -2202,7 +2224,8 @@ pub struct CmdError { pub code: &'static str, pub message: String }
 ```
 
 `CmdError.code` is one of `refused`, `not_found`, `bad_input`,
-`missing_providers`, `unavailable`, `host`, `dist`, `io`, and from stage G
+`missing_providers`, `unavailable`, `host`, `dist`, `io`, `configuration` (S405: a
+saved-configuration refusal that names the mod or the file's fault), and from stage G
 `net` (a `NetError` or `NodeError`, 9.8). The host's own
 code replaces `host` when it has one (HOST-F-20). `message` is the whole
 cause chain: start with `{e}` and append each `source()` with `: ` unless
