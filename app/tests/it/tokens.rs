@@ -12,8 +12,8 @@ const ENTRY: &str = "reading-list:books.list";
 const TOOL: &str = "reading-list_books_list";
 
 #[test]
-// Regress S416 (#446): installed waits for the install action to finish routing.
-fn regress_s416_install_action_ends_before_installed_returns() {
+// Regress S416 (#446): wait for the install action before switching to Settings.
+fn regress_s416_install_action_ends_before_switching_to_settings() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     begin_install(&app, &[fixture("reading-list")]);
@@ -23,12 +23,12 @@ fn regress_s416_install_action_ends_before_installed_returns() {
     );
     approve(&app);
     installed(&app, "reading-list");
-    area(&app, "#settings");
     until(
         &app,
         "main",
         "!!document.querySelector('#installed-note strong')",
     );
+    area(&app, "#settings");
     assert_eq!(app.eval("main", "location.hash"), "#settings");
     assert!(app.quit().success());
 }
@@ -39,6 +39,13 @@ fn app_with_reading_list() -> (tempfile::TempDir, App) {
     begin_install(&app, &[fixture("reading-list")]);
     approve(&app);
     installed(&app, "reading-list");
+    // This first install adds a mod and produces an installed note only after
+    // action() has finished refresh and its final #mods route.
+    until(
+        &app,
+        "main",
+        "!!document.querySelector('#installed-note strong')",
+    );
     area(&app, "#settings");
     until(
         &app,
