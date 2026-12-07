@@ -521,7 +521,7 @@ pub enum Grant {
   `storage`, `http <host>`, `call <interface> from <provider>`,
   `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
   `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21).
-- `Grant::mark_key(&self) -> String` gives the 4.2 optional-mark key; for `Call` and `Subscribe` it drops publisher and interface version, and for other grants it uses the stable 5.1 text. Host and app call this one rule.
+- `Grant::optional_mark(&self) -> String` gives the 4.2 optional-mark key; for `Call` and `Subscribe` it drops publisher and interface version, and for other grants it uses the stable 5.1 text. Host and app call this one rule.
 - (step 4) `Grant::same_authority(&self, other) -> bool`: equal after
   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
 
@@ -851,7 +851,7 @@ pub struct ReleaseRef { pub publisher: PublisherKey, pub slug: Slug, pub version
 pub struct NameError { pub kind: &'static str, pub text: String, pub reason: &'static str }  // text cut to 80 chars
 
 // grant.rs: section 5
-impl Grant { pub fn mark_key(&self) -> String; } // 4.2, 5.1
+impl Grant { pub fn optional_mark(&self) -> String; } // 4.2, 5.1
 pub struct Provider { .. }  pub enum Grant { .. }  pub struct Requirement { .. }
 
 // folder.rs, world.rs, component.rs, deps.rs: section 4

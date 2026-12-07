@@ -32,9 +32,14 @@ impl Confirm for TestApp {
     }
     fn install(
         &self,
-        _: InstallRequest,
+        request: InstallRequest,
     ) -> Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 

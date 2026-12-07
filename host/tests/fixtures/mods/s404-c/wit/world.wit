@@ -1,0 +1,1 @@
+package mods:s404-c@0.1.0; interface api { ping: func(); } world s404-c { import mods:s404-d/api@0.1.0; export api; }

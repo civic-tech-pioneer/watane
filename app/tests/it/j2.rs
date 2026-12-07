@@ -101,7 +101,7 @@ fn ac4_s2_install_order_and_s2b_withhold_storage_app_f_19_app_f_20_app_f_23() {
         installed(&app, local);
     }
     assert_eq!(
-        std::fs::read_dir(home.path().join("mods")).unwrap().count(),
+        std::fs::read_dir(active_mods(home.path())).unwrap().count(),
         2
     );
     until(
@@ -213,8 +213,8 @@ fn ac9_s2_dropped_folders_ask_for_one_plan_and_install_after_consent_app_f_20() 
     until(&app, "consent", "document.body.dataset.ready === 'true'");
     plan(&app);
     assert!(
-        !home.path().join("mods").exists()
-            || std::fs::read_dir(home.path().join("mods"))
+        !active_mods(home.path()).exists()
+            || std::fs::read_dir(active_mods(home.path()))
                 .unwrap()
                 .next()
                 .is_none(),
@@ -253,8 +253,8 @@ fn ac10_s2_missing_provider_is_named_and_nothing_installs_app_f_21() {
     );
     assert!(!app.windows().iter().any(|w| w["label"] == "consent"));
     assert!(
-        !home.path().join("mods").exists()
-            || std::fs::read_dir(home.path().join("mods"))
+        !active_mods(home.path()).exists()
+            || std::fs::read_dir(active_mods(home.path()))
                 .unwrap()
                 .next()
                 .is_none()
@@ -581,7 +581,7 @@ fn ac5_journey_j2_app_f_23() {
         "main",
         "!document.querySelector('[data-local=recommendations]')",
     );
-    assert!(!home.path().join("mods/recommendations").exists());
+    assert!(!active_mods(home.path()).join("recommendations").exists());
     begin_install(&app, &[fixture("recommendations")]);
     approve(&app);
     installed(&app, "recommendations");

@@ -55,6 +55,20 @@ pub fn fixture(name: &str) -> PathBuf {
         .join("tests/fixtures")
         .join(name)
 }
+pub fn active_mods(home: &Path) -> PathBuf {
+    let pointer = home.join("catalog.current");
+    match std::fs::read_to_string(&pointer) {
+        Ok(contents) => {
+            let id = contents
+                .strip_suffix('\n')
+                .expect("catalog pointer newline");
+            assert!(!id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()));
+            home.join("generations").join(id).join("mods")
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => home.join("mods"),
+        Err(error) => panic!("cannot read {}: {error}", pointer.display()),
+    }
+}
 pub fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -107,7 +121,7 @@ pub fn installed(app: &App, local: &str) {
         "main",
         &format!("document.querySelector('section[data-local={local}]') !== null"),
     );
-    assert!(app.home.join("mods").join(local).is_dir());
+    assert!(active_mods(&app.home).join(local).is_dir());
 }
 pub fn open(app: &App, local: &str) {
     app.eval(

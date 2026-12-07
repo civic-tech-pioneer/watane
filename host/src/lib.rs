@@ -38,8 +38,8 @@ pub use tools::{FunctionInfo, Handle, Token, TokenId, TokenInfo, ToolsetName};
 #[cfg(feature = "test-streams")]
 pub use agent::streams::{Delivery, DeliveryAnswer, StreamError, TestClock};
 pub use catalog::{
-    Bind, Change, GrantState, InstalledMod, LinkKind, LinkView, MissingProvider, Plan, PlanEntry,
-    Source,
+    Bind, Change, GrantState, InstalledMod, LinkKind, LinkView, MissingProvider, Plan, PlanEdge,
+    PlanEntry, Source,
 };
 pub use error::{CallCode, CallError, HostError, Limit, VerifyCheck};
 pub use harness::{EventRecord, Fakes, Harness, ManageRecord, Outcome, RequestRecord};
@@ -442,18 +442,15 @@ impl Host {
                 ));
             };
             let request = InstallRequest {
-                entries: plan
-                    .entries()
-                    .iter()
-                    .filter(|e| !matches!(e.change, Change::Unchanged))
-                    .cloned()
-                    .collect(),
+                entries: plan.entries().to_vec(),
                 requester: requester.clone(),
+                digest: plan.digest(),
             };
             match tokio::time::timeout(std::time::Duration::from_secs(600), app.install(request))
                 .await
             {
-                Ok(Answer::Approve { withhold }) => withhold,
+                Ok(Answer::Approve { digest, withhold }) if digest == plan.digest() => withhold,
+                Ok(Answer::Approve { .. }) => return Err(HostError::StalePlan),
                 _ => return Err(HostError::Refused("install was not approved".into())),
             }
         } else {
@@ -562,6 +559,21 @@ impl Host {
     }
     pub fn get(&self, local: &LocalName) -> Option<InstalledMod> {
         self.mods().into_iter().find(|m| &m.local == local)
+    }
+    /// Read a checked installed mod from the current catalog tree while the catalog is stable.
+    pub fn read_installed_mod(&self, local: &LocalName) -> Result<watane_pkg::Mod, HostError> {
+        let catalog = self
+            .catalog
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        if !catalog.mods.iter().any(|m| &m.local == local) {
+            return Err(HostError::NoSuchMod(local.to_string()));
+        }
+        let path = catalog::mods_root(self.home())?.join(local.as_ref());
+        watane_pkg::Mod::read(&path).map_err(|error| HostError::InvalidMod {
+            input: path.display().to_string(),
+            reason: error.to_string(),
+        })
     }
     /// Changes the whole catalog in one write: nothing changes if `change` fails.
     fn change_catalog(
@@ -769,7 +781,7 @@ impl Host {
             // A later mod under this local name reaches no agent until a new consent (4.4, S68).
             next.drop_toolset_names(local);
             next.relink(self.home(), self.is_preview())?;
-            next.save(self.home())?;
+            next.save_removed(self.home())?;
             *catalog = next;
             held = Some(catalog);
             Ok(())
@@ -814,8 +826,8 @@ impl Host {
             .map_err(|e| HostError::Internal(e.message));
         self.bus.send(local, bus::CLOSE);
         self.catalog_written();
-        let folder = std::fs::remove_dir_all(self.home().join("mods").join(local.as_ref()))
-            .map_err(HostError::from);
+        // Package trees in committed generations are immutable. The next install
+        // omits this row; a former tree is collected after a later pointer swap.
         let picked = if delete_data {
             binding.as_ref().map_or(Ok(()), |binding| {
                 picked_folder::FolderStore::new(self.home())
@@ -836,12 +848,7 @@ impl Host {
                 Ok(())
             })?;
         }
-        folder
-            .and(data)
-            .and(rewritten)
-            .and(scratch)
-            .and(sessions)
-            .and(picked)
+        data.and(rewritten).and(scratch).and(sessions).and(picked)
     }
 }
 impl Drop for Host {

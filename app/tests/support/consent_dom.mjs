@@ -44,7 +44,35 @@ async function load(request) {
 function expire() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } }
 const candidate = (choice, name) => ({choice, name, summary:'Book scores', version:'1.0.0',
   publisher:{name:'Frank',fingerprint:'frank-key'}, origin:'alice/books@1.0.0', installed:true, checked_at:0});
-if (process.argv[2] === 's82') {
+if (process.argv[2] === 's404') {
+  await load({kind:'install',mods:[
+    {name:'Provider',version:'1.0.0',local:'provider',publisher:null,uses:[],binds:[],edges:[],grants:[
+      {key:'storage',kind:'storage',text:'Keep old data',held:true,granted:false,new:false}
+    ]},
+    {name:'Consumer',version:'1.0.0',local:'consumer',publisher:null,uses:['provider (local)'],
+      binds:['provider chosen'],edges:['consumer needs mods:provider/items@1.0.0 from provider'],grants:[
+      {key:'storage',kind:'storage',text:'Keep its own data',new:true,optional:true,affected:[]},
+      {key:'call',kind:'call',text:'Call items',new:true,optional:false,affected:['consumer','provider']}
+    ]}
+  ]});
+  assert.equal(nodes.h1.textContent, 'Install 2 mods');
+  assert.ok(main.textContent.includes('provider chosen'));
+  assert.ok(main.textContent.includes('consumer needs mods:provider/items@1.0.0 from provider'));
+  assert.ok(main.textContent.includes('Current: Keep old data — withdrawn.'));
+  const inputs = all(main).filter(n => n.type === 'checkbox');
+  const warning = all(main).find(n => n.textContent.startsWith('Without this grant'));
+  assert.equal(warning.hidden, true);
+  inputs[1].checked = false;
+  inputs[1].onchange();
+  assert.equal(warning.hidden, false);
+  assert.ok(warning.textContent.includes('consumer, provider'));
+  inputs[0].checked = false;
+  inputs[0].onchange?.();
+  assert.equal(all(main).filter(n => n.textContent.startsWith('Without this grant')).length, 1);
+  expire(); await nodes['#approve'].click();
+  assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,
+    withheld:[{local:'consumer',key:'storage'},{local:'consumer',key:'call'}],choice:null}});
+} else if (process.argv[2] === 's82') {
   for (const name of ['Desk', '<img src=x onerror=alert(1)>']) {
     const asked_by = {local:'desk',name,publisher:null};
     const link = '<img src=x onerror=alert(1)>';

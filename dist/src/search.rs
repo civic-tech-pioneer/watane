@@ -356,6 +356,7 @@ mod tests {
                         events: vec![],
                         grants: vec![],
                         origin: None,
+                        optional_grants: vec![],
                     },
                     withdrawn: None,
                 },

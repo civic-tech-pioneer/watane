@@ -137,9 +137,15 @@ impl watane_host::Confirm for MemberApp {
     }
     fn install(
         &self,
-        _: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> std::pin::Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        let digest = request.digest;
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 
@@ -152,6 +158,7 @@ impl watane_host::Confirm for WithholdingApp {
         &self,
         request: watane_host::InstallRequest,
     ) -> std::pin::Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
+        let digest = request.digest;
         let local = request
             .entries
             .iter()
@@ -161,6 +168,7 @@ impl watane_host::Confirm for WithholdingApp {
             .clone();
         Box::pin(async move {
             watane_host::Answer::Approve {
+                digest,
                 withhold: vec![(local, Grant::FollowedRead)],
             }
         })
@@ -180,9 +188,15 @@ impl watane_host::Confirm for MissingOrUnavailableApp {
     }
     fn install(
         &self,
-        _: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> std::pin::Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        let digest = request.digest;
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 

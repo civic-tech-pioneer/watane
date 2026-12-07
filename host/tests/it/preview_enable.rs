@@ -137,8 +137,8 @@ fn ac3_only_the_supplied_mods_are_enabled() {
     assert!(!enabled(&host, "echo"));
 }
 
-#[test]
-fn ac4_a_failed_plan_or_commit_enables_nothing() {
+#[tokio::test]
+async fn ac4_a_failed_plan_or_commit_enables_nothing() {
     let (dir, host) = preview();
     host.install_folders(&[fixture("counter"), fixture("echo")], 0)
         .unwrap();
@@ -152,20 +152,41 @@ fn ac4_a_failed_plan_or_commit_enables_nothing() {
     host.install_folders(&[fixture("counter"), fixture("cyc-a"), fixture("cyc-b")], 0)
         .unwrap_err();
     assert!(!enabled(&host, "counter"));
-    // A commit that fails: the catalog cannot be written.
-    fs::create_dir(dir.path().join("installed.json.tmp")).unwrap();
-    host.install_folders(&[fixture("counter")], 0).unwrap_err();
+    // Break the later package's stage after planning. No earlier enable may commit.
+    let plan = host
+        .plan(vec![
+            Source::Folder(fixture("counter")),
+            Source::Folder(fixture("hello")),
+        ])
+        .unwrap();
+    for entry in std::fs::read_dir(dir.path().join("staging")).unwrap() {
+        let stage = entry.unwrap().path();
+        if std::fs::read_to_string(stage.join("mod/wit/world.wit"))
+            .is_ok_and(|world| world.contains("mods:hello"))
+        {
+            std::fs::remove_dir_all(stage.join("mod")).unwrap();
+            break;
+        }
+    }
+    assert_eq!(
+        host.install(plan, Requester::App).await.unwrap_err().code(),
+        "stage_failure"
+    );
     assert!(!enabled(&host, "counter"));
-    assert!(enabled(&host, "echo"));
-    fs::remove_dir(dir.path().join("installed.json.tmp")).unwrap();
     host.install_folders(&[fixture("counter")], 0).unwrap();
     assert!(enabled(&host, "counter"));
 }
 
 struct Approve;
 impl Confirm for Approve {
-    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn manage(&self, _: ManageRequest) -> Pin<Box<dyn Future<Output = ManageOutcome> + Send>> {
         Box::pin(async { ManageOutcome::Denied })

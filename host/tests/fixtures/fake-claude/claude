@@ -147,6 +147,7 @@ if [ -f "$dir/closeout" ]; then
 fi
 if [ -f "$dir/closein" ]; then
   exec 0<&-
+  printf 'CLOSEDIN\n' >> "$log"
   while [ ! -f "$dir/go" ]; do sleep 0.05; done
   exit 0
 fi

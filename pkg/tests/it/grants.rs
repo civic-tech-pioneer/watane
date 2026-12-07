@@ -1,6 +1,41 @@
 use watane_pkg::*;
 
 #[test]
+fn s404_optional_mark_omits_provider_and_interface_version() {
+    let local = Provider {
+        slug: "reading-list".parse().unwrap(),
+        publisher: None,
+    };
+    let published = Provider {
+        publisher: Some(PublisherKey::from_bytes([1; 32])),
+        ..local.clone()
+    };
+    for (subscribe, verb) in [(false, "call"), (true, "subscribe")] {
+        for (version, provider) in [("0.1.0", local.clone()), ("0.2.0", published.clone())] {
+            let interface = format!("mods:reading-list/books@{version}")
+                .parse()
+                .unwrap();
+            let grant = if subscribe {
+                Grant::Subscribe {
+                    interface,
+                    provider,
+                }
+            } else {
+                Grant::Call {
+                    interface,
+                    provider,
+                }
+            };
+            assert_eq!(
+                grant.optional_mark(),
+                format!("{verb} mods:reading-list/books")
+            );
+        }
+    }
+    assert_eq!(Grant::Storage.optional_mark(), "storage");
+}
+
+#[test]
 fn ac3_grants_json_order_and_authority_pkg_f_6_pkg_f_19_pkg_f_24() {
     let texts = [
         r#"{"kind":"storage"}"#,

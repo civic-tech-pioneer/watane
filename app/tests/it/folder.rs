@@ -10,8 +10,13 @@ use watane_host::{
 
 struct Approve;
 impl Confirm for Approve {
-    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 fn local() -> LocalName {
@@ -42,6 +47,19 @@ fn install(host: &Arc<Host>) {
 fn consent_dom() {
     let result = std::process::Command::new("node")
         .args(["tests/support/consent_dom.mjs", "p16"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
+#[test]
+fn s404_whole_plan_dom() {
+    let result = std::process::Command::new("node")
+        .args(["tests/support/consent_dom.mjs", "s404"])
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();

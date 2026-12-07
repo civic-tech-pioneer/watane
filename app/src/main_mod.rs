@@ -81,7 +81,8 @@ impl MainMod {
         if let Some(local) = local {
             let name = LocalName::parse(local)?;
             if host.get(&name).is_none()
-                || Mod::read(&host.home().join("mods").join(local))
+                || host
+                    .read_installed_mod(&name)
                     .ok()
                     .and_then(|m| m.page())
                     .is_none()
@@ -141,7 +142,10 @@ impl MainMod {
     }
 }
 pub(crate) fn proposes(host: &Host, local: &str) -> bool {
-    Mod::read(&host.home().join("mods").join(local)).is_ok_and(|m| m.main())
+    LocalName::parse(local)
+        .ok()
+        .and_then(|name| host.read_installed_mod(&name).ok())
+        .is_some_and(|m| m.main())
 }
 
 #[cfg(test)]

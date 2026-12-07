@@ -21,8 +21,323 @@ fn page() -> tempfile::TempDir {
     folder
 }
 
+#[test]
+fn s404_conflicting_packages_for_one_identity_refuse_whole_plan() {
+    use watane_host::{Mode, Source};
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let changed = page();
+    fs::write(
+        changed.path().join("mod.toml"),
+        "name = \"Different Hello\"\nsummary = \"Different package for one identity\"\n",
+    )
+    .unwrap();
+    let error = host
+        .plan(vec![
+            Source::Folder(fixture("hello")),
+            Source::Folder(changed.path().to_owned()),
+        ])
+        .unwrap_err();
+    assert_eq!(error.code(), "plan_conflict");
+    assert!(error.to_string().contains("local/hello"));
+    assert!(host.mods().is_empty());
+}
+
 fn catalog(home: &Path) -> Value {
-    serde_json::from_slice(&fs::read(home.join("installed.json")).unwrap()).unwrap()
+    serde_json::from_slice(&fs::read(crate::active_catalog(home)).unwrap()).unwrap()
+}
+
+#[test]
+fn s404_removal_publishes_a_tree_without_the_removed_mod() {
+    use watane_host::Mode;
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("hello"), fixture("counter")], 0)
+        .unwrap();
+    let before = fs::read_to_string(home.path().join("catalog.current")).unwrap();
+    let mods = crate::active_mods(home.path());
+    assert!(mods.join("hello").is_dir());
+    assert!(mods.join("counter").is_dir());
+
+    host.remove(&watane_host::LocalName::parse("hello").unwrap(), true)
+        .unwrap();
+
+    let after = fs::read_to_string(home.path().join("catalog.current")).unwrap();
+    assert_ne!(before, after);
+    let active = crate::active_mods(home.path());
+    assert!(!active.join("hello").exists());
+    assert!(active.join("counter").is_dir());
+    assert_eq!(catalog(home.path())["mods"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
+    use std::pin::Pin;
+    use std::sync::{Arc, Mutex};
+    use watane_host::{Answer, Confirm, InstallRequest, Mode, Requester, Source};
+    #[derive(Default)]
+    struct Capture(Mutex<Vec<InstallRequest>>);
+    impl Confirm for Capture {
+        fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+            let digest = request.digest;
+            self.0.lock().unwrap().push(request);
+            Box::pin(async move {
+                Answer::Approve {
+                    digest,
+                    withhold: vec![],
+                }
+            })
+        }
+    }
+    let home = tempfile::tempdir().unwrap();
+    let capture = Arc::new(Capture::default());
+    let host = Host::open(
+        home.path(),
+        Mode::Home {
+            app: Some(Arc::<Capture>::clone(&capture)),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s404-a", "s404-b", "s404-c", "s404-d"]
+                .into_iter()
+                .map(|slug| Source::Folder(fixture(slug)))
+                .collect(),
+        )
+        .unwrap();
+    assert!(plan.missing().is_empty());
+    assert_eq!(plan.entries().len(), 4);
+    assert_eq!(
+        plan.entries()
+            .iter()
+            .filter(|entry| entry.slug.as_str() == "s404-d")
+            .count(),
+        1
+    );
+    let edges: Vec<_> = plan
+        .entries()
+        .iter()
+        .flat_map(|entry| &entry.edges)
+        .map(|edge| {
+            (
+                edge.consumer.to_string(),
+                edge.selected.to_string(),
+                edge.interface.to_string(),
+                edge.required.slug.to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(edges.len(), 4);
+    for (consumer, provider) in [
+        ("s404-a", "s404-b"),
+        ("s404-a", "s404-c"),
+        ("s404-b", "s404-d"),
+        ("s404-c", "s404-d"),
+    ] {
+        assert!(
+            edges
+                .iter()
+                .any(|(from, to, interface, required)| from == consumer
+                    && to == provider
+                    && interface == &format!("mods:{provider}/api@0.1.0")
+                    && required == provider)
+        );
+    }
+    host.install(plan, Requester::App).await.unwrap();
+    let requests = capture.0.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].entries.len(), 4);
+    for (slug, grants) in [("s404-a", 2), ("s404-b", 1), ("s404-c", 1), ("s404-d", 0)] {
+        assert_eq!(
+            requests[0]
+                .entries
+                .iter()
+                .find(|entry| entry.slug.as_str() == slug)
+                .unwrap()
+                .grants
+                .len(),
+            grants,
+            "{slug} grant count"
+        );
+    }
+    assert_eq!(host.mods().len(), 4);
+    assert_eq!(
+        host.read_installed_mod(&watane_host::LocalName::parse("s404-d").unwrap())
+            .unwrap()
+            .slug()
+            .as_str(),
+        "s404-d"
+    );
+}
+
+#[tokio::test]
+async fn s404_changed_digest_after_confirmation_installs_nothing() {
+    use std::pin::Pin;
+    use std::sync::Arc;
+    use watane_host::{Answer, Confirm, InstallRequest, Mode, Requester, Source};
+    struct WrongDigest;
+    impl Confirm for WrongDigest {
+        fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+            Box::pin(async {
+                Answer::Approve {
+                    digest: [0; 32],
+                    withhold: vec![],
+                }
+            })
+        }
+    }
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(
+        home.path(),
+        Mode::Home {
+            app: Some(Arc::new(WrongDigest)),
+        },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host.plan(vec![Source::Folder(fixture("counter"))]).unwrap();
+    assert_ne!(plan.digest(), [0; 32]);
+    assert_eq!(
+        host.install(plan, Requester::App).await.unwrap_err().code(),
+        "stale_plan"
+    );
+    assert!(host.mods().is_empty());
+    assert!(!home.path().join("catalog.current").exists());
+}
+
+#[test]
+fn s404_digest_binds_plan_content_and_revision() {
+    use watane_host::{Mode, Source};
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let counter = || host.plan(vec![Source::Folder(fixture("counter"))]).unwrap();
+    let first = counter().digest();
+    assert_eq!(first, counter().digest());
+    assert_ne!(
+        first,
+        host.plan(vec![Source::Folder(fixture("hello"))])
+            .unwrap()
+            .digest()
+    );
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    assert_ne!(first, counter().digest());
+}
+
+#[test]
+fn s404_only_active_generation_remains_after_two_installs() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    host.install_folders(&[fixture("hello")], 0).unwrap();
+    assert_eq!(
+        fs::read_dir(home.path().join("generations"))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert_eq!(host.mods().len(), 2);
+}
+
+#[test]
+fn s404_bad_catalog_pointer_fails_closed() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    drop(host);
+    fs::write(home.path().join("catalog.current"), "../outside\n").unwrap();
+    let error = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap_err();
+    assert_eq!(error.code(), "bad_home");
+}
+
+#[test]
+fn s404_generation_recovery_ignores_uncommitted_stage_and_opens_committed_plan() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("counter")], 0).unwrap();
+    let old = std::fs::read_to_string(home.path().join("catalog.current")).unwrap();
+    let orphan = home.path().join("generations").join("999999999");
+    std::fs::create_dir(&orphan).unwrap();
+    drop(host);
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(home.path().join("catalog.current")).unwrap(),
+        old
+    );
+    assert!(!orphan.exists());
+    assert!(
+        host.get(&watane_host::LocalName::parse("counter").unwrap())
+            .is_some()
+    );
+    assert!(
+        host.get(&watane_host::LocalName::parse("hello").unwrap())
+            .is_none()
+    );
+    host.install_folders(&[fixture("hello")], 0).unwrap();
+    drop(host);
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    assert!(
+        host.get(&watane_host::LocalName::parse("counter").unwrap())
+            .is_some()
+    );
+    assert!(
+        host.get(&watane_host::LocalName::parse("hello").unwrap())
+            .is_some()
+    );
+    assert_ne!(
+        std::fs::read_to_string(home.path().join("catalog.current")).unwrap(),
+        old
+    );
+}
+
+#[test]
+fn s404_legacy_empty_catalog_migration_has_noninitial_revision() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    drop(host);
+    fs::write(
+        home.path().join("installed.json"),
+        r#"{"watane_installed":1,"generation":0,"mods":[]}"#,
+    )
+    .unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    assert_eq!(catalog(home.path())["generation"], 1);
+    assert!(host.mods().is_empty());
+    assert!(home.path().join("catalog.current").is_file());
+}
+
+#[tokio::test]
+async fn s404_late_stage_failure_leaves_every_mod_uninstalled() {
+    use watane_host::{Mode, Requester, Source};
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let plan = host
+        .plan(vec![
+            Source::Folder(fixture("counter")),
+            Source::Folder(fixture("hello")),
+        ])
+        .unwrap();
+    assert_eq!(plan.entries().len(), 2);
+    for entry in fs::read_dir(home.path().join("staging")).unwrap() {
+        let stage = entry.unwrap().path();
+        let world = stage.join("mod/wit/world.wit");
+        if fs::read_to_string(&world).is_ok_and(|text| text.contains("hello")) {
+            fs::remove_dir_all(stage.join("mod")).unwrap();
+            break;
+        }
+    }
+    let error = host.install(plan, Requester::App).await.unwrap_err();
+    assert_eq!(error.code(), "stage_failure");
+    assert!(error.to_string().contains("hello"));
+    assert!(host.mods().is_empty());
+    assert!(!home.path().join("catalog.current").exists());
+    assert_eq!(
+        fs::read_dir(home.path().join("generations"))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]
@@ -66,7 +381,10 @@ fn ac2_pack_skipped_files_are_absent_from_install() {
     let installed = host.install_folders(&[folder.path().into()], 0).unwrap();
     for file in [".git", ".hidden", "ui/.hidden", "logic"] {
         assert!(
-            !home.path().join("mods/hello").join(file).exists(),
+            !crate::active_mods(home.path())
+                .join("hello")
+                .join(file)
+                .exists(),
             "{file}"
         );
     }
@@ -80,11 +398,11 @@ fn ac3_unchanged_keeps_generation_one_byte_updates_package() {
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
     let folders = [folder.path().into()];
     let first = host.install_folders(&folders, 0).unwrap();
-    let before = fs::read(home.path().join("installed.json")).unwrap();
+    let before = fs::read(crate::active_catalog(home.path())).unwrap();
     let same = host.install_folders(&folders, 0).unwrap();
     assert_eq!(same[0].package, first[0].package);
     assert_eq!(
-        fs::read(home.path().join("installed.json")).unwrap(),
+        fs::read(crate::active_catalog(home.path())).unwrap(),
         before
     );
     let path = folder.path().join("ui/index.html");
@@ -134,7 +452,12 @@ fn ac4_package_errors_name_input_and_leave_no_staging_host_f_20() {
             fs::read_dir(home.path().join("staging")).unwrap().count(),
             0
         );
-        assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_dir(crate::active_mods(home.path()))
+                .unwrap()
+                .count(),
+            0
+        );
     }
 }
 
@@ -187,7 +510,12 @@ fn ac2_s11_missing_provider_refuses_without_installing_anything() {
     assert_eq!(error.code(), "missing_providers");
     assert!(error.to_string().contains("shelf"));
     assert!(error.to_string().contains("0.1.0"));
-    assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 0);
+    assert_eq!(
+        fs::read_dir(crate::active_mods(home.path()))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 #[test]
 // HOST-F-24 (part): checks that a call cycle is refused at install and names its path; not a collect cycle, which `collect.rs` checks.
@@ -202,7 +530,12 @@ fn ac3_s11_call_cycle_names_closed_path_host_f_24() {
         error.to_string().contains("cyc-a -> cyc-b -> cyc-a"),
         "{error}"
     );
-    assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 0);
+    assert_eq!(
+        fs::read_dir(crate::active_mods(home.path()))
+            .unwrap()
+            .count(),
+        0
+    );
 }
 
 #[test]
@@ -223,10 +556,16 @@ async fn ac2_s11_participant_pin_never_links_to_a_local_provider_host_f_30() {
     impl watane_host::Confirm for Approve {
         fn install(
             &self,
-            _: watane_host::InstallRequest,
+            request: watane_host::InstallRequest,
         ) -> std::pin::Pin<Box<dyn std::future::Future<Output = watane_host::Answer> + Send>>
         {
-            Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+            let digest = request.digest;
+            Box::pin(async move {
+                watane_host::Answer::Approve {
+                    digest,
+                    withhold: vec![],
+                }
+            })
         }
     }
     let home = tempfile::tempdir().unwrap();
@@ -278,8 +617,13 @@ async fn ac2_s11_participant_pin_never_links_to_a_local_provider_host_f_30() {
         .await
         .unwrap_err();
     assert_eq!(error.code(), "missing_providers");
-    assert_eq!(fs::read_dir(home.path().join("mods")).unwrap().count(), 1);
-    assert!(!home.path().join("mods/counter").exists());
+    assert_eq!(
+        fs::read_dir(crate::active_mods(home.path()))
+            .unwrap()
+            .count(),
+        1
+    );
+    assert!(!crate::active_mods(home.path()).join("counter").exists());
     assert_eq!(catalog(home.path())["generation"], 1);
 }
 
@@ -312,18 +656,28 @@ mod participant {
     }
     impl Confirm for Fake {
         fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+            let digest = request.digest;
             self.requests.lock().unwrap().push(request);
-            let answer = self
+            let mut answer = self
                 .answers
                 .lock()
                 .unwrap()
                 .pop_front()
                 .expect("unexpected confirmation");
+            if let Answer::Approve {
+                digest: approved, ..
+            } = &mut answer
+            {
+                *approved = digest;
+            }
             Box::pin(async move { answer })
         }
     }
     fn approve() -> Answer {
-        Answer::Approve { withhold: vec![] }
+        Answer::Approve {
+            digest: [0; 32],
+            withhold: vec![],
+        }
     }
     fn local(s: &str) -> LocalName {
         LocalName::parse(s).unwrap()
@@ -392,8 +746,8 @@ mod participant {
     }
     fn expected_plan() -> Value {
         json!({"entries":[
-            {"local":"shelf","identity":"local/shelf","slug":"shelf","name":"shelf","summary":"S11 shelf fixture.","version":"0.1.0","publisher":null,"package":"3a68d3a63cb6c5650aae600c584cadb39d6b687ae9f64cc685d85aa446f69472","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"}],"new_grants":[{"kind":"storage"}],"providers":[],"binds":[],"kept_state":false},
-            {"local":"recs","identity":"local/recs","slug":"recs","name":"recs","summary":"S11 recs fixture.","version":"0.1.0","publisher":null,"package":"a26d31f84636abb01168d87737dc4f56707863227738395e2e0a64314a7a125d","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"new_grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"providers":["shelf"],"binds":[],"kept_state":false}],"missing":[]})
+            {"local":"shelf","identity":"local/shelf","slug":"shelf","name":"shelf","summary":"S11 shelf fixture.","version":"0.1.0","publisher":null,"package":"3a68d3a63cb6c5650aae600c584cadb39d6b687ae9f64cc685d85aa446f69472","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"}],"new_grants":[{"kind":"storage"}],"providers":[],"edges":[],"binds":[],"optional_grants":[],"affected_by_withheld":{"storage":["recs","shelf"]},"kept_state":false},
+            {"local":"recs","identity":"local/recs","slug":"recs","name":"recs","summary":"S11 recs fixture.","version":"0.1.0","publisher":null,"package":"a26d31f84636abb01168d87737dc4f56707863227738395e2e0a64314a7a125d","release":null,"origin":null,"change":{"kind":"new"},"grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"new_grants":[{"kind":"storage"},{"kind":"call","interface":"mods:shelf/items@0.1.0","provider":{"slug":"shelf","publisher":null}},{"kind":"subscribe","interface":"mods:shelf/events@0.1.0","provider":{"slug":"shelf","publisher":null}}],"providers":["shelf"],"edges":[{"consumer":"recs","interface":"mods:shelf/items@0.1.0","required":{"slug":"shelf","publisher":null},"selected":"shelf"},{"consumer":"recs","interface":"mods:shelf/events@0.1.0","required":{"slug":"shelf","publisher":null},"selected":"shelf"}],"binds":[],"optional_grants":[],"affected_by_withheld":{"storage":["recs"],"call mods:shelf/items":["recs"],"subscribe mods:shelf/events":["recs"]},"kept_state":false}],"missing":[]})
     }
     #[tokio::test]
     // HOST-F-22 (part): checks the missing provider with its version and consumer; not the entries, which a sibling checks.
@@ -410,7 +764,12 @@ mod participant {
             "missing_providers"
         );
         assert_eq!(fake.count(), 0);
-        assert_eq!(fs::read_dir(dir.path().join("mods")).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_dir(crate::active_mods(dir.path()))
+                .unwrap()
+                .count(),
+            0
+        );
     }
     #[test]
     // HOST-F-21 (part): checks a mod with no part; not an import outside its world, which a sibling checks, or a mod with more than one page or logic part.
@@ -438,6 +797,7 @@ mod participant {
         let fake = Fake::new(vec![
             Answer::Deny,
             Answer::Approve {
+                digest: [0; 32],
                 withhold: vec![(local("counter"), Grant::Storage)],
             },
         ]);
@@ -450,7 +810,7 @@ mod participant {
             "refused"
         );
         assert_eq!(fake.count(), 1);
-        assert!(!dir.path().join("mods/counter").exists());
+        assert!(!crate::active_mods(dir.path()).join("counter").exists());
         install(&host, &["counter"]).await;
         assert!(!host.get(&local("counter")).unwrap().grants[0].granted);
         assert_eq!(
@@ -578,7 +938,7 @@ mod participant {
         call(&host, "counter", "api.add", Value::Null).await;
         host.remove(&local("counter"), false).unwrap();
         assert!(host.get(&local("counter")).is_none());
-        assert!(!host.home().join("mods/counter").exists());
+        assert!(catalog(host.home())["mods"].as_array().unwrap().is_empty());
         install(&host, &["counter"]).await;
         assert_eq!(call(&host, "counter", "api.get", Value::Null).await, 1);
         host.remove(&local("counter"), true).unwrap();
@@ -996,7 +1356,12 @@ mod participant {
             fs::read_dir(host.home().join("staging")).unwrap().count(),
             0
         );
-        assert_eq!(fs::read_dir(host.home().join("mods")).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_dir(crate::active_mods(host.home()))
+                .unwrap()
+                .count(),
+            0
+        );
         served.shutdown().await;
     }
 

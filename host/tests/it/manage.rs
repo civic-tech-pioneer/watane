@@ -53,9 +53,10 @@ impl App {
 }
 impl Confirm for AppRef {
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
         self.0.installs.lock().unwrap().push(request.requester);
         let withhold = self.0.withhold.lock().unwrap().clone();
-        Box::pin(async move { Answer::Approve { withhold } })
+        Box::pin(async move { Answer::Approve { digest, withhold } })
     }
     fn manage(
         &self,
@@ -250,7 +251,7 @@ fn ac2_s41_reductions_tell_the_app_then_act_host_f_50() {
     );
     assert_eq!(w.code("recs", "api.suggest"), CallCode::NotGranted);
 
-    let before = fs::read(w.host.home().join("installed.json")).unwrap();
+    let before = fs::read(crate::active_catalog(w.host.home())).unwrap();
     assert_eq!(
         w.manager("api.close-page", json!({"local":"shelf"})),
         json!({"ok":null})
@@ -260,7 +261,7 @@ fn ac2_s41_reductions_tell_the_app_then_act_host_f_50() {
         Reduction::ClosePage(local("shelf"))
     );
     assert_eq!(
-        fs::read(w.host.home().join("installed.json")).unwrap(),
+        fs::read(crate::active_catalog(w.host.home())).unwrap(),
         before
     );
 
@@ -278,7 +279,7 @@ fn ac2_s82_open_page_reaches_the_app_on_a_served_host_in_chain_order() {
         .runtime
         .block_on(w.host.serve(0, axum::Router::new()))
         .unwrap();
-    let before = fs::read(w.host.home().join("installed.json")).unwrap();
+    let before = fs::read(crate::active_catalog(w.host.home())).unwrap();
     assert_eq!(
         w.manager("api.open-page", json!({"local":"shelf"})),
         json!({"ok":null})
@@ -288,7 +289,7 @@ fn ac2_s82_open_page_reaches_the_app_on_a_served_host_in_chain_order() {
         vec![(local("manager"), Reduction::OpenPage(local("shelf")))]
     );
     assert_eq!(
-        fs::read(w.host.home().join("installed.json")).unwrap(),
+        fs::read(crate::active_catalog(w.host.home())).unwrap(),
         before
     );
     w.app.reduced.lock().unwrap().clear();
@@ -830,10 +831,16 @@ fn ac9_s5_3_a_component_that_imports_manage_without_the_world_is_refused() {
 struct Revoker(std::sync::OnceLock<Arc<Host>>);
 impl Confirm for Revoker {
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
         if let Requester::Mod(by) = &request.requester {
             self.0.get().unwrap().revoke(by, &Grant::Manage).unwrap();
         }
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 
@@ -869,7 +876,7 @@ fn ac4_s43_a_manager_install_is_checked_again_before_the_commit() {
         .block_on(host.install(plan, Requester::Mod(local("manager"))))
         .unwrap_err();
     assert_eq!(error.code(), "refused");
-    let installed = fs::read(dir.path().join("mods/counter/ui/app.js")).unwrap();
+    let installed = fs::read(crate::active_mods(dir.path()).join("counter/ui/app.js")).unwrap();
     assert_eq!(
         installed,
         fs::read(fixture("counter").join("ui/app.js")).unwrap()

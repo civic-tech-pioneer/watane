@@ -872,7 +872,11 @@ fn ac5_a_timer_of_a_mod_in_error_waits_until_the_error_clears() {
     );
     drop(host);
     std::thread::sleep(Duration::from_millis(300));
-    std::fs::write(dir.path().join("mods/advo/logic.wasm"), b"not wasm").unwrap();
+    std::fs::write(
+        crate::active_mods(dir.path()).join("advo/logic.wasm"),
+        b"not wasm",
+    )
+    .unwrap();
     let host = watane_host::Host::open(
         dir.path(),
         watane_host::Mode::Preview,
@@ -921,7 +925,7 @@ fn adv_s96_install_in_the_remove_gap_inherits_the_removed_origin() {
     )
     .unwrap();
     // A big folder makes `remove_dir_all` slow enough for the install to land in the gap.
-    let junk = env.dir.path().join("mods/relay/junk");
+    let junk = crate::active_mods(env.dir.path()).join("relay/junk");
     for d in 0..40 {
         let sub = junk.join(d.to_string());
         std::fs::create_dir_all(&sub).unwrap();
@@ -948,13 +952,12 @@ fn adv_s96_install_in_the_remove_gap_inherits_the_removed_origin() {
 
 // ---- S96-fix4 -----------------------------------------------------------------------------
 
-/// 4.4: what protects authority runs before the folder goes, and does not depend on it: with a
-/// folder that cannot be deleted, `remove` reports the failure and the timers that carried the
-/// removed mod are rewritten and its streams ended. (The folder is replaced by a file: deleting
-/// it as a folder fails. Linux only: other systems may delete a file there.)
+/// A damaged package tree cannot keep authority after removal: the committed generation's
+/// package files are retained until the next install, while the catalog removes its row and
+/// the dependent timers and streams lose their origin client.
 #[test]
 #[cfg(target_os = "linux")]
-fn ac1_a_folder_that_cannot_be_deleted_leaves_no_authority_behind() {
+fn ac1_a_damaged_package_tree_leaves_no_authority_behind() {
     let env = Env::new(&["latch", "relay", "advo"]);
     let s = open_for_relay(&env);
     call_as(
@@ -965,10 +968,10 @@ fn ac1_a_folder_that_cannot_be_deleted_leaves_no_authority_behind() {
         json!({"id":"probe","ms":3_600_000}),
     )
     .unwrap();
-    let folder = env.dir.path().join("mods/relay");
+    let folder = crate::active_mods(env.dir.path()).join("relay");
     std::fs::remove_dir_all(&folder).unwrap();
     std::fs::write(&folder, b"not a folder").unwrap();
-    assert!(env.host.remove(&local("relay"), true).is_err());
+    env.host.remove(&local("relay"), true).unwrap();
     wait("advo's ended", Duration::from_secs(10), || {
         page(&env, "advo", "api.done", Value::Null) == json!(true)
     });
@@ -997,7 +1000,11 @@ fn ac6_an_unchanged_reinstall_clears_an_error_and_the_timer_fires() {
     drop(first);
     drop(host);
     std::thread::sleep(Duration::from_millis(300));
-    std::fs::write(dir.path().join("mods/advo/logic.wasm"), b"not wasm").unwrap();
+    std::fs::write(
+        crate::active_mods(dir.path()).join("advo/logic.wasm"),
+        b"not wasm",
+    )
+    .unwrap();
     let host = watane_host::Host::open(
         dir.path(),
         watane_host::Mode::Preview,

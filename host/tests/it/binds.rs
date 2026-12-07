@@ -26,8 +26,14 @@ impl Confirm for ConfirmFake {
         &self,
         request: InstallRequest,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        let digest = request.digest;
         self.0.lock().unwrap().push(request);
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 struct Releases {
@@ -90,7 +96,7 @@ fn home(path: &Path, fake: Arc<ConfirmFake>) -> Arc<Host> {
     Host::open(path, Mode::Home { app: Some(fake) }, Limits::default()).unwrap()
 }
 fn disk(path: &Path) -> Value {
-    serde_json::from_slice(&fs::read(path.join("installed.json")).unwrap()).unwrap()
+    serde_json::from_slice(&fs::read(crate::active_catalog(path)).unwrap()).unwrap()
 }
 fn rec(value: &Value) -> &Value {
     value["mods"]
@@ -158,6 +164,27 @@ async fn ac1_picked_release_links_and_calls_host_f_44() {
         .unwrap_err();
     assert_eq!(error.code, watane_host::CallCode::NotGranted);
 }
+
+#[tokio::test]
+async fn two_consumers_may_pick_different_providers() {
+    let r = Releases::new();
+    let dir = tempfile::tempdir().unwrap();
+    let host = home(dir.path(), Arc::default());
+    let plan = host
+        .plan_with(vec![r.recs(), r.shelf()], vec![r.bind()])
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let second = Bind {
+        consumer: format!("{}/recs", r.k3.identity().unwrap()),
+        provider: r.bind().provider,
+        to: format!("{}/shelf", r.k2.identity().unwrap()),
+    };
+    host.plan_with(
+        vec![r.source(&r.k3, &r.recs), r.source(&r.k2, &fixture("shelf"))],
+        vec![second],
+    )
+    .unwrap();
+}
 #[tokio::test]
 // HOST-F-43
 // HOST-F-44 (part): checks that the bind survives a restart; not the other clauses, which siblings check.
@@ -189,7 +216,7 @@ async fn ac2_binds_persist_and_step4_catalog_opens_host_f_43_host_f_44() {
     for m in value["mods"].as_array_mut().unwrap() {
         m.as_object_mut().unwrap().remove("binds");
     }
-    fs::write(dir.path().join("installed.json"), value.to_string()).unwrap();
+    fs::write(crate::active_catalog(dir.path()), value.to_string()).unwrap();
     let host = home(dir.path(), Arc::default());
     assert!(host.get(&local("recs")).unwrap().binds.is_empty());
 }
@@ -212,7 +239,11 @@ async fn ac3_bind_only_update_confirms_and_keeps_directory_and_pick_host_f_44() 
     .await
     .unwrap();
     fake.0.lock().unwrap().clear();
-    fs::write(dir.path().join("mods/recs/marker"), "survives").unwrap();
+    fs::write(
+        crate::active_mods(dir.path()).join("recs/marker"),
+        "survives",
+    )
+    .unwrap();
     let plan = host.plan_with(vec![r.recs()], vec![r.bind()]).unwrap();
     assert!(
         matches!(&plan.entries()[0].change, Change::Update { from_version } if from_version.to_string()=="0.1.0")
@@ -222,7 +253,7 @@ async fn ac3_bind_only_update_confirms_and_keeps_directory_and_pick_host_f_44() 
     assert_eq!(fake.0.lock().unwrap().len(), 1);
     assert_eq!(fake.0.lock().unwrap()[0].entries[0].binds, vec![r.bind()]);
     assert_eq!(
-        fs::read_to_string(dir.path().join("mods/recs/marker")).unwrap(),
+        fs::read_to_string(crate::active_mods(dir.path()).join("recs/marker")).unwrap(),
         "survives"
     );
     assert_eq!(

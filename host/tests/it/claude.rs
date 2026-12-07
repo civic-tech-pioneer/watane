@@ -352,6 +352,11 @@ fn ac6_the_settings_hold_the_protected_paths_the_protected_reads_and_no_unsandbo
         "folders",
         "folders/**",
         "installed.json",
+        "generations",
+        "generations/**",
+        "staging",
+        "staging/**",
+        "catalog.current",
         "toolsets.json",
     ]
     .iter()
@@ -673,9 +678,15 @@ struct App(Option<Arc<dyn watane_host::AccountSource>>);
 impl watane_host::Confirm for App {
     fn install(
         &self,
-        _: watane_host::InstallRequest,
+        request: watane_host::InstallRequest,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = watane_host::Answer> + Send>> {
-        Box::pin(async { watane_host::Answer::Approve { withhold: vec![] } })
+        let digest = request.digest;
+        Box::pin(async move {
+            watane_host::Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
     fn accounts(&self) -> Option<Arc<dyn watane_host::AccountSource>> {
         self.0.clone()
@@ -1693,6 +1704,7 @@ fn s100_fix4_ac5_no_answered_is_pushed_when_the_answer_cannot_be_written() {
     let rig = Rig::new(&[("lines", &lines), ("closein", b"")]);
     let s = rig.start_ok(ASKING);
     rig.wait_items(&s, 3);
+    rig.wait_log("stdin closed", |l| l.iter().any(|e| e == "CLOSEDIN"));
     // The fake has closed its stdin: the answer is accepted at the call, its write fails.
     assert_eq!(rig.decide(&s, "1", "allow"), "ok");
     std::thread::sleep(Duration::from_millis(400));

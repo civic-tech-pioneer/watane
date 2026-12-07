@@ -179,7 +179,8 @@ mod tests {
                 offers: vec![],
                 events: vec![],
                 grants: vec![],
-                origin: None
+                origin: None,
+                optional_grants: vec![],
             }
         );
         assert_eq!(info.entry, release.id());

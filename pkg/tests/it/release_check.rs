@@ -1,7 +1,24 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use crate::support;
+use std::fs;
 use watane_pkg::*;
+
+#[test]
+fn s404_release_new_carries_checked_optional_mark() {
+    let dir = support::built_fixture("reading-list");
+    let path = dir.path().join("mod.toml");
+    let mut metadata = fs::read_to_string(&path).unwrap();
+    metadata.push_str("optional_grants = [\"storage\"]\n");
+    fs::write(&path, metadata).unwrap();
+    let module = Mod::read(dir.path()).unwrap();
+    let package = pack(dir.path(), false).unwrap();
+    let release = Release::new(&module, &package).unwrap();
+    assert_eq!(release.optional_grants, ["storage"]);
+    assert_eq!(&release.encode()[..2], &[0x8d, 0x02]);
+    assert_eq!(Release::decode(&release.encode()).unwrap(), release);
+    release.check(&module, &package).unwrap();
+}
 fn literal() -> Release {
     Release {
         slug: "hello".parse().unwrap(),
@@ -17,6 +34,7 @@ fn literal() -> Release {
         events: vec![],
         grants: vec![],
         origin: None,
+        optional_grants: vec![],
     }
 }
 
@@ -26,8 +44,18 @@ fn ac5_every_field_and_first_difference_pkg_f_23() {
     let p = pack(dir.path(), false).unwrap();
     let m = Mod::read(dir.path()).unwrap();
     let fields = [
-        "slug", "version", "name", "summary", "package", "size", "source", "offers", "events",
-        "grants", "origin",
+        "slug",
+        "version",
+        "name",
+        "summary",
+        "package",
+        "size",
+        "source",
+        "offers",
+        "events",
+        "grants",
+        "origin",
+        "optional_grants",
     ];
     for field in fields {
         let mut r = literal();
@@ -42,6 +70,7 @@ fn ac5_every_field_and_first_difference_pkg_f_23() {
             "offers" => r.offers = vec!["mods:hello/api@0.1.0".parse().unwrap()],
             "events" => r.events = vec!["mods:hello/events@0.1.0".parse().unwrap()],
             "grants" => r.grants = vec![Grant::Storage],
+            "optional_grants" => r.optional_grants = vec!["storage".into()],
             "origin" => {
                 r.origin = Some(ReleaseRef {
                     publisher: PublisherKey::from_bytes([1; 32]),
@@ -58,7 +87,7 @@ fn ac5_every_field_and_first_difference_pkg_f_23() {
         );
         assert!(e.to_string().contains(field));
         // A later difference must not obscure the first one.
-        if field != "origin" {
+        if field != "origin" && field != "optional_grants" {
             r.origin = Some(ReleaseRef {
                 publisher: PublisherKey::from_bytes([1; 32]),
                 slug: "other".parse().unwrap(),

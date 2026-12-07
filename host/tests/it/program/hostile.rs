@@ -482,7 +482,7 @@ fn ac2_chunked_oversize_mcp_body_gets_413_close_and_pipelined_request_is_not_ser
 #[test]
 fn ac5_mod_and_api_routes_do_not_cross_origins() {
     let (home, preview) = setup();
-    let catalog = fs::read(home.path().join("installed.json")).unwrap();
+    let catalog = fs::read(crate::active_catalog(home.path())).unwrap();
     let host = format!("counter.localhost:{}", preview.ready.port);
     for (method, path, headers, body) in [
         ("GET", "/api/status", String::new(), String::new()),
@@ -505,10 +505,10 @@ fn ac5_mod_and_api_routes_do_not_cross_origins() {
         request(&preview, method, &host, path, &headers, &body).plain(404, "not found");
     }
     assert_eq!(
-        fs::read(home.path().join("installed.json")).unwrap(),
+        fs::read(crate::active_catalog(home.path())).unwrap(),
         catalog
     );
-    assert!(!home.path().join("mods/echo").exists());
+    assert!(!crate::active_mods(home.path()).join("echo").exists());
     let api = format!("localhost:{}", preview.ready.port);
     for (method, path) in [("POST", "/call"), ("GET", "/events")] {
         request(
@@ -595,7 +595,7 @@ async fn ac7_events_refuse_foreign_origins_and_do_not_leak_changes() {
 // HOST-F-16 (part): checks the local API; not MCP, which a sibling checks.
 fn ac8_api_refuses_every_origin_before_any_route_runs_host_f_16() {
     let (home, preview) = setup();
-    let catalog = fs::read(home.path().join("installed.json")).unwrap();
+    let catalog = fs::read(crate::active_catalog(home.path())).unwrap();
     for host in [
         format!("localhost:{}", preview.ready.port),
         format!("127.0.0.1:{}", preview.ready.port),
@@ -637,7 +637,7 @@ fn ac8_api_refuses_every_origin_before_any_route_runs_host_f_16() {
         }
     }
     assert_eq!(
-        fs::read(home.path().join("installed.json")).unwrap(),
+        fs::read(crate::active_catalog(home.path())).unwrap(),
         catalog
     );
     counter_call(&preview, "api.get", 0);
@@ -849,20 +849,33 @@ async fn ac8_s12a_storage_after_revoke_cannot_read_old_state_host_f_9_host_f_35_
     }
     impl Confirm for App {
         fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+            let digest = request.digest;
             self.requests.lock().unwrap().push(request);
-            let answer = self
+            let mut answer = self
                 .answers
                 .lock()
                 .unwrap()
                 .pop_front()
                 .expect("unexpected confirmation");
+            if let Answer::Approve {
+                digest: approved, ..
+            } = &mut answer
+            {
+                *approved = digest;
+            }
             Box::pin(async move { answer })
         }
     }
     let dir = tempfile::tempdir().unwrap();
     let app = Arc::new(App {
         requests: std::sync::Mutex::new(vec![]),
-        answers: std::sync::Mutex::new([Answer::Approve { withhold: vec![] }].into()),
+        answers: std::sync::Mutex::new(
+            [Answer::Approve {
+                digest: [0; 32],
+                withhold: vec![],
+            }]
+            .into(),
+        ),
     });
     let host = Host::open(
         dir.path(),

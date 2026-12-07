@@ -676,15 +676,20 @@ async fn ac2_home_creates_marker_status_run_and_cleans_up_host_f_1_host_f_17() {
 async fn ac3_home_refuses_install_without_app_host_f_26() {
     let dir = tempfile::tempdir().unwrap();
     let mut home = Preview::home(dir.path());
-    let before = fs::read(dir.path().join("installed.json")).ok();
+    let before = fs::read(crate::active_catalog(dir.path())).ok();
     let response = home.install(&fixture("hello")).await;
     assert_eq!(response.status(), 403);
     assert_eq!(
         response.json::<Value>().await.unwrap(),
         json!({"error":{"code":"refused","message":"no app is attached to confirm the install"}})
     );
-    assert_eq!(fs::read_dir(dir.path().join("mods")).unwrap().count(), 0);
-    assert_eq!(fs::read(dir.path().join("installed.json")).ok(), before);
+    assert_eq!(
+        fs::read_dir(crate::active_mods(dir.path()))
+            .unwrap()
+            .count(),
+        0
+    );
+    assert_eq!(fs::read(crate::active_catalog(dir.path())).ok(), before);
     home.stop();
     let output = Command::new(env!("CARGO_BIN_EXE_watane"))
         .arg("--home")

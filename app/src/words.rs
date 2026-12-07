@@ -240,7 +240,10 @@ pub fn grant_line_bound(
         kind,
         text,
         granted,
+        held: false,
         new,
+        optional: false,
+        affected: Vec::new(),
         picked_folder: None,
         kept: false,
     }

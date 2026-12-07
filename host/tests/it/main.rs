@@ -39,3 +39,19 @@ mod verify;
 mod folder_store;
 
 mod folder;
+
+fn active_root(home: &std::path::Path) -> std::path::PathBuf {
+    match std::fs::read_to_string(home.join("catalog.current")) {
+        Ok(id) => home.join("generations").join(id.trim()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => home.to_path_buf(),
+        Err(error) => panic!("read catalog.current: {error}"),
+    }
+}
+
+fn active_catalog(home: &std::path::Path) -> std::path::PathBuf {
+    active_root(home).join("installed.json")
+}
+
+fn active_mods(home: &std::path::Path) -> std::path::PathBuf {
+    active_root(home).join("mods")
+}

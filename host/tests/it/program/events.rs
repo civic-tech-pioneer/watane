@@ -283,9 +283,12 @@ async fn ac4_s23_update_keeps_count_local_and_reloads_only_changed_builds() {
             .unwrap();
         stream.quiet().await;
     }
-    // A failed catalog commit must never announce a revision.
+    // A failed package stage must never announce a revision.
     fs::write(folder.path().join("ui/index.html"), "uncommitted").unwrap();
-    fs::create_dir(host.home().join("installed.json.tmp")).unwrap();
+    fs::File::create(folder.path().join("ui/oversize"))
+        .unwrap()
+        .set_len(watane_pkg::MAX_PACKAGE_BYTES + 1)
+        .unwrap();
     host.install_folders(&[folder.path().to_owned()], served.port)
         .unwrap_err();
     stream.quiet().await;

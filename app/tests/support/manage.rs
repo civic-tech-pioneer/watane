@@ -178,7 +178,7 @@ pub fn consent_text(app: &App) -> String {
         .to_owned()
 }
 pub fn mods_on_disk(app: &App) -> Vec<std::ffi::OsString> {
-    let mut names: Vec<_> = std::fs::read_dir(app.home.join("mods"))
+    let mut names: Vec<_> = std::fs::read_dir(active_mods(&app.home))
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();

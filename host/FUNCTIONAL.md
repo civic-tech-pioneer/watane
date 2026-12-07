@@ -207,7 +207,8 @@ API, the HTTP server or the program `watane`.
   both.
 - **S21 Confirmation** (HOST-F-25). Given a home with an app that denies.
   When `counter` is installed, then the app was asked once, the result is
-  code `refused`, and `mods/` holds no `counter`. With an app that approves
+  code `refused`, and the active catalog has no `counter`.
+  With an app that approves
   with the storage grant withheld, `counter` is installed without it.
 - **S22 No app** (HOST-F-26). Given a home host with no app. When
   `POST /api/install` asks for `counter`, then the answer is 403 with code
@@ -462,7 +463,7 @@ otherwise `relay` holds no grant beyond storage and its call of `latch`.
   under the firing reads `none`. When `notes` is
   removed and a local mod is installed under the local name `notes` and given
   a consent for `F`, then `z`'s fired timer still asks with `origin` `z`.
-- **S63 Protected reads** (HOST-F-74). The protected watane-home set includes the active `generations/` catalog, `catalog.current`, `staging/`, `configurations/`, legacy `mods/` and `installed.json`, in both spellings of a linked home. A launch with `allow`
+- **S63 Protected reads** (HOST-F-74). The protected watane-home set includes the active `generations/` catalog, `catalog.current`, `staging/`, `configurations/` and legacy `installed.json`, in both spellings of a linked home. A launch with `allow`
   `Read(//<home>/app/accounts/openai.json)`, `Read(~/.claude/**)` or
   `Read(../x)` fails `bad-launch {field: "allow"}`; `Read(src/**)` passes.
   The `--settings=` file that `fake-claude` records holds the deny rules

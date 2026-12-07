@@ -120,19 +120,19 @@ async fn ac3_install_page_folder_and_reject_invalid_inputs_host_f_28() {
     serde_json::from_value::<watane_host::InstalledMod>(installed.clone()).unwrap();
     for file in ["mod.toml", "wit/world.wit", "ui/index.html", "ui/app.js"] {
         assert_eq!(
-            fs::read(home.path().join("mods/hello").join(file)).unwrap(),
+            fs::read(crate::active_mods(home.path()).join("hello").join(file)).unwrap(),
             fs::read(fixture("hello").join(file)).unwrap()
         );
     }
     let catalog: Value =
-        serde_json::from_slice(&fs::read(home.path().join("installed.json")).unwrap()).unwrap();
+        serde_json::from_slice(&fs::read(crate::active_catalog(home.path())).unwrap()).unwrap();
     assert_eq!(catalog["watane_installed"], 1);
     assert_eq!(catalog["generation"], 1);
     assert_eq!(
         catalog["mods"][0],
         json!({
             "local":"hello","identity":"local/hello","package":HELLO_PACKAGE,
-            "release":null,"enabled":true,"grants":[],"links":[],"binds":[]
+            "release":null,"enabled":true,"grants":[],"optional_grants":[],"links":[],"binds":[]
         })
     );
     let response = preview.install(Path::new("relative")).await;
@@ -224,7 +224,7 @@ async fn ac3_install_transport_and_symlink_guards() {
         .await
         .unwrap();
     assert_eq!(response.status(), 403);
-    assert!(!home.path().join("mods/hello").exists());
+    assert!(!crate::active_mods(home.path()).join("hello").exists());
 
     #[cfg(unix)] // Uses a Unix symlink fixture.
     {
@@ -232,7 +232,7 @@ async fn ac3_install_transport_and_symlink_guards() {
         std::os::unix::fs::symlink("/etc/passwd", folder.path().join("ui/leak.txt")).unwrap();
         let response = preview.install(folder.path()).await;
         assert_eq!(response.status(), 422);
-        assert!(!home.path().join("mods/hello").exists())
+        assert!(!crate::active_mods(home.path()).join("hello").exists())
     };
 }
 
@@ -273,7 +273,7 @@ async fn ac3_batch_install_orders_local_names_and_rejects_a_bad_batch() {
         .await
         .unwrap();
     assert_eq!(response.status(), 422);
-    assert!(!home.path().join("mods/hello").exists());
+    assert!(!crate::active_mods(home.path()).join("hello").exists());
     let response = client
         .post(&url)
         .json(&json!({"folders":[fixture("hello"),fixture("hello")]}))
@@ -281,7 +281,7 @@ async fn ac3_batch_install_orders_local_names_and_rejects_a_bad_batch() {
         .await
         .unwrap();
     assert_eq!(response.status(), 422);
-    assert!(!home.path().join("mods/hello").exists());
+    assert!(!crate::active_mods(home.path()).join("hello").exists());
     assert_eq!(
         fs::read_dir(home.path().join("staging")).unwrap().count(),
         0
@@ -327,13 +327,13 @@ async fn ac2_home_serves_existing_mods_and_ac3_keeps_quiet_updates() {
     )
     .unwrap();
     let folder = copy_hello();
-    let installed = dir.path().join("mods/hello");
+    let installed = crate::active_mods(dir.path()).join("hello");
     for file in ["mod.toml", "wit/world.wit", "ui/index.html", "ui/app.js"] {
         fs::create_dir_all(installed.join(file).parent().unwrap()).unwrap();
         fs::copy(folder.path().join(file), installed.join(file)).unwrap();
     }
     fs::write(
-        dir.path().join("installed.json"),
+        crate::active_catalog(dir.path()),
         serde_json::to_vec(&json!({
             "watane_installed":1,"generation":1,"mods":[{
                 "local":"hello","identity":"local/hello","package":HELLO_PACKAGE,
@@ -362,9 +362,9 @@ async fn ac2_home_serves_existing_mods_and_ac3_keeps_quiet_updates() {
         response.bytes().await.unwrap().as_ref(),
         fs::read(fixture("hello").join("ui/index.html")).unwrap()
     );
-    let before = fs::read(dir.path().join("installed.json")).unwrap();
+    let before = fs::read(crate::active_catalog(dir.path())).unwrap();
     assert_eq!(home.install(folder.path()).await.status(), 200);
-    assert_eq!(fs::read(dir.path().join("installed.json")).unwrap(), before);
+    assert_eq!(fs::read(crate::active_catalog(dir.path())).unwrap(), before);
     fs::write(folder.path().join("ui/index.html"), b"updated page").unwrap();
     assert_eq!(home.install(folder.path()).await.status(), 200);
     let response = home
@@ -524,20 +524,24 @@ mod s84 {
         host: Mutex<Weak<Host>>,
     }
     impl Confirm for App {
-        fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+            let digest = request.digest;
             let deny = *self.deny.lock().unwrap();
             Box::pin(async move {
                 if deny {
                     Answer::Deny
                 } else {
-                    Answer::Approve { withhold: vec![] }
+                    Answer::Approve {
+                        digest,
+                        withhold: vec![],
+                    }
                 }
             })
         }
         fn installed(&self, report: &Installed) {
             let host = self.host.lock().unwrap().upgrade().unwrap();
             let disk: Value =
-                serde_json::from_slice(&fs::read(host.home().join("installed.json")).unwrap())
+                serde_json::from_slice(&fs::read(crate::active_catalog(host.home())).unwrap())
                     .unwrap();
             // The callback sees both the durable catalog and the swapped registry.
             for name in report.new.iter().chain(&report.updated) {
@@ -662,13 +666,13 @@ mod s84 {
                 }]
             );
             app.reports.lock().unwrap().clear();
-            let before = fs::read(host.home().join("installed.json")).unwrap();
+            let before = fs::read(crate::active_catalog(host.home())).unwrap();
             let plan = host
                 .plan(vec![Source::Folder(folder.path().into())])
                 .unwrap();
             host.install(plan, requester).await.unwrap();
             assert_eq!(
-                fs::read(host.home().join("installed.json")).unwrap(),
+                fs::read(crate::active_catalog(host.home())).unwrap(),
                 before
             );
             assert!(app.reports.lock().unwrap().is_empty());
@@ -701,20 +705,26 @@ mod s84 {
         let plan = host
             .plan(vec![Source::Folder(folder.path().into())])
             .unwrap();
-        let before = fs::read(host.home().join("installed.json")).unwrap();
-        // A directory at the temporary file path makes the catalog write fail.
-        fs::create_dir(host.home().join("installed.json.tmp")).unwrap();
+        let before = fs::read(crate::active_catalog(host.home())).unwrap();
+        // A late stage failure cannot publish part of the catalog or report an install.
+        let stage = fs::read_dir(host.home().join("staging"))
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        fs::remove_dir_all(stage.join("mod")).unwrap();
         assert_eq!(
             host.install(plan, Requester::App).await.unwrap_err().code(),
-            "internal"
+            "stage_failure"
         );
         assert!(app.reports.lock().unwrap().is_empty());
         assert_eq!(
-            fs::read(host.home().join("installed.json")).unwrap(),
+            fs::read(crate::active_catalog(host.home())).unwrap(),
             before
         );
         assert_eq!(
-            fs::read(host.home().join("mods/hello/ui/index.html")).unwrap(),
+            fs::read(crate::active_mods(host.home()).join("hello/ui/index.html")).unwrap(),
             fs::read(fixture("hello").join("ui/index.html")).unwrap()
         );
     }

@@ -88,7 +88,7 @@ fn ac3_journey_j10_app_f_13_app_f_71() {
         ASKED
     );
     outcome(&app, "pending");
-    assert!(!home.path().join("mods/counter").exists());
+    assert!(!active_mods(home.path()).join("counter").exists());
     app.menu("mods");
     assert!(app.wait("main", TIMEOUT));
     until(
@@ -117,10 +117,10 @@ fn ac3_journey_j10_app_f_13_app_f_71() {
             .any(|c| c["label"] == DESK && c["cmd"] == "consent_answer")
     );
     outcome(&app, "pending");
-    assert!(!home.path().join("mods/counter").exists());
+    assert!(!active_mods(home.path()).join("counter").exists());
     approve(&app);
     outcome(&app, "approved");
-    assert!(home.path().join("mods/counter").is_dir());
+    assert!(active_mods(home.path()).join("counter").is_dir());
 
     click(
         &app,
@@ -138,7 +138,7 @@ fn ac3_journey_j10_app_f_13_app_f_71() {
     // The withdrawal reloads Desk: click only in the replacement document.
     assert!(app.wait(DESK, TIMEOUT));
     no_window(&app, "consent");
-    assert!(home.path().join("mods/recommendations").is_dir());
+    assert!(active_mods(home.path()).join("recommendations").is_dir());
     assert!(app.windows().iter().any(|w| w["label"] == DESK));
     click(
         &app,

@@ -566,6 +566,33 @@ impl Mod {
                 }
             }
         }
+        if let (Some(meta), Some(deps), Some(contract)) = (&meta, &deps, &contract) {
+            let candidate = Self {
+                dir: dir.into(),
+                meta: meta.clone(),
+                deps: deps.clone(),
+                contract: contract.clone(),
+                page,
+                logic,
+            };
+            let grants = candidate.grants();
+            for (index, key) in meta.optional_grants.iter().enumerate() {
+                let matches = grants
+                    .iter()
+                    .filter(|grant| grant.optional_mark() == *key)
+                    .count();
+                if matches != 1 || index > 0 && meta.optional_grants[index - 1] >= *key {
+                    add(
+                        &mut violations,
+                        Rule::ModToml,
+                        "mod.toml",
+                        format!(
+                            "optional_grants key `{key}` must be sorted, unique and match exactly one grant"
+                        ),
+                    );
+                }
+            }
+        }
         let mut unique = Vec::new();
         for v in violations {
             if !unique.contains(&v) {
@@ -731,6 +758,9 @@ impl Mod {
         grants.sort();
         grants.dedup();
         grants
+    }
+    pub fn optional_grants(&self) -> &[String] {
+        &self.meta.optional_grants
     }
     pub fn requires(&self) -> Vec<Requirement> {
         self.deps

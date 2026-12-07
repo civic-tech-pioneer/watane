@@ -32,6 +32,7 @@ fn installed(folder: &Path, port: u16) -> Result<InstalledMod, Box<dyn std::erro
             .map(|_| format!("http://{local}.localhost:{port}/")),
         local,
         grants: vec![],
+        optional_grants: vec![],
         binds: vec![],
         consents: vec![],
         links: vec![],

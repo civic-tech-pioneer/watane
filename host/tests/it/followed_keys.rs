@@ -78,8 +78,14 @@ impl Confirm for HomeApp {
         (self.0.mode.load(Ordering::SeqCst) != 1)
             .then(|| Arc::clone(&self.0) as Arc<dyn FollowedKeySource>)
     }
-    fn install(&self, _: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
-        Box::pin(async { Answer::Approve { withhold: vec![] } })
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        Box::pin(async move {
+            Answer::Approve {
+                digest,
+                withhold: vec![],
+            }
+        })
     }
 }
 
