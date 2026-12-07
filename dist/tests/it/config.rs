@@ -797,3 +797,173 @@ fn ac8_pin_for_gives_entry_id_and_the_followed_base() {
         Err(DistError::UnknownRelease { release }) if release == unknown
     ));
 }
+
+#[test]
+fn ac3_every_grant_kind_decodes_and_the_bounds_are_exact() {
+    let home = tempfile::tempdir().unwrap();
+    let (dist, _) = open_with(home.path(), []);
+    let ok = |entries: Vec<Vec<u8>>| body_with(&pub_bytes(), entries);
+    let a = e(1, "alpha");
+    // pkg 7.2: each tag, read back as pkg names it.
+    let mut all = e(1, "alpha");
+    all.approved = [
+        arr(vec![uint(0)]),
+        arr(vec![uint(1), tstr("example.com")]),
+        arr(vec![uint(2), tstr("mods:beta/b@1.0.0"), bstr(&pk(1))]),
+        arr(vec![uint(3), tstr("mods:beta/e@1.0.0"), bstr(&pk(1))]),
+    ]
+    .into_iter()
+    .chain((4..=10).map(|tag| arr(vec![uint(tag)])))
+    .collect();
+    let body = dist
+        .decode_configuration(&file_of(&ok(vec![entry(&all)])))
+        .unwrap();
+    let names: Vec<String> = body.entries[0]
+        .approved
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    let k = key_text(1);
+    assert_eq!(
+        names,
+        [
+            "storage".to_string(),
+            "http example.com".into(),
+            format!("call mods:beta/b@1.0.0 from {k}/beta"),
+            format!("subscribe mods:beta/e@1.0.0 from {k}/beta"),
+            "manage".into(),
+            "claude-code".into(),
+            "claude-code-shell".into(),
+            "followed-keys".into(),
+            "identity-sign".into(),
+            "picked-folder".into(),
+            "followed-read".into(),
+        ]
+    );
+    for (name, grant) in [
+        ("a call of its own slug", "mods:alpha/a@1.0.0"),
+        ("an interface outside mods", "wasi:http/handler@1.0.0"),
+    ] {
+        let mut x = e(1, "alpha");
+        x.approved = vec![arr(vec![uint(2), tstr(grant), bstr(&pk(1))])];
+        assert_eq!(
+            decode(&dist, ok(vec![entry(&x)])),
+            ConfigError::Malformed,
+            "{name}"
+        );
+    }
+    // 88 grants pass, 89 do not (storage and hosts h000.., ascending).
+    let grants = |n: usize| {
+        let mut x = e(1, "alpha");
+        x.approved = std::iter::once(arr(vec![uint(0)]))
+            .chain((1..n).map(|i| arr(vec![uint(1), tstr(&format!("h{i:03}.example"))])))
+            .collect();
+        ok(vec![entry(&x)])
+    };
+    decode_ok(&dist, grants(88));
+    assert_eq!(decode(&dist, grants(89)), ConfigError::Malformed);
+    // 256 bindings pass, 257 do not (distinct interfaces, all bound to `alpha`).
+    let bindings = |n: usize| {
+        let mut c = e(2, "gamma");
+        c.bindings = (0..n)
+            .map(|i| binding(&format!("mods:alpha/i{i:03}@1.0.0"), &a))
+            .collect();
+        ok(vec![entry(&a), entry(&c)])
+    };
+    decode_ok(&dist, bindings(256));
+    assert_eq!(decode(&dist, bindings(257)), ConfigError::Malformed);
+    // 256 entries pass, 257 do not.
+    let entries = |n: usize| {
+        let slugs: Vec<String> = (0..n).map(|i| format!("m{i:03}")).collect();
+        ok(slugs
+            .iter()
+            .map(|s| entry(&e(1, Box::leak(s.clone().into_boxed_str()))))
+            .collect())
+    };
+    decode_ok(&dist, entries(256));
+    assert_eq!(decode(&dist, entries(257)), ConfigError::Malformed);
+    // A file of exactly 1 MiB is read (its indefinite body is the refusal); one byte more is not.
+    let sized = |len: usize| {
+        let body = [vec![0x9f], vec![0; len - 76 - 1]].concat();
+        let file = file_of(&body);
+        assert_eq!(file.len(), len);
+        file
+    };
+    assert_eq!(
+        dist.decode_configuration(&sized(1 << 20)),
+        Err(ConfigError::NotCanonical)
+    );
+    assert_eq!(
+        dist.decode_configuration(&sized((1 << 20) + 1)),
+        Err(ConfigError::Malformed)
+    );
+}
+
+#[test]
+fn ac5_an_oversized_body_is_refused_before_asking() {
+    let home = tempfile::tempdir().unwrap();
+    let (dist, confirm) = open_with(home.path(), [Decision::Approve]);
+    let mut big = pin(&dist, "alpha", "1.0.0", 0xaa, "http://127.0.0.1:8080/mods/");
+    big.bindings = (0..256)
+        .map(|i| ConfigBinding {
+            interface: format!("mods:alpha/i{i:03}{}@1.0.0", "x".repeat(4096)),
+            provider: big.release.clone(),
+            entry_id: big.entry_id,
+        })
+        .collect();
+    let body = ConfigBody {
+        identity: dist.identity().unwrap(),
+        id: [3; 16],
+        created_ms: 1,
+        entries: vec![big],
+    };
+    assert!(matches!(
+        dist.sign_configuration(body),
+        Err(DistError::Configuration(ConfigError::Malformed))
+    ));
+    assert!(confirm.requests.lock().unwrap().is_empty());
+    assert!(!dist.has_signed().unwrap());
+}
+
+#[test]
+fn ac6_a_missing_package_is_missing_and_a_refused_base_unavailable() {
+    let carol = SearchHome::new("Carol");
+    carol.dist.publish(fixture("0.1.0", false)).unwrap();
+    let pinned = carol_pin(&carol, "0.1.0");
+    let key = carol.dist.identity().unwrap();
+    let slug = "reading-list".parse().unwrap();
+    // A base that serves no channel at all is a failed read, not a missing release.
+    let mut nowhere = pinned.clone();
+    nowhere.base =
+        watane_dist::Link::new(key, &format!("{}nothing/", carol.url), Some(&slug)).unwrap();
+    let fay = SearchHome::offline("Fay");
+    assert!(matches!(
+        fay.dist.fetch_pinned(&nowhere).unwrap_err(),
+        PinDifference::Unavailable { .. }
+    ));
+    // The 5.9 listed policy holds for the signed base: a local address is refused unread.
+    let strict_dir = tempfile::tempdir().unwrap();
+    let strict = Dist::open(
+        strict_dir.path(),
+        Arc::new(RecordingConfirm::new([])),
+        fast_options(),
+    )
+    .unwrap();
+    match strict.fetch_pinned(&pinned).unwrap_err() {
+        PinDifference::Unavailable { cause, .. } => assert!(cause.contains("local"), "{cause}"),
+        other => panic!("{other:?}"),
+    }
+    // The channel names the release, but its package is gone from the base.
+    std::fs::remove_file(
+        carol
+            .dist
+            .site_dir()
+            .join(format!("packages/{}", pinned.package_id)),
+    )
+    .unwrap();
+    assert!(matches!(
+        fay.dist.fetch_pinned(&pinned).unwrap_err(),
+        PinDifference::Missing { .. }
+    ));
+    nothing_followed(&fay);
+}
