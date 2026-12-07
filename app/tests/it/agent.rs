@@ -734,6 +734,10 @@ fn ac5_s63b_judge_key_for_a_declared_judge_app_f_86() {
     begin_install(&app, &[fixture("judge-mod")]);
     approve(&app);
     installed(&app, "https");
+    let package_id = watane_host::watane_pkg::pack(&fixture("judge-mod"), false)
+        .unwrap()
+        .id()
+        .to_string();
     let section = |local: &str| format!("section[data-local={local}] .judge");
     let present = |local: &str| {
         app.eval(
@@ -785,7 +789,7 @@ fn ac5_s63b_judge_key_for_a_declared_judge_app_f_86() {
             "summary": "S241 fixture: a mod that declares a judge and has no Claude Code import.",
             "local": "https", "name": "Judge mod", "slug": "https", "version": "0.1.0",
             "release": null, "publisher": null, "enabled": true, "page": null,
-            "package": "a417b19c754790bdda028a276932545a1ef44404458bd1a9873376f7f066a0f2",
+            "package": package_id,
             "derivedFrom": null, "derivedFromLabel": null, "error": null,
             "grants": [
                 {"granted": true, "key": "storage", "kind": "storage", "new": false,
