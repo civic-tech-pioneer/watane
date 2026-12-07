@@ -1,0 +1,367 @@
+#![allow(clippy::unwrap_used, reason = "tests may panic")]
+//! S405-3: the initial-configuration install and the existing-home install (TECHNICAL 4.3, 12.1).
+
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use tempfile::TempDir;
+use watane_host::watane_log::{Entry, Log};
+use watane_host::watane_pkg::{self as pkg, Grant, Mod, Package, RELEASE_KIND, Release};
+use watane_host::{
+    Answer, Confirm, Host, HostError, InstallRequest, Installed, Limits, LocalName, Mode, Plan,
+    Requester, Source,
+};
+
+#[derive(Clone, Copy)]
+enum Armed {
+    No,
+    Any,
+    Only([u8; 32]),
+}
+struct Fake {
+    armed: Mutex<Armed>,
+    approve: bool,
+    installs: Mutex<Vec<InstallRequest>>,
+    initials: Mutex<Vec<[u8; 32]>>,
+    reports: Mutex<Vec<Installed>>,
+}
+impl Fake {
+    fn new(armed: Armed, approve: bool) -> Arc<Self> {
+        Arc::new(Self {
+            armed: Mutex::new(armed),
+            approve,
+            installs: Mutex::default(),
+            initials: Mutex::default(),
+            reports: Mutex::default(),
+        })
+    }
+}
+struct Handle(Arc<Fake>);
+impl Confirm for Handle {
+    fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>> {
+        let digest = request.digest;
+        self.0.installs.lock().unwrap().push(request);
+        let approve = self.0.approve;
+        Box::pin(async move {
+            if approve {
+                Answer::Approve {
+                    digest,
+                    withhold: vec![],
+                }
+            } else {
+                Answer::Deny
+            }
+        })
+    }
+    fn initial_configuration(&self, digest: [u8; 32]) -> bool {
+        self.0.initials.lock().unwrap().push(digest);
+        match *self.0.armed.lock().unwrap() {
+            Armed::No => false,
+            Armed::Any => true,
+            Armed::Only(only) => only == digest,
+        }
+    }
+    fn installed(&self, report: &Installed) {
+        self.0.reports.lock().unwrap().push(report.clone());
+    }
+}
+
+struct Rig {
+    dir: TempDir,
+    host: Arc<Host>,
+    fake: Arc<Fake>,
+    rt: tokio::runtime::Runtime,
+}
+fn rig(armed: Armed, approve: bool) -> Rig {
+    let fake = Fake::new(armed, approve);
+    let dir = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(Handle(Arc::clone(&fake)));
+    let host = Host::open(dir.path(), Mode::Home { app: Some(app) }, Limits::default()).unwrap();
+    Rig {
+        dir,
+        host,
+        fake,
+        rt: tokio::runtime::Runtime::new().unwrap(),
+    }
+}
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/mods")
+        .join(name)
+}
+/// A release of a fixture signed by the publisher `who`.
+fn release(rig: &Rig, fixture_name: &str, who: &str) -> (Package, Entry) {
+    let folder = fixture(fixture_name);
+    let package = pkg::pack(&folder, false).unwrap();
+    let body = Release::new(&Mod::read(&folder).unwrap(), &package).unwrap();
+    let log = Log::open(&rig.dir.path().join("logs").join(who)).unwrap();
+    (package, log.append(RELEASE_KIND, &body.encode()).unwrap())
+}
+fn source(pair: &(Package, Entry)) -> Source {
+    Source::Release {
+        package: pair.0.clone(),
+        entry: pair.1.clone(),
+    }
+}
+fn http(host: &str) -> Grant {
+    Grant::Http {
+        host: host.parse().unwrap(),
+    }
+}
+fn text(s: &str) -> Vec<u8> {
+    assert!(s.len() < 24);
+    let mut out = vec![0x60 + s.len() as u8];
+    out.extend(s.as_bytes());
+    out
+}
+fn granted(host: &Host, local: &LocalName) -> Vec<(Grant, bool)> {
+    host.get(local)
+        .unwrap()
+        .grants
+        .into_iter()
+        .map(|g| (g.grant, g.granted))
+        .collect()
+}
+fn plan_of(rig: &Rig, pair: &(Package, Entry)) -> Plan {
+    rig.host.plan(vec![source(pair)]).unwrap()
+}
+
+#[test]
+// HOST-F-78 (part): checks a fresh home installs the signed grants without `Confirm::install` and reports the app; not the continuing home, which a sibling checks.
+fn ac1_fresh_home_installs_exact_grants_without_confirm_install() {
+    let rig = rig(Armed::No, true);
+    let pair = release(&rig, "https", "a");
+    let plan = plan_of(&rig, &pair);
+    let local = plan.entries()[0].local.clone();
+    let withhold = vec![(local.clone(), http("second.test"))];
+    let digest = plan.initial_digest(&withhold);
+    *rig.fake.armed.lock().unwrap() = Armed::Only(digest);
+    let installed = rig
+        .rt
+        .block_on(rig.host.install_initial_configuration(plan, withhold))
+        .unwrap();
+    assert_eq!(installed.len(), 1);
+    assert!(rig.fake.installs.lock().unwrap().is_empty());
+    assert_eq!(*rig.fake.initials.lock().unwrap(), vec![digest]);
+    let state = granted(&rig.host, &local);
+    assert!(state.len() >= 3);
+    for (grant, on) in state {
+        assert_eq!(on, grant != http("second.test"), "{grant:?}");
+    }
+    let reports = rig.fake.reports.lock().unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].requester, Requester::App);
+    assert_eq!(reports[0].new, vec![local]);
+}
+
+#[test]
+fn ac2_initial_digest_is_blake3_of_plan_digest_and_sorted_pairs() {
+    let rig = rig(Armed::No, true);
+    let pair = release(&rig, "https", "a");
+    let plan = plan_of(&rig, &pair);
+    let local = plan.entries()[0].local.clone();
+    let a = (local.clone(), http("second.test"));
+    let b = (local.clone(), http("judge.test"));
+    let encode = |host: &str| {
+        let mut out = vec![0x82];
+        out.extend(text(local.as_ref()));
+        out.extend([0x82, 0x01]);
+        out.extend(text(host));
+        out
+    };
+    let mut pairs = [encode("second.test"), encode("judge.test")];
+    pairs.sort();
+    let mut bytes = plan.digest().to_vec();
+    bytes.extend(pairs.concat());
+    let expected = *blake3::hash(&bytes).as_bytes();
+    assert_eq!(plan.initial_digest(&[a.clone(), b.clone()]), expected);
+    assert_eq!(plan.initial_digest(&[b.clone(), a.clone()]), expected);
+    assert_ne!(plan.initial_digest(std::slice::from_ref(&a)), expected);
+    assert_ne!(plan.initial_digest(&[a]), plan.initial_digest(&[b]));
+    assert_eq!(
+        plan.initial_digest(&[]),
+        *blake3::hash(&plan.digest()).as_bytes()
+    );
+}
+
+#[test]
+// HOST-F-78 (part): checks a continuing home asks for whole-plan consent and a false one-shot answer falls back; not the fresh-home skip, which a sibling checks.
+fn ac3_continuing_home_and_false_answer_ask_for_confirm_install() {
+    let rig = rig(Armed::Any, true);
+    let first = release(&rig, "counter", "a");
+    let plan = plan_of(&rig, &first);
+    rig.rt
+        .block_on(rig.host.install(plan, Requester::App))
+        .unwrap();
+    rig.fake.installs.lock().unwrap().clear();
+    rig.fake.initials.lock().unwrap().clear();
+    // After a committed install: ordinary consent, the armed answer is ignored.
+    let second = release(&rig, "https", "b");
+    let plan = plan_of(&rig, &second);
+    let count = plan.entries().len();
+    rig.rt
+        .block_on(rig.host.install_initial_configuration(plan, vec![]))
+        .unwrap();
+    let installs = rig.fake.installs.lock().unwrap();
+    assert_eq!(installs.len(), 1);
+    assert_eq!(installs[0].requester, Requester::App);
+    assert_eq!(installs[0].entries.len(), count);
+    drop(installs);
+    assert!(rig.fake.initials.lock().unwrap().is_empty());
+    // After remove-all: still continuing.
+    for m in rig.host.mods() {
+        rig.host.remove(&m.local, true).unwrap();
+    }
+    assert!(rig.host.mods().is_empty());
+    rig.fake.installs.lock().unwrap().clear();
+    let plan = plan_of(&rig, &second);
+    rig.rt
+        .block_on(rig.host.install_initial_configuration(plan, vec![]))
+        .unwrap();
+    assert_eq!(rig.fake.installs.lock().unwrap().len(), 1);
+    assert!(rig.fake.initials.lock().unwrap().is_empty());
+}
+
+#[test]
+fn ac3_false_answer_falls_back_and_refusal_installs_nothing() {
+    let rig = rig(Armed::No, true);
+    let pair = release(&rig, "counter", "a");
+    let plan = plan_of(&rig, &pair);
+    rig.rt
+        .block_on(rig.host.install_initial_configuration(plan, vec![]))
+        .unwrap();
+    assert_eq!(rig.fake.initials.lock().unwrap().len(), 1);
+    assert_eq!(rig.fake.installs.lock().unwrap().len(), 1);
+    assert_eq!(rig.host.mods().len(), 1);
+
+    let refused = self::rig(Armed::No, false);
+    let pair = release(&refused, "counter", "a");
+    let plan = plan_of(&refused, &pair);
+    let error = refused
+        .rt
+        .block_on(refused.host.install_initial_configuration(plan, vec![]))
+        .unwrap_err();
+    assert!(matches!(error, HostError::Refused(_)), "{error:?}");
+    assert_eq!(refused.fake.installs.lock().unwrap().len(), 1);
+    assert!(refused.host.mods().is_empty());
+}
+
+#[test]
+fn ac4_unexpected_entries_and_digests_do_not_use_the_bypass() {
+    let rig = rig(Armed::Any, true);
+    // A folder source.
+    let plan = rig
+        .host
+        .plan(vec![Source::Folder(fixture("counter"))])
+        .unwrap();
+    let error = rig
+        .rt
+        .block_on(rig.host.install_initial_configuration(plan, vec![]))
+        .unwrap_err();
+    assert!(
+        matches!(&error, HostError::Refused(m) if m.contains("verified release")),
+        "{error:?}"
+    );
+    // A withheld grant that the entry does not declare.
+    let pair = release(&rig, "counter", "a");
+    let plan = plan_of(&rig, &pair);
+    let local = plan.entries()[0].local.clone();
+    let error = rig
+        .rt
+        .block_on(
+            rig.host
+                .install_initial_configuration(plan, vec![(local, http("nope.test"))]),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&error, HostError::Refused(m) if m.contains("withheld grant")),
+        "{error:?}"
+    );
+    assert!(rig.host.mods().is_empty());
+    assert!(rig.fake.initials.lock().unwrap().is_empty());
+    assert!(rig.fake.installs.lock().unwrap().is_empty());
+
+    // The answer was for another withheld set: the digest does not match, so consent is asked.
+    let pair = release(&rig, "https", "b");
+    let plan = plan_of(&rig, &pair);
+    let local = plan.entries()[0].local.clone();
+    let armed = plan.initial_digest(&[(local.clone(), http("second.test"))]);
+    *rig.fake.armed.lock().unwrap() = Armed::Only(armed);
+    rig.rt
+        .block_on(
+            rig.host
+                .install_initial_configuration(plan, vec![(local.clone(), http("judge.test"))]),
+        )
+        .unwrap();
+    assert_eq!(rig.fake.installs.lock().unwrap().len(), 1);
+    // The ordinary answer withheld nothing.
+    assert!(granted(&rig.host, &local).iter().all(|(_, on)| *on));
+}
+
+#[test]
+fn ac5_existing_configuration_always_asks_even_when_unchanged() {
+    let rig = rig(Armed::Any, true);
+    let pair = release(&rig, "counter", "a");
+    let plan = plan_of(&rig, &pair);
+    rig.rt
+        .block_on(rig.host.install(plan, Requester::App))
+        .unwrap();
+    rig.fake.installs.lock().unwrap().clear();
+    let plan = plan_of(&rig, &pair);
+    assert!(!plan.needs_confirmation());
+    let count = plan.entries().len();
+    rig.rt
+        .block_on(rig.host.install_existing_configuration(plan))
+        .unwrap();
+    let installs = rig.fake.installs.lock().unwrap();
+    assert_eq!(installs.len(), 1);
+    assert_eq!(installs[0].requester, Requester::App);
+    assert_eq!(installs[0].entries.len(), count);
+    drop(installs);
+    assert!(rig.fake.initials.lock().unwrap().is_empty());
+
+    let refused = self::rig(Armed::Any, false);
+    let pair = release(&refused, "counter", "a");
+    let plan = plan_of(&refused, &pair);
+    let error = refused
+        .rt
+        .block_on(refused.host.install_existing_configuration(plan))
+        .unwrap_err();
+    assert!(matches!(error, HostError::Refused(_)), "{error:?}");
+    assert!(refused.host.mods().is_empty());
+}
+
+#[test]
+// HOST-F-78 (part): checks `install` by the app, the local API and a mod never consults the one-shot answer, though it would accept; not the two configuration methods, which siblings check.
+fn ac6_plain_install_never_consults_the_one_shot_answer() {
+    let rig = rig(Armed::Any, true);
+    let pair = release(&rig, "counter", "a");
+    let plan = plan_of(&rig, &pair);
+    rig.rt
+        .block_on(rig.host.install(plan, Requester::App))
+        .unwrap();
+    let other = release(&rig, "https", "b");
+    let plan = plan_of(&rig, &other);
+    rig.rt
+        .block_on(rig.host.install(plan, Requester::LocalApi))
+        .unwrap();
+    let third = release(&rig, "hello", "c");
+    let plan = plan_of(&rig, &third);
+    let by = LocalName::parse("counter").unwrap();
+    let error = rig
+        .rt
+        .block_on(rig.host.install(plan, Requester::Mod(by)))
+        .unwrap_err();
+    assert!(matches!(error, HostError::Refused(_)), "{error:?}");
+    assert!(rig.fake.initials.lock().unwrap().is_empty());
+    // A fresh home too: the plain install of a plan the one-shot answer would accept.
+    let fresh = self::rig(Armed::Any, true);
+    let pair = release(&fresh, "counter", "a");
+    let plan = plan_of(&fresh, &pair);
+    fresh
+        .rt
+        .block_on(fresh.host.install(plan, Requester::App))
+        .unwrap();
+    assert!(fresh.fake.initials.lock().unwrap().is_empty());
+    assert_eq!(fresh.fake.installs.lock().unwrap().len(), 1);
+}

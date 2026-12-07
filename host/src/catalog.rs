@@ -122,6 +122,78 @@ impl Plan {
     pub fn digest(&self) -> [u8; 32] {
         self.digest
     }
+    /// The digest of the one-shot initial-configuration answer (4.2): BLAKE3 of the plan digest
+    /// and the deterministic CBOR of each withheld pair `[local, grant]`, sorted bytewise by the
+    /// encoded pair. It binds the plan and the exact withheld set.
+    pub fn initial_digest(&self, withhold: &[(LocalName, Grant)]) -> [u8; 32] {
+        let mut pairs: Vec<Vec<u8>> = withhold
+            .iter()
+            .map(|(local, grant)| {
+                let mut encoder = minicbor::Encoder::new(Vec::new());
+                encoder
+                    .array(2)
+                    .expect("Vec encoder is infallible")
+                    .str(local.as_ref())
+                    .expect("Vec encoder is infallible");
+                encode_grant(&mut encoder, grant);
+                encoder.into_writer()
+            })
+            .collect();
+        pairs.sort();
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&self.digest);
+        for pair in &pairs {
+            hasher.update(pair);
+        }
+        *hasher.finalize().as_bytes()
+    }
+}
+
+/// A grant as pkg 7.2 encodes it.
+fn encode_grant(e: &mut minicbor::Encoder<Vec<u8>>, grant: &Grant) {
+    const OK: &str = "Vec encoder is infallible";
+    match grant {
+        Grant::Storage => e.array(1).expect(OK).u8(0).expect(OK),
+        Grant::Http { host } => e
+            .array(2)
+            .expect(OK)
+            .u8(1)
+            .expect(OK)
+            .str(host.as_str())
+            .expect(OK),
+        Grant::Call {
+            interface,
+            provider,
+        }
+        | Grant::Subscribe {
+            interface,
+            provider,
+        } => {
+            let kind = if matches!(grant, Grant::Call { .. }) {
+                2
+            } else {
+                3
+            };
+            let e = e
+                .array(3)
+                .expect(OK)
+                .u8(kind)
+                .expect(OK)
+                .str(&interface.to_string())
+                .expect(OK);
+            match &provider.publisher {
+                Some(key) => e.bytes(key.as_bytes()).expect(OK),
+                None => e.null().expect(OK),
+            }
+        }
+        Grant::Manage => e.array(1).expect(OK).u8(4).expect(OK),
+        Grant::ClaudeCode => e.array(1).expect(OK).u8(5).expect(OK),
+        Grant::ClaudeCodeShell => e.array(1).expect(OK).u8(6).expect(OK),
+        Grant::FollowedKeys => e.array(1).expect(OK).u8(7).expect(OK),
+        Grant::IdentitySign => e.array(1).expect(OK).u8(8).expect(OK),
+        Grant::PickedFolder => e.array(1).expect(OK).u8(9).expect(OK),
+        Grant::FollowedRead => e.array(1).expect(OK).u8(10).expect(OK),
+    };
 }
 
 fn plan_digest(
@@ -592,6 +664,10 @@ impl Catalog {
             .filter(|f| !prefixes.iter().any(|p| f.starts_with(p)))
             .cloned()
             .collect()
+    }
+    /// The durable catalog revision (3.3); 0 until something first commits.
+    pub fn revision(&self) -> u64 {
+        self.generation
     }
     /// The install generation of a local name (19.6, At apply).
     pub fn install_of(&self, local: &LocalName) -> Option<u64> {
