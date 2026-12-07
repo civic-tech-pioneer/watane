@@ -8,6 +8,8 @@ use crate::{
 use std::path::PathBuf;
 #[derive(Debug, thiserror::Error)]
 pub enum DistError {
+    #[error(transparent)]
+    Configuration(#[from] crate::ConfigError),
     #[error("this home holds no identity; it can read and store channels but never sign")]
     NoIdentity,
     #[error("own head {seq} is not stored")]
