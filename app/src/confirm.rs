@@ -545,7 +545,7 @@ impl Confirm for HostConfirm {
             && let consent::Request::Install { import, .. } = &mut view
         {
             // Only a participant-started import sets this slot (9.4.1).
-            *import = self.parties.config.import();
+            *import = self.parties.config.import_for(request.digest);
         }
         let core = self.core.get().and_then(Weak::upgrade);
         Box::pin(async move {
