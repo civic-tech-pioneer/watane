@@ -95,6 +95,34 @@ pub(crate) fn origin_line(name: &str, r: &watane_dist::ReleaseRef, parties: &Par
         party_label(&party(&r.publisher.to_string(), parties))
     )
 }
+/// The creation time as the consent windows word it (`Date.toISOString`), from Unix milliseconds.
+pub(crate) fn iso_time(ms: u64) -> String {
+    let (days, rest) = ((ms / 86_400_000) as i64, ms % 86_400_000);
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        rest / 3_600_000,
+        rest / 60_000 % 60,
+        rest / 1000 % 60,
+        rest % 1000
+    )
+}
+/// What an exact new-home import started from (9.4.1): the file's creation time and each pinned release.
+pub(crate) fn new_home_notice(created_ms: u64, releases: &[String]) -> String {
+    format!(
+        "Started from a saved configuration created {}: {}.",
+        iso_time(created_ms),
+        releases.join(", ")
+    )
+}
 pub(crate) fn already_listed(include: bool) -> &'static str {
     if include {
         "This channel is already in the index."
@@ -611,6 +639,19 @@ pub fn judge_missing(grants: &[GrantState], declared: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s405_fix1_ac1_new_home_notice_names_creation_time_and_pinned_releases() {
+        assert_eq!(iso_time(1_700_000_000_123), "2023-11-14T22:13:20.123Z");
+        assert_eq!(iso_time(951_782_400_000), "2000-02-29T00:00:00.000Z");
+        assert_eq!(
+            new_home_notice(
+                0,
+                &["Ratings 0.1.0 by you".into(), "Stats 1.2.0 by AB12".into()]
+            ),
+            "Started from a saved configuration created 1970-01-01T00:00:00.000Z: Ratings 0.1.0 by you, Stats 1.2.0 by AB12."
+        );
+    }
 
     #[test]
     fn ac1_shell_grant_names_the_claude_folders_and_the_preflight() {

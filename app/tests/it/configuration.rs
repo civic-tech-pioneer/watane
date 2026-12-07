@@ -295,6 +295,16 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
         "document.querySelector('#configuration-note').textContent.startsWith('Installed 3 mods')",
     );
     assert_eq!(consent_gets(&b), 0, "no consent window opened");
+    let note = b.eval(
+        "main",
+        "document.querySelector('#configuration-note').textContent",
+    );
+    let note = note.as_str().unwrap_or_default();
+    assert!(note.contains("created 20"), "{note}");
+    assert!(
+        note.contains("Reading List 0.1.0 by") || note.contains("0.1.0 by"),
+        "{note}"
+    );
     let installed: Vec<_> = mods(&b).iter().map(|m| m["release"].clone()).collect();
     for release in &before_ids {
         assert!(installed.contains(release), "{release} in {installed:?}");

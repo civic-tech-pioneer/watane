@@ -419,12 +419,32 @@ impl Core {
         } = tauri::async_runtime::spawn_blocking(move || me.prepare_import(&bytes))
             .await
             .map_err(|e| CmdError::new("io", e.to_string()))??;
-        let (differences, notice) = (view.differences.clone(), view.notice.clone());
+        let (differences, mut notice) = (view.differences.clone(), view.notice.clone());
+        let started_new = exact.is_some() && self.host.mods().is_empty();
+        if started_new {
+            let releases: Vec<String> = plan
+                .entries()
+                .iter()
+                .map(|e| {
+                    let by = e.release.as_ref().map_or_else(
+                        || "an unknown publisher".to_owned(),
+                        |r| {
+                            words::party_label(&words::party(
+                                &r.publisher.to_string(),
+                                &self.parties,
+                            ))
+                        },
+                    );
+                    format!("{} {} by {by}", e.name, e.version)
+                })
+                .collect();
+            notice = Some(words::new_home_notice(view.created_ms, &releases));
+        }
         let config = &self.parties.config;
         *locked(&config.import) = Some((plan.digest(), view));
         // Only an exact, verified file into a home that has installed nothing asks host for the
         // one-shot answer; host also checks that the catalog revision is 0 (host 12.1).
-        let result = match exact.filter(|_| self.host.mods().is_empty()) {
+        let result = match exact.filter(|_| started_new) {
             Some(withhold) => {
                 *locked(&config.initial) = Some(plan.initial_digest(&withhold));
                 self.host
