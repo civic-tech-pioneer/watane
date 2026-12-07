@@ -525,7 +525,7 @@ that is not an error. When `stopped` is true, `next` is
 **doctor**
 ```json
 {"toolchain": {"cargo": "/abs", "rustc": "/abs", "sysroot": "/abs", "version": "rustc 1.97.1 ...", "wasm32_wasip2": true},
- "allowlist": {"vendor": "/abs", "direct": ["ed25519-compact 2.6.1", "serde 1.0.229", "serde_json 1.0.154", "wit-bindgen 0.63.0"], "crates": 34},
+ "allowlist": {"vendor": "/abs", "direct": ["ed25519-compact 2.6.1", "serde 1.0.229", "serde_json 1.0.157", "wit-bindgen 0.63.0"], "crates": 34},
  "watane": "/abs/watane",
  "fake_claude": "/abs/fake-claude",
  "home": {"path": "/abs/.watane", "running": false, "app": false}}
@@ -1137,7 +1137,7 @@ The allowlist is the closed set of crates that a logic part may use.
 
 - `allowlist/Cargo.toml` names the direct crates with exact versions:
   `wit-bindgen = "=0.63.0"`, `serde = { version = "=1.0.229", features =
-  ["derive"] }`, `serde_json = "=1.0.154"`, `ed25519-compact = { version =
+  ["derive"] }`, `serde_json = "=1.0.157"`, `ed25519-compact = { version =
   "=2.6.1", default-features = false }` (a mod verifies signatures with it;
   its default features pull `getrandom` and `ct-codecs`, which are not on the
   allowlist, so a mod writes `default-features = false` too). It has `[workspace]` and

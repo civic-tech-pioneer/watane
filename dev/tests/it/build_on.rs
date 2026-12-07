@@ -171,7 +171,7 @@ fn ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38() {
             .replace("{{title}}", "Ratings")
             .replace(
                 "{{crates}}",
-                "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.154\n- wit-bindgen 0.63.0"
+                "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.157\n- wit-bindgen 0.63.0"
             )
         );
     }
