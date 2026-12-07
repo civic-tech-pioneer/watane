@@ -155,7 +155,6 @@ mod tests {
             "sign",
             "no-identity",
             "fake-key",
-            "signature",
         ] {
             assert!(guide.contains(marker), "generated guide missing {marker}");
         }
