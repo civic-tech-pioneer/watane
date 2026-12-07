@@ -16,15 +16,14 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S425 watane: design: releasing that a maker can use, with providers pinned to releases (no copies that drift)
-Sketched 2026-12-07 ~15:50 UTC by Deputy Paper. Design lane, on the human's direction (2026-12-07, on the drift fix "C. watane-dev fetches the original instead of keeping a copy": "I'd favor pulling this forward tbh. I think we're due making the whole releasing more mature so that it becomes usable."). Output: `spec/design/S425.md` plus the spec lines it needs (spec-check before the PR); no code. Builder Codex, reviewer Claude.
-1. The problem, from the record: consumers keep byte-exact copies of providers' WIT (`wit/deps/`) and of the attitudes UI kit, and CI checks them out from sibling repos' main, so each provider change turns consumers red mid-slice (host WIT 5+ times: S283, S284, S287, S421; kit 4+ times: S296, S316, S324, triage kit-sync). `add --release` (dev TECHNICAL 10.3) pins a provider to a release but needs a running app, so CI cannot use it; no mod but agentic-harness has a release command (`factory/release.sh`, TECHNICAL 17 there).
-2. The design: a mod builds, tests and runs CI against its providers' published releases at versions it names, fetched and verified without the app (or with a headless one), so a provider change reaches a consumer only when the consumer bumps the version; the same for watane-dev's own host WIT (which watane-dev version a mod is built with). Upgrading is one command and shows what changed.
-3. The design: releasing a mod is one documented command for any mod in the collection (what agentic-harness's `release.sh` does, generalized or moved into watane-dev), keeping the confirmation floor (F-AGENT-4: each signature confirmed in the app). It covers versions, the channel site (Pages), resume after a partial release, and the order providers before consumers.
-4. The UI kit: how a consumer pins the attitudes kit by version rather than copying it (it is not a mod's WIT; the design says where it lives).
-5. Alternatives with their consequences (at least: copies plus a nightly check; a provider-side job that opens sync PRs; release-pinned fetch), and the slices that build the chosen one, in order, each with its subsystems.
-- Touches: `spec/design/S425.md`, the spec lines it needs (dev, dist, pkg as the design decides), `spec/LOG.md` (the human's words above). No code.
-- Constraints: no weaker check (a fetched release is verified as the app verifies one); offline builds keep working from a cache; the human vetoes the design before the first build slice.
+### S426 watane: build: keyless exact fetch (S425 build slice 1)
+Sketched 2026-12-07 ~19:00 UTC by Deputy Scissors. Main line toward the demo (the human's direction: published mods, a signed saved configuration; "making the whole releasing more mature so that it becomes usable"). First of the six build slices in `spec/design/S425.md` "Build slices in order"; the human approved that design 2026-12-07. Builder Codex, reviewer Claude.
+1. Before code: dist TECHNICAL defines the `watane-fetch` helper's argv, output, exit codes and internal cache layout (S425 P1.3).
+2. `watane-fetch` fetches an exact release (publisher key, slug, version, channel base, entry id, package digest) through the same dist verifier the app uses, with no identity, no home credentials and no consent API; `--offline` serves verified cached evidence with zero requests.
+3. App and helper agree on the same fixtures: bad key or signature, a fork, a published withdrawal, wrong entry or digest, a tampered cache, a stale head, guarded URLs, and a valid offline fetch with zero requests.
+4. The platform release archives ship `bin/watane-fetch`; install aligns INST-S-1, INST-S-29 and its executable and version lists with that layout (S425 P2.5).
+- Touches: `dist/` (TECHNICAL, src, tests), `log/` only if a verified-cache read seam is needed, `install/` (FUNCTIONAL, TECHNICAL, install.sh, archive layout and its tests). Not `dev/`, `app/` src beyond a shared-verifier wiring line, nor `pkg/`.
+- Constraints: no weaker check than the app's fetch (one verifier, not a copy); no new public signing API; on the way, `S425.md:35` says what `:43` says (prep has no cache consumed by a signing or state-writing job; S425 P3.5).
 
 ## Suite time
 
@@ -82,6 +81,7 @@ that subsystem's next slice a test-cost slice.
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+- 2026-12-07 ~19:00 UTC, the human in chat to Deputy Scissors, on S425 (design approved at r3, four VISION edits shown verbatim): "Yes, merge all". The design and its app V5, dist and log VISION edits merged (watane#485); the build slices may start. Never ask again.
 - 2026-12-06 (sync session, relayed by Scissors and Rock): v0.1.4 released, never ask about it again. Unattended prereleases: a `vX.Y.Z-rc.N` tag on a merged release commit publishes through `prerelease` with no reviewer (watane#448, install TECHNICAL 7.1, Q16; v0.1.4-rc.1 tested 13:44Z). When a release is needed and the human is away, the deputy cuts an rc instead of waiting and reports it. Do not idle lanes on an open question: build the recommended option where it is undoable (claude-plugin#27). Main declares 0.1.4-rc.1, below 0.1.4: the next release PR goes to 0.1.5-rc.1. Door H (S399) was answered (a); never ask again.
 - 2026-12-06 ~09:00 UTC, the human in chat to Deputy Scissors, on the v0.1.4 tag and the S399 Door H: "I have already given this approval, I suspect even multiple times..." Read as: the tag push (G1) and Door H option (a), the recommended one: P21 allowed with consent words, only explicitly followed channels, no LAN or private address. S399 merged; S400 builds it. Never ask again.
 - 2026-12-05 ~17:45 CET (relayed by the sync session): watane VISION thin-layer sentence (watane#433 LOG proposal), the human: "You have my blessing". Applied to spec/VISION.md as proposed. Never ask again.
