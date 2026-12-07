@@ -1886,6 +1886,56 @@ Contract tests fake the provider (section 8), so `test` needs no network
 and no app. `serve` installs the cached folders in the preview (9.2, 9.3).
 `install` in a home needs the provider installed from the app (9.6).
 
+#### 10.3.1 Release-managed projects (S425)
+
+Realises: F-BUILD-5, DEV-F-56.
+
+`watane.lock` opts in to release-managed preparation. Its first format is a
+JSON object of at most 128 KiB with `format` (integer `1`), `watane` (the exact
+Watane distribution version), `direct` (the sorted set of direct
+`ReleaseRef` strings) and `providers` (records sorted by `release`). Each
+record contains `release`, `base` (the dist channel link with no slug),
+`entry` (`EntryId` text), and `package` (`PackageId` text). Reject unknown or
+duplicate fields, duplicate references and inconsistent slot ownership. The
+closure is limited to 32 packages, as in 10.1. Edges come from the verified
+packages' provider requirements. Newly discovered bases come from the
+maker's explicit link or the signed provider hints of dist 5.11.
+
+`deps init [--offline] [--provider <ReleaseRef> <channel-link>]...` verifies
+the given direct releases, resolves their closure and writes the initial
+lock for the running distribution. It reports legacy copies to remove
+after comparing them to the staged WIT, before the maker commits the
+migration.
+
+`deps sync [--offline]` resolves the locked graph through dist 5.7.1 and
+materializes a replaceable project view for the existing tools. `check`,
+`build`, `test`, `serve` and release packaging resolve the same graph with
+no network during the build. Call the installed helper by its path relative
+to the verified distribution, outside the builder sandbox. The helper
+caches verified statements and package bytes in dev's cache, separate from
+a participant home. An unpacked directory alone never satisfies a pin.
+Missing or invalid inputs stop the build and name the pin and remedy.
+
+The current distribution version must equal `watane`, and the host WIT is
+the embedded WIT from that distribution. A release-managed checkout keeps
+its own WIT, any project-owned non-mod WIT, and the lock in source
+control. Dev produces stage-local
+`wit/deps/` and `deps.json` for pkg, bindgen and the preview. Outside the
+staging area, generated views for repository tests are ignored. Legacy
+local `add` and the existing app-dependent forms of `add --release` and
+`new --from` continue to work on their existing inputs.
+
+`deps update <ReleaseRef> [--channel <link>] [--offline]` and
+`deps update --watane <version> [--offline]` verify the candidate artifacts
+before committing changes. With `--offline` they use only the cache, as
+`deps sync --offline` does. They report old and new pins, changed WIT paths
+and declarations, grant changes and changes to the transitive closure.
+The Watane update uses the new
+version's executable and compares the embedded WIT of the cached previous
+version. Update the lock and mechanically affected WIT imports as a single
+recoverable operation. Report an unresolved import or graph conflict before
+writing. A failed operation leaves the old project inputs usable.
+
 ### 10.4 Step 6: share on GitHub (W29, W30; designed in S40)
 
 dev itself still opens no connection except HTTP to `localhost`. Step 6
@@ -2145,6 +2195,32 @@ Warnings (they never change `ok`):
 |---|---|---|
 | `publish.fork_unavailable` | `could not fork <upstream, or "no upstream repository"> as <owner>/<slug> (<gh's last stderr line, or "the account already has a fork of it">); https://github.com/<owner>/<slug> was created without GitHub's fork link` | — (the release and the push are complete; the signed `[origin]` still names the origin) |
 
+#### 10.4.3 Unattended release and resume (S425)
+
+Realises: F-PUB-10, DEV-F-55.
+
+`release --dir <mod> [--resume <request-id>]` dispatches the enrolled
+channel's protected controller workflow using the caller's `gh`
+authorization. A new request identifies the configured source repo, exact
+commit and mod path, and the version from `wit/world.wit`. A resumed
+request names the existing immutable release intent. Dev holds no key.
+Report the request id and run URL promptly, then report completed stages
+and the exact release and link when available. A dispatch denial names
+the caller or repo configuration to correct. `publish` continues to use
+the app, including for participants who use their own static host.
+
+The controller accepts enrolled repo and mod paths from protected source
+branches after the required checks. A keyless preparation job tests and
+packs the selected revision. Check the immutable artifact's digest,
+source provenance, exact provider availability and live foreign provider
+listings before the release-only signer of dist 5.2.1 uses the secret.
+The deployment job pushes the signed files to the configured GitHub
+Pages destination, verifies them online via dist 5.7.1 and coordinates
+source tags under W29. A missing provider or listing, changed content for
+an existing version, withdrawn release or conflicting tag or site stops
+with the cause. Resume from the authoritative release record without
+changing the entry or signing it again after commit. [S425 workflow](../spec/design/S425.md#unattended-publishing)
+
 ## 11. Security properties
 
 | Property | How it is enforced |
@@ -2152,6 +2228,7 @@ Warnings (they never change `ok`):
 | No code of the mod runs natively | No build script, procedural macro, cargo config or toolchain file in the mod (5.2, 5.3); the copy holds only sources (6.3); unit tests run in Wasmtime (7); contract tests run in the host sandbox (8). |
 | Allowlisted crates are fixed | The lock is compiled in; the vendor folder is verified against it before each build (6.2); cargo resolves only from it (6.4). Their build scripts and procedural macros run natively: they are reviewed when the allowlist changes. |
 | The build is offline | `--offline`; the only source is a local folder; no proxy and no network setting reach cargo (`env_clear`). |
+| Release preparation delegates public reads | The verified distribution supplies the keyless dist helper. Build processes read verified inputs offline. Dev dispatches release requests without access to the release signing environment (10.3.1, 10.4.3). |
 | No secret enters the output | `env_clear` (DEV-F-15); the dep-info check refuses any file read outside the mod, the allowlist, the sysroot and the target folder (6.4 step 6, 7.1). |
 | No path of the device in the output | The remaps of 6.5. |
 | Unit tests are sandboxed | No folder, environment or network; fixed args; time, memory and output limits (7.1). |

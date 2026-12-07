@@ -2,6 +2,28 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-07 — unattended releases with the participant's own identity
+
+The human, on the release demo with each signature approved in the app (deputy, about 16:40 UTC):
+
+> Now, I don't mind this as part of the demo. But just as a headsup: I don't want this to be the normal release cycle :). Claude/Codex are permitted to update these mods outside of Watane.
+
+Asked whether a separate factory identity or their own key should sign:
+
+> My own key is fine. Both of these processors are under my control, so it's fine that I reuse the same key.
+
+- F-AGENT-4 and F-PUB-10 permit unattended release statements only, signed on the participant's own channel. Releases made in the app and every other kind of signature still require app confirmation.
+- This supersedes [agentic-harness #271](https://github.com/civic-tech-pioneer/agentic-harness/issues/271)'s “the signing key never leaves the human's Mac” for releases. The participant provisions one workflow secret themselves. Agents get dispatch access only.
+- Accepted risk under spec TECHNICAL 6, Not protected: whoever holds the secret store or gets a copy of the seed can sign as the participant, including outside the release workflow's allowed kind. Revoking workflow access does not revoke a copied seed.
+
+## 2026-12-07 — release pins and a maker's release command
+
+On “C. watane-dev fetches the original instead of keeping a copy”, the human said:
+
+> I'd favor pulling this forward tbh. I think we're due making the whole releasing more mature so that it becomes usable.
+
+S425 proposes exact build inputs, app-equivalent keyless verification and a resumable release command. The later answer above governs release signing. The design and build order await the human's veto opportunity before implementation. [S425](design/S425.md)
+
 ## 2026-12-06: plans approved whole, publishing with providers, signed configurations, audited updates
 
 The human, on a publish that needs several statements: "How it is viewed is indeed separate. My ideal would be a visualization of the graph of mods, their dependencies, and their required grants between them that you can as a batch accept. After all, it's usually not that useful if you want to install some top-level app and it has a requirement that you install a whole bunch of other apps, but ultimately fail to grant one mandatory thing that makes the whole app chain impossible. So regardless of how we provide the overview, I do think it's important to be able to understand the totality of the required change and accept that as a whole, or not."

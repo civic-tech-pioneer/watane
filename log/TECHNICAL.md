@@ -316,6 +316,20 @@ b89cd61cf886b16b9db53c9107
 
 Join the lines of each entry before you decode the hex.
 
+#### 4.4.1 Reserved unattended release entry (S425)
+
+Realises: F-PUB-10, F-AGENT-4.
+
+The isolated release signer uses log's 4.3 and 4.4 encoder and signer with
+an in-memory seed and the frozen fields supplied by dist 5.2.1. The entry
+kind is fixed to `release` by this operation. It verifies the derived
+public key against the enrolled key and the reserved sequence and previous
+entry id against the verified head before signing. It accepts no caller
+chosen kind or signing domain, makes no identity file and never returns
+the seed. The same reserved fields yield the same entry bytes. The
+controller durably commits the entry before any public output. An app
+home still uses `append` and its own confirmed-head rules.
+
 ### 4.5 The strict rule
 
 An entry signature (R ‖ S) under author key A is valid if and only if:
@@ -588,7 +602,7 @@ a87915ecea1faa48eab9e5bc6b51f1727ca433d267325d6d08ee1b378c413ad95e167c5d
 6. Sign the signed bytes (section 4.4), build the encoding, insert, commit.
 7. Return the entry.
 
-`append` never asks. Its caller asks the participant first (W13, F-AGENT-4).
+`append` never asks. Its caller asks the participant first (W13, F-AGENT-4). The isolated release entry operation is 4.4.1.
 
 ### 5.2 Ingest
 
@@ -751,7 +765,7 @@ colos file `src/zbase32.rs` does exactly this.
 
 | Property | Enforced by |
 |---|---|
-| The secret key stays on the device | It is read into `Zeroizing` and a `SigningKey` (zeroized on drop). No API returns it. `Debug` shows only the public key. The only output is the encrypted backup. |
+| The key stays private during signing | It is held in zeroized memory. No API returns it and `Debug` shows only the public key. Ordinary backup exports are encrypted. The participant can provision an S425 release secret in their controller. |
 | Other users cannot read or plant the key | The directory and key must deny other users access. Unix uses mode bits and Windows uses an owner-only DACL. The key must be a regular file with one link and the current user as its owner. Creation checks for an absent key and publishes under the lock (4.7). On Unix every key operation is relative to the checked directory handle, so a swapped parent path redirects none of them; SQLite's open of `channels.db` is by path, and a swap is only detected there (4.8, below). |
 | No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the fixed P17 mod-sign and configuration domains (4.4), whose durable marker prevents key deletion or replacement. The participant approves each P17 call and configuration save in the app consent window before dist asks log to sign. |
 | One rule for everyone | `Entry` has no public constructor except `decode` and `append`, and `decode` applies section 4.6 in full. |
