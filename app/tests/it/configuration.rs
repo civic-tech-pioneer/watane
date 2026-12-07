@@ -478,7 +478,7 @@ fn s71_foreign_flipped_local_and_withdrawn_pins_get_no_reused_consent_ac5_ac6() 
 
 #[test]
 #[ignore = "slow: two homes; only it proves that a file whose only pin is withdrawn still opens consent naming the cause, and that cancel changes nothing"]
-// APP-F-89 (part): checks that a signed one-pin file whose release was withdrawn on its channel opens whole-plan consent in a new home with that pin as a disabled difference and its cause, no mod to install, and that Deny leaves the home unchanged; not the replacement pick (9.7 picks only a provider an entry needs).
+// APP-F-89 (part), S71 top-level pin: checks that a signed one-pin file whose release was withdrawn on its channel opens whole-plan consent in a new home with that pin as a disabled difference and its cause, no mod to install and no replacement offered, and that Deny leaves the home unchanged; not a provider's replacement pick (replacing a top-level pin is watane#477).
 fn s405_r1_only_pin_withdrawn_shows_its_cause_and_cancel_changes_nothing_ac6() {
     let carol = Carol::new();
     let a_home = tempfile::tempdir().unwrap();
@@ -511,6 +511,7 @@ fn s405_r1_only_pin_withdrawn_shows_its_cause_and_cancel_changes_nothing_ac6() {
     ] {
         assert!(text.contains(value), "{value} in {text}");
     }
+    assert!(!text.contains("Choose a mod for"), "{text}");
     deny(&b);
     let declined = finish(&b);
     assert!(declined["ok"]["declined"].is_string(), "{declined}");
