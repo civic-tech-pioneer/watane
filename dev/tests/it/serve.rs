@@ -573,6 +573,15 @@ fn regress_s419_failed_serve_keeps_provider_uncovered_warning() {
     let provider = m.temp.path().join("provider");
     watane_dev::template::new_mod(&provider, "provider").unwrap();
     watane_dev::deps::add_local(&m.dir, &provider).unwrap();
+    let world = m.dir.join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "world hello {",
+            "world hello {\n  import mods:provider/api@0.1.0;",
+        ),
+    )
+    .unwrap();
     fs::write(
         provider.join("tests/counter.json"),
         r#"{"steps":[{"call":"api.get","returns":0}]}"#,
