@@ -131,6 +131,8 @@ An own-interface function with a `list` result is a collect: the answers of the 
 under `mods:<slug>/<outlet>` with the whole list (no fake gives `[]`); answer one with `deliver` `<outlet>.<fn>` and `returns`.
 A mod that imports `watane:host/manage` manages mods. Fake its reads under the key `watane:host/manage` (`mods`: the `mod-info` list; no fake gives `[]`, `request` gives `pending`); its reductions and requests succeed, and requests return the ids `r1`, `r2`, ... in call order. Check them with `manages`, in order: `"manages": [{"fn": "disable", "args": {"local": "weather"}}]` (`fn` is the WIT function name, `args` by parameter name; reads are not listed). Each import of it is a grant that the participant approves; a request only asks the person, and its answer comes later through `request(id)` and the page message `{"type":"catalog"}`. Whoever may call the mod (its page, an agent, another mod) uses that grant: read `watane:host/caller` where it matters. Serve runs all tests before starting or updating the preview.
 
+A mod that imports `watane:host/identity-sign` gets no real identity during `test` or `serve`, even if the app home has one. Without a fake, `own-public-key` and `sign` return `no-identity`. Put explicit answers under the `watane:host/identity-sign` fake key, using the WIT function names `own-public-key` and `sign`. For example: `"fakes": {"watane:host/identity-sign": {"own-public-key": {"ok": "fake-key"}, "sign": {"ok": {"asker": "local/my-mod", "signature": [1, 2]}}}}`. Use a fake key and signature only for contract tests; the preview cannot sign with a person's identity.
+
 ## Results
 
 With --json every command prints one envelope: schema (1), command, ok, dir, result, errors, warnings and next. Read errors[].fix; for

@@ -499,6 +499,29 @@ mod fake {
             assert_eq!(entry["package"].as_str().unwrap().len(), 64);
         }
         assert_eq!(value["result"]["installed"].as_array().unwrap().len(), 2);
+        // #428: warnings from a passing provider survive the consumer's failed contract.
+        fs::write(
+            a.join("tests/counter.json"),
+            r#"{"steps":[{"call":"api.get","returns":0}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            b.join("tests/counter.json"),
+            r#"{"steps":[{"call":"api.get","returns":99}]}"#,
+        )
+        .unwrap();
+        let (code, failed) = install(&b, home.path());
+        assert_eq!(code, 1, "{failed}");
+        assert_eq!(failed["errors"][0]["code"], "test.contract", "{failed}");
+        assert!(
+            failed["warnings"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|w| w["code"] == "test.uncovered"
+                    && w["message"].as_str().unwrap().starts_with("a: ")),
+            "{failed}"
+        );
         assert_eq!(
             value["next"],
             format!(

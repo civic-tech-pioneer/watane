@@ -587,6 +587,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                         .map_err(|error| vec![error])?;
                     let mut tested = test_local(&dir);
                     if !tested.ok {
+                        outcome.warnings.append(&mut tested.warnings);
                         outcome.next = if tested.dir.as_deref() == Some(dir.as_path()) {
                             let next = failed_test_next(&tested.errors, "serve", &args);
                             for error in &mut tested.errors {
@@ -1139,6 +1140,7 @@ fn install(dir: &Path, home: Option<PathBuf>, wait: Option<u64>, args: &str) -> 
         outcome.dir = Some(dir.clone());
         let mut tested = test_local(&dir);
         if !tested.ok {
+            outcome.warnings.append(&mut tested.warnings);
             // A provider's failure already names its own `test --dir` rerun.
             if tested.dir.as_deref() == Some(dir.as_path()) {
                 let rerun = rerun(&home_arg(given, &home), wait);
