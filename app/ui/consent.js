@@ -114,7 +114,8 @@ try {
         if (file.notice) text(main, 'p', file.notice);
         for (const pin of file.missing) text(main, 'p', `Not available: ${pin.release} — ${pin.cause}`);
         for (const name of file.absent) text(main, 'p', `Installed here and not in the file: ${name}. It stays installed.`);
-        for (const line of file.differences) text(main, 'p', `Differs: ${line}`);
+        const shown = new Set(file.missing.map(pin => `${pin.release}: ${pin.cause}`));
+        for (const line of file.differences) if (!shown.has(line)) text(main, 'p', `Differs: ${line}`);
         text(main, 'p', 'Approving also follows each pinned channel for updates.');
       }
       if (request.by_program) text(main, 'p', 'Asked by a program on this device');

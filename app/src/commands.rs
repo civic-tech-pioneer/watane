@@ -582,7 +582,6 @@ pub(crate) async fn configuration_import(
     let picked = picked_file(&state);
     let app = webview.app_handle().clone();
     let bytes = blocking(move || {
-        use std::io::Read;
         use tauri_plugin_dialog::DialogExt;
         let path = match (path, picked) {
             (Some(path), _) => Some(std::path::PathBuf::from(path)),
@@ -598,11 +597,7 @@ pub(crate) async fn configuration_import(
         let Some(path) = path else {
             return Ok(None);
         };
-        // Dist refuses a file over 1 MiB; never read more than one byte past it.
-        let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take(1024 * 1024 + 1)
-            .read_to_end(&mut bytes)?;
+        let bytes = crate::configuration::read_capped(&path)?;
         Ok(Some(bytes))
     })
     .await?;

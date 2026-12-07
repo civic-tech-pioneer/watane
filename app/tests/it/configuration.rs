@@ -143,7 +143,6 @@ fn import(app: &App, path: &Path) {
 }
 
 #[test]
-#[ignore = "slow: journey S71 and S72, four homes"]
 // APP-F-89 (part): checks that saving shows one consent request with the identity, id, creation time, every entry with its grants and bindings and dist's digest, that Deny writes nothing and returns null, that Approve writes one private file whose bytes dist verifies, that the same file imported into the home that saved it, after a grant was withdrawn, opens whole-plan consent naming the difference and Deny changes nothing, that a new home holding the restored identity installs the exact pinned releases with only the signed grants and no install question and follows each pinned channel, and that the startup refresh then offers a newer release while the file stays byte-identical; not the other files' rejections.
 fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
     let carol = Carol::new();
@@ -320,7 +319,7 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
 }
 
 #[test]
-#[ignore = "slow: journey S71 rejections, three homes"]
+#[ignore = "slow: three homes; only it proves that a foreign identity, a flipped signature and a reserved local entry get no reused consent, and that a withdrawn pin installs the rest only after consent"]
 // APP-F-89 (part): checks that a file signed by another identity, one with a flipped signature byte and one with a reserved local entry each give no reused consent: the first two show the named error and the whole plan in the consent window and install nothing on Deny, the third gives only the named error; and that a pin withdrawn on its channel is shown as a disabled difference with its cause while the rest installs after normal consent; not the replacement pick.
 fn s71_foreign_flipped_local_and_withdrawn_pins_get_no_reused_consent_ac5_ac6() {
     let carol = Carol::new();
@@ -435,7 +434,6 @@ fn s71_foreign_flipped_local_and_withdrawn_pins_get_no_reused_consent_ac5_ac6() 
 }
 
 #[test]
-#[ignore = "slow: journey S71 save refusals"]
 // APP-F-89 (part): checks that saving refuses and names the mod when an installed mod is local, and when a published mod's channel is no longer followed so its pin cannot be made; not a binding to a local provider.
 fn s71_save_names_a_local_mod_or_an_unpinnable_one_ac2() {
     let carol = Carol::new();
@@ -506,7 +504,6 @@ fn ac8_only_the_main_window_reaches_save_and_import() {
 }
 
 #[test]
-#[ignore = "slow: journey S71 replacement, three homes"]
 // APP-F-89 (part): checks that a pinned provider withdrawn on its channel is replaced only by a pick of the participant, and that the rebuilt plan, now with a binding the file does not hold, goes through normal whole-plan consent naming the missing pin; not the one-shot initial answer, which no replacement can use.
 fn s71_a_replacement_sends_the_whole_plan_through_normal_consent_ac6() {
     let carol = Carol::new();
