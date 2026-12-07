@@ -29,6 +29,16 @@ Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (log 4.4
 - Size: one capability across log, dist, host and app, well over 1,500 lines with tests.
 
 
+### S419 watane: upkeep: two test guards and the dev-tool polish (#473, #472, #460, #461, #428, #434)
+Sketched 2026-12-07 ~05:05 UTC by Deputy Scissors. Upkeep lane (exempt from the size rule; no spec-check: no spec document changes). Picked to stay out of S405's subsystems (log, dist, host and app src). Builder Codex, reviewer Claude.
+1. #473 (guard): the #446 regress test in `app/tests/it/tokens.rs` fails when the installed-note wait is removed from the helper `s11` uses (one shared helper), and the #427 wait loop in `host/tests/it/consent.rs` sleeps between polls instead of spinning.
+2. #472 (guard): `manage::adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent` passes 50 runs in a row on Linux at CI's `--test-threads`; the PR names the race and how the fix removes it (never a longer timeout alone, never a retry). If the cause is in host or app src, it is reported in the PR and the issue stays open with the diagnosis.
+3. #460, #461: dev's acceptance tests assert a three-provider publish chain and the test command's rerun message in publish-with-providers.
+4. #428: `watane-dev serve` and `install` keep the `test.uncovered` warnings on a run that fails its contract.
+5. #434: the AGENTS.md that `watane-dev new` writes explains the `watane:host/identity-sign` fake and its keys.
+- Touches: `app/tests/it/tokens.rs`, `app/tests/it/manage.rs`, `host/tests/it/consent.rs`, `dev/` (src, tests, templates). Not `tests/it/main.rs`, nor host or app src, nor any file on `slice/S405`. No interfaces change; dev's CLI output only gains warnings it dropped.
+- Constraints: `Fixes #<n>` for each issue fixed; an item found already fixed on `main` is closed with its commit.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
