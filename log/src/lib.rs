@@ -78,6 +78,12 @@ pub enum Error {
     Kind(String),
     #[error("the body has {0} bytes; the limit is 65536")]
     BodyTooLarge(usize),
+    #[error("configuration body is empty or exceeds 1 MiB")]
+    BadConfigurationBody,
+    #[error("configuration signature does not verify")]
+    BadConfigurationSignature,
+    #[error("configuration signer is not the expected home identity")]
+    ForeignConfiguration,
     #[error("invalid P17 asker, purpose or payload")]
     InvalidModSign,
     #[error("the own identity changed during P17 signing")]
@@ -238,7 +244,51 @@ impl Log {
         tx.commit()?;
         Ok(modsign::sign(key, &message))
     }
-    /// Whether the own identity has an entry or a P17 signed marker.
+    /// One signature in the fixed `watane/config/1` domain over opaque bytes (TECHNICAL 4.4).
+    /// It writes the same durable signed marker as P17 before it returns.
+    pub fn sign_configuration(&self, body: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error> {
+        let mut inner = self.lock();
+        let Inner { key, db, .. } = &mut *inner;
+        let key = key.as_ref().ok_or(Error::NoIdentity)?;
+        let own =
+            PublicKey::from_bytes(key.verifying_key().as_bytes()).expect("generated public key");
+        let message = modsign::config_message(body)?;
+        if own != *expected {
+            return Err(Error::ForeignConfiguration);
+        }
+        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if matches!(store::fork(&tx, &own)?, Status::Compromised(_)) {
+            return Err(Error::Compromised(own));
+        }
+        if !store::confirmed(&tx, &own)? {
+            return Err(Error::OwnHeadUnconfirmed);
+        }
+        tx.execute(
+            "INSERT INTO meta(key,value) VALUES ('mod-signed',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            [own.as_bytes()],
+        )?;
+        tx.commit()?;
+        Ok(modsign::sign(key, &message))
+    }
+    /// Checks `signature` over `body` in the configuration domain against this home's identity.
+    pub fn verify_configuration(
+        &self,
+        body: &[u8],
+        signature: &[u8; 64],
+        expected: &PublicKey,
+    ) -> Result<(), Error> {
+        let own = self.lock().identity().ok_or(Error::NoIdentity)?;
+        let message = modsign::config_message(body)?;
+        if own != *expected {
+            return Err(Error::ForeignConfiguration);
+        }
+        ed25519_dalek::VerifyingKey::from_bytes(own.as_bytes())
+            .and_then(|k| {
+                k.verify_strict(&message, &ed25519_dalek::Signature::from_bytes(signature))
+            })
+            .map_err(|_| Error::BadConfigurationSignature)
+    }
+    /// Whether the own identity has an entry or a P17 or configuration signed marker.
     pub fn has_signed(&self) -> Result<bool, Error> {
         let inner = self.lock();
         match inner.identity() {

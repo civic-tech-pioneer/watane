@@ -115,7 +115,7 @@ impl Log {
     pub fn append(&self, kind: &str, body: &[u8]) -> Result<Entry, Error>;
     /// P17: fixed-domain, length-checked message only; durable signed marker (4.4, 5.5).
     pub fn sign_mod_message(&self, asker: &str, purpose: &str, bytes: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>;
-    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or durable P17/configuration marker
+    pub fn has_signed(&self) -> Result<bool, Error>; // own entry or the one durable `mod-signed` marker (P17 or configuration)
     pub fn sign_configuration(&self, body: &[u8], expected: &PublicKey) -> Result<[u8; 64], Error>; // opaque body, dist caller only
     pub fn verify_configuration(&self, body: &[u8], signature: &[u8; 64], expected: &PublicKey) -> Result<(), Error>;
     pub fn ingest(&self, author: &PublicKey, entries: &[Entry]) -> Result<Ingest, Error>;
@@ -178,7 +178,7 @@ pub enum Error {
     Kind(String),
     #[error("the body has {0} bytes; the limit is 65536")]
     BodyTooLarge(usize),
-    #[error("configuration body is empty or exceeds 1 MiB")]
+    #[error("configuration body is empty or exceeds 1 MiB")] // size only
     BadConfigurationBody,
     #[error("configuration signature does not verify")]
     BadConfigurationSignature,
@@ -276,7 +276,7 @@ to back. The container of a published folder is `dist`'s (section 11).
 
 P17 has one other fixed domain: signed bytes are ASCII `watane/mod-sign/1` and `00`, then big-endian u16 asker byte length, asker UTF-8 bytes, big-endian u16 purpose byte length, purpose ASCII bytes, big-endian u32 payload byte length, and payload bytes. The asker is the exact installed identity `<publisher>/<slug>` or `local/<slug>` from host transport, under the pkg identity grammar; purpose is 1–64 bytes with host 6.12 grammar; payload is 0–65,536 bytes. `sign_mod_message` accepts these fields, never an arbitrary prebuilt message, and returns a 64-byte pure Ed25519 signature. It checks `expected` against the current identity and refuses a mismatch, unconfirmed restored head, keyless home, or compromised own channel. It signs under the log lock, writes and syncs a durable signed marker in `meta` for that identity before returning a signature. A failed marker write returns an error and no signature to the caller, even if an internal signature was computed. The marker survives reopen, and `has_signed`, `drop_identity` and `restore_identity` treat it like an own head. It is not a channel entry. The app still must obtain a fresh dist confirmation; this fixed-domain log method is not exposed to a mod. The prefix differs from `watane/entry/1\0`, so an entry verifier cannot accept it.
 
-Configuration signatures use pure Ed25519 over ASCII `watane/config/1`, one zero byte and an opaque body of 1..=1,048,576 bytes. `sign_configuration(body, expected)` checks the live identity against `expected`, refuses a keyless home, unconfirmed restored head or compromised own channel, signs under the log lock, and persists the same signed marker used by P17 before returning. `verify_configuration` checks `expected` equals this home's live identity, then verifies the signature over that domain and the exact passed bytes; it does not decode the body or a pkg type. `dist` alone calls these methods for signing after the app's consent-window confirmation (dist 4.1.1); verification requires no confirmation. A malformed body is `BadConfigurationBody`, a wrong `expected` identity `ForeignConfiguration`, and a bad signature `BadConfigurationSignature`. The prefix cannot equal an entry or P17 message.
+Configuration signatures use pure Ed25519 over ASCII `watane/config/1`, one zero byte and an opaque body of 1..=1,048,576 bytes. `sign_configuration(body, expected)` checks the live identity against `expected`, refuses a keyless home, unconfirmed restored head or compromised own channel, signs under the log lock, and persists the same signed marker used by P17 before returning. `verify_configuration` checks `expected` equals this home's live identity, then verifies the signature over that domain and the exact passed bytes; it does not decode the body or a pkg type. `dist` alone calls these methods for signing after the app's consent-window confirmation (dist 4.1.1); verification requires no confirmation. `verify_configuration` on a keyless home is `NoIdentity`. `BadConfigurationBody` is the size error only (empty or over 1 MiB); the log never reads the body's grammar. A wrong `expected` identity `ForeignConfiguration`, and a bad signature `BadConfigurationSignature`. The prefix cannot equal an entry or P17 message.
 
 Configuration domain golden (opaque body `80`, an empty CBOR array only
 for this signature test): with the RFC 8032 test-1 seed below, message hex
@@ -635,7 +635,7 @@ follows. Nothing deletes an entry or a proof.
   1. Decode and decrypt (section 4.9) before taking the lock, because
      Argon2id takes about a second. Derive the public key P.
   2. Lock. If P is the current identity: return P, change nothing.
-  3. If the own channel of the current identity has an entry or its P17/configuration signed marker exists:
+  3. If the own channel of the current identity has an entry or its `mod-signed` marker (P17 or configuration) exists:
      `IdentityInUse`.
   4. In one transaction, write the `meta` row `unconfirmed` = P.
   5. Replace the key file (section 4.7). Once the rename has published the new key, the new
@@ -668,12 +668,12 @@ is a directory without `identity.key`.
   ignored by an open. Then open the store (4.8). No key is created.
 - On a keyless `Log`: `identity()` is `None`; `append`,
   `export_identity`, `restore_identity`, `confirm_own_head` and
-  `drop_identity` and `sign_configuration` are `NoIdentity`; `own_head_confirmed()` is `Ok(true)`
+  `drop_identity`, `sign_configuration` and `verify_configuration` are `NoIdentity`; `own_head_confirmed()` is `Ok(true)`
   (nothing waits for a confirmation); `ingest`, `entries`, `head`,
   `status` and `channels` work as on any `Log`. A `meta` row
   `unconfirmed` is ignored.
 - `drop_identity()`: lock. Keyless: `NoIdentity`. The own channel has an
-  entry or its P17 signed marker exists: `IdentityInUse`, and nothing changes. Else, in one transaction,
+  entry or its `mod-signed` marker (P17 or configuration) exists: `IdentityInUse`, and nothing changes. Else, in one transaction,
   delete the `meta` row `unconfirmed` when it names the identity; remove
   `identity.key` and `sync_all` the directory; zeroize the seed in memory.
   From then on this `Log` is keyless. A later `Log::open` of the directory

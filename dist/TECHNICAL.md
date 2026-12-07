@@ -116,7 +116,7 @@ impl Dist {
     pub fn decode_configuration(&self, file: &[u8]) -> Result<ConfigBody, ConfigError>; // bounded canonical read only; no consent authority
     pub fn pin_for(&self, release: &ReleaseRef) -> Result<ConfigPin, DistError>; // exact entry id and fetch link for save
     pub fn verify_configuration(&self, file: &[u8]) -> Result<VerifiedConfiguration, DistError>;
-    pub fn has_signed(&self) -> Result<bool, DistError>; // own head or durable P17 marker; app join guard
+    pub fn has_signed(&self) -> Result<bool, DistError>; // own head or the durable `mod-signed` marker (P17 or configuration); app join guard
 
     // Own statements. Each one asks `confirm` exactly once (section 5.2).
     pub fn set_name(&self, name: &str) -> Result<Entry, DistError>;
