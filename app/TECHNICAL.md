@@ -1644,7 +1644,7 @@ withdrawn pins are shown as disabled differences; the participant may
 cancel or pick a verified replacement through 9.7 and confirm the rebuilt
 whole plan. After success, the app calls `dist.follow_derived` for every
 pinned channel using its signed link. Its failures are shown and retried
-by refresh. The view shows creation time, not an unprovable "older" label.
+by refresh. The view shows creation time, not an unprovable "older" label; an exact new-home import, which asks nothing, returns a `notice` naming the file's creation time (as the save consent words it) and each pinned release as `<name> <version> by <publisher>`.
 No offer, update or install writes a saved configuration file.
 
 Built as: `src/configuration.rs` holds the one-shot slots in `Parties.config` (the save in progress for `DistConfirm`, the `ImportView` that `HostConfirm::install` attaches to a `Requester::App` install, and the armed initial digest that `Confirm::initial_configuration` takes once). Only `Core::configuration_import` arms the digest, and clears all three slots when the host call returns. The `configuration_save` file is `<home>/configurations/configuration-<created_ms>-<id hex>.watane-config`, 0600 in a 0700 folder. A file that fails verification with `BadSignature` or `ForeignIdentity` and still decodes gives the named `notice` and a whole plan with no withheld defaults; a file that does not decode (malformed, not canonical, a local entry) gives the `configuration` error code with the named reason and no plan. Named differences: a pin not fetched (`missing`), a release not in the file, a version change, a grant the file allowed that is withdrawn here (or the reverse), a binding that differs, and installed mods absent from the file (`absent`).
