@@ -111,7 +111,7 @@ impl Dist {
     /// head is exactly this one, learned from the participant's machines (5.12).
     pub fn confirm_own_head(&self, seq: u64, id: &EntryId) -> Result<(), DistError>;
     pub fn own_confirmed(&self) -> Result<bool, DistError>;
-    /// Configuration body codec and opaque log signature, with dist confirmation (4.1.1, 5.2).
+    /// Configuration body codec and opaque log signature, with dist confirmation (4.1.1, 5.1.2).
     pub fn sign_configuration(&self, body: ConfigBody) -> Result<SignedConfiguration, DistError>;
     pub fn decode_configuration(&self, file: &[u8]) -> Result<ConfigBody, ConfigError>; // bounded canonical read only; no consent authority
     pub fn pin_for(&self, release: &ReleaseRef) -> Result<ConfigPin, DistError>; // exact entry id and fetch link for save
@@ -417,7 +417,7 @@ pub enum DistError {
     Corrupt { path: PathBuf, cause: String },          // follows.json, site.json
     Log(#[from] watane_log::Error),                    // shown unchanged; it names its cause
     Package(#[from] PackageError),                     // publish: the bytes are no valid package
-    Configuration(#[from] ConfigError),                // malformed, noncanonical, foreign, bad signature, unsupported kind
+    Configuration(#[from] ConfigError),                // sign, verify and save: malformed, noncanonical, foreign, bad signature, unsupported kind
     Release(#[from] ReleaseError),                     // publish: Release::new refused (not LocalProvider)
     // Own statements
     Refused,
@@ -480,17 +480,29 @@ pub enum DistError {
 ```
 
 ```rust
-#[derive(Debug, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum ConfigError {
     Malformed, NotCanonical, ForeignIdentity, BadSignature,
-    UnsupportedEntryKind(u8), // kind 1 reserved for later local mods
+    UnsupportedEntryKind(u8), // kind 1 reserved for later local mods; any other kind is refused too
 }
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PinDifference {
     Missing { pin: ConfigPin, cause: String },
     Withdrawn { pin: ConfigPin, reason: String },
     Unavailable { pin: ConfigPin, cause: String },
     Mismatched { pin: ConfigPin, cause: String },
 }
+// The saved configuration (4.1.1). All derive Clone, Debug, PartialEq, Eq; fields are public.
+pub struct ConfigPin {
+    pub release: ReleaseRef, pub entry_id: EntryId, pub package_id: PackageId,
+    pub base: Link,                       // the signed channel link; its key is the publisher
+    pub approved: Vec<Grant>,             // ascending, as release grants
+    pub bindings: Vec<ConfigBinding>,     // ascending by interface; one per interface
+}
+pub struct ConfigBinding { pub interface: String, pub provider: ReleaseRef, pub entry_id: EntryId }
+pub struct ConfigBody { pub identity: PublicKey, pub id: [u8; 16], pub created_ms: u64, pub entries: Vec<ConfigPin> }
+pub struct SignedConfiguration { pub body: ConfigBody, pub file: Vec<u8> }     // file: the canonical file
+pub struct VerifiedConfiguration { pub body: ConfigBody, pub file: Vec<u8> }   // file: the bytes that were verified
 ```
 
 `Compromised`, `BadKey` and signature, body or package mismatches are
@@ -588,8 +600,7 @@ file = [body: bstr, signature: bstr .size 64]
 
 `approved` is strictly ascending by pkg `Grant` order, as release `grants` are; `bindings` are strictly ascending by interface text then provider bytes, with at most one binding per interface. Other orders or duplicates are `NotCanonical`.
 
-`grant` is pkg 7.2's encoding. Every base parses as a `Link` whose key
-equals the entry publisher, and is subject to the 4.5 address rule. The
+`grant` is pkg 7.2's encoding, with these refusals as in a release: a null publisher or an interface that is not `mods:` of another slug is `Malformed`, and at most 88 grants per entry. dist writes this encoding itself (pkg has no public grant codec). Every `base` is the `Display` text of a `Link` (`watane:<key>@<base>[#<slug>]`, as `pin_for` writes it with the entry's slug) whose key equals the entry publisher (else `Malformed`); text that does not write back byte for byte is `NotCanonical`. The 4.5 address rule applies when `fetch_pinned` reads it, not at decode. The
 body is signed under log 4.4's domain. All heads are shortest, lengths
 definite; decode re-encodes and byte-compares body and outer file.
 
@@ -606,12 +617,43 @@ publisher bytes then slug UTF-8 bytes. `verify_configuration` first parses the b
 (foreign identity has its own error), passes the opaque body and signature
 to log 4.4, then decodes and checks the rest of the body. `sign_configuration` encodes a checked body once. Under the own signing
 mutex, dist computes BLAKE3 of the exact encoded body and asks `Confirm::confirm(SignRequest::ConfigSave { identity, id, created_ms, entries, digest })`. A refusal returns `DistError::Refused` without signing. After yes, dist checks the own identity still matches the body and signs only those same bytes through log 4.4 and returns the canonical file; it cannot switch bodies after approval. The app maps this request to its Broker consent window (app 6.3), which displays the digest. Verification has no confirmation.
-A malformed file, bad signature and foreign identity have separate errors.
+A malformed file, bad signature and foreign identity have separate errors (`DistError::Configuration(ConfigError::..)`). The verify order: the file must be at most 1 MiB, an array of two (body bstr, signature bstr of 64 bytes) with nothing after it, and the body an array that starts with version 1 and a 32-byte signer (else `Malformed`; this is all that is read before the signature); a signer other than this home's is `ForeignIdentity`; log 4.4 gives `BadSignature` (or `Malformed` for an empty or over-large body); only then is the whole file decoded. A keyless home gives `NoIdentity`.
+
+**Refusals of decode.** `NotCanonical`: an indefinite-length item, a head that is not the shortest (found by the byte-compare of the re-encode), entries not strictly ascending (a duplicate included), approved grants not strictly ascending (a duplicate included), bindings not strictly ascending by interface (two for one interface included). `Malformed`: a file over 1 MiB, bytes after the file or after the body, a version other than 1, a wrong array length or field size (key 32, id 16, ids 32, signature 64), a bad slug, version, grant or `Link`, more than 256 entries, a base of another channel than the entry publisher, and a binding whose provider is no entry of this file or differs from that entry's release (publisher, slug, version) or entry id. `UnsupportedEntryKind(k)`: an entry whose first item is a number other than 0 (kind 1 is reserved), read before anything else of that entry.
+
+**Golden** (S405 AC2). Identity: the public key of the seed `9d61b19d…7f60` (RFC 8032 test 1), `d75a9801…511a`; id `000102…0f`; `created_ms` 1700000000000; two entries by that key: `ratings` 1.0.0 (entry id `aa`×32, package id `11`×32, base `watane:47pjoycnsrfmxikm95jh13y88e8qnhzu5kungjpxyepgt7a8krpy@http://127.0.0.1:8080/mods/#ratings`, approved `[storage]`, no bindings) and `reading-list` 0.1.0 (entry id `bb`×32, package id `22`×32, the same base with `#reading-list`, approved `[storage, call mods:ratings/rate@1.0.0 from the key]`, one binding of `mods:ratings/rate@1.0.0` to `ratings` 1.0.0, entry id `aa`×32). The body (681 bytes), made by an independent Python encoder:
+
+```text
+85015820d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68
+f707511a50000102030405060708090a0b0c0d0e0f1b0000018bcfe568008287
+00835820d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68
+f707511a67726174696e677365312e302e305820aaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa582011111111111111111111
+11111111111111111111111111111111111111111111785f776174616e653a34
+37706a6f79636e7372666d78696b6d39356a6831337938386538716e687a7535
+6b756e676a707879657067743761386b72707940687474703a2f2f3132372e30
+2e302e313a383038302f6d6f64732f23726174696e6773818100808700835820
+d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a
+6c72656164696e672d6c69737465302e312e305820bbbbbbbbbbbbbbbbbbbbbb
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb5820222222222222222222
+22222222222222222222222222222222222222222222227864776174616e653a
+3437706a6f79636e7372666d78696b6d39356a6831337938386538716e687a75
+356b756e676a707879657067743761386b72707940687474703a2f2f3132372e
+302e302e313a383038302f6d6f64732f2372656164696e672d6c697374828100
+8302776d6f64733a726174696e67732f7261746540312e302e305820d75a9801
+82b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a8183776d
+6f64733a726174696e67732f7261746540312e302e30835820d75a980182b10a
+b7d54bfed3c964073a0ee172f3daa62325af021a68f707511a67726174696e67
+7365312e302e305820aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaa
+```
+
+BLAKE3 of the body (the `digest` of `ConfigSave`): `86c0a620b80d47f8e1740cb903b7f6d56b2d8d763433893fb01669de0ea9d4d9`. The Ed25519 signature over `watane/config/1\0` and the body is deterministic: `9dc28d1803a070224eeff19fafe102ab16f076ca1bdd2d4267e6f6d1f6506e7f5aec79fd38306bf51cf05140a5e2bea83d1d081cf4500888eb2d8ba98132ff0d`; the file is `82 59 02a9 <body as bstr> 58 40 <signature>`, 751 bytes. Decoding the file and signing the body again gives the same file.
 
 Each published `ConfigPin` takes its `base` from the channel link dist used to fetch that exact release, explicit or derived; `Dist::pin_for(&ReleaseRef)` gives save its entry id and that link. The base is only a location hint because the publisher key is pinned; `fetch_pinned` reads it under the listed policy (5.9) and adds no follow record, verifies the exact entry id, release
 body and package through 5.7, and returns `PinDifference` with the pin,
 `Missing`, `Withdrawn`, `Unavailable` or `Mismatched` as cause. A signed approved grant absent from the fetched release is `Mismatched`, checked only after fetch; it is not a decode-time error. For an exact pin, the host receives the release grants minus signed `approved` as `withhold`, so only approved grants become live. A replacement chosen for any entry makes the whole plan non-exact and sends all entries through normal app consent.
-It never chooses a newer release. A missing pin remains a disabled row in
+It never chooses a newer release. If the signed base serves a head older than the one this home holds (`Outcome::Behind`), `fetch_pinned` returns `Missing` with a cause that names the stale base, whether or not the home already holds the entry; and a base that serves the channel without the pinned release is `Missing` too. Package `NotFound` is `Missing`; a refused or failed read of the channel (no host, timeout, HTTP error, a local address under the 5.9 policy) is `Unavailable`; an entry, signature, size or package that contradicts the pin is `Mismatched` (3.1). `sign_configuration` takes a body already in canonical order and refuses an unsorted one (`NotCanonical`) before it asks. A missing pin remains a disabled row in
 the proposed plan with its cause; the participant may cancel or choose an
 available replacement through app 9.7, then confirm the rebuilt whole plan.
 After a successful import, the app calls `follow_derived` for every pinned
@@ -875,6 +917,17 @@ and no `Confirm`. See 5.12.
 ### 5.1.1 Mod signing (P17, proposed)
 
 `sign_mod_bytes` takes the own mutex, snapshots the own public key, and refuses a keyless, unconfirmed-restored or compromised own channel before asking. It calls `still_granted` before opening the prompt and again after yes; a false answer returns `NotGranted` without signing. It validates host 6.12 limits and constructs `SignRequest::ModSign` from the transport-derived asker, name and origin, exact purpose, length and BLAKE3 digest. `Confirm::confirm` asks the existing app Broker while the mutex is held; app 9.2 maps this dist-owned `SignRequest::ModSign` to its app-owned `Request::ModSign`. Host 6.12 owns the paused active-call deadline during this wait. Refusal returns `DistError::Refused`; after yes, the second `still_granted` check confirms the same installation is enabled and still holds `IdentitySign`, else `DistError::NotGranted`. It then verifies the key still equals the snapshot and calls only `Log::sign_mod_message`, whose exact signed bytes and marker are in log 4.4. No channel entry is appended. Named errors: `NoIdentity`, `OwnHeadUnconfirmed`, `Compromised`, `Refused`, `NotGranted`, `InvalidModSign`, `IdentityChanged`, and `Log` for marker or signing failure. App maps these to host 6.12 WIT errors, with `NotGranted` failing the entire call as `not_granted`. `Confirm` and the live-grant callback cannot call another signing method on this Dist while its own mutex is held. The key and yes are bound under both dist and log locks; restore cannot swap the key between prompt and sign. No generic mod-facing verification or arbitrary-message signing API is added.
+
+### 5.1.2 Saved configuration signing (S405)
+
+`sign_configuration` alone calls `Log::sign_configuration` (log 4.4), and only after one `confirm`; it never appends. It takes the own mutex, then:
+
+1. `require_identity` (`NoIdentity`); `body.identity` must be the own key (`ForeignIdentity`); compromised own channel: `Compromised`; own head unconfirmed: `OwnHeadUnconfirmed`. Nothing is asked before these.
+2. Encode the body once, check that the file fits 1 MiB, and decode those bytes again: a body that does not decode to itself (unsorted, duplicate, unsupported kind, a binding that does not match its provider, a local provider grant) is refused with the `ConfigError` of 4.1.1 and nothing is asked.
+3. `confirm(ConfigSave { identity, id, created_ms, entries, digest })`, `digest` the lowercase hex BLAKE3 of those exact bytes. `Refuse`: `Refused`; log holds no signed marker.
+4. The own key still equals `body.identity` (`IdentityChanged`), then `Log::sign_configuration(bytes, identity)` signs those same bytes and writes the durable marker; the file is `[bytes, signature]`, canonical.
+
+`Confirm` cannot call another signing method of this `Dist` during step 3 (the mutex is held), as in 5.1.1. `has_signed` is true afterwards. `verify_configuration`, `decode_configuration` and `pin_for` never ask.
 
 ### 5.2 Sign and append (the only path to `Log::append`)
 
@@ -1515,7 +1568,7 @@ sets the site URL again.
 | A provider hint cannot reach the local network or read without bound | the local-address rule and the limits of a listed read (5.9) hold for hint bases and for `read_link`, also for each redirect target (4.5); a provider fetch tries the next eligible base after a refused redirect; at most 4 bases per fetch | A37 |
 | A third party cannot crowd out the consumer's hint | hint channels by trust: own, the consumer, followed, chosen, listed; on a cache miss, the follow after an install uses the first base, in trust order, that served the channel and the verified package (5.11 step 5); cache-hit links follow 5.7 step 8 | A39 |
 | A local program cannot add a follow | `read_link` creates no record; only the participant's own acts follow (open a link, install) | A40 |
-| A saved configuration signature needs one yes for its exact body | `sign_configuration` encodes once and computes BLAKE3, asks `Confirm::confirm(SignRequest::ConfigSave)` under the own mutex, then signs only the approved bytes under `watane/config/1\0` (4.1.1, 5.2; log 4.4). Verification never asks. | S405 signature consent and digest test |
+| A saved configuration signature needs one yes for its exact body | `sign_configuration` encodes once and computes BLAKE3, asks `Confirm::confirm(SignRequest::ConfigSave)` under the own mutex, then signs only the approved bytes under `watane/config/1\0` (4.1.1, 5.1.2; log 4.4). Verification never asks. | A50, `config::ac1_*`, `config::ac2_*`, `config::ac5_*` |
 | A mod signature needs one yes and a live grant (P17, W13) | `sign_mod_bytes` alone calls `Log::sign_mod_message`; it calls `still_granted` before `confirm` and after yes, under the own mutex; refuses keyless, unconfirmed and compromised before asking; the signed bytes are in the `watane/mod-sign/1` domain, never an entry (5.1.1, log 4.4) | `p17_refusal_and_compromise`, `p17_domain_separation` |
 | A replica cannot sign (W33, step 8) | `open_keyless` over `Log::open_keyless`: no key file; every signing path is `NoIdentity` before `confirm`; `log` refuses again | A42 |
 | An own machine cannot store an unverified object (step 8) | `ingest` goes through `log.ingest` (decode, chain, fork); `store_package` runs the hash, package and release checks of 5.7 against a stored live release | A44, A46 |
@@ -1587,6 +1640,9 @@ literal values, `std::fs`, the `blake3` crate, and `watane_log` and
 | `keyless_*` (S8) | A42, A43; every signing path of 5.12 is `NoIdentity` with no `confirm` call and no file change | `std::fs`; recorded requests |
 | `holder_*` (S8) | A44, A45, A46, A48; `entries` byte cut; `package_file` of a withdrawn release is `None` | entries and packages of a keyed home made in the test; `blake3::hash`; `follows.json` with `serde_json` |
 | `holder_lock` (S8) | A47 | a `TestHost` in `Stall(20 s)` mode; the test's clock |
+| `config::ac1_*`, `ac2_*` (S405) | A50: one `ConfigSave` whose digest is BLAKE3 of the body bytes; pins, approved grants and bindings survive `verify_configuration`; the golden file of 4.1.1 decodes, and signing its body again gives the same file | a hand-written CBOR writer; `blake3`; `ed25519-compact`; literal golden |
+| `config::ac3_*`, `ac4_*`, `ac5_*` (S405) | each refusal of 4.1.1 has its own `ConfigError`; flipped bit, foreign signer and junk are separate on verify; a refused confirmation leaves `has_signed` false | hand-built bytes; `has_signed` |
+| `config::ac6_*`, `ac7_*`, `ac8_*` (S405) | A49: the exact pin from the signed base of an unfollowed home with a newer release served, no follow record; each `PinDifference`; a stale base is `Missing`; `pin_for` | `TestHost` of a publisher home and of a copy of its site; `followed()`; `follows.json` |
 | `kept_*` (S8) | kept records survive refresh, unfollow and `drop_index`; `Via::Kept` hits; `search_stored` gives no `via`; `refresh_channel` of a kept-only record makes no request and leaves its times | literal expected hits; request counts; `follows.json` with `serde_json` |
 
 Step 4 tests use one `TestHost` per channel (Alice, Ivy, Jay, ...), each

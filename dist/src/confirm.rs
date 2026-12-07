@@ -32,6 +32,14 @@ pub struct ModSignRequest {
     reason = "the fixed interface (TECHNICAL 3) holds the statement inline"
 )]
 pub enum SignRequest {
+    /// A saved configuration (4.1.1): the participant's one yes for the exact body.
+    ConfigSave {
+        identity: PublicKey,
+        id: [u8; 16],
+        created_ms: u64,
+        entries: usize,
+        digest: String, // lowercase hex BLAKE3 of the exact body bytes
+    },
     Statement {
         channel: PublicKey,
         fingerprint: String,

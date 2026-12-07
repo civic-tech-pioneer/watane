@@ -401,5 +401,5 @@ its own local host.
   it gives `HeadNotStored` and a statement stays `OwnHeadUnconfirmed`.
   (DIST-F-59)
 
-- **A49 Pinned fresh-home fetch.** Given a signed configuration and an unfollowed new home, when `fetch_pinned` reads the signed base, it returns the exact verified release and package, or a named missing or withdrawn difference; a newer release is never substituted. (DIST-F-63)
+- **A49 Pinned fresh-home fetch.** Given a signed configuration and an unfollowed new home, when `fetch_pinned` reads the signed base, it returns the exact verified release and package, or a named missing, withdrawn, unavailable or mismatched difference (a base that serves an older head than this home holds is missing); a newer release is never substituted, and no follow record is added. (DIST-F-63)
 - **A50 Signed body.** Given an approved grant subset, when dist signs and reopens the configuration, its exact pins, approved grants and bindings survive; a changed file or foreign signer is refused, and a reserved local entry kind is named. (DIST-F-63)

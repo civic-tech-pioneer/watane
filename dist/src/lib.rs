@@ -18,6 +18,11 @@ pub use confirm::{
     Confirm, Decision, Listing, ModSignRequest, Profile, SignRequest, Statement, Withdraw,
 };
 mod body;
+mod config;
+pub use config::{
+    ConfigBinding, ConfigBody, ConfigError, ConfigPin, PinDifference, SignedConfiguration,
+    VerifiedConfiguration,
+};
 #[derive(Clone, Debug)]
 pub struct ChannelView {
     pub channel: PublicKey,
