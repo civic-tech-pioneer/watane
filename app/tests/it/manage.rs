@@ -801,7 +801,7 @@ fn adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent(
     until(
         &app,
         DESK,
-        "window.s419State === 'approved' || (window.s419Polling || (window.s419Polling = true, watane.call('api.request', {id: window.s419Request}).then(value => { window.s419State = value.ok; window.s419Polling = false; })), false)",
+        "window.s419State === 'approved' || (window.s419Polling || (window.s419Polling = true, watane.call('api.request', {id: window.s419Request}).then(value => { window.s419State = value; window.s419Polling = false; })), false)",
     );
     no_window(&app, "consent");
 
