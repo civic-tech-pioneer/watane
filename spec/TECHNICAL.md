@@ -277,7 +277,7 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
-- Unattended releases (S425): whoever controls the release secret store or obtains its copy of the participant's identity seed can sign as the participant, including other kinds of statements and other signing domains. Workflow checks limit the trusted release program. The key itself carries the full identity authority. Disabling the workflow stops authorized automation, and withdrawing a release warns readers that see the withdrawal. Neither operation invalidates a copied seed or retracts a signature. A leaked key requires a new channel key and explicit migration of trust and pins.
+- Unattended releases (S425): whoever controls the release secret store or obtains its copy of the participant's identity seed can sign as the participant, including other kinds of statements and other signing domains. Agents are directed not to read, copy or print the seed. This is a policy for agents running outside Watane. W39 does not enforce it. The workflow checks limit the trusted release program. An unattended release can reach followers without a new question and run under existing grants under F-INST-7, just like an app-confirmed release. The key itself carries the full identity authority. Disabling the workflow stops authorized automation, and withdrawing a release warns readers that see the withdrawal. Neither operation invalidates a copied seed or retracts a signature. A leaked key requires a new channel key and explicit migration of trust and pins.
 - P21: file names the mod requests can carry its data to explicitly followed locations; eligibility responses reveal to the mod whom the person follows, and requests reveal that interest and the person's IP to those hosts. A granted mod may retain or relay bytes it read. A followed host may track requests or lie about content; TLS authenticates the host name, not the member. An in-flight request may finish after withdrawal or unfollow. A person-given name may resolve inside their network; the local-address check refuses the connection. Dist 4.5 records the address-translation limit for embedded IPv4 forms interpreted only by a local translator (including network-specific NAT64 and Teredo).
 - P16 folder (A3.1): a granted mod may plant scripts or data in its own folder; if a person later deliberately runs or opens them, they execute with that person's authority. Data already read or copied out cannot be recalled after withdrawal. A granted provider can relay folder contents to a caller with only a `Call` grant.
 - P16 folder host cost: host-side work per call is bounded by the folder operation limits, not the mod memory limit.
@@ -309,9 +309,11 @@ Not protected in the first version:
   (F-VAULT-4); the participant chooses which ones to trust;
 - a fault in Wasmtime: all mods run in the host process (decision W7);
 - a web host that withholds new statements. It can delay, but not forge;
-- two independent writers using one identity can fork the channel. Own
-  machine replicas hold no identity (W33). S425 requires an exclusive
-  writer handoff between the app and the enrolled workflow (W43).
+- two independent writers using one identity can fork the channel. A home
+  restored from a backup or an app older than the enrollment slice can
+  write without observing an enrolled channel's fence. Own machine
+  replicas hold no identity (W33). S425 requires an exclusive writer
+  handoff between the enrolled app and workflow (W43).
 - a compromised repository, maintainer account or release workflow: it can
   replace the archive and its checksums together, and the piped script is not
   covered by a checksum (`install/TECHNICAL.md` 5, 10);

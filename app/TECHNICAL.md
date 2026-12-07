@@ -1418,15 +1418,34 @@ providers from the same channel, since each names the own key (dist 5.11).
 
 Realises: F-PUB-10, F-AGENT-4.
 
-For an enrolled own channel, app publication and every app channel
-statement require a current exclusive app writer slot from dist 5.2.1.
-Import and verify the exact head at handoff. Recheck the holder before
-appending under the own mutex. When the workflow has the slot, show the
-handoff required before attempting a statement. While the app has the
-slot, each release, listing, withdrawal or other statement goes through
-its ordinary app confirmation. Return the complete signed continuation
-on handoff and stop using the slot before the workflow can resume.
-Configuration and P17 signatures still use their own app paths.
+Enrollment and handoff are native participant actions. The app generates
+and keeps a local handoff key for the fixed `watane/channel-handoff/1`
+control domain, separate from the publisher seed. Only these native
+participant actions request a handoff attestation. To enroll, persist a
+fence under the own append mutex to disable app channel writes across
+restart. Export the actual own head and a scoped attestation marked
+`enroll` for the configured controller and channel. Give the export and
+attestation to the participant for submission to the control ref
+(dist 5.2.1).
+
+Read the current protected state ref through the authenticated GitHub API
+using the configured controller repository id, ref and a read-only
+credential. Fetch the record from the exact tip commit returned by that
+read. Redirects to another origin, an unavailable or stale record, a
+controller or publisher mismatch and an older state revision fail closed.
+Match app mode, holder, generation and granted head against the enrolled
+key and persisted slot. Refuse any previously closed generation. Verify
+the signed channel through that head and import it before appending. The app's local history must extend that
+head. Check the current record before prompting and again under the own
+mutex before append. Each app statement uses its usual consent.
+
+On return, under the same mutex, durably close the slot before emitting a
+handoff-key attestation marked `return`. Bind its controller, channel,
+app holder, exact generation, granted head and final head to the signed
+continuation, including an unchanged head. Give the proof and continuation
+to the participant for submission through the control ref. A restart can re-export the same proof but
+cannot reopen a closed generation. Configuration and P17 signatures
+still use their own app paths.
 
 ### 8.2 `POST /api/search` (step 4)
 

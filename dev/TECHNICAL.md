@@ -169,10 +169,10 @@ watane-dev [--json] [--dir <path>] <command>
   search [<text>...] [--publisher <key>] [--interface <name>] [--home <path>]   (step 4)
   new [<slug>] --from <link> [--home <path>]                (step 5)
   add --release <link or release> [--home <path>]           (step 5)
-  deps init [--offline] [--provider <ReleaseRef> <channel-link>]...  (S425)
+  deps init [--offline] [--archive <target>=<sha256>]... [--provider <ReleaseRef> <channel-link>]...  (S425)
   deps sync [--offline]                                              (S425)
   deps update <ReleaseRef> [--channel <link>] [--offline]            (S425)
-  deps update --watane <version> [--offline]                        (S425)
+  deps update --watane <version> [--offline] [--archive <target>=<sha256>]...  (S425)
   publish --push [--owner <account>] [--no-source] [--home <path>] [--wait <seconds>]  (step 6)
   release [--resume <request-id>]                                   (S425)
 ```
@@ -252,7 +252,7 @@ The exit status is the class of the first error; 0 when there is none.
 
 | Code | Class | When | Message (template) | Fix |
 |---|---|---|---|---|
-| `usage.args` | 2 | clap rejects the arguments, or a template destination has no parent folder | clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, `no command given: watane-dev needs one of new, check, test, serve, doctor, add, install, publish, search` | `watane-dev --help` for clap failures; `next` is the same text. For the missing parent, see 2.4. |
+| `usage.args` | 2 | clap rejects the arguments, or a template destination has no parent folder | clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, `no command given: watane-dev needs one of new, check, test, serve, doctor, add, install, publish, search, deps, release` | `watane-dev --help` for clap failures; `next` is the same text. For the missing parent, see 2.4. |
 | `usage.not_a_mod` | 2 | the folder has no `mod.toml` | `<dir> is not a mod folder: it has no mod.toml` | `Run the command in a mod folder, or pass --dir <folder>. Create a mod with: watane-dev new <slug>` |
 | `usage.slug` | 2 | `watane_pkg::Slug::from_str` refuses it | `"<s>" is not a valid slug: <pkg reason>` | `Use lowercase words of letters and digits joined by "-", each starting with a letter, at most 40 bytes, not a WIT keyword. Example: reading-list` |
 | `usage.exists` | 2 | `new` into an existing path | `<path> exists` | `Choose another slug, or pass --dir <new folder>` |
@@ -285,10 +285,18 @@ The exit status is the class of the first error; 0 when there is none.
 | `publish.version_exists` | 1 | the app already published this slug and WIT package version, or POST races with another publish (409 `version_exists`) | `<slug> <version> is already published as <release>; its link is <link>`; if null: `...; it has no link yet: set your site's URL in the watane app`; for POST: the app's message unchanged | `This version is already published. To publish changes, raise the version in wit/world.wit, then run: <rerun>` (file `wit/world.wit`) |
 | `publish.provider_version` | 1 | 9.7.1: a user of a local provider in the publish order names, in `wit/deps/<slug>/`, another version than the provider folder holds | `<user slug> depends on <slug> <deps version>, and the folder <absolute provider folder> holds <slug> <folder version>` | `Run: watane-dev add <provider folder> --dir <user folder>, then run: <rerun>` |
 | `usage.no_source` | 2 | `new --from` of a release whose package holds no source (step 5) | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
-| `mod.release_provider_missing` | 1 | a provider in `deps.json` with a publisher has no package in the cache (step 5, 10.1) | `the provider <ReleaseRef> is not in the cache of watane-dev` | `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
+| `mod.release_provider_missing` | 1 | a pinned provider package or its evidence is absent from the cache | `the provider <ReleaseRef> is not in the cache of watane-dev` | With `watane.lock`: `Run: watane-dev deps sync --dir <canonical mod folder>`. For the legacy flow in 10.1: `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
+| `deps.lock_invalid` | 1 | bad lock, conflicting graph or unresolved WIT import | name the lock or WIT path and conflicting input | correct the named pin or import and retry `deps init` or `deps update` |
+| `env.deps_platform` | 3 | missing or mismatched version, target, archive or extracted maker input | name the target and required version and digest | install or restore the pinned archive |
+| `env.deps_cache_locked` | 3 | helper returns `Locked` (dist 5.7.1) | name the locked cache root | retry after its owner exits, or use a separate cache root |
+| `deps.unavailable` | 3 | a requested online channel or package cannot be read and no verified cache can satisfy it | name the exact pin and cause | restore the site or populate the verified cache and retry |
+| `deps.verification_refused` | 4 | helper rejects signature, identity, release, withdrawal, fork or package evidence | name the exact pin and cause | verify the source or explicitly select a usable published release |
+| `release.target` | 1 | invalid or missing local controller or source selection | name the mod, controller or commit field and cause | select the configured controller or a valid source revision |
+| `release.denied` | 4 | controller refused dispatch or release | name the request and admitted refusal, if supplied | correct the reported cause before retrying |
+| `release.incomplete` | 4 | run or public read-back stopped with a resumable request | name the request id and last verified stage | `Run: watane-dev release --resume <request-id> --dir <canonical mod folder>` |
 | `env.git_missing` | 3 | step 6: `publish --push` finds no `git` on `PATH` (10.4) | `the program git was not found on PATH` | `Install git, then run: <rerun>` |
-| `env.gh_missing` | 3 | step 6: `publish --push` finds no `gh` on `PATH` | `the GitHub CLI gh was not found on PATH; publish --push creates repositories with it` | `Install the GitHub CLI (gh), ask the person to run: gh auth login, then run: <rerun>` |
-| `env.gh_auth` | 3 | step 6: `gh api user` answers 401 or asks for a login | `gh is not logged in: <gh's last stderr line>` | `Ask the person to run: gh auth login (dev never logs in for them), then run: <rerun>` |
+| `env.gh_missing` | 3 | `publish --push` or `release` finds no `gh` on `PATH` | `the GitHub CLI gh was not found on PATH`, followed for `publish --push` by `; publish --push creates repositories with it` | `Install the GitHub CLI (gh), ask the person to run: gh auth login, then run: <rerun>` |
+| `env.gh_auth` | 3 | `gh` authentication for `publish --push` or `release` is absent or expired | `gh is not logged in: <gh's last stderr line>` | `Ask the person to run: gh auth login (dev never logs in for them), then run: <rerun>` |
 | `env.git_identity` | 3 | step 6: `git var GIT_COMMITTER_IDENT` fails in the mod folder | `git has no name and email for commits: <git's last stderr line, without its guess (got 'user@host...')>` (no colon when stderr is empty) | `Ask the person to run: git config --global user.name "<name>" and git config --global user.email "<email>", then run: <rerun>` |
 | `publish.origin_differs` | 1 | step 6: the mod folder's git remote `origin` is not the `repository` of `mod.toml`, or there is no `repository` | `the mod folder's git remote origin is <url>, and mod.toml names <repository, or no repository>` (file `mod.toml`) | `Set repository in mod.toml to the https URL of the origin repository, or change the origin with: git -C '<dir>' remote set-url origin <repository>; then run: <rerun>` |
 | `publish.repository_exists` | 1 | step 6: `<owner>/<slug>` exists on GitHub, is not empty, and `mod.toml` names no repository | `https://github.com/<owner>/<slug> exists and holds commits that watane-dev did not push for this mod` (file `mod.toml`) | `Set repository in mod.toml to the https URL of an empty or new repository for this mod, then run: <rerun>` |
@@ -668,6 +676,26 @@ with one word or none, show a different, runnable example query that keeps the s
 The search command is the one built for `env.host_not_running` below.
 When any word starts with `-`, the filters and `--home` come before the words and ` --` precedes the words, so the rerun does not read a word as a flag.
 
+**deps init**, **deps sync**, **deps update**
+
+`result` holds `lock` (canonical path), `watane` (the version and archive
+digest map), `providers` (sorted records of `release`, `base`, `entry` and
+`package`), and `channels` (sorted publisher records with `head` and
+`freshness`, one of `current`, `behind`, `unavailable` or `offline`).
+`changes` holds old and new pins, changed WIT paths and declarations, grant
+changes and added, removed or changed transitive pins for a successful
+init or update. Sync gives `changes: null`. Failure before a usable plan
+gives a null `result`.
+
+**release**
+
+`result` holds `request_id`, `run_url`, `release`, `package`, `link` and
+`stage`. `stage` is one of `dispatched`, `reserved`, `signed`,
+`site_pushed`, `public_verified`, `tagged` or `complete`. Fields whose
+values are not yet known are null. A failure before admission gives a
+null `result`. A partial release gives the last verified stage alongside
+its error. `next` for a resumable result gives the complete resume command.
+
 ### 2.5 One run in-process (tests)
 
 `main` is `cli::main_with` on the process's own arguments, environment,
@@ -701,7 +729,7 @@ folder, so a test of those starts the program.
 | `WATANE_DEV_PUBLISH_TIMING` | test diagnostics: after an accepted publish POST, write phase durations here on a best-effort basis without changing the outcome. `preflight+test` includes the release-list GET; `fake-host` labels the phase even for a real host | unset: write nothing |
 | `WATANE_BIN` | the program `watane` | 9.1 |
 | `WATANE_HOME` | the home of the participant | read through `watane_host::default_home()` |
-| `PATH` | step 6: where dev finds `git` and `gh` | the process `PATH`; git and gh keep the whole environment (10.4) |
+| `PATH` | where dev finds `git` and `gh` for `publish --push` and `gh` for `release` | the process `PATH`. Git and gh keep the whole environment (10.4). |
 
 Home resolution uses `--home`, else `watane_host::default_home()` (which
 reads `WATANE_HOME`, else `$HOME/.watane`). Resolve symlinks for both
@@ -724,6 +752,8 @@ The cache folder (dev creates and canonicalizes it):
   target/                the shared cargo target folder of all mods
   packages/<id>          step 5: verified released packages; <id> = PackageId::of(bytes), computed by dev
   providers/<id>/        step 5: Package::unpack of packages/<id>, for previews
+  release-inputs/        keyless helper store owned by dist 5.7.1 (S425)
+  distributions/<target>/<sha256>/  original platform archive and its verified extraction, for current use and old WIT diffs (S425)
   previews/<slug>-<h8>/  h8: the first 8 hex characters of BLAKE3(canonical mod path)
     home/                the preview home
     ready.json           the ready line of the preview host (mode 0600)
@@ -1896,33 +1926,42 @@ and no app. `serve` installs the cached folders in the preview (9.2, 9.3).
 Realises: F-BUILD-5, DEV-F-56.
 
 `watane.lock` opts in to release-managed preparation. Its first format is a
-JSON object of at most 128 KiB with `format` (integer `1`), `watane` (the exact
-Watane distribution version), `direct` (the sorted set of direct
-`ReleaseRef` strings) and `providers` (records sorted by `release`). Each
-record contains `release`, `base` (the dist channel link with no slug),
-`entry` (`EntryId` text), and `package` (`PackageId` text). Reject unknown or
+JSON object of at most 128 KiB with `format` (integer `1`), `watane`,
+`direct` (the sorted set of direct `ReleaseRef` strings) and `providers`
+(records sorted by `release`). `watane` has `version` (an exact distribution
+version) and `archives` (a sorted map of target triples from install 4.1 to
+64 lowercase hexadecimal SHA-256 digests of the release archives). Each
+provider record contains `release`, `base` (a dist channel link with no
+slug whose key equals the publisher in `release`), `entry` (`EntryId` text)
+and `package` (`PackageId` text). Reject unknown or
 duplicate fields, duplicate references and inconsistent slot ownership. The
 closure is limited to 32 packages, as in 10.1. Edges come from the verified
 packages' provider requirements. Newly discovered bases come from the
 maker's explicit link or the signed provider hints of dist 5.11.
 
-`deps init [--offline] [--provider <ReleaseRef> <channel-link>]...` verifies
-the given direct releases, resolves their closure and writes the initial
-lock for the running distribution. It reports legacy copies to remove
+`deps init [--offline] [--archive <target>=<sha256>]...
+[--provider <ReleaseRef> <channel-link>]...` verifies the given direct
+releases, resolves their closure and writes the initial lock for the running distribution. It reports legacy copies to remove
 after comparing them to the staged WIT, before the maker commits the
 migration.
 
 `deps sync [--offline]` resolves the locked graph through dist 5.7.1 and
 materializes a replaceable project view for the existing tools. `check`,
 `build`, `test`, `serve` and release packaging resolve the same graph with
-no network during the build. Call the installed helper by its path relative
-to the verified distribution, outside the builder sandbox. The helper
-caches verified statements and package bytes in dev's cache, separate from
-a participant home. An unpacked directory alone never satisfies a pin.
+no network during the build. Call `watane-fetch` beside the verified
+`watane-dev` binary, outside the builder sandbox, with `<cache>/release-inputs/`
+as its cache root (dist 5.7.1). The helper owns that store's internal layout
+and its protocol. Map a busy store to `env.deps_cache_locked` (2.2).
+The cache is separate from a participant home. An unpacked directory
+alone never satisfies a pin.
 Missing or invalid inputs stop the build and name the pin and remedy.
 
-The current distribution version must equal `watane`, and the host WIT is
-the embedded WIT from that distribution. A release-managed checkout keeps
+The current distribution version must equal `watane.version` and its target
+must have a digest in `watane.archives`. Before use, verify SHA-256 of the
+original archive and check the active maker inputs against that archive,
+including after cache restore (install 4.2 and 5). The lock digest is
+independent of the downloaded `SHA256SUMS`. The host WIT is the embedded
+WIT from that verified distribution. A release-managed checkout keeps
 its own WIT, any project-owned non-mod WIT, and the lock in source
 control. Dev produces stage-local
 `wit/deps/` and `deps.json` for pkg, bindgen and the preview. Outside the
@@ -1931,14 +1970,16 @@ local `add` and the existing app-dependent forms of `add --release` and
 `new --from` continue to work on their existing inputs.
 
 `deps update <ReleaseRef> [--channel <link>] [--offline]` and
-`deps update --watane <version> [--offline]` verify the candidate artifacts
-before committing changes. With `--offline` they use only the cache, as
+`deps update --watane <version> [--offline] [--archive <target>=<sha256>]...`
+verify the candidate artifacts before committing changes. With `--offline` they use only the cache, as
 `deps sync --offline` does. They report old and new pins, changed WIT paths
 and declarations, grant changes and changes to the transitive closure.
-The Watane update uses the new
-version's executable and compares the embedded WIT of the cached previous
-version. Update the lock and mechanically affected WIT imports as a single
-recoverable operation. Report an unresolved import or graph conflict before
+For `deps init` and the Watane update, take the target digest map from the
+maker's explicit reviewed archive pins. Use the verified current archive
+and refuse a missing digest for its target. The update uses the new
+version's executable and compares the embedded WIT in the previous
+archive after verifying its old pinned digest. Update the lock and affected
+WIT imports as a single recoverable operation. Report an unresolved import or graph conflict before
 writing. A failed operation leaves the old project inputs usable.
 
 ### 10.4 Step 6: share on GitHub (W29, W30; designed in S40)
@@ -2215,10 +2256,12 @@ the caller or repo configuration to correct. `publish` continues to use
 the app, including for participants who use their own static host.
 
 The controller accepts enrolled repo and mod paths from protected source
-branches after the required checks. A keyless preparation job tests and
-packs the selected revision. Check the immutable artifact's digest,
-source provenance, exact provider availability and live foreign provider
-listings before the release-only signer of dist 5.2.1 uses the secret.
+branches after the required check runs from the configured named apps on
+that exact commit. A read-only preparation job tests and packs the
+selected revision. It passes an immutable package artifact to the signer.
+The signer uses dist 5.2.1 to recheck the package, its canonical release
+body, source provenance, exact provider availability and live foreign
+provider listings before signing.
 The deployment job pushes the signed files to the configured GitHub
 Pages destination, verifies them online via dist 5.7.1 and coordinates
 source tags under W29. A missing provider or listing, changed content for

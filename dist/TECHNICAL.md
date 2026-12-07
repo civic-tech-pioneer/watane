@@ -8,7 +8,7 @@ the questions for `spec/`.
 
 | Item | Value |
 |---|---|
-| Package | `watane-dist`, lib `watane_dist`, no binary |
+| Package | `watane-dist`, lib `watane_dist`, `watane-fetch` (5.7.1) and the isolated release signer (5.2.1) |
 | Edition, toolchain | 2024, stable, `rust-version = "1.91"` (needs `File::try_lock`, stable since 1.89) |
 | Lints | Workspace `unsafe_code = "deny"`. Only `watane-log-windows-fs` may use `#[allow(unsafe_code)]` (spec/TECHNICAL 2). Review enforces this rule. `cargo clippy --all-targets -- -D warnings` is clean. |
 | Threads | No thread, no timer, no async runtime. Every call is blocking. The one exception is the name lookup of the guarded resolver (4.5), on the helper thread ureq spawns for every lookup with a timeout. From step 8 the holder methods (5.12) are called from `net`'s blocking threads while other calls run: none of them takes the read lock or the own-channel lock, and no lock is held across a request (5.12). |
@@ -978,13 +978,23 @@ Realises: F-PUB-10, F-AGENT-4, DIST-F-5, DIST-F-10.
 
 The controller supplies a verified authoritative channel head, a durable
 reservation for the next entry, the immutable staged package and the
-participant-provisioned seed to the isolated release signer. Dist runs
-the package/body checks and version uniqueness rules of 5.2. It also checks
-exact provider release availability and live foreign listings before
-reserving. A key mismatch, missing provider listing, withdrawn provider,
-compromised channel or an unconfirmed enrollment head stops before signing.
-The signer uses only log 4.4.1 to make the reserved `release` entry. It
-has no app confirmation stub, arbitrary body signing or key output.
+participant-provisioned seed to the isolated release signer. A keyless
+preparation job has a read-only token, no repository write authority and
+no cache the signing job reads. Only the writer credential held in the
+protected environment can mutate the protected state ref. The signing job
+restores no cache and checks the signer binary against the digest pinned
+in protected controller configuration before execution.
+
+Before reservation and again at signing, verify the admitted source repo,
+commit and mod against the protected allowlist and artifact provenance.
+Reopen the package, compute its digest, parse its mod identity and derive
+the canonical `Release` body via 5.2. Match all of them to the reservation.
+Repeat the size, format, package, provider and version uniqueness checks
+of 5.2 at the current confirmed head. From the package requirements,
+recheck each exact public provider release and live foreign listing
+against the current state. Refuse a compromised or unconfirmed head, a
+wrong key, or any mismatch before log 4.4.1. Only the authorized reserved
+`release` uses this path in place of app confirmation.
 
 The controller journals the source revision, exact package and entry body,
 fixed time, sequence, prior entry id, request id and site destination in a
@@ -995,15 +1005,27 @@ new signature. Export through 5.3 and verify the site through 5.7.1.
 A stale Pages head supplies no signing input. A conflicting or unexpectedly
 advanced site head blocks signing pending reconciliation.
 
-For an enrolled channel, only the current writer may append. The workflow
-holds its writer mode until the participant pauses and drains it and the
-controller verifies or completes any pending reservation. A durable handoff
-fences the workflow and grants the app the exclusive writer slot at an
-exact verified head. Appends use 5.2 with the app confirmation floor. The
-app irrevocably closes its slot under its own append mutex and returns the
-complete signed continuation for verified commit by the controller before
-unattended mode can resume. A missing or ambiguous handoff freezes the
-channel writer. [S425 handoff and recovery](../spec/design/S425.md#one-writer-and-durable-resume)
+Only the participant may enroll, pause, take or return the app slot. The
+protected participant-only control ref is the management input, with
+protected default-branch workflow code and the state-writer credential.
+Authenticate the initiating participant and the actor of each retry before
+entering any state-writing job. Dispatch
+credentials cannot write the control ref or reach a management transition.
+An action toggle or run cancellation changes no writer state. Compare and
+advance the authoritative state revision for each transition.
+
+Enroll from the app's own exported state with its append fence already
+persisted, and verify the app's fence attestation and signed history.
+The participant enrolls the app's local handoff public key. After pause,
+drain and reservation reconciliation, commit an exclusive app slot with a
+fresh generation, exact granted head and designated app holder. Appends
+use 5.2 and app 8.1.3. On return, require the app's signed proof that it
+has durably closed that slot. Verify the `return` proof with the enrolled handoff
+key in app 8.1.3's control domain and match controller, channel, holder, generation, granted head and
+final signed head to the current slot and verified continuation. Commit
+the continuation and unattended mode together. Reject a replay, a stale
+record and a continuation alone. An ambiguous handoff freezes both ways
+of appending. [S425 handoff and recovery](../spec/design/S425.md#one-writer-and-durable-resume)
 
 ### 5.3 Export
 
@@ -1171,6 +1193,12 @@ Offline and fallback reads cannot promise discovery of a new withdrawal.
 Release completion uses online verification at the chosen site, requiring
 that the site itself serves the signed entries and expected package bytes.
 This mode requests the package even on a cache hit and forbids fallback.
+The helper acquires the store lock once per call, online or offline. A
+second call that finds that store locked exits immediately with `Locked`
+and leaves it unchanged. The caller can retry after the first exits or
+choose a separate cache root. It never removes another process's lock.
+Slice 1 owns the exact argv, output, exit codes and layout within this
+store and fixes them here before implementing the helper.
 
 ### 5.8 Updates and withdrawals as the follower sees them
 

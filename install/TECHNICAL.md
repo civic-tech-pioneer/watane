@@ -47,24 +47,18 @@ install/
 
 `install` depends on no other subsystem's code. It packs the programs of
 `host` (`watane`), `dev` (`watane-dev`, its allowlist vendor folder),
-`node` (`watane-node`) and `app` (the app).
-
-For release-managed maker projects (dev 10.3.1), the distribution includes
-dist's `watane-fetch` under `<prefix>/share/watane-dev/bin/`. The matching
-maker bundle covers it in the release archive checksum and installer
-receipt, and supports an exact-version, app-free extraction for CI. Dev
-finds the helper relative to its own executable. It uses the same
-path, ownership, staging and upgrade rules as the other installed files.
-
-Realises: F-BUILD-5, INST-F-2.
+`node` (`watane-node`), `app` (the app) and, from S425, `dist` (`watane-fetch`).
 
 ## 2. Where things are
+
+Realises: F-BUILD-5, INST-F-2.
 
 The paths are fixed (the human's decision, 2026-11-18); a test moves them by moving `HOME`. `~` is `$HOME`.
 
 | What | Path | Why there |
 |---|---|---|
 | the three programs | `~/.local/bin/watane`, `watane-dev`, `watane-node` | per-user, no root; `watane-dev` finds `watane` beside itself (`dev/src/preview.rs` `find_watane`: `current_exe().with_file_name("watane")`) |
+| the S425 fetch helper | `~/.local/bin/watane-fetch` | dist 5.7.1. Dev finds it beside its verified executable (dev 10.3.1). Uses the same path, ownership, staging and upgrade checks as the other programs. |
 | the crate allowlist | `~/.local/share/watane-dev/vendor/` | `dev/src/allowlist.rs` `vendor_dir`: `<folder of executable>/../share/watane-dev/vendor`; this is why `bin/` and `share/` are siblings |
 | the script, version and receipt | `~/.local/share/watane/install.sh`, `VERSION`, `receipt` | so a person uninstalls and asks the status without the network |
 | the app | `~/Applications/watane.app` | per-user Applications folder, which Launchpad and Spotlight read; no root |
@@ -209,7 +203,7 @@ version validation uses builtins only.
 | 6 | Read the receipt, if any: the installed version, for the `upgrading` message. Then the foreign-file check (3.4.2). | exit 5 (a live journal), exit 8 |
 | 7 | Download `SHA256SUMS` into the temporary folder. Print `downloading watane-<v>-<target>.tar.gz`, then download the archive (3.5). | exit 3 |
 | 8 | Verify (5): print `checked: sha256 matches SHA256SUMS of release v<v>`. | exit 4 |
-| 9 | Extract: refuse a member name that is absolute or holds `..`, and any member that is a symbolic or hard link (a `tar -tvzf` line that starts with `l` or `h`; IN-34); `tar -xzf` into the temporary folder; the top folder must be `watane-<v>-<target>` and hold `VERSION` with the text `<v>` and the three programs. | exit 5 |
+| 9 | Extract: refuse a member name that is absolute or holds `..`, and any member that is a symbolic or hard link (a `tar -tvzf` line that starts with `l` or `h`; IN-34); `tar -xzf` into the temporary folder; the top folder must be `watane-<v>-<target>` and hold `VERSION` with the text `<v>` and the executables required by 4.2. | exit 5 |
 | 10 | Replace the paths and the receipt in one swap (3.6 steps 0 to 4); the receipt is its last entry and the commit point. | exit 5 |
 | 11 | Remove the quarantine mark (6.1). | ignored |
 | 12 | Clean up after the commit (3.6 step 5): the `.old.<pid>` names, the journal, the paths that only the old receipt held. | a warning, ignored |
@@ -335,7 +329,8 @@ after that first line, so the first line of stderr is the script's. Curl's reaso
 ### 3.6 Replacing the paths
 
 The paths are the entries of 8.1: `<prefix>/bin/watane`, `watane-dev`,
-`watane-node`; `<prefix>/share/watane-dev/vendor`;
+`watane-node` and, for S425 archives, `watane-fetch`;
+`<prefix>/share/watane-dev/vendor`;
 `<prefix>/share/watane/install.sh`, `VERSION`; `~/Applications/watane.app`;
 and, as the last entry, the receipt `<prefix>/share/watane/receipt`. The swap
 is one transaction: the receipt moves into place with the files, last, and
@@ -373,7 +368,7 @@ files (INST-F-20, INST-S-14, 32, 33).
 1. **Stage.** For each entry except the receipt, copy it from the extracted
    tree to `<path>.new.<pid>` (same folder, so the move is a rename; `cp -R`
    keeps links inside the app). Create parent folders with `mkdir -p`.
-   `chmod 755` the three programs and `install.sh`. Write the new receipt
+   `chmod 755` the executables of 4.2 and `install.sh`. Write the new receipt
    (8.1) to `<prefix>/share/watane/receipt.new.<pid>`, in the same folder
    as the receipt. This file and the journal of step 2 are created only
    when nothing (a link included) is at the name, with `set -C`
@@ -959,6 +954,7 @@ watane-0.1.0-aarch64-apple-darwin/
     watane                        host/src/bin/watane.rs (release build)
     watane-dev                    dev (release build)
     watane-node                   node (release build)
+    watane-fetch                  dist (release build, required from S425)
   share/
     watane-dev/vendor/            the output of dev/scripts/vendor.sh: one folder <crate>-<version> for each crate of dev/allowlist/Cargo.lock
     watane/
@@ -969,21 +965,29 @@ watane-0.1.0-aarch64-apple-darwin/
       Contents/_CodeSignature/    CodeDirectory, CodeRequirements, CodeResources, CodeSignature (when codesign is on PATH)
 ```
 
-The Linux archive has the same `VERSION`, `bin/`, and `share/` entries, but no `Applications/` directory or app bundle. `install.sh` remains macOS only.
+The Linux archive has the same `VERSION`, `bin/`, and `share/` entries, but no `Applications/` directory or app bundle. `install.sh` remains macOS only. S425 adds `bin/watane-fetch` to both existing release archives. Archives before that addition and their receipts retain the three-program layout.
+
+For pinned maker CI, extract the existing archive for the target into a
+private staging directory and use its CLI files directly, with no app
+launch or interactive installer. First verify the archive using section
+5 and the SHA-256 independently recorded in `watane.lock` (dev 10.3.1).
+Keep the original pinned archive for dev 10.3.1 to check the extracted
+inputs before use or cache reuse. A maker using the desktop installer can
+put the same verified original archive in the maker cache for this check.
 
 `share/watane/VERSION` is in the tree so that the receipt can list it;
 the top `VERSION` is what step 9 of 3.4 checks. `bin/` and `share/` keep
 the sibling layout that `vendor_dir` needs. The vendor folder is about
 26 MB and is part of the archive because the maker tools build offline
 (F-QUAL-1, `dev 6.2`): a first `watane-dev test` must not fetch crates
-(Q9). The three programs are one executable each, statically linked
+(Q9). Each program is one executable, statically linked
 Rust, linked only against system libraries.
 
 `package.sh <target> <version> <out-dir>` assembles it from
-`target/release/{watane,watane-dev,watane-node}`, the bundle at
+`target/release/{watane,watane-dev,watane-node,watane-fetch}`, the bundle at
 `target/release/bundle/macos/watane.app`, `dev/scripts/vendor.sh` and
 `install/install.sh` (with `@RELEASE@` replaced), checks the layout
-(`VERSION`, the three programs executable, the vendor folder non-empty,
+(`VERSION`, each required executable including `watane-fetch` from S425, the vendor folder non-empty,
 `Info.plist`), runs `codesign --force --sign -` on the programs and
 `codesign --force --deep --sign -` on the app, then `codesign --verify
 --deep --strict` on each (ad hoc: Apple silicon will not run an unsigned
@@ -1149,7 +1153,8 @@ prerelease is stopped only by the tag ruleset.
    cargo does not re-hash) would enter the archive unchecked. A release
    build is slower; that is its price.
 4. `MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p
-   watane-host -p watane-dev -p watane-node`.
+   watane-host -p watane-dev -p watane-node`. From S425 include `-p watane-dist`
+   to build `watane-fetch` for 4.2.
 5. The app (7.3).
 6. `install/package.sh aarch64-apple-darwin <version> dist-out/`.
 7. **Smoke**: `sh install/tests/clean_mac.sh --from "$PWD/dist-out" --fresh-home`
@@ -1158,7 +1163,7 @@ prerelease is stopped only by the tag ruleset.
    `watane-dev --version`, `watane-node --version`, `otool -L`. The
    runner has no terminal, so the toolchain is not installed; the runner's own rustup is hidden by the
    `PATH` of the test.
-8. Linux: `package-linux` builds the three programs with `--release --locked` and packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at main. On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
+8. Linux: `package-linux` builds the programs of 4.2 with `--release --locked` and packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at main. On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
 9. Release (the `release` job, tag runs only): `gh release create v<version>
    --draft --title "watane <version>" --notes-file release-notes.md
    watane-<version>-aarch64-apple-darwin.tar.gz
@@ -1199,7 +1204,7 @@ cd app && cargo tauri build --bundles app \
 ```
 
 `tauri-cli` passes what follows `--` to `cargo build`, so the app is built
-with the lock like the three programs of step 4; without it cargo would
+with the lock like the programs of step 4; without it cargo would
 resolve the dependencies of `app` anew and the release could carry crates
 that nobody reviewed. INST-S-29 checks it like the rest of the
 file: the command of `release.yml` that holds `cargo tauri build`, its
@@ -1320,6 +1325,11 @@ removals skipped by rule 4.
 Older receipts can contain optional `created <folder> <inode>` lines.
 The reader ignores them. Inode equality alone cannot authorize directory
 removal.
+
+An S425 receipt adds `path <prefix>/bin/watane-fetch` to the entries above.
+Status shows that entry when present. Earlier receipts lack the path and
+remain readable. The helper is installed or removed with the same receipt
+transaction as the other binaries.
 
 Absolute paths, one for each entry of 3.6; a path is the rest of its
 line, so it may hold a space but not a newline (a `HOME` with a newline
@@ -1457,6 +1467,10 @@ no `.` or `..` component). A path is allowed only when:
    The Install row’s “whatever the receipt says” assumes Watane wrote the receipt
    and that `receipt.new.<n>` and the receipt folder have not been tampered with.
 
+`<prefix>/bin/watane-fetch` qualifies as a Watane binary under rule 2.
+The receipt and resolved-folder checks still apply to its removal, including
+on downgrade to an earlier archive.
+
 A prefix test alone is not the rule: `$HOME/.local/../Documents` starts
 with `$HOME/.local/` and is refused by 1; `$HOME/.local/share/fish` is
 under `$HOME/.local/` and is refused by 2. The rule names folders, not a
@@ -1482,7 +1496,8 @@ Apple silicon.` (the same second line for every refusal of step 4's platform
 check, INST-S-20). The design leaves room: a target in
 4.1, a platform case in step 4, a second runner in 7.1. Stage 6 of the
 build plan is the CLI-only Linux archive (`watane`, `watane-dev`,
-`watane-node`, vendor), with no app, on `ubuntu-latest`;
+`watane-node`, `watane-fetch` from S425, vendor), with no app, on
+`ubuntu-latest`;
 Q14.
 
 ## 10. Security
@@ -1920,8 +1935,7 @@ d=$H; while [ "$d" != / ]; do
 
 After the install, before the answer `y`: the same loop finds no `cargo`;
 after `y`, `$H/.cargo/bin/cargo` exists and `$H/.rustup` holds the target.
-After the install, for each of the three programs and the app's
-executable, the dynamic-library load commands name only paths that start
+After the install, for each executable of 4.2 and the app's executable, the dynamic-library load commands name only paths that start
 with `/usr/lib/` or `/System/`. With CLT present, `otool -L` checks this;
 without CLT, `/usr/bin/otool` is only a developer-tools shim, so stock Perl
 reads the thin arm64 Mach-O header and `LC_LOAD_DYLIB`, weak, re-export,
@@ -2092,7 +2106,7 @@ otherwise.
 
 | # | Decision | Reason |
 |---|---|---|
-| IN-1 | One archive of all three programs, the app and the vendor folder for each platform, plus `SHA256SUMS` and `install.sh`, as assets of one GitHub release. | One download, one checksum, and the layout `vendor_dir` and `find_watane` need (2). |
+| IN-1 | One archive per platform with the executables and vendor folder of 4.2 and the app on macOS, plus `SHA256SUMS` and `install.sh`, as assets of one GitHub release. | One download, one checksum, and the layout `vendor_dir` and `find_watane` need (2). |
 | IN-2 | Per-user paths only: `~/.local/{bin,share}` and `~/Applications`. No root. | V5; INST-F-5. The human decided the two folders (2026-11-18). |
 | IN-3 | `curl ... | sh` with the script as a release asset and the version baked in; the script is plain POSIX `sh` on stock macOS tools. | The human's decision; no dependency to install first (3.1, 3.3). |
 | IN-4 | A receipt of absolute paths, written last; upgrade and uninstall touch exactly its paths. | The script never guesses what it owns (8.1). |
