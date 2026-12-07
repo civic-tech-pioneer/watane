@@ -365,3 +365,58 @@ fn ac6_plain_install_never_consults_the_one_shot_answer() {
     assert!(fresh.fake.initials.lock().unwrap().is_empty());
     assert_eq!(fresh.fake.installs.lock().unwrap().len(), 1);
 }
+
+#[test]
+// HOST-F-78 (part): checks a withheld pair must name the declared grant exactly, since commit withholds by equality; not a missing grant, which a sibling checks.
+fn ac4_a_withheld_grant_of_another_interface_version_is_refused() {
+    let rig = rig(Armed::Any, true);
+    let shelf = release(&rig, "shelf", "a");
+    // `recs` calls `shelf`, pinned to the publisher `a` that released it.
+    let recs_dir = rig.dir.path().join("recs");
+    pkg::pack(&fixture("recs"), false)
+        .unwrap()
+        .unpack(&recs_dir)
+        .unwrap();
+    let log = Log::open(&rig.dir.path().join("logs").join("a")).unwrap();
+    std::fs::write(
+        recs_dir.join("deps.json"),
+        format!(r#"{{"mods:shelf": "{}"}}"#, log.identity().unwrap()),
+    )
+    .unwrap();
+    let package = pkg::pack(&recs_dir, false).unwrap();
+    let body = Release::new(&Mod::read(&recs_dir).unwrap(), &package).unwrap();
+    let recs = (package, log.append(RELEASE_KIND, &body.encode()).unwrap());
+    let plan = rig.host.plan(vec![source(&shelf), source(&recs)]).unwrap();
+    let entry = plan
+        .entries()
+        .iter()
+        .find(|e| e.local.as_ref() == "recs")
+        .unwrap();
+    let local = entry.local.clone();
+    let Some(Grant::Call { provider, .. }) = entry
+        .grants
+        .iter()
+        .find(|g| matches!(g, Grant::Call { .. }))
+        .cloned()
+    else {
+        panic!("recs declares a call grant");
+    };
+    let other = Grant::Call {
+        interface: "mods:shelf/items@0.2.0".parse().unwrap(),
+        provider,
+    };
+    assert!(!entry.grants.contains(&other));
+    let error = rig
+        .rt
+        .block_on(
+            rig.host
+                .install_initial_configuration(plan, vec![(local, other)]),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(&error, HostError::Refused(m) if m.contains("withheld grant")),
+        "{error:?}"
+    );
+    assert!(rig.host.mods().is_empty());
+    assert!(rig.fake.initials.lock().unwrap().is_empty());
+}
