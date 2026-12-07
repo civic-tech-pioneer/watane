@@ -230,18 +230,7 @@ impl Log {
             return Err(Error::IdentityChanged);
         }
         let message = modsign::message(asker, purpose, bytes)?;
-        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if matches!(store::fork(&tx, &own)?, Status::Compromised(_)) {
-            return Err(Error::Compromised(own));
-        }
-        if !store::confirmed(&tx, &own)? {
-            return Err(Error::OwnHeadUnconfirmed);
-        }
-        tx.execute(
-            "INSERT INTO meta(key,value) VALUES ('mod-signed',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            [own.as_bytes()],
-        )?;
-        tx.commit()?;
+        store::mark_signed(db, &own)?;
         Ok(modsign::sign(key, &message))
     }
     /// One signature in the fixed `watane/config/1` domain over opaque bytes (TECHNICAL 4.4).
@@ -256,18 +245,7 @@ impl Log {
         if own != *expected {
             return Err(Error::ForeignConfiguration);
         }
-        let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if matches!(store::fork(&tx, &own)?, Status::Compromised(_)) {
-            return Err(Error::Compromised(own));
-        }
-        if !store::confirmed(&tx, &own)? {
-            return Err(Error::OwnHeadUnconfirmed);
-        }
-        tx.execute(
-            "INSERT INTO meta(key,value) VALUES ('mod-signed',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-            [own.as_bytes()],
-        )?;
-        tx.commit()?;
+        store::mark_signed(db, &own)?;
         Ok(modsign::sign(key, &message))
     }
     /// Checks `signature` over `body` in the configuration domain against this home's identity.

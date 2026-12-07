@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use crate::oracle;
-use watane_log::{Error, Log};
+use watane_log::{Entry, Error, Log};
 
 const MESSAGE: &str = "776174616e652f636f6e6669672f310080";
 const SIGNATURE: &str = "127b5c26aa5fb26a6065f0fff015c8f45ecd1e6abb6411fbea61de777d93645235ce894e4366d5382819e51b077b21ec810b0e9323490fb5739f6c067d168904";
@@ -131,6 +131,20 @@ fn ac3_unconfirmed_restored_head_refuses() {
     assert!(matches!(
         l.sign_configuration(&[1], &me(&l)),
         Err(Error::OwnHeadUnconfirmed)
+    ));
+    assert!(!l.has_signed().unwrap());
+}
+
+/// Requirements: LOG-F-27.
+#[test]
+fn ac3_compromised_own_channel_refuses() {
+    let (_d, c) = seeded();
+    let e = c.append("a", b"").unwrap();
+    let other = Entry::decode(&oracle::entry(0, None, 0, "a", b"fork")).unwrap();
+    c.ingest(&e.author(), &[other]).unwrap();
+    assert!(matches!(
+        c.sign_configuration(&[1], &me(&c)),
+        Err(Error::Compromised(_))
     ));
 }
 

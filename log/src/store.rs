@@ -225,6 +225,24 @@ pub(crate) fn confirmed(db: &Connection, author: &PublicKey) -> Result<bool, Err
     Ok(value.as_deref() != Some(author.as_bytes().as_slice()))
 }
 
+/// Refuses a compromised or unconfirmed own channel, then writes the durable `mod-signed`
+/// marker of `own` before a P17 or configuration signature is returned (TECHNICAL 4.4, 4.8).
+pub(crate) fn mark_signed(db: &mut Connection, own: &PublicKey) -> Result<(), Error> {
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if matches!(fork(&tx, own)?, Status::Compromised(_)) {
+        return Err(Error::Compromised(*own));
+    }
+    if !confirmed(&tx, own)? {
+        return Err(Error::OwnHeadUnconfirmed);
+    }
+    tx.execute(
+        "INSERT INTO meta(key,value) VALUES ('mod-signed',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        [own.as_bytes()],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// An own entry or the durable P17 or configuration marker of `author` (TECHNICAL 4.8).
 pub(crate) fn signed(db: &Connection, author: &PublicKey) -> Result<bool, Error> {
     if head(db, author)?.is_some() {
