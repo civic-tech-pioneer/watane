@@ -225,7 +225,7 @@ pub(crate) fn confirmed(db: &Connection, author: &PublicKey) -> Result<bool, Err
     Ok(value.as_deref() != Some(author.as_bytes().as_slice()))
 }
 
-/// An own entry or the durable P17 marker of `author` (TECHNICAL 4.8).
+/// An own entry or the durable P17 or configuration marker of `author` (TECHNICAL 4.8).
 pub(crate) fn signed(db: &Connection, author: &PublicKey) -> Result<bool, Error> {
     if head(db, author)?.is_some() {
         return Ok(true);

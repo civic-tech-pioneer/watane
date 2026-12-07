@@ -1,9 +1,11 @@
-//! P17 fixed-domain mod signature: message building and field grammar (TECHNICAL 4.4).
+//! P17 and configuration fixed-domain messages: building and field grammar (TECHNICAL 4.4).
 
 use crate::{Error, PublicKey};
 use ed25519_dalek::{Signer, SigningKey};
 
 const PREFIX: &[u8] = b"watane/mod-sign/1\0";
+const CONFIG_PREFIX: &[u8] = b"watane/config/1\0";
+const MAX_CONFIG: usize = 1_048_576;
 pub(crate) const MAX_PURPOSE: usize = 64;
 pub(crate) const MAX_PAYLOAD: usize = 65_536;
 // The keyword list of pkg 3.1: a slug is never one of these.
@@ -49,6 +51,16 @@ pub(crate) fn message(asker: &str, purpose: &str, bytes: &[u8]) -> Result<Vec<u8
     out.extend_from_slice(purpose.as_bytes());
     out.extend_from_slice(&(bytes.len() as u32).to_be_bytes());
     out.extend_from_slice(bytes);
+    Ok(out)
+}
+/// The configuration message of 4.4: `watane/config/1\0` and the opaque body, 1..=1 MiB.
+pub(crate) fn config_message(body: &[u8]) -> Result<Vec<u8>, Error> {
+    if body.is_empty() || body.len() > MAX_CONFIG {
+        return Err(Error::BadConfigurationBody);
+    }
+    let mut out = Vec::with_capacity(CONFIG_PREFIX.len() + body.len());
+    out.extend_from_slice(CONFIG_PREFIX);
+    out.extend_from_slice(body);
     Ok(out)
 }
 pub(crate) fn sign(key: &SigningKey, message: &[u8]) -> [u8; 64] {

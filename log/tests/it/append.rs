@@ -70,6 +70,7 @@ fn no_network_and_no_other_sign_log_f_10_log_f_21() {
                 line.trim_start().starts_with("pub fn")
                     && line.contains("sign")
                     && !line.contains("fn sign_mod_message(")
+                    && !line.contains("fn sign_configuration(")
                     && !line.contains("fn has_signed(")
             }) {
                 panic!(

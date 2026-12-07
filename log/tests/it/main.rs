@@ -7,6 +7,7 @@ mod oracle;
 mod append;
 mod backup;
 mod concurrency;
+mod configuration_sign;
 mod corrupt;
 mod entry_codec;
 #[cfg(unix)] // Uses POSIX mode bits, symlinks and directory permissions.
