@@ -566,7 +566,7 @@ fn ac3_failed_contract_reports_test_next() {
 }
 
 #[test]
-#[ignore = "slow: builds a local provider before a failing consumer contract"]
+#[ignore = "slow: failed serve keeps a provider's uncovered warning"]
 fn regress_s419_failed_serve_keeps_provider_uncovered_warning() {
     let mut m = Mod::new(false);
     m.cache = support::cache().to_path_buf();
@@ -701,6 +701,11 @@ fn ac3_refused_serve_warns_about_previous_preview() {
     assert_eq!(
         v["warnings"],
         serde_json::json!([{
+            "code": "test.uncovered",
+            "message": "api.get is exported and no contract step calls it",
+            "file": null, "line": null, "column": null,
+            "fix": "Add a step that calls api.get to a file in tests/"
+        }, {
             "code": "preview.previous",
             "message": format!("the preview at {} still serves the previous build", preview["pages"][0]["url"].as_str().unwrap()),
             "file": null, "line": null, "column": null,

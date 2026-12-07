@@ -776,10 +776,6 @@ fn adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent(
     let publisher = f.ivy.identity().unwrap().to_string();
     let first_request = app.eval(DESK, "document.querySelector('#request-id').value");
     invoke(&app, "channel_unfollow", json!({"channel":publisher}));
-    app.eval(
-        DESK,
-        "document.querySelector('#result').textContent = ''; null",
-    );
     f.ask_install(&app);
     assert!(consent_text(&app).contains(&format!("Desk asks to read {}", f.link)));
     // The Desk fixture refreshes #result asynchronously after a request. Its
@@ -801,8 +797,9 @@ fn adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent(
     until(
         &app,
         DESK,
-        "window.s419State === 'approved' || (window.s419Polling || (window.s419Polling = true, watane.call('api.request', {id: window.s419Request}).then(value => { window.s419State = value; window.s419Polling = false; })), false)",
+        "(window.s419State !== null && window.s419State !== 'pending') || (window.s419Polling || (window.s419Polling = true, watane.call('api.request', {id: window.s419Request}).then(value => { window.s419State = value; }).catch(error => { window.s419State = {error: String(error)}; }).finally(() => { window.s419Polling = false; })), false)",
     );
+    assert_eq!(app.eval(DESK, "window.s419State"), json!("approved"));
     no_window(&app, "consent");
 
     let channels = invoke(&app, "channels_list", json!({}));

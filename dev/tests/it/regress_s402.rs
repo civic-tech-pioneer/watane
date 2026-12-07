@@ -98,7 +98,7 @@ fn three(root: &Path, home: &Path) -> [PathBuf; 3] {
 }
 
 #[test]
-#[ignore = "slow: builds three local Rust mods before publishing"]
+#[ignore = "slow: checks three-provider publish order and test rerun"]
 fn regress_s419_three_provider_publish_order_and_test_rerun_dev_f_54() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
