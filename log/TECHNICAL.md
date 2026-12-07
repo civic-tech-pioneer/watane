@@ -318,15 +318,16 @@ Join the lines of each entry before you decode the hex.
 
 #### 4.4.1 Reserved unattended release entry (S425)
 
-Realises: F-PUB-10, F-AGENT-4.
+Realises: F-PUB-10, F-AGENT-4, LOG-F-28.
 
 The isolated release signer uses log's 4.3 and 4.4 encoder and signer with
-an in-memory seed and the frozen fields supplied by dist 5.2.1. The entry
+an in-memory seed and the frozen fields supplied by dist 5.2.1 after it has revalidated the package, body, source, provider and listing checks at signing. The entry
 kind is fixed to `release` by this operation. It verifies the derived
 public key against the enrolled key and the reserved sequence and previous
 entry id against the verified head before signing. It accepts no caller
 chosen kind or signing domain, makes no identity file and never returns
-the seed. The same reserved fields yield the same entry bytes. The
+the seed. The operation returns signed bytes. The same reserved fields yield the
+same entry bytes. The
 controller durably commits the entry before any public output. An app
 home still uses `append` and its own confirmed-head rules.
 
@@ -768,7 +769,7 @@ colos file `src/zbase32.rs` does exactly this.
 | The key stays private during signing | It is held in zeroized memory. No API returns it and `Debug` shows only the public key. Ordinary backup exports are encrypted. The participant can provision an S425 release secret in their controller. |
 | Other users cannot read or plant the key | The directory and key must deny other users access. Unix uses mode bits and Windows uses an owner-only DACL. The key must be a regular file with one link and the current user as its owner. Creation checks for an absent key and publishes under the lock (4.7). On Unix every key operation is relative to the checked directory handle, so a swapped parent path redirects none of them; SQLite's open of `channels.db` is by path, and a swap is only detected there (4.8, below). |
 | No signing oracle | No arbitrary raw-message `sign`. A signature exists in an own-channel entry or in the fixed P17 mod-sign and configuration domains (4.4), whose durable marker prevents key deletion or replacement. The participant approves each P17 call and configuration save in the app consent window before dist asks log to sign. |
-| One rule for everyone | `Entry` has no public constructor except `decode` and `append`, and `decode` applies section 4.6 in full. |
+| One rule for everyone | `Entry` has no public constructor except `decode` and `append`. The reserved release signer returns canonical bytes under 4.4.1, and those bytes use the full `decode` checks of 4.6 when read. |
 | One byte form, one id | The decoder re-encodes and compares (section 4.6 step 3). |
 | Forks are found and kept | Section 5.2; the fork row is immutable; a compromised channel takes no further entry, and the own channel takes no append. |
 | No accidental self-fork after a restore | `OwnHeadUnconfirmed` (section 5.4). |
@@ -861,6 +862,7 @@ channels by kind, a schema version 2 adds an index on a `kind` column; the
 | `Entry::decode`, `Entry` getters, `DecodeError` | `host`, `dist`, `net` (step 8) | `host` checks the release entry that comes with a package (F-INST-6): decode, then `kind() == "release"`, then the body with `pkg`. `net` drops entries that do not decode before the holder sees them; the holder verifies again. |
 | `Entry::bytes` | `dist` | the exact bytes that `dist` writes to the published folder and reads back. |
 | `Log` (all of section 2) | `dist` only | the identity, the own channel, followed channels, backup and restore; from step 8 the keyless open of a replica (5.5). |
+| Reserved `release` bytes (4.4.1) | isolated dist signer only | signed entry for the exact authorized reservation. The receiver decodes and verifies it as an ordinary entry. |
 | `Status`, `Fork`, `Ingest`, `Head` | `dist`, through `dist` to `app` | gap and compromise reports (F-PUB-6, F-PUB-7). |
 | `watane-log-windows-fs` (4.7, 6) | `net`, `dist`, `host`, `app` on Windows | Create owner-only directories and files, open handles without following reparse points, check file kind, links, ownership and ACLs, read handle-based file IDs, and publish with write-through renames. `private_dir` creates missing private directories and returns a checked handle that pins the final directory. |
 | `MAX_KIND`, `MAX_BODY` | `dist`, `pkg` | `pkg` keeps an encoded `Release` body within `MAX_BODY`. |
@@ -872,7 +874,9 @@ channels by kind, a schema version 2 adds an index on a `kind` column; the
 - **host**: the home layout reserves `<home>/log/` for `log`. Only `dist`
   opens it. A preview home has no `log/` (W5).
 - **dist**: opens `Log::open(&home.join("log"))`. It calls `append` only
-  after the confirmation of the app (W13). It calls `ingest` with the
+  after the confirmation of the app (W13). The isolated dist release
+  signer uses 4.4.1 only after the reservation checks in dist 5.2.1. Dist
+  calls `ingest` with the
   entries of one channel at a time, from seq 0 for a new channel. It stops
   updates of a channel whose status is `Compromised` (F-PUB-7). After
   `restore_identity`, it reads the own channel from its link, ingests it and

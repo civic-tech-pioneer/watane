@@ -10,8 +10,8 @@ test; `TECHNICAL.md` section 15 names its oracle.
 - **DEV-F-1** When a command runs with `--json`, dev shall write exactly one JSON object on standard output, which holds the result or the errors of the command. Traces: F-MAKE-5, J1.
 - **DEV-F-2** dev shall give each error a stable code, a message, the file and line where the error has one, and a fix where dev knows one. Traces: F-MAKE-5, F-QUAL-3.
 - **DEV-F-3** When a command fails, dev shall exit with the status of the class of its first error: 1 for the mod, 2 for the use of the command, 3 for the environment, 4 for a refusal by the host or the participant, 5 for an internal error. Traces: F-MAKE-5.
-- **DEV-F-4** dev shall hold no key, need no account, sign nothing and approve nothing. `publish --push` (step 6) uses the maker's own login of the GitHub CLI; dev holds no token of it. Traces: F-MAKE-6, F-AGENT-4, F-PUB-8.
-- **DEV-F-5** dev shall open no network connection, except HTTP to `localhost`, on the port that a host of watane names in its own files. DEV-F-56 delegates public reads to the keyless dist helper. In step 6, the maker's own `git` and `gh`, which dev runs, connect to the maker's code host. Traces: F-QUAL-1, F-MAKE-6, F-PUB-8.
+- **DEV-F-4** dev holds no key, has no account of its own, signs nothing and approves nothing. `publish --push` uses the maker's own `gh` login, and `release` uses the caller's authorized `gh` login or the workflow's delegated dispatch credential. `gh` handles those credentials. Traces: F-MAKE-6, F-AGENT-4, F-PUB-8, F-PUB-10.
+- **DEV-F-5** dev shall open no network connection, except HTTP to `localhost`, on the port that a host of watane names in its own files. DEV-F-56 delegates public reads to the keyless dist helper. `publish --push` runs the maker's `git` and `gh` for the code host. `release` delegates controller dispatch and status reads to `gh`. Traces: F-QUAL-1, F-MAKE-6, F-PUB-8, F-PUB-10.
 
 ## 2. Make (step 1)
 
