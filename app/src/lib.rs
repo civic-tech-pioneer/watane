@@ -8,6 +8,7 @@ mod claude_bin;
 compile_error!("the driver feature is only for debug test builds");
 pub mod api;
 mod commands;
+mod configuration;
 mod confirm;
 pub use confirm::{AppIdentitySigner, DistConfirm};
 pub use words::Parties;
@@ -320,6 +321,8 @@ pub fn run(config: Config) -> Result<(), AppError> {
             commands::release_withdraw,
             commands::identity_set_name,
             commands::site_set_url,
+            commands::configuration_save,
+            commands::configuration_import,
             commands::identity_backup,
             commands::identity_restore,
             commands::identity_confirm_own,

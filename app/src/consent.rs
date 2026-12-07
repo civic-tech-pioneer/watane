@@ -58,7 +58,18 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         following: Vec<String>,
         by_program: bool,
+        /// A saved configuration import (9.4.1): what differs from the file; `None` for every other install.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        import: Option<ImportView>,
     }, // install order; Requester::LocalApi
+    /// The one question of saving a configuration (9.4.1); the consent window only. `digest` is dist's.
+    ConfigSave {
+        identity: String,
+        created_ms: u64,
+        entries: Vec<PlanMod>,
+        id: String,
+        digest: String,
+    },
     Manage {
         asked_by: Asker,
         action: ManageAction,
@@ -92,6 +103,29 @@ pub enum Request {
         length: u32,
         digest: String,
     },
+}
+/// The app-owned view of a saved configuration import (6.2, 9.4.1).
+///
+/// Every text is untrusted file content or a cause, shown through `textContent`; `withheld` are
+/// the file's own withheld grants, unchecked at load, and only for a file whose signature dist
+/// verified.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ImportView {
+    pub signer: String,
+    pub created_ms: u64,
+    pub verified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
+    pub missing: Vec<MissingPin>,
+    pub absent: Vec<String>,
+    pub differences: Vec<String>,
+    pub withheld: Vec<Withheld>,
+}
+/// A pinned release that could not be fetched: a disabled difference with its cause.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MissingPin {
+    pub release: String,
+    pub cause: String,
 }
 /// What an agent consent is for (19.2). `provider` is written as a provider is (section 4).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -289,8 +323,10 @@ impl Request {
         withheld: Vec<Withheld>,
     ) -> Result<Answer, ConsentError> {
         if !approve {
-            let agent_payload = matches!(self, Self::Agent { .. } | Self::ModSign { .. })
-                && (choice.is_some() || !withheld.is_empty());
+            let agent_payload = matches!(
+                self,
+                Self::Agent { .. } | Self::ModSign { .. } | Self::ConfigSave { .. }
+            ) && (choice.is_some() || !withheld.is_empty());
             return if agent_payload {
                 Err(ConsentError::WrongAnswer)
             } else {
@@ -306,7 +342,8 @@ impl Request {
                 | Self::Manage { .. }
                 | Self::Read { .. }
                 | Self::Agent { .. }
-                | Self::ModSign { .. },
+                | Self::ModSign { .. }
+                | Self::ConfigSave { .. },
                 None,
             ) if !withheld.is_empty() => Err(ConsentError::WrongAnswer),
             (_, None) => Ok(Answer::Approve { withheld }),
@@ -455,7 +492,8 @@ impl Broker {
                     | Request::Manage { .. }
                     | Request::Read { .. }
                     | Request::Agent { .. }
-                    | Request::ModSign { .. },
+                    | Request::ModSign { .. }
+                    | Request::ConfigSave { .. },
                     Answer::Approve { withheld },
                 ) if !withheld.is_empty() => {
                     return Err(ConsentError::WrongAnswer);
@@ -475,6 +513,7 @@ impl Broker {
                         }),
                         Request::Sign { .. }
                         | Request::ModSign { .. }
+                        | Request::ConfigSave { .. }
                         | Request::Pick { .. }
                         | Request::Join { .. }
                         | Request::Reach { .. }
@@ -1267,6 +1306,111 @@ mod tests {
 mod stage_c_tests {
     use super::*;
     use watane_dist::{Confirm, Decision, SignRequest};
+
+    fn config_key() -> watane_dist::PublicKey {
+        let mut bytes = [0x66; 32];
+        bytes[0] = 0x58;
+        watane_dist::PublicKey::from_bytes(&bytes).unwrap()
+    }
+    fn config_ask(key: &watane_dist::PublicKey) -> crate::configuration::SaveAsk {
+        crate::configuration::SaveAsk {
+            key: key.to_string(),
+            id: "00".repeat(16),
+            created_ms: 5,
+            identity: "Alice".into(),
+            entries: Vec::new(),
+        }
+    }
+    fn config_request(key: watane_dist::PublicKey) -> SignRequest {
+        SignRequest::ConfigSave {
+            identity: key,
+            id: [0; 16],
+            created_ms: 5,
+            entries: 0,
+            digest: "ab".repeat(32),
+        }
+    }
+
+    #[test]
+    // APP-F-89 (part): checks that dist's ConfigSave opens one consent request that shows dist's digest and the entries of the save in progress, that only a plain yes approves, and that a request with no save in progress or another body is refused without asking; not the signing or the file.
+    fn ac1_config_save_asks_with_dists_digest_and_refuses_a_stray_request() {
+        let key = config_key();
+        for approve in [true, false] {
+            let broker = Broker::new();
+            let (tx, rx) = std::sync::mpsc::channel();
+            broker.set_listener(Box::new(move |id| {
+                let _ = tx.send(id);
+            }));
+            let parties = Arc::new(crate::words::Parties::new());
+            parties.config.save_ask(config_ask(&key));
+            let adapter = crate::confirm::DistConfirm {
+                broker: Arc::clone(&broker),
+                parties: Arc::clone(&parties),
+                dist: std::sync::OnceLock::new(),
+            };
+            let sign = config_request(key);
+            let worker = std::thread::spawn(move || adapter.confirm(&sign));
+            let id = rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            let Request::ConfigSave {
+                identity,
+                created_ms,
+                id: config_id,
+                digest,
+                ..
+            } = broker.current().unwrap().1
+            else {
+                panic!("config save expected")
+            };
+            assert_eq!((identity.as_str(), created_ms), ("Alice", 5));
+            assert_eq!(config_id, "00".repeat(16));
+            assert_eq!(digest, "ab".repeat(32));
+            // Only a plain Approve or Deny answers it.
+            let withheld = vec![Withheld {
+                local: "a".into(),
+                key: "storage".into(),
+            }];
+            assert!(matches!(
+                broker.answer(&id, Answer::Approve { withheld }),
+                Err(ConsentError::WrongAnswer)
+            ));
+            broker
+                .answer(
+                    &id,
+                    if approve {
+                        Answer::Approve { withheld: vec![] }
+                    } else {
+                        Answer::Deny
+                    },
+                )
+                .unwrap();
+            assert_eq!(
+                worker.join().unwrap(),
+                if approve {
+                    Decision::Approve
+                } else {
+                    Decision::Refuse
+                }
+            );
+        }
+        // No save in progress, or a body the save did not make: refused, nothing asked.
+        let broker = Broker::new();
+        let parties = Arc::new(crate::words::Parties::new());
+        let adapter = crate::confirm::DistConfirm {
+            broker: Arc::clone(&broker),
+            parties: Arc::clone(&parties),
+            dist: std::sync::OnceLock::new(),
+        };
+        assert_eq!(adapter.confirm(&config_request(key)), Decision::Refuse);
+        let mut other = config_ask(&key);
+        other.created_ms = 6;
+        parties.config.save_ask(other);
+        assert_eq!(adapter.confirm(&config_request(key)), Decision::Refuse);
+        assert!(broker.current().is_none());
+    }
+
     #[test]
     fn ac1_dist_confirm_maps_each_statement_and_broker_answer() {
         let mut key = [0x66; 32];

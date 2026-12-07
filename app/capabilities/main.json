@@ -36,6 +36,8 @@
     "allow-release-withdraw",
     "allow-identity-set-name",
     "allow-site-set-url",
+    "allow-configuration-save",
+    "allow-configuration-import",
     "allow-identity-backup",
     "allow-identity-restore",
     "allow-identity-confirm-own",

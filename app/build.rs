@@ -33,6 +33,8 @@ fn main() {
             "release_withdraw",
             "identity_set_name",
             "site_set_url",
+            "configuration_save",
+            "configuration_import",
             "identity_backup",
             "identity_restore",
             "identity_confirm_own",

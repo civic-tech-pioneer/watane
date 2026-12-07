@@ -1131,8 +1131,17 @@ impl Core {
         pick: Option<&crate::consent::Broker>,
         asked_by: Option<&crate::consent::Asker>,
     ) -> Result<(watane_host::Plan, Vec<watane_dist::Fetched>), CmdError> {
+        self.plan_fetched_all(vec![first], pick, asked_by)
+    }
+    /// The whole plan of 9.4.1 from every fetched release: missing providers are fetched or picked.
+    pub(crate) fn plan_fetched_all(
+        &self,
+        first: Vec<watane_dist::Fetched>,
+        pick: Option<&crate::consent::Broker>,
+        asked_by: Option<&crate::consent::Asker>,
+    ) -> Result<(watane_host::Plan, Vec<watane_dist::Fetched>), CmdError> {
         let result = resolve_plan(
-            vec![first],
+            first,
             |fetched, binds| {
                 let plan = self.host.plan_with(
                     fetched

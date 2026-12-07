@@ -557,6 +557,61 @@ pub(crate) async fn install_link(
     .await
 }
 #[tauri::command]
+pub(crate) async fn configuration_save(
+    webview: tauri::Webview,
+    state: tauri::State<'_, AppState>,
+) -> Result<Value, CmdError> {
+    record(&webview, "configuration_save");
+    let core = Arc::clone(core(&state)?);
+    blocking(move || {
+        Ok(core
+            .configuration_save()?
+            .map_or(Value::Null, |path| json!({"path": path})))
+    })
+    .await
+}
+/// `path` is a file the participant chose; without it the native chooser (or the driver's pick) asks.
+#[tauri::command]
+pub(crate) async fn configuration_import(
+    webview: tauri::Webview,
+    state: tauri::State<'_, AppState>,
+    path: Option<String>,
+) -> Result<Value, CmdError> {
+    record(&webview, "configuration_import");
+    let core = Arc::clone(core(&state)?);
+    let picked = picked_file(&state);
+    let app = webview.app_handle().clone();
+    let bytes = blocking(move || {
+        use std::io::Read;
+        use tauri_plugin_dialog::DialogExt;
+        let path = match (path, picked) {
+            (Some(path), _) => Some(std::path::PathBuf::from(path)),
+            (None, Some(p)) => p,
+            (None, None) => app
+                .dialog()
+                .file()
+                .blocking_pick_file()
+                .map(|p| p.into_path())
+                .transpose()
+                .map_err(|e| CmdError::new("bad_input", e.to_string()))?,
+        };
+        let Some(path) = path else {
+            return Ok(None);
+        };
+        // Dist refuses a file over 1 MiB; never read more than one byte past it.
+        let mut bytes = Vec::new();
+        std::fs::File::open(path)?
+            .take(1024 * 1024 + 1)
+            .read_to_end(&mut bytes)?;
+        Ok(Some(bytes))
+    })
+    .await?;
+    let Some(bytes) = bytes else {
+        return Ok(json!({"declined": "No file was chosen.", "differences": []}));
+    };
+    core.configuration_import(bytes).await
+}
+#[tauri::command]
 pub(crate) async fn identity_set_name(
     webview: tauri::Webview,
     state: tauri::State<'_, AppState>,
