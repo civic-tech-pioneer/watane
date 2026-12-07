@@ -442,7 +442,7 @@ impl Host {
             let declared = plan
                 .entries()
                 .iter()
-                .any(|e| e.local == *local && e.grants.iter().any(|g| g.same_authority(grant)));
+                .any(|e| e.local == *local && e.grants.contains(grant));
             if !declared {
                 return Err(HostError::Refused(format!(
                     "{local} does not declare a withheld grant"
