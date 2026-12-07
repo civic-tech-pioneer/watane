@@ -419,7 +419,8 @@ impl Core {
         } = tauri::async_runtime::spawn_blocking(move || me.prepare_import(&bytes))
             .await
             .map_err(|e| CmdError::new("io", e.to_string()))??;
-        let (differences, mut notice) = (view.differences.clone(), view.notice.clone());
+        let (differences, declined_notice) = (view.differences.clone(), view.notice.clone());
+        let mut notice = declined_notice.clone();
         let started_new = exact.is_some() && self.host.mods().is_empty();
         if started_new {
             let releases: Vec<String> = plan
@@ -461,7 +462,7 @@ impl Core {
                 return Ok(json!({
                     "declined": "You declined the saved configuration; nothing changed.",
                     "differences": differences,
-                    "notice": notice,
+                    "notice": declined_notice,
                 }));
             }
             Err(error) => return Err(error.into()),
