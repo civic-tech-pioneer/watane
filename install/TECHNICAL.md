@@ -57,7 +57,7 @@ The paths are fixed (the human's decision, 2026-11-18); a test moves them by mov
 
 | What | Path | Why there |
 |---|---|---|
-| the three programs | `~/.local/bin/watane`, `watane-dev`, `watane-node` | per-user, no root; `watane-dev` finds `watane` beside itself (`dev/src/preview.rs` `find_watane`: `current_exe().with_file_name("watane")`) |
+| the original CLI programs | `~/.local/bin/watane`, `watane-dev`, `watane-node` | per-user, no root; `watane-dev` finds `watane` beside itself (`dev/src/preview.rs` `find_watane`: `current_exe().with_file_name("watane")`) |
 | the S425 fetch helper | `~/.local/bin/watane-fetch` | dist 5.7.1. Dev finds it beside its verified executable (dev 10.3.1). Uses the same path, ownership, staging and upgrade checks as the other programs. |
 | the crate allowlist | `~/.local/share/watane-dev/vendor/` | `dev/src/allowlist.rs` `vendor_dir`: `<folder of executable>/../share/watane-dev/vendor`; this is why `bin/` and `share/` are siblings |
 | the script, version and receipt | `~/.local/share/watane/install.sh`, `VERSION`, `receipt` | so a person uninstalls and asks the status without the network |
@@ -969,11 +969,9 @@ The Linux archive has the same `VERSION`, `bin/`, and `share/` entries, but no `
 
 For pinned maker CI, extract the existing archive for the target into a
 private staging directory and use its CLI files directly, with no app
-launch or interactive installer. First verify the archive using section
-5 and the SHA-256 independently recorded in `watane.lock` (dev 10.3.1).
-Keep the original pinned archive for dev 10.3.1 to check the extracted
-inputs before use or cache reuse. A maker using the desktop installer can
-put the same verified original archive in the maker cache for this check.
+launch or interactive installer. Verify the archive using section 5. The
+maker lock checks the version and the host WIT bytes separately (dev
+10.3.1).
 
 `share/watane/VERSION` is in the tree so that the receipt can list it;
 the top `VERSION` is what step 9 of 3.4 checks. `bin/` and `share/` keep
@@ -1558,7 +1556,7 @@ a day for an agent, M is a day.
 | Stage | Build | Touches (folders) | Needs | Done when |
 |---|---|---|---|---|
 | 1 Script | `install.sh` (3), the crate `watane-install` with `tests/it/script.rs`, `tests/support/`, `tests/fakes/`; add `install` to the root `Cargo.toml` members and run `cargo hakari generate` | `install/`, root `Cargo.toml`, `workspace-hack/` (generated) | none | INST-S-1 to INST-S-22, INST-S-26 to 28, 30 and 31 pass in `cargo test`; the swap of 3.6 is built whole. Size M |
-| 2 Versions | `watane-node --version`; `--version` of the three programs prints `<name> <version>` and exits 0 (a test each) | `node/` (bin and its `program.rs` test), `host/` and `dev/` only if a test finds a difference | none | `watane-node --version` prints `watane-node 0.1.0`. Size S |
+| 2 Versions | `watane-node --version`; `--version` of each executable in the applicable 4.2 layout prints `<name> <version>` and exits 0 (a test each) | `node/` (bin and its `program.rs` test), `host/` and `dev/` only if a test finds a difference | none | `watane-node --version` prints `watane-node 0.1.0`. Size S |
 | 3 Packer | `package.sh` (4), `tests/it/package.rs` | `install/` | stage 1 (the script copy) | the tree of 4.2 is made from fake programs; refused when a part is missing; INST-S-32 to 35 pass in `cargo test`. Size S |
 | 4 Workflow | `.github/workflows/release.yml` (7); the bundle step (7.3); README line with the one-liner; a dry run on `macos-15` | `.github/`, `install/`, `README.md`; `app/` only if the bundle needs a field of `tauri.conf.json` or `Info.plist` | stages 1 to 3 | INST-S-29 passes in `cargo test`; a `workflow_dispatch` dry run uploads an archive that stage 5's test installs. Size M |
 | 5 Clean Mac | `tests/clean_mac.sh` and `tests/vm_mac.sh` (12.3, 12.4); the Tart VM (the human approves the tool and image); the first real release `v0.1.0` cut by the human | `install/`; the human | stage 4 | INST-S-1, 23, 24, 25 pass in the VM against the real release. Size M, local |

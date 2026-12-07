@@ -8,7 +8,7 @@ the questions for `spec/`.
 
 | Item | Value |
 |---|---|
-| Package | `watane-dist`, lib `watane_dist`, `watane-fetch` (5.7.1) and the isolated release signer (5.2.1) |
+| Package | `watane-dist`, lib `watane_dist`, `watane-fetch` (5.7.1) and `watane-release-sign` (5.2.1) |
 | Edition, toolchain | 2024, stable, `rust-version = "1.91"` (needs `File::try_lock`, stable since 1.89) |
 | Lints | Workspace `unsafe_code = "deny"`. Only `watane-log-windows-fs` may use `#[allow(unsafe_code)]` (spec/TECHNICAL 2). Review enforces this rule. `cargo clippy --all-targets -- -D warnings` is clean. |
 | Threads | No thread, no timer, no async runtime. Every call is blocking. The one exception is the name lookup of the guarded resolver (4.5), on the helper thread ureq spawns for every lookup with a timeout. From step 8 the holder methods (5.12) are called from `net`'s blocking threads while other calls run: none of them takes the read lock or the own-channel lock, and no lock is held across a request (5.12). |
@@ -980,10 +980,13 @@ The controller supplies a verified authoritative channel head, a durable
 reservation for the next entry, the immutable staged package and the
 participant-provisioned seed to the isolated release signer. A keyless
 preparation job has a read-only token, no repository write authority and
-no cache the signing job reads. Only the writer credential held in the
-protected environment can mutate the protected state ref. The signing job
-restores no cache and checks the signer binary against the digest pinned
-in protected controller configuration before execution.
+no cache consumed by a signing or state-writing job. Only the writer
+credential held in the protected environment can mutate the protected
+state ref. The signing job and every job that holds or uses that credential,
+including reservation, commit, management and control, start fresh, restore
+no cache and run only tools pinned in protected controller configuration.
+The signing job verifies `watane-release-sign` against its pinned binary
+digest before execution.
 
 Before reservation and again at signing, verify the admitted source repo,
 commit and mod against the protected allowlist and artifact provenance.
@@ -994,7 +997,8 @@ of 5.2 at the current confirmed head. From the package requirements,
 recheck each exact public provider release and live foreign listing
 against the current state. Refuse a compromised or unconfirmed head, a
 wrong key, or any mismatch before log 4.4.1. Only the authorized reserved
-`release` uses this path in place of app confirmation.
+`release` uses this path in place of app confirmation. The isolated
+`watane-release-sign` binary uses log 4.4.1 for those bytes.
 
 The controller journals the source revision, exact package and entry body,
 fixed time, sequence, prior entry id, request id and site destination in a
@@ -1015,7 +1019,9 @@ An action toggle or run cancellation changes no writer state. Compare and
 advance the authoritative state revision for each transition.
 
 Enroll from the app's own exported state with its append fence already
-persisted, and verify the app's fence attestation and signed history.
+persisted. Verify the app's fence attestation against the current state
+revision and its signed history. Accept enroll only before enrollment or
+while paused with no app slot.
 The participant enrolls the app's local handoff public key. After pause,
 drain and reservation reconciliation, commit an exclusive app slot with a
 fresh generation, exact granted head and designated app holder. Appends
@@ -1767,6 +1773,7 @@ stub in another subsystem's folder.
 | S7 (step 5) | 5.11: provider bases, `fetch_for`, `read_link`; `Fetched.link`; `Query.origin` | nothing new | none | A36 to A41 pass; the step 3 and 4 tests still pass unchanged |
 | S8 (step 8) | 5.12: `open_keyless`, `identity()` and `fingerprint()` as `Option`, `drop_identity`, `NoIdentity` on every signing path; the holder methods, `HeadState`, `Reason`, `Ingested`; kept records (4.4), `ChannelView.kept`, `Via::Kept`, `Options.max_kept`; `keep`, `search_stored`; `confirm_own_head`; the lock rule. Changed tests: each use of `identity()` and `fingerprint()` reads the `Option` | `log` L6 (`open_keyless`, `drop_identity`, `channels`): built in the same slice, since L6 changes `Log::identity` | none | A42 to A48 pass; every step 3 to 5 test passes |
 | S6 (step 4) | `list`, `include`, `unlist` bodies and rules 9 to 14; `Statement` and `Change` additions; `follows.json` fields; the read set, `choose_index`, `drop_index`, `indexes`, three-pass `refresh`; `search`, `Query`, `Hit` and the marks | nothing new: `log` and `pkg` as for S5 | none | `body_vectors` and `derive_rules` with the step 4 rows, `index_*`, `search_*` and `j4_dist` pass; the step 3 tests still pass unchanged |
+| S425 slice 1 | `watane-fetch` and its argv, output, exit codes and cache contract (5.7.1) | log keyless verified-cache reads (5.12) and install 4.2 packaging | none | App and helper agree on the same fixtures, and the helper verifies a warm cache with zero requests. |
 
 J3 itself passes only with `host`, `app` and `dev` (spec/TECHNICAL.md
 section 8). `app` integrates `dist` after S5.
@@ -1784,6 +1791,9 @@ needs no direct `log` dependency. The uses:
 | `follow`, `refresh`, the views, `latest`, `RefreshReport` | the channel views, update and withdrawal notices |
 | `open_link`, `fetch`, `Fetched { package, entry, .. }` | through `app` to `host.plan`: "a package with its release" |
 | the link text of 4.2, the site folder of 4.3 | `watane-dev publish` prints both (through `app`'s local API) |
+
+`watane-dev` uses the shipped `watane-fetch` executable for exact keyless
+release reads (5.7.1).
 
 From step 8, `node` uses section 3 as the app did (the app then calls
 `dist` through `node`, spec T 2), and the holder of 5.12: `open_keyless`,

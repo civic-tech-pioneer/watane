@@ -128,6 +128,13 @@ impl Log {
     pub fn confirm_own_head(&self) -> Result<(), Error>;
 }
 impl Debug for Log;                        // "Log { identity: <text> }" or "Log { keyless }"; never the secret
+
+/// S425. For the isolated dist signer after its 5.2.1 checks.
+/// The kind is fixed to `release`. Returns canonical entry bytes (4.4.1).
+pub fn encode_reserved_release(
+    seed: &[u8; 32], expected: PublicKey, head: Option<Head>,
+    seq: u64, prev: Option<EntryId>, time: u64, body: &[u8],
+) -> Result<Vec<u8>, Error>;
 ```
 
 `Log` holds one `Mutex`. A poisoned mutex is recovered with
@@ -188,6 +195,8 @@ pub enum Error {
     InvalidModSign,
     #[error("the own identity changed during P17 signing")]
     IdentityChanged,
+    #[error("the release reservation does not match the enrolled key or verified head")]
+    ReleaseReservation,
     #[error("the own channel is full")]
     ChannelFull,                                      // next seq above MAX_SEQ
     #[error("the channel of {0} is compromised; no entry can be added")]
@@ -320,11 +329,13 @@ Join the lines of each entry before you decode the hex.
 
 Realises: F-PUB-10, F-AGENT-4, LOG-F-28.
 
-The isolated release signer uses log's 4.3 and 4.4 encoder and signer with
+`encode_reserved_release` uses the 4.3 and 4.4 encoder and signer with
 an in-memory seed and the frozen fields supplied by dist 5.2.1 after it has revalidated the package, body, source, provider and listing checks at signing. The entry
 kind is fixed to `release` by this operation. It verifies the derived
 public key against the enrolled key and the reserved sequence and previous
-entry id against the verified head before signing. It accepts no caller
+entry id against the verified head before signing. A different key,
+sequence or predecessor gives `ReleaseReservation`. At genesis use seq 0
+and no predecessor. The usual range and size checks still apply. It accepts no caller
 chosen kind or signing domain, makes no identity file and never returns
 the seed. The operation returns signed bytes. The same reserved fields yield the
 same entry bytes. The
@@ -862,7 +873,7 @@ channels by kind, a schema version 2 adds an index on a `kind` column; the
 | `Entry::decode`, `Entry` getters, `DecodeError` | `host`, `dist`, `net` (step 8) | `host` checks the release entry that comes with a package (F-INST-6): decode, then `kind() == "release"`, then the body with `pkg`. `net` drops entries that do not decode before the holder sees them; the holder verifies again. |
 | `Entry::bytes` | `dist` | the exact bytes that `dist` writes to the published folder and reads back. |
 | `Log` (all of section 2) | `dist` only | the identity, the own channel, followed channels, backup and restore; from step 8 the keyless open of a replica (5.5). |
-| Reserved `release` bytes (4.4.1) | isolated dist signer only | signed entry for the exact authorized reservation. The receiver decodes and verifies it as an ordinary entry. |
+| `encode_reserved_release` (4.4.1) | isolated dist signer only | signed entry for the exact authorized reservation. The receiver decodes and verifies it as an ordinary entry. |
 | `Status`, `Fork`, `Ingest`, `Head` | `dist`, through `dist` to `app` | gap and compromise reports (F-PUB-6, F-PUB-7). |
 | `watane-log-windows-fs` (4.7, 6) | `net`, `dist`, `host`, `app` on Windows | Create owner-only directories and files, open handles without following reparse points, check file kind, links, ownership and ACLs, read handle-based file IDs, and publish with write-through renames. `private_dir` creates missing private directories and returns a checked handle that pins the final directory. |
 | `MAX_KIND`, `MAX_BODY` | `dist`, `pkg` | `pkg` keeps an encoded `Release` body within `MAX_BODY`. |

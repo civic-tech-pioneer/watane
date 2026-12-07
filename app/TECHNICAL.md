@@ -1424,7 +1424,8 @@ control domain, separate from the publisher seed. Only these native
 participant actions request a handoff attestation. To enroll, persist a
 fence under the own append mutex to disable app channel writes across
 restart. Export the actual own head and a scoped attestation marked
-`enroll` for the configured controller and channel. Give the export and
+`enroll` for the configured controller, channel and current state
+revision, or the absent-state value for initial enrollment. Give the export and
 attestation to the participant for submission to the control ref
 (dist 5.2.1).
 
