@@ -309,9 +309,9 @@ Not protected in the first version:
   (F-VAULT-4); the participant chooses which ones to trust;
 - a fault in Wasmtime: all mods run in the host process (decision W7);
 - a web host that withholds new statements. It can delay, but not forge;
-- one identity on two devices. The two would fork the channel, so the
-  first version supports one device for each identity. Step 8 keeps that
-  rule: own machines hold no identity (W33);
+- two independent writers using one identity can fork the channel. Own
+  machine replicas hold no identity (W33). S425 requires an exclusive
+  writer handoff between the app and the enrolled workflow (W43).
 - a compromised repository, maintainer account or release workflow: it can
   replace the archive and its checksums together, and the piped script is not
   covered by a checksum (`install/TECHNICAL.md` 5, 10);
@@ -400,7 +400,7 @@ Each one closes a gap of the old specification. Veto any of them.
 | W40 | **P16 network words and followed keys (proposed):** the existing `Http` grant and wire format keep their behavior, and its words say that it can send data. `FollowedKeys` is a per-mod, withdrawable read of followed public keys, optional bases and compromised flags, supplied by app. The host interprets no statement format. |
 | W41 | **P17 app-confirmed mod signing (proposed):** import `watane:host/identity-sign` requests a withdrawable `IdentitySign` grant. A read returns the own public key; each signature over length-delimited purpose and payload bytes gets its own app confirmation. The result includes the bound asker identity. The message has prefix `watane/mod-sign/1\0`, distinct from log entries. Host never interprets a statement or verifies signatures; consumers verify. |
 | W42 | **P16 host-made folder (proposed):** `PickedFolder` is a per-mod, withdrawable grant. The host creates and binds one new empty root under its private fixed parent; no picker, page or package supplies a path. The app approves or withholds authority. Confirmed and automatic updates retain a granted binding; a dropped import keeps the root unreachable until a later re-import and app grant. Withdrawal and keep-data removal retain the files; delete-data removal deletes them. |
-| W43 | Release-managed maker projects prepare exact provider packages with the keyless dist helper, and take host WIT from the pinned Watane distribution. Preparation verifies as for app fetch, and builds use only verified cached inputs. The enrolled release workflow and app share one channel writer, with a durable handoff and a release-only unattended signer. The participant provisions the signing environment, and each signature outside that release operation uses the app (F-BUILD-5, F-PUB-10, F-AGENT-4, dev 10.3.1 and 10.4.3, dist 5.2.1 and 5.7.1). |
+| W43 | Release-managed maker projects prepare exact provider packages with the keyless dist helper, and take host WIT from the pinned Watane distribution. Preparation verifies as for app fetch, and builds use only verified cached inputs. The enrolled release workflow and app share one channel writer, with a durable handoff and a release-only unattended signer. The participant provisions the signing environment, and each signature with their identity outside that release operation uses the app (F-BUILD-5, F-PUB-10, F-AGENT-4, dev 10.3.1 and 10.4.3, dist 5.2.1 and 5.7.1). |
 
 ## 8. Build order
 

@@ -169,7 +169,12 @@ watane-dev [--json] [--dir <path>] <command>
   search [<text>...] [--publisher <key>] [--interface <name>] [--home <path>]   (step 4)
   new [<slug>] --from <link> [--home <path>]                (step 5)
   add --release <link or release> [--home <path>]           (step 5)
+  deps init [--offline] [--provider <ReleaseRef> <channel-link>]...  (S425)
+  deps sync [--offline]                                              (S425)
+  deps update <ReleaseRef> [--channel <link>] [--offline]            (S425)
+  deps update --watane <version> [--offline]                        (S425)
   publish --push [--owner <account>] [--no-source] [--home <path>] [--wait <seconds>]  (step 6)
+  release [--resume <request-id>]                                   (S425)
 ```
 
 - `--help` describes every command, positional argument and option. `serve --stop`
