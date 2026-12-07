@@ -856,6 +856,11 @@ fn ac5_s63b_judge_key_for_a_declared_judge_app_f_86() {
     );
     begin_install(&app, &[plain]);
     approve(&app);
+    until(
+        &app,
+        "main",
+        "document.querySelector('section[data-local=https]')?.textContent.includes('Plain mod')",
+    );
     installed(&app, "https");
     click(&app, "[data-tile=https]");
     assert_eq!(present("https"), false);
