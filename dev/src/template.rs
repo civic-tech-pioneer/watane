@@ -152,7 +152,7 @@ mod tests {
         for marker in [
             "watane:host/identity-sign",
             "own-public-key",
-            "sign",
+            "`own-public-key` and `sign`",
             "no-identity",
             "fake-key",
         ] {

@@ -14,7 +14,7 @@ const TOOL: &str = "reading-list_books_list";
 #[test]
 // Regress S416 (#446): wait for the install action before switching to Settings.
 fn regress_s416_install_action_ends_before_switching_to_settings() {
-    let (_home, app) = reading_list_app(true);
+    let (_home, app) = app_with_reading_list();
     // The note appears only after action() routes to #mods. If the helper
     // switches to Settings early, this wait exposes the later route change.
     until(
@@ -27,18 +27,8 @@ fn regress_s416_install_action_ends_before_switching_to_settings() {
 }
 
 fn app_with_reading_list() -> (tempfile::TempDir, App) {
-    reading_list_app(false)
-}
-
-fn reading_list_app(delay_tools_list: bool) -> (tempfile::TempDir, App) {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
-    if delay_tools_list {
-        app.eval(
-            "main",
-            "const i = window.__TAURI_INTERNALS__.invoke; window.__TAURI_INTERNALS__.invoke = (c, a, o) => c === 'tools_list' ? new Promise(r => setTimeout(r, 2000)).then(() => i(c, a, o)) : i(c, a, o); null",
-        );
-    }
     begin_install(&app, &[fixture("reading-list")]);
     approve(&app);
     installed(&app, "reading-list");

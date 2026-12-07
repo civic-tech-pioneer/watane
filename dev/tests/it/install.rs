@@ -499,6 +499,13 @@ mod fake {
             assert_eq!(entry["package"].as_str().unwrap().len(), 64);
         }
         assert_eq!(value["result"]["installed"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            value["next"],
+            format!(
+                "Give the person this page: http://b.localhost:{}/",
+                ready["port"]
+            )
+        );
         // #428: warnings from a passing provider survive the consumer's failed contract.
         fs::write(
             a.join("tests/counter.json"),
@@ -521,13 +528,6 @@ mod fake {
                 .any(|w| w["code"] == "test.uncovered"
                     && w["message"].as_str().unwrap().starts_with("a: ")),
             "{failed}"
-        );
-        assert_eq!(
-            value["next"],
-            format!(
-                "Give the person this page: http://b.localhost:{}/",
-                ready["port"]
-            )
         );
         fs::write(a.join("mod.toml"), "invalid").unwrap();
         let (code, value) = install(&b, home.path());
