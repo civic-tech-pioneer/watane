@@ -520,21 +520,12 @@ impl Core {
                 MissingPin { release, cause }
             })
             .collect();
-        if fetched.is_empty() {
+        // A file whose every pin is unavailable still opens whole-plan consent, empty but for its
+        // disabled differences, so the participant sees each cause and cancels (9.4.1).
+        if fetched.is_empty() && missing.is_empty() {
             return Err(CmdError::new(
                 "configuration",
-                if missing.is_empty() {
-                    "The file lists no mods.".to_owned()
-                } else {
-                    format!(
-                        "Nothing in the file can be installed: {}",
-                        missing
-                            .iter()
-                            .map(|m| format!("{} {}", m.release, m.cause))
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                    )
-                },
+                "The file lists no mods.".to_owned(),
             ));
         }
         let pinned = fetched.len();

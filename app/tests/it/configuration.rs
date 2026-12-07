@@ -477,6 +477,60 @@ fn s71_foreign_flipped_local_and_withdrawn_pins_get_no_reused_consent_ac5_ac6() 
 }
 
 #[test]
+#[ignore = "slow: two homes; only it proves that a file whose only pin is withdrawn still opens consent naming the cause, and that cancel changes nothing"]
+// APP-F-89 (part): checks that a signed one-pin file whose release was withdrawn on its channel opens whole-plan consent in a new home with that pin as a disabled difference and its cause, no mod to install, and that Deny leaves the home unchanged; not the replacement pick (9.7 picks only a provider an entry needs).
+fn s405_r1_only_pin_withdrawn_shows_its_cause_and_cancel_changes_nothing_ac6() {
+    let carol = Carol::new();
+    let a_home = tempfile::tempdir().unwrap();
+    let a = start(a_home.path());
+    install(&a, &carol.reading_link(), None);
+    begin(&a, "configuration_save", json!({}));
+    consent(&a);
+    approve(&a);
+    let saved = finish(&a);
+    let file = PathBuf::from(saved["ok"]["path"].as_str().unwrap());
+    let backup_file = a_home.path().join("alice.backup");
+    backup(&a, &backup_file);
+    assert!(a.quit().success());
+
+    carol
+        .dist
+        .withdraw(&carol.reading.info.reference, "retired")
+        .unwrap();
+    let b_home = tempfile::tempdir().unwrap();
+    let b = start(b_home.path());
+    restore(&b, &backup_file);
+    import(&b, &file);
+    consent(&b);
+    let text = consent_text(&b);
+    for value in [
+        "signature verified",
+        "Not available:",
+        "withdrawn by its publisher: retired",
+        "Import a saved configuration (0 mods)",
+    ] {
+        assert!(text.contains(value), "{value} in {text}");
+    }
+    deny(&b);
+    let declined = finish(&b);
+    assert!(declined["ok"]["declined"].is_string(), "{declined}");
+    assert!(
+        declined["ok"]["differences"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d
+                .as_str()
+                .unwrap()
+                .contains("withdrawn by its publisher: retired")),
+        "{declined}"
+    );
+    assert!(mods(&b).is_empty());
+    assert!(files(b_home.path()).is_empty());
+    assert!(b.quit().success());
+}
+
+#[test]
 // APP-F-89 (part): checks that saving refuses and names the mod when an installed mod is local, and when a published mod's channel is no longer followed so its pin cannot be made; not a binding to a local provider.
 fn s71_save_names_a_local_mod_or_an_unpinnable_one_ac2() {
     let carol = Carol::new();
