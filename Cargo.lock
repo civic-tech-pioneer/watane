@@ -8529,7 +8529,7 @@ dependencies = [
 
 [[package]]
 name = "watane-app"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "axum",
  "base64 0.23.1",
@@ -8561,7 +8561,7 @@ dependencies = [
 
 [[package]]
 name = "watane-dev"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "base64 0.22.1",
  "blake3",
@@ -8589,7 +8589,7 @@ dependencies = [
 
 [[package]]
 name = "watane-dist"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "blake3",
  "ed25519-compact",
@@ -8610,7 +8610,7 @@ dependencies = [
 
 [[package]]
 name = "watane-host"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "axum",
  "blake3",
@@ -8650,7 +8650,7 @@ dependencies = [
 
 [[package]]
 name = "watane-install"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "tempfile",
  "tiny_http",
@@ -8659,7 +8659,7 @@ dependencies = [
 
 [[package]]
 name = "watane-log"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "argon2",
  "blake3",
@@ -8690,7 +8690,7 @@ dependencies = [
 
 [[package]]
 name = "watane-net"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "blake3",
  "ed25519-compact",
@@ -8718,7 +8718,7 @@ dependencies = [
 
 [[package]]
 name = "watane-node"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "serde_json",
  "tempfile",
@@ -8734,7 +8734,7 @@ dependencies = [
 
 [[package]]
 name = "watane-pkg"
-version = "0.1.5-rc.1"
+version = "0.1.5-rc.2"
 dependencies = [
  "blake3",
  "data-encoding",
