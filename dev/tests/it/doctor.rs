@@ -95,7 +95,7 @@ fn ac1_complete_machine_reports_environment_dev_f_30() {
         json!([
             "ed25519-compact 2.6.1",
             "serde 1.0.229",
-            "serde_json 1.0.154",
+            "serde_json 1.0.157",
             "wit-bindgen 0.63.0"
         ])
     );
