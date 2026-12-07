@@ -282,9 +282,9 @@ fn a_callee_with_an_older_list_passes_on_no_address() {
     anchor.net.hello(&b.key).unwrap();
 }
 
-/// AC1: twenty rebuilds in a row return Ok, and the paired machine is still
-/// answered afterwards (the blob store closes before each reopen). The
-/// stale-address port-reuse gap is recorded by the ignored test below (#380).
+/// AC1: twenty rebuilds in a row return Ok; a machine paired afterwards
+/// gets an answer (the blob store closes before each reopen). A peer holding
+/// a's dead old address is not covered here; that stale-address gap is #380.
 #[test]
 fn ac1_twenty_rebuilds_in_a_row_succeed_and_the_node_still_answers() {
     let a = node(
