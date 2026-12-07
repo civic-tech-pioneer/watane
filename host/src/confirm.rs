@@ -18,6 +18,12 @@ pub trait Confirm: Send + Sync + 'static {
         None
     }
     fn install(&self, request: InstallRequest) -> Pin<Box<dyn Future<Output = Answer> + Send>>;
+    /// One-shot (12.1): whether the app's pending main-window configuration import is armed for
+    /// exactly this `Plan::initial_digest`. It must answer true at most once. Default: false.
+    fn initial_configuration(&self, digest: [u8; 32]) -> bool {
+        let _ = digest;
+        false
+    }
     /// Called after an install writes the catalog and before it returns.
     /// Runs on the host's thread and must not block. Default: nothing.
     fn installed(&self, report: &Installed) {

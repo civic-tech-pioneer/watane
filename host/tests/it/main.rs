@@ -11,6 +11,7 @@ mod claude;
 #[cfg(unix)] // Uses the Unix Claude process-group fixtures.
 mod claude_launch;
 mod collect;
+mod configuration;
 #[cfg(unix)] // Uses the Unix Claude rig, Unix symlinks and the fake Claude script.
 mod consent;
 mod follow;

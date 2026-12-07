@@ -407,11 +407,83 @@ impl Host {
         let _install = self.installing.lock().await;
         self.install_locked(plan, requester).await
     }
+    /// A participant-started import into a newly created home (4.3, 12.1). In a home whose
+    /// catalog revision is 0 it skips `Confirm::install` when the app's one-shot answer for
+    /// `plan.initial_digest(&withhold)` is yes; every other case asks as `install_existing_configuration`.
+    pub async fn install_initial_configuration(
+        &self,
+        plan: Plan,
+        withhold: Vec<(LocalName, watane_pkg::Grant)>,
+    ) -> Result<Vec<InstalledMod>, HostError> {
+        let _install = self.installing.lock().await;
+        let initial = {
+            let catalog = self
+                .catalog
+                .lock()
+                .expect("lock poisoned: another thread panicked while holding it");
+            catalog.validate(&plan, self.home())?;
+            catalog.revision() == 0
+        };
+        let Mode::Home { app: Some(app) } = &self.home.mode else {
+            return self.install_asked(plan, Requester::App).await;
+        };
+        if !initial {
+            return self.install_asked(plan, Requester::App).await;
+        }
+        for entry in plan.entries() {
+            if !matches!(entry.change, Change::New) || entry.release.is_none() {
+                return Err(HostError::Refused(format!(
+                    "{} is not a new verified release",
+                    entry.local
+                )));
+            }
+        }
+        for (local, grant) in &withhold {
+            let declared = plan
+                .entries()
+                .iter()
+                .any(|e| e.local == *local && e.grants.iter().any(|g| g.same_authority(grant)));
+            if !declared {
+                return Err(HostError::Refused(format!(
+                    "{local} does not declare a withheld grant"
+                )));
+            }
+        }
+        if !app.initial_configuration(plan.initial_digest(&withhold)) {
+            return self.install_asked(plan, Requester::App).await;
+        }
+        self.finish_install(plan, Requester::App, withhold, None)
+    }
+    /// An import into a continuing home: always asks with `Confirm::install`, also when every
+    /// entry is unchanged (4.3, 12.1).
+    pub async fn install_existing_configuration(
+        &self,
+        plan: Plan,
+    ) -> Result<Vec<InstalledMod>, HostError> {
+        let _install = self.installing.lock().await;
+        self.install_asked(plan, Requester::App).await
+    }
+    /// `install_locked` that asks even when the plan needs no confirmation.
+    async fn install_asked(
+        &self,
+        plan: Plan,
+        requester: Requester,
+    ) -> Result<Vec<InstalledMod>, HostError> {
+        self.install_checked(plan, requester, true).await
+    }
     /// The caller holds `installing` (section 11: `/api/install` plans under it).
     pub(crate) async fn install_locked(
         &self,
         plan: Plan,
         requester: Requester,
+    ) -> Result<Vec<InstalledMod>, HostError> {
+        self.install_checked(plan, requester, false).await
+    }
+    async fn install_checked(
+        &self,
+        plan: Plan,
+        requester: Requester,
+        always_ask: bool,
     ) -> Result<Vec<InstalledMod>, HostError> {
         self.catalog
             .lock()
@@ -428,7 +500,8 @@ impl Host {
             }
             _ => None,
         };
-        let asks = plan.needs_confirmation()
+        let asks = always_ask
+            || plan.needs_confirmation()
             || manager.is_some()
                 && !self.is_preview()
                 && plan
@@ -456,6 +529,16 @@ impl Host {
         } else {
             vec![]
         };
+        self.finish_install(plan, requester, withhold, manager)
+    }
+    /// Steps after consent: the manager still holds its grant, the commit, then `installed`.
+    fn finish_install(
+        &self,
+        plan: Plan,
+        requester: Requester,
+        withhold: Vec<(LocalName, watane_pkg::Grant)>,
+        manager: Option<LocalName>,
+    ) -> Result<Vec<InstalledMod>, HostError> {
         if let Some(by) = &manager
             && !self.is_manager(by)
         {

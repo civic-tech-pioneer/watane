@@ -161,7 +161,7 @@ const PROTECTED_HOME: [&str; 12] = [
     "Library/Keychains/**",
 ];
 /// The watane home's own files, under the home.
-const PROTECTED_WATANE: [&str; 14] = [
+const PROTECTED_WATANE: [&str; 16] = [
     "app/**",
     "dist/**",
     "log/**",
@@ -174,6 +174,8 @@ const PROTECTED_WATANE: [&str; 14] = [
     "generations/**",
     "staging",
     "staging/**",
+    "configurations",
+    "configurations/**",
     "catalog.current",
     "toolsets.json",
 ];
