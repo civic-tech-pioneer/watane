@@ -16,19 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S405 watane: start a home from a signed saved configuration (step 3; next in this lane, after S404 merges)
-Sketched 2026-12-06 ~19:00 UTC by Deputy Scissors, from the S403 design (log 4.4, host 12.1, app 9.4.1 and 9.5, dist 4.1.1). Builds on S404's whole-plan install; hand it out when S404 merges. Builder by rule 3 at hand-out.
-1. Alice saves her installed published mods as a configuration: the app asks once in the consent window, and the file holds each release, its approved grants and its provider bindings, signed by her home's identity in its own domain (not a statement, not P17). F-CONF-1, APP-F-89, LOG-F-27, LOG-F-25.
-2. She starts a new home from that file: the exact pinned releases (not newer ones) are installed with those grants and bindings and no further question, also when the new home follows no channel yet. F-CONF-2, F-CONF-4, DIST-F-63, HOST-F-78.
-3. A changed file, a file signed by another identity, a reserved local entry, or an import into a home that continues (even of her own exact file) gets no reused consent: the app shows a whole plan for it and names each part that differs (a release it cannot fetch or verify, a grant no longer asked or newly asked). F-CONF-3, F-CONF-5, APP-F-89, HOST-F-78.
-4. When the app starts, it checks the followed channels and offers each update it does not install without a question, without changing the saved file. F-INST-15, APP-F-89.
-5. The `configurations/` folder is in the protected set of a `claude` launch; an identity that signed a configuration cannot be deleted. HOST-F-74, LOG-F-25.
-- Touches: `log/` (configuration signing), `dist/` (decode, `fetch_pinned` from a signed base), `host/` (initial import), `app/` (save, import, startup offer). Interfaces: the saved configuration file format v1 (public, on disk: Door C, designed in S403, log 4.4 vector) and the app-to-dist/host import path. Security boundary: the confirmation floor; the attackers are named in `spec/design/S403.md` (changed file, other identity, replayed older file).
-- From watane#455 this slice takes the rest: P3.4, P3.6, P3.7, P3.10, and states what `fetch_pinned` does on a `Behind` channel. Its PR says "Fixes #455".
-- Constraints: local mods in a configuration stay reserved (F-CONF-5's later build). F-INST-14 stays out. Acceptance lists: dist TECHNICAL "S405 acceptance", app TECHNICAL 9.4.1, log `configuration_sign.rs`.
-- Size: one capability across log, dist, host and app, well over 1,500 lines with tests.
-
-
 ### S419 watane: upkeep: two test guards and the dev-tool polish (#473, #472, #460, #461, #428, #434)
 Sketched 2026-12-07 ~05:05 UTC by Deputy Scissors. Upkeep lane (exempt from the size rule; no spec-check: no spec document changes). Picked to stay out of S405's subsystems (log, dist, host and app src). Builder Codex, reviewer Claude.
 1. #473 (guard): the #446 regress test in `app/tests/it/tokens.rs` fails when the installed-note wait is removed from the helper `s11` uses (one shared helper), and the #427 wait loop in `host/tests/it/consent.rs` sleeps between polls instead of spinning.
@@ -152,6 +139,8 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- 2026-12-07 (Deputy Rock) S405 r2 stalled: CUT top-level pin replacement (S71 and S405-4 AC6 narrowed to provider pins; a missing top-level pin shows cause and cancel). Undo: build #477.
+- 2026-12-07 (Deputy Rock) trace 78b63352: HOST-F-74 and LOG-F-25 "changed" were reworded by S404 itself, which built them; no new place.
 - S400 r2 (Paper, 2026-12-06): A2.1 (a timed-out DNS lookup leaves a detached resolver thread; only a granted mod against a followed host with slow DNS) and A2.2 (`explicit_followed` not checked as a subset of `explicit_given` when `follows.json` loads; only a local program that can edit the home) accepted as risks. Undo: a fix slice.
 - 2026-12-06 Deputy Scissors: the trace on c480f118 listed 12 ids from spec #449; S402 (F-PUB-9, DEV-F-54) and S403 (design: F-INST-12, 13, 15, 16, F-CONF-1 to 5) place 11, an issue holds F-INST-14 (the human: "something simple" first). Both sketched without their own spec-check: #449 went through spec-change, which checks its own diff, 1.5 h before. S404 and S405 build on S403 and are sketched when it merges. Undo: re-scope at the next sketch.
 - 2026-12-06 Deputy Scissors: S400 (P21 build) sketched without its own spec-check: its outcome 1 applies the S399 patch, reviewed three rounds, to the very lines a check would read. Door H read as (a) from the human's "already given this approval" (Human answers); veto here if you meant otherwise.
