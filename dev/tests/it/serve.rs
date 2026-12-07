@@ -565,6 +565,38 @@ fn ac3_failed_contract_reports_test_next() {
     );
 }
 
+#[test]
+#[ignore = "slow: builds a local provider before a failing consumer contract"]
+fn regress_s419_failed_serve_keeps_provider_uncovered_warning() {
+    let mut m = Mod::new(false);
+    m.cache = support::cache().to_path_buf();
+    let provider = m.temp.path().join("provider");
+    watane_dev::template::new_mod(&provider, "provider").unwrap();
+    watane_dev::deps::add_local(&m.dir, &provider).unwrap();
+    fs::write(
+        provider.join("tests/counter.json"),
+        r#"{"steps":[{"call":"api.get","returns":0}]}"#,
+    )
+    .unwrap();
+    fs::write(
+        m.dir.join("tests/counter.json"),
+        r#"{"steps":[{"call":"api.add","returns":99}]}"#,
+    )
+    .unwrap();
+    let (code, value) = m.run(&["serve", "--json"]);
+    assert_eq!(code, 1, "{value}");
+    assert_eq!(value["errors"][0]["code"], "test.contract", "{value}");
+    assert!(
+        value["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w["code"] == "test.uncovered"
+                && w["message"].as_str().unwrap().starts_with("provider: ")),
+        "{value}"
+    );
+}
+
 fn mcp_request(v: &Value, method: &str, params: Value) -> Value {
     let url = v["mcp"]["url"].as_str().unwrap();
     assert_eq!(url, format!("http://localhost:{}/mcp/preview", port(v)));

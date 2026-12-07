@@ -144,6 +144,23 @@ pub fn write_guides(dir: &Path, slug: &Slug) -> Result<(), Problem> {
 mod tests {
     use super::*;
     #[test]
+    fn regress_s419_guide_explains_identity_sign_fake() {
+        let guide = render(
+            include_str!("../template/AGENTS.md"),
+            &"signer".parse().unwrap(),
+        );
+        for marker in [
+            "watane:host/identity-sign",
+            "own-public-key",
+            "sign",
+            "no-identity",
+            "fake-key",
+            "signature",
+        ] {
+            assert!(guide.contains(marker), "generated guide missing {marker}");
+        }
+    }
+    #[test]
     fn s155_new_names_the_missing_parent_and_destination() {
         let root = tempfile::tempdir().unwrap();
         let parent = root.path().join("missing parent");

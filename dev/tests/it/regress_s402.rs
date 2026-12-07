@@ -96,6 +96,91 @@ fn three(root: &Path, home: &Path) -> [PathBuf; 3] {
     import(&c, "b", "0.1.0");
     [a, b, c]
 }
+
+#[test]
+#[ignore = "slow: builds three local Rust mods before publishing"]
+fn regress_s419_three_provider_publish_order_and_test_rerun_dev_f_54() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let _host = start(&home);
+    let [_a, b, c] = three(root.path(), &home);
+    ok(dev(root.path(), &["new", "d", "--json"], &home));
+    let d = root.path().join("d").canonicalize().unwrap();
+    ok(dev(
+        root.path(),
+        &[
+            "add",
+            c.to_str().unwrap(),
+            "--dir",
+            d.to_str().unwrap(),
+            "--json",
+        ],
+        &home,
+    ));
+    import(&d, "c", "0.1.0");
+
+    let contract = b.join("tests/counter.json");
+    let passing = fs::read_to_string(&contract).unwrap();
+    fs::write(&contract, r#"{"steps":[{"call":"api.add","returns":99}]}"#).unwrap();
+    let (code, failed) = publish(&d, &home);
+    assert_eq!(code, 1, "{failed}");
+    assert_eq!(failed["errors"][0]["code"], "test.contract", "{failed}");
+    let rerun = format!(
+        "watane-dev test --json --dir {}",
+        crate::support::shell_path(&b)
+    );
+    assert!(
+        failed["next"].as_str().unwrap().ends_with(&rerun),
+        "{failed}"
+    );
+    assert!(
+        failed["errors"][0]["fix"]
+            .as_str()
+            .unwrap()
+            .contains(&rerun),
+        "{failed}"
+    );
+    assert!(!home.join("requests/1-publish-all-0").exists());
+
+    fs::write(contract, passing).unwrap();
+    let (code, value) = publish(&d, &home);
+    assert_eq!(code, 0, "{value}");
+    let log = fs::read_to_string(home.join("requests.log")).unwrap();
+    assert_eq!(
+        log.lines()
+            .filter(|line| line.starts_with("POST /api/publish-all"))
+            .count(),
+        1,
+        "{log}"
+    );
+    let sent: Vec<_> = (0..4)
+        .map(|i| {
+            watane_pkg::Package::from_bytes(
+                fs::read(home.join(format!("requests/1-publish-all-{i}"))).unwrap(),
+            )
+            .unwrap()
+        })
+        .collect();
+    assert!(!home.join("requests/1-publish-all-4").exists());
+    let slugs: Vec<_> = sent
+        .iter()
+        .map(|package| {
+            let world = String::from_utf8(package.file("wit/world.wit").unwrap().to_vec()).unwrap();
+            world.split([':', '@']).nth(1).unwrap().to_owned()
+        })
+        .collect();
+    assert_eq!(slugs, ["a", "b", "c", "d"]);
+    assert_eq!(
+        value["result"]["published_first"].as_array().unwrap().len(),
+        3,
+        "{value}"
+    );
+    assert_eq!(
+        value["result"]["release"],
+        format!("{}/d@0.1.0", watane_pkg::PublisherKey::from_bytes([7; 32]))
+    );
+}
 /// The command between `Run: ` and `, then run: ` of a fix, split as a shell would split plain words.
 fn first_command(fix: &str) -> Vec<String> {
     let rest = fix.strip_prefix("Run: ").unwrap_or_else(|| panic!("{fix}"));
