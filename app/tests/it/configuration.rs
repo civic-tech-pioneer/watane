@@ -300,12 +300,24 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
         "document.querySelector('#configuration-note').textContent",
     );
     let note = note.as_str().unwrap_or_default();
-    assert!(note.contains("created 20"), "{note}");
-    assert!(
-        note.contains("Reading List 0.1.0 by") || note.contains("0.1.0 by"),
-        "{note}"
+    // S405-fix1 AC1: the creation time in the consent's own words, and every pinned release.
+    let created = b.eval(
+        "main",
+        &format!("new Date({}).toISOString()", verified.body.created_ms),
     );
-    let installed: Vec<_> = mods(&b).iter().map(|m| m["release"].clone()).collect();
+    let created = format!("created {}:", created.as_str().unwrap());
+    assert!(note.contains(&created), "{created} in {note}");
+    let installed = mods(&b);
+    assert_eq!(installed.len(), 3, "{installed:?}");
+    for m in &installed {
+        let line = format!(
+            "{} {} by ",
+            m["name"].as_str().unwrap(),
+            m["version"].as_str().unwrap()
+        );
+        assert!(note.contains(&line), "{line} in {note}");
+    }
+    let installed: Vec<_> = installed.iter().map(|m| m["release"].clone()).collect();
     for release in &before_ids {
         assert!(installed.contains(release), "{release} in {installed:?}");
     }
