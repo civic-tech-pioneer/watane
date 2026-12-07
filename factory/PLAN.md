@@ -24,6 +24,16 @@ Sketched 2026-12-07 ~15:40 UTC by Deputy Paper. Guard (main's `lint` red since a
 - Touches: `Cargo.lock`, `workspace-hack/` (generated only), `dev/allowlist/` (Cargo.toml, Cargo.lock, vendor). No source or interface change; if a bump forces one, the PR says why.
 - Constraints: the smallest bump that clears both advisories (`cargo update -p serde_json`, plus whatever it requires); the PR lists every crate whose version changed.
 
+### S425 watane: design: releasing that a maker can use, with providers pinned to releases (no copies that drift)
+Sketched 2026-12-07 ~15:50 UTC by Deputy Paper. Design lane, on the human's direction (2026-12-07, on the drift fix "C. watane-dev fetches the original instead of keeping a copy": "I'd favor pulling this forward tbh. I think we're due making the whole releasing more mature so that it becomes usable."). Output: `spec/design/S425.md` plus the spec lines it needs (spec-check before the PR); no code. Builder Codex, reviewer Claude.
+1. The problem, from the record: consumers keep byte-exact copies of providers' WIT (`wit/deps/`) and of the attitudes UI kit, and CI checks them out from sibling repos' main, so each provider change turns consumers red mid-slice (host WIT 5+ times: S283, S284, S287, S421; kit 4+ times: S296, S316, S324, triage kit-sync). `add --release` (dev TECHNICAL 10.3) pins a provider to a release but needs a running app, so CI cannot use it; no mod but agentic-harness has a release command (`factory/release.sh`, TECHNICAL 17 there).
+2. The design: a mod builds, tests and runs CI against its providers' published releases at versions it names, fetched and verified without the app (or with a headless one), so a provider change reaches a consumer only when the consumer bumps the version; the same for watane-dev's own host WIT (which watane-dev version a mod is built with). Upgrading is one command and shows what changed.
+3. The design: releasing a mod is one documented command for any mod in the collection (what agentic-harness's `release.sh` does, generalized or moved into watane-dev), keeping the confirmation floor (F-AGENT-4: each signature confirmed in the app). It covers versions, the channel site (Pages), resume after a partial release, and the order providers before consumers.
+4. The UI kit: how a consumer pins the attitudes kit by version rather than copying it (it is not a mod's WIT; the design says where it lives).
+5. Alternatives with their consequences (at least: copies plus a nightly check; a provider-side job that opens sync PRs; release-pinned fetch), and the slices that build the chosen one, in order, each with its subsystems.
+- Touches: `spec/design/S425.md`, the spec lines it needs (dev, dist, pkg as the design decides), `spec/LOG.md` (the human's words above). No code.
+- Constraints: no weaker check (a fetched release is verified as the app verifies one); offline builds keep working from a cache; the human vetoes the design before the first build slice.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
