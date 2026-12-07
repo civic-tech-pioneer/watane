@@ -962,9 +962,17 @@ fn ac8_sessions_belong_to_the_origin_client_that_ran_them() {
     // A run of another origin client whose `system/init` reports the id ends at once.
     let theirs = home.start_in("claude-b", &scratch);
     assert_eq!(theirs.len(), 32, "{theirs}");
-    wait("the end", Duration::from_secs(20), || {
-        !home.ended("claude-b").is_empty()
-    });
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while home.ended("claude-b").is_empty() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "claude-b did not end: ended={:?}, items={:?}, fake log={}",
+            home.ended("claude-b"),
+            home.items("claude-b", &theirs),
+            std::fs::read_to_string(home.fake.path().join("claude.log")).unwrap_or_default()
+        );
+        std::thread::yield_now();
+    }
     assert_eq!(
         home.ended("claude-b"),
         [format!("{theirs} mismatch(session_id)")]

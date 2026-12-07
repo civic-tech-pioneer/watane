@@ -122,6 +122,13 @@ pub fn installed(app: &App, local: &str) {
         &format!("document.querySelector('section[data-local={local}]') !== null"),
     );
     assert!(active_mods(&app.home).join(local).is_dir());
+    // The section renders during refresh; the install action routes to #mods only
+    // after refresh completes. Callers may switch areas once this note exists.
+    until(
+        app,
+        "main",
+        "!!document.querySelector('#installed-note strong')",
+    );
 }
 pub fn open(app: &App, local: &str) {
     app.eval(
