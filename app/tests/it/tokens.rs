@@ -14,29 +14,25 @@ const TOOL: &str = "reading-list_books_list";
 #[test]
 // Regress S416 (#446): wait for the install action before switching to Settings.
 fn regress_s416_install_action_ends_before_switching_to_settings() {
-    let home = tempfile::tempdir().unwrap();
-    let app = App::start(home.path(), &[]);
-    begin_install(&app, &[fixture("reading-list")]);
-    app.eval(
-        "main",
-        "const i = window.__TAURI_INTERNALS__.invoke; window.__TAURI_INTERNALS__.invoke = (c, a, o) => c === 'tools_list' ? new Promise(r => setTimeout(r, 2000)).then(() => i(c, a, o)) : i(c, a, o); null",
-    );
-    approve(&app);
-    installed(&app, "reading-list");
-    until(
-        &app,
-        "main",
-        "!!document.querySelector('#installed-note strong')",
-    );
-    area(&app, "#settings");
+    let (_home, app) = reading_list_app(true);
     assert_eq!(app.eval("main", "location.hash"), "#settings");
     assert!(app.quit().success());
 }
 
 fn app_with_reading_list() -> (tempfile::TempDir, App) {
+    reading_list_app(false)
+}
+
+fn reading_list_app(delay_tools_list: bool) -> (tempfile::TempDir, App) {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
     begin_install(&app, &[fixture("reading-list")]);
+    if delay_tools_list {
+        app.eval(
+            "main",
+            "const i = window.__TAURI_INTERNALS__.invoke; window.__TAURI_INTERNALS__.invoke = (c, a, o) => c === 'tools_list' ? new Promise(r => setTimeout(r, 2000)).then(() => i(c, a, o)) : i(c, a, o); null",
+        );
+    }
     approve(&app);
     installed(&app, "reading-list");
     // This first install adds a mod and produces an installed note only after

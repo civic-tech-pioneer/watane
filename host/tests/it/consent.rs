@@ -971,7 +971,7 @@ fn ac8_sessions_belong_to_the_origin_client_that_ran_them() {
             home.items("claude-b", &theirs),
             std::fs::read_to_string(home.fake.path().join("claude.log")).unwrap_or_default()
         );
-        std::thread::yield_now();
+        std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(
         home.ended("claude-b"),
