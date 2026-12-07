@@ -444,3 +444,12 @@ Sketched 2026-12-07 ~05:05 UTC by Deputy Scissors. Upkeep lane (exempt from the 
 - Touches: `app/tests/it/tokens.rs`, `app/tests/it/manage.rs`, `host/tests/it/consent.rs`, `dev/` (src, tests, templates). Not `tests/it/main.rs`, nor host or app src, nor any file on `slice/S405`. No interfaces change; dev's CLI output only gains warnings it dropped.
 - Constraints: `Fixes #<n>` for each issue fixed; an item found already fixed on `main` is closed with its commit.
 - Done 2026-12-07 (watane#476, aeddb1e3): two test guards and the dev-tool polish (#473 #472 #460 #461 #428 #434 fixed); `watane-dev serve` reports a mod's own uncovered warnings before the previous-preview one. Builder Codex, reviewer Claude, 2 rounds (r1 1/7, r2 0/1; user-sim ACCEPTED, adversary HELD). Polish -> #479. About 4 h in flight.
+
+### S424 watane: guard: serde_json advisories turn main's lint red (RUSTSEC-2026-0649, -0650)
+Sketched 2026-12-07 ~15:40 UTC by Deputy Paper. Guard (main's `lint` red since aeddb1e3, 09:13 UTC; every PR's lint fails the same way, watane#480 too). No spec-check: no spec document changes. Builder Claude, reviewer Codex.
+1. `cargo deny check` passes on main's workspace: serde_json is 1.0.157 or later in `Cargo.lock` (and `workspace-hack/` regenerated with `cargo hakari generate` if it changes).
+2. The mod build allowlist carries the fixed serde_json too: `dev/allowlist/Cargo.toml`, `Cargo.lock`, `vendor/` (the old `serde_json-1.0.154` removed, checksums updated), so a mod built with the next `watane-dev` no longer links the vulnerable version; dev's allowlist tests pass.
+3. No `deny.toml` ignore is added for either advisory.
+- Touches: `Cargo.lock`, `workspace-hack/` (generated only), `dev/allowlist/` (Cargo.toml, Cargo.lock, vendor). No source or interface change; if a bump forces one, the PR says why.
+- Constraints: the smallest bump that clears both advisories (`cargo update -p serde_json`, plus whatever it requires); the PR lists every crate whose version changed.
+- Done 2026-12-07 (watane#482, f07ab312): serde_json 1.0.154 -> 1.0.157 in the workspace and the mod build allowlist (vendor and checksums); `cargo deny check` passes; no deny.toml ignore. Builder Claude, reviewer Codex r1 0/0 approve (validator PASS, adversary HELD, user-sim ACCEPTED). The first macOS job was cancelled before it got a runner (GitHub capacity) and passed on rerun. About 1.5 h in flight.

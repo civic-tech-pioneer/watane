@@ -16,14 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S424 watane: guard: serde_json advisories turn main's lint red (RUSTSEC-2026-0649, -0650)
-Sketched 2026-12-07 ~15:40 UTC by Deputy Paper. Guard (main's `lint` red since aeddb1e3, 09:13 UTC; every PR's lint fails the same way, watane#480 too). No spec-check: no spec document changes. Builder Claude, reviewer Codex.
-1. `cargo deny check` passes on main's workspace: serde_json is 1.0.157 or later in `Cargo.lock` (and `workspace-hack/` regenerated with `cargo hakari generate` if it changes).
-2. The mod build allowlist carries the fixed serde_json too: `dev/allowlist/Cargo.toml`, `Cargo.lock`, `vendor/` (the old `serde_json-1.0.154` removed, checksums updated), so a mod built with the next `watane-dev` no longer links the vulnerable version; dev's allowlist tests pass.
-3. No `deny.toml` ignore is added for either advisory.
-- Touches: `Cargo.lock`, `workspace-hack/` (generated only), `dev/allowlist/` (Cargo.toml, Cargo.lock, vendor). No source or interface change; if a bump forces one, the PR says why.
-- Constraints: the smallest bump that clears both advisories (`cargo update -p serde_json`, plus whatever it requires); the PR lists every crate whose version changed.
-
 ### S425 watane: design: releasing that a maker can use, with providers pinned to releases (no copies that drift)
 Sketched 2026-12-07 ~15:50 UTC by Deputy Paper. Design lane, on the human's direction (2026-12-07, on the drift fix "C. watane-dev fetches the original instead of keeping a copy": "I'd favor pulling this forward tbh. I think we're due making the whole releasing more mature so that it becomes usable."). Output: `spec/design/S425.md` plus the spec lines it needs (spec-check before the PR); no code. Builder Codex, reviewer Claude.
 1. The problem, from the record: consumers keep byte-exact copies of providers' WIT (`wit/deps/`) and of the attitudes UI kit, and CI checks them out from sibling repos' main, so each provider change turns consumers red mid-slice (host WIT 5+ times: S283, S284, S287, S421; kit 4+ times: S296, S316, S324, triage kit-sync). `add --release` (dev TECHNICAL 10.3) pins a provider to a release but needs a running app, so CI cannot use it; no mod but agentic-harness has a release command (`factory/release.sh`, TECHNICAL 17 there).
