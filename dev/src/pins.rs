@@ -217,16 +217,18 @@ pub(crate) fn platform(dir: &Path, lock: &Lock, retry: &str) -> Result<(), Probl
     ))
 }
 
+// The setup block for a platform: a block only where a release ships its archive (install 4).
+fn setup_block(os: &str, arch: &str) -> &'static str {
+    match (os, arch) {
+        ("macos", "aarch64") => MAC_SETUP,
+        ("linux", "x86_64") => LINUX_SETUP,
+        _ => OTHER_SETUP,
+    }
+}
+
 // `env.deps_platform` whose fix is the setup block for `required`, ending in `retry`.
 fn setup_problem(dir: &Path, message: String, required: &str, retry: &str) -> Problem {
-    let block = if cfg!(target_os = "macos") {
-        MAC_SETUP
-    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-        LINUX_SETUP
-    } else {
-        OTHER_SETUP
-    };
-    let fix = block
+    let fix = setup_block(std::env::consts::OS, std::env::consts::ARCH)
         .replace("@V@", required)
         .replace(
             "@PLATFORM@",
@@ -1337,6 +1339,24 @@ pub(crate) fn managed(dir: &Path, retry: &str) -> Result<Option<Staged>, Problem
 mod tests {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn setup_block_is_the_installer_only_on_a_platform_with_an_archive() {
+        assert!(setup_block("macos", "aarch64").contains("install.sh"));
+        assert!(setup_block("linux", "x86_64").contains("sha256sum --strict --check"));
+        for (os, arch) in [
+            ("macos", "x86_64"),
+            ("linux", "aarch64"),
+            ("windows", "x86_64"),
+        ] {
+            let block = setup_block(os, arch);
+            assert!(
+                block.starts_with("No watane @V@ release archive exists for @PLATFORM@"),
+                "{os} {arch}"
+            );
+            assert!(!block.contains("install.sh"), "{os} {arch}");
+        }
+    }
 
     const KEY: &str = "yryonyebyryonyebyryonyebyryonyebyryonyebyryonyebyryo";
     const KEY2: &str = "ybndrfg8ejkmcpqxot1uwisza345h769ybndrfg8ejkmcpqxot1";

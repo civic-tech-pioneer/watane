@@ -895,10 +895,10 @@ fn update_ac1_moves_the_platform_pin_and_nothing_else() {
     assert_eq!(p.count(), 0);
 }
 
-// The setup block of 10.3.1 for this platform: the installer on macOS, the verified archive on
+// The setup block of 10.3.1 for this platform: the installer on macOS aarch64, the verified archive on
 // x86_64 Linux, and on a platform the release ships no archive for (install 4) only that fact.
 fn assert_platform_block(fix: &str, version: &str) {
-    if cfg!(target_os = "macos") {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
         assert!(fix.contains(&format!("v={version}\n")), "{fix}");
         assert!(fix.contains("install.sh"), "{fix}");
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -910,6 +910,7 @@ fn assert_platform_block(fix: &str, version: &str) {
             "{fix}"
         );
         assert!(!fix.contains("x86_64-unknown-linux-gnu"), "{fix}");
+        assert!(!fix.contains("install.sh"), "{fix}");
     }
 }
 
