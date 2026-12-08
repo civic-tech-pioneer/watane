@@ -223,6 +223,8 @@ fn ac7_closure_over_32_is_a_limit() {
         .map(|n| provider(&format!("p{n}"), &[], &[]))
         .collect();
     let closure: Vec<&Mod> = made.iter().map(|(_, m)| m).collect();
+    // 32 is the bound and passes.
+    materialize_inputs(stage().path(), &[], &closure[..32], HOST).unwrap();
     let s = stage();
     let before = tree(s.path());
     refused(
@@ -246,4 +248,53 @@ fn ac7_stage_links_are_never_followed() {
         "wit/deps",
     );
     assert!(tree(outside.path()).is_empty());
+}
+
+#[test]
+fn stage_slot_of_a_provider_differing_is_refused() {
+    let ((_ta, a), (_tb, b)) = pair();
+    let s = stage();
+    put(
+        s.path(),
+        "wit/deps/b/world.wit",
+        &wit("b").replace("i {}", "i { }"),
+    );
+    let before = tree(s.path());
+    refused(
+        materialize_inputs(s.path(), &[(&a, key())], &[&a, &b], HOST),
+        Rule::Provider,
+        "wit/deps/b",
+    );
+    assert_eq!(tree(s.path()), before);
+}
+
+#[test]
+fn two_providers_with_different_non_mod_slots_are_refused() {
+    let a = provider("a", &[("x", "package wasi:x@0.2.0;\n")], &[]);
+    let b = provider("b", &[("x", "package wasi:x@0.2.1;\n")], &[]);
+    let s = stage();
+    let before = tree(s.path());
+    refused(
+        materialize_inputs(s.path(), &[(&a.1, key())], &[&a.1, &b.1], HOST),
+        Rule::Provider,
+        "wit/deps/x",
+    );
+    assert_eq!(tree(s.path()), before);
+    // Equal bytes from two providers are one slot.
+    let c = provider("c", &[("x", "package wasi:x@0.2.0;\n")], &[]);
+    materialize_inputs(s.path(), &[(&a.1, key())], &[&a.1, &c.1], HOST).unwrap();
+}
+
+#[test]
+fn direct_provider_outside_the_closure_is_refused() {
+    let ((_ta, a), (_tb, b)) = pair();
+    let s = stage();
+    let before = tree(s.path());
+    let message = refused(
+        materialize_inputs(s.path(), &[(&a, key())], &[&b], HOST),
+        Rule::Provider,
+        "deps.json",
+    );
+    assert!(message.contains("`a`"), "{message}");
+    assert_eq!(tree(s.path()), before);
 }
