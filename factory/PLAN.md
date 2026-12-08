@@ -48,6 +48,14 @@ Sketched 2026-12-08 ~15:50 UTC by Deputy Scissors. Hand out once S431 and S429 h
 - Touches: `dev/`, `dist/` (configuration codec only).
 - Constraints: apply the S430 patch's `dev/TECHNICAL.md` hunk; fold in S430 r3 P3.3, P3.4, P3.5's dev test-plan row, P3.7's dev 9 wording. On merge, P22 is done.
 
+### S433 watane: build: remove the fuel and time limits, keep memory (O-1)
+Sketched 2026-12-08 ~16:10 UTC by Deputy Scissors, from the human's O-1 answer (Human answers, 2026-12-08). Hand out once watane#521 (the project spec: F-RUN-3 memory only, F-RUN-9 and W34 without the fuel-and-time exception) and S431 (holds `host/`, `spec/TECHNICAL.md`) have merged. Runs beside S432 (no shared folder). Builder Codex, reviewer Claude.
+1. A call is no longer stopped for fuel or wall time: the fuel threaded through invoke, nested and collect, `failed_fuel`, the epoch ticker and deadline callback, `ConsentWaitGuard` and the `lock_until` deadline on the call lock are gone (F-RUN-3, F-RUN-9, W34 as #521 words them).
+2. The memory limit (the `ResourceLimiter`, 64 MiB per instance), depth, hops, deliveries and the state limits still hold, each with its test (F-RUN-3).
+3. host TECHNICAL 6.2, 6.3, the security row "Each call ends" and HOST-F-7 say the same; the tests that exercised fuel or time (runtime, collect, p17, program) are removed or turned into memory and depth tests.
+- Touches: `host/` (call.rs, linker.rs, limits.rs and about five more sites), host's three documents. Not `net/` or `dist/`: their network "deadline" is unrelated. Not app, dev, pkg, install (no citation there on main 2026-12-08).
+- Constraints: the adversary runs (the Sandbox boundary changes: a mod that loops forever now holds only its own call; check what still bounds it, and that a stuck call cannot hold another mod's lock or a consent wait). Nothing new on host streams, durable requests or timers (the rest of the hold).
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
@@ -105,6 +113,7 @@ that subsystem's next slice a test-cost slice.
   undo: (a) nothing; (b) a format change in pkg, host and dev. S17 built (a).
 
 ## Human answers
+- 2026-12-08 (sync session, relayed to Deputy Scissors): **O-1 decided, carved out of the async hold.** The human: "Remove fuel and time, keep memory." watane drops the per-call fuel and time limits and keeps the memory limit (spec words in watane#521, spec/LOG.md); slice S433. The rest of the hold stands until the async design settles O-2: host streams, durable requests and timers, and system-one's start, poll and expiry.
 - 2026-12-08 (sync session, relayed by Deputy Paper): **hold: async redesign.** The human: "It's async design first, then safety can come after." and "I would very much like to stick to an idiomatic Rust/WASI style of communication and not put something custom next to it if we don't need to." Direction: WASI 0.3 `future<T>`/`stream<T>` replace host streams; time and fuel limits go; stream commit and rollback move to an opt-in durable library; system-one's judge answers with a future. Until that design document lands, sketch no slice that adds to or depends on host streams (host TECHNICAL 19.2), the call limits (6.2, 6.3), host durable requests (19.6) or system-one's start/poll/expiry. Slices in flight continue; S429 and S431 checked: they touch none of these (S430's patch edits host 4.2, 4.3, 5.3, 6.5, 6.14 only).
 - 2026-12-07 ~19:00 UTC, the human in chat to Deputy Scissors, on S425 (design approved at r3, four VISION edits shown verbatim): "Yes, merge all". The design and its app V5, dist and log VISION edits merged (watane#485); the build slices may start. Never ask again.
 - 2026-12-06 (sync session, relayed by Scissors and Rock): v0.1.4 released, never ask about it again. Unattended prereleases: a `vX.Y.Z-rc.N` tag on a merged release commit publishes through `prerelease` with no reviewer (watane#448, install TECHNICAL 7.1, Q16; v0.1.4-rc.1 tested 13:44Z). When a release is needed and the human is away, the deputy cuts an rc instead of waiting and reports it. Do not idle lanes on an open question: build the recommended option where it is undoable (claude-plugin#27). Main declares 0.1.4-rc.1, below 0.1.4: the next release PR goes to 0.1.5-rc.1. Door H (S399) was answered (a); never ask again.
