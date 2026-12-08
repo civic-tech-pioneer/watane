@@ -89,11 +89,18 @@ struct GithubProvenance {
     workflow_sha: String,
     default_branch: String,
 }
+fn reserved_artifact_run_matches(
+    reservation: &PendingRelease,
+    artifact_run_id: u64,
+    signer_run_id: u64,
+    signer_attempt: u64,
+) -> bool {
+    reservation.run_id == signer_run_id
+        && reservation.run_attempt == signer_attempt
+        && artifact_run_id == reservation.run_id
+}
 impl ArtifactProvenance for GithubProvenance {
     fn verify(&self, reservation: &PendingRelease) -> Result<(), SignError> {
-        if reservation.run_id != self.run_id || reservation.run_attempt != self.run_attempt {
-            return Err(SignError::Provenance("run or attempt mismatch".into()));
-        }
         let url = format!(
             "https://api.github.com/repos/{}/actions/artifacts/{}",
             self.repo, reservation.artifact_id
@@ -107,7 +114,13 @@ impl ArtifactProvenance for GithubProvenance {
             .call()
             .map_err(|e| SignError::Provenance(format!("artifact API: {e}")))?;
         let artifact = bounded_json(response).map_err(SignError::Provenance)?;
-        if artifact["id"].as_u64().map(|n| n.to_string()) != Some(reservation.artifact_id.clone())
+        if !reserved_artifact_run_matches(
+            reservation,
+            artifact["workflow_run"]["id"].as_u64().unwrap_or_default(),
+            self.run_id,
+            self.run_attempt,
+        ) || artifact["id"].as_u64().map(|n| n.to_string())
+            != Some(reservation.artifact_id.clone())
             || artifact["expired"] != false
             || artifact["digest"].as_str() != Some(&reservation.artifact_digest)
             || artifact["workflow_run"]["id"].as_u64() != Some(reservation.run_id)
@@ -543,6 +556,27 @@ mod tests {
         LivePreflight { pins: vec![] }
             .verify(&release, &[])
             .unwrap();
+    }
+    #[test]
+    fn reserved_artifact_can_be_signed_by_a_later_protected_run() {
+        let reservation = PendingRelease {
+            request_id: "r".into(),
+            source_repo: "o/source".into(),
+            source_commit: "a".repeat(40),
+            mod_path: ".".into(),
+            artifact_id: "7".into(),
+            run_id: 100,
+            run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "0".repeat(64)),
+            package_digest: "0".repeat(64),
+            body_hex: "00".into(),
+            seq: 0,
+            prev: None,
+            time: 1,
+            site: "https://example.test/".into(),
+            signed_entry_hex: None,
+        };
+        assert!(reserved_artifact_run_matches(&reservation, 100, 101, 2));
     }
     #[test]
     fn seed_decoder_accepts_only_canonical_32_byte_value() {
