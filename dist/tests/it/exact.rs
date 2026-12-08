@@ -340,3 +340,21 @@ fn exact_stale_site_reports_cached_head() {
         .fetch_exact_live(reference, &link, entry, package)
         .unwrap_err();
 }
+
+#[test]
+fn exact_live_refuses_site_without_entries() {
+    let source = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let publisher = open(source.path());
+    let released = publisher.publish(fixture("1.0.0", false)).unwrap();
+    let host = TestHost::serve(&publisher.site_dir());
+    let link = Link::new(publisher.identity().unwrap(), &host.url, None).unwrap();
+    let mut options = fast_options();
+    options.listed_local = true;
+    let reader = Dist::open_keyless(cache.path(), options).unwrap();
+    let reference = &released.info.reference;
+    let (entry, package) = (released.info.entry, &released.info.release.package);
+    reader.fetch_exact(reference, &link, entry, package, false).unwrap();
+    std::fs::remove_dir_all(publisher.site_dir().join("entries")).unwrap();
+    assert!(reader.fetch_exact_live(reference, &link, entry, package).is_err());
+}
