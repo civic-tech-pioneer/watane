@@ -1,41 +1,195 @@
 --- a/pkg/TECHNICAL.md
 +++ b/pkg/TECHNICAL.md
-@@ -1250,0 +1251,8 @@
+@@ -138,2 +138,8 @@
+ 
++[env]                                  # optional; requires watane:host/env import
++prefix = "WATANE_VAULT_"
 +
-+### S431 / P22 additions to 4.2, 4.5, 5.1 and 7.2
++[request_scopes]                       # optional; only for imported Call interfaces
++"mods:gateway/request" = "POST https://api.jev.ai/v1/judge\ncredential: jev.key"
 +
-+`mod.toml` permits `[env] prefix = "WATANE_VAULT_"` iff the world imports `watane:host/env@0.1.0`. Prefix is `[A-Z0-9]{3,}_`, at most 64 bytes. One `Env { prefix: String }` grant results. JSON is `{"kind":"env","prefix":"WATANE_VAULT_"}`, Display and optional mark `env WATANE_VAULT_`; grant order puts Env last. CBOR grant `[11, prefix: tstr]`. Import/table mismatch is `mod-toml`.
+ [origin]                               # optional (step 5); written by dev
+@@ -143,2 +149,6 @@
+ `optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; it deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
 +
-+`[request_scopes]` maps bytewise sorted, unique, fully versioned external `mods:` call interface names to UTF-8 strings of 1..=4096 bytes; at most 16 entries and 16 KiB total. LF and TAB are allowed; other controls are refused. Each key must match exactly one call import. No scope is an absent entry. `Mod::request_scopes()` exposes the checked map.
++`[env]` is present exactly when `watane:host/env@0.1.0` is imported. Its sole key is `prefix`: `[A-Z][A-Z0-9_]{2,}_`, at most 64 bytes. Refuse `WATANE_` itself and any prefix overlapping a protected host-owned name or prefix (6.15); `WATANE_VAULT_` is valid. `pkg::env::protected_name(name: &str) -> bool` and `pkg::env::prefix_overlaps_protected(prefix: &str) -> bool` own the shared exact-name and prefix-family registry; host and app call them, and a new host environment consumer updates them. An imported env without this table or a table without the import is rule `mod-toml`. `Mod::env_prefix() -> Option<&str>` exposes the checked value.
 +
-+Release version 3 is version 2's fields followed by `request_scopes: [* [interface: tstr, scope: tstr]]`, sorted. `optional_grants` may be empty in v3. Only version 3 may carry Env or scopes; v1/v2 decode with empty scopes and encode unchanged. The release scope map must match the package's checked map. `Release::request_scopes` is the same sorted map. No scope text is part of `Grant::Call`; host approval compares the scope as well as the grant.
++`[request_scopes]` has at most 16 bytewise sorted, unique keys of the form `mods:<slug>/<interface>`, without an interface version, as for Call optional marks. Each key matches exactly one external Call import after removing its version; provider version bumps keep the key and scope. Values are 1..=4096 UTF-8 bytes. LF and TAB are allowed; other Unicode Cc and Cf, every Unicode Default_Ignorable_Code_Point, the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, and U+2028/U+2029 are refused using the 4.4 table. No other interpretation of scope text is made. Missing key means no scope; an empty value is invalid. `Mod::request_scopes() -> &BTreeMap<String, String>` exposes checked pairs.
+ 
+@@ -262,2 +272,3 @@
+ | import | `watane:host/followed-read@0.1.0` (P21) | bounded GET beneath an explicitly followed base; no `[http] hosts` | `FollowedRead` |
++| import | `watane:host/env@0.1.0` (P22) | read names and values under `[env] prefix`, after host-owned exclusions (host 6.15) | `Env { prefix }` |
+ | import | `watane:host/identity-sign@0.1.0` (P17) | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
+@@ -511,2 +522,3 @@
+     FollowedRead,                                 // P21: import watane:host/followed-read
++    Env { prefix: String },                       // P22: import watane:host/env with [env]
+ }
+@@ -518,3 +530,3 @@
+ - Order: `Storage`, `Http`, `Call`, `Subscribe`, `Manage`, `ClaudeCode`,
+-  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`, `FollowedRead`; then host or interface text; then publisher, with local
++  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`, `FollowedRead`, `Env`; then host or interface text; then publisher, with local
+   first. The new variants are last, in that order, so every grant list that
+@@ -534,2 +546,3 @@
+ - P21 JSON form: `{"kind":"followed-read"}`; its text and `GrantLine.key` are `followed-read`.
++- P22 JSON form: `{"kind":"env","prefix":"WATANE_VAULT_"}`; its text, optional mark and `GrantLine.key` are `env WATANE_VAULT_`.
+ - Text form (`Display`, for logs and errors, not consent words):
+@@ -537,3 +550,3 @@
+   `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
+-  `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21).
++  `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21), `env <prefix>` (P22).
+ - `Grant::optional_mark(&self) -> String` gives the 4.2 optional-mark key; for `Call` and `Subscribe` it drops publisher and interface version, and for other grants it uses the stable 5.1 text. Host and app call this one rule.
+@@ -541,2 +554,3 @@
+   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
++- P22 `same_consent(old: (&Grant, Option<&str>), new: (&Grant, Option<&str>)) -> bool` is `old.0.same_authority(new.0)` and equal scope bytes (both absent counts equal). For non-Call grants the scope is always absent. A Call version bump with unchanged scope retains consent; a changed scope or provider asks again. All plan, commit, app confirmation, manager and configuration carry-over sites use this rule. The scope lookup uses the unversioned Call key from 4.2.
+ 
+@@ -742,2 +756,3 @@
+     pub optional_grants: Vec<String>,    // 4.2 mark keys, bytewise sorted; empty for v1
++    pub request_scopes: BTreeMap<String, String>, // 4.2 unversioned Call keys; empty for v1/v2
+ }
+@@ -762,2 +777,8 @@
+             optional_grants: [+ tstr] ]
++        / [ 3, slug: tstr, version: tstr, name: tstr, summary: tstr,
++            package: bstr .size 32, size: uint, source: bool,
++            offers: [* tstr], events: [* tstr], grants: [* grant],
++            origin: null / [publisher: bstr .size 32, slug: tstr, version: tstr],
++            optional_grants: [* tstr],
++            request_scopes: [* [call-key: tstr, scope: tstr]] ]
+ grant   = [0] / [1, host: tstr]
+@@ -772,2 +793,3 @@
+         / [10]                                   ; P21: FollowedRead
++        / [11, prefix: tstr]                     ; P22: Env
+ ```
+@@ -775,3 +797,3 @@
+ `Release::decode(bytes)` refuses: more than `MAX_RELEASE_BYTES`; anything
+-but an array of 12 with first item `1` or an array of 13 with first item `2`; a value that breaks its type in
++but an array of 12 with first item `1`, 13 with `2`, or 14 with `3`; a value that breaks its type in
+ section 3 or 4.2; `offers`, `events` or `grants` not strictly ascending; an
+@@ -780,10 +802,10 @@
+ publisher in a grant (`ReleaseError::LocalProvider`); more than 32 offers,
+-32 events or 88 grants (1 storage, 16 hosts, 32 calls, 32
++32 events or 89 grants (1 storage, 16 hosts, 32 calls, 32
+ subscriptions, 1 manage, 1 each of `ClaudeCode` and `ClaudeCodeShell`,
+-1 `FollowedKeys`, 1 `IdentitySign`, 1 `PickedFolder` and 1 `FollowedRead`); bytes that differ from `encode` of the result
++1 `FollowedKeys`, 1 `IdentitySign`, 1 `PickedFolder`, 1 `FollowedRead` and 1 `Env`); bytes that differ from `encode` of the result
+ (`ReleaseError::NotCanonical`, which also covers trailing bytes,
+-indefinite lengths and long heads). Version 1 has no optional marks. Version 2 requires a nonempty `optional_grants` array of bytewise strictly ascending mark keys, each matching exactly one grant of that release under 4.2; empty marks must use version 1. Readers before version 2 reject it. A mark mismatch between release and package is `Mismatch { field: "optional_grants" }`.
++indefinite lengths and long heads). Version 1 has no optional marks. Version 2 requires a nonempty `optional_grants` array of bytewise strictly ascending mark keys, each matching exactly one grant of that release under 4.2; empty marks must use version 1. Readers before version 2 reject it. A mark mismatch between release and package is `Mismatch { field: "optional_grants" }`. Version 3 permits empty optional marks and is required when Env or a scope exists; v3 with neither is `NotCanonical`. Scope pairs must be bytewise strictly ascending and unique, use the unversioned key of a Call grant of this release, satisfy 4.2 size and character rules, and match the package; otherwise decode refuses (or `Mismatch { field: "request_scopes" }` at `check`). Env prefixes obey 4.2 and host 6.15, including protected-prefix overlap refusal. V1 and v2 have no scopes and no Env; their encoding is unchanged.
+ 
+ `Release::new(m, package)`: build the fields from `m` and `package`; refuse
+-a local provider (`LocalProvider { slug }`). `new` emits version 1 when marks are empty and version 2 otherwise. It checks the encoded length against `MAX_RELEASE_BYTES` and returns `ReleaseError::TooLarge { size }` rather than emitting a release its decoder would refuse. The current 16 KiB `mod.toml` limit also bounds the mark list, but does not itself prove a 32 KiB release bound.
++a local provider (`LocalProvider { slug }`). `new` emits version 3 when Env or scopes exist, else version 1 when marks are empty and version 2 otherwise. It checks the encoded length against `MAX_RELEASE_BYTES` and returns `ReleaseError::TooLarge { size }` rather than emitting a release its decoder would refuse. The current 16 KiB `mod.toml` limit also bounds the mark list, but does not itself prove a 32 KiB release bound.
+ 
 --- a/host/TECHNICAL.md
 +++ b/host/TECHNICAL.md
-@@ -4709,0 +4710,6 @@
+@@ -729,2 +729,4 @@
+ 
++The P22 Call consent carry-over rule is pkg 5.1 `same_consent`, comparing `same_authority` and exact approved scope bytes or both absent. Plan and commit use the same rule; commit applies the participant's `withhold` answer before carrying any old `granted` bit. An updated Call whose scope changed and was withheld stays ungranted, even if its interface version alone would match. Manager requests and the initial configuration import use the same check. The scope is derived from the pinned release, so saved configuration has no new field (12.1; dist 4.1.1).
 +
-+### S431 / P22 host contract
+ ### 4.3 Install
+@@ -737,5 +739,3 @@
+ 2. Confirmation (section 12.1) gives the withheld grants. The initial-configuration path takes `withhold` from the exact signed configuration: for each release, its declared grants minus the signed approved grants. It checks every pair belongs to that entry, and the one-shot app answer binds the plan and withheld set. A changed or substituted entry cannot use this path: the entire plan goes through `Confirm::install`.
+-3. Granted set of each entry: `New`: `grants` minus withheld. `Update`:
+-   each grant of `grants` whose same-authority grant was granted, plus
+-   `new_grants` minus withheld; so a withdrawn grant stays withdrawn.
++3. Granted set of each entry: `New`: `grants` minus withheld. `Update`: apply `withhold` first; carry an old granted grant only when `pkg::same_consent` matches both authority and exact scope, then add newly approved grants. A changed scope withheld by the participant stays ungranted, even if its Call authority matches.
+    P16 folder: the existing grant formula carries a held `PickedFolder` binding through confirmed and automatic updates alike. Withholding applies only to a newly imported grant. If an update drops the import, the root remains bound to the identity but is unreachable; a later re-import, once approved, reattaches that same identity-checked root. A first grant with no kept root creates one at commit. A withheld reinstall retains the kept root without access; its `InstalledMod.picked_folder` still shows the kept path. A denied or failed install grants no access; a crash root is an accepted limit (spec 6 R1.3).
+@@ -896,2 +896,3 @@
+   `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
++  `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
+   `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
+@@ -1082,3 +1083,3 @@
+ - the state transaction of this mod (section 7);
+-- the caller string; the chain context (deadline, depth, hop, registry
++- the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (deadline, depth, hop, registry
+   snapshot, effects); the outbox; the granted HTTP hosts.
+@@ -1407,2 +1408,10 @@
+ The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. Under `test-net` only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
 +
-+`watane:host/env@0.1.0` has `get(name: string) -> option<string>`. On every read, check the active mod's `Env { prefix }` grant, exact name prefix, and name grammar `[A-Z_][A-Z0-9_]*`. Return no value for an excluded name. The exclusion registry contains all names consumed by app/host and passed to a Claude Code launch. Environment reads use the app process at call time; WASI environment stays empty. No value enters logs or errors. A preview uses only an explicit fixture map, empty by default, after the same checks.
++### 6.15 Environment prefix (P22)
 +
-+`watane:host/caller@0.1.0` adds `request-scope() -> option<string>`. Resolve only in an inbound provider call frame. The transport supplies the caller; the frame supplies provider and interface. Return the exact scope attached to that caller's currently approved Call consent for that provider and interface, else none. Never accept caller identity from request data. Nested calls restore the prior frame. A scope change, provider change, or withdrawal invalidates prior consent; `Grant::same_authority` alone cannot reuse it. Preview fake calls receive only the approved caller scope.
++`watane:host/env@0.1.0` defines `get: func(name: string) -> option<string>` and `names: func() -> list<string>`. On each invocation the host checks the active mod's live `Env { prefix }`; no grant reaches the W9 `not_granted` stub. A name outside the prefix, invalid, protected, or absent returns the same `none`, with no existence signal. `names` returns bytewise sorted, unique matching names only, never values. The host chooses `EnvSource::Process` for a home or `EnvSource::Fixture(BTreeMap<String,String>)` for a preview once at start; every read and inventory uses that source. `Host::set_env_fixture(BTreeMap<String,String>) -> Result<(), HostError>` is preview-only and must run before serving; home rejects it. Preview never falls back to process environment.
++
++The protected namespace is all `WATANE_*` outside the granted prefix, plus a shared registry of exact names and prefix families consumed by app/host, passed to Claude Code (including `LC_*`), or read implicitly by dependencies (including `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` and their lowercase spellings, plus `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE`). Parse-time validation refuses `WATANE_` and any prefix that intersects a protected exact name or family, except a nested `WATANE_` prefix such as `WATANE_VAULT_`; read time still excludes any protected name inside it. The registry is owned by pkg 4.2, shared with the app's filtered inventory and updated with new host environment consumers. Values never enter errors or logs; WASI environment remains empty (6.5).
++
++`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release at the unversioned Call key, if that exact scope was approved; otherwise none. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope.
+ 
 --- a/app/TECHNICAL.md
 +++ b/app/TECHNICAL.md
-@@ -3351,0 +3352,4 @@
-+
-+### S431 / P22 consent and manager
-+
-+For `Env { prefix }`, show the prefix and sorted matching environment variable names at install and in manager details, never values. Obtain names through the host's filtered inventory using the same host-owned-name exclusion as `env.get`. Withdraw Env as an ordinary grant. For a Call with a request scope, render its exact text in a labelled, escaped, inert block adjacent to that Call in both consent and manager. Label it as the mod's request to the provider and say the provider may choose whether to honour it. The Call checkbox approves or withholds scope together with Call. The approval key contains caller, complete Call provider and interface, and exact scope bytes or absence; changed scope and changed provider require new consent. Show old and proposed scope on update. Do not copy scope into a separate grant line.
+@@ -172,2 +172,3 @@
+ | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
++| environment prefix `{prefix}` | `env` | `Read environment variables whose names begin with {prefix}; also granted to {other mods}` |
+ | subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
+@@ -183,2 +184,4 @@
+ 
++- P22: `GrantKind` gains `Env`; `GrantLine.key` is `env <prefix>`. The app calls `Host::env_names(prefix: &str) -> Vec<String>` for the sorted filtered names when install consent opens and manager details render, showing names but no values. `{other mods}` names each installed mod with a granted overlapping prefix, or `no other mod` when none. `Host::env_names` uses the same source and exclusions as host 6.15.
++- P22: a Call line carries `request_scope: Option<String>` from the pinned caller release (unversioned key), not from request input. Render it in a separate labelled `dir="ltr"` block with `unicode-bidi: isolate`, escaped as text, no markup, active links, or clipping. Keep LF and TAB visible. State that the provider may choose whether to honour it. Manager details show exact approved and proposed text; the Call checkbox controls both. `pkg::same_consent` decides whether an old approval carries through plan, commit, app confirmation and configuration import. Apply `Withheld` before any carry-over. A changed scope and withheld Call remain ungranted.
+ - P16 folder: `GrantKind` gains `PickedFolder` (`picked-folder`); the plan and manager show the same sentence. `GrantLine.key` is `picked-folder`. `GrantLine.picked_folder: Option<String>` (serde default null, native app only) is the resolved path returned by `InstalledMod`, including when the grant is withdrawn but kept. The app never submits a path. No path is shown for an identity without a root.
+@@ -939,2 +942,4 @@
+                        #[serde(default)] pub short: String,    // W37: section 4, short form
++                       #[serde(default)] pub request_scope: Option<String>, // P22: only on Call; exact approved text
++                       #[serde(default)] pub env_names: Vec<String>, // P22: only on Env; filtered, no values
+                        #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub kept: bool } // S118: 6.3
+@@ -942,3 +947,3 @@
+ #[serde(rename_all = "snake_case")]
+-pub enum GrantKind { Storage, Http, Call, Subscribe }
++pub enum GrantKind { Storage, Http, Call, Subscribe, Env }
+ #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 --- a/dev/TECHNICAL.md
 +++ b/dev/TECHNICAL.md
-@@ -3434,0 +3435,4 @@
+@@ -161,3 +161,3 @@
+   test [--home <path>]
+-  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>]
++  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>] [--env-fixture <file>]
+     [--profile-manager-answer allow|deny] [--profile-access-answer allow|deny]
+@@ -1481,2 +1481,4 @@
+ P16: `serve --followed-keys-fixture <file>` takes a local UTF-8 JSON file, passes its absolute path as `--followed-keys <file>` to `watane --preview`, and starts a fixture-only `FollowedKeySource` through `Host::set_followed_keys_fixture`. The array contains `{key, location?, compromised}`; absent fixture means `[]`, not `no-app`. Bad JSON, duplicate keys or a missing file is `preview.followed_keys_fixture` before serving. The fixture file is read again on a preview restart; it is not copied into the preview home. Network grants still make real requests to declared hosts.
 +
-+### S431 / P22 preview
-+
-+`watane-dev serve --env-fixture <file>` accepts a UTF-8 JSON object from environment variable names to string values; an absent option means an empty map. Refuse duplicate or invalid names before starting the preview. Pass the validated fixture to `watane --preview` through its explicit fixture channel, never by process environment. The preview applies the Env grant and host-owned-name exclusion. A fake provider receives a caller's approved request scope from the built mod's metadata and preview Call approval; no fake option may invent or widen that approval. Report the fixture path in JSON serve output, or null when absent.
++P22: `serve --env-fixture <file>` accepts a UTF-8 JSON object of valid environment names to string values (duplicate keys and invalid names refused as `preview.env_fixture`). It passes the absolute path as `--env-fixture <file>` to `watane --preview`, which decodes it and calls `Host::set_env_fixture` before serving. Without a file the preview installs an empty fixture. The host chooses fixture source once at start, regardless of the developer process environment. Home mode refuses this option. Preview reuse compares absolute path and content hash; serve JSON reports `env_fixture` path or null. Fake provider calls use only the built caller's scope and preview-approved Call; fake configuration cannot add scope. `tests/it/scripted_preview.rs::env_fixture_only` and `::scope_approved_only` cover both.
+ 
 --- a/spec/TECHNICAL.md
 +++ b/spec/TECHNICAL.md
-@@ -553,0 +554,4 @@
-+
-+### S431 / P22 design resolution for section 9
-+
-+`spec/design/S430.md` fixes Env prefix grammar, host-owned-name exclusion, per-call provider scope binding, release v3, consent coupling, and preview fixtures. S431 applies the pkg, host, app and dev contracts in this patch and replaces section 9's “not designed yet” statement for F-VAULT-4 and F-VAULT-5 with “designed in S430; built in S431.” The section 6 Vault and gateway boundary and F-VAULT-1 to F-VAULT-5 remain authoritative.
+@@ -83,3 +83,3 @@
+ ```text
+-mod.toml        name, summary, repository, [http] hosts, [origin] release
++mod.toml        name, summary, repository, [http] hosts, [env] prefix, [request_scopes], [origin] release
+ wit/world.wit   package mods:<slug>@<version>; the exports, imports and events
+@@ -108,3 +108,4 @@
+ | import an interface of its own package | none: these are the events and collects that the mod sends |
+-| import `watane:host/caller` | none: always present |
++| import `watane:host/caller` | none: always present; `request-scope()` reads only the approved scope of the active caller |
++| import `watane:host/env` (P22), with `[env] prefix` | `Env { prefix }`; read matching non-host-owned names and values |
+ | import `watane:host/picked-folder` (P16) | `PickedFolder`; host-created empty folder for this installed mod |
+@@ -165,3 +166,8 @@
+   who: func() -> string;
+-  identity: func() -> string;  // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
++  identity: func() -> string;
++  request-scope: func() -> option<string>; // P22: current approved Call only  // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
++}
++interface env {              // P22: host 6.15
++  get: func(name: string) -> option<string>;
++  names: func() -> list<string>;
+ }
+@@ -306,5 +312,6 @@
+ - a vault or gateway mod that the participant granted, within its grants:
+-  it sees the secrets it reads and the requests and answers it carries,
++  two mods may hold the same prefix; install consent names the other mods that hold it. Each granted mod sees the secrets it reads and the requests and answers it carries,
+   and watane does not check that a provider honours a request scope
+   (F-VAULT-4); the participant chooses which ones to trust;
++- Environment names added after install may be read under an existing prefix without having appeared in install consent; the app shows the names present when consent opens and refreshes manager details. A Finder start and a terminal start may have different process environments.
+ - a fault in Wasmtime: all mods run in the host process (decision W7);
+@@ -515,5 +522,3 @@
+ 
+-- F-VAULT-1, F-VAULT-2, F-VAULT-4, F-VAULT-5: not designed yet; the
+-  slice that builds them designs the grant `Env { prefix }` and the
+-  request scope in `pkg`, `host`, `app` and `dev`.
++- F-VAULT-4 and F-VAULT-5: designed in S430 (`spec/design/S430.md`; pkg 4.2, 5.1, 7.1, 7.2; host 4.2, 6.15; app 4; dev 9); S431 builds them. F-VAULT-1 and F-VAULT-2 remain for the vault and gateway mods.
+ 
+@@ -532,7 +537,3 @@
+ refuses them on a request with `account` (the human; host 19.4 and its S64
+-test change in that slice). Left to the slice: how the provider reads the
+-scope (for example a function of `caller`), the scope's byte limit and
+-escaping in the consent view (F-APP-4), and whether `Env { prefix }` is an
+-import with a `mod.toml` table, as `[http] hosts` is (inferred), which
+-keeps the WASI context of host 6.5 empty. The environment is that of the
++test change in that slice). S430 resolves the provider read as `caller.request-scope()`, an unversioned Call key, exact scope-byte consent, a 4096-byte limit and inert escaped consent text (F-APP-4). `Env { prefix }` uses a WIT import and `[env]` table; the WASI context of host 6.5 remains empty. The environment is that of the
+ app's process: an app started from the Finder does not see variables set
