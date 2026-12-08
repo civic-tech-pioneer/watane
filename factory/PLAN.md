@@ -16,16 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S429 watane: build: maker release command and workflow (S425 build slice 4)
-Sketched 2026-12-08 ~08:40 UTC by Deputy Rock. Main line; fourth build slice of `spec/design/S425.md`. Handed out 2026-12-08 ~15:15 UTC by Deputy Scissors (S427 merged b28fd2a4, S428 7c96e034). Builder Codex, reviewer Claude (rule 3: Codex builds every slice).
-1. Without the app, `watane-dev release` dispatches the authorized workflow for an exact commit and version of a checked provider, then of its consumer; it reports the request and the public result, and resumes the same request after an interrupted deployment or tagging by exact digest (F-PUB-10, DEV-F-55, DEV-F-5).
-2. The workflow signs a consumer only once its pinned providers are public and verified; a changed package, provider or listing is refused at signing (F-PUB-10, DEV-F-55).
-3. An unauthorized caller or commit cannot reach signing; required checks bind to successful check runs on the exact commit from named GitHub apps by app id in protected controller configuration, and a plain commit status cannot satisfy them (F-PUB-10, F-AGENT-4).
-4. Prep cannot change state or poison signer inputs (`adv_S425_prep_cache_reaches_state_writer`, design table row 4), and a dispatch token cannot reach enroll, pause, take or return (S428 A1).
-5. A clean runner fetches the public release from the reported link; disablement and withdrawal work with a disposable key (F-PUB-10).
-- Touches: `dev/` (the `release` command), `dist/` (the workflow side of the writer, not the signer), the collection release controller and source repo CI workflows. Not `log/`, `pkg/`, `host/`, `app/`.
-- Constraints: the adversary runs (signing boundary); a disposable identity only; controller repo and ref are configuration (S428 ruling); no new signing API beyond dist TECHNICAL 5.2.1. S428's accepted risks are this slice's: R3.a (a tag named like the default branch matches a protected run: restrict the signing environment to branch `main`, a tag ruleset, or check `head_sha` against the protected tip) is fixed here; R3.b (any workflow_dispatch workflow can be the producing run) is bound to the release workflow here; both are recorded in dist TECHNICAL 5.2.1 (PR #492 r3 review).
-
 ### Initiative part: collective-stack / P22 (watane host surface for ST7a, the vault)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430 done (#501), build S431 then S432.
 Part, verbatim: "the host surface for ST7a: a mod can be granted the host's environment variables under a stated prefix, never a variable the host itself uses (D22, F-VAULT-5); a calling mod can state a request scope for an interface it calls, which the participant sees and grants or withholds together with the call grant, and the provider reads, for each call, the scope approved for that caller, empty when none (D23, F-VAULT-4); each shown at install and in the manager, withdrawable; a preview gets fixture variables and a fixture scope. watane treats the scope as opaque and holds no vault semantics. Requirements: F-VAULT-4, F-VAULT-5"
@@ -42,7 +32,7 @@ Sketched 2026-12-08 ~13:10 UTC by Deputy Paper; split by Deputy Scissors ~15:50 
 - Constraints: the adversary runs (a new grant on the stranger's-mod boundary: a mod reaching a host variable outside its prefix, or another caller's scope); `deputy compares` the install and manager views against the grants design. Fold in S430 r3 polish (PR #501 last review): P3.1, P3.2, P3.5 (pkg, host and app tables, spec 4 W9 stubs), P3.6, P3.7's Harness note; add the accepted-risk lines R5 and R-c to spec/TECHNICAL 6 "Not protected". Hold: nothing on host streams, call limits or durable requests.
 
 ### S432 watane: build: env fixture in watane-dev and Env in saved configurations (P22 build 2)
-Sketched 2026-12-08 ~15:50 UTC by Deputy Scissors. Hand out once S431 and S429 have merged. Builder Codex, reviewer Claude.
+Sketched 2026-12-08 ~15:50 UTC by Deputy Scissors. Hand out once S431 has merged (S429 merged 2026-12-08, #518). Builder Codex, reviewer Claude.
 1. `watane-dev` preview and `serve` take `--env-fixture`: a previewed mod reads fixture variables and a fixture scope, never the process environment (F-VAULT-4, F-VAULT-5; S430 patch, dev 9 hunk).
 2. A saved configuration that holds an approved `Env` grant saves and imports again (dist 4.1.1: 89 grants, `Env`; S430 r3 P3.3).
 - Touches: `dev/`, `dist/` (configuration codec only).
@@ -56,10 +46,6 @@ Sketched 2026-12-08 ~16:10 UTC by Deputy Scissors, from the human's O-1 answer (
 4. A component that uses component-model async (an async export, a future or a stream) is refused at load with a clear error, the engine's `component-model-async` setting chosen explicitly, not left to wasmtime's default; a test loads such a component and expects the refusal (initiative part async-first / A0, watane#513).
 - Touches: `host/` (call.rs, linker.rs, limits.rs and about five more sites), host's three documents. Not `net/` or `dist/`: their network "deadline" is unrelated. Not app, dev, pkg, install (no citation there on main 2026-12-08). Out of scope by name: dev's unit-test runner deadline (dev TECHNICAL 7, step 2: `WATANE_DEV_UNIT_SECONDS` epoch ticks and its 512 MiB limiter) is a `cargo test` harness timeout, not a call limit; leave it. "Epoch" in app and log means Unix time.
 - Constraints: the adversary runs (the Sandbox boundary changes: a mod that loops forever now holds only its own call; check what still bounds it, and that a stuck call cannot hold another mod's lock or a consent wait). Nothing new on host streams, durable requests or timers (the rest of the hold).
-
-### S434 watane: design: async first (O-2; the human's async redesign)
-Id reserved 2026-12-08 ~16:50 UTC by Deputy Scissors for the async design document, watane#523 (`spec/design/S434.md`), written by its own session, not handed out by the deputy. It was opened as S433, which collides with the fuel-and-time slice. Its merge settles O-2, which lifts the rest of the hold.
-
 
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
