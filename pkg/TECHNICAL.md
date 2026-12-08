@@ -459,16 +459,15 @@ it works when a stale copy makes `Mod::read` fail (dev 9.7.1 step 2, `publish.pr
 
 Realises: F-BUILD-5.
 
-Dev passes a staging directory with `deps.json` and `wit/deps/` in the
-layout of 4.1 to pkg. Pkg obtains each provider's WIT package from its
-verified mod folder using the 4.7 and 4.8 path and parse rules. It checks
-embedded mod dependency snapshots against the verified selected WIT,
-checks the staged world against the distribution's host WIT, and refuses
-conflicting bytes in one WIT slot. Dist establishes the verification of
-provider artifacts. Pkg owns parsing, validation and packing the staged
-folder. The dev lock is a maker file. Packages carry the materialized WIT
-and `deps.json` so the wire format, release body and installed-reader
-contract remain as in sections 6 and 7.
+Dev passes pkg a staging directory: a copy of the maker's mod without generated inputs (no
+`deps.json`, no `wit/deps/` of selected providers), and the verified provider folders. Pkg obtains
+each provider's WIT package from its verified mod folder using the 4.7 and 4.8 path and parse
+rules, checks embedded mod dependency snapshots against the verified selected WIT, and refuses
+conflicting bytes in one WIT slot. The check of the staged world against the distribution's host
+WIT is the one `Mod::read` and `pack` make on the finished stage. Dist establishes the
+verification of provider artifacts. Pkg owns parsing, validation and packing the staged folder.
+The dev lock is a maker file. Packages carry the materialized WIT and `deps.json` so the wire
+format, release body and installed-reader contract remain as in sections 6 and 7.
 
 ```rust
 pub fn materialize_inputs(stage: &Path, direct: &[(&Mod, PublisherKey)],
