@@ -358,3 +358,29 @@ fn exact_live_refuses_site_without_entries() {
     std::fs::remove_dir_all(publisher.site_dir().join("entries")).unwrap();
     assert!(reader.fetch_exact_live(reference, &link, entry, package).is_err());
 }
+
+#[test]
+fn regress_s426_tampered_cache_heals_online_like_app() {
+    let source = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let publisher = open(source.path());
+    let released = publisher.publish(fixture("1.0.0", false)).unwrap();
+    let host = TestHost::serve(&publisher.site_dir());
+    let link = Link::new(publisher.identity().unwrap(), &host.url, None).unwrap();
+    let mut options = fast_options();
+    options.listed_local = true;
+    let reader = Dist::open_keyless(cache.path(), options).unwrap();
+    let reference = &released.info.reference;
+    let entry = released.info.entry;
+    let package = &released.info.release.package;
+    reader.fetch_exact(reference, &link, entry, package, false).unwrap();
+    let path = cache.path().join("dist/packages").join(package.to_string());
+    std::fs::write(&path, b"tampered").unwrap();
+    let live = reader.fetch_exact_live(reference, &link, entry, package);
+    assert!(live.is_ok(), "require-live refused a site that serves the right bytes: {live:?}");
+    std::fs::write(&path, b"tampered").unwrap();
+    let online = reader.fetch_exact(reference, &link, entry, package, false);
+    assert!(online.is_ok(), "online fetch did not heal a tampered cache: {online:?}");
+    let want = std::fs::read(publisher.site_dir().join("packages").join(package.to_string())).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), want);
+}
