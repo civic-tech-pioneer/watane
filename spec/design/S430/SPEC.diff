@@ -1,0 +1,41 @@
+--- a/pkg/TECHNICAL.md
++++ b/pkg/TECHNICAL.md
+@@ -1250,0 +1251,8 @@
++
++### S431 / P22 additions to 4.2, 4.5, 5.1 and 7.2
++
++`mod.toml` permits `[env] prefix = "WATANE_VAULT_"` iff the world imports `watane:host/env@0.1.0`. Prefix is `[A-Z0-9]{3,}_`, at most 64 bytes. One `Env { prefix: String }` grant results. JSON is `{"kind":"env","prefix":"WATANE_VAULT_"}`, Display and optional mark `env WATANE_VAULT_`; grant order puts Env last. CBOR grant `[11, prefix: tstr]`. Import/table mismatch is `mod-toml`.
++
++`[request_scopes]` maps bytewise sorted, unique, fully versioned external `mods:` call interface names to UTF-8 strings of 1..=4096 bytes; at most 16 entries and 16 KiB total. LF and TAB are allowed; other controls are refused. Each key must match exactly one call import. No scope is an absent entry. `Mod::request_scopes()` exposes the checked map.
++
++Release version 3 is version 2's fields followed by `request_scopes: [* [interface: tstr, scope: tstr]]`, sorted. `optional_grants` may be empty in v3. Only version 3 may carry Env or scopes; v1/v2 decode with empty scopes and encode unchanged. The release scope map must match the package's checked map. `Release::request_scopes` is the same sorted map. No scope text is part of `Grant::Call`; host approval compares the scope as well as the grant.
+--- a/host/TECHNICAL.md
++++ b/host/TECHNICAL.md
+@@ -4709,0 +4710,6 @@
++
++### S431 / P22 host contract
++
++`watane:host/env@0.1.0` has `get(name: string) -> option<string>`. On every read, check the active mod's `Env { prefix }` grant, exact name prefix, and name grammar `[A-Z_][A-Z0-9_]*`. Return no value for an excluded name. The exclusion registry contains all names consumed by app/host and passed to a Claude Code launch. Environment reads use the app process at call time; WASI environment stays empty. No value enters logs or errors. A preview uses only an explicit fixture map, empty by default, after the same checks.
++
++`watane:host/caller@0.1.0` adds `request-scope() -> option<string>`. Resolve only in an inbound provider call frame. The transport supplies the caller; the frame supplies provider and interface. Return the exact scope attached to that caller's currently approved Call consent for that provider and interface, else none. Never accept caller identity from request data. Nested calls restore the prior frame. A scope change, provider change, or withdrawal invalidates prior consent; `Grant::same_authority` alone cannot reuse it. Preview fake calls receive only the approved caller scope.
+--- a/app/TECHNICAL.md
++++ b/app/TECHNICAL.md
+@@ -3351,0 +3352,4 @@
++
++### S431 / P22 consent and manager
++
++For `Env { prefix }`, show the prefix and sorted matching environment variable names at install and in manager details, never values. Obtain names through the host's filtered inventory using the same host-owned-name exclusion as `env.get`. Withdraw Env as an ordinary grant. For a Call with a request scope, render its exact text in a labelled, escaped, inert block adjacent to that Call in both consent and manager. Label it as the mod's request to the provider and say the provider may choose whether to honour it. The Call checkbox approves or withholds scope together with Call. The approval key contains caller, complete Call provider and interface, and exact scope bytes or absence; changed scope and changed provider require new consent. Show old and proposed scope on update. Do not copy scope into a separate grant line.
+--- a/dev/TECHNICAL.md
++++ b/dev/TECHNICAL.md
+@@ -3434,0 +3435,4 @@
++
++### S431 / P22 preview
++
++`watane-dev serve --env-fixture <file>` accepts a UTF-8 JSON object from environment variable names to string values; an absent option means an empty map. Refuse duplicate or invalid names before starting the preview. Pass the validated fixture to `watane --preview` through its explicit fixture channel, never by process environment. The preview applies the Env grant and host-owned-name exclusion. A fake provider receives a caller's approved request scope from the built mod's metadata and preview Call approval; no fake option may invent or widen that approval. Report the fixture path in JSON serve output, or null when absent.
+--- a/spec/TECHNICAL.md
++++ b/spec/TECHNICAL.md
+@@ -553,0 +554,4 @@
++
++### S431 / P22 design resolution for section 9
++
++`spec/design/S430.md` fixes Env prefix grammar, host-owned-name exclusion, per-call provider scope binding, release v3, consent coupling, and preview fixtures. S431 applies the pkg, host, app and dev contracts in this patch and replaces section 9's “not designed yet” statement for F-VAULT-4 and F-VAULT-5 with “designed in S430; built in S431.” The section 6 Vault and gateway boundary and F-VAULT-1 to F-VAULT-5 remain authoritative.
