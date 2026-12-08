@@ -22,6 +22,7 @@ struct ProviderPin {
 
 struct LivePreflight {
     pins: Vec<ProviderPin>,
+    own: PublisherKey,
 }
 type ProviderIdentity = (PublisherKey, Slug);
 type VerifiedPin = (ReleaseRef, Link, EntryId, PackageId);
@@ -29,6 +30,7 @@ fn select_provider_pins(
     wanted: &std::collections::BTreeSet<ProviderIdentity>,
     pins: &[ProviderPin],
     own_listings: &[Link],
+    own: &PublisherKey,
 ) -> Result<Vec<VerifiedPin>, SignError> {
     if wanted.len() != pins.len() {
         return Err(SignError::Preflight("provider pin count differs".into()));
@@ -55,7 +57,7 @@ fn select_provider_pins(
         let identity = (reference.publisher.clone(), reference.slug.clone());
         if !wanted.contains(&identity)
             || !seen.insert(identity)
-            || !own_listings.iter().any(|listed| listed == &link)
+            || (reference.publisher != *own && !own_listings.iter().any(|listed| listed == &link))
         {
             return Err(SignError::Preflight(
                 "provider has no matching live own listing".into(),
@@ -80,15 +82,23 @@ impl ReleasePreflight for LivePreflight {
             })
             .collect();
         if self.pins.is_empty() {
-            return select_provider_pins(&wanted, &[], &[]).map(|_| ());
+            return select_provider_pins(&wanted, &[], &[], &self.own).map(|_| ());
         }
         let home = tempfile::tempdir().map_err(|e| SignError::Preflight(e.to_string()))?;
         let dist = Dist::open_keyless(home.path(), Options::default())
             .map_err(|e| SignError::Preflight(e.to_string()))?;
-        let own_listings = watane_dist::live_listings_for_signing(own_history)
-            .map_err(|e| SignError::Preflight(e.to_string()))?;
+        let own_listings = if self.pins.iter().any(|pin| {
+            pin.reference
+                .parse::<ReleaseRef>()
+                .is_ok_and(|r| r.publisher != self.own)
+        }) {
+            watane_dist::live_listings_for_signing(own_history)
+                .map_err(|e| SignError::Preflight(e.to_string()))?
+        } else {
+            vec![]
+        };
         for (reference, link, entry, package) in
-            select_provider_pins(&wanted, &self.pins, &own_listings)?
+            select_provider_pins(&wanted, &self.pins, &own_listings, &self.own)?
         {
             dist.fetch_exact_live(&reference, &link, entry, &package)
                 .map_err(|e| SignError::Preflight(e.to_string()))?;
@@ -105,6 +115,7 @@ struct GithubProvenance {
     workflow_sha: String,
     default_branch: String,
     workflow_id: u64,
+    dispatch_actor_ids: Vec<u64>,
 }
 fn reserved_artifact_run_matches(reservation: &PendingRelease, artifact_run_id: u64) -> bool {
     artifact_run_id == reservation.run_id
@@ -180,6 +191,12 @@ fn signer_run_matches(
         || run["head_branch"].as_str() != Some(&context.default_branch)
         || run["event"].as_str() != Some("workflow_dispatch")
         || run["workflow_id"].as_u64() != Some(context.workflow_id)
+        || !run["actor"]["id"]
+            .as_u64()
+            .is_some_and(|id| context.dispatch_actor_ids.contains(&id))
+        || !run["triggering_actor"]["id"]
+            .as_u64()
+            .is_some_and(|id| context.dispatch_actor_ids.contains(&id))
     {
         return Err(SignError::Provenance(
             "run attempt or protected workflow commit differs".into(),
@@ -232,20 +249,53 @@ impl ArtifactProvenance for GithubProvenance {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RequiredCheck {
+    name: String,
+    app_id: u64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AllowedSource {
     source_repo: String,
     mod_path: String,
     protected_branch: String,
+    required_checks: Vec<RequiredCheck>,
+    dispatch_actor_ids: Vec<u64>,
 }
-fn allowed_source_branch<'a>(
+fn allowed_source<'a>(
     allowed: &'a [AllowedSource],
     pending: &PendingRelease,
-) -> Result<&'a str, String> {
+) -> Result<&'a AllowedSource, String> {
     allowed
         .iter()
         .find(|a| a.source_repo == pending.source_repo && a.mod_path == pending.mod_path)
-        .map(|a| a.protected_branch.as_str())
         .ok_or("source and mod are not protected allowlist entries".into())
+}
+
+fn required_checks_pass(
+    checks: &[RequiredCheck],
+    runs: &[serde_json::Value],
+    sha: &str,
+) -> Result<(), String> {
+    if checks.is_empty() || checks.iter().any(|c| c.name.is_empty() || c.app_id == 0) {
+        return Err("protected source has no valid required check-run policy".into());
+    }
+    for check in checks {
+        if !runs.iter().any(|run| {
+            run["name"].as_str() == Some(&check.name)
+                && run["app"]["id"].as_u64() == Some(check.app_id)
+                && run["head_sha"].as_str() == Some(sha)
+                && run["status"].as_str() == Some("completed")
+                && run["conclusion"].as_str() == Some("success")
+        }) {
+            return Err(format!(
+                "required check run {} from app {} is missing on exact commit",
+                check.name, check.app_id
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn github_get_json(url: &str, token: &str) -> Result<serde_json::Value, String> {
@@ -337,7 +387,7 @@ fn protected_source_check(
     workflow_sha: &str,
     token: &str,
     pending: &PendingRelease,
-) -> Result<(), String> {
+) -> Result<Vec<u64>, String> {
     let component = |s: &str| {
         !s.is_empty()
             && s.bytes()
@@ -366,7 +416,11 @@ fn protected_source_check(
     );
     let content = github_get_json(&config_url, token)?;
     let allowed = parse_allowlist_content(&content)?;
-    let protected_branch = allowed_source_branch(&allowed, pending)?;
+    let source = allowed_source(&allowed, pending)?;
+    if source.dispatch_actor_ids.is_empty() || source.dispatch_actor_ids.contains(&0) {
+        return Err("protected source has no valid dispatch actors".into());
+    }
+    let protected_branch = &source.protected_branch;
     if !protected_branch
         .split('/')
         .all(|part| component(part) && part != "." && part != "..")
@@ -389,7 +443,21 @@ fn protected_source_check(
     );
     let comparison = github_get_json(&compare_url, token)?;
     require_commit_ancestor(&comparison)?;
-    Ok(())
+    let checks = github_get_json(
+        &format!(
+            "https://api.github.com/repos/{}/commits/{}/check-runs?per_page=100&filter=latest",
+            pending.source_repo, pending.source_commit
+        ),
+        token,
+    )?;
+    if checks["total_count"].as_u64().unwrap_or(u64::MAX) > 100 {
+        return Err("required check-run result exceeds one bounded page".into());
+    }
+    let runs = checks["check_runs"]
+        .as_array()
+        .ok_or("GitHub check runs missing")?;
+    required_checks_pass(&source.required_checks, runs, &pending.source_commit)?;
+    Ok(source.dispatch_actor_ids.clone())
 }
 fn parse_allowlist_content(content: &serde_json::Value) -> Result<Vec<AllowedSource>, String> {
     if content["encoding"] != "base64" {
@@ -559,7 +627,7 @@ fn run() -> Result<(), String> {
         .pending
         .as_ref()
         .ok_or("no protected release reservation")?;
-    protected_source_check(repo, &workflow_sha, &token, pending)?;
+    let dispatch_actor_ids = protected_source_check(repo, &workflow_sha, &token, pending)?;
     watane_dist::check_site_prefix(&state, &history).map_err(|e| e.to_string())?;
     let artifact_package =
         verified_artifact_package(Path::new(&args[5]), &pending.artifact_digest)?;
@@ -582,7 +650,13 @@ fn run() -> Result<(), String> {
                 "invalid release identity encoding".into(),
             ))
         },
-        &LivePreflight { pins },
+        &LivePreflight {
+            pins,
+            own: state
+                .channel
+                .parse()
+                .map_err(|_| "invalid own publisher key")?,
+        },
         &GithubProvenance {
             token: token.clone(),
             repo: repo.into(),
@@ -591,6 +665,7 @@ fn run() -> Result<(), String> {
             workflow_sha,
             default_branch,
             workflow_id,
+            dispatch_actor_ids,
         },
     )
     .map_err(|e| e.to_string())?;
@@ -662,9 +737,12 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let m = package.unpack(&tmp.path().join("mod")).unwrap();
         let release = Release::new(&m, &package).unwrap();
-        LivePreflight { pins: vec![] }
-            .verify(&release, &[])
-            .unwrap();
+        LivePreflight {
+            pins: vec![],
+            own: PublisherKey::from_bytes([0; 32]),
+        }
+        .verify(&release, &[])
+        .unwrap();
     }
     #[test]
     fn reserved_artifact_can_be_signed_by_a_later_protected_run() {
@@ -710,9 +788,11 @@ mod tests {
             workflow_sha: "a".repeat(40),
             default_branch: "main".into(),
             workflow_id: 7,
+            dispatch_actor_ids: vec![42],
         };
         let original = serde_json::json!({"id":101,"run_attempt":2,"head_sha":context.workflow_sha,
-            "head_repository":{"full_name":context.repo},"head_branch":"main","event":"workflow_dispatch","workflow_id":7});
+            "head_repository":{"full_name":context.repo},"head_branch":"main","event":"workflow_dispatch","workflow_id":7,
+            "actor":{"id":42},"triggering_actor":{"id":42}});
         signer_run_matches(&context, &original).unwrap();
         for (path, value) in [
             ("id", serde_json::json!(100)),
@@ -721,6 +801,8 @@ mod tests {
             ("head_branch", serde_json::json!("pr")),
             ("event", serde_json::json!("repository_dispatch")),
             ("workflow_id", serde_json::json!(8)),
+            ("actor", serde_json::json!({"id":43})),
+            ("triggering_actor", serde_json::json!({"id":43})),
         ] {
             let mut changed = original.clone();
             changed[path] = value;
@@ -767,13 +849,21 @@ mod tests {
             source_repo: "o/source".into(),
             mod_path: ".".into(),
             protected_branch: "release/v1".into(),
+            required_checks: vec![RequiredCheck {
+                name: "test".into(),
+                app_id: 42,
+            }],
+            dispatch_actor_ids: vec![42],
         }];
-        assert_eq!(allowed_source_branch(&allowed, &r).unwrap(), "release/v1");
+        assert_eq!(
+            allowed_source(&allowed, &r).unwrap().protected_branch,
+            "release/v1"
+        );
         let mut wrong = r;
         wrong.mod_path = "other".into();
-        allowed_source_branch(&allowed, &wrong).unwrap_err();
+        allowed_source(&allowed, &wrong).err().unwrap();
         let body = base64::engine::general_purpose::STANDARD
-            .encode(br#"[{"source_repo":"o/source","mod_path":".","protected_branch":"main"}]"#);
+            .encode(br#"[{"source_repo":"o/source","mod_path":".","protected_branch":"main","required_checks":[{"name":"test","app_id":42}],"dispatch_actor_ids":[42]}]"#);
         let content = serde_json::json!({"encoding":"base64","content":body});
         assert_eq!(parse_allowlist_content(&content).unwrap().len(), 1);
         let mut bad = content.clone();
@@ -785,6 +875,33 @@ mod tests {
         bad = content;
         bad["content"] = serde_json::json!(base64::engine::general_purpose::STANDARD.encode(b"{}"));
         parse_allowlist_content(&bad).err().unwrap();
+    }
+    #[test]
+    fn s429_required_check_runs_bind_name_app_sha_and_success() {
+        let checks = [RequiredCheck {
+            name: "test (ubuntu-latest)".into(),
+            app_id: 42,
+        }];
+        let sha = "a".repeat(40);
+        let run = serde_json::json!({"name":"test (ubuntu-latest)","app":{"id":42},"head_sha":sha,"status":"completed","conclusion":"success"});
+        required_checks_pass(&checks, std::slice::from_ref(&run), &sha).unwrap();
+        for (path, changed) in [
+            ("name", serde_json::json!("other")),
+            ("head_sha", serde_json::json!("b".repeat(40))),
+            ("status", serde_json::json!("queued")),
+            ("conclusion", serde_json::json!("failure")),
+        ] {
+            let mut wrong = run.clone();
+            wrong[path] = changed;
+            required_checks_pass(&checks, &[wrong], &sha).unwrap_err();
+        }
+        let mut wrong_app = run.clone();
+        wrong_app["app"]["id"] = serde_json::json!(43);
+        required_checks_pass(&checks, &[wrong_app], &sha).unwrap_err();
+        let plain_status =
+            serde_json::json!({"context":"test (ubuntu-latest)","state":"success","sha":sha});
+        required_checks_pass(&checks, &[plain_status], &sha).unwrap_err();
+        required_checks_pass(&[], &[run], &sha).unwrap_err();
     }
     #[test]
     fn provider_pins_refuse_missing_duplicate_and_unlisted() {
@@ -806,16 +923,18 @@ mod tests {
             package: PackageId::from_bytes([0; 32]).to_string(),
         };
         let wanted = std::collections::BTreeSet::from([(publisher.clone(), slug.clone())]);
-        select_provider_pins(&wanted, &[], &[]).unwrap_err();
-        select_provider_pins(&wanted, std::slice::from_ref(&pin), &[]).unwrap_err();
+        let foreign = PublisherKey::from_bytes([1; 32]);
+        select_provider_pins(&wanted, &[], &[], &foreign).unwrap_err();
+        select_provider_pins(&wanted, std::slice::from_ref(&pin), &[], &foreign).unwrap_err();
         select_provider_pins(
             &wanted,
             std::slice::from_ref(&pin),
             std::slice::from_ref(&link),
+            &foreign,
         )
         .unwrap();
         let two = std::collections::BTreeSet::from([(publisher.clone(), slug), (publisher, other)]);
-        select_provider_pins(&two, &[pin.clone(), pin], &[link]).unwrap_err();
+        select_provider_pins(&two, &[pin.clone(), pin], &[link], &foreign).unwrap_err();
     }
     #[test]
     fn bounded_json_refuses_bad_status_and_oversize() {

@@ -19,6 +19,8 @@ pub enum Code {
     DepsUnavailable,
     DepsVerificationRefused,
     PublishProviderUnlisted,
+    ReleaseTarget,
+    ReleaseDenied,
     UsageArgs,
     UsageNotAMod,
     UsageSlug,
@@ -84,6 +86,8 @@ impl Code {
             Self::DepsUnavailable => "deps.unavailable",
             Self::DepsVerificationRefused => "deps.verification_refused",
             Self::PublishProviderUnlisted => "publish.provider_unlisted",
+            Self::ReleaseTarget => "release.target",
+            Self::ReleaseDenied => "release.denied",
             Self::UsageArgs => "usage.args",
             Self::UsageNotAMod => "usage.not_a_mod",
             Self::UsageSlug => "usage.slug",
@@ -148,6 +152,7 @@ impl Code {
             | Self::PublishForkUnavailable
             | Self::TestUncovered => Class::Warning,
             Self::UsageNoSource
+            | Self::ReleaseTarget
             | Self::UsageArgs
             | Self::UsageNotAMod
             | Self::UsageSlug
@@ -186,6 +191,7 @@ impl Code {
             | Self::BuildReadsOutside
             | Self::BuildImports => Class::Mod,
             Self::DepsVerificationRefused
+            | Self::ReleaseDenied
             | Self::HostDeclined
             | Self::HostRefused
             | Self::HostFailed
@@ -505,6 +511,7 @@ mod tests {
             | Code::EnvDepsCacheLocked
             | Code::DepsUnavailable
             | Code::DepsVerificationRefused => None,
+            Code::ReleaseTarget | Code::ReleaseDenied => None,
         }
     }
     /// Every code, listed once: the match the macro makes from the same list has no wildcard,
@@ -532,6 +539,8 @@ mod tests {
         DepsUnavailable,
         DepsVerificationRefused,
         PublishProviderUnlisted,
+        ReleaseTarget,
+        ReleaseDenied,
         UsageArgs,
         UsageNotAMod,
         UsageSlug,

@@ -1,0 +1,11 @@
+name: Watane control admission
+on:
+  push:
+    branches: [watane-release-control]
+permissions: {contents: read}
+jobs:
+  admit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record control event without credentials
+        run: test "$GITHUB_REF" = refs/heads/watane-release-control
