@@ -824,3 +824,192 @@ fn serve_stop_of_a_managed_project_stops_the_preview_of_its_stage() {
     assert!(!preview.exists(), "{v}");
     assert_eq!(v["dir"], p.dir.to_str().unwrap());
 }
+
+// S427-3: `deps update --watane`.
+
+const OLD_DIGEST: &str = "1111111111111111111111111111111111111111111111111111111111111111";
+
+/// The project's lock with the platform pin of an older distribution.
+fn old_pin(p: &Project, version: &str, digest: &str) -> String {
+    let mut lock = p.lock(&[0], &[0]);
+    lock["watane"] = json!({"version": version, "host_wit_sha256": digest});
+    p.write_lock(&lock);
+    fs::read_to_string(p.dir.join("watane.lock")).unwrap()
+}
+fn running() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}
+fn update(p: &Project, version: &str) -> (i32, Value) {
+    p.run(&["deps", "update", "--watane", version, "--json"], None)
+}
+fn lock_of(p: &Project) -> Value {
+    serde_json::from_slice(&fs::read(p.dir.join("watane.lock")).unwrap()).unwrap()
+}
+fn keep_wit(p: &Project, text: &str) -> String {
+    let digest: String = Sha256::digest(text.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let folder = p.cache.join("host-wit");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(format!("{digest}.wit")), text).unwrap();
+    digest
+}
+
+#[test]
+fn update_ac1_moves_the_platform_pin_and_nothing_else() {
+    let p = simple();
+    old_pin(&p, "0.0.1", OLD_DIGEST);
+    let (status, v) = update(&p, running());
+    assert_eq!(status, 0, "{v}");
+    let mut expected = p.lock(&[0], &[0]);
+    expected["watane"] = json!({"version": running(), "host_wit_sha256": host_wit_digest()});
+    assert_eq!(lock_of(&p), expected);
+    let text = fs::read_to_string(p.dir.join("watane.lock")).unwrap();
+    assert!(
+        text.starts_with("{\n  \"format\": 1,\n  \"watane\": {\n    \"version\": ")
+            && text.ends_with("}\n"),
+        "{text}"
+    );
+    let c = &v["result"]["changes"]["watane"];
+    assert_eq!(c["changed"], true);
+    assert_eq!(c["old"]["version"], "0.0.1");
+    assert_eq!(c["old"]["host_wit_sha256"], OLD_DIGEST);
+    assert_eq!(c["new"]["version"], running());
+    assert_eq!(c["new"]["host_wit_sha256"], host_wit_digest());
+    assert_eq!(v["result"]["watane"]["host_wit_sha256"], host_wit_digest());
+    assert_eq!(v["result"]["providers"], json!([p.record(0)]));
+    assert_eq!(p.count(), 0);
+}
+
+#[test]
+fn update_ac2_another_version_is_a_setup_block_and_no_write() {
+    let p = simple();
+    let before = old_pin(&p, "0.0.1", OLD_DIGEST);
+    let (status, v) = update(&p, "9.9.9");
+    assert_eq!((status, code(&v)), (3, "env.deps_platform"), "{v}");
+    let fix = v["errors"][0]["fix"].as_str().unwrap();
+    assert!(fix.contains("v=9.9.9"), "{fix}");
+    let last = fix.lines().last().unwrap();
+    assert!(
+        last.ends_with(&format!(
+            "deps update --watane 9.9.9 --dir {}",
+            p.dir.display()
+        )),
+        "{last}"
+    );
+    assert_eq!(
+        fs::read_to_string(p.dir.join("watane.lock")).unwrap(),
+        before
+    );
+    let (status, v) = update(&p, "9;rm");
+    assert_eq!(status, 2, "{v}");
+}
+
+#[test]
+fn update_ac3_a_verified_old_host_wit_gives_a_declaration_diff() {
+    let p = simple();
+    let old = format!(
+        "{}\ninterface gone {{\n  old: func();\n}}\n",
+        watane_host::HOST_WIT.replace("delete: func(key: string);", "delete: func(key: u8);")
+    );
+    let digest = keep_wit(&p, &old);
+    old_pin(&p, "0.0.1", &digest);
+    let (status, v) = update(&p, running());
+    assert_eq!(status, 0, "{v}");
+    let c = &v["result"]["changes"]["watane"];
+    assert_eq!(c["old"]["wit"], "present");
+    let d = &c["declarations"];
+    assert_eq!(d["added"], json!([]));
+    assert_eq!(d["removed"], json!(["gone.old", "interface gone"]));
+    assert_eq!(d["changed"][0]["name"], "state.delete");
+    assert_eq!(d["changed"][0]["old"], "delete: func(key: u8);");
+    assert_eq!(d["changed"][0]["new"], "delete: func(key: string);");
+    assert_eq!(d["changed"].as_array().unwrap().len(), 1);
+    // A file whose hash differs is ignored as absent.
+    let p = simple();
+    let digest = keep_wit(&p, &old);
+    fs::write(
+        p.cache.join("host-wit").join(format!("{digest}.wit")),
+        "tampered",
+    )
+    .unwrap();
+    old_pin(&p, "0.0.1", &digest);
+    let (status, v) = update(&p, running());
+    assert_eq!(status, 0, "{v}");
+    assert_eq!(v["result"]["changes"]["watane"]["old"]["wit"], "absent");
+}
+
+#[test]
+fn update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations() {
+    let p = simple();
+    old_pin(&p, "0.0.1", OLD_DIGEST);
+    assert!(!p.cache.join("host-wit").exists());
+    let (status, v) = update(&p, running());
+    assert_eq!(status, 0, "{v}");
+    let c = &v["result"]["changes"]["watane"];
+    assert_eq!(c["declarations"], Value::Null);
+    assert_eq!(c["old"]["wit"], "absent");
+    let listed = c["new"]["declarations"].as_array().unwrap();
+    assert!(listed.contains(&json!("interface state")), "{c}");
+    assert!(listed.contains(&json!("state.get")), "{c}");
+    assert_eq!(lock_of(&p)["watane"]["version"], running());
+    assert!(
+        p.cache
+            .join("host-wit")
+            .join(format!("{}.wit", host_wit_digest()))
+            .is_file()
+    );
+}
+
+#[test]
+fn update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op() {
+    let p = simple();
+    let before = old_pin(&p, running(), OLD_DIGEST);
+    let (status, v) = update(&p, running());
+    assert_eq!((status, code(&v)), (3, "env.deps_platform"), "{v}");
+    let message = v["errors"][0]["message"].as_str().unwrap();
+    assert!(message.contains(OLD_DIGEST) && message.contains(&host_wit_digest()));
+    assert_eq!(
+        fs::read_to_string(p.dir.join("watane.lock")).unwrap(),
+        before
+    );
+    let before = old_pin(&p, running(), &host_wit_digest());
+    let (status, v) = update(&p, running());
+    assert_eq!(status, 0, "{v}");
+    assert_eq!(v["result"]["changes"]["watane"]["changed"], false);
+    assert_eq!(
+        fs::read_to_string(p.dir.join("watane.lock")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn update_ac7_sync_offline_and_test_pass_after_the_update() {
+    let p = simple();
+    p.warm(0);
+    old_pin(&p, "0.0.1", OLD_DIGEST);
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!((status, code(&v)), (3, "env.deps_platform"), "{v}");
+    let before = p.count();
+    let (status, v) = p.run(
+        &[
+            "deps",
+            "update",
+            "--watane",
+            running(),
+            "--offline",
+            "--json",
+        ],
+        None,
+    );
+    assert_eq!(status, 0, "{v}");
+    for args in [
+        vec!["deps", "sync", "--offline", "--json"],
+        vec!["test", "--json"],
+    ] {
+        let (status, v) = p.run(&args, None);
+        assert_eq!(status, 0, "{v}");
+    }
+    assert_eq!(p.count(), before);
+}

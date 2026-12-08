@@ -159,7 +159,6 @@ pub(crate) fn read_lock(dir: &Path) -> Result<Option<Lock>, Problem> {
 }
 
 /// Writes the lock as canonical sorted JSON through a temporary file and a rename.
-#[allow(dead_code, reason = "used by deps update (S427-3)")]
 pub(crate) fn write_lock(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     let mut lock = lock.clone();
     lock.direct.sort_by_key(ToString::to_string);
@@ -168,7 +167,10 @@ pub(crate) fn write_lock(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     text.push('\n');
     let path = lock_path(dir);
     let temp = dir.join(format!(".{LOCK}.{}.tmp", std::process::id()));
-    fs::write(&temp, text).map_err(Problem::internal)?;
+    fs::write(&temp, text).map_err(|e| {
+        let _ = fs::remove_file(&temp);
+        Problem::internal(e)
+    })?;
     fs::rename(&temp, &path).map_err(|e| {
         let _ = fs::remove_file(&temp);
         Problem::internal(e)
@@ -200,23 +202,28 @@ pub(crate) fn platform(dir: &Path, lock: &Lock, retry: &str) -> Result<(), Probl
     if lock.watane.version == version && lock.watane.host_wit_sha256 == digest {
         return Ok(());
     }
+    Err(setup_problem(
+        dir,
+        format!(
+            "watane-dev {version} supplies host WIT sha256 {digest}, expected watane-dev {} with host WIT sha256 {}",
+            lock.watane.version, lock.watane.host_wit_sha256
+        ),
+        &lock.watane.version,
+        retry,
+    ))
+}
+
+// `env.deps_platform` whose fix is the setup block for `required`, ending in `retry`.
+fn setup_problem(dir: &Path, message: String, required: &str, retry: &str) -> Problem {
     let block = if cfg!(target_os = "macos") {
         MAC_SETUP
     } else {
         LINUX_SETUP
     };
-    let fix = block
-        .replace("@V@", &lock.watane.version)
-        .replace("@RETRY@", retry);
-    Err(Problem::new(
-        Code::EnvDepsPlatform,
-        format!(
-            "watane-dev {version} supplies host WIT sha256 {digest}, expected watane-dev {} with host WIT sha256 {}",
-            lock.watane.version, lock.watane.host_wit_sha256
-        ),
-    )
-    .at(lock_path(dir).to_string_lossy(), None, None)
-    .fix(fix))
+    let fix = block.replace("@V@", required).replace("@RETRY@", retry);
+    Problem::new(Code::EnvDepsPlatform, message)
+        .at(lock_path(dir).to_string_lossy(), None, None)
+        .fix(fix)
 }
 
 /// A provider after the helper verified it.
@@ -452,6 +459,7 @@ pub(crate) fn prepare(
         lock,
         &format!("deps sync --dir {}", crate::cli::quote(dir)),
     )?;
+    keep_host_wit(env)?;
     if offline {
         let packages = env.release_inputs().join("dist/packages");
         for record in &lock.providers {
@@ -514,6 +522,150 @@ pub(crate) fn prepare(
             .collect(),
     })
 }
+/// Keeps the host WIT that this dev stages at `<cache>/host-wit/<sha256>.wit` (temp file and
+/// rename), so a later update can show a declaration diff against it (10.3.1).
+fn keep_host_wit(env: &Env) -> Result<(), Problem> {
+    let folder = env.cache.join("host-wit");
+    fs::create_dir_all(&folder).map_err(Problem::internal)?;
+    let path = folder.join(format!("{}.wit", host_wit_sha256()));
+    if fs::read(&path).is_ok_and(|b| b == watane_host::HOST_WIT.as_bytes()) {
+        return Ok(());
+    }
+    let temp = folder.join(format!(".{}.tmp", std::process::id()));
+    fs::write(&temp, watane_host::HOST_WIT).map_err(Problem::internal)?;
+    fs::rename(&temp, &path).map_err(|e| {
+        let _ = fs::remove_file(&temp);
+        Problem::internal(e)
+    })
+}
+
+// The declarations of a host WIT by name: `interface <name>`, and each line of an interface
+// by its leading name (`<interface>.<function>`, `<interface>.record <name>`), line-level.
+fn declarations(wit: &str) -> BTreeMap<String, String> {
+    let mut found = BTreeMap::new();
+    let mut current = String::new();
+    for line in wit.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with("//") || line.starts_with("package ") {
+            continue;
+        }
+        if let Some(name) = line
+            .strip_prefix("interface ")
+            .and_then(|r| r.strip_suffix('{'))
+        {
+            current = name.trim().to_string();
+            found.insert(format!("interface {current}"), line.to_string());
+        } else if line == "}" {
+            current.clear();
+        } else if !current.is_empty() {
+            let kind = ["record", "enum", "variant", "flags", "resource", "type"];
+            let name = match line.split_once(": func") {
+                Some((name, _)) => name.to_string(),
+                None if kind.iter().any(|k| line.starts_with(&format!("{k} "))) => line
+                    .split_whitespace()
+                    .take(2)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                // A continuation line or a `use`: part of another declaration.
+                None => continue,
+            };
+            found.insert(format!("{current}.{name}"), line.to_string());
+        }
+    }
+    found
+}
+
+fn diff_declarations(old: &str, new: &str) -> serde_json::Value {
+    let (old, new) = (declarations(old), declarations(new));
+    let added: Vec<_> = new.keys().filter(|k| !old.contains_key(*k)).collect();
+    let removed: Vec<_> = old.keys().filter(|k| !new.contains_key(*k)).collect();
+    let changed: Vec<_> = old
+        .iter()
+        .filter(|(k, v)| new.get(*k).is_some_and(|n| n != *v))
+        .map(|(k, v)| serde_json::json!({"name": k, "old": v, "new": new[k]}))
+        .collect();
+    serde_json::json!({"added": added, "removed": removed, "changed": changed})
+}
+
+/// `deps update --watane <version>`: moves the platform pin to the running dev (10.3.1). No
+/// network read happens, with or without `--offline`.
+pub(crate) fn update_watane(dir: &Path, version: &str) -> Result<serde_json::Value, Problem> {
+    let Some(mut lock) = read_lock(dir)? else {
+        return Err(Problem::new(
+            Code::UsageArgs,
+            format!(
+                "{} has no {LOCK}: deps update needs a release-managed project",
+                dir.display()
+            ),
+        )
+        .fix(format!(
+            "Commit a {LOCK} in the mod folder (format 1, TECHNICAL 10.3.1)"
+        )));
+    };
+    let running = env!("CARGO_PKG_VERSION");
+    if version != running {
+        return Err(setup_problem(
+            dir,
+            format!("watane-dev {running}, expected watane-dev {version}"),
+            version,
+            &format!(
+                "deps update --watane {version} --dir {}",
+                crate::cli::quote(dir)
+            ),
+        ));
+    }
+    let env = Env::from_process()?;
+    let digest = host_wit_sha256();
+    let old = lock.watane.clone();
+    let unchanged = old.version == running;
+    if unchanged {
+        // The same version with another digest is refused with no rewrite.
+        platform(dir, &lock, &format!("deps update --watane {version}"))?;
+    }
+    let old_text = fs::read(
+        env.cache
+            .join("host-wit")
+            .join(format!("{}.wit", old.host_wit_sha256)),
+    )
+    .ok()
+    .filter(|bytes| format!("{:x}", Sha256::digest(bytes)) == old.host_wit_sha256)
+    .and_then(|bytes| String::from_utf8(bytes).ok());
+    keep_host_wit(&env)?;
+    let new = Platform {
+        version: running.to_string(),
+        host_wit_sha256: digest,
+    };
+    let (declarations, listed) = match (&old_text, unchanged) {
+        (_, true) => (None, None),
+        (Some(text), false) => (Some(diff_declarations(text, watane_host::HOST_WIT)), None),
+        (None, false) => (
+            None,
+            Some(
+                declarations(watane_host::HOST_WIT)
+                    .into_keys()
+                    .collect::<Vec<_>>(),
+            ),
+        ),
+    };
+    if !unchanged {
+        lock.watane = new.clone();
+        write_lock(dir, &lock)?;
+    }
+    Ok(serde_json::json!({
+        "lock": lock_path(dir),
+        "watane": new,
+        "providers": lock.providers,
+        "channels": [],
+        "changes": {"watane": {
+            "changed": !unchanged,
+            "old": {"version": old.version, "host_wit_sha256": old.host_wit_sha256,
+                    "wit": if old_text.is_some() { "present" } else { "absent" }},
+            "new": {"version": new.version, "host_wit_sha256": new.host_wit_sha256,
+                    "declarations": listed},
+            "declarations": declarations,
+        }},
+    }))
+}
+
 /// A stage that is held (file lock) until it is dropped.
 #[derive(Debug)]
 pub(crate) struct Staged {
@@ -957,6 +1109,18 @@ mod tests {
             1,
             "no temporary file stays"
         );
+    }
+    #[test]
+    fn update_ac6_a_failed_write_leaves_the_old_lock() {
+        let t = tempfile::tempdir().unwrap();
+        let mut lock: Lock = serde_json::from_value(good()).unwrap();
+        write_lock(t.path(), &lock).unwrap();
+        let before = fs::read(t.path().join(LOCK)).unwrap();
+        // The temporary name is taken by a folder: the write fails before the rename.
+        fs::create_dir(t.path().join(format!(".{LOCK}.{}.tmp", std::process::id()))).unwrap();
+        lock.watane.version = "0.2.0".into();
+        assert!(write_lock(t.path(), &lock).is_err());
+        assert_eq!(fs::read(t.path().join(LOCK)).unwrap(), before);
     }
     fn entry(record: &Value, comma: &str) -> String {
         format!(

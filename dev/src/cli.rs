@@ -134,6 +134,31 @@ pub enum DepsAction {
         #[arg(long, help = "Use only the verified cache: no request")]
         offline: bool,
     },
+    /// Move the platform pin of watane.lock to this watane-dev
+    Update {
+        #[arg(
+            long,
+            value_parser = version_text,
+            help = "The version of this watane-dev, without v"
+        )]
+        watane: String,
+        #[arg(long, help = "Accepted: the platform pin never reads the network")]
+        offline: bool,
+    },
+}
+fn version_text(text: &str) -> Result<String, String> {
+    if !text.is_empty()
+        && text.len() <= 64
+        && text
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".+-".contains(&c))
+    {
+        Ok(text.into())
+    } else {
+        Err(format!(
+            "{text:?} is not a version: use letters, digits, `.`, `+` and `-`"
+        ))
+    }
 }
 fn github_account(account: &str) -> Result<String, String> {
     if (1..=39).contains(&account.len())
@@ -213,7 +238,7 @@ fn remap(outcome: &mut Outcome, stage: &Path, maker: &Path) {
     }
 }
 
-fn deps_sync(dir: &Path, offline: bool) -> Outcome {
+fn deps_command(dir: &Path, run: impl FnOnce() -> Result<serde_json::Value, Problem>) -> Outcome {
     let mut outcome = Outcome::new("deps", Some(dir.to_path_buf()));
     if !dir.join("mod.toml").is_file() {
         let problem = Problem::new(
@@ -224,7 +249,7 @@ fn deps_sync(dir: &Path, offline: bool) -> Outcome {
         outcome.next = problem.fix.clone();
         return outcome.fail(vec![problem]);
     }
-    match crate::pins::sync(dir, offline) {
+    match run() {
         Ok(result) => {
             outcome.result = Some(result);
             outcome.next = Some(format!("watane-dev test --json --dir {}", quote(dir)));
@@ -382,6 +407,12 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             action: DepsAction::Sync { offline },
         } => format!(
             "watane-dev deps sync{} --json{dir}",
+            if *offline { " --offline" } else { "" }
+        ),
+        Command::Deps {
+            action: DepsAction::Update { watane, offline },
+        } => format!(
+            "watane-dev deps update --watane {watane}{} --json{dir}",
             if *offline { " --offline" } else { "" }
         ),
         Command::Check => format!("watane-dev check --json{dir}"),
@@ -606,11 +637,15 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
             profile_change_answer,
         ]));
     }
-    if let Command::Deps {
-        action: DepsAction::Sync { offline },
-    } = &cli.command
-    {
-        return deps_sync(&dir, *offline);
+    if let Command::Deps { action } = &cli.command {
+        return match action {
+            DepsAction::Sync { offline } => {
+                deps_command(&dir, || crate::pins::sync(&dir, *offline))
+            }
+            DepsAction::Update { watane, .. } => {
+                deps_command(&dir, || crate::pins::update_watane(&dir, watane))
+            }
+        };
     }
     // A project with a watane.lock builds from a stage of verified inputs (TECHNICAL 10.3.1).
     let maker = dir.clone();
