@@ -1418,6 +1418,42 @@ providers from the same channel, since each names the own key (dist 5.11).
 
 Realises: F-PUB-10, F-AGENT-4.
 
+S428 configuration stores the controller repository, protected state ref,
+designated app holder and a read-only GitHub credential in the app home under
+`handoff/` with owner-only permissions. The app never accepts a caller's copy
+of a controller state as authority. Its guarded GitHub reader reads the exact
+ref tip and record through the authenticated API with redirects disabled. The configuration is
+bound to the own publisher key; a changed key or controller fails closed.
+The credential is used only for state reads and is never passed to a mod or
+included in a handoff export. A controller response is checked for repository,
+ref, publisher, slot holder, generation and granted head against the local
+fence, and for a signed continuation at the exact recorded head. The app
+checks before prompting and again inside the own append mutex immediately
+before signing; a read failure or mismatch refuses the append.
+Only the main Settings webview can call the four native handoff commands:
+configure, enroll, take and return. The token input is masked and cleared
+immediately after configure. The Settings result shows the export path and
+attestation for the participant to submit through the controller's protected
+control ref. Neither the consent window nor a mod webview has these commands.
+
+The app's handoff key is a separate 32-byte Ed25519 seed in an owner-only
+file. Proof bytes begin `watane/channel-handoff/1\0`, then length-prefixed
+fields. `enroll` binds controller, channel, the exact protected state revision
+or an explicit absent-state marker, and the exported own head. `return`
+binds controller, channel, holder, generation, granted head and final head.
+The proof never grants a slot by itself. Dist's persisted fence is set before
+the enrollment export. Closing a slot durably fences app publication before
+the return proof is given to the participant; a restart may re-export the same
+proof but may not reopen a closed generation.
+Taking a slot reads and verifies the own channel at the configured public site
+through the granted head, including every live release package needed for the
+app's later export, before the local slot is granted. A site that is behind or
+ahead of that exact head refuses the take. Returning first exports the signed
+continuation and required packages under the append mutex, then durably closes
+the slot; a failed export leaves the live slot intact for repair and retry.
+After a Closed slot, this home cannot enroll again until the authenticated
+return is reconciled and a later explicit reset or rotation flow exists.
+
 Enrollment and handoff are native participant actions. The app generates
 and keeps a local handoff key for the fixed `watane/channel-handoff/1`
 control domain, separate from the publisher seed. Only these native

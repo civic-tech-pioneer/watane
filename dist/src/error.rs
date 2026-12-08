@@ -8,6 +8,10 @@ use crate::{
 use std::path::PathBuf;
 #[derive(Debug, thiserror::Error)]
 pub enum DistError {
+    #[error("the app does not hold a live channel writer slot")]
+    AppWriterFenced,
+    #[error("invalid channel writer handoff: {cause}")]
+    WriterHandoff { cause: &'static str },
     #[error(transparent)]
     Configuration(#[from] crate::ConfigError),
     #[error("this home holds no identity; it can read and store channels but never sign")]

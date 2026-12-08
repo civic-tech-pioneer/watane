@@ -8,7 +8,7 @@ pub use watane_log::PublicKey;
 pub use watane_pkg::Slug;
 mod error;
 pub use error::DistError;
-pub use watane_log::{DecodeError, Entry, EntryId, KeyTextError};
+pub use watane_log::{DecodeError, Entry, EntryId, Head as ChannelHead, KeyTextError};
 pub use watane_pkg::{
     Grant, InterfaceName, Package, PackageError, PackageId, Provider, PublisherKey, Release,
     ReleaseError, ReleaseRef, Version,
@@ -75,7 +75,24 @@ pub enum Status {
     Compromised { seq: u64 },
 } // seq of the first contradicting position
 
+mod controller_read;
 mod view;
+mod writer_gate;
+pub use controller_read::{
+    ControllerReadError, read_controller_state, read_controller_state_optional,
+};
+use writer_gate::AppSlotVerifier;
+mod writer_state;
+pub use writer_state::{
+    AppSlot, ClosedAppSlot, HandoffProof, HeadRecord, PendingRelease, StateRef,
+    TrustedControlContext, WriterMode, WriterState, WriterStateError, transition,
+    transition_enroll,
+};
+mod release_sign;
+pub use release_sign::{
+    ArtifactProvenance, ReleasePreflight, SignError, check_site_prefix, live_listings_for_signing,
+    sign_reserved_release,
+};
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -119,6 +136,7 @@ pub struct Dist {
     log: watane_log::Log,
     confirm: Arc<dyn Confirm>,
     own_mutex: Mutex<()>,
+    app_slot_verifier: Mutex<Option<Arc<AppSlotVerifier>>>,
     base: Mutex<Option<String>>,
     options: Options,
     follows: Mutex<std::collections::BTreeMap<PublicKey, Follow>>,
@@ -325,6 +343,7 @@ impl Dist {
             log,
             confirm,
             own_mutex: Mutex::new(()),
+            app_slot_verifier: Mutex::new(None),
             base: Mutex::new(base),
             #[cfg(test)]
             test_local_ok: Mutex::new(Vec::new()),

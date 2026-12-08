@@ -90,6 +90,8 @@ pub enum Error {
     IdentityChanged,
     #[error("the own channel is full")]
     ChannelFull,
+    #[error("release reservation does not match the enrolled key or verified head")]
+    ReleaseReservation,
     #[error("the channel of {0} is compromised; no entry can be added")]
     Compromised(PublicKey),
     #[error("the own channel was restored; confirm its newest head before signing")]
@@ -148,6 +150,38 @@ impl Log {
     pub fn identity(&self) -> Option<PublicKey> {
         self.lock().identity()
     }
+}
+
+/// Sign only the frozen release entry of a verified reservation. No identity file is opened.
+pub fn encode_reserved_release(
+    seed: &[u8; 32],
+    expected: PublicKey,
+    head: Option<Head>,
+    seq: u64,
+    prev: Option<EntryId>,
+    time: u64,
+    body: &[u8],
+) -> Result<Vec<u8>, Error> {
+    if body.len() > MAX_BODY {
+        return Err(Error::BodyTooLarge(body.len()));
+    }
+    if head.is_some_and(|head| head.seq >= MAX_SEQ) {
+        return Err(Error::ChannelFull);
+    }
+    let key = SigningKey::from_bytes(seed);
+    if key.verifying_key().as_bytes() != expected.as_bytes()
+        || seq > MAX_SEQ
+        || time > MAX_SEQ
+        || match head {
+            Some(head) => seq != head.seq + 1 || prev != Some(head.id),
+            None => seq != 0 || prev.is_some(),
+        }
+    {
+        return Err(Error::ReleaseReservation);
+    }
+    Ok(entry::sign_entry(&key, seq, prev, time, "release", body)
+        .bytes()
+        .to_vec())
 }
 impl fmt::Debug for Log {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
