@@ -3,6 +3,8 @@
 
 mod add;
 pub use add::{add_provider, provider_copy_version};
+mod inputs;
+pub use inputs::materialize_inputs;
 mod component;
 mod deps;
 mod folder;

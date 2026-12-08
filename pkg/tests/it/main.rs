@@ -14,6 +14,7 @@ mod followed_read_grant;
 mod grant_claude_code;
 mod grant_manage;
 mod grants;
+mod inputs;
 mod lock;
 mod mod_toml_judge;
 mod mod_toml_main;

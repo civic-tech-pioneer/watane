@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 
-type Files = BTreeMap<String, Vec<u8>>;
+pub(crate) type Files = BTreeMap<String, Vec<u8>>;
 const NOT_A_DIRECTORY: &str = "expected a directory without symbolic links";
 // A part that is a link or not a directory is the `path` violation at that part.
 fn refused(root: &Path, part: &str, e: std::io::Error) -> ModError {
@@ -28,14 +28,14 @@ fn failed(root: &Path, relative: &str, e: std::io::Error) -> ModError {
     }
 }
 // A vanished entry is named at the entry; any other listing error names the folder.
-fn listing(root: &Path, relative: &str, e: open::ListingError) -> ModError {
+pub(crate) fn listing(root: &Path, relative: &str, e: open::ListingError) -> ModError {
     if e.source.kind() == ErrorKind::NotFound {
         invalid(Rule::Path, &e.relative_path(relative), CHANGED)
     } else {
         failed(root, relative, e.source)
     }
 }
-fn directory(root: &Path, relative: &str) -> Result<Option<Dir>, ModError> {
+pub(crate) fn directory(root: &Path, relative: &str) -> Result<Option<Dir>, ModError> {
     match open::dir(root, relative) {
         Ok(dir) => Ok(Some(dir)),
         Err((_, e)) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -43,7 +43,12 @@ fn directory(root: &Path, relative: &str) -> Result<Option<Dir>, ModError> {
     }
 }
 // Open `name` below `parent` (reached by `relative`), creating it when absent.
-fn below(root: &Path, parent: &Dir, relative: &str, create: bool) -> Result<Option<Dir>, ModError> {
+pub(crate) fn below(
+    root: &Path,
+    parent: &Dir,
+    relative: &str,
+    create: bool,
+) -> Result<Option<Dir>, ModError> {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     let opened = if create {
         open::child_or_create(parent, name)
@@ -57,14 +62,14 @@ fn below(root: &Path, parent: &Dir, relative: &str, create: bool) -> Result<Opti
     }
 }
 // Only top-level .wit files participate, just as in the mod WIT walk.
-fn files(root: &Path, relative: &str) -> Result<Files, ModError> {
+pub(crate) fn files(root: &Path, relative: &str) -> Result<Files, ModError> {
     match directory(root, relative)? {
         Some(handle) => files_in(root, relative, &handle),
         None => Ok(Files::new()),
     }
 }
 // A listed dependency folder opened again: gone or no longer a directory is CHANGED at the entry.
-fn listed_files(root: &Path, relative: &str) -> Result<Files, ModError> {
+pub(crate) fn listed_files(root: &Path, relative: &str) -> Result<Files, ModError> {
     match open::dir(root, relative) {
         Ok(handle) => files_in(root, relative, &handle),
         Err((part, e))
@@ -127,7 +132,7 @@ fn wit(root: &Path, rel: &str) -> Result<Vec<u8>, ModError> {
     Ok(bytes)
 }
 // Write below the handle of the destination directory; nothing is addressed by a path string.
-fn write_files(
+pub(crate) fn write_files(
     root: &Path,
     parent: &Dir,
     relative: &str,
@@ -169,8 +174,28 @@ fn parsed_package(files: &Files) -> Option<wit_parser::PackageName> {
 }
 
 // Whether the copy parses as one package named `mods:<name>`.
-fn is_mod_package(name: &str, files: &Files) -> bool {
+pub(crate) fn is_mod_package(name: &str, files: &Files) -> bool {
     parsed_package(files).is_some_and(|p| p.namespace == "mods" && p.name == name)
+}
+
+// Write one `wit/deps/<name>` below `handle`: a link or file at the name is replaced, never followed.
+pub(crate) fn write_slot(
+    root: &Path,
+    handle: &Dir,
+    name: &str,
+    files: &Files,
+) -> Result<(), ModError> {
+    let relative = format!("wit/deps/{name}");
+    let target = match open::child(handle, name) {
+        Ok(dir) => Some(dir),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) if open::is_link(&e) || e.kind() == ErrorKind::NotADirectory => {
+            open::remove(handle, name, false).map_err(|e| failed(root, &relative, e))?;
+            None
+        }
+        Err(e) => return Err(failed(root, &relative, e)),
+    };
+    write_files(root, handle, &relative, target, files)
 }
 
 /// The version of `<dir>/wit/deps/<slug>/` when its `.wit` files parse as the package
@@ -255,17 +280,7 @@ pub fn add_provider(
     hook::run();
     write_files(dir, &handle, &relative, target, &main)?;
     for (name, files) in copies {
-        let relative = format!("wit/deps/{name}");
-        let target = match open::child(&handle, &name) {
-            Ok(dir) => Some(dir),
-            Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(e) if open::is_link(&e) || e.kind() == ErrorKind::NotADirectory => {
-                open::remove(&handle, &name, false).map_err(|e| failed(dir, &relative, e))?;
-                None
-            }
-            Err(e) => return Err(failed(dir, &relative, e)),
-        };
-        write_files(dir, &handle, &relative, target, &files)?;
+        write_slot(dir, &handle, &name, &files)?;
     }
     deps.write(dir)
 }
