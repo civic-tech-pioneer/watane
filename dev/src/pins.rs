@@ -1173,6 +1173,12 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
     if fs::symlink_metadata(dir.join("deps.json")).is_ok_and(|m| m.is_dir()) {
         return Err(invalid(dir, "deps.json is a folder; move it"));
     }
+    let file = dir.join(".gitignore");
+    // Only an absent `.gitignore` starts empty: one dev cannot read is never replaced.
+    let mut text = match fs::read_to_string(&file) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        read => read.map_err(Problem::internal)?,
+    };
     // Every check is done: write.
     for path in &found.0 {
         if !new.contains_key(path) {
@@ -1206,8 +1212,6 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
             .filter(|s| new.keys().any(|f| f.starts_with(&format!("wit/deps/{s}/"))))
             .map(|s| format!("/wit/deps/{s}/")),
     );
-    let file = dir.join(".gitignore");
-    let mut text = fs::read_to_string(&file).unwrap_or_default();
     let mut changed = false;
     for line in ignored {
         if !text.lines().any(|l| l.trim() == line) {

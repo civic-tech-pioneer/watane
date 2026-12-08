@@ -1410,3 +1410,19 @@ fn fix5_sync_never_removes_a_maker_file_named_like_its_temp_file() {
     assert_eq!(status, 0, "{v}");
     assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
 }
+
+#[test]
+fn fix5_sync_never_replaces_a_gitignore_it_cannot_read() {
+    let p = simple();
+    p.warm(0);
+    let ignore = p.dir.join(".gitignore");
+    let bytes = b"/mine\n\xff\n".to_vec();
+    fs::write(&ignore, &bytes).unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_ne!(status, 0, "{v}");
+    assert_eq!(fs::read(&ignore).unwrap(), bytes);
+    assert!(
+        !p.dir.join("deps.json").exists(),
+        "refused before any write"
+    );
+}
