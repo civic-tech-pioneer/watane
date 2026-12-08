@@ -18,8 +18,8 @@ names the same interface in its sketch and fakes it until this one merges.
 
 ### S427 watane: build: pinned maker inputs (S425 build slice 2)
 Sketched 2026-12-08 ~05:40 UTC by Deputy Scissors. Main line toward the demo (published mods, a signed saved configuration); second of the six build slices in `spec/design/S425.md`, on the merged keyless fetch (S426, `watane-fetch`). Builder Claude, reviewer Codex.
-1. A maker's project pins its providers and the host WIT to exact releases; from a clean clone and a cold cache, `watane-dev` fetches them through `watane-fetch`, then check, build, test and preview run offline.
-2. The same project still builds after an upstream `main` changes; a version mismatch, a host-WIT digest mismatch and a conflicting closure are each refused with a message that names the pin.
+1. A maker's project pins its providers and the host WIT to exact releases; from a clean clone and a cold cache, `watane-dev` fetches them through `watane-fetch`, then check, build, test and preview run offline (F-BUILD-5, DEV-F-56, DEV-F-4).
+2. The same project still builds after an upstream `main` changes; a version mismatch, a host-WIT digest mismatch and a conflicting closure are each refused with a message that names the pin (F-BUILD-5, DEV-F-56).
 3. Updating the platform pin works on the Mac and on a fresh Linux runner with no toolchain in cache; pack and install use the existing package reader.
 4. Legacy local workflows (unpinned, sibling checkouts) keep working.
 - Touches: `dev/` (TECHNICAL, src, tests), `pkg/` (pin format if the design puts it there), `install/` (only what the platform pin needs), `host/` (the embedded WIT and preview compatibility seam). Not `dist/` beyond calling `watane-fetch`, not `log/`, not `app/`.
@@ -28,11 +28,21 @@ Sketched 2026-12-08 ~05:40 UTC by Deputy Scissors. Main line toward the demo (pu
 ### S428 watane: build: release-only signer and channel writer (S425 build slice 3)
 Sketched 2026-12-08 ~05:40 UTC by Deputy Scissors. Main line, beside S427 (no shared files); third build slice of `spec/design/S425.md`. Builder Codex, reviewer Claude.
 1. Against a disposable identity, an unattended `release` entry and an app release entry pass the same verifier; other signature kinds, stale heads and concurrent app and CI writes are refused.
-2. Enrollment binds its attestation to the current state revision and is accepted only before enrollment or while paused with no app slot; a dispatch credential cannot enroll, pause, take or return a slot; public entries and a replayed relinquishment cannot reopen signing.
+2. Enrollment binds its attestation to the current state revision and is accepted only before enrollment or while paused with no app slot; a dispatch credential cannot enroll, pause, take or return a slot; public entries and a replayed relinquishment cannot reopen signing (LOG-F-2, LOG-F-10, LOG-F-28, DIST-F-5).
 3. Interrupted after reservation, after signing and after handoff, the writer resumes only with the same entry or an authenticated app return.
-4. An app release, a listing and a withdrawal still each require the person's approval.
+4. An app release, a listing and a withdrawal still each require the person's approval (DIST-F-5, LOG-F-10).
 - Touches: `log/` (entry kinds and verification), `dist/` (signer `watane-release-sign`, 5.2.1, and the channel writer), `app/` (slot handoff and approval). Not `dev/`, `pkg/`, `host/`, `install/`.
 - Constraints: the adversary runs (signing boundary); no weaker approval for app releases; no new public signing API beyond what dist TECHNICAL 5.2.1 defines.
+
+### S429 watane: build: maker release command and workflow (S425 build slice 4)
+Sketched 2026-12-08 ~08:40 UTC by Deputy Rock. Main line; fourth build slice of `spec/design/S425.md`. Hand out once S428 has merged (it needs the signer and channel writer) and S427 has merged (both edit `dev/` or `dist/`). Builder Claude, reviewer Codex (S428 was Codex).
+1. Without the app, `watane-dev release` dispatches the authorized workflow for an exact commit and version of a checked provider, then of its consumer; it reports the request and the public result, and resumes the same request after an interrupted deployment or tagging by exact digest (F-PUB-10, DEV-F-55, DEV-F-5).
+2. The workflow signs a consumer only once its pinned providers are public and verified; a changed package, provider or listing is refused at signing (F-PUB-10, DEV-F-55).
+3. An unauthorized caller or commit cannot reach signing; required checks bind to successful check runs on the exact commit from named GitHub apps by app id in protected controller configuration, and a plain commit status cannot satisfy them (F-PUB-10, F-AGENT-4).
+4. Prep cannot change state or poison signer inputs (`adv_S425_prep_cache_reaches_state_writer`, design table row 4), and a dispatch token cannot reach enroll, pause, take or return (S428 A1).
+5. A clean runner fetches the public release from the reported link; disablement and withdrawal work with a disposable key (F-PUB-10).
+- Touches: `dev/` (the `release` command), `dist/` (the workflow side of the writer, not the signer), the collection release controller and source repo CI workflows. Not `log/`, `pkg/`, `host/`, `app/`.
+- Constraints: the adversary runs (signing boundary); a disposable identity only; controller repo and ref are configuration (S428 ruling); no new signing API beyond dist TECHNICAL 5.2.1.
 
 ## Suite time
 
