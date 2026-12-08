@@ -856,11 +856,7 @@ fn serve_script_arg(cwd: Option<&Path>, script: &Path) -> String {
 fn is_cached_provider(dir: &Path) -> bool {
     Env::from_process().is_ok_and(|env| {
         dir.starts_with(env.cache.join("providers"))
-            || dir
-                .strip_prefix(env.cache.join("stages"))
-                .ok()
-                .and_then(|rest| rest.components().next())
-                .is_some_and(|first| first.as_os_str().to_string_lossy().ends_with(".providers"))
+            || deps::stage_provider(&env.cache, dir).is_some()
     })
 }
 

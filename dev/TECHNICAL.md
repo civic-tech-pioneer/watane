@@ -794,7 +794,8 @@ folder, with `/`. `release_providers` (step 5, default `{}`) names the
 released providers of this mod and of its providers, with the package id
 of each in the cache (10.1), and the link that `add --release` was given
 (null for a ReleaseRef or a provider of a provider); `add --release` and
-`new --from` write it.
+`new --from` write it. An entry's optional `folder` is written only into a
+managed stage (10.3.1): it must be `<cache>/stages/<name>.providers/<package>/`.
 dev writes it with sorted keys, two-space indent and a final newline.
 
 ## 4. The template
@@ -1526,7 +1527,8 @@ publisher, through the folder that `.watane-dev.json` names for its slug
 first, and returns the folders with providers before their users and `dir`
 last. A folder seen twice on one path is `mod.dependency_cycle`. Step 5:
 a provider with a publisher is the folder `<cache>/providers/<id>/` of its
-`release_providers` entry, whose ReleaseRef must equal
+`release_providers` entry, or its `folder` when that is exactly
+`<cache>/stages/<name>.providers/<id>/` (any other `folder` is refused), whose ReleaseRef must equal
 `<publisher>/<slug>@<version in wit/deps/<slug>/>`; else
 `mod.release_provider_missing`. Its own providers follow the same rule,
 and it runs no test pipeline (it is a built package). Each
