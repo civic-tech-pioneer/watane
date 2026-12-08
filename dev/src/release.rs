@@ -408,6 +408,7 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
                 args.extend(["-f", field.as_str()]);
             }
             gh(&args)?;
+            eprintln!("release request {id}: run URL pending");
         }
         stage = Some("dispatched");
         let mut run = existing_running;
@@ -438,6 +439,10 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
             )
         })?;
         run_url = run["url"].as_str().map(str::to_owned);
+        eprintln!(
+            "release request {id}: {}",
+            run_url.as_deref().unwrap_or("run URL pending")
+        );
         let run_id = run["databaseId"]
             .as_u64()
             .ok_or_else(|| Problem::internal("run id missing"))?;

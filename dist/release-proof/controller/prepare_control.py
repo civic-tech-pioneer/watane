@@ -8,6 +8,7 @@ import argparse
 import base64
 import json
 from pathlib import Path
+import re
 
 
 def entries(folder, after=-1):
@@ -25,7 +26,8 @@ def packages(folder):
     root = Path(folder) / 'packages'
     if not root.exists():
         return {}
-    return {path.name: base64.b64encode(path.read_bytes()).decode() for path in root.iterdir() if path.is_file()}
+    return {path.name: base64.b64encode(path.read_bytes()).decode() for path in root.iterdir()
+            if path.is_file() and re.fullmatch(r'[0-9a-f]{64}', path.name)}
 
 
 def main():
@@ -41,6 +43,8 @@ def main():
     parser.add_argument('--after-seq', type=int, default=-1)
     parser.add_argument('--output', type=Path, default=Path('request.json'))
     args = parser.parse_args()
+    if args.kind != 'enroll' and args.revision is None:
+        parser.error(f'{args.kind} requires --revision')
     request = {'kind': args.kind, 'expected_revision': args.revision}
     if args.kind in ('enroll', 'return'):
         if args.app_answer is None:

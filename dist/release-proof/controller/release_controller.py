@@ -547,7 +547,11 @@ def wait_for_public(site_api, config, site_tip, record, fetch=None, sleep=time.s
             if result.returncode == 0:
                 return
             cause = (result.stderr or '').lower()
-            if not any(term in cause for term in ('behind', 'not found', '404')):
+            transient = any(term in cause for term in (
+                'unknown release', 'site does not serve the current head', 'not found',
+                'request timed out', 'timed out', 'http 5xx from')) \
+                or re.search(r'\bhttp 5[0-9][0-9]\b', cause) is not None
+            if not transient:
                 raise ValueError(f'public verification refused: {result.stderr}')
         elif build.get('status') in ('errored', 'failed') and build.get('commit') == site_tip:
             raise ValueError('Pages build failed for pushed commit')

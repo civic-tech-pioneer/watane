@@ -1107,7 +1107,16 @@ dispatch GitHub App has Actions permission only and cannot push the control
 ref or enter this workflow. The app supplies public export files and a
 base64 handoff proof; `prepare_control.py` only converts these to request data.
 
-Accepted S429 boundary limits: a successful named check run from the configured GitHub App is not tied to one workflow or event; protected-tip ancestry and the exact source SHA supply that boundary. The dispatch App's Actions write permission also permits cancelling runs, deleting artifacts and disabling workflows. This is an availability capability; it cannot change the protected writer state or signing decision. Keyless preparation uses only the controller's protected vendored tool inputs, not the source repository's vendor directory.
+Accepted S429 boundary limits: a successful named check run from the
+configured GitHub App is not tied to one workflow or event; protected-tip
+ancestry and the exact source SHA supply that boundary. The dispatch App's
+Actions write permission permits cancelling runs, deleting artifacts and
+disabling workflows. Cancel plus re-dispatch under the same request id can
+decide which otherwise admissible intent is first reserved and reported to
+the maker. This may give the maker a false result for their intended release;
+it does not admit an unchecked source or give the App the signing seed. A
+dev-side intent check is upkeep. Keyless preparation uses only the controller's
+protected vendored tool inputs, not the source repository's vendor directory.
 
 The controller journals the source revision, exact package and entry body,
 fixed time, sequence, prior entry id, request id and site destination in a

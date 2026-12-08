@@ -748,6 +748,15 @@ fn s429_disposable_controller_keeps_credentials_out_of_prep() {
         assert!(workflow.contains("cancel-in-progress: false"));
         assert!(!workflow.contains("actions/cache"));
     }
+    let admit = release
+        .split("  admit:\n")
+        .nth(1)
+        .unwrap()
+        .split("  prep:\n")
+        .next()
+        .unwrap();
+    assert!(admit.contains("permissions: {contents: read, actions: read, checks: read}"));
+    assert!(!admit.contains("write-all"));
     let prep = release
         .split("  prep:\n")
         .nth(1)
@@ -776,6 +785,29 @@ fn s429_disposable_controller_keeps_credentials_out_of_prep() {
         1
     );
     assert!(publish.contains("Sign only the durable reservation"));
+    let reserve = publish
+        .split("      - name: Reserve exact release\n")
+        .nth(1)
+        .unwrap()
+        .split("      - name: Sign only the durable reservation\n")
+        .next()
+        .unwrap();
+    let sign = publish
+        .split("      - name: Sign only the durable reservation\n")
+        .nth(1)
+        .unwrap()
+        .split("      - name: Commit signed entry and package\n")
+        .next()
+        .unwrap();
+    let commit = publish
+        .split("      - name: Commit signed entry and package\n")
+        .nth(1)
+        .unwrap();
+    assert!(!reserve.contains("WATANE_RELEASE_IDENTITY_B64"));
+    assert!(
+        sign.contains("WATANE_RELEASE_IDENTITY_B64: ${{ secrets.WATANE_RELEASE_IDENTITY_B64 }}")
+    );
+    assert!(!commit.contains("WATANE_RELEASE_IDENTITY_B64"));
     let deploy = release.split("  deploy:\n").nth(1).unwrap();
     assert!(deploy.contains("environment: watane-release-site"));
     assert!(!deploy.contains("WATANE_RELEASE_IDENTITY_B64"));
