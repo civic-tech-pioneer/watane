@@ -1497,4 +1497,24 @@ mod tests {
             record["package"].as_str().unwrap(),
         )
     }
+
+    #[test]
+    fn fix6_ac1_a_record_key_is_used_only_when_every_part_is_plain() {
+        for good in ["deps.json", "wit/deps/a-b/x_1.wit", "wit/deps/a/b.c"] {
+            assert!(plain_key(good), "{good}");
+        }
+        for bad in [
+            "wit\\deps\\a.wit",
+            "C:/x",
+            "wit/deps/c:x",
+            "wit/deps/\u{e9}.wit",
+            "wit/deps/A.wit",
+            "/wit/x",
+            "wit/./x",
+            "wit/../x",
+            "",
+        ] {
+            assert!(!plain_key(bad), "{bad}");
+        }
+    }
 }

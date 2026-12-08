@@ -693,6 +693,7 @@ fn ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_projec
     let ignore = fs::read_to_string(p.dir.join(".gitignore")).unwrap();
     for line in [
         "/deps.json",
+        "/.watane-dev.json",
         "/wit/deps/watane-host/",
         "/wit/deps/reading-list/",
     ] {
@@ -1425,4 +1426,23 @@ fn fix5_sync_never_replaces_a_gitignore_it_cannot_read() {
         !p.dir.join("deps.json").exists(),
         "refused before any write"
     );
+}
+
+#[test]
+fn fix6_ac2_non_ascii_and_case_variants_under_wit_are_refused_by_sync_and_check() {
+    let p = simple();
+    p.warm(0);
+    for name in ["wit/deps/réading-list", "wit/Deps", "wit/deps/ändern"] {
+        let folder = p.dir.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+        assert_ne!(status, 0, "{name}: {v}");
+        assert_eq!(code(&v), "deps.lock_invalid", "{name}: {v}");
+        assert!(v.to_string().contains(name), "{name}: {v}");
+        let (_, v) = p.run(&["check", "--json"], None);
+        assert_eq!(code(&v), "deps.lock_invalid", "{name}: {v}");
+        assert!(v.to_string().contains(name), "{name}: {v}");
+        assert!(!p.dir.join("deps.json").exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
 }
