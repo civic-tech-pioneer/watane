@@ -231,6 +231,11 @@ stays as it is, and the slow one runs while the product owner and foremen do oth
   issue `flaky: <test>` (labels `flaky`, `upkeep`), or comments on the open one. One that fails
   every time fails the job. The deputy's upkeep lane takes `flaky` issues first; what one protects
   decides how far it is chased ("Time and value").
+- **Runner queue cancels.** GitHub cancels a job that no hosted runner takes within about 15
+  minutes (macOS arm64 capacity: 0 steps, annotation "not acquired by Runner"), and reports the
+  run as failed. `.github/workflows/rerun-queue-cancels.yml` reruns such a run, at most three
+  times, when every failed or cancelled job in it is such a cancel; any other failure is left for
+  the deputy. Before it, each cancel waited for a deputy to rerun it by hand (2026-11-30 to 12-07).
 - CI runs the default tests only. `slow`, journey, `front`, `timing` and `real` tests stay
   `#[ignore]`d there, as in `check.sh`.
 - App window (`driver`) tests: on macOS in CI, `macos-26` (runners have a GUI session; on
