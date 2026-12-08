@@ -20,7 +20,7 @@ impl StateRef for Mem {
 }
 
 #[test]
-fn regress_s428_same_signature_resume_is_refused() {
+fn same_signature_resume_is_noop() {
     let seed = [5u8; 32];
     let key = PublicKey::from_bytes(
         &ring::signature::KeyPair::public_key(

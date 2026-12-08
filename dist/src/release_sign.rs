@@ -344,6 +344,77 @@ mod tests {
             sign_reserved_release(&state, &[], &path, || Ok(SEED), &Approved, &Approved),
             Err(SignError::Reservation("package digest"))
         ));
+        state.pending.as_mut().unwrap().package_digest = package.id().to_string();
+        let genesis = Entry::decode(&signed).unwrap();
+        let other_seed = [7u8; 32];
+        let refused = |state: &WriterState, history: &[Entry], want: &str| {
+            let err =
+                sign_reserved_release(state, history, &path, || Ok(SEED), &Approved, &Approved)
+                    .unwrap_err();
+            assert!(err.to_string().contains(want), "{err} !~ {want}");
+        };
+        let mut next = state.clone();
+        next.head = Some(crate::HeadRecord {
+            seq: 0,
+            id: genesis.id().to_string(),
+        });
+        let p = next.pending.as_mut().unwrap();
+        p.seq = 1;
+        p.prev = Some(genesis.id().to_string());
+        refused(
+            &next,
+            std::slice::from_ref(&genesis),
+            "version already released",
+        );
+        let mut wrong_head = next.clone();
+        wrong_head.head.as_mut().unwrap().id = crate::EntryId::from_bytes([1; 32]).to_string();
+        wrong_head.pending.as_mut().unwrap().prev =
+            Some(crate::EntryId::from_bytes([1; 32]).to_string());
+        refused(
+            &wrong_head,
+            std::slice::from_ref(&genesis),
+            "authoritative head differs",
+        );
+        let foreign_key = PublicKey::from_bytes(
+            &ring::signature::KeyPair::public_key(
+                &ring::signature::Ed25519KeyPair::from_seed_unchecked(&other_seed).unwrap(),
+            )
+            .as_ref()
+            .try_into()
+            .unwrap(),
+        )
+        .unwrap();
+        let foreign = Entry::decode(
+            &encode_reserved_release(&other_seed, foreign_key, None, 0, None, 1, b"x").unwrap(),
+        )
+        .unwrap();
+        let mut foreign_head = next.clone();
+        foreign_head.head.as_mut().unwrap().id = foreign.id().to_string();
+        foreign_head.pending.as_mut().unwrap().prev = Some(foreign.id().to_string());
+        refused(
+            &foreign_head,
+            std::slice::from_ref(&foreign),
+            "channel chain does not continue",
+        );
+        let mut resigned = state.clone();
+        resigned.pending.as_mut().unwrap().signed_entry_hex = Some(hex_bytes(&signed));
+        assert_eq!(
+            sign_reserved_release(&resigned, &[], &path, || Ok(SEED), &Approved, &Approved)
+                .unwrap(),
+            signed
+        );
+        let mut wrong_seed = state.clone();
+        wrong_seed.pending.as_mut().unwrap().signed_entry_hex = None;
+        sign_reserved_release(
+            &wrong_seed,
+            &[],
+            &path,
+            || Ok(other_seed),
+            &Approved,
+            &Approved,
+        )
+        .unwrap_err();
+        state.pending.as_mut().unwrap().package_digest = "0".repeat(64);
         assert!(empty_genesis_site(
             &state,
             &[],

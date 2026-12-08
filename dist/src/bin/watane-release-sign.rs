@@ -134,9 +134,34 @@ fn artifact_metadata_matches(
         || artifact["expired"] != false
         || artifact["digest"].as_str() != Some(&reservation.artifact_digest)
         || artifact["name"].as_str() != Some(&artifact_name(reservation))
+        || matches!(
+            (
+                artifact["workflow_run"]["repository_id"].as_u64(),
+                artifact["workflow_run"]["head_repository_id"].as_u64()
+            ),
+            (Some(repository), Some(head)) if repository != head
+        )
     {
         return Err(SignError::Provenance(
             "artifact metadata differs from reservation".into(),
+        ));
+    }
+    Ok(())
+}
+fn artifact_run_matches(
+    reservation: &PendingRelease,
+    controller: &str,
+    protected_branch: &str,
+    run: &serde_json::Value,
+) -> Result<(), SignError> {
+    if run["id"].as_u64() != Some(reservation.run_id)
+        || run["run_attempt"].as_u64() != Some(reservation.run_attempt)
+        || run["head_repository"]["full_name"].as_str() != Some(controller)
+        || run["head_branch"].as_str() != Some(protected_branch)
+        || run["event"].as_str() != Some("workflow_dispatch")
+    {
+        return Err(SignError::Provenance(
+            "artifact producing run is not a protected controller workflow".into(),
         ));
     }
     Ok(())
@@ -173,6 +198,13 @@ impl ArtifactProvenance for GithubProvenance {
             .map_err(|e| SignError::Provenance(format!("artifact API: {e}")))?;
         let artifact = bounded_json(response).map_err(SignError::Provenance)?;
         artifact_metadata_matches(reservation, &artifact)?;
+        let artifact_run_url = format!(
+            "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
+            self.repo, reservation.run_id, reservation.run_attempt
+        );
+        let artifact_run = github_get_json(&artifact_run_url, &self.token)
+            .map_err(|e| SignError::Provenance(format!("artifact run API: {e}")))?;
+        artifact_run_matches(reservation, &self.repo, &self.default_branch, &artifact_run)?;
         let run_url = format!(
             "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
             self.repo, self.run_id, self.run_attempt
@@ -670,6 +702,27 @@ mod tests {
         signer_run_matches(&context, &changed).unwrap_err();
     }
     #[test]
+    fn artifact_run_refuses_each_unprotected_context() {
+        let r = reservation();
+        let original = serde_json::json!({"id":r.run_id,"run_attempt":r.run_attempt,
+            "head_sha":"b".repeat(40),"head_repository":{"full_name":"o/controller"},
+            "head_branch":"main","event":"workflow_dispatch"});
+        artifact_run_matches(&r, "o/controller", "main", &original).unwrap();
+        for (path, value) in [
+            ("id", serde_json::json!(101)),
+            ("run_attempt", serde_json::json!(2)),
+            ("head_branch", serde_json::json!("attacker-branch")),
+            ("event", serde_json::json!("pull_request")),
+        ] {
+            let mut changed = original.clone();
+            changed[path] = value;
+            artifact_run_matches(&r, "o/controller", "main", &changed).unwrap_err();
+        }
+        let mut changed = original;
+        changed["head_repository"]["full_name"] = serde_json::json!("attacker/fork");
+        artifact_run_matches(&r, "o/controller", "main", &changed).unwrap_err();
+    }
+    #[test]
     fn protected_source_decisions_refuse_wrong_json() {
         controller_branch_name(&serde_json::json!({"default_branch":"main"})).unwrap();
         controller_branch_name(&serde_json::json!({"default_branch":"../bad"})).unwrap_err();
@@ -876,17 +929,29 @@ mod tests {
     #[test]
     fn adv_s428_artifact_from_fork_pr_run_is_refused() {
         let r = PendingRelease {
-            request_id: "r".into(), source_repo: "o/source".into(), source_commit: "a".repeat(40),
-            mod_path: ".".into(), artifact_id: "7".into(), run_id: 100, run_attempt: 1,
-            artifact_digest: format!("sha256:{}", "0".repeat(64)), package_digest: "0".repeat(64),
-            body_hex: "00".into(), seq: 0, prev: None, time: 1, site: "https://example.test/".into(),
+            request_id: "r".into(),
+            source_repo: "o/source".into(),
+            source_commit: "a".repeat(40),
+            mod_path: ".".into(),
+            artifact_id: "7".into(),
+            run_id: 100,
+            run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "0".repeat(64)),
+            package_digest: "0".repeat(64),
+            body_hex: "00".into(),
+            seq: 0,
+            prev: None,
+            time: 1,
+            site: "https://example.test/".into(),
             signed_entry_hex: None,
         };
         let artifact = serde_json::json!({"id":7,"expired":false,"digest":r.artifact_digest,
             "name":artifact_name(&r),
             "workflow_run":{"id":100,"repository_id":1,"head_repository_id":999,
                 "head_branch":"attacker-branch","head_sha":"b".repeat(40)}});
-        assert!(artifact_metadata_matches(&r, &artifact).is_err(),
-            "signer accepts an artifact whose run is not a protected controller run");
+        assert!(
+            artifact_metadata_matches(&r, &artifact).is_err(),
+            "signer accepts an artifact whose run is not a protected controller run"
+        );
     }
 }

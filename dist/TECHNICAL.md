@@ -60,7 +60,7 @@ serde_json = "1.0"
 base64 = "0.23"        # controller JSON and artifact transport
 ring = "0.17"          # fixed-domain app handoff proof verification
 zeroize = "1.9"       # signer seed buffers
-zip = { version = "2.4", default-features = false, features = ["deflate"] }
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 sha2 = "0.10"          # GitHub artifact digest
 tempfile = "3.27"       # the temporary unpack folder (section 5.2)
 blake3 = "1.8"         # package and reservation digests
