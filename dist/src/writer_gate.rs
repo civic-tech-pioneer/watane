@@ -3,7 +3,7 @@
 //! decision across process restarts.
 
 use crate::writer_state::ClosedAppSlot;
-use crate::{AppSlot, ChannelHead, Dist, DistError, EntryId};
+use crate::{AppSlot, ChannelHead, Dist, DistError, EntryId, Exported};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -36,6 +36,56 @@ enum Gate {
 }
 
 impl Dist {
+    /// Validate and write the site export while the slot is still live, then
+    /// durably close it. A missing CI package leaves the slot open for retry.
+    pub fn close_app_slot_with_export(
+        &self,
+        dir: &std::path::Path,
+    ) -> Result<(Option<ChannelHead>, Exported), DistError> {
+        let _guard = self.own_mutex.lock().expect("own mutex poisoned");
+        let gate = self.read_writer_gate()?.ok_or(DistError::AppWriterFenced)?;
+        let Gate::App {
+            controller,
+            state_ref,
+            holder,
+            generation,
+            granted_seq,
+            granted_id,
+        } = gate
+        else {
+            if let Gate::Closed {
+                final_seq,
+                final_id,
+                ..
+            } = gate
+            {
+                let export = self.export_unlocked(dir)?;
+                return Ok((head_from_parts(final_seq, final_id)?, export));
+            }
+            return Err(DistError::AppWriterFenced);
+        };
+        self.verify_slot(&AppSlot {
+            controller_repo: controller.clone(),
+            state_ref: state_ref.clone(),
+            holder: holder.clone(),
+            generation,
+            granted_head: head_from_parts(granted_seq, granted_id.clone())?,
+        })?;
+        let own = self.require_identity()?;
+        let head = self.log.head(&own)?;
+        let export = self.export_unlocked(dir)?;
+        self.write_writer_gate(&Gate::Closed {
+            controller,
+            state_ref,
+            holder,
+            generation,
+            granted_seq,
+            granted_id,
+            final_seq: head.map(|h| h.seq),
+            final_id: head.map(|h| h.id.to_string()),
+        })?;
+        Ok((head, export))
+    }
     pub fn set_app_slot_verifier(&self, verify: std::sync::Arc<AppSlotVerifier>) {
         *self
             .app_slot_verifier
@@ -48,13 +98,9 @@ impl Dist {
             .app_slot_verifier
             .lock()
             .expect("slot verifier mutex poisoned");
-        if verifier
-            .as_ref()
-            .is_some_and(|verify| verify(slot).unwrap_or(false))
-        {
-            Ok(())
-        } else {
-            Err(DistError::AppWriterFenced)
+        match verifier.as_ref() {
+            Some(verify) if verify(slot)? => Ok(()),
+            _ => Err(DistError::AppWriterFenced),
         }
     }
     fn gate_path(&self) -> PathBuf {
@@ -345,5 +391,61 @@ mod tests {
             dist.grant_app_slot(slot),
             Err(DistError::WriterHandoff { .. })
         ));
+    }
+
+    #[test]
+    fn closed_slot_blocks_append_and_preserves_return_record() {
+        let home = tempfile::tempdir().unwrap();
+        let dist = open(home.path());
+        dist.fence_app_publication().unwrap();
+        dist.set_app_slot_verifier(Arc::new(|_| Ok(true)));
+        dist.grant_app_slot(AppSlot {
+            controller_repo: "owner/controller".into(),
+            state_ref: "refs/heads/state".into(),
+            holder: "device".into(),
+            generation: 1,
+            granted_head: None,
+        })
+        .unwrap();
+        dist.close_app_slot().unwrap();
+        assert!(matches!(
+            dist.set_name("Name"),
+            Err(DistError::AppWriterFenced)
+        ));
+        let closed = dist.closed_app_slot().unwrap().unwrap();
+        assert_eq!(closed.slot.generation, 1);
+        assert!(closed.final_head.is_none());
+    }
+
+    #[test]
+    fn verifier_failure_after_confirmation_refuses_append() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Yes;
+        impl Confirm for Yes {
+            fn confirm(&self, _: &SignRequest) -> Decision {
+                Decision::Approve
+            }
+        }
+        let home = tempfile::tempdir().unwrap();
+        let dist = Dist::open(home.path(), Arc::new(Yes), Options::default()).unwrap();
+        let checks = Arc::new(AtomicUsize::new(0));
+        dist.fence_app_publication().unwrap();
+        let checks_for_verify = Arc::clone(&checks);
+        dist.set_app_slot_verifier(Arc::new(move |_| {
+            Ok(checks_for_verify.fetch_add(1, Ordering::SeqCst) < 2)
+        }));
+        dist.grant_app_slot(AppSlot {
+            controller_repo: "owner/controller".into(),
+            state_ref: "refs/heads/state".into(),
+            holder: "device".into(),
+            generation: 1,
+            granted_head: None,
+        })
+        .unwrap();
+        assert!(matches!(
+            dist.set_name("Name"),
+            Err(DistError::AppWriterFenced)
+        ));
+        assert!(dist.own().unwrap().head.is_none());
     }
 }

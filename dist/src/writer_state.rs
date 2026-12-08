@@ -77,7 +77,6 @@ pub struct WriterState {
     pub participant_actor_id: u64,
     pub handoff_key: String,
     pub revision: u64,
-    #[serde(default)]
     pub last_generation: u64,
     pub head: Option<HeadRecord>,
     pub mode: WriterMode,
@@ -606,7 +605,11 @@ pub fn transition<S: StateRef>(
         return Err(WriterStateError::Stale);
     }
     state.validate()?;
+    let before = state.clone();
     change(&mut state)?;
+    if state.revision == expected_revision && state == before {
+        return Ok((actual_tip, state));
+    }
     if state.revision <= expected_revision {
         return Err(WriterStateError::Invalid(
             "transition did not advance revision",
@@ -895,7 +898,15 @@ mod tests {
         let after_signature = state.clone();
         assert_eq!(after_reservation.pending.as_ref().unwrap(), &reservation);
         assert_eq!(state.record_signature(signed_hex.clone()), Ok(()));
-        assert!(state.record_signature("00".into()).is_err());
+        state.record_signature("00".into()).unwrap_err();
+        let other_signed =
+            watane_log::encode_reserved_release(&seed, channel, None, 0, None, 13, &[1, 2, 3])
+                .unwrap();
+        state
+            .record_signature(encode_hex(&other_signed))
+            .unwrap_err();
+        let other_entry = crate::Entry::decode(&other_signed).unwrap();
+        state.commit_release(&other_entry).unwrap_err();
         let entry = crate::Entry::decode(&signed).unwrap();
         state.commit_release(&entry).unwrap();
         assert!(state.pending.is_none());
@@ -907,7 +918,7 @@ mod tests {
                 .signed_entry_hex
                 .is_some()
         );
-        assert!(state.commit_release(&entry).is_err());
+        state.commit_release(&entry).unwrap_err();
     }
 
     #[test]
@@ -1021,6 +1032,174 @@ mod tests {
     }
 
     #[test]
+    fn handoff_enroll_wire_golden_vector() {
+        let payload = enroll_bytes("me/controller", "abc", None, None);
+        assert_eq!(
+            encode_hex(&payload),
+            "776174616e652f6368616e6e656c2d68616e646f66662f310000000006656e726f6c6c0000000d6d652f636f6e74726f6c6c6572000000036162630000"
+        );
+        let public: [u8; 32] =
+            decode_hex("ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c")
+                .unwrap()
+                .try_into()
+                .unwrap();
+        let signature: [u8;64] = decode_hex("60b49513620f53ef8fa56727fc79c11f9cd1214fdb6d4cda6f0723ffc30f90ffd24b27d9f70d76df5145caae6783c2f94734db0a36b34cafa8f58587e2d5ae08").unwrap().try_into().unwrap();
+        assert!(verify_handoff(
+            &HandoffProof {
+                public_key: public,
+                signature
+            },
+            &payload
+        ));
+    }
+
+    #[test]
+    fn protected_state_json_golden_order_and_nulls() {
+        let state = enrolled();
+        let bytes = serde_json::to_vec(&state).unwrap();
+        let expected = r#"{"version":1,"controller_repo":"owner/controller","state_ref":"refs/heads/state","control_ref":"refs/heads/control","channel":"9wm1eqn4wddis385xdgsym7b5ge9549zpcjhmdszymicopxj6acy","site":"https://example.test/","participant_actor_id":42,"handoff_key":"ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c","revision":0,"last_generation":0,"head":null,"mode":{"kind":"unattended"},"pending":null}"#;
+        assert_eq!(std::str::from_utf8(&bytes).unwrap(), expected);
+    }
+
+    #[test]
+    fn protected_state_validate_rejects_bad_record_shapes() {
+        let valid = enrolled();
+        valid.validate().unwrap();
+        let mut bad = valid.clone();
+        bad.version = 2;
+        bad.validate().unwrap_err();
+        let mut bad = valid.clone();
+        bad.state_ref = bad.control_ref.clone();
+        bad.validate().unwrap_err();
+        let mut bad = valid.clone();
+        bad.participant_actor_id = 0;
+        bad.validate().unwrap_err();
+        let mut bad = valid.clone();
+        bad.site = "http://example.test/".into();
+        bad.validate().unwrap_err();
+        let mut bad = valid.clone();
+        bad.handoff_key = "not-a-key".into();
+        bad.validate().unwrap_err();
+        let mut bad = valid.clone();
+        bad.mode = WriterMode::App {
+            holder: "device".into(),
+            generation: 1,
+            granted_head: None,
+        };
+        bad.validate().unwrap_err();
+        let mut bad = valid.clone();
+        bad.mode = WriterMode::App {
+            holder: "device".into(),
+            generation: 1,
+            granted_head: Some(HeadRecord {
+                seq: 0,
+                id: "0".repeat(64),
+            }),
+        };
+        bad.last_generation = 1;
+        bad.validate().unwrap_err();
+        let reservation = PendingRelease {
+            request_id: "r".into(),
+            source_repo: "me/mod".into(),
+            source_commit: "a".repeat(40),
+            mod_path: "mod".into(),
+            artifact_id: "1".into(),
+            run_id: 1,
+            run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "0".repeat(64)),
+            package_digest: "0".repeat(64),
+            body_hex: "0102".into(),
+            seq: 0,
+            prev: None,
+            time: 1,
+            site: valid.site.clone(),
+            signed_entry_hex: None,
+        };
+        let mut bad = valid.clone();
+        bad.mode = WriterMode::Paused;
+        bad.pending = Some(reservation.clone());
+        bad.validate().unwrap_err();
+        let mut bad = valid;
+        bad.pending = Some(PendingRelease {
+            signed_entry_hex: Some("00".into()),
+            ..reservation
+        });
+        bad.validate().unwrap_err();
+    }
+
+    #[test]
+    fn control_ref_repo_and_retry_actor_must_match() {
+        let state = enrolled();
+        for context in [
+            TrustedControlContext {
+                controller_repo: "other/controller".into(),
+                ..context(42)
+            },
+            TrustedControlContext {
+                control_ref: "refs/heads/other".into(),
+                ..context(42)
+            },
+            TrustedControlContext {
+                triggering_actor_id: 7,
+                ..context(42)
+            },
+            TrustedControlContext {
+                initiating_actor_id: 7,
+                ..context(42)
+            },
+        ] {
+            assert_eq!(
+                state.check_control(&context),
+                Err(WriterStateError::Unauthorized)
+            );
+        }
+    }
+
+    #[test]
+    fn return_requires_enrolled_handoff_key_and_signed_continuation() {
+        let mut state = enrolled();
+        state.pause(&context(42)).unwrap();
+        state
+            .take_app_slot(&context(42), "device".into(), 1)
+            .unwrap();
+        let seed = [9u8; 32];
+        let channel: crate::PublicKey = state.channel.parse().unwrap();
+        let bytes =
+            watane_log::encode_reserved_release(&seed, channel, None, 0, None, 1, b"body").unwrap();
+        let entry = crate::Entry::decode(&bytes).unwrap();
+        let final_head = HeadRecord {
+            seq: 0,
+            id: entry.id().to_string(),
+        };
+        let payload = return_bytes(
+            "owner/controller",
+            &state.channel,
+            "device",
+            1,
+            None,
+            Some(&final_head),
+        );
+        let foreign = Ed25519KeyPair::from_seed_unchecked(&[8; 32]).unwrap();
+        let foreign_proof = HandoffProof {
+            public_key: foreign.public_key().as_ref().try_into().unwrap(),
+            signature: foreign.sign(&payload).as_ref().try_into().unwrap(),
+        };
+        assert_eq!(
+            state.return_app_slot(&context(42), std::slice::from_ref(&entry), &foreign_proof),
+            Err(WriterStateError::Invalid("invalid app return attestation"))
+        );
+        let valid_proof = proof(&payload);
+        assert_eq!(
+            state.return_app_slot(&context(42), &[], &valid_proof),
+            Err(WriterStateError::Invalid("invalid app return attestation"))
+        );
+        state
+            .return_app_slot(&context(42), &[entry], &valid_proof)
+            .unwrap();
+        assert_eq!(state.head, Some(final_head));
+    }
+
+    #[test]
     fn reservation_refuses_failed_admission_without_pending_state() {
         let mut state = enrolled();
         let reservation = PendingRelease {
@@ -1041,6 +1220,30 @@ mod tests {
             signed_entry_hex: None,
         };
         let before = state.clone();
+        assert_eq!(
+            state.reserve(
+                PendingRelease {
+                    seq: 1,
+                    ..reservation.clone()
+                },
+                &|_| Ok(())
+            ),
+            Err(WriterStateError::Invalid(
+                "reservation is not the exact next entry"
+            ))
+        );
+        assert_eq!(
+            state.reserve(
+                PendingRelease {
+                    prev: Some("0".repeat(64)),
+                    ..reservation.clone()
+                },
+                &|_| Ok(())
+            ),
+            Err(WriterStateError::Invalid(
+                "reservation is not the exact next entry"
+            ))
+        );
         assert_eq!(
             state.reserve(reservation, &|_| Err(WriterStateError::Invalid(
                 "artifact rejected"
