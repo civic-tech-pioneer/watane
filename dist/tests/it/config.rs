@@ -201,6 +201,28 @@ fn pin(dist: &Dist, slug: &str, version: &str, entry: u8, base: &str) -> ConfigP
 }
 
 #[test]
+fn saved_configuration_env_grant_round_trip() {
+    let home = tempfile::tempdir().unwrap();
+    let (dist, _) = open_with(home.path(), [Decision::Approve]);
+    let mut entry = pin(&dist, "vault", "1.0.0", 0xaa, "http://127.0.0.1:8080/mods/");
+    entry.approved = vec![Grant::Env {
+        prefix: "WATANE_VAULT_".into(),
+    }];
+    let body = ConfigBody {
+        identity: dist.identity().unwrap(),
+        id: [11; 16],
+        created_ms: 1_700_000_000_123,
+        entries: vec![entry],
+    };
+    let signed = dist.sign_configuration(body.clone()).unwrap();
+    let saved = home.path().join("vault.watane-config");
+    std::fs::write(&saved, &signed.file).unwrap();
+    let imported = std::fs::read(saved).unwrap();
+    assert_eq!(dist.verify_configuration(&imported).unwrap().body, body);
+    assert_eq!(dist.decode_configuration(&imported).unwrap(), body);
+}
+
+#[test]
 fn ac1_sign_and_verify_one_confirmation_dist_f_63() {
     let home = tempfile::tempdir().unwrap();
     let (dist, confirm) = open_with(home.path(), [Decision::Approve]);

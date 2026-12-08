@@ -12,7 +12,7 @@ use watane_pkg::{HttpHost, InterfaceName, Provider};
 /// The largest file and body of a configuration (4.1.1).
 pub const MAX_CONFIG_BYTES: usize = 1 << 20;
 const MAX_ENTRIES: u64 = 256;
-const MAX_GRANTS: u64 = 88;
+const MAX_GRANTS: u64 = 89;
 const MAX_BINDINGS: u64 = 256;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +99,11 @@ fn encode_grant(e: &mut Encoder<Vec<u8>>, grant: &Grant) {
         Grant::IdentitySign => simple(e, 8),
         Grant::PickedFolder => simple(e, 9),
         Grant::FollowedRead => simple(e, 10),
+        Grant::Env { prefix } => {
+            enc(e.array(2));
+            enc(e.u8(11));
+            enc(e.str(prefix));
+        }
         Grant::Http { host } => {
             enc(e.array(2));
             enc(e.u8(1));
@@ -226,7 +231,7 @@ impl<'a> Reader<'a> {
         let tag = self.u64()?;
         let want = match tag {
             0 | 4..=10 => 1,
-            1 => 2,
+            1 | 11 => 2,
             2 | 3 => 3,
             _ => return Err(ConfigError::Malformed),
         };
@@ -242,6 +247,13 @@ impl<'a> Reader<'a> {
             8 => Grant::IdentitySign,
             9 => Grant::PickedFolder,
             10 => Grant::FollowedRead,
+            11 => {
+                let prefix = self.str()?.to_owned();
+                if !watane_pkg::env::valid_prefix(&prefix) {
+                    return Err(ConfigError::Malformed);
+                }
+                Grant::Env { prefix }
+            }
             1 => Grant::Http {
                 host: self
                     .str()?
