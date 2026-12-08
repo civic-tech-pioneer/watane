@@ -153,6 +153,10 @@ impl Dist {
     /// Exact pin from a signed body, using its explicit channel base (5.7).
     pub fn fetch_pinned(&self, pin: &ConfigPin) -> Result<Fetched, PinDifference>;
     pub fn fetch(&self, release: &ReleaseRef) -> Result<Fetched, DistError>;
+    /// S425 5.7.1: exact keyless read at the supplied guarded channel link.
+    pub fn fetch_exact(&self, reference: &ReleaseRef, link: &Link, expected_entry: EntryId, expected_package: &PackageId, offline: bool) -> Result<ExactFetched, DistError>;
+    /// S425 5.7.1: verify the current site entries and package bytes with no fallback.
+    pub fn fetch_exact_live(&self, reference: &ReleaseRef, link: &Link, expected_entry: EntryId, expected_package: &PackageId) -> Result<ExactFetched, DistError>;
     pub fn open_link(&self, link: &Link) -> Result<Fetched, DistError>;  // the link must have a slug
     /// Step 5 (5.11): `fetch` of a provider; `consumer` is the publisher of the release that needs it.
     pub fn fetch_for(&self, release: &ReleaseRef, consumer: Option<&PublicKey>) -> Result<Fetched, DistError>; // fetch(r) = fetch_for(r, None)
@@ -385,6 +389,15 @@ pub struct Fetched {
     /// None for the own channel. The caller follows it after an install (5.11).
     pub link: Option<Link>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExactFreshness { Current, Cached, Offline }
+#[derive(Debug)]
+pub struct ExactFetched {
+    pub fetched: Fetched,
+    pub head: Option<u64>,
+    pub freshness: ExactFreshness,
+    pub provider_hints: Vec<Link>,
+}
 ```
 
 ### 3.1 Errors
@@ -403,7 +416,7 @@ cause and does not expose it as a source.
 Who failed. `Io`, `Corrupt`, `Locked` and `ExportConflict` are local: a file on
 this machine (temp, cache, site, home) could not be read, written or trusted;
 their text names a local path, once, and never a web host. `BadPackage`,
-`HashMismatch`, `PackageMismatch`, `Invalid`, `Network`, `Http`, `Timeout`,
+`HashMismatch`, `PackageMismatch`, `Invalid`, `SiteEntryMismatch`, `Network`, `Http`, `Timeout`,
 `TooLarge` and `NotFound` name the web host (its URL): it sent or served
 something wrong. A local failure while a downloaded package is unpacked or
 checked (5.7 step 6) is never `BadPackage`.
@@ -459,6 +472,7 @@ pub enum DistError {
     WrongChannel { url: String, expected: PublicKey, found: PublicKey },
     WrongSeq { url: String, expected: u64, found: u64 },
     HeadMismatch { url: String },    // entries/<head seq> differs from head (DD-15)
+    SiteEntryMismatch { url: String }, // require-live site entry differs from the verified stored entry
     TooManyEntries { channel: PublicKey, stored: Option<u64>, served: u64 },
     HashMismatch { url: String, expected: PackageId, found: PackageId },
     BadPackage { url: String, cause: PackageError },  // from_bytes or unpack refused it
@@ -1198,11 +1212,15 @@ failure refuses the input in either mode.
 Offline and fallback reads cannot promise discovery of a new withdrawal.
 Release completion uses online verification at the chosen site, requiring
 that the site itself serves the signed entries and expected package bytes.
-This mode requests the package even on a cache hit and forbids fallback.
+This mode requests `entries/<release seq>` and `entries/<head seq>` from the
+site and compares them with the verified stored entries, then requests the
+package even on a cache hit; it forbids fallback.
 The helper acquires the store lock once per call, online or offline. A
 second call that finds that store locked exits immediately with `Locked`
 and leaves it unchanged. The caller can retry after the first exits or
 choose a separate cache root. It never removes another process's lock.
+The helper refuses a home with an identity; keeping the cache separate is otherwise the caller's duty.
+A redirect to another public host counts as the site; bytes and signatures are still verified.
 The executable accepts `--cache <directory> --reference <ReleaseRef> --link
 <Link> --entry <lowercase-hex-id> --package <lowercase-hex-id>` and optionally
 `--offline` or `--require-live`, in any order. Each valued flag occurs once.
@@ -1216,6 +1234,7 @@ lock and verified log layout apply. On success stdout is one JSON object with
 for the release's direct provider grants). `--require-live` refuses all fallback
 and requests the package from the specified site even when it is cached; it
 conflicts with `--offline`. `--version` prints the helper version and exits.
+`--help` prints the usage line and exits.
 Exit 0 means verified; exit 2 means invalid argv, exit 3 means fetch or
 verification failed, and exit 4 means locked. Errors go to stderr, with no
 output path on failure. `--offline` never invokes a network read. The supplied

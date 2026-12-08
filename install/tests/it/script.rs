@@ -196,6 +196,7 @@ fn inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_5_inst_f_6_inst_f_10_inst_f_14
         "  ~/.local/bin/watane",
         "  ~/.local/bin/watane-dev",
         "  ~/.local/bin/watane-node",
+        "  ~/.local/bin/watane-fetch",
         "  ~/.local/share/watane-dev/vendor",
         "  ~/Applications/watane.app",
         "no terminal to ask on: the toolchain was not installed",
@@ -495,6 +496,7 @@ fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
     for p in [
         fx.bin("watane-dev"),
         fx.bin("watane-node"),
+        fx.bin("watane-fetch"),
         fx.share("watane-dev"),
         fx.share("watane/install.sh"),
         fx.share("watane/VERSION"),
@@ -1087,6 +1089,7 @@ fn assert_uninstalled(fx: &Fx) {
         fx.bin("watane"),
         fx.bin("watane-dev"),
         fx.bin("watane-node"),
+        fx.bin("watane-fetch"),
         fx.share("watane-dev"),
         fx.share("watane"),
         fx.app(),

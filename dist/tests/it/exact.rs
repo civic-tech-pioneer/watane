@@ -94,8 +94,7 @@ fn helper_reads_prepared_cache_without_network_and_reports_lock() {
     reader
         .fetch_exact(reference, &link, entry, package, false)
         .unwrap();
-    let helper =
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/debug/watane-fetch");
+    let helper = std::env::var("CARGO_BIN_EXE_watane-fetch").expect("Cargo helper executable");
     let command = || {
         let mut c = Command::new(&helper);
         c.args([
@@ -129,6 +128,52 @@ fn helper_reads_prepared_cache_without_network_and_reports_lock() {
     assert_eq!(result["provider_hints"], serde_json::json!([]));
     assert_eq!(host.count(), count);
     assert!(!cache.path().join("log/identity.key").exists());
+    let version = Command::new(&helper).arg("--version").output().unwrap();
+    assert!(version.status.success());
+    let help = Command::new(&helper).arg("--help").output().unwrap();
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).starts_with("usage: watane-fetch "));
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout),
+        format!("watane-fetch {}\n", env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        Command::new(&helper)
+            .arg("--unknown")
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    assert_eq!(
+        Command::new(&helper)
+            .args(["--cache", "a", "--cache", "b"])
+            .output()
+            .unwrap()
+            .status
+            .code(),
+        Some(2)
+    );
+    let conflict = command().arg("--require-live").output().unwrap();
+    assert_eq!(conflict.status.code(), Some(2));
+    let missing = Command::new(&helper)
+        .args([
+            "--cache",
+            cache.path().to_str().unwrap(),
+            "--reference",
+            &reference.to_string(),
+            "--link",
+            &link.to_string(),
+            "--entry",
+            &entry.to_string(),
+            "--package",
+            &PackageId::of(b"missing").to_string(),
+            "--offline",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(3));
 }
 
 #[test]
@@ -199,6 +244,32 @@ fn exact_guarded_link_is_refused_without_request() {
         Err(DistError::BadLink { .. })
     ));
     assert_eq!(host.count(), 0);
+    let other_slug: Slug = "another-mod".parse().unwrap();
+    let wrong_slug =
+        Link::new(publisher.identity().unwrap(), &host.url, Some(&other_slug)).unwrap();
+    assert!(matches!(
+        reader.fetch_exact(
+            &released.info.reference,
+            &wrong_slug,
+            released.info.entry,
+            &released.info.release.package,
+            true
+        ),
+        Err(DistError::BadLink { .. })
+    ));
+    let unknown: ReleaseRef = format!("{}/reading-list@9.0.0", publisher.identity().unwrap())
+        .parse()
+        .unwrap();
+    assert!(matches!(
+        reader.fetch_exact(
+            &unknown,
+            &link,
+            released.info.entry,
+            &released.info.release.package,
+            true
+        ),
+        Err(DistError::UnknownRelease { .. })
+    ));
 }
 
 #[test]
@@ -354,9 +425,13 @@ fn exact_live_refuses_site_without_entries() {
     let reader = Dist::open_keyless(cache.path(), options).unwrap();
     let reference = &released.info.reference;
     let (entry, package) = (released.info.entry, &released.info.release.package);
-    reader.fetch_exact(reference, &link, entry, package, false).unwrap();
+    reader
+        .fetch_exact(reference, &link, entry, package, false)
+        .unwrap();
     std::fs::remove_dir_all(publisher.site_dir().join("entries")).unwrap();
-    assert!(reader.fetch_exact_live(reference, &link, entry, package).is_err());
+    reader
+        .fetch_exact_live(reference, &link, entry, package)
+        .unwrap_err();
 }
 
 #[test]
@@ -373,14 +448,24 @@ fn regress_s426_tampered_cache_heals_online_like_app() {
     let reference = &released.info.reference;
     let entry = released.info.entry;
     let package = &released.info.release.package;
-    reader.fetch_exact(reference, &link, entry, package, false).unwrap();
+    reader
+        .fetch_exact(reference, &link, entry, package, false)
+        .unwrap();
     let path = cache.path().join("dist/packages").join(package.to_string());
     std::fs::write(&path, b"tampered").unwrap();
-    let live = reader.fetch_exact_live(reference, &link, entry, package);
-    assert!(live.is_ok(), "require-live refused a site that serves the right bytes: {live:?}");
+    reader
+        .fetch_exact_live(reference, &link, entry, package)
+        .unwrap();
     std::fs::write(&path, b"tampered").unwrap();
-    let online = reader.fetch_exact(reference, &link, entry, package, false);
-    assert!(online.is_ok(), "online fetch did not heal a tampered cache: {online:?}");
-    let want = std::fs::read(publisher.site_dir().join("packages").join(package.to_string())).unwrap();
+    reader
+        .fetch_exact(reference, &link, entry, package, false)
+        .unwrap();
+    let want = std::fs::read(
+        publisher
+            .site_dir()
+            .join("packages")
+            .join(package.to_string()),
+    )
+    .unwrap();
     assert_eq!(std::fs::read(&path).unwrap(), want);
 }

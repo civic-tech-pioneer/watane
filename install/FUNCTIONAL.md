@@ -27,7 +27,7 @@ only; Linux is out of this subsystem's first version (`TECHNICAL.md` 9).
 
 ### 2.1 Install
 
-- **INST-F-1** When the person runs the one-line command of the release, the script shall install `watane`, `watane-dev` and `watane-node` in `<prefix>/bin` and `watane.app` in `~/Applications`, with no other action of the person.
+- **INST-F-1** When the person runs the one-line command of the release, the script shall install `watane`, `watane-dev`, `watane-node` and `watane-fetch` in `<prefix>/bin` and `watane.app` in `~/Applications`, with no other action of the person.
   Traces: F-GET-1, F-QUAL-2, J7.
 - **INST-F-2** The script shall install, beside the programs, every file they need at run time, so that `watane-dev` finds its crate allowlist and `watane` with no setting and no checkout.
   Traces: F-MAKE-4, DEV-F-13.
@@ -96,7 +96,7 @@ scenario says otherwise: `HOME` is an empty folder, `PATH` holds the fake
 tools of `TECHNICAL.md` 12.1 and `~/.local/bin`, the release is a fake
 one served by `WATANE_RELEASE_BASE` (version `0.1.0`), and "the files"
 are `~/.local/bin/watane`, `~/.local/bin/watane-dev`,
-`~/.local/bin/watane-node`, `~/.local/share/watane-dev/vendor/`,
+`~/.local/bin/watane-node`, `~/.local/bin/watane-fetch`, `~/.local/share/watane-dev/vendor/`,
 `~/.local/share/watane/install.sh`, `~/.local/share/watane/VERSION`,
 `~/.local/share/watane/receipt` and `~/Applications/watane.app/Contents/Info.plist`.
 S1 to S22 and S26 to S35 run in `cargo test`, but those that type an answer on a pseudo-terminal (S2, S3, S7, S15, S16, S28, and S5 (a)) are `#[ignore = "slow: ..."]` and run in the slow set (`TECHNICAL.md` 12); S23 to S25 run only on

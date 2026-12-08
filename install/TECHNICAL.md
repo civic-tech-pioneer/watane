@@ -498,7 +498,7 @@ named `journal.<n>` with `<n>` digits only, and use a line of it only when:
 1. the line ends with a newline (a line cut short by a kill is ignored);
 2. it is `old <path>`, `new <path>` or `moved <path>`, nothing else; and
 3. `<path>` is, as text, exactly one of the entries of 3.6 for the current
-   `HOME` (the seven paths and the receipt), which the rule of 8.5 allows.
+   `HOME` (the eight paths and the receipt), which the rule of 8.5 allows.
 
 Any other line is ignored, so a journal cannot name a path outside the
 entries, and `mv <path>.old.<n> <path>` and `rm -rf <path>` act on entries
@@ -854,6 +854,7 @@ installed:
   ~/.local/bin/watane
   ~/.local/bin/watane-dev
   ~/.local/bin/watane-node
+  ~/.local/bin/watane-fetch
   ~/.local/share/watane-dev/vendor
   ~/Applications/watane.app
 <the toolchain block of 3.7>
@@ -1135,9 +1136,9 @@ prerelease is stopped only by the tag ruleset.
    `persist-credentials: false` and `fetch-depth: 0` (step 2 needs
    `main`'s history).
 2. **Version and origin check**: the tag without `v` equals `version` in
-   `host/Cargo.toml`, `dev/Cargo.toml`, `node/Cargo.toml`, `app/Cargo.toml`
+   `host/Cargo.toml`, `dev/Cargo.toml`, `node/Cargo.toml`, `dist/Cargo.toml`, `app/Cargo.toml`
    and `app/tauri.conf.json` (on a hand run, which has no tag, the version is
-   `host/Cargo.toml`'s and the five must still be equal), and on a tag run `git merge-base
+   `host/Cargo.toml`'s and the six must still be equal), and on a tag run `git merge-base
    --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main` succeeds (the full
    ref name: with `fetch-depth: 0` every tag is fetched, and a tag named
    `origin/main` would win the short name); otherwise the job
@@ -1252,6 +1253,7 @@ watane 0.1.0 (aarch64-apple-darwin)
 ~/.local/bin/watane
 ~/.local/bin/watane-dev
 ~/.local/bin/watane-node
+~/.local/bin/watane-fetch
 ~/.local/share/watane-dev/vendor
 ~/.local/share/watane/install.sh
 ~/.local/share/watane/VERSION
@@ -1303,6 +1305,7 @@ target aarch64-apple-darwin
 path /Users/alice/.local/bin/watane
 path /Users/alice/.local/bin/watane-dev
 path /Users/alice/.local/bin/watane-node
+path /Users/alice/.local/bin/watane-fetch
 path /Users/alice/.local/share/watane-dev/vendor
 path /Users/alice/.local/share/watane/install.sh
 path /Users/alice/.local/share/watane/VERSION
@@ -1324,7 +1327,7 @@ Older receipts can contain optional `created <folder> <inode>` lines.
 The reader ignores them. Inode equality alone cannot authorize directory
 removal.
 
-An S425 receipt adds `path <prefix>/bin/watane-fetch` to the entries above.
+A pre-S425 receipt omits `path <prefix>/bin/watane-fetch`; it remains valid for upgrade or removal.
 Status shows that entry when present. Earlier receipts lack the path and
 remain readable. The helper is installed or removed with the same receipt
 transaction as the other binaries.
@@ -1472,7 +1475,7 @@ on downgrade to an earlier archive.
 A prefix test alone is not the rule: `$HOME/.local/../Documents` starts
 with `$HOME/.local/` and is refused by 1; `$HOME/.local/share/fish` is
 under `$HOME/.local/` and is refused by 2. The rule names folders, not a
-list of today's seven entries, so a later version may add an entry below
+list of today's eight entries, so a later version may add an entry below
 them and an older script still removes it on a downgrade. `rm -rf` of an
 allowed path that is a symbolic link removes the link, not what it points
 to.
@@ -1644,10 +1647,10 @@ Tests run on Linux and macOS; signing is skipped when `codesign` is absent.
 `clean_mac::ac1_ac2_fresh_home_real_release` (macOS, `#[ignore]`) packages the
 release that the builds of 7.2 left in `target/release`. When anything that
 `package.sh` needs from there is missing, with the checks `package.sh` makes
-(`watane`, `watane-dev` and `watane-node` as executable files;
+(`watane`, `watane-dev`, `watane-node` and `watane-fetch` as executable files;
 `bundle/macos/watane.app` as a folder with `Contents/Info.plist`), it prints
 on stderr `skipped: no release build at <path>; run cargo build --release -p
-watane-host -p watane-dev -p watane-node` (for a program) or `skipped: no
+watane-host -p watane-dev -p watane-node -p watane-dist` (for a program) or `skipped: no
 release build at <path>; run cargo tauri build (install/TECHNICAL.md 7.3)`
 (for the app), and returns, so `factory/check.sh` passes in a fresh
 worktree; the check is the helper `missing_release_build`, tested on every

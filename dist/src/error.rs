@@ -140,6 +140,8 @@ pub enum DistError {
     },
     #[error("entry from {} differs from head", url.escape_debug())]
     HeadMismatch { url: String },
+    #[error("site entry at {} differs from the verified stored entry", url.escape_debug())]
+    SiteEntryMismatch { url: String },
     #[error("channel {}: too many entries from {} to {served}", channel.fingerprint(), stored.map(|seq| seq.to_string()).unwrap_or_else(|| "none".into()))]
     TooManyEntries {
         channel: PublicKey,

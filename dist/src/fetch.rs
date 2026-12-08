@@ -29,6 +29,7 @@ impl Dist {
             false,
         )
     }
+    /// Require the site to serve the verified release, current head, and package (TECHNICAL 5.7.1).
     pub fn fetch_exact_live(
         &self,
         reference: &ReleaseRef,
@@ -137,6 +138,19 @@ impl Dist {
                 cause: "site does not serve the current head",
             });
         }
+        if require_live {
+            for seq in [info.seq, view.head.expect("current read has a head")]
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+            {
+                let url = http::file_url(link.base(), &format!("entries/{seq}"));
+                let served = self.read_entry(key, &url, Some(seq), true)?;
+                let stored = self.log.entries(&key, seq, 1)?.remove(0);
+                if served.bytes() != stored.bytes() {
+                    return Err(DistError::SiteEntryMismatch { url });
+                }
+            }
+        }
         let wanted: std::collections::BTreeSet<_> =
             info.release
                 .grants
@@ -166,7 +180,7 @@ impl Dist {
             }
         }
         let cache_url = format!("cache:{expected_package}");
-        if let Some(bytes) = site::read_plain(&self.cache_path(expected_package))? {
+        if offline && let Some(bytes) = site::read_plain(&self.cache_path(expected_package))? {
             let found = PackageId::of(&bytes);
             if found != *expected_package {
                 return Err(DistError::HashMismatch {
@@ -176,7 +190,7 @@ impl Dist {
                 });
             }
         }
-        let mut fetched = self.fetched(
+        let fetched = self.fetched_mode(
             reference,
             if freshness == crate::ExactFreshness::Current {
                 Some(link.base())
@@ -184,11 +198,8 @@ impl Dist {
                 None
             },
             true,
+            require_live,
         )?;
-        if require_live {
-            fetched.package =
-                self.fetch_package_mode(&fetched.info, Some(link.base()), true, true)?;
-        }
         Ok(crate::ExactFetched {
             fetched,
             head: view.head,
@@ -538,6 +549,15 @@ impl Dist {
         base: Option<&str>,
         listed: bool,
     ) -> Result<Fetched, DistError> {
+        self.fetched_mode(reference, base, listed, false)
+    }
+    fn fetched_mode(
+        &self,
+        reference: &ReleaseRef,
+        base: Option<&str>,
+        listed: bool,
+        force_network: bool,
+    ) -> Result<Fetched, DistError> {
         let key = PublicKey::from_bytes(reference.publisher.as_bytes()).map_err(|cause| {
             DistError::BadKey {
                 key: reference.publisher.clone(),
@@ -559,7 +579,7 @@ impl Dist {
                 reason: withdrawn.reason.clone(),
             });
         }
-        let package = self.fetch_package(&info, base, listed)?;
+        let package = self.fetch_package_mode(&info, base, listed, force_network)?;
         let entry = self.log.entries(&key, info.seq, 1)?.remove(0);
         Ok(Fetched {
             link: base

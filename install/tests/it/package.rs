@@ -119,7 +119,7 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
 #[test]
 fn ac2_a_missing_part_is_refused_and_named() {
     type Spoil = fn(&Checkout);
-    let parts: [(&str, &str, Spoil); 7] = [
+    let parts: [(&str, &str, Spoil); 8] = [
         ("watane", "target/release/watane", |c| {
             fs::remove_file(c.path("target/release/watane")).expect("rm");
         }),
@@ -128,6 +128,9 @@ fn ac2_a_missing_part_is_refused_and_named() {
         }),
         ("watane-node", "target/release/watane-node", |c| {
             fs::remove_file(c.path("target/release/watane-node")).expect("rm");
+        }),
+        ("watane-fetch", "target/release/watane-fetch", |c| {
+            fs::remove_file(c.path("target/release/watane-fetch")).expect("rm");
         }),
         ("the app", "watane.app", |c| {
             fs::remove_dir_all(c.path("target/release/bundle")).expect("rm");
@@ -313,6 +316,7 @@ fn ac4_install_upgrade_uninstall_of_packed_archives() {
         fx.bin("watane"),
         fx.bin("watane-dev"),
         fx.bin("watane-node"),
+        fx.bin("watane-fetch"),
         fx.share("watane"),
         fx.share("watane-dev"),
         fx.app(),
