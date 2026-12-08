@@ -3,8 +3,35 @@
 
 use crate::consent::{AgentWhat, Asker, ConsentLine, GrantKind, GrantLine, Party};
 use std::collections::BTreeMap;
-use watane_host::GrantState;
 use watane_host::watane_pkg::{Grant, Provider};
+use watane_host::{GrantState, Host, LocalName};
+
+pub fn env_overlap_names(host: &Host, current: &LocalName, prefix: &str) -> Vec<String> {
+    let mut names: Vec<_> = host
+        .mods()
+        .into_iter()
+        .filter(|other| {
+            other.local != *current
+                && other.grants.iter().any(|state| {
+                    state.granted
+                        && matches!(&state.grant,
+                            Grant::Env { prefix: other_prefix }
+                            if prefix.starts_with(other_prefix) || other_prefix.starts_with(prefix))
+                })
+        })
+        .map(|other| other.name)
+        .collect();
+    names.sort();
+    names
+}
+
+pub fn add_env_overlap(line: &mut GrantLine, host: &Host, current: &LocalName, prefix: &str) {
+    let names = env_overlap_names(host, current, prefix);
+    if !names.is_empty() {
+        line.text
+            .push_str(&format!(" Also granted to {}.", names.join(", ")));
+    }
+}
 #[derive(Default)]
 pub struct Parties {
     pub(crate) channels: crate::core::ChannelMemo,

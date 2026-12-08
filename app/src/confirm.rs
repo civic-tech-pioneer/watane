@@ -103,6 +103,25 @@ fn manager_users(host: &watane_host::Host, target: &watane_host::LocalName) -> V
         .map(|m| m.name.clone())
         .collect()
 }
+fn manager_grant_line(
+    host: &watane_host::Host,
+    installed: &watane_host::InstalledMod,
+    grant: &watane_host::watane_pkg::Grant,
+    parties: &Parties,
+) -> consent::GrantLine {
+    let mut line = words::consent_grant_line(grant, &installed.binds, parties, false, true);
+    if matches!(grant, watane_host::watane_pkg::Grant::Call { .. }) {
+        line.request_scope = installed
+            .request_scopes
+            .get(grant.optional_mark().trim_start_matches("call "))
+            .cloned();
+    }
+    if let watane_host::watane_pkg::Grant::Env { prefix } = grant {
+        line.env_names = host.env_names(prefix);
+        words::add_env_overlap(&mut line, host, &installed.local, prefix);
+    }
+    line
+}
 fn reduction_effect(
     reduction: &watane_host::Reduction,
 ) -> (&watane_host::LocalName, Option<&'static str>, bool) {
@@ -319,24 +338,7 @@ fn request_view(
                     if let watane_host::watane_pkg::Grant::Env { prefix } = g {
                         line.env_names = host.map(|h| h.env_names(prefix)).unwrap_or_default();
                         if let Some(host) = host {
-                            let others: Vec<_> = host
-                                .mods()
-                                .into_iter()
-                                .filter(|m| {
-                                    m.local != e.local
-                                        && m.grants.iter().any(|s| {
-                                            s.granted
-                                                && matches!(&s.grant,
-                                    watane_host::watane_pkg::Grant::Env { prefix: other }
-                                    if prefix.starts_with(other) || other.starts_with(prefix))
-                                        })
-                                })
-                                .map(|m| m.name)
-                                .collect();
-                            if !others.is_empty() {
-                                line.text
-                                    .push_str(&format!(" Also granted to {}.", others.join(", ")));
-                            }
+                            words::add_env_overlap(&mut line, host, &e.local, prefix);
                         }
                     }
                     line.optional = e.optional_grants.contains(&g.optional_mark());
@@ -861,17 +863,7 @@ async fn manage(
             let (action, grant, users) = match &ask {
                 Ask::Enable(_) => (consent::ManageAction::Enable, None, vec![]),
                 Ask::Grant { grant, .. } => {
-                    let mut line =
-                        words::consent_grant_line(grant, &m.binds, &core.parties, false, true);
-                    if matches!(grant, watane_host::watane_pkg::Grant::Call { .. }) {
-                        line.request_scope = m
-                            .request_scopes
-                            .get(grant.optional_mark().trim_start_matches("call "))
-                            .cloned();
-                    }
-                    if let watane_host::watane_pkg::Grant::Env { prefix } = grant {
-                        line.env_names = core.host.env_names(prefix);
-                    }
+                    let line = manager_grant_line(&core.host, &m, grant, &core.parties);
                     (consent::ManageAction::Grant, Some(line), vec![])
                 }
                 Ask::Remove { delete_data, .. } => (
@@ -1249,6 +1241,63 @@ mod tests {
             }],
             &call,
         ));
+    }
+
+    #[test]
+    fn scope_changed_request_view_marks_withdrawn_call_unchecked() {
+        use watane_host::{Host, Mode, Source};
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Default::default()).unwrap();
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods");
+        let source = fixture.join("scope-recs");
+        let changed = tempfile::tempdir().unwrap();
+        let folder = changed.path().join("recs");
+        watane_host::watane_pkg::pack(&source, false)
+            .unwrap()
+            .unpack(&folder)
+            .unwrap();
+        let metadata = |scope: &str| {
+            format!(
+                "name = 'recs'\nsummary = 'Scope consumer.'\n[request_scopes]\n'mods:shelf/items' = '{scope}'\n"
+            )
+        };
+        std::fs::write(folder.join("mod.toml"), metadata("old scope")).unwrap();
+        host.install_folders(&[folder.clone(), fixture.join("scope-shelf")], 0)
+            .unwrap();
+        let local = LocalName::parse("recs").unwrap();
+        let call = host
+            .get(&local)
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|state| matches!(state.grant, Grant::Call { .. }))
+            .unwrap()
+            .grant;
+        host.revoke(&local, &call).unwrap();
+
+        std::fs::write(folder.join("mod.toml"), metadata("new scope")).unwrap();
+        let plan = host.plan(vec![Source::Folder(folder)]).unwrap();
+        let request = InstallRequest {
+            entries: plan.entries().to_vec(),
+            requester: Requester::App,
+            digest: plan.digest(),
+        };
+        let consent::Request::Install { mods, .. } =
+            request_view(&request, &Parties::new(), Some(&host))
+        else {
+            panic!("install expected")
+        };
+        let line = mods[0]
+            .grants
+            .iter()
+            .find(|line| line.key == call.to_string())
+            .unwrap();
+        assert!(line.new);
+        assert!(line.previously_withdrawn);
+        assert!(!line.held);
+        assert_eq!(line.request_scope.as_deref(), Some("new scope"));
     }
     // P17 (host 6.12 table): each dist error, and the log's own refusal under its lock, maps to
     // the host error of its row; any other failure is `Unavailable`.
@@ -1852,7 +1901,7 @@ mod tests {
     }
 
     #[test]
-    fn env_consent_names_other_granted_mod_by_display_name() {
+    fn env_consent_and_manager_name_other_granted_mod_by_display_name() {
         use watane_host::{Host, Mode};
 
         let home = tempfile::tempdir().unwrap();
@@ -1915,6 +1964,23 @@ mod tests {
             line.text
         );
         assert!(!line.text.contains("Also granted to shelf."));
+
+        let mut target = host.get(&LocalName::parse("shelf").unwrap()).unwrap();
+        target.local = LocalName::parse("notes").unwrap();
+        target.identity = "local/notes".into();
+        let manager_line = manager_grant_line(
+            &host,
+            &target,
+            &Grant::Env {
+                prefix: "WATANE_VAULT_JEV_".into(),
+            },
+            &Parties::new(),
+        );
+        assert!(
+            manager_line.text.contains("Also granted to Vault Keeper."),
+            "{}",
+            manager_line.text
+        );
     }
     #[test]
     fn kept_folder_marks_only_a_new_folder_grant_kept() {

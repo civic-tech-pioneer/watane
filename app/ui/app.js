@@ -198,8 +198,12 @@ function judgeView(mod, entry) {
     }
   });
 }
+function callAuthorityKey(key) {
+  const parsed = /^call (mods:[^@ ]+)@[^ ]+ from ([^ ]+)$/.exec(key);
+  return parsed ? `call ${parsed[1]} from ${parsed[2]}` : key;
+}
 function scopeChange(mod, grant) {
-  return grant.kind === 'call' && (mod.grants || []).some(current => current.kind === 'call' && current.key === grant.key)
+  return grant.kind === 'call' && (mod.grants || []).some(current => current.kind === 'call' && callAuthorityKey(current.key) === callAuthorityKey(grant.key))
     && grant.request_scope !== grant.approved_request_scope;
 }
 function scopeComparison(parent, grant, changed) {
@@ -266,14 +270,13 @@ export function modsView(mods) {
     for (const grant of mod.grants) {
       const row = element('p', '', grants, `grant-row${grant.granted ? '' : ' denied'}`); row.dataset.key = grant.key;
       grantIcon(grant, element('span', '', row, 'grant-icon'), 14);
-      const text = grant.short || grant.text; element('span', text, row, 'grant-text').title = grant.text;
+      const text = grant.kind === 'env' ? grant.text : grant.short || grant.text; element('span', text, row, 'grant-text').title = grant.text;
       makeSwitch(row, text, grant.granted, grant.granted ? 'withdraw' : 'give', () => action(grant.granted ? 'grant_withdraw' : 'grant_give', {local:mod.local,key:grant.key}));
       if (grant.request_scope != null) {
         element('div', `${grant.granted ? 'Approved request scope' : 'Request scope shown when you allow this Call'}. The provider may choose whether to honour it.`, grants, 'hint');
         const scope = element('pre', grant.request_scope, grants, 'request-scope'); scope.dir = 'ltr';
       }
       if (grant.kind === 'env') {
-        element('div', grant.text, grants, 'hint env-detail');
         element('div', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`, grants, 'hint');
       }
       if (grant.kind === 'picked-folder') {
@@ -783,7 +786,12 @@ export function renderUpdates(mods, done, channels, indexes) {
         grantIcon(grant, chip, 13);
         const changed = scopeChange(mod, grant);
         element('span', `${changed ? 'Scope change: ' : ''}${grant.short || grant.text}`, chip);
-        if (grant.kind === 'call' && (grant.request_scope != null || changed)) scopeComparison(grants, grant, changed);
+      }
+      for (const grant of mod.offerGrants) {
+        const changed = scopeChange(mod, grant);
+        if (grant.kind !== 'call' || (grant.request_scope == null && !changed)) continue;
+        const comparison = element('div', '', body, 'scope-comparison');
+        scopeComparison(comparison, grant, changed);
       }
       element('p',`Not now keeps ${mod.version} and hides this until the offer changes or watane restarts.`,body,'later-hint');
     }

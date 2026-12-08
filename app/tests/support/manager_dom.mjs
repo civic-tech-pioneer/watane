@@ -218,13 +218,14 @@ if (which === 'look') {
   document.dispatchEvent({type:'keydown',key:'Escape'}); assert.equal($('#confirm-panel').hidden,true);
 }
 
-if (['find-updates','ac11','ac12','s431-scope-update'].includes(which)) {
+if (['find-updates','ac11','ac12','s431-scope-update','regress-s431-scope-bump'].includes(which)) {
   vm.runInContext(source.slice(source.indexOf("let lastChannels ="), source.indexOf("$('#identity-backup').onclick")).replaceAll('export function ', 'function '),context);
   vm.runInContext(source.slice(source.indexOf("const dismissedOffers ="), source.indexOf('window.wataneDropped')).replaceAll('export function ', 'function '),context);
-  if (which === 's431-scope-update') {
+  if (which === 's431-scope-update' || which === 'regress-s431-scope-bump') {
     const proposed = 'POST https://api.jev.ai/v1/judge\ncredential: new.key <img src=x>';
-    const current = {key:'call mods:jev/judge',kind:'call',short:'Call judge',text:'Call mods:jev/judge',granted:true};
-    const changed = {key:current.key,kind:'call',short:'Call judge',text:current.text,request_scope:proposed,approved_request_scope:'credential: old.key'};
+    const bump = which === 'regress-s431-scope-bump';
+    const current = {key:bump ? 'call mods:jev/judge@0.1.0 from local/jev' : 'call mods:jev/judge',kind:'call',short:'Call judge',text:'Call mods:jev/judge',granted:true};
+    const changed = {key:bump ? 'call mods:jev/judge@0.2.0 from local/jev' : current.key,kind:'call',short:'Call judge',text:current.text,request_scope:proposed,approved_request_scope:'credential: old.key'};
     const offered = mod('reader',{version:'1.0.0',offer:'key/reader@2.0.0',grants:[current],offerGrants:[changed]});
     render([offered]);
     const details = entry('reader');
@@ -238,6 +239,15 @@ if (['find-updates','ac11','ac12','s431-scope-update'].includes(which)) {
     context.offered=[offered]; vm.runInContext('renderUpdates(offered, [], [], [])',context);
     const card=$('#update-offers [data-local=reader]');
     assert.ok(card.querySelector('.newgrant').textContent.includes('Scope change: Call judge'));
+    assert.equal(card.querySelector('.grant-chips pre.request-scope'),null);
+    assert.equal(card.querySelectorAll('.scope-comparison').length,1);
+    assert.equal(card.querySelector('.scope-comparison').parent,card.querySelector('.update-body'));
+    const scopeRows = card.querySelector('.scope-comparison').children;
+    assert.deepEqual(scopeRows.map(n => [n.tag,n.textContent]), [
+      ['div','Approved request scope'], ['pre','credential: old.key'],
+      ['div','Proposed request scope'], ['pre',proposed],
+      ['p','The provider may choose whether to honour it.']
+    ]);
     assert.deepEqual(card.querySelectorAll('pre.request-scope').map(n=>n.textContent),['credential: old.key',proposed]);
     assert.ok(card.textContent.includes('Approved request scope'));
     assert.ok(card.textContent.includes('Proposed request scope'));
@@ -245,6 +255,7 @@ if (['find-updates','ac11','ac12','s431-scope-update'].includes(which)) {
     assert.ok(card.querySelectorAll('pre.request-scope').every(n=>n.dir === 'ltr'));
     assert.equal(card.querySelector('img'),null);
     offered.offerGrants=[{...changed,approved_request_scope:null}];
+    offered.grants=[{...current,granted:false}];
     render([offered]);
     assert.ok(entry('reader').textContent.includes('None approved.'));
     vm.runInContext('renderUpdates(offered, [], [], [])',context);
@@ -509,8 +520,9 @@ if (which === 's431-env-details') {
   const description = 'Read environment variables whose names begin with WATANE_VAULT_. Values may contain private data and can be kept or shared by this mod. Also granted to Vault <img src=x>.';
   render([mod('reader', {grants:[{key:'env WATANE_VAULT_',kind:'env',short:'Read environment variables',text:description,granted:true,env_names:['WATANE_VAULT_JEV_KEY']}]})]);
   const detail = entry('reader');
-  assert.equal(detail.querySelector('.env-detail').textContent, description);
+  assert.equal(detail.querySelector('.grant-row .grant-text').textContent, description);
   assert.ok(detail.textContent.includes('Also granted to Vault <img src=x>.'));
+  assert.equal(detail.textContent.split('Also granted to Vault <img src=x>.').length - 1, 1);
   assert.equal(detail.querySelector('img'), null);
   assert.ok(detail.textContent.includes('WATANE_VAULT_JEV_KEY'));
 }

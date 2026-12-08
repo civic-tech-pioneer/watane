@@ -308,7 +308,21 @@ fn offer_grants(
                         watane_host::watane_pkg::same_consent((&g.grant, old), (grant, new))
                     })
                 })
-                .map(|grant| words::grant_line(grant, parties, false, true))
+                .map(|grant| {
+                    let mut line = words::grant_line(grant, parties, false, true);
+                    if matches!(grant, Grant::Call { .. }) {
+                        let key = grant.optional_mark();
+                        let key = key.trim_start_matches("call ");
+                        line.request_scope = r.release.request_scopes.get(key).cloned();
+                        if installed
+                            .iter()
+                            .any(|state| state.granted && state.grant.same_authority(grant))
+                        {
+                            line.approved_request_scope = installed_scopes.get(key).cloned();
+                        }
+                    }
+                    line
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -497,26 +511,6 @@ impl Core {
                 .and_then(|r| r.release.grants.iter().find(|g| g.to_string() == line.key))
             {
                 line.short = words::grant_short_bound(grant, &m.binds, &self.parties, names);
-                if matches!(grant, Grant::Call { .. }) {
-                    line.request_scope = offer
-                        .as_ref()
-                        .and_then(|offer| channel?.releases.iter().find(|r| &r.reference == offer))
-                        .and_then(|r| {
-                            r.release
-                                .request_scopes
-                                .get(grant.optional_mark().trim_start_matches("call "))
-                        })
-                        .cloned();
-                    if m.grants
-                        .iter()
-                        .any(|state| state.granted && state.grant.same_authority(grant))
-                    {
-                        line.approved_request_scope = m
-                            .request_scopes
-                            .get(grant.optional_mark().trim_start_matches("call "))
-                            .cloned();
-                    }
-                }
                 if let Grant::Env { prefix } = grant {
                     line.env_names = self.host.env_names(prefix);
                 }
@@ -584,17 +578,19 @@ impl Core {
                             m.picked_folder.as_ref().map(|p| p.display().to_string());
                     }
                     if matches!(g.grant, Grant::Call { .. }) {
-                        let key = g.grant.optional_mark().trim_start_matches("call ").to_owned();
+                        let key = g
+                            .grant
+                            .optional_mark()
+                            .trim_start_matches("call ")
+                            .to_owned();
                         line.request_scope = m.request_scopes.get(&key).cloned();
-                        if g.granted { line.approved_request_scope = line.request_scope.clone(); }
+                        if g.granted {
+                            line.approved_request_scope = line.request_scope.clone();
+                        }
                     }
                     if let Grant::Env { prefix } = &g.grant {
                         line.env_names = self.host.env_names(prefix);
-                        let others: Vec<_> = self.host.mods().into_iter().filter(|other| other.local != m.local
-                            && other.grants.iter().any(|s| s.granted && matches!(&s.grant,
-                                Grant::Env { prefix: p } if prefix.starts_with(p) || p.starts_with(prefix))))
-                            .map(|other| other.name).collect();
-                        if !others.is_empty() { line.text.push_str(&format!(" Also granted to {}.", others.join(", "))); }
+                        words::add_env_overlap(&mut line, &self.host, &m.local, prefix);
                     }
                     line.short = if m.binds.is_empty() {
                         words::grant_short(&g.grant, &self.parties, names)
@@ -2063,21 +2059,39 @@ mod stage_d_more_tests {
             .request_scopes
             .insert(key.clone(), "new scope".into());
         view.releases.push(offered);
+        let installed_scopes =
+            std::collections::BTreeMap::from([(key.clone(), "old scope".into())]);
         let installed = [GrantState {
             grant: call,
             granted: true,
         }];
-        assert_eq!(
-            offer_grants(
-                Some(&reference("0.3.0")),
-                Some(&view),
-                &installed,
-                &std::collections::BTreeMap::from([(key.clone(), "old scope".into())]),
-                &Parties::new(),
-            )
-            .len(),
-            1
+        let lines = offer_grants(
+            Some(&reference("0.3.0")),
+            Some(&view),
+            &installed,
+            &installed_scopes,
+            &Parties::new(),
         );
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].request_scope.as_deref(), Some("new scope"));
+        assert_eq!(
+            lines[0].approved_request_scope.as_deref(),
+            Some("old scope")
+        );
+        let withdrawn = [GrantState {
+            grant: installed[0].grant.clone(),
+            granted: false,
+        }];
+        let lines = offer_grants(
+            Some(&reference("0.3.0")),
+            Some(&view),
+            &withdrawn,
+            &installed_scopes,
+            &Parties::new(),
+        );
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].request_scope.as_deref(), Some("new scope"));
+        assert_eq!(lines[0].approved_request_scope, None);
         assert!(
             offer_grants(
                 Some(&reference("0.3.0")),
