@@ -247,6 +247,9 @@ pub struct GrantLine {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     pub new: bool,
+    /// A changed scope still asks again, but a withdrawn Call must start unchecked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub previously_withdrawn: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

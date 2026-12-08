@@ -154,7 +154,7 @@ try {
           const label = document.createElement('label');
           const input = document.createElement('input');
           input.type = 'checkbox';
-          input.checked = !['picked-folder', 'followed-read', 'env'].includes(grant.kind) || (!grant.new && !grant.kept);
+          input.checked = !grant.previously_withdrawn && (!['picked-folder', 'followed-read', 'env'].includes(grant.kind) || (!grant.new && !grant.kept));
           if (request.import?.withheld.some(w => w.local === mod.local && w.key === grant.key)) input.checked = false;
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);

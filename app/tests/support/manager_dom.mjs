@@ -475,3 +475,12 @@ if (which === 'p16-folder') {
   detail.querySelector('.remove').click(); await tick();
   assert.ok(document.body.textContent.includes('Delete its data also deletes the files in this mod’s Watane folder.'));
 }
+if (which === 's431-env-details') {
+  const description = 'Read environment variables whose names begin with WATANE_VAULT_. Values may contain private data and can be kept or shared by this mod. Also granted to Vault <img src=x>.';
+  render([mod('reader', {grants:[{key:'env WATANE_VAULT_',kind:'env',short:'Read environment variables',text:description,granted:true,env_names:['WATANE_VAULT_JEV_KEY']}]})]);
+  const detail = entry('reader');
+  assert.equal(detail.querySelector('.env-detail').textContent, description);
+  assert.ok(detail.textContent.includes('Also granted to Vault <img src=x>.'));
+  assert.equal(detail.querySelector('img'), null);
+  assert.ok(detail.textContent.includes('WATANE_VAULT_JEV_KEY'));
+}

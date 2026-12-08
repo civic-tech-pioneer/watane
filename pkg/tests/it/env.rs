@@ -53,7 +53,19 @@ fn env_prefix_grant() {
             prefix: "WATANE_VAULT_".into()
         }]
     );
-    for prefix in ["WATANE_DRIVER_", "CLAUDE_CODE_", "HTTPS_"] {
+    let ordinary = folder(true, Some("HOMEBREW_"));
+    assert_eq!(
+        Mod::read(ordinary.path()).unwrap().env_prefix(),
+        Some("HOMEBREW_")
+    );
+    for prefix in [
+        "WATANE_DRIVER_",
+        "CLAUDE_CODE_",
+        "HTTPS_",
+        "GITHUB_",
+        "GH_",
+        "CARGO_",
+    ] {
         let dir = folder(true, Some(prefix));
         assert!(
             matches!(Mod::read(dir.path()), Err(ModError::Invalid(v)) if v.iter().any(|e| e.rule == Rule::ModToml))

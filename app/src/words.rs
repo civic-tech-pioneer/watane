@@ -276,6 +276,7 @@ pub fn grant_line_bound(
         granted,
         held: false,
         new,
+        previously_withdrawn: false,
         optional: false,
         affected: Vec::new(),
         picked_folder: None,

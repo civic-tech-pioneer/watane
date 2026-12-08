@@ -190,6 +190,10 @@ if (process.argv[2] === 's404') {
   await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
     target:{name:'Vault consumer',version:'1.0.0',publisher:null},users:[],grant:callGrant});
   assert.equal(all(main).filter(n => n.tagName === 'pre')[0].textContent, scope);
+  await load({kind:'install',mods:[{name:'Caller',version:'2.0.0',local:'caller',publisher:null,uses:[],
+    grants:[{kind:'call',key:'call mods:jev/judge',text:'Call judge',new:true,
+      previously_withdrawn:true,request_scope:'new scope',approved_request_scope:'old scope'}]}]});
+  assert.equal(all(main).find(n => n.type === 'checkbox').checked, false);
 } else if (process.argv[2] === 's118') {
   const storage = 'Keep its own data on this device';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],

@@ -2038,6 +2038,52 @@ mod stage_d_more_tests {
             .is_empty()
         );
     }
+
+    #[test]
+    fn scope_only_offer_is_new_even_for_same_call_authority() {
+        use watane_host::watane_pkg::Provider;
+        let call = Grant::Call {
+            interface: "mods:jev/judge@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "jev".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let key = call.optional_mark().trim_start_matches("call ").to_owned();
+        let mut view = channel();
+        let mut offered = release("0.3.0", None);
+        offered.release.grants = vec![call.clone()];
+        offered
+            .release
+            .request_scopes
+            .insert(key.clone(), "new scope".into());
+        view.releases.push(offered);
+        let installed = [GrantState {
+            grant: call,
+            granted: true,
+        }];
+        assert_eq!(
+            offer_grants(
+                Some(&reference("0.3.0")),
+                Some(&view),
+                &installed,
+                &std::collections::BTreeMap::from([(key.clone(), "old scope".into())]),
+                &Parties::new(),
+            )
+            .len(),
+            1
+        );
+        assert!(
+            offer_grants(
+                Some(&reference("0.3.0")),
+                Some(&view),
+                &installed,
+                &std::collections::BTreeMap::from([(key, "new scope".into())]),
+                &Parties::new(),
+            )
+            .is_empty()
+        );
+    }
     #[test]
     fn ac6_identity_release_rows_include_withdrawal_reason() {
         let mut view = channel();

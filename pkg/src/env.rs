@@ -25,7 +25,8 @@ const EXACT: &[&str] = &[
     "no_proxy",
 ];
 const FAMILIES: &[&str] = &[
-    "LC_", "XDG_", "CLAUDE_", "HTTP_", "HTTPS_", "ALL_", "NO_", "SSL_", "CURL_", "GIT_", "WATANE_",
+    "LC_", "XDG_", "CLAUDE_", "HTTP_", "HTTPS_", "ALL_", "NO_", "SSL_", "CURL_", "GIT_", "GITHUB_",
+    "GH_", "CARGO_", "WATANE_",
 ];
 
 pub fn protected_name(name: &str) -> bool {
@@ -40,9 +41,7 @@ pub fn prefix_overlaps_protected(prefix: &str) -> bool {
     if prefix.starts_with("WATANE_") {
         return !prefix.starts_with("WATANE_VAULT_");
     }
-    EXACT
-        .iter()
-        .any(|name| name.starts_with(prefix) || prefix.starts_with(name))
+    EXACT.iter().any(|name| name.starts_with(prefix))
         || FAMILIES
             .iter()
             .filter(|family| **family != "WATANE_")
@@ -77,6 +76,10 @@ mod tests {
     fn env_prefix_grant_registry() {
         assert!(valid_prefix("WATANE_VAULT_"));
         assert!(valid_prefix("WATANE_VAULT_JEV_"));
+        assert!(valid_prefix("HOMEBREW_"));
+        assert!(valid_prefix("PATH_"));
+        assert!(valid_prefix("USER_"));
+        assert!(valid_prefix("LANGUAGE_"));
         for prefix in [
             "WATANE_",
             "WATANE_DRIVER_",
@@ -85,12 +88,18 @@ mod tests {
             "HTTPS_",
             "LC_FOO_",
             "XDG_",
+            "GITHUB_",
+            "GH_",
+            "CARGO_",
         ] {
             assert!(!valid_prefix(prefix), "{prefix}");
         }
         assert!(protected_name("CLAUDE_CODE_OAUTH_TOKEN"));
         assert!(protected_name("HTTPS_PROXY"));
         assert!(protected_name("LC_FOO"));
+        assert!(protected_name("GITHUB_TOKEN"));
+        assert!(protected_name("GH_TOKEN"));
+        assert!(protected_name("CARGO_REGISTRIES_CRATES_IO_TOKEN"));
         assert!(!protected_name("WATANE_VAULT_JEV_KEY"));
     }
 }

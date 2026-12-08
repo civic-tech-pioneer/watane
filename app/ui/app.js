@@ -257,7 +257,10 @@ export function modsView(mods) {
         element('div', `${grant.granted ? 'Approved request scope' : 'Request scope shown when you allow this Call'}. The provider may choose whether to honour it.`, grants, 'hint');
         const scope = element('pre', grant.request_scope, grants, 'request-scope'); scope.dir = 'ltr';
       }
-      if (grant.kind === 'env') element('div', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`, grants, 'hint');
+      if (grant.kind === 'env') {
+        element('div', grant.text, grants, 'hint env-detail');
+        element('div', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`, grants, 'hint');
+      }
       if (grant.kind === 'picked-folder') {
         const detail = element('div', grant.picked_folder ? `Folder on this device: ${grant.picked_folder}` : 'Watane will make a new empty folder when you allow access.', grants, 'hint');
         if (grant.picked_folder) detail.dataset.folderPath = grant.picked_folder;

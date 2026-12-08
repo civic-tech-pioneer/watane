@@ -874,6 +874,19 @@ fn ac3_every_grant_kind_decodes_and_the_bounds_are_exact() {
             "{name}"
         );
     }
+    let mut env = e(1, "alpha");
+    env.approved = vec![arr(vec![uint(11), tstr("WATANE_VAULT_")])];
+    let body = dist
+        .decode_configuration(&file_of(&ok(vec![entry(&env)])))
+        .unwrap();
+    assert_eq!(
+        body.entries[0].approved,
+        [Grant::Env {
+            prefix: "WATANE_VAULT_".into()
+        }]
+    );
+    env.approved = vec![arr(vec![uint(11), tstr("GITHUB_")])];
+    assert_eq!(decode(&dist, ok(vec![entry(&env)])), ConfigError::Malformed);
     // 89 grants pass, 90 do not (storage and hosts h000.., ascending).
     let grants = |n: usize| {
         let mut x = e(1, "alpha");

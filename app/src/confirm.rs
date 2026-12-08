@@ -301,6 +301,10 @@ fn request_view(
                     let new = e.new_grants.contains(g);
                     let mut line = words::consent_grant_line(g, &e.binds, parties, true, new);
                     if matches!(g, watane_host::watane_pkg::Grant::Call { .. }) {
+                        line.previously_withdrawn = new
+                            && host
+                                .and_then(|h| h.get(&e.local))
+                                .is_some_and(|m| call_was_withdrawn(&m.grants, g));
                         let key = g.optional_mark().trim_start_matches("call ").to_owned();
                         line.request_scope = e.request_scopes.get(&key).cloned();
                         if host.and_then(|h| h.get(&e.local)).is_some_and(|m| {
@@ -792,6 +796,29 @@ fn removes_folder_files(ask: &watane_host::Ask, has_binding: bool) -> bool {
         )
 }
 
+fn call_was_withdrawn(
+    states: &[watane_host::GrantState],
+    proposed: &watane_host::watane_pkg::Grant,
+) -> bool {
+    states
+        .iter()
+        .any(|state| !state.granted && state.grant.same_authority(proposed))
+}
+
+fn manager_grant_still_shown(
+    shown: &watane_host::watane_pkg::Grant,
+    shown_scope: Option<&str>,
+    current_grants: &[watane_host::GrantState],
+    current_scopes: &BTreeMap<String, String>,
+) -> bool {
+    current_grants.iter().any(|state| state.grant == *shown)
+        && (!matches!(shown, watane_host::watane_pkg::Grant::Call { .. })
+            || current_scopes
+                .get(shown.optional_mark().trim_start_matches("call "))
+                .map(String::as_str)
+                == shown_scope)
+}
+
 async fn manage(
     core: Arc<crate::core::Core>,
     by: watane_host::LocalName,
@@ -859,6 +886,7 @@ async fn manage(
                 _ => unreachable!(),
             };
             let folder_files = removes_folder_files(&ask, m.picked_folder.is_some());
+            let shown_scope = grant.as_ref().and_then(|line| line.request_scope.clone());
             let answer = core
                 .broker
                 .ask(consent::Request::Manage {
@@ -881,7 +909,26 @@ async fn manage(
             manage_answer(answer)?;
             match ask {
                 Ask::Enable(_) => core.enable(local.as_ref())?,
-                Ask::Grant { grant, .. } => core.grant(local.as_ref(), &grant.to_string(), true)?,
+                Ask::Grant { grant, .. } => {
+                    let current = core.host.get(local).ok_or_else(|| {
+                        crate::CmdError::new(
+                            "consent_stale",
+                            "mod changed while consent was queued",
+                        )
+                    })?;
+                    if !manager_grant_still_shown(
+                        &grant,
+                        shown_scope.as_deref(),
+                        &current.grants,
+                        &current.request_scopes,
+                    ) {
+                        return Err(crate::CmdError::new(
+                            "consent_stale",
+                            "grant or request scope changed while consent was queued; ask again",
+                        ));
+                    }
+                    core.grant(local.as_ref(), &grant.to_string(), true)?;
+                }
                 Ask::Remove { delete_data, .. } => core.remove(local.as_ref(), delete_data)?,
                 _ => unreachable!(),
             }
@@ -1141,6 +1188,67 @@ mod tests {
             delete_data: false,
         };
         assert!(!removes_folder_files(&keep, true));
+    }
+
+    #[test]
+    fn queued_manager_grant_refuses_scope_not_shown() {
+        let grant = Grant::Call {
+            interface: "mods:jev/judge@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "jev".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let key = grant.optional_mark().trim_start_matches("call ").to_owned();
+        let states = [watane_host::GrantState {
+            grant: grant.clone(),
+            granted: false,
+        }];
+        let mut scopes = BTreeMap::from([(key.clone(), "old scope".to_owned())]);
+        assert!(manager_grant_still_shown(
+            &grant,
+            Some("old scope"),
+            &states,
+            &scopes
+        ));
+        scopes.insert(key, "new scope".into());
+        assert!(!manager_grant_still_shown(
+            &grant,
+            Some("old scope"),
+            &states,
+            &scopes
+        ));
+        assert!(!manager_grant_still_shown(&grant, None, &states, &scopes));
+        assert!(!manager_grant_still_shown(
+            &grant,
+            Some("new scope"),
+            &[],
+            &scopes
+        ));
+    }
+
+    #[test]
+    fn scope_changed_call_remembers_withdrawal() {
+        let call = Grant::Call {
+            interface: "mods:jev/judge@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "jev".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let states = [watane_host::GrantState {
+            grant: call.clone(),
+            granted: false,
+        }];
+        assert!(call_was_withdrawn(&states, &call));
+        assert!(!call_was_withdrawn(&[], &call));
+        assert!(!call_was_withdrawn(
+            &[watane_host::GrantState {
+                grant: call.clone(),
+                granted: true
+            }],
+            &call,
+        ));
     }
     // P17 (host 6.12 table): each dist error, and the log's own refusal under its lock, maps to
     // the host error of its row; any other failure is `Unavailable`.
