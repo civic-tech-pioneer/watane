@@ -132,7 +132,9 @@ mod hex {
             return Err("odd hex length".into());
         }
         text.as_bytes()
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|p| {
                 let s = std::str::from_utf8(p).map_err(|e| e.to_string())?;
                 let b = u8::from_str_radix(s, 16).map_err(|e| e.to_string())?;

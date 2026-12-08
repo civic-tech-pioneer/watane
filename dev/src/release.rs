@@ -7,14 +7,13 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 #[cfg(feature = "fake-host")]
+type FakeRunner = Box<dyn FnMut(&str, &[String]) -> std::io::Result<Output>>;
+#[cfg(feature = "fake-host")]
 thread_local! {
-    static RUNNER: std::cell::RefCell<Option<Box<dyn FnMut(&str, &[String]) -> std::io::Result<Output>>>> = const { std::cell::RefCell::new(None) };
+    static RUNNER: std::cell::RefCell<Option<FakeRunner>> = const { std::cell::RefCell::new(None) };
 }
 #[cfg(feature = "fake-host")]
-pub fn with_runner<T>(
-    runner: Box<dyn FnMut(&str, &[String]) -> std::io::Result<Output>>,
-    f: impl FnOnce() -> T,
-) -> T {
+pub fn with_runner<T>(runner: FakeRunner, f: impl FnOnce() -> T) -> T {
     struct Reset;
     impl Drop for Reset {
         fn drop(&mut self) {
@@ -440,7 +439,7 @@ mod tests {
         )
         .unwrap();
         let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Vec<String>>::new()));
-        let captured = calls.clone();
+        let captured = std::rc::Rc::clone(&calls);
         let root_text = root.to_string_lossy().into_owned();
         let runner = Box::new(move |program: &str, args: &[String]| {
             captured.borrow_mut().push(
