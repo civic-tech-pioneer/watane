@@ -369,6 +369,12 @@ fn require_protected_branch(value: &serde_json::Value) -> Result<(), String> {
         Err("release branch is not protected".into())
     }
 }
+fn workflow_sha_is_protected_tip(branch: &serde_json::Value, sha: &str) -> bool {
+    branch["protected"] == true && branch["commit"]["sha"].as_str() == Some(sha)
+}
+fn source_compare_url(repo: &str, commit: &str, protected_tip: &str) -> String {
+    format!("https://api.github.com/repos/{repo}/compare/{commit}...{protected_tip}")
+}
 
 fn protected_workflow_ref(
     repo: &str,
@@ -437,10 +443,11 @@ fn protected_source_check(
         token,
     )?;
     require_protected_branch(&source_branch)?;
-    let compare_url = format!(
-        "https://api.github.com/repos/{}/compare/{}...{}",
-        pending.source_repo, pending.source_commit, branch_path
-    );
+    let protected_tip = source_branch["commit"]["sha"]
+        .as_str()
+        .ok_or("protected source tip is missing")?;
+    let compare_url =
+        source_compare_url(&pending.source_repo, &pending.source_commit, protected_tip);
     let comparison = github_get_json(&compare_url, token)?;
     require_commit_ancestor(&comparison)?;
     let checks = github_get_json(
@@ -612,7 +619,7 @@ fn run() -> Result<(), String> {
         &format!("https://api.github.com/repos/{repo}/branches/{branch_path}"),
         &token,
     )?;
-    if protected_tip["commit"]["sha"].as_str() != Some(&workflow_sha) {
+    if !workflow_sha_is_protected_tip(&protected_tip, &workflow_sha) {
         return Err("release workflow SHA differs from protected branch tip".into());
     }
     if !protected_workflow_ref(
@@ -1050,6 +1057,23 @@ mod tests {
             "refs/heads/main",
             "o/controller/.github/workflows/release.yml@refs/heads/pr"
         ));
+    }
+    #[test]
+    fn workflow_sha_requires_protected_tip_even_when_tag_is_named_main() {
+        let branch = serde_json::json!({"protected": true, "commit": {"sha": "protected"}});
+        assert!(workflow_sha_is_protected_tip(&branch, "protected"));
+        assert!(!workflow_sha_is_protected_tip(&branch, "tag-main"));
+        assert!(!workflow_sha_is_protected_tip(
+            &serde_json::json!({"protected": false, "commit": {"sha": "protected"}}),
+            "protected"
+        ));
+    }
+    #[test]
+    fn source_comparison_uses_fetched_tip_not_ambiguous_branch_name() {
+        assert_eq!(
+            source_compare_url("o/source", "untrusted", "protected-sha"),
+            "https://api.github.com/repos/o/source/compare/untrusted...protected-sha"
+        );
     }
     #[test]
     fn changed_state_tip_is_refused_before_seed_loader() {

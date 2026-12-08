@@ -44,6 +44,8 @@ class ControllerProof(unittest.TestCase):
             with self.assertRaises(ValueError):
                 controller.verify_resume(record, *[args[field] for field in
                     ('request_id', 'source_repo', 'source_commit', 'mod_path', 'version', 'package_digest')])
+        self.assertEqual(controller.pending_resume_mode({'signed_entry_hex': None}), 'sign')
+        self.assertEqual(controller.pending_resume_mode({'signed_entry_hex': 'ab'}), 'signed')
 
     def test_actor_and_workflow_bind_to_protected_run(self):
         config = {'workflow_id': 7, 'controller_repo': 'o/controller', 'default_branch': 'main'}
@@ -136,3 +138,284 @@ class ControllerProof(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class ReviewRoundOne(unittest.TestCase):
+    def test_signed_entry_and_site_predecessor_guards(self):
+        pending = {'seq': 2, 'body_hex': 'ab', 'prev': 'old', 'time': 100}
+        state = {'channel': 'participant'}
+        entry = {'kind': 'release', 'seq': 2, 'body_hex': 'ab', 'prev': 'old', 'time': 100,
+                 'author': 'participant'}
+        self.assertTrue(controller.signed_entry_matches(entry, pending, state))
+        self.assertFalse(controller.signed_entry_matches({**entry, 'author': 'attacker'}, pending, state))
+        self.assertTrue(controller.site_predecessor_matches(b'prior', b'entry', b'prior', 2))
+        self.assertFalse(controller.site_predecessor_matches(b'attacker', b'entry', b'prior', 2))
+        self.assertFalse(controller.site_predecessor_matches(None, b'entry', b'prior', 2))
+
+    def test_config_allowlist_and_control_actor_guards(self):
+        policy = [{'source_repo': 'o/source'}]
+        self.assertTrue(controller.allowlist_matches(policy, list(policy)))
+        self.assertFalse(controller.allowlist_matches(policy, [{'source_repo': 'o/other'}]))
+        request = {'participant_actor_id': 42}
+        self.assertTrue(controller.control_actor_matches(42, 42, 42, None, request))
+        self.assertFalse(controller.control_actor_matches(42, 43, 42, None, request))
+        self.assertFalse(controller.control_actor_matches(42, 42, 43, {'participant_actor_id': 42}, request))
+
+    def test_pages_waits_for_exact_build_and_retries_only_behind(self):
+        class Site:
+            calls = 0
+            def api(self, method, path, missing_ok=False):
+                self.calls += 1
+                return {'status': 'building' if self.calls == 1 else 'built', 'commit': 'site-tip'}
+        class Result:
+            def __init__(self, code, stderr=''):
+                self.returncode, self.stderr = code, stderr
+        fetches = iter([Result(4, 'site behind'), Result(4, 'not found'), Result(0)])
+        calls = []
+        config = {'site_repo': 'o/site', 'fetch_binary': 'fetch'}
+        record = {'reference': 'key/mod@1.0.0', 'link': 'watane:key@https://example.test/#mod',
+                  'entry': 'e'*64, 'package_digest': 'p'*64}
+        controller.wait_for_public(Site(), config, 'site-tip', record,
+            fetch=lambda command: next(fetches), sleep=lambda seconds: calls.append(seconds), attempts=5)
+        self.assertEqual(calls, [30, 30, 30])
+        with self.assertRaisesRegex(ValueError, 'refused'):
+            controller.wait_for_public(Site(), config, 'site-tip', record,
+                fetch=lambda command: Result(4, 'bad signature'), sleep=lambda seconds: None, attempts=3)
+
+    def test_protected_admission_compares_source_tip_sha_not_branch_name(self):
+        policy = {'source_repo': 'o/source', 'mod_path': 'provider', 'protected_branch': 'main',
+                  'required_checks': [{'name': 'test', 'app_id': 42}], 'dispatch_actor_ids': [7]}
+        config = {'sources': [policy], 'controller_repo': 'o/controller', 'default_branch': 'main',
+                  'workflow_id': 9}
+        class API:
+            seen = []
+            def api(self, method, path):
+                self.seen.append(path)
+                if 'actions/runs/' in path:
+                    return {'id': 100, 'run_attempt': 1, 'event': 'workflow_dispatch', 'workflow_id': 9,
+                            'head_repository': {'full_name': 'o/controller'}, 'head_branch': 'main',
+                            'head_sha': 'w'*40, 'actor': {'id': 7}, 'triggering_actor': {'id': 7}}
+                if path == 'repos/o/controller/branches/main':
+                    return {'protected': True, 'commit': {'sha': 'w'*40}}
+                if path == 'repos/o/source/branches/main':
+                    return {'protected': True, 'commit': {'sha': 'b'*40}}
+                if '/compare/' in path: return {'status': 'ahead'}
+                if '/check-runs?' in path:
+                    return {'total_count': 1, 'check_runs': [{'name': 'test', 'app': {'id': 42},
+                        'head_sha': 'a'*40, 'status': 'completed', 'conclusion': 'success'}]}
+                raise AssertionError(path)
+            def content(self, repo, path, commit): return b'package mods:provider@1.0.0;'
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root/'.github').mkdir()
+            (root/'.github/watane-release-allowlist.json').write_text(json.dumps([policy]))
+            import os
+            old = os.getcwd()
+            os.chdir(root)
+            try:
+                with patch.dict(os.environ, {'GITHUB_RUN_ID': '100', 'GITHUB_RUN_ATTEMPT': '1', 'GITHUB_SHA': 'w'*40}):
+                    api = API()
+                    controller.protected_admission(api, config, 'o/source', 'a'*40, 'provider', '1.0.0')
+                    self.assertIn('repos/o/source/compare/'+'a'*40+'...'+'b'*40, api.seen)
+                    class WrongTip(API):
+                        def api(self, method, path):
+                            value = super().api(method, path)
+                            if path == 'repos/o/controller/branches/main':
+                                return {'protected': True, 'commit': {'sha': 'tag-main'}}
+                            return value
+                    with self.assertRaisesRegex(ValueError, 'protected default branch tip'):
+                        controller.protected_admission(WrongTip(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
+                    with self.assertRaises(ValueError):
+                        controller.protected_admission(api, config, 'o/source', 'a'*40, 'provider', '2.0.0')
+            finally:
+                os.chdir(old)
+
+class ParticipantInputProof(unittest.TestCase):
+    def test_prepare_control_ignores_stray_files_and_preserves_output(self):
+        import sys
+        spec = importlib.util.spec_from_file_location('prepare_control', ROOT/'controller/prepare_control.py')
+        prepare = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prepare)
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root/'entries').mkdir()
+            (root/'entries/.DS_Store').write_text('junk')
+            (root/'entries/0').write_bytes(b'entry')
+            self.assertEqual(prepare.entries(root), [b'entry'.hex()])
+            output = root/'request.json'
+            with patch.object(sys, 'argv', ['prepare_control.py', 'take', '--holder', 'mac',
+                                           '--generation', '0', '--revision', '1', '--output', str(output)]):
+                prepare.main()
+            self.assertEqual(json.loads(output.read_text())['generation'], 0)
+            with patch.object(sys, 'argv', ['prepare_control.py', 'take', '--holder', 'mac',
+                                           '--generation', '0', '--revision', '1', '--output', str(output)]):
+                with self.assertRaises(FileExistsError): prepare.main()
+
+class DeploymentResumeProof(unittest.TestCase):
+    def test_deploy_and_tag_retry_reuses_committed_bytes(self):
+        request = 'r-' + 'a'*24
+        digest = 'b'*64
+        record = {'request_id': request, 'seq': 1, 'source_repo': 'o/source',
+                  'source_commit': 'c'*40, 'reference': 'key/mod@1.0.0', 'link': 'watane:key@https://example.test/#mod',
+                  'entry': 'e'*64, 'package_digest': digest, 'source': True}
+        cfg = {'controller_repo': 'o/controller', 'state_ref': 'refs/heads/state',
+               'site_repo': 'o/site', 'site_ref': 'refs/heads/gh-pages'}
+        class Read:
+            def content(self, repo, path, tip, missing_ok=False):
+                if path.startswith('requests/'): return controller.canonical(record)
+                if path == 'entries/1': return b'entry'
+                if path == 'entries/0': return b'prior'
+                if path.startswith('packages/'): return b'package'
+                raise AssertionError(path)
+        class Site:
+            tip = 'old-tip'
+            head = b'prior'
+            commits = 0
+            def ref_tip(self, repo, ref): return self.tip
+            def content(self, repo, path, tip, missing_ok=False):
+                if path == 'head': return self.head
+                if self.commits and path == 'entries/1': return b'entry'
+                if self.commits and path == 'packages/' + digest: return b'package'
+                return None
+            def commit_files(self, repo, ref, tip, files, message):
+                self.commits += 1
+                self.tip = 'new-tip'
+                self.head = files['head']
+                return self.tip
+        class Source:
+            tags = 0
+            def api(self, method, path, body=None, missing_ok=False):
+                if method == 'GET': return None if self.tags == 0 else {'object': {'sha': 'c'*40}}
+                assert body == {'ref': 'refs/tags/key/mod@1.0.0', 'sha': 'c'*40}
+                self.tags += 1
+        site, source = Site(), Source()
+        with tempfile.TemporaryDirectory() as folder:
+            import os
+            old = os.getcwd(); os.chdir(folder)
+            try:
+                with patch.object(controller, 'verify_tools'), patch.object(controller, 'load_state',
+                     return_value=('state-tip', {'head': {'seq': 2}})), patch.object(controller, 'wait_for_public') as public:
+                    controller.process_deploy(cfg, Read(), site, source, request)
+                    controller.process_deploy(cfg, Read(), site, source, request)
+                    self.assertEqual(site.commits, 1)
+                    self.assertEqual(source.tags, 1)
+                    self.assertEqual(public.call_count, 2)
+            finally: os.chdir(old)
+
+class StateTransitionProof(unittest.TestCase):
+    def test_committed_resume_skips_artifact_and_signer(self):
+        request = 'r-' + 'a'*24
+        record = {'request_id': request, 'source_repo': 'o/source', 'source_commit': 'a'*40,
+                  'mod_path': 'provider', 'version': '1.0.0', 'package_digest': 'c'*64}
+        class API:
+            def content(self, repo, path, tip, missing_ok=False): return controller.canonical(record)
+            def api(self, *args): raise AssertionError('committed resume must not open artifact')
+        from types import SimpleNamespace
+        args = SimpleNamespace(request_id=request, resume=True, source_repo='o/source',
+            source_commit='a'*40, mod_path='provider', version='1.0.0')
+        with tempfile.TemporaryDirectory() as folder:
+            import os
+            old = os.getcwd(); os.chdir(folder)
+            try:
+                with patch.object(controller, 'verify_tools'), patch.object(controller, 'protected_admission'), \
+                     patch.object(controller, 'load_state', return_value=('tip', {})):
+                    controller.process_reserve({'controller_repo':'o/controller'}, API(), args)
+                    self.assertEqual(json.loads((pathlib.Path('.release-work')/request/'handoff.json').read_text())['mode'], 'committed')
+            finally: os.chdir(old)
+
+    def test_reserved_signature_resumes_without_signing_again(self):
+        request = 'r-' + 'a'*24
+        pending = {'request_id': request, 'source_repo': 'o/source', 'source_commit': 'a'*40,
+                   'mod_path': 'provider', 'artifact_id': '42', 'run_id': 100,
+                   'artifact_digest': 'sha256:'+'b'*64, 'package_digest': 'c'*64,
+                   'body_hex': 'ab', 'site': 'https://example.test/', 'signed_entry_hex': 'beef'}
+        state = {'mode': {'kind': 'unattended'}, 'pending': pending, 'head': None,
+                 'site': 'https://example.test/', 'revision': 1}
+        cfg = {'controller_repo': 'o/controller'}
+        class API:
+            def content(self, repo, path, tip, missing_ok=False): return None
+            def api(self, method, path):
+                return {'workflow_run': {'id': 100}, 'expired': False, 'digest': pending['artifact_digest']}
+        from types import SimpleNamespace
+        args = SimpleNamespace(request_id=request, resume=True, source_repo='o/source',
+            source_commit='a'*40, mod_path='provider', version='1.0.0', artifact_id=None,
+            artifact_digest=None, artifact_name=None)
+        with tempfile.TemporaryDirectory() as folder:
+            import os
+            old = os.getcwd(); os.chdir(folder)
+            try:
+                def download(api, repo, artifact_id, output): output.write_bytes(b'zip')
+                with patch.dict(os.environ, {'GITHUB_RUN_ID':'200', 'GITHUB_RUN_ATTEMPT':'1'}), \
+                    patch.object(controller, 'verify_tools'), patch.object(controller, 'protected_admission'), \
+                    patch.object(controller, 'load_state', return_value=('tip', state)), \
+                    patch.object(controller, 'download_artifact', side_effect=download), \
+                    patch.object(controller, 'artifact_package', return_value=b'package'), \
+                    patch.object(controller, 'history_at', return_value=[]), \
+                    patch.object(controller, 'source_pins', return_value=[]), \
+                    patch.object(controller, 'inspect_package', return_value={'package_digest':'c'*64,'body_hex':'ab'}):
+                    controller.process_reserve(cfg, API(), args)
+                    handoff = json.loads((pathlib.Path('.release-work')/request/'handoff.json').read_text())
+                    self.assertEqual(handoff['mode'], 'signed')
+                    self.assertEqual((pathlib.Path('.release-work')/request/'entry.bin').read_bytes(), bytes.fromhex('beef'))
+            finally: os.chdir(old)
+
+    def test_control_pause_requires_participant_and_advances_once(self):
+        cfg = {'controller_repo':'o/controller', 'state_ref':'refs/heads/state',
+               'control_ref':'refs/heads/control', 'participant_actor_id':42, 'control_binary':'control'}
+        state = {'participant_actor_id':42, 'revision':3, 'pending':None}
+        request = {'kind':'pause', 'expected_revision':3}
+        class API:
+            commits = 0
+            def ref_tip(self, repo, ref): return 'state-tip'
+            def content(self, repo, path, tip, missing_ok=False):
+                return controller.canonical(request if path == 'request.json' else state)
+            def commit_files(self, repo, ref, tip, files, message):
+                self.commits += 1
+                assert json.loads(files['state.json'])['revision'] == 4
+        api = API()
+        def transition(command, env, check):
+            pathlib.Path(command[-1]).write_bytes(controller.canonical({**state, 'revision':4}))
+        with patch.object(controller, 'verify_tools'), patch.object(controller, 'control_context', return_value=('control-tip',42,42)), \
+             patch.object(controller.subprocess, 'run', side_effect=transition):
+            controller.process_control(cfg, api, {})
+            self.assertEqual(api.commits, 1)
+        cfg['participant_actor_id'] = 43
+        with patch.object(controller, 'verify_tools'), patch.object(controller, 'control_context', return_value=('control-tip',42,42)):
+            with self.assertRaisesRegex(ValueError, 'enrolled participant'):
+                controller.process_control(cfg, api, {})
+
+class CommitProof(unittest.TestCase):
+    def test_signed_pending_commits_without_second_signature(self):
+        request = 'r-' + 'a'*24
+        pending = {'request_id':request, 'seq':1, 'body_hex':'ab', 'prev':'prior',
+                   'time':100, 'signed_entry_hex':'beef', 'artifact_digest':'sha256:'+'d'*64,
+                   'package_digest':'c'*64}
+        state = {'controller_repo':'o/controller', 'channel':'participant',
+                 'head':{'seq':0,'id':'prior'}, 'pending':pending, 'revision':2}
+        entry = {'kind':'release','seq':1,'body_hex':'ab','prev':'prior','time':100,
+                 'author':'participant','id':'entry-id'}
+        cfg = {'controller_repo':'o/controller', 'inspect_binary':'inspect'}
+        with tempfile.TemporaryDirectory() as folder:
+            import os
+            old = os.getcwd(); os.chdir(folder)
+            try:
+                root = pathlib.Path('.release-work')/request
+                root.mkdir(parents=True)
+                (root/'handoff.json').write_bytes(controller.canonical({'mode':'signed','tip':'tip',
+                    'source_repo':'o/source','source_commit':'a'*40,'mod_path':'provider','version':'1.0.0'}))
+                (root/'report.json').write_bytes(controller.canonical({'package_digest':'c'*64,
+                    'reference':'key/provider@1.0.0','link':'link','source':True}))
+                (root/'entry.bin').write_bytes(bytes.fromhex('beef'))
+                (root/'package.watane').write_bytes(b'package')
+                (root/'artifact.zip').write_bytes(b'zip')
+                written = []
+                with patch.object(controller, 'load_state', return_value=('tip', state)), \
+                    patch.object(controller.subprocess, 'check_output', return_value=controller.canonical(entry)), \
+                    patch.object(controller, 'artifact_package', return_value=b'package'), \
+                    patch.object(controller, 'write_state', side_effect=lambda *a: written.append(a)):
+                    from types import SimpleNamespace
+                    controller.process_commit(cfg, None, SimpleNamespace(request_id=request))
+                    self.assertEqual(len(written), 1)
+                    files = written[0][-1]
+                    self.assertEqual(files['entries/1'], bytes.fromhex('beef'))
+                    self.assertEqual(files['packages/'+'c'*64], b'package')
+            finally: os.chdir(old)

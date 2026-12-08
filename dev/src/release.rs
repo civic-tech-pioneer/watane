@@ -65,9 +65,12 @@ fn valid_target(t: &Target) -> bool {
         && component(t.workflow.trim_end_matches(".yml"))
         && t.ref_name.split('/').all(component)
 }
-fn target_error(message: impl Into<String>) -> Problem {
-    Problem::new(Code::ReleaseTarget, message)
-        .fix("Set the enrolled controller in watane.release.toml and check the source checkout")
+fn target_error(field: &str, message: impl Into<String>) -> Problem {
+    Problem::new(
+        Code::ReleaseTarget,
+        format!("cannot release mod: invalid {field}: {}", message.into()),
+    )
+    .fix("Select the configured controller or a valid source revision")
 }
 fn gh(args: &[&str]) -> Result<String, Problem> {
     let output = output(
@@ -75,13 +78,30 @@ fn gh(args: &[&str]) -> Result<String, Problem> {
         &args.iter().map(|s| (*s).into()).collect::<Vec<_>>(),
         None,
     )
-    .map_err(|e| {
-        Problem::new(Code::EnvGhMissing, e.to_string()).fix("Install and authenticate gh")
+    .map_err(|_| {
+        Problem::new(
+            Code::EnvGhMissing,
+            "the GitHub CLI gh was not found on PATH",
+        )
+        .fix("Install the GitHub CLI (gh), ask the person to run: gh auth login, then retry")
     })?;
     if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        if stderr.contains("authentication")
+            || stderr.contains("not logged")
+            || stderr.contains("HTTP 401")
+            || stderr.contains("gh auth login")
+            || stderr.contains("Bad credentials")
+        {
+            return Err(
+                Problem::new(Code::EnvGhAuth, format!("gh is not logged in: {stderr}")).fix(
+                    "Ask the person to run: gh auth login (dev never logs in for them), then retry",
+                ),
+            );
+        }
         return Err(Problem::new(
             Code::ReleaseDenied,
-            String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            format!("release request was refused: {stderr}"),
         )
         .fix("Check the controller authorization and protected source configuration"));
     }
@@ -90,9 +110,11 @@ fn gh(args: &[&str]) -> Result<String, Problem> {
 fn git(root: &Path, args: &[&str]) -> Result<String, Problem> {
     let mut command_args = vec!["-C".into(), root.to_string_lossy().into_owned()];
     command_args.extend(args.iter().map(|s| (*s).into()));
-    let output = output("git", &command_args, None).map_err(|e| target_error(e.to_string()))?;
+    let output =
+        output("git", &command_args, None).map_err(|e| target_error("source", e.to_string()))?;
     if !output.status.success() {
         return Err(target_error(
+            "source",
             String::from_utf8_lossy(&output.stderr).trim().to_owned(),
         ));
     }
@@ -133,7 +155,20 @@ fn request_id(source: &str, commit: &str, mod_path: &str, version: &str) -> Stri
     format!("r-{}", &blake3::hash(salt.as_bytes()).to_hex()[..24])
 }
 
-fn find_run(controller: &str, workflow: &str, id: &str) -> Result<Option<Value>, Problem> {
+fn find_runs(
+    controller: &str,
+    workflow: &str,
+    branch: &str,
+    id: &str,
+) -> Result<Vec<Value>, Problem> {
+    let workflow_info = gh(&[
+        "api",
+        &format!("repos/{controller}/actions/workflows/{workflow}"),
+    ])?;
+    let workflow_id =
+        serde_json::from_str::<Value>(&workflow_info).map_err(Problem::internal)?["id"]
+            .as_u64()
+            .ok_or_else(|| Problem::internal("workflow id missing"))?;
     let list = gh(&[
         "run",
         "list",
@@ -144,14 +179,20 @@ fn find_run(controller: &str, workflow: &str, id: &str) -> Result<Option<Value>,
         "--event",
         "workflow_dispatch",
         "--json",
-        "databaseId,displayTitle,url,status,conclusion",
+        "databaseId,displayTitle,url,status,conclusion,headBranch,event,workflowDatabaseId",
         "--limit",
         "100",
     ])?;
     let runs: Vec<Value> = serde_json::from_str(&list).map_err(Problem::internal)?;
     Ok(runs
         .into_iter()
-        .find(|r| r["displayTitle"].as_str() == Some(&format!("release {id}"))))
+        .filter(|r| {
+            r["displayTitle"].as_str() == Some(&format!("release {id}"))
+                && r["headBranch"].as_str() == Some(branch)
+                && r["event"] == "workflow_dispatch"
+                && r["workflowDatabaseId"].as_u64() == Some(workflow_id)
+        })
+        .collect())
 }
 
 fn public_result(controller: &str, id: &str, run: &Value) -> Result<Value, Problem> {
@@ -233,6 +274,10 @@ fn public_result(controller: &str, id: &str, run: &Value) -> Result<Value, Probl
     }
     Ok(record)
 }
+fn release_result(id: &str, url: Value, record: &Value) -> Value {
+    json!({"request_id":id,"run_url":url,"release":record["reference"],
+        "package":record["package_digest"],"link":record["link"],"stage":"complete"})
+}
 
 /// Dispatches one exact source revision; `--resume` keeps the request id and
 /// lets the controller compare it with its durable reservation.
@@ -241,16 +286,21 @@ pub fn release(dir: &Path, resume: Option<&str>) -> Outcome {
 }
 fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outcome {
     let mut out = Outcome::new("release", Some(dir.to_path_buf()));
+    let mut request = None::<String>;
+    let mut run_url = None::<String>;
+    let mut stage = None::<&str>;
     let result = (|| -> Result<Value, Problem> {
         let root = git(dir, &["rev-parse", "--show-toplevel"])?;
         let root = Path::new(&root);
         let target: Target = toml::from_str(
-            &std::fs::read_to_string(root.join("watane.release.toml"))
-                .map_err(|e| target_error(format!("missing watane.release.toml: {e}")))?,
+            &std::fs::read_to_string(root.join("watane.release.toml")).map_err(|e| {
+                target_error("controller", format!("missing watane.release.toml: {e}"))
+            })?,
         )
-        .map_err(|e| target_error(format!("invalid watane.release.toml: {e}")))?;
+        .map_err(|e| target_error("controller", format!("invalid watane.release.toml: {e}")))?;
         if !valid_target(&target) {
             return Err(target_error(
+                "controller",
                 "invalid controller repository, workflow or ref",
             ));
         }
@@ -262,37 +312,50 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
             {
                 Some(id.to_owned())
             }
-            Some(_) => return Err(target_error("invalid release request id")),
+            Some(_) => return Err(target_error("request id", "invalid release request id")),
             None => None,
         };
         let intent = if resume_id.is_some() {
             None
         } else {
-            let source = origin_repo(&git(root, &["remote", "get-url", "origin"])?)
-                .ok_or_else(|| target_error("origin is not an exact GitHub repository"))?;
+            let dirty = git(root, &["status", "--porcelain", "--untracked-files=normal"])?;
+            if !dirty.is_empty() {
+                return Err(target_error(
+                    "source",
+                    "source checkout has uncommitted changes",
+                ));
+            }
+            let source =
+                origin_repo(&git(root, &["remote", "get-url", "origin"])?).ok_or_else(|| {
+                    target_error("source", "origin is not an exact GitHub repository")
+                })?;
             let commit = git(root, &["rev-parse", "HEAD"])?;
             if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
-                return Err(target_error("HEAD is not an exact Git commit"));
+                return Err(target_error("source", "HEAD is not an exact Git commit"));
             }
             let relative = dir
                 .strip_prefix(root)
-                .map_err(|_| target_error("mod is outside source checkout"))?;
+                .map_err(|_| target_error("source", "mod is outside source checkout"))?;
             let mod_path = if relative.as_os_str().is_empty() {
                 ".".to_owned()
             } else {
                 relative
                     .to_str()
-                    .ok_or_else(|| target_error("non-UTF8 mod path"))?
+                    .ok_or_else(|| target_error("source", "non-UTF8 mod path"))?
                     .to_owned()
             };
             if mod_path != "." && !mod_path.split('/').all(component) {
-                return Err(target_error("invalid mod path"));
+                return Err(target_error("source", "invalid mod path"));
             }
-            let version = world_version(
-                &std::fs::read_to_string(dir.join("wit/world.wit"))
-                    .map_err(|e| target_error(format!("missing world: {e}")))?,
-            )
-            .ok_or_else(|| target_error("world has no valid package version"))?;
+            let world_path = if mod_path == "." {
+                "wit/world.wit".to_owned()
+            } else {
+                format!("{mod_path}/wit/world.wit")
+            };
+            let version = world_version(&git(root, &["show", &format!("HEAD:{world_path}")])?)
+                .ok_or_else(|| {
+                    target_error("source", "committed world has no valid package version")
+                })?;
             Some((source, commit, mod_path, version))
         };
         let id = resume_id.unwrap_or_else(|| {
@@ -300,21 +363,33 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
                 intent.as_ref().expect("new request has intent");
             request_id(source, commit, mod_path, version)
         });
+        request = Some(id.clone());
+        let before = find_runs(
+            &target.controller_repo,
+            &target.workflow,
+            &target.ref_name,
+            &id,
+        )?;
+        let existing_running = before.iter().find(|r| r["status"] != "completed").cloned();
         if resume.is_some()
-            && let Some(previous) = find_run(&target.controller_repo, &target.workflow, &id)?
-            && previous["status"] == "completed"
-            && previous["conclusion"] == "success"
+            && let Some(previous) = before
+                .iter()
+                .find(|r| r["status"] == "completed" && r["conclusion"] == "success")
         {
-            let record = public_result(&target.controller_repo, &id, &previous)?;
-            return Ok(
-                json!({"request_id":id,"run_url":previous["url"],"status":"completed","record":record}),
-            );
+            stage = Some("dispatched");
+            run_url = previous["url"].as_str().map(str::to_owned);
+            let record = public_result(&target.controller_repo, &id, previous)?;
+            return Ok(release_result(&id, previous["url"].clone(), &record));
         }
-        let endpoint = format!(
-            "repos/{}/actions/workflows/{}/dispatches",
-            target.controller_repo, target.workflow
-        );
-        let fields = {
+        let previous_ids: std::collections::HashSet<u64> = before
+            .iter()
+            .filter_map(|r| r["databaseId"].as_u64())
+            .collect();
+        if existing_running.is_none() {
+            let endpoint = format!(
+                "repos/{}/actions/workflows/{}/dispatches",
+                target.controller_repo, target.workflow
+            );
             let mut fields = vec![
                 format!("ref={}", target.ref_name),
                 format!("inputs[request_id]={id}"),
@@ -328,16 +403,25 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
                     format!("inputs[version]={version}"),
                 ]);
             }
-            fields
-        };
-        let mut args = vec!["api", "-X", "POST", endpoint.as_str()];
-        for field in &fields {
-            args.extend(["-f", field.as_str()]);
+            let mut args = vec!["api", "-X", "POST", endpoint.as_str()];
+            for field in &fields {
+                args.extend(["-f", field.as_str()]);
+            }
+            gh(&args)?;
         }
-        gh(&args)?;
-        let mut run = None;
+        stage = Some("dispatched");
+        let mut run = existing_running;
         for attempt in 0..poll_attempts {
-            run = find_run(&target.controller_repo, &target.workflow, &id)?;
+            if run.is_none() {
+                run = find_runs(
+                    &target.controller_repo,
+                    &target.workflow,
+                    &target.ref_name,
+                    &id,
+                )?
+                .into_iter()
+                .find(|r| !previous_ids.contains(&r["databaseId"].as_u64().unwrap_or(0)));
+            }
             if run.is_some() {
                 break;
             }
@@ -345,60 +429,188 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
                 std::thread::sleep(std::time::Duration::from_secs(2));
             }
         }
-        let run_url = run
-            .as_ref()
-            .and_then(|r| r["url"].as_str())
-            .map(str::to_owned);
-        if let Some(run) = &run {
-            eprintln!(
-                "release request {id}: {}",
-                run_url.as_deref().unwrap_or("run URL pending")
-            );
-            if run["status"] != "completed" {
-                let run_id = run["databaseId"]
-                    .as_u64()
-                    .ok_or_else(|| Problem::internal("run id missing"))?
-                    .to_string();
-                gh(&[
-                    "run",
-                    "watch",
-                    &run_id,
-                    "-R",
-                    &target.controller_repo,
-                    "--exit-status",
-                ])?;
-            }
-            let finished = find_run(&target.controller_repo, &target.workflow, &id)?
-                .ok_or_else(|| Problem::internal("completed run not listed"))?;
-            let record = public_result(&target.controller_repo, &id, &finished)?;
-            return Ok(
-                json!({"request_id":id,"run_url":run_url,"status":"completed","record":record}),
-            );
+        let run = run.ok_or_else(|| {
+            Problem::new(
+                Code::ReleaseIncomplete,
+                format!(
+                    "release request {id} stopped at dispatched: controller run is not listed yet"
+                ),
+            )
+        })?;
+        run_url = run["url"].as_str().map(str::to_owned);
+        let run_id = run["databaseId"]
+            .as_u64()
+            .ok_or_else(|| Problem::internal("run id missing"))?;
+        if run["status"] != "completed" {
+            gh(&[
+                "run",
+                "watch",
+                &run_id.to_string(),
+                "-R",
+                &target.controller_repo,
+                "--exit-status",
+            ])?;
         }
-        Ok(
-            json!({"request_id":id,"run_url":run_url,"status":"queued","controller_repo":target.controller_repo,
-            "intent":intent.as_ref().map(|(source,commit,mod_path,version)| json!({"source_repo":source,"source_commit":commit,"mod_path":mod_path,"version":version}))}),
-        )
+        let finished = find_runs(
+            &target.controller_repo,
+            &target.workflow,
+            &target.ref_name,
+            &id,
+        )?
+        .into_iter()
+        .find(|r| r["databaseId"].as_u64() == Some(run_id))
+        .ok_or_else(|| Problem::new(Code::ReleaseIncomplete, "completed run is not listed"))?;
+        let record = public_result(&target.controller_repo, &id, &finished)?;
+        Ok(release_result(&id, json!(run_url), &record))
     })();
     match result {
         Ok(value) => {
-            if value["status"] != "completed" {
-                out.next = Some(format!(
-                    "Run watane-dev release --resume {} --dir {}",
-                    value["request_id"].as_str().unwrap_or(""),
-                    dir.display()
-                ));
-            }
             out.result = Some(value);
             out
         }
-        Err(problem) => out.fail(vec![problem]),
+        Err(problem) => {
+            if let (Some(id), Some(last_stage)) = (request, stage) {
+                let environment = matches!(problem.code, Code::EnvGhAuth | Code::EnvGhMissing);
+                let cause = problem.message;
+                out.result = Some(json!({"request_id":id,"run_url":run_url,"release":null,
+                    "package":null,"link":null,"stage":last_stage}));
+                let quoted_dir = format!("'{}'", dir.to_string_lossy().replace('\'', "'\\''"));
+                out.next = Some(format!(
+                    "Run: watane-dev release --resume {id} --dir {quoted_dir} --json"
+                ));
+                out.fail(vec![
+                    Problem::new(
+                        if environment {
+                            problem.code
+                        } else {
+                            Code::ReleaseIncomplete
+                        },
+                        if environment {
+                            cause
+                        } else {
+                            format!("release request {id} stopped at {last_stage}: {cause}")
+                        },
+                    )
+                    .fix("Resume the same protected request"),
+                ])
+            } else {
+                out.fail(vec![problem])
+            }
+        }
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "fake-host"))]
 mod tests {
     use super::*;
+    #[test]
+    fn result_shape_and_target_exit_follow_technical() {
+        let value = release_result(
+            "r-id",
+            json!("https://example.test/run"),
+            &json!({"reference":"key/mod@1.0.0","package_digest":"digest","link":"link"}),
+        );
+        for field in [
+            "request_id",
+            "run_url",
+            "release",
+            "package",
+            "link",
+            "stage",
+        ] {
+            assert!(value.get(field).is_some(), "{field}");
+        }
+        assert_eq!(value["stage"], "complete");
+        assert_eq!(Code::ReleaseTarget.class() as u8, 1);
+    }
+    #[cfg(unix)]
+    #[test]
+    fn missing_gh_and_expired_login_have_environment_codes() {
+        use std::os::unix::process::ExitStatusExt;
+        with_runner(
+            Box::new(|_, _| Err(std::io::Error::from(std::io::ErrorKind::NotFound))),
+            || {
+                assert_eq!(gh(&["api"]).unwrap_err().code, Code::EnvGhMissing);
+            },
+        );
+        with_runner(
+            Box::new(|_, _| {
+                Ok(Output {
+                    status: std::process::ExitStatus::from_raw(256),
+                    stdout: vec![],
+                    stderr: b"gh auth login: not logged in".to_vec(),
+                })
+            }),
+            || {
+                assert_eq!(gh(&["api"]).unwrap_err().code, Code::EnvGhAuth);
+            },
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn dirty_source_is_target_error_before_dispatch() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("watane.release.toml"),
+            "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n").unwrap();
+        let root = temp.path().to_string_lossy().to_string();
+        with_runner(
+            Box::new(move |program, args| {
+                assert_eq!(program, "git", "no GitHub call before source validation");
+                if args.contains(&"--show-toplevel".to_owned()) {
+                    Ok(answer(&root))
+                } else {
+                    Ok(answer(" M provider/wit/world.wit"))
+                }
+            }),
+            || {
+                let out = release_poll(temp.path(), None, 1);
+                assert_eq!(out.errors[0].code, Code::ReleaseTarget);
+                assert_eq!(out.exit_code(), 1);
+                assert!(out.errors[0].message.contains("uncommitted"));
+            },
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn stale_failed_run_is_not_accepted_as_resumed_run() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("watane.release.toml"),
+            "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n").unwrap();
+        let root = temp.path().to_string_lossy().to_string();
+        let posts = std::rc::Rc::new(std::cell::Cell::new(0));
+        let captured = std::rc::Rc::clone(&posts);
+        with_runner(
+            Box::new(move |program, args| {
+                let body = if program == "git" {
+                    root.clone()
+                } else if args.iter().any(|a| a.contains("/actions/workflows/"))
+                    && !args.contains(&"POST".to_owned())
+                {
+                    "{\"id\":7}".into()
+                } else if args.first().is_some_and(|a| a == "run") {
+                    "[{\"databaseId\":1,\"displayTitle\":\"release r-0123456789abcdef01234567\",\"url\":\"old\",\"status\":\"completed\",\"conclusion\":\"failure\",\"headBranch\":\"main\",\"event\":\"workflow_dispatch\",\"workflowDatabaseId\":7}]".into()
+                } else {
+                    if args.contains(&"POST".to_owned()) {
+                        captured.set(captured.get() + 1);
+                    }
+                    String::new()
+                };
+                Ok(answer(&body))
+            }),
+            || {
+                let out = release_poll(temp.path(), Some("r-0123456789abcdef01234567"), 1);
+                assert!(!out.ok);
+                assert_eq!(out.errors[0].code, Code::ReleaseIncomplete);
+                assert_eq!(posts.get(), 1);
+                assert!(
+                    out.next
+                        .as_deref()
+                        .unwrap()
+                        .contains("--resume r-0123456789abcdef01234567")
+                );
+            },
+        );
+    }
     #[cfg(unix)]
     fn answer(body: &str) -> Output {
         use std::os::unix::process::ExitStatusExt;
@@ -435,7 +647,7 @@ mod tests {
         std::fs::write(root.join("watane.release.toml"), "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n").unwrap();
         std::fs::write(
             mod_dir.join("wit/world.wit"),
-            "package mods:provider@1.2.3;",
+            "package mods:provider@9.9.9;",
         )
         .unwrap();
         let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::<Vec<String>>::new()));
@@ -451,8 +663,16 @@ mod tests {
                 format!("{root_text}\n")
             } else if program == "git" && args.contains(&"get-url".to_owned()) {
                 "https://github.com/o/source.git\n".into()
+            } else if program == "git" && args.contains(&"status".to_owned()) {
+                String::new()
+            } else if program == "git" && args.contains(&"show".to_owned()) {
+                "package mods:provider@1.2.3;".into()
             } else if program == "git" {
                 format!("{}\n", "a".repeat(40))
+            } else if args.iter().any(|s| s.contains("/actions/workflows/"))
+                && !args.contains(&"POST".to_owned())
+            {
+                "{\"id\":7}".into()
             } else if args.first().is_some_and(|s| s == "run") {
                 "[]".into()
             } else {
@@ -462,14 +682,12 @@ mod tests {
         });
         with_runner(runner, || {
             let new = release_poll(&mod_dir, None, 1);
-            assert!(new.ok, "{:?}", new.errors);
-            assert_eq!(
-                new.result.as_ref().unwrap()["intent"]["source_commit"],
-                "a".repeat(40)
-            );
+            assert!(!new.ok);
+            assert_eq!(new.errors[0].code, Code::ReleaseIncomplete);
+            assert_eq!(new.result.as_ref().unwrap()["stage"], "dispatched");
             let resumed = release_poll(&mod_dir, Some("r-0123456789abcdef01234567"), 1);
-            assert!(resumed.ok, "{:?}", resumed.errors);
-            assert!(resumed.result.as_ref().unwrap()["intent"].is_null());
+            assert!(!resumed.ok);
+            assert_eq!(resumed.errors[0].code, Code::ReleaseIncomplete);
         });
         let posts: Vec<_> = calls
             .borrow()
@@ -486,6 +704,7 @@ mod tests {
                 .any(|arg| arg == &format!("inputs[source_commit]={}", "a".repeat(40)))
         );
         assert!(posts[1].iter().any(|arg| arg == "inputs[resume]=true"));
+        assert!(posts[0].iter().any(|arg| arg == "inputs[version]=1.2.3"));
         assert!(
             !posts[1]
                 .iter()

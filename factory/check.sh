@@ -49,6 +49,9 @@ gui() {
 }
 step build cargo build
 step test cargo test --no-fail-fast
+if [ "$SUB" = dist ]; then
+  step release-proof python3 -m unittest discover -s release-proof/tests -v
+fi
 if [ "$SUB" = app ]; then
   if [ "$(uname)" != Darwin ] && [ -z "${DISPLAY:-}" ] && ! command -v xvfb-run >/dev/null 2>&1; then
     echo "window tests skipped: no xvfb-run on this Linux, driver step runs --lib only" >> "$LOG"

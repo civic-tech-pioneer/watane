@@ -1071,6 +1071,16 @@ The signer requires the protected configuration's GitHub Actions workflow id
 (`WATANE_RELEASE_WORKFLOW_ID`) for both the artifact-producing run and its own
 run. Its workflow SHA must equal the current protected default-branch tip;
 a tag whose name matches that branch cannot satisfy this check.
+Reopen the package, compute its digest, parse its mod identity and derive
+the canonical `Release` body via 5.2. Match all of them to the reservation.
+Repeat the size, format, package, provider and version uniqueness checks
+of 5.2 at the current confirmed head. From the package requirements,
+recheck each exact public provider release and live foreign listing
+against the current state. Refuse a compromised or unconfirmed head, a
+wrong key, or any mismatch before log 4.4.1. Only the authorized reserved
+`release` uses this path in place of app confirmation. The isolated
+`watane-release-sign` binary uses log 4.4.1 for those bytes.
+
 S429 ships the disposable proof controller under `dist/release-proof/controller/`
 and the matching source repository under `dist/release-proof/source/`.
 Copy each tree to the correspondingly named proof repository. The protected
@@ -1096,15 +1106,8 @@ entries and verified packages advance the state ref without force. The
 dispatch GitHub App has Actions permission only and cannot push the control
 ref or enter this workflow. The app supplies public export files and a
 base64 handoff proof; `prepare_control.py` only converts these to request data.
-Reopen the package, compute its digest, parse its mod identity and derive
-the canonical `Release` body via 5.2. Match all of them to the reservation.
-Repeat the size, format, package, provider and version uniqueness checks
-of 5.2 at the current confirmed head. From the package requirements,
-recheck each exact public provider release and live foreign listing
-against the current state. Refuse a compromised or unconfirmed head, a
-wrong key, or any mismatch before log 4.4.1. Only the authorized reserved
-`release` uses this path in place of app confirmation. The isolated
-`watane-release-sign` binary uses log 4.4.1 for those bytes.
+
+Accepted S429 boundary limits: a successful named check run from the configured GitHub App is not tied to one workflow or event; protected-tip ancestry and the exact source SHA supply that boundary. The dispatch App's Actions write permission also permits cancelling runs, deleting artifacts and disabling workflows. This is an availability capability; it cannot change the protected writer state or signing decision. Keyless preparation uses only the controller's protected vendored tool inputs, not the source repository's vendor directory.
 
 The controller journals the source revision, exact package and entry body,
 fixed time, sequence, prior entry id, request id and site destination in a
