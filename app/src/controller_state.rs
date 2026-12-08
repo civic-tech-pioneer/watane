@@ -92,11 +92,13 @@ pub(crate) fn slot_matches(
     state: &WriterState,
     slot: &AppSlot,
     channel: &str,
+    handoff_key: &str,
     min_revision: u64,
 ) -> bool {
     if state.version != 1
         || state.revision < min_revision
         || state.channel != channel
+        || state.handoff_key != handoff_key
         || state.controller_repo != slot.controller_repo
         || state.state_ref != slot.state_ref
         || state.pending.is_some()
@@ -145,7 +147,23 @@ pub(crate) fn install_verifier(dist: &Arc<Dist>, home: &Path) {
         .map_err(|_| DistError::WriterHandoff {
             cause: "protected controller state unavailable",
         })?;
-        if !slot_matches(&state, slot, &config.channel, config.last_revision) {
+        let seed = crate::channel_handoff::load_or_create_seed(&home).map_err(|_| {
+            DistError::WriterHandoff {
+                cause: "handoff key unavailable",
+            }
+        })?;
+        let handoff_key = crate::channel_handoff::public_key_hex(&seed).map_err(|_| {
+            DistError::WriterHandoff {
+                cause: "handoff key invalid",
+            }
+        })?;
+        if !slot_matches(
+            &state,
+            slot,
+            &config.channel,
+            &handoff_key,
+            config.last_revision,
+        ) {
             return Ok(false);
         }
         if state.revision > config.last_revision {
@@ -186,23 +204,25 @@ mod tests {
     fn slot_match_binds_remote_state_and_revision() {
         let s = state();
         let slot = slot();
-        assert!(slot_matches(&s, &slot, "publisher", 4));
-        assert!(!slot_matches(&s, &slot, "other", 4));
-        assert!(!slot_matches(&s, &slot, "publisher", 5));
+        let handoff = "07".repeat(32);
+        assert!(slot_matches(&s, &slot, "publisher", &handoff, 4));
+        assert!(!slot_matches(&s, &slot, "publisher", &"08".repeat(32), 4));
+        assert!(!slot_matches(&s, &slot, "other", &handoff, 4));
+        assert!(!slot_matches(&s, &slot, "publisher", &handoff, 5));
         let mut wrong = slot.clone();
         wrong.holder = "other-app".into();
-        assert!(!slot_matches(&s, &wrong, "publisher", 4));
+        assert!(!slot_matches(&s, &wrong, "publisher", &handoff, 4));
         wrong = slot.clone();
         wrong.generation = 2;
-        assert!(!slot_matches(&s, &wrong, "publisher", 4));
+        assert!(!slot_matches(&s, &wrong, "publisher", &handoff, 4));
         wrong = slot.clone();
         wrong.controller_repo = "other/repo".into();
-        assert!(!slot_matches(&s, &wrong, "publisher", 4));
+        assert!(!slot_matches(&s, &wrong, "publisher", &handoff, 4));
         wrong = slot.clone();
         wrong.state_ref = "refs/heads/other".into();
-        assert!(!slot_matches(&s, &wrong, "publisher", 4));
+        assert!(!slot_matches(&s, &wrong, "publisher", &handoff, 4));
         let mut changed = s.clone();
         changed.mode = WriterMode::Paused;
-        assert!(!slot_matches(&changed, &slot, "publisher", 4));
+        assert!(!slot_matches(&changed, &slot, "publisher", &handoff, 4));
     }
 }

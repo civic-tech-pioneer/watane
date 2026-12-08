@@ -1445,6 +1445,14 @@ The proof never grants a slot by itself. Dist's persisted fence is set before
 the enrollment export. Closing a slot durably fences app publication before
 the return proof is given to the participant; a restart may re-export the same
 proof but may not reopen a closed generation.
+Taking a slot reads and verifies the own channel at the configured public site
+through the granted head, including every live release package needed for the
+app's later export, before the local slot is granted. A site that is behind or
+ahead of that exact head refuses the take. Returning first exports the signed
+continuation and required packages under the append mutex, then durably closes
+the slot; a failed export leaves the live slot intact for repair and retry.
+After a Closed slot, this home cannot enroll again until the authenticated
+return is reconciled and a later explicit reset or rotation flow exists.
 
 Enrollment and handoff are native participant actions. The app generates
 and keeps a local handoff key for the fixed `watane/channel-handoff/1`
