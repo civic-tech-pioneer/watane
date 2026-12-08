@@ -2134,7 +2134,15 @@ archive of install 4.1 and 5 on a fresh CI runner. For an upgrade, choose
 final command is the one lock update. For an `env.deps_platform` fix, dev
 prints the matching block with the required version assigned instead of
 reading `WATANE_VERSION`, and substitutes the original command and
-arguments at the end, using the installed binary and canonical mod path.
+arguments at the end, using the installed binary and canonical mod path
+(quoted for the shell as `next` quotes it, without Windows' verbatim
+`\\?\` prefix). The Mac block is for macOS, the Linux block for x86_64
+Linux. A release ships no archive for any other platform (install 4), so
+there the fix prints no block: `No watane <version> release archive exists
+for <os> <arch>: a release ships macOS (aarch64) and Linux (x86_64)
+archives only. Build watane-dev <version> from its tagged source for this
+machine, then run:`, a newline, and `"watane-dev" <original command and
+arguments>`.
 
 Desktop Mac:
 

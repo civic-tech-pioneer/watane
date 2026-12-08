@@ -195,6 +195,9 @@ stage=$(mktemp -d) && (
   tar -xzf "$archive"
 ) && "$stage/watane-$v-x86_64-unknown-linux-gnu/bin/watane-dev" @RETRY@"#;
 
+// A platform with no published release archive (install 4): no block, only the retry.
+const OTHER_SETUP: &str = "No watane @V@ release archive exists for @PLATFORM@: a release ships macOS (aarch64) and Linux (x86_64) archives only. Build watane-dev @V@ from its tagged source for this machine, then run:\n\"watane-dev\" @RETRY@";
+
 /// The platform pin against the running `watane-dev` (10.3.1): version, then host WIT digest.
 /// `retry` is the command and arguments that the setup block ends with.
 pub(crate) fn platform(dir: &Path, lock: &Lock, retry: &str) -> Result<(), Problem> {
@@ -218,10 +221,18 @@ pub(crate) fn platform(dir: &Path, lock: &Lock, retry: &str) -> Result<(), Probl
 fn setup_problem(dir: &Path, message: String, required: &str, retry: &str) -> Problem {
     let block = if cfg!(target_os = "macos") {
         MAC_SETUP
-    } else {
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         LINUX_SETUP
+    } else {
+        OTHER_SETUP
     };
-    let fix = block.replace("@V@", required).replace("@RETRY@", retry);
+    let fix = block
+        .replace("@V@", required)
+        .replace(
+            "@PLATFORM@",
+            &format!("{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        )
+        .replace("@RETRY@", retry);
     Problem::new(Code::EnvDepsPlatform, message)
         .at(lock_path(dir).to_string_lossy(), None, None)
         .fix(fix)

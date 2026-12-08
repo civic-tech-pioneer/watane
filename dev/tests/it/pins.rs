@@ -895,6 +895,24 @@ fn update_ac1_moves_the_platform_pin_and_nothing_else() {
     assert_eq!(p.count(), 0);
 }
 
+// The setup block of 10.3.1 for this platform: the installer on macOS, the verified archive on
+// x86_64 Linux, and on a platform the release ships no archive for (install 4) only that fact.
+fn assert_platform_block(fix: &str, version: &str) {
+    if cfg!(target_os = "macos") {
+        assert!(fix.contains(&format!("v={version}\n")), "{fix}");
+        assert!(fix.contains("install.sh"), "{fix}");
+    } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        assert!(fix.contains(&format!("v={version}\n")), "{fix}");
+        assert!(fix.contains("sha256sum --strict --check"), "{fix}");
+    } else {
+        assert!(
+            fix.starts_with(&format!("No watane {version} release archive exists for ")),
+            "{fix}"
+        );
+        assert!(!fix.contains("x86_64-unknown-linux-gnu"), "{fix}");
+    }
+}
+
 #[test]
 fn update_ac2_another_version_is_a_setup_block_and_no_write() {
     let p = simple();
@@ -902,12 +920,12 @@ fn update_ac2_another_version_is_a_setup_block_and_no_write() {
     let (status, v) = update(&p, "9.9.9");
     assert_eq!((status, code(&v)), (3, "env.deps_platform"), "{v}");
     let fix = v["errors"][0]["fix"].as_str().unwrap();
-    assert!(fix.contains("v=9.9.9"), "{fix}");
+    assert_platform_block(fix, "9.9.9");
     let last = fix.lines().last().unwrap();
     assert!(
         last.ends_with(&format!(
             "deps update --watane 9.9.9 --json --dir {}",
-            p.dir.display()
+            crate::support::shell_path(&p.dir)
         )),
         "{last}"
     );
@@ -984,10 +1002,11 @@ fn update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op() 
     let message = v["errors"][0]["message"].as_str().unwrap();
     assert!(message.contains(OLD_DIGEST) && message.contains(&host_wit_digest()));
     let fix = v["errors"][0]["fix"].as_str().unwrap();
+    assert_platform_block(fix, running());
     let retry = format!(
         "deps update --watane {} --json --dir {}",
         running(),
-        p.dir.display()
+        crate::support::shell_path(&p.dir)
     );
     assert!(fix.lines().last().unwrap().ends_with(&retry), "{fix}");
     assert_eq!(
@@ -1505,7 +1524,7 @@ fn update_ac2_next_syncs_the_providers_before_the_test() {
     old_pin(&p, "0.0.1", OLD_DIGEST);
     let (status, v) = update(&p, running());
     assert_eq!(status, 0, "{v}");
-    let d = p.dir.display();
+    let d = crate::support::shell_path(&p.dir);
     assert_eq!(
         v["next"],
         format!(
