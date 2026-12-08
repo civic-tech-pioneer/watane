@@ -79,7 +79,7 @@ pub fn sign_reserved_release(
         }
         _ => return Err(SignError::History("authoritative head differs")),
     };
-    let expected_seq = head.map_or(0, |h| h.seq.checked_add(1).unwrap_or(u64::MAX));
+    let expected_seq = head.map_or(0, |h| h.seq.saturating_add(1));
     if pending.seq != expected_seq || pending.prev != head.map(|h| h.id.to_string()) {
         return Err(SignError::Reservation("sequence or previous entry"));
     }
@@ -390,7 +390,7 @@ mod tests {
             mode: WriterMode::Unattended,
             pending: None,
         };
-        assert!(check_site_prefix(&state, &[]).is_ok());
+        check_site_prefix(&state, &[]).unwrap();
         worker.join().unwrap();
     }
 }
