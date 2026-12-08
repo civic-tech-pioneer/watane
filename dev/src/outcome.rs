@@ -162,8 +162,8 @@ impl Code {
             | Self::UsageExists
             | Self::UsageProvider
             | Self::PreviewFollowedKeysFixture
-            | Self::PreviewFollowedReadFixture => Class::Usage,
-            Self::PreviewEnvFixture => Class::Usage,
+            | Self::PreviewFollowedReadFixture
+            | Self::PreviewEnvFixture => Class::Usage,
             Self::EnvWataneMissing
             | Self::EnvHostNotRunning
             | Self::EnvPreviewStart

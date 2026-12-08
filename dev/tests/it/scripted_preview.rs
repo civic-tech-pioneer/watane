@@ -183,6 +183,26 @@ fn env_preview_fixture() {
     let args = ["--env-fixture", "env.json"];
     let started = preview.started(&args, false, &fake);
     assert_eq!(started["env_fixture"], fixture.display().to_string());
+    let snapshots: Vec<_> = fs::read_dir(preview.0.path().join("cache/previews"))
+        .unwrap()
+        .flat_map(|preview_dir| fs::read_dir(preview_dir.unwrap().path()).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("env-snapshot-")
+        })
+        .collect();
+    assert_eq!(snapshots.len(), 1);
+    assert_eq!(
+        fs::read(&snapshots[0]).unwrap(),
+        br#"{"WATANE_VAULT_JEV_KEY":"fixture"}"#
+    );
+    assert_eq!(
+        fs::metadata(&snapshots[0]).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
     assert_eq!(
         preview_call(
             &started,
@@ -193,6 +213,10 @@ fn env_preview_fixture() {
     );
     preview.started(&args, true, &fake);
     fs::write(&fixture, br#"{"WATANE_VAULT_JEV_KEY":"changed"}"#).unwrap();
+    assert_eq!(
+        fs::read(&snapshots[0]).unwrap(),
+        br#"{"WATANE_VAULT_JEV_KEY":"fixture"}"#
+    );
     let changed = preview.started(&args, false, &fake);
     assert_eq!(
         preview_call(
@@ -201,6 +225,27 @@ fn env_preview_fixture() {
             json!({"name":"WATANE_VAULT_JEV_KEY"})
         ),
         json!("changed")
+    );
+    let moved = preview.0.path().join("env2.json");
+    fs::copy(&fixture, &moved).unwrap();
+    let moved_run = preview.started(&["--env-fixture", "env2.json"], false, &fake);
+    assert_eq!(moved_run["env_fixture"], moved.display().to_string());
+    let out = preview
+        .command(&[])
+        .env("WATANE_SCRIPTED_RESPONSES", &fake)
+        .env("WATANE_VAULT_JEV_KEY", "from-process")
+        .output()
+        .unwrap();
+    let none: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(none["result"]["reused"], false, "{}", none["errors"]);
+    assert_eq!(none["result"]["env_fixture"], Value::Null);
+    assert_eq!(
+        preview_call(
+            &none["result"],
+            "items.env-get",
+            json!({"name":"WATANE_VAULT_JEV_KEY"})
+        ),
+        json!(null)
     );
 }
 

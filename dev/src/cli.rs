@@ -137,7 +137,7 @@ pub enum Command {
         #[arg(
             long,
             conflicts_with = "stop",
-            help = "JSON object of preview environment variables"
+            help = "JSON object of preview environment variables; without a file, the preview has no variables"
         )]
         env_fixture: Option<PathBuf>,
         #[arg(long, value_parser = ["allow", "deny"], help = "Fake the profile manager consent in a preview")]
