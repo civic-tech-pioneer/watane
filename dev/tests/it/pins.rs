@@ -1382,3 +1382,31 @@ fn fix5_ac3d_a_hard_linked_deps_json_is_replaced_never_written_through() {
     let deps: Value = serde_json::from_slice(&fs::read(p.dir.join("deps.json")).unwrap()).unwrap();
     assert_eq!(deps, json!({"mods:reading-list": p.key}));
 }
+
+#[test]
+fn fix5_a_record_path_outside_wit_deps_is_never_removed() {
+    let p = simple();
+    p.warm(0);
+    let world = p.dir.join("wit/world.wit");
+    let text = fs::read(&world).unwrap();
+    let _ = fs::remove_dir_all(p.dir.join("wit/deps"));
+    fs::create_dir_all(p.dir.join("wit/deps")).unwrap();
+    let record = json!({"generated_view": {
+        "wit/deps/../world.wit": format!("{:x}", Sha256::digest(&text)),
+        "wit/deps/../deps/x.wit": "0"
+    }});
+    fs::write(p.dir.join(".watane-dev.json"), record.to_string()).unwrap();
+    let (_, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(fs::read(&world).unwrap(), text, "{v}");
+}
+
+#[test]
+fn fix5_sync_never_removes_a_maker_file_named_like_its_temp_file() {
+    let p = simple();
+    p.warm(0);
+    let mine = p.dir.join(".deps.json.watane-tmp");
+    fs::write(&mine, "mine").unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+}

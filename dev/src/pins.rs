@@ -839,23 +839,21 @@ fn check_parse(dir: &Path, lock: &Lock) -> Result<(), Problem> {
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Problem> {
     use std::io::Write;
     let name = path.file_name().expect("a file path").to_string_lossy();
-    let temp = path.with_file_name(format!(".{name}.watane-tmp"));
-    remove_file_if_present(&temp)?;
+    // A name of this process, created new: a file already there (the maker's) is never removed.
+    let temp = path.with_file_name(format!(".{name}.{}.watane-tmp", std::process::id()));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temp)
         .map_err(Problem::internal)?;
-    file.write_all(bytes).map_err(Problem::internal)?;
+    let written = file.write_all(bytes);
     drop(file);
-    fs::rename(&temp, path).map_err(Problem::internal)
-}
-
-fn remove_file_if_present(path: &Path) -> Result<(), Problem> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Problem::internal(e)),
-        _ => Ok(()),
+    let written = written.and_then(|()| fs::rename(&temp, path));
+    if let Err(e) = written {
+        let _ = fs::remove_file(&temp);
+        return Err(Problem::internal(e));
     }
+    Ok(())
 }
 
 fn digest(bytes: &[u8]) -> String {
@@ -1117,7 +1115,19 @@ fn plan(dir: &Path, lock: &Lock, stage: &Path, strict: bool) -> Result<Plan, Pro
         read_tree(stage, &format!("wit/deps/{slot}"), &mut new)?;
     }
     let config = crate::deps::read_config(dir)?;
-    let old = &config.generated_view;
+    // A recorded path is only ever a plain relative path under `wit/deps/` or `deps.json`; any
+    // other key (`..`, `.`, an empty part) names nothing dev wrote and is ignored.
+    let old: BTreeMap<String, String> = config
+        .generated_view
+        .iter()
+        .filter(|(path, _)| {
+            !path
+                .split('/')
+                .any(|p| p.is_empty() || p == "." || p == "..")
+        })
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let old = &old;
     let mut folders: BTreeSet<String> = slots.iter().map(|s| format!("wit/deps/{s}")).collect();
     folders.extend(old.keys().filter_map(|path| {
         let slot = path.strip_prefix("wit/deps/")?.split('/').next()?;
