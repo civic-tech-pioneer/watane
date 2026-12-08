@@ -16,15 +16,6 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S427 watane: build: pinned maker inputs (S425 build slice 2)
-Sketched 2026-12-08 ~05:40 UTC by Deputy Scissors. Main line toward the demo (published mods, a signed saved configuration); second of the six build slices in `spec/design/S425.md`, on the merged keyless fetch (S426, `watane-fetch`). Builder Claude, reviewer Codex.
-1. A maker's project pins its providers and the host WIT to exact releases; from a clean clone and a cold cache, `watane-dev` fetches them through `watane-fetch`, then check, build, test and preview run offline (F-BUILD-5, DEV-F-56, DEV-F-4).
-2. The same project still builds after an upstream `main` changes; a version mismatch, a host-WIT digest mismatch and a conflicting closure are each refused with a message that names the pin (F-BUILD-5, DEV-F-56).
-3. Updating the platform pin works on the Mac and on a fresh Linux runner with no toolchain in cache; pack and install use the existing package reader.
-4. Legacy local workflows (unpinned, sibling checkouts) keep working.
-- Touches: `dev/` (TECHNICAL, src, tests), `pkg/` (pin format if the design puts it there), `install/` (only what the platform pin needs), `host/` (the embedded WIT and preview compatibility seam). Not `dist/` beyond calling `watane-fetch`, not `log/`, not `app/`.
-- Constraints: one verifier (fetch only through `watane-fetch`, never a second check); no identity on the maker path; formats on disk are defined in TECHNICAL before code.
-
 ### S429 watane: build: maker release command and workflow (S425 build slice 4)
 Sketched 2026-12-08 ~08:40 UTC by Deputy Rock. Main line; fourth build slice of `spec/design/S425.md`. Hand out once S427 has merged (S428 merged 2026-12-08, 7c96e034). Builder Codex, reviewer Claude (rule 3: Codex builds every slice).
 1. Without the app, `watane-dev release` dispatches the authorized workflow for an exact commit and version of a checked provider, then of its consumer; it reports the request and the public result, and resumes the same request after an interrupted deployment or tagging by exact digest (F-PUB-10, DEV-F-55, DEV-F-5).
