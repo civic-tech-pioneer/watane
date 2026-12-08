@@ -759,6 +759,220 @@ pub(crate) async fn identity_confirm_own(
     .await?;
     status(webview, state).await
 }
+
+fn handoff_head(head: Option<watane_dist::ChannelHead>) -> Option<String> {
+    head.map(|h| format!("{}:{}", h.seq, h.id))
+}
+
+fn handoff_proof_json(proof: crate::channel_handoff::Proof) -> Value {
+    use base64::Engine;
+    json!({
+        "publicKey": base64::engine::general_purpose::STANDARD.encode(proof.public_key),
+        "signature": base64::engine::general_purpose::STANDARD.encode(proof.signature)
+    })
+}
+
+#[tauri::command]
+pub(crate) async fn channel_handoff_configure(
+    webview: tauri::Webview,
+    state: tauri::State<'_, AppState>,
+    controller_repo: String,
+    state_ref: String,
+    holder: String,
+    read_token: String,
+) -> Result<Value, CmdError> {
+    record(&webview, "channel_handoff_configure");
+    let dist = Arc::clone(&core(&state)?.dist);
+    let home = state.home.clone();
+    blocking(move || {
+        if holder.is_empty() || read_token.is_empty() {
+            return Err(CmdError::new(
+                "bad_input",
+                "Controller holder and read token are required.",
+            ));
+        }
+        let (_, writer) =
+            watane_dist::read_controller_state_optional(&controller_repo, &state_ref, &read_token)
+                .map_err(|e| CmdError::new("unavailable", e.to_string()))?;
+        let channel = dist
+            .identity()
+            .ok_or_else(|| CmdError::new("bad_input", "No own identity."))?
+            .to_string();
+        if writer
+            .as_ref()
+            .is_some_and(|writer| writer.channel != channel)
+        {
+            return Err(CmdError::new(
+                "bad_input",
+                "The controller state belongs to another channel.",
+            ));
+        }
+        if let Some(previous) = crate::controller_state::read_config(&home)? {
+            if previous.controller_repo == controller_repo
+                && previous.state_ref == state_ref
+                && writer.as_ref().map_or(0, |w| w.revision) < previous.last_revision
+            {
+                return Err(CmdError::new(
+                    "bad_input",
+                    "Controller state is older than the last verified revision.",
+                ));
+            }
+        }
+        let config = crate::controller_state::ControllerConfig {
+            controller_repo,
+            state_ref,
+            holder,
+            channel,
+            read_token,
+            last_revision: writer.as_ref().map_or(0, |w| w.revision),
+        };
+        crate::controller_state::write_config(&home, &config)?;
+        Ok(json!({"revision":writer.map(|w| w.revision)}))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn channel_handoff_enroll(
+    webview: tauri::Webview,
+    state: tauri::State<'_, AppState>,
+) -> Result<Value, CmdError> {
+    record(&webview, "channel_handoff_enroll");
+    let dist = Arc::clone(&core(&state)?.dist);
+    let home = state.home.clone();
+    blocking(move || {
+        let config = crate::controller_state::read_config(&home)?.ok_or_else(|| CmdError::new("bad_input", "Controller not configured."))?;
+        let (_, writer) = watane_dist::read_controller_state_optional(&config.controller_repo, &config.state_ref, &config.read_token)
+            .map_err(|e| CmdError::new("unavailable", e.to_string()))?;
+        if writer.as_ref().is_some_and(|w| w.channel != config.channel || w.revision < config.last_revision
+            || !matches!(w.mode, watane_dist::WriterMode::Paused) || w.pending.is_some()) {
+            return Err(CmdError::new("bad_input", "Controller is not paused for this channel."));
+        }
+        if writer.is_none() && config.last_revision != 0 {
+            return Err(CmdError::new("bad_input", "An enrolled controller state disappeared."));
+        }
+        let head = dist.fence_app_publication()?;
+        let actual = head.as_ref().map(|h| (h.seq, h.id.to_string()));
+        if let Some(writer) = &writer {
+            let recorded = writer.head.as_ref().map(|h| (h.seq, h.id.clone()));
+            if actual != recorded { return Err(CmdError::new("bad_input", "Controller and app heads differ.")); }
+        }
+        let seed = crate::channel_handoff::load_or_create_seed(&home)?;
+        let proof = crate::channel_handoff::Handoff::Enroll {
+            controller: config.controller_repo.clone(), channel: config.channel.clone(),
+            state_revision: writer.as_ref().map(|w| w.revision.to_string()), head: handoff_head(head),
+        }.sign(&seed).map_err(|_| CmdError::new("bad_input", "Handoff key is invalid."))?;
+        let export = home.join("handoff").join("export");
+        std::fs::create_dir_all(&export)?;
+        dist.export(&export)?;
+        Ok(json!({"export":export,"revision":writer.map(|w| w.revision),"proof":handoff_proof_json(proof)}))
+    }).await
+}
+
+#[tauri::command]
+pub(crate) async fn channel_handoff_take(
+    webview: tauri::Webview,
+    state: tauri::State<'_, AppState>,
+) -> Result<Value, CmdError> {
+    record(&webview, "channel_handoff_take");
+    let dist = Arc::clone(&core(&state)?.dist);
+    let home = state.home.clone();
+    blocking(move || {
+        let config = crate::controller_state::read_config(&home)?
+            .ok_or_else(|| CmdError::new("bad_input", "Controller not configured."))?;
+        let (_, writer) = watane_dist::read_controller_state(
+            &config.controller_repo,
+            &config.state_ref,
+            &config.read_token,
+        )
+        .map_err(|e| CmdError::new("unavailable", e.to_string()))?;
+        if writer.version != 1
+            || writer.channel != config.channel
+            || writer.revision < config.last_revision
+        {
+            return Err(CmdError::new(
+                "bad_input",
+                "Controller state is stale or mismatched.",
+            ));
+        }
+        let watane_dist::WriterMode::App {
+            holder,
+            generation,
+            granted_head,
+        } = writer.mode
+        else {
+            return Err(CmdError::new(
+                "bad_input",
+                "Controller has not granted an app slot.",
+            ));
+        };
+        if holder != config.holder {
+            return Err(CmdError::new("bad_input", "App holder differs."));
+        }
+        let granted_head = granted_head
+            .map(|h| {
+                Ok(watane_dist::ChannelHead {
+                    seq: h.seq,
+                    id: h
+                        .id
+                        .parse()
+                        .map_err(|_| CmdError::new("bad_input", "Invalid controller head."))?,
+                })
+            })
+            .transpose()?;
+        let slot = watane_dist::AppSlot {
+            controller_repo: config.controller_repo,
+            state_ref: config.state_ref,
+            holder,
+            generation,
+            granted_head,
+        };
+        dist.grant_app_slot(slot)?;
+        Ok(json!({"generation":generation}))
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn channel_handoff_return(
+    webview: tauri::Webview,
+    state: tauri::State<'_, AppState>,
+) -> Result<Value, CmdError> {
+    record(&webview, "channel_handoff_return");
+    let dist = Arc::clone(&core(&state)?.dist);
+    let home = state.home.clone();
+    blocking(move || {
+        let config = crate::controller_state::read_config(&home)?.ok_or_else(|| CmdError::new("bad_input", "Controller not configured."))?;
+        let closed = if let Some(closed) = dist.closed_app_slot()? {
+            closed
+        } else {
+            let (_, writer) = watane_dist::read_controller_state(&config.controller_repo, &config.state_ref, &config.read_token)
+                .map_err(|e| CmdError::new("unavailable", e.to_string()))?;
+            if writer.version != 1 || writer.channel != config.channel || writer.revision < config.last_revision {
+                return Err(CmdError::new("bad_input", "Controller state is stale or mismatched."));
+            }
+            let watane_dist::WriterMode::App { holder, .. } = writer.mode else {
+                return Err(CmdError::new("bad_input", "Controller has no app slot."));
+            };
+            if holder != config.holder { return Err(CmdError::new("bad_input", "App holder differs.")); }
+            dist.close_app_slot()?;
+            dist.closed_app_slot()?.ok_or_else(|| CmdError::new("dist", "App slot did not close."))?
+        };
+        if closed.slot.controller_repo != config.controller_repo || closed.slot.state_ref != config.state_ref
+            || closed.slot.holder != config.holder { return Err(CmdError::new("bad_input", "Closed slot differs from controller configuration.")); }
+        let seed = crate::channel_handoff::load_or_create_seed(&home)?;
+        let proof = crate::channel_handoff::Handoff::Return {
+            controller: config.controller_repo, channel: config.channel, holder: config.holder,
+            generation: closed.slot.generation,
+            granted_head: handoff_head(closed.slot.granted_head),
+            final_head: handoff_head(closed.final_head),
+        }.sign(&seed).map_err(|_| CmdError::new("bad_input", "Handoff key is invalid."))?;
+        let export = home.join("handoff").join("return-export");
+        std::fs::create_dir_all(&export)?;
+        dist.export(&export)?;
+        Ok(json!({"generation":closed.slot.generation,"export":export,"proof":handoff_proof_json(proof)}))
+    }).await
+}
 #[tauri::command]
 pub(crate) async fn channels_list(
     webview: tauri::Webview,
