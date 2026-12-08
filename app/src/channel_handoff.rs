@@ -2,7 +2,6 @@
 //! domain separate from channel entries and cannot be decoded as entries.
 
 use ring::signature::{Ed25519KeyPair, KeyPair};
-use std::path::Path;
 
 const DOMAIN: &[u8] = b"watane/channel-handoff/1\0";
 
@@ -89,53 +88,6 @@ impl Proof {
         ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, self.public_key)
             .verify(&handoff.signing_bytes(), &self.signature)
             .is_ok()
-    }
-}
-
-/// A separate local key; it is never the publisher identity seed.
-pub(crate) fn load_or_create_seed(home: &Path) -> std::io::Result<[u8; 32]> {
-    let dir = home.join("handoff");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .recursive(true)
-            .create(&dir)?;
-    }
-    #[cfg(not(unix))]
-    std::fs::create_dir_all(&dir)?;
-    let path = dir.join("key");
-    match std::fs::read(&path) {
-        Ok(bytes) => bytes.try_into().map_err(|_| {
-            std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid handoff key")
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            let mut seed = [0; 32];
-            getrandom::fill(&mut seed).map_err(std::io::Error::other)?;
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            match options.open(&path) {
-                Ok(mut file) => {
-                    use std::io::Write;
-                    file.write_all(&seed)?;
-                    file.sync_all()?;
-                    Ok(seed)
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                    std::fs::read(&path)?.try_into().map_err(|_| {
-                        std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid handoff key")
-                    })
-                }
-                Err(e) => Err(e),
-            }
-        }
-        Err(e) => Err(e),
     }
 }
 
