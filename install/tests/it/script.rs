@@ -66,7 +66,7 @@ fn assert_old_receipt(fx: &Fx) {
     assert!(r.contains("\nversion 0.1.0\n"), "{r}");
     assert_eq!(
         r.lines().filter(|l| l.starts_with("path ")).count(),
-        7,
+        8,
         "{r}"
     );
 }
@@ -283,7 +283,7 @@ fn inst_s5b_flags_status_and_help_inst_f_18() {
     assert_eq!(out.stderr, "");
     assert_eq!(
         out.stdout,
-        "watane 0.1.0 (aarch64-apple-darwin)\n~/.local/bin/watane\n~/.local/bin/watane-dev\n~/.local/bin/watane-node\n~/.local/share/watane-dev/vendor\n~/.local/share/watane/install.sh\n~/.local/share/watane/VERSION\n~/Applications/watane.app\n"
+        "watane 0.1.0 (aarch64-apple-darwin)\n~/.local/bin/watane\n~/.local/bin/watane-dev\n~/.local/bin/watane-node\n~/.local/bin/watane-fetch\n~/.local/share/watane-dev/vendor\n~/.local/share/watane/install.sh\n~/.local/share/watane/VERSION\n~/Applications/watane.app\n"
     );
 }
 

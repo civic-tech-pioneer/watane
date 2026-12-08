@@ -227,7 +227,7 @@ fn ac2_reinstall_drops_creation_records_for_relinked_folders() {
     symlink(&apps, fx.home.join("Applications")).expect("relink applications");
 
     // Leave the recorded inode in place under a different physical path.
-    for entry in ["watane", "watane-dev", "watane-node"] {
+    for entry in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         fs::remove_file(fx.bin(entry)).expect("empty bin");
     }
     for entry in ["watane", "watane-dev"] {

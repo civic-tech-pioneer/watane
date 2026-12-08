@@ -611,7 +611,7 @@ chmod 755 "$HOME/.cargo/bin/rustup" "$HOME/.cargo/bin/rustc"
 
     /// All the files of INST-S-1 exist, and the programs run.
     pub fn assert_installed(&self, version: &str) {
-        for n in ["watane", "watane-dev", "watane-node"] {
+        for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
             let p = self.bin(n);
             let mode = fs::metadata(&p)
                 .unwrap_or_else(|_| panic!("{} missing", p.display()))
@@ -771,7 +771,7 @@ pub fn build_archive_with(version: &str, vendor: &[&str], tweak: &dyn Fn(&Path))
         fs::set_permissions(&p, fs::Permissions::from_mode(mode)).expect("chmod");
     };
     w("VERSION", &format!("{version}\n"), 0o644);
-    for n in ["watane", "watane-dev", "watane-node"] {
+    for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         w(
             &format!("bin/{n}"),
             &format!("#!{}\necho \"{n} {version}\"\n", fake_shell()),
@@ -1133,7 +1133,7 @@ impl Checkout {
             &fs::read_to_string(checkout_script()).expect("install.sh"),
             0o644,
         );
-        for n in ["watane", "watane-dev", "watane-node"] {
+        for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
             w(
                 &format!("target/release/{n}"),
                 &format!("#!/bin/sh\necho \"{n} {version}\"\n"),

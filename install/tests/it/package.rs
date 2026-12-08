@@ -40,6 +40,7 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
         "/bin/watane",
         "/bin/watane-dev",
         "/bin/watane-node",
+        "/bin/watane-fetch",
         "/share",
         "/share/watane-dev",
         "/share/watane-dev/vendor",
@@ -96,6 +97,7 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
         "watane",
         "watane-dev",
         "watane-node",
+        "watane-fetch",
         "../share/watane/install.sh",
     ] {
         let mode = fs::metadata(tree.join("bin").join(n))
@@ -179,7 +181,7 @@ fn ac3_signing_runs_only_where_the_tools_are() {
     assert_eq!(out.code, 0, "{out:?}");
     let calls = fs::read_to_string(&log).expect("log");
     let lines: Vec<&str> = calls.lines().collect();
-    for p in ["watane", "watane-dev", "watane-node"] {
+    for p in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         assert!(
             lines
                 .iter()
@@ -232,7 +234,7 @@ fn ac3_without_the_tools_the_pack_goes_on() {
 #[cfg(target_os = "macos")]
 fn ac3_the_programs_carry_a_valid_ad_hoc_signature() {
     let co = Checkout::new(V, &["serde-1.0.0"]);
-    for n in ["watane", "watane-dev", "watane-node"] {
+    for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         fs::copy("/bin/echo", co.path(&format!("target/release/{n}"))).expect("copy");
     }
     let out_dir = tempfile::tempdir().expect("out");
@@ -240,7 +242,7 @@ fn ac3_the_programs_carry_a_valid_ad_hoc_signature() {
     assert_eq!(out.code, 0, "{out:?}");
     let x = tempfile::tempdir().expect("x");
     extract(&out_dir.path().join(archive_name(V)), x.path());
-    for n in ["watane", "watane-dev", "watane-node"] {
+    for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         let st = Command::new("codesign")
             .args(["--verify", "--deep", "--strict"])
             .arg(x.path().join(top(V)).join("bin").join(n))
@@ -362,6 +364,7 @@ fn ac1_linux_archive_contains_cli_without_app() {
         "/bin/watane",
         "/bin/watane-dev",
         "/bin/watane-node",
+        "/bin/watane-fetch",
         "/share",
         "/share/watane",
         "/share/watane/VERSION",
@@ -387,7 +390,7 @@ fn ac1_linux_archive_contains_cli_without_app() {
         fs::read_to_string(tree.join("share/watane/VERSION")).expect("share version"),
         format!("{V}\n")
     );
-    for name in ["watane", "watane-dev", "watane-node"] {
+    for name in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         let mode = fs::metadata(tree.join("bin").join(name))
             .expect("binary")
             .permissions()

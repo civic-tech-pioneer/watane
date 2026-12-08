@@ -507,6 +507,19 @@ pub struct Fetched {
     pub publisher_name: Option<String>,
     pub checked_at: Option<u64>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExactFreshness {
+    Current,
+    Cached,
+    Offline,
+}
+#[derive(Debug)]
+pub struct ExactFetched {
+    pub fetched: Fetched,
+    pub head: Option<u64>,
+    pub freshness: ExactFreshness,
+    pub provider_hints: Vec<Link>,
+}
 
 mod index;
 pub use index::{IndexView, Skipped};
