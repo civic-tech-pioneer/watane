@@ -1071,6 +1071,31 @@ The signer requires the protected configuration's GitHub Actions workflow id
 (`WATANE_RELEASE_WORKFLOW_ID`) for both the artifact-producing run and its own
 run. Its workflow SHA must equal the current protected default-branch tip;
 a tag whose name matches that branch cannot satisfy this check.
+S429 ships the disposable proof controller under `dist/release-proof/controller/`
+and the matching source repository under `dist/release-proof/source/`.
+Copy each tree to the correspondingly named proof repository. The protected
+controller's `config.json` fixes the repository and ref names, Pages destination,
+workflow id, app actor ids, required check names and GitHub app ids. Its
+`.github/watane-release-allowlist.json` is the signer's matching source policy.
+Both files are read from protected `main`, never from a dispatched checkout.
+The source's `watane.release.toml` selects the controller workflow; the
+controller independently admits that selection. The controller's
+`release_controller.py` uses read-only admission, keyless preparation, then
+an isolated `watane-release` job with no cache or source execution. Only its
+signer step receives `WATANE_RELEASE_IDENTITY_B64`. A separate site job has
+no identity or state-writer credential. Its exact record is stored under
+`requests/<request-id>.json` on the protected state ref with the signed entry
+and package, so a deployment or tag retry reads committed bytes.
+`watane-control-admit.yml` on the participant-only control ref has no
+credential. `watane-control-manage.yml` runs protected main code after that
+admission; it checks the exact control commit, its branch protection, both
+GitHub actor ids and the current state revision. The isolated
+`watane-release-control` binary applies S428's enroll, pause, take and return
+transitions, including app handoff proofs. Its output and any signed export
+entries and verified packages advance the state ref without force. The
+dispatch GitHub App has Actions permission only and cannot push the control
+ref or enter this workflow. The app supplies public export files and a
+base64 handoff proof; `prepare_control.py` only converts these to request data.
 Reopen the package, compute its digest, parse its mod identity and derive
 the canonical `Release` body via 5.2. Match all of them to the reservation.
 Repeat the size, format, package, provider and version uniqueness checks

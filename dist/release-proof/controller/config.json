@@ -1,0 +1,38 @@
+{
+  "controller_repo": "civic-tech-pioneer/watane-release-proof-controller",
+  "default_branch": "main",
+  "workflow_id": 0,
+  "state_ref": "refs/heads/watane-release-state",
+  "control_ref": "refs/heads/watane-release-control",
+  "control_admit_workflow_id": 0,
+  "participant_actor_id": 0,
+  "site_repo": "civic-tech-pioneer/watane-release-proof-controller",
+  "site_ref": "refs/heads/gh-pages",
+  "site_base": "https://civic-tech-pioneer.github.io/watane-release-proof-controller/",
+  "inspect_binary": "tools/watane-release-inspect",
+  "sign_binary": "tools/watane-release-sign",
+  "fetch_binary": "tools/watane-fetch",
+  "control_binary": "tools/watane-release-control",
+  "binary_sha256": {
+    "inspect": "SET_AFTER_BUILD",
+    "sign": "SET_INDEPENDENTLY",
+    "fetch": "SET_AFTER_BUILD",
+    "control": "SET_AFTER_BUILD"
+  },
+  "sources": [
+    {
+      "source_repo": "civic-tech-pioneer/watane-release-proof-source",
+      "mod_path": "provider",
+      "protected_branch": "main",
+      "required_checks": [{"name": "test", "app_id": 0}],
+      "dispatch_actor_ids": [0]
+    },
+    {
+      "source_repo": "civic-tech-pioneer/watane-release-proof-source",
+      "mod_path": "consumer",
+      "protected_branch": "main",
+      "required_checks": [{"name": "test", "app_id": 0}],
+      "dispatch_actor_ids": [0]
+    }
+  ]
+}

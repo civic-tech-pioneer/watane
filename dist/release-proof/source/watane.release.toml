@@ -1,0 +1,3 @@
+controller_repo = "civic-tech-pioneer/watane-release-proof-controller"
+workflow = "watane-release.yml"
+ref_name = "main"

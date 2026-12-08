@@ -76,6 +76,23 @@ pub enum Command {
         #[arg(long, help = "Seconds to wait for the person to answer [default: 600]")]
         wait: Option<u64>,
     },
+    /// Dispatch or resume an unattended release on the enrolled controller
+    Release {
+        #[arg(long, help = "Resume the same protected release request")]
+        resume: Option<String>,
+        #[arg(
+            long,
+            conflicts_with = "resume",
+            help = "Prepare a checked package for the keyless controller job"
+        )]
+        package_output: Option<PathBuf>,
+        #[arg(
+            long,
+            requires = "package_output",
+            help = "Exclude source from the staged package"
+        )]
+        no_source: bool,
+    },
     /// Find published mods in the person's chosen indexes
     // Shadow the inherited global argument so search can hide it without
     // restructuring every mod command. It is accepted and ignored for search.
@@ -420,6 +437,23 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             if *offline { " --offline" } else { "" }
         ),
         Command::Check => format!("watane-dev check --json{dir}"),
+        Command::Release {
+            resume,
+            package_output,
+            no_source,
+        } => format!(
+            "watane-dev release --json{dir}{}{}{}",
+            resume
+                .as_ref()
+                .map_or_else(String::new, |id| format!(" --resume {}", word(id))),
+            package_output
+                .as_ref()
+                .map_or_else(String::new, |path| format!(
+                    " --package-output {}",
+                    quote(path)
+                )),
+            if *no_source { " --no-source" } else { "" }
+        ),
         Command::Doctor => format!("{DOCTOR_RERUN}{dir}"),
         Command::Test { home } => format!("watane-dev test --json{dir}{}", home_of(home)),
         Command::Serve {
@@ -544,6 +578,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         Command::Serve { .. } => "serve",
         Command::Install { .. } => "install",
         Command::Publish { .. } => "publish",
+        Command::Release { .. } => "release",
         Command::Search { .. } => "search",
         Command::Deps { .. } => "deps",
     };
@@ -599,6 +634,17 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         }
         Err(e) => return Outcome::new(name, Some(dir)).fail(vec![Problem::internal(e)]),
     };
+    if let Command::Release {
+        resume,
+        package_output,
+        no_source,
+    } = &cli.command
+    {
+        return match package_output {
+            Some(output) => prepare_release_package(&dir, output, *no_source),
+            None => crate::release::release(&dir, resume.as_deref()),
+        };
+    }
     // ` --dir <mod>` and ` --home <home>` for the reruns of test and serve, only as given.
     let mut args = rerun_args(dir_given, &dir, home_given);
     if let Command::Serve {
@@ -690,6 +736,43 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
     outcome
 }
 
+fn prepare_release_package(dir: &Path, output: &Path, no_source: bool) -> Outcome {
+    let mut outcome = Outcome::new("release", Some(dir.to_path_buf()));
+    let staged = match managed_stage(&Command::Test { home: None }, "test", dir) {
+        Ok(stage) => stage,
+        Err(problem) => return outcome.fail(vec![problem]),
+    };
+    let prepared = staged.as_ref().map_or(dir, |(path, _)| path.as_path());
+    let tested = test_with(prepared, &format!(" --dir {}", quote(dir)));
+    if !tested.ok {
+        return outcome.fail(tested.errors);
+    }
+    let package = match watane_pkg::pack(prepared, !no_source) {
+        Ok(package) => package,
+        Err(error) => {
+            return outcome.fail(vec![Problem::new(
+                crate::outcome::Code::ModInvalid,
+                error.to_string(),
+            )]);
+        }
+    };
+    let write = (|| -> std::io::Result<()> {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(output)?;
+        file.write_all(package.as_bytes())?;
+        file.sync_all()
+    })();
+    if let Err(error) = write {
+        return outcome.fail(vec![Problem::internal(error)]);
+    }
+    outcome.result =
+        Some(serde_json::json!({"package":package.id(), "path":output, "bytes":package.len()}));
+    outcome
+}
+
 fn run_in_dir(
     command: Command,
     json: bool,
@@ -706,6 +789,7 @@ fn run_in_dir(
         Command::Doctor => return crate::doctor::doctor_with_args(&dir, &args),
         Command::Install { home, wait } => return install(&dir, home, wait, &args),
         Command::Publish { no_source, push, owner, home, wait } => return publish(&dir, no_source, push, owner.as_deref(), home, wait, &args),
+        Command::Release { .. } => unreachable!("release returned before staging"),
         Command::New { slug, .. } => template::new_mod(&dir, slug.as_deref().expect("clap requires a slug"))
             .map_err(|e| vec![e])
             .and_then(|report| serde_json::to_value(report).map_err(|e| vec![Problem::internal(e)]))
