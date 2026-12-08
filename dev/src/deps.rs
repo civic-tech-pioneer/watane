@@ -103,10 +103,13 @@ fn visit(
                 .get(slug.as_str())
                 .filter(|r| r.release == release)
                 .ok_or_else(missing)?;
-            let folder = crate::env::Env::from_process()?
-                .cache
-                .join("providers")
-                .join(record.package.to_string());
+            let folder = match &record.folder {
+                Some(folder) => folder.clone(),
+                None => crate::env::Env::from_process()?
+                    .cache
+                    .join("providers")
+                    .join(record.package.to_string()),
+            };
             let m = Mod::read(&folder).map_err(|_| missing())?;
             if m.slug() != slug || *m.version() != release.version {
                 return Err(missing());

@@ -243,6 +243,8 @@ pub(crate) struct Channel {
 #[derive(Debug)]
 pub(crate) struct Prepared {
     pub providers: Vec<Fetched>,
+    /// The stage lock, taken before the provider folders are rebuilt.
+    held: fs::File,
     pub channels: Vec<Channel>,
 }
 
@@ -469,12 +471,19 @@ pub(crate) fn prepare(
         }
     }
     let helper = helper()?;
+    let stage = stage_path(env, dir);
+    let held = lock_stage(&stage)?;
+    let unpacked = stage.with_extension("providers");
+    remove_if_present(&unpacked)?;
+    fs::create_dir_all(&unpacked).map_err(Problem::internal)?;
     let mut providers = Vec::new();
     let mut mods = Vec::new();
     let mut seen: BTreeMap<String, (Option<u64>, &'static str)> = BTreeMap::new();
     for record in &lock.providers {
         let (report, package) = fetch(&helper, env, record, offline)?;
-        let folder = crate::build_on::store(&package, env)?;
+        crate::build_on::store(&package, env)?;
+        let folder = unpacked.join(record.package.to_string());
+        package.unpack(&folder).map_err(Problem::internal)?;
         let m = Mod::read(&folder).map_err(|e| invalid(dir, format!("{}: {e}", record.release)))?;
         if m.slug() != &record.release.slug || *m.version() != record.release.version {
             return Err(invalid(
@@ -512,6 +521,7 @@ pub(crate) fn prepare(
     closure(dir, lock, &pairs)?;
     Ok(Prepared {
         providers,
+        held,
         channels: seen
             .into_iter()
             .map(|(publisher, (head, freshness))| Channel {
@@ -714,6 +724,21 @@ pub(crate) struct Staged {
     _lock: fs::File,
 }
 
+/// Takes the lock of a stage, creating its parent folder; it is held until the file is dropped.
+fn lock_stage(stage: &Path) -> Result<fs::File, Problem> {
+    fs::create_dir_all(stage.parent().expect("a stage has a parent")).map_err(Problem::internal)?;
+    let held = fs::File::create(stage.with_extension("lock")).map_err(Problem::internal)?;
+    held.lock().map_err(Problem::internal)?;
+    Ok(held)
+}
+
+fn remove_if_present(path: &Path) -> Result<(), Problem> {
+    match fs::remove_dir_all(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Problem::internal(e)),
+        _ => Ok(()),
+    }
+}
+
 /// Where the stage of a project lives: one folder per canonical project path.
 pub(crate) fn stage_path(env: &Env, dir: &Path) -> PathBuf {
     let hash = blake3::hash(dir.as_os_str().as_encoded_bytes()).to_hex();
@@ -855,14 +880,7 @@ pub(crate) fn stage(
     env: &Env,
 ) -> Result<Staged, Problem> {
     let path = stage_path(env, dir);
-    let parent = path.parent().expect("a stage has a parent").to_path_buf();
-    fs::create_dir_all(&parent).map_err(Problem::internal)?;
-    let held = fs::File::create(path.with_extension("lock")).map_err(Problem::internal)?;
-    held.lock().map_err(Problem::internal)?;
-    match fs::remove_dir_all(&path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(Problem::internal(e)),
-        _ => {}
-    }
+    remove_if_present(&path)?;
     fs::create_dir_all(&path).map_err(Problem::internal)?;
     let slugs = slug_set(lock);
     copy_project(dir, "", &path, &slugs)?;
@@ -876,6 +894,7 @@ pub(crate) fn stage(
                 release: release.clone(),
                 package: fetched.record.package.clone(),
                 link: None,
+                folder: Some(fetched.folder.clone()),
             },
         );
         mods.push(Mod::read(&fetched.folder).map_err(|e| invalid(dir, format!("{release}: {e}")))?);
@@ -897,7 +916,10 @@ pub(crate) fn stage(
     watane_pkg::materialize_inputs(&path, &direct, &all, watane_host::HOST_WIT)
         .map_err(|e| crate::check::mod_problems(e).remove(0))?;
     direct_matches_world(dir, lock, &path)?;
-    Ok(Staged { path, _lock: held })
+    Ok(Staged {
+        path,
+        _lock: prepared.held.try_clone().map_err(Problem::internal)?,
+    })
 }
 
 /// Replaces the generated paths of the project with those of its stage, and adds them to

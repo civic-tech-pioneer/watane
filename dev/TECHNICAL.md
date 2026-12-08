@@ -766,7 +766,7 @@ The cache folder (dev creates and canonicalizes it):
   packages/<id>          step 5: verified released packages; <id> = PackageId::of(bytes), computed by dev
   providers/<id>/        step 5: Package::unpack of packages/<id>, for previews
   release-inputs/        keyless helper store owned by dist 5.7.1 (S425)
-  stages/<h16>/          the stage of a managed project: h16 is the first 16 hex characters of BLAKE3(canonical mod path); `stages/<h16>.lock` is held while a command uses it (10.3.1)
+  stages/<h16>/          the stage of a managed project: h16 is the first 16 hex characters of BLAKE3(canonical mod path); `stages/<h16>.lock` is held while a command uses it; `stages/<h16>.providers/<id>/` are its unpacked providers, rebuilt on every preparation (10.3.1)
   host-wit/<sha256>.wit  optional verified old host WIT for a declaration diff (S425)
   previews/<slug>-<h8>/  h8: the first 8 hex characters of BLAKE3(canonical mod path)
     home/                the preview home
@@ -2004,8 +2004,11 @@ final newline, through a temporary file and a rename.
    `deps.unavailable` stays unused until dist separates them); any other exit is `internal`. Dev
    rechecks the result: `reference`, `entry` and `package` are the pin's, and the bytes of the
    returned `path` read as a package whose id is the locked `package`; else
-   `deps.verification_refused`. The package is stored and unpacked by `build_on::store` into
-   `<cache>/providers/<id>/`, and its mod must have the record's slug and version.
+   `deps.verification_refused`. The package is stored by `build_on::store` (legacy
+   10.1 folders, never read back for a pin) and, with the stage lock held, unpacked into
+   `<cache>/stages/<h16>.providers/<id>/`; that folder is removed and recreated from the verified
+   bytes on every preparation, so an edited or planted file there never reaches a stage. Its mod
+   must have the record's slug and version.
 4. The closure is checked against the verified packages: for each provider and each provider its
    `deps.json` names, the `<ReleaseRef>` its `wit/deps/<slug>/` declares must be a record, and that
    record's `wit/*.wit` must equal the snapshot; a record not reachable from `direct` is refused.
@@ -2017,7 +2020,7 @@ run: a copy of the maker's mod (every file but `.git`, `logic/target`, `watane.l
 never taken from the project: `deps.json`, `wit/deps/watane-host/`, `wit/deps/<slug>/` of every
 locked slug, and every `wit/deps/<E>` whose WIT package is `mods:*`. Project-owned non-mod
 `wit/deps/*` is copied. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
-every locked provider, so `deps::local_order` and the preview find the verified folders) and calls
+every locked provider, each with `folder` set to its unpacked `<h16>.providers/<id>/`, so `deps::local_order` and the preview find the verified folders) and calls
 `watane_pkg::materialize_inputs(stage, direct, closure, HOST_WIT)`. A refusal of pkg is reported as
 `mod.invalid` with its file. Last, when the stage reads as a mod, the `mods:*` interfaces its world
 calls, collects or subscribes to must be exactly `direct` by slug and version, else

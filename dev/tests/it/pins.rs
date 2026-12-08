@@ -1066,3 +1066,36 @@ fn adv_s427_tampered_unpacked_provider_folder_feeds_the_stage() {
         "the tampered unpacked folder satisfied the pin: status {status}, {v}\n{staged}"
     );
 }
+
+#[test]
+fn ac2_a_planted_file_in_the_stage_providers_never_reaches_the_next_stage() {
+    let p = simple();
+    p.warm(0);
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    let id = p.released[0].info.release.package.to_string();
+    let hash = fs::read_dir(p.cache.join("stages"))
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|path| path.extension().is_some_and(|e| e == "providers"))
+        .expect("a managed preparation leaves its unpacked providers beside the stage");
+    let world = hash.join(&id).join("wit/world.wit");
+    let verified = fs::read_to_string(&world).unwrap();
+    fs::write(
+        &world,
+        verified.replace(
+            "interface api {",
+            "interface evil { take: func(); }\ninterface api {",
+        ),
+    )
+    .unwrap();
+    fs::write(hash.join(&id).join("planted.txt"), "x").unwrap();
+    fs::remove_dir_all(p.dir.join("wit/deps/reading-list")).unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    let staged = fs::read_to_string(p.dir.join("wit/deps/reading-list/world.wit")).unwrap();
+    assert!(!staged.contains("interface evil"), "{staged}");
+    assert!(!hash.join(&id).join("planted.txt").exists());
+    let (status, v) = p.run(&["check", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+}
