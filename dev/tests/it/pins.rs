@@ -1213,3 +1213,23 @@ fn adv_s427_sync_deletes_a_maker_file_beside_a_mods_header() {
         "sync removed a maker file it did not generate: status {status}, {v}"
     );
 }
+
+// Adversarial (S427, Verification): `wit/deps/watane-host` is removed by `deps sync` whatever
+// package it declares, so a maker's own non-mod WIT there is deleted (fix3: never remove a folder
+// whose package is not `mods:*`; dev never removes what it did not generate).
+#[test]
+fn adv_s427_sync_deletes_a_maker_package_at_watane_host() {
+    let p = simple();
+    p.warm(0);
+    let slot = p.dir.join("wit/deps/watane-host");
+    let _ = fs::remove_dir_all(&slot);
+    fs::create_dir_all(&slot).unwrap();
+    let text = "package wasi:note@0.1.0;\ninterface n { f: func(); }\n";
+    fs::write(slot.join("mine.wit"), text).unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(
+        fs::read_to_string(slot.join("mine.wit")).ok().as_deref(),
+        Some(text),
+        "sync removed a maker package it did not generate: status {status}, {v}"
+    );
+}
