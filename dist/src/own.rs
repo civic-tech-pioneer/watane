@@ -177,6 +177,7 @@ impl Dist {
         if self.confirm.confirm(&request) == Decision::Refuse {
             return Err(DistError::Refused);
         }
+        self.require_app_writer_slot()?;
         let created = match package {
             Some(p) => self.cache_write(p)?,
             None => false,
