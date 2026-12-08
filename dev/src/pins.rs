@@ -775,46 +775,86 @@ pub(crate) fn stage_path(env: &Env, dir: &Path) -> PathBuf {
     env.cache.join("stages").join(&hash[..16])
 }
 
-// Whether `wit/deps/<slot>` of the project is a slot dev generates: never decided by a line of
-// text but by the package its WIT parses as (pkg). A folder at a locked slug that declares a
-// parsed package other than `mods:*` is the maker's, and is refused. (A locked slug whose WIT does
-// not parse is a stale view: a stage skips it; `check_slots` refuses it before `deps sync` writes.)
-fn generated(root: &Path, relative: &str, lock: &Lock) -> Result<bool, Problem> {
-    if relative == "deps.json" || relative == "wit/deps/watane-host" {
-        return Ok(true);
+// What dev may do with a project path it would write (10.3.1): replace it, skip it as a stale view,
+// or leave it to the maker.
+#[derive(PartialEq)]
+enum Slot {
+    Replace,
+    Stale,
+    Maker,
+}
+
+// Decides by content, never by a line of text: a folder at a path dev would write (`watane-host`
+// or a locked slug) is replaceable only when it is empty or holds only regular `.wit` files whose
+// parsed package is the one dev generates there (`watane:host`, `mods:<slot>`). Any other content
+// there is refused, naming the folder and the entry. An unparseable folder at a locked slug is a
+// stale view: a stage skips it, `check_slots` refuses it before `deps sync` writes.
+fn classify(root: &Path, relative: &str, lock: &Lock) -> Result<Slot, Problem> {
+    if relative == "deps.json" {
+        return Ok(Slot::Replace);
     }
     let Some(slot) = relative
         .strip_prefix("wit/deps/")
         .filter(|slot| !slot.contains('/'))
     else {
-        return Ok(false);
+        return Ok(Slot::Maker);
     };
-    let package = watane_pkg::wit_package_name(root, relative);
-    if package.as_deref().is_some_and(|p| p.starts_with("mods:")) {
-        return Ok(true);
+    let (expected, locked) = if slot == "watane-host" {
+        ("watane:host".to_string(), true)
+    } else {
+        (
+            format!("mods:{slot}"),
+            lock.providers
+                .iter()
+                .any(|r| r.release.slug.as_str() == slot),
+        )
+    };
+    let path = root.join(relative);
+    let meta = fs::symlink_metadata(&path).map_err(Problem::internal)?;
+    let mut offending = (!meta.is_dir()).then(|| slot.to_string());
+    if offending.is_none() {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(&path).map_err(Problem::internal)? {
+            let entry = entry.map_err(Problem::internal)?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !(name.ends_with(".wit") && entry.file_type().map_err(Problem::internal)?.is_file())
+            {
+                names.push(name);
+            }
+        }
+        names.sort();
+        offending = names.into_iter().next();
     }
-    let Some(record) = lock
-        .providers
-        .iter()
-        .find(|r| r.release.slug.as_str() == slot)
-    else {
-        return Ok(false);
-    };
-    match package {
-        None => Ok(true),
-        Some(found) => Err(invalid(
+    let empty = offending.is_none() && fs::read_dir(&path).is_ok_and(|mut e| e.next().is_none());
+    if empty {
+        return Ok(Slot::Replace);
+    }
+    let package = watane_pkg::wit_package_name(root, relative);
+    if offending.is_none() && package.as_deref() == Some(expected.as_str()) {
+        return Ok(Slot::Replace);
+    }
+    if !locked {
+        return Ok(Slot::Maker);
+    }
+    match (offending, package) {
+        (None, None) => Ok(Slot::Stale),
+        (Some(entry), _) => Err(invalid(
             root,
             format!(
-                "{relative} is the maker's folder ({found}), not the package mods:{slot} that the pin {} installs; move or rename it",
-                record.release
+                "{relative} holds {entry}, which dev did not generate; dev replaces that folder only when it holds just the .wit files of {expected}; move it out of wit/deps"
+            ),
+        )),
+        (None, Some(found)) => Err(invalid(
+            root,
+            format!(
+                "{relative} is the maker's folder ({found}), not the package {expected} that dev generates there; move or rename it"
             ),
         )),
     }
 }
 
 /// Refuses, before `deps sync` writes anything, a project folder that dev would remove or replace
-/// although it did not generate it: a non-mod folder at a locked slug, WIT that does not parse, or
-/// a non-empty locked slot without a parsed package.
+/// although it did not generate it, and WIT that does not parse.
 fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     let Ok(entries) = fs::read_dir(dir.join("wit/deps")) else {
         return Ok(());
@@ -823,11 +863,10 @@ fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
         let name = entry.map_err(Problem::internal)?.file_name();
         let relative = format!("wit/deps/{}", name.to_string_lossy());
         let path = dir.join(&relative);
-        // A slot dev would remove although no WIT package is parsed there must be empty.
-        let removed = generated(dir, &relative, lock)?
-            && fs::read_dir(&path).map_or(true, |mut e| e.next().is_some());
-        if watane_pkg::wit_package_name(dir, &relative).is_none()
-            && (removed || !wit_files(&path)?.is_empty())
+        let kind = classify(dir, &relative, lock)?;
+        if kind != Slot::Replace
+            && watane_pkg::wit_package_name(dir, &relative).is_none()
+            && (kind == Slot::Stale || !wit_files(&path)?.is_empty())
         {
             return Err(invalid(
                 dir,
@@ -865,7 +904,7 @@ fn copy_project(root: &Path, relative: &str, to: &Path, lock: &Lock) -> Result<(
         let skipped = matches!(
             path.as_str(),
             ".git" | "logic/target" | "watane.lock" | ".watane-dev.json"
-        ) || generated(root, &path, lock)?;
+        ) || classify(root, &path, lock)? != Slot::Maker;
         if skipped {
             continue;
         }
@@ -994,7 +1033,7 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
         for entry in fs::read_dir(&deps).map_err(Problem::internal)? {
             let name = entry.map_err(Problem::internal)?.file_name();
             let relative = format!("wit/deps/{}", name.to_string_lossy());
-            if generated(dir, &relative, lock)? {
+            if classify(dir, &relative, lock)? == Slot::Replace {
                 fs::remove_dir_all(dir.join(&relative)).map_err(Problem::internal)?;
             }
         }
