@@ -1011,12 +1011,13 @@ fn update_ac7_sync_offline_and_test_pass_after_the_update() {
         None,
     );
     assert_eq!(status, 0, "{v}");
-    // Every managed preparation keeps the host WIT it stages, not only the update.
+    // Every managed preparation keeps the host WIT it stages, not only the update, and
+    // repairs a kept file whose bytes differ.
     let kept = p
         .cache
         .join("host-wit")
         .join(format!("{}.wit", host_wit_digest()));
-    fs::remove_file(&kept).unwrap();
+    fs::write(&kept, "tampered").unwrap();
     for args in [
         vec!["deps", "sync", "--offline", "--json"],
         vec!["test", "--json"],
