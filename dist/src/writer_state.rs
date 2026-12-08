@@ -31,6 +31,8 @@ pub struct HandoffProof {
     pub signature: [u8; 64],
 }
 
+pub type PublishedPrefixVerifier = dyn Fn(&str, &[crate::Entry]) -> Result<(), WriterStateError>;
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WriterMode {
@@ -133,28 +135,26 @@ impl WriterState {
                 "invalid protected writer identity or refs",
             ));
         }
-        if let Some(head) = &self.head {
-            if head.seq > watane_log::MAX_SEQ || head.id.parse::<crate::EntryId>().is_err() {
-                return Err(WriterStateError::Invalid("invalid protected head"));
-            }
+        if let Some(head) = &self.head
+            && (head.seq > watane_log::MAX_SEQ || head.id.parse::<crate::EntryId>().is_err())
+        {
+            return Err(WriterStateError::Invalid("invalid protected head"));
         }
         if let WriterMode::App {
             holder,
             generation,
             granted_head,
         } = &self.mode
-        {
-            if holder.is_empty()
+            && (holder.is_empty()
                 || *generation == 0
                 || *generation != self.last_generation
                 || *granted_head != self.head
-                || self.pending.is_some()
-            {
-                return Err(WriterStateError::Invalid("invalid app slot"));
-            }
+                || self.pending.is_some())
+        {
+            return Err(WriterStateError::Invalid("invalid app slot"));
         }
-        if let Some(pending) = &self.pending {
-            if !matches!(self.mode, WriterMode::Unattended)
+        if let Some(pending) = &self.pending
+            && (!matches!(self.mode, WriterMode::Unattended)
                 || pending.seq > watane_log::MAX_SEQ
                 || pending.seq != self.head.as_ref().map_or(0, |h| h.seq.saturating_add(1))
                 || pending.prev != self.head.as_ref().map(|h| h.id.clone())
@@ -171,10 +171,9 @@ impl WriterState {
                     })
                 || decode_hex(&pending.body_hex).is_none_or(|b| encode_hex(&b) != pending.body_hex)
                 || pending.run_id == 0
-                || pending.run_attempt == 0
-            {
-                return Err(WriterStateError::Invalid("invalid pending reservation"));
-            }
+                || pending.run_attempt == 0)
+        {
+            return Err(WriterStateError::Invalid("invalid pending reservation"));
         }
         if let Some(pending) = &self.pending
             && let Some(signed) = &pending.signed_entry_hex
@@ -200,7 +199,10 @@ impl WriterState {
     }
     /// Begin an enrollment using an app export already fenced under its own
     /// append mutex. `previous` is the authoritative protected record, if any.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "protected enrollment binds all named identities and refs"
+    )]
     pub fn enroll(
         previous: Option<&Self>,
         context: &TrustedControlContext,
@@ -212,7 +214,7 @@ impl WriterState {
         participant_actor_id: u64,
         export: &[crate::Entry],
         proof: &HandoffProof,
-        published_prefix: &dyn Fn(&str, &[crate::Entry]) -> Result<(), WriterStateError>,
+        published_prefix: &PublishedPrefixVerifier,
     ) -> Result<Self, WriterStateError> {
         if context.controller_repo != controller_repo
             || context.control_ref != control_ref
@@ -493,11 +495,13 @@ fn encode_hex(bytes: &[u8]) -> String {
 }
 
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     s.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             let text = std::str::from_utf8(pair).ok()?;
             u8::from_str_radix(text, 16).ok()
@@ -614,7 +618,10 @@ pub fn transition<S: StateRef>(
 }
 
 /// Initial or paused enrollment with the same exact-tip guard as other state writes.
-#[allow(clippy::too_many_arguments)]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "protected enrollment binds all named identities and refs"
+)]
 pub fn transition_enroll<S: StateRef>(
     store: &mut S,
     expected_tip: &str,
@@ -628,7 +635,7 @@ pub fn transition_enroll<S: StateRef>(
     participant_actor_id: u64,
     export: &[crate::Entry],
     proof: &HandoffProof,
-    published_prefix: &dyn Fn(&str, &[crate::Entry]) -> Result<(), WriterStateError>,
+    published_prefix: &PublishedPrefixVerifier,
 ) -> Result<(String, WriterState), WriterStateError> {
     let (actual_tip, previous) = store.read()?;
     if actual_tip != expected_tip || previous.as_ref().map(|s| s.revision) != expected_revision {
@@ -810,7 +817,7 @@ mod tests {
             .unwrap_err(),
             WriterStateError::Unauthorized
         );
-        assert!(
+        assert!(matches!(
             WriterState::enroll(
                 Some(&state),
                 &context(42),
@@ -823,9 +830,11 @@ mod tests {
                 &[],
                 &proof(&bytes),
                 &|_, _| Ok(()),
-            )
-            .is_err()
-        );
+            ),
+            Err(WriterStateError::Invalid(
+                "enrollment requires paused state at the exported head"
+            ))
+        ));
         let mut state = state;
         assert_eq!(
             state.pause(&context(7)),
