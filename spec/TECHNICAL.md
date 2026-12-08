@@ -13,6 +13,11 @@ subsystem is in its own `TECHNICAL.md`, and only there.
 - **TC-5** The app is Tauri 2. The host also runs with no app.
 - **TC-6** No function needs a server that a participant must trust.
 - **TC-7** macOS (aarch64) first, Linux (x86_64) second.
+- **TC-8** Parts should talk in the component model's own forms (functions, and async functions,
+  `future` and `stream` where the WASI version in use has them), and watane should add a mechanism
+  of its own only where those forms cannot carry what a requirement needs, naming that requirement:
+  a mechanism of its own is code that only watane maintains and that every maker learns beside the
+  standard one.
 
 ## 2. Subsystems
 
@@ -434,6 +439,7 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 - F-INST-12, F-INST-13, F-INST-16: designed in S403 (`pkg` 4.2 and 7, `host` 4.2 and 4.3, `app` 6.2 and 9.4.1); S404 builds them.
 - F-INST-14: not designed yet (update settings and auditor statements); F-INST-15: startup check designed in `app` 9.5 and `dist` 4.1.1, built in S405.
 - F-CONF-1 to F-CONF-5: designed in S403 (`log` 4.4, `host` 12.1, `app` 9.4.1, `dist` 4.1.1; design rationale in `spec/design/S403.md`); S405 builds them. Local entries are reserved in version 1 and built later.
+- F-RUN-16: not designed yet; the async design document designs it. Placement decided by the human (2026-12-08): a library that each workflow mod links, keeping its journal in that mod's own state and resuming through its timers, with one shared interface that every durable workflow offers. A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
 - F-LOOK-1 and F-LOOK-4 for the app are designed (`app/TECHNICAL.md` 5.3.1 and 5.2). Not designed yet: the menu of stage I beyond its tokens, and mod windows.
 
 Steps 1 to 3 are designed in the documents of the subsystems: the builder
@@ -551,3 +557,15 @@ app stage I (`app/TECHNICAL.md` 5.3, 5.4), with the `main` key in
 `../colos` holds the prototypes. They are reference, not a base: code is
 written new here, against these specifications. Each subsystem names the
 prototypes that taught the most.
+
+## 11. Open
+
+- O-1 Do the sandbox's limits for each call (section 6, Sandbox: fuel, memory and time; F-RUN-3,
+  F-RUN-9) stay, and in what form? They ask for budgets tuned for each call and kept tuned as mods change, and they
+  shape other mechanisms (the consent wait, the call lock, collect). Options: keep all three; keep
+  memory only; drop them and rely on quitting watane and removing the mod. Owner: the human.
+- O-2 Which of watane's own mechanisms give way to the component model's async forms under TC-8:
+  host streams (host 19.2), durable requests and timers (host 19.6), the rule that a stream's
+  effects commit with the call, and system-one's start, poll and expiry. Options: per mechanism,
+  move, keep with its requirement named, or move into an optional library. Owner: the async design
+  document (to be written), with its Door C and H points for the human.

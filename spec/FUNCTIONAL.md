@@ -77,6 +77,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 - **F-RUN-14** With a followed-read grant, a mod reads public bytes by GET beneath a base given by an explicit follow call for a non-compromised channel. Withdrawal always stops new reads; unfollow clears the explicit mark and stops new reads. A preview uses fixtures. File names the mod asks for can carry its data to those locations; eligibility probes reveal to the mod whom the person follows, and requests reveal that interest to those hosts.
 - **F-RUN-15** Each followed-read connect refuses local addresses, including an explicitly followed base; paths cannot escape the base, redirects and credentials are refused, and response size and chain time are bounded. Remote bytes remain untrusted.
+- **F-RUN-16** A maker can make a workflow of a mod durable and chooses which groups of calls are its steps: after watane restarts, a durable workflow goes on after its last completed step, and work that the maker did not make durable is not recorded. A mod can start another mod's durable workflow under a call grant and wait for its result. (V1, V3)
 
 ### 2.3 Install (step 2)
 
