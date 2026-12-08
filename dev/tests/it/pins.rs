@@ -1136,8 +1136,12 @@ fn fix3_ac1_a_commented_package_line_does_not_make_a_project_folder_generated() 
         "/* generated */ package mods:stale@0.1.0;\nworld stale {}\n",
     )
     .unwrap();
+    let docs = p.dir.join("wit/deps/docs");
+    fs::create_dir_all(&docs).unwrap();
+    fs::write(docs.join("README.md"), "mine").unwrap();
     let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
     assert_eq!(status, 0, "{v}");
+    assert_eq!(fs::read_to_string(docs.join("README.md")).unwrap(), "mine");
     assert_eq!(fs::read_to_string(note.join("note.wit")).unwrap(), text);
     assert!(stage_of(&p).join("wit/deps/note/note.wit").is_file());
     assert!(!hidden.exists(), "a header behind a comment is generated");
