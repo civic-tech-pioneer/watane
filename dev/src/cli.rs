@@ -238,7 +238,11 @@ fn remap(outcome: &mut Outcome, stage: &Path, maker: &Path) {
     }
 }
 
-fn deps_command(dir: &Path, run: impl FnOnce() -> Result<serde_json::Value, Problem>) -> Outcome {
+fn deps_command(
+    dir: &Path,
+    next: String,
+    run: impl FnOnce() -> Result<serde_json::Value, Problem>,
+) -> Outcome {
     let mut outcome = Outcome::new("deps", Some(dir.to_path_buf()));
     if !dir.join("mod.toml").is_file() {
         let problem = Problem::new(
@@ -252,7 +256,7 @@ fn deps_command(dir: &Path, run: impl FnOnce() -> Result<serde_json::Value, Prob
     match run() {
         Ok(result) => {
             outcome.result = Some(result);
-            outcome.next = Some(format!("watane-dev test --json --dir {}", quote(dir)));
+            outcome.next = Some(next);
             outcome
         }
         Err(problem) => {
@@ -640,10 +644,23 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
     if let Command::Deps { action } = &cli.command {
         return match action {
             DepsAction::Sync { offline } => {
-                deps_command(&dir, || crate::pins::sync(&dir, *offline))
+                // The setup block of a platform failure ends with this command as given.
+                let retry = format!(
+                    "deps sync{}{} --dir {}",
+                    if *offline { " --offline" } else { "" },
+                    if cli.json { " --json" } else { "" },
+                    quote(&dir)
+                );
+                let next = format!("watane-dev test --json --dir {}", quote(&dir));
+                deps_command(&dir, next, || crate::pins::sync(&dir, *offline, &retry))
             }
             DepsAction::Update { watane, .. } => {
-                deps_command(&dir, || crate::pins::update_watane(&dir, watane))
+                // A fresh machine has an empty provider cache: sync before the test.
+                let next = format!(
+                    "Run: watane-dev deps sync --dir {d} --json, then run: watane-dev test --json --dir {d}",
+                    d = quote(&dir)
+                );
+                deps_command(&dir, next, || crate::pins::update_watane(&dir, watane))
             }
         };
     }

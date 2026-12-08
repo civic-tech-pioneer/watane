@@ -697,7 +697,9 @@ and function declarations (`interface <i>`, `<i>.<function>`, `<i>.<kind> <name>
 `present` and the pin moved. With `wit` `absent` it is null and `new.declarations` lists every
 declaration name of the new host WIT, sorted; otherwise `new.declarations` is null.
 `channels` is `[]` and `providers` the lock's. `changed` is false (no write) when the lock
-already holds the running version and digest.
+already holds the running version and digest. After a success its `next` is `Run: watane-dev deps
+sync --dir <dir> --json, then run: watane-dev test --json --dir <dir>`, since a fresh machine has
+an empty provider cache.
 
 **release**
 
@@ -2107,7 +2109,8 @@ Run the Watane update with the chosen version of `watane-dev`. It hashes
 the WIT that binary stages and reports the old and new version and digest.
 A `--watane` version other than the running one is `env.deps_platform` with the setup block
 for that version ending in `deps update --watane <version> --dir <canonical mod folder>`, and
-no write. `--offline` is accepted: the platform pin never reads the network.
+no write. The setup block of `deps sync` ends with that command as given (`--offline`, `--json`,
+`--dir <canonical mod folder>`). `--offline` is accepted: the platform pin never reads the network.
 Dev keeps each host WIT it stages (every `prepare` and every update) at
 `<cache>/host-wit/<sha256>.wit`, through a temporary file and a rename.
 Recheck that file against the old digest before showing a declaration diff.
@@ -2803,7 +2806,7 @@ stop before compilation need no warmed cache. No product code changes.
 
 S427 proofs (`pins::` in `src/pins.rs` and `tests/it/pins.rs`, 10.3.1): `pins::tests::ac1_the_lock_format_is_accepted_and_each_violation_names_its_cause`; `ac2_platform_pin_is_checked_before_any_helper_call`; `ac3_cold_cache_names_the_first_missing_provider`; `ac4_warm_cache_syncs_checks_and_tests_with_no_request` (the real `watane-fetch`, offline, against a cache filled with `watane_dist`'s `fetch_exact`); `ac5_a_newer_upstream_release_never_changes_the_staged_bytes`; `ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin`; `ac7_helper_results_map_to_codes_and_the_helper_is_always_called` and `ac7_package_bytes_are_rechecked_against_the_locked_id` (fake helper scripts); `ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_project`; `ac9_problems_name_the_makers_files` and `ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent` (`fake-watane`); `pins::tests::write_lock_is_sorted_indented_json_that_reads_back`; `ac10_a_project_without_a_lock_never_calls_the_helper`; `publish_push_is_refused_for_a_managed_project`; `serve_stop_of_a_managed_project_stops_the_preview_of_its_stage`; `fix5_ac3a_...` to `fix5_ac3d_...` (the recorded view, a kept unlocked folder, case-only slot names, a hard-linked `deps.json`), `fix5_a_record_path_outside_wit_deps_is_never_removed`, `fix5_sync_never_removes_a_maker_file_named_like_its_temp_file`, `fix5_sync_never_replaces_a_gitignore_it_cannot_read`; `fix6_ac1_...` (unit, plain record keys), `fix6_ac2_...` (non-ASCII and case variants under `wit/`).
 
-S427-3 proofs (`deps update --watane`): `update_ac1_moves_the_platform_pin_and_nothing_else`, `update_ac2_another_version_is_a_setup_block_and_no_write` and `pins::tests::update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument`, `pins::tests::update_ac3_declarations_cover_every_interface_of_the_host_wit`, `update_ac3_a_verified_old_host_wit_gives_a_declaration_diff`, `update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations`, `update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op`, `pins::tests::update_ac6_a_failed_write_leaves_the_old_lock`, `update_ac7_sync_offline_and_test_pass_after_the_update`.
+S427-3 proofs (`deps update --watane`): `update_ac1_moves_the_platform_pin_and_nothing_else`, `update_ac2_another_version_is_a_setup_block_and_no_write` and `pins::tests::update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument`, `pins::tests::update_ac3_declarations_cover_every_interface_of_the_host_wit`, `update_ac3_a_verified_old_host_wit_gives_a_declaration_diff`, `update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations`, `update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op`, `pins::tests::update_ac6_a_failed_write_leaves_the_old_lock`, `update_ac7_sync_offline_and_test_pass_after_the_update`, `update_ac2_next_syncs_the_providers_before_the_test`, `regress_s427_platform_retry_of_deps_sync_keeps_offline_and_json`.
 
 S39 cleanup proofs: `publish::ac1_default_home_and_publish_retry_paths_are_canonical`
 sets HOME through a symlink and clears WATANE_HOME, checking install, publish

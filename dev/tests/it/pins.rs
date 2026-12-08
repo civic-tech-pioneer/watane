@@ -1466,3 +1466,19 @@ fn regress_s427_platform_retry_of_deps_sync_keeps_offline_and_json() {
     assert!(retry.contains("--offline"), "{last}");
     assert!(retry.contains("--json"), "{last}");
 }
+
+#[test]
+fn update_ac2_next_syncs_the_providers_before_the_test() {
+    let p = simple();
+    old_pin(&p, "0.0.1", OLD_DIGEST);
+    let (status, v) = update(&p, running());
+    assert_eq!(status, 0, "{v}");
+    let d = p.dir.display();
+    assert_eq!(
+        v["next"],
+        format!(
+            "Run: watane-dev deps sync --dir {d} --json, then run: watane-dev test --json --dir {d}"
+        ),
+        "{v}"
+    );
+}

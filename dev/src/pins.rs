@@ -455,12 +455,9 @@ pub(crate) fn prepare(
     lock: &Lock,
     env: &Env,
     offline: bool,
+    retry: &str,
 ) -> Result<Prepared, Problem> {
-    platform(
-        dir,
-        lock,
-        &format!("deps sync --dir {}", crate::cli::quote(dir)),
-    )?;
+    platform(dir, lock, retry)?;
     keep_host_wit(env)?;
     if offline {
         let packages = env.release_inputs().join("dist/packages");
@@ -1264,7 +1261,7 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
 }
 
 /// `deps sync [--offline]`: verify, stage, write the project view, and report (2.4).
-pub(crate) fn sync(dir: &Path, offline: bool) -> Result<serde_json::Value, Problem> {
+pub(crate) fn sync(dir: &Path, offline: bool, retry: &str) -> Result<serde_json::Value, Problem> {
     let Some(lock) = read_lock(dir)? else {
         return Err(Problem::new(
             Code::UsageArgs,
@@ -1280,7 +1277,7 @@ pub(crate) fn sync(dir: &Path, offline: bool) -> Result<serde_json::Value, Probl
     check_case(dir, &lock)?;
     check_parse(dir, &lock)?;
     let env = Env::from_process()?;
-    let prepared = prepare(dir, &lock, &env, offline)?;
+    let prepared = prepare(dir, &lock, &env, offline, retry)?;
     let staged = stage(dir, &lock, &prepared, &env)?;
     write_view(dir, &lock, &staged)?;
     Ok(serde_json::json!({
@@ -1302,7 +1299,7 @@ pub(crate) fn managed(dir: &Path, retry: &str) -> Result<Option<Staged>, Problem
     };
     platform(dir, &lock, retry)?;
     let env = Env::from_process()?;
-    let prepared = prepare(dir, &lock, &env, true)?;
+    let prepared = prepare(dir, &lock, &env, true, retry)?;
     stage(dir, &lock, &prepared, &env).map(Some)
 }
 
