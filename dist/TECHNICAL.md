@@ -994,6 +994,7 @@ decode, re-encode and byte-compare it. It lives in the protected state ref:
 `version: 1`, `controller_repo: "OWNER/REPO"`, `state_ref: "refs/heads/…"`,
 `control_ref: "refs/heads/…"` (different protected participant-only ref),
 `channel: <publisher key text>`, `participant_actor_id: u64`,
+`site: <configured HTTPS channel base>`,
 `handoff_key: <64 lowercase hex Ed25519 public key>`, `revision: u64`,
 `last_generation: u64`,
 `head: null | { seq: u64, id: <entry id text> }`, `mode: { kind:
@@ -1011,6 +1012,13 @@ initiating and triggering GitHub actor ids from trusted event context; the
 request JSON cannot supply them. Both must match `participant_actor_id`
 for enrollment, pause and app slot controls. Dispatch actors may only
 request releases and cannot enter management transitions.
+Enrollment requires a mandatory published-prefix verifier over the configured
+site and the app's signed export before it can commit state. Reservation
+requires a mandatory admission preflight over the protected source/mod
+allowlist, immutable artifact provenance, package and provider/listing checks
+before it can persist pending work. S425 slice 4 supplies the trusted GitHub
+workflow adapters for these callbacks; neither transition has a default
+approval. The signer repeats its own checks after reservation.
 
 Realises: F-PUB-10, F-AGENT-4, DIST-F-5, DIST-F-10.
 

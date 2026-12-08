@@ -192,6 +192,13 @@ impl Dist {
             }
             return Err(DistError::AppWriterFenced);
         };
+        self.verify_slot(&AppSlot {
+            controller_repo: controller.clone(),
+            state_ref: state_ref.clone(),
+            holder: holder.clone(),
+            generation,
+            granted_head: head_from_parts(granted_seq, granted_id.clone())?,
+        })?;
         let own = self.require_identity()?;
         let head = self.log.head(&own)?;
         self.write_writer_gate(&Gate::Closed {
