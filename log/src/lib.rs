@@ -162,11 +162,13 @@ pub fn encode_reserved_release(
     time: u64,
     body: &[u8],
 ) -> Result<Vec<u8>, Error> {
+    if body.len() > MAX_BODY {
+        return Err(Error::BodyTooLarge(body.len()));
+    }
     let key = SigningKey::from_bytes(seed);
     if key.verifying_key().as_bytes() != expected.as_bytes()
         || seq > MAX_SEQ
         || time > MAX_SEQ
-        || body.len() > MAX_BODY
         || match head {
             Some(head) => {
                 seq != head.seq.checked_add(1).ok_or(Error::ChannelFull)? || prev != Some(head.id)

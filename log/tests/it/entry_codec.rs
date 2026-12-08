@@ -1,6 +1,6 @@
 use crate::oracle;
 use watane_log::{
-    DecodeError as D, Entry, EntryId, Head, KeyTextError, PublicKey, encode_reserved_release,
+    DecodeError as D, Entry, EntryId, Error, Head, KeyTextError, PublicKey, encode_reserved_release,
 };
 
 #[test]
@@ -54,6 +54,10 @@ fn s428_reserved_release_is_fixed_and_replayable() {
         )
         .is_err()
     );
+    assert!(matches!(
+        encode_reserved_release(&oracle::SEED, key, None, 0, None, 123, &vec![0; 65_537]),
+        Err(Error::BodyTooLarge(65_537))
+    ));
 }
 /// Requirements: LOG-F-11, LOG-F-12, LOG-F-13.
 #[test]
