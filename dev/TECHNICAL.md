@@ -829,7 +829,7 @@ After the replacement no `{{` may remain; a unit test checks this.
 | `.gitignore` | `logic.wasm`, `logic/target/` and `/.watane-dev.json` (the managed-project record never travels in a clone) |
 | `mod.toml` | `template/mod.toml` |
 | `wit/world.wit` | `template/wit/world.wit` |
-| `wit/deps/watane-host/host.wit` | `watane_host::HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it |
+| `wit/deps/watane-host/host.wit` | `watane_host::HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it in a project without `watane.lock` (in a release-managed project it is generated and git-ignored, 10.3.1) |
 | `logic/Cargo.toml` | `template/logic/Cargo.toml.tmpl` (`.tmpl` keeps cargo away from it) |
 | `logic/src/lib.rs` | `template/logic/src/lib.rs` |
 | `ui/index.html` | `template/ui/index.html` |
@@ -997,7 +997,10 @@ read is needed (host 8.4–8.5).
 with these sections in this order (section 10 joins with its slice):
 1. **This folder**: a table of the files above and who edits each.
    `wit/deps/`, `deps.json` and `.watane-dev.json` are written by
-   `watane-dev`; do not edit them.
+   `watane-dev`; do not edit them. A paragraph below it: a release-managed
+   project commits `watane.lock` and runs `watane-dev deps sync` (online
+   once, then `--offline`); the generated view of 10.3.1 is git-ignored and
+   never committed or edited; the lock is written by hand until `deps init`.
 2. **Order of work**: first `watane-dev doctor --json`; run each error's
    `fix` before going on; for `env.allowlist`, run it as given: dev finds
    the filled folder without an exported variable, including in a sandbox
