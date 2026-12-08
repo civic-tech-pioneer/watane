@@ -808,3 +808,19 @@ fn ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent() {
         "{body}"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn serve_stop_of_a_managed_project_stops_the_preview_of_its_stage() {
+    let p = simple();
+    // 3: the stage is `stages/<h16>` of the canonical mod path; a preview is keyed by its folder.
+    let h16 = &blake3::hash(p.dir.as_os_str().as_encoded_bytes()).to_hex()[..16];
+    let stage = p.cache.join("stages").join(h16);
+    let h8 = &blake3::hash(stage.as_os_str().as_encoded_bytes()).to_hex()[..8];
+    let preview = p.cache.join("previews").join(format!("caller-{h8}"));
+    fs::create_dir_all(&preview).unwrap();
+    let (status, v) = p.run(&["serve", "--stop", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    assert!(!preview.exists(), "{v}");
+    assert_eq!(v["dir"], p.dir.to_str().unwrap());
+}
