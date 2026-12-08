@@ -2019,9 +2019,15 @@ final newline, through a temporary file and a rename.
 `stage(dir, lock, prepared, env)` makes `<cache>/stages/<h16>/` (3), under its lock, new on every
 run: a copy of the maker's mod (every file but `.git`, `logic/target`, `watane.lock` and
 `.watane-dev.json`; a symbolic link is `mod.symlink`) except the generated slots, which are
-never taken from the project: `deps.json`, `wit/deps/watane-host/`, `wit/deps/<slug>/` of every
-locked slug, and every `wit/deps/<E>` whose WIT package is `mods:*`. Project-owned non-mod
-`wit/deps/*` is copied. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
+never taken from the project: `deps.json`, `wit/deps/watane-host/`, and every `wit/deps/<E>`
+whose WIT, parsed by pkg (`wit_package_name`, never a line prefix, so a comment or a header behind
+a comment decides nothing), declares a `mods:*` package. Project-owned non-mod `wit/deps/*` is
+copied. Dev never removes what it did not generate: a `wit/deps/<slug>` of a locked slug whose
+parsed package is not `mods:*` is `deps.lock_invalid` naming `wit/deps/<slug>` and the pin (a stage
+too refuses it); and `deps sync` first refuses, before any write, any `wit/deps/<E>` whose WIT
+files do not parse as one package, naming `wit/deps/<E>`, leaving it untouched (a stage skips an
+unparseable locked-slug folder as a stale view). The lock file `<cache>/stages/<h16>.lock` is created when
+absent, never truncated, and a link at that path is `internal` naming it: it is never followed. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
 every locked provider, each with `folder` set to its unpacked `<h16>.providers/<id>/`, so `deps::local_order` and the preview find the verified folders) and calls
 `watane_pkg::materialize_inputs(stage, direct, closure, HOST_WIT)`. A refusal of pkg is reported as
 `mod.invalid` with its file. Last, when the stage reads as a mod, the `mods:*` interfaces its world

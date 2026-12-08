@@ -727,7 +727,37 @@ pub(crate) struct Staged {
 /// Takes the lock of a stage, creating its parent folder; it is held until the file is dropped.
 fn lock_stage(stage: &Path) -> Result<fs::File, Problem> {
     fs::create_dir_all(stage.parent().expect("a stage has a parent")).map_err(Problem::internal)?;
-    let held = fs::File::create(stage.with_extension("lock")).map_err(Problem::internal)?;
+    let path = stage.with_extension("lock");
+    let refused = |what: &str| Problem::internal(format!("{} {what}", path.display()));
+    // `create_new` never follows a link; an existing file is opened for reading only (a lock
+    // needs no write), so nothing is ever truncated or written through a link.
+    let held = match fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            let link = fs::symlink_metadata(&path).map_err(Problem::internal)?;
+            if !link.file_type().is_file() {
+                return Err(refused("is not a regular file"));
+            }
+            let file = fs::File::open(&path).map_err(Problem::internal)?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let (open, now) = (
+                    file.metadata().map_err(Problem::internal)?,
+                    fs::symlink_metadata(&path).map_err(Problem::internal)?,
+                );
+                if (open.dev(), open.ino()) != (now.dev(), now.ino()) {
+                    return Err(refused("changed while it was opened"));
+                }
+            }
+            file
+        }
+        Err(e) => return Err(Problem::internal(e)),
+    };
     held.lock().map_err(Problem::internal)?;
     Ok(held)
 }
@@ -745,38 +775,68 @@ pub(crate) fn stage_path(env: &Env, dir: &Path) -> PathBuf {
     env.cache.join("stages").join(&hash[..16])
 }
 
-fn slug_set(lock: &Lock) -> BTreeSet<String> {
-    lock.providers
+// Whether `wit/deps/<slot>` of the project is a slot dev generates: never decided by a line of
+// text but by the package its WIT parses as (pkg). A folder at a locked slug that declares a
+// parsed package other than `mods:*` is the maker's, and is refused. (A locked slug whose WIT does
+// not parse is a stale view: a stage skips it; `check_slots` refuses it before `deps sync` writes.)
+fn generated(root: &Path, relative: &str, lock: &Lock) -> Result<bool, Problem> {
+    if relative == "deps.json" || relative == "wit/deps/watane-host" {
+        return Ok(true);
+    }
+    let Some(slot) = relative
+        .strip_prefix("wit/deps/")
+        .filter(|slot| !slot.contains('/'))
+    else {
+        return Ok(false);
+    };
+    let package = watane_pkg::wit_package_name(root, relative);
+    if package.as_deref().is_some_and(|p| p.starts_with("mods:")) {
+        return Ok(true);
+    }
+    let Some(record) = lock
+        .providers
         .iter()
-        .map(|r| r.release.slug.to_string())
-        .collect()
+        .find(|r| r.release.slug.as_str() == slot)
+    else {
+        return Ok(false);
+    };
+    match package {
+        None => Ok(true),
+        Some(found) => Err(invalid(
+            root,
+            format!(
+                "{relative} is the maker's folder ({found}), not the package mods:{slot} that the pin {} installs; move or rename it",
+                record.release
+            ),
+        )),
+    }
 }
 
-fn has_mod_package(folder: &Path) -> bool {
-    wit_files(folder).is_ok_and(|files| {
-        files.values().any(|bytes| {
-            String::from_utf8_lossy(bytes)
-                .lines()
-                .any(|line| line.trim_start().starts_with("package mods:"))
-        })
-    })
+/// Refuses, before `deps sync` writes anything, a project folder that dev would remove or replace
+/// although it did not generate it: a non-mod folder at a locked slug, or WIT that does not parse.
+fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
+    let Ok(entries) = fs::read_dir(dir.join("wit/deps")) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let name = entry.map_err(Problem::internal)?.file_name();
+        let relative = format!("wit/deps/{}", name.to_string_lossy());
+        generated(dir, &relative, lock)?;
+        if watane_pkg::wit_package_name(dir, &relative).is_none()
+            && !wit_files(&dir.join(&relative))?.is_empty()
+        {
+            return Err(invalid(
+                dir,
+                format!(
+                    "{relative} does not parse as one WIT package; fix it or move it out of wit/deps"
+                ),
+            ));
+        }
+    }
+    Ok(())
 }
 
-// A path of the project that dev generates: it is never taken from the project.
-fn generated(root: &Path, relative: &str, slugs: &BTreeSet<String>) -> bool {
-    relative == "deps.json"
-        || relative == "wit/deps/watane-host"
-        || relative.strip_prefix("wit/deps/").is_some_and(|slot| {
-            !slot.contains('/') && (slugs.contains(slot) || has_mod_package(&root.join(relative)))
-        })
-}
-
-fn copy_project(
-    root: &Path,
-    relative: &str,
-    to: &Path,
-    slugs: &BTreeSet<String>,
-) -> Result<(), Problem> {
+fn copy_project(root: &Path, relative: &str, to: &Path, lock: &Lock) -> Result<(), Problem> {
     let from = if relative.is_empty() {
         root.to_path_buf()
     } else {
@@ -801,14 +861,14 @@ fn copy_project(
         let skipped = matches!(
             path.as_str(),
             ".git" | "logic/target" | "watane.lock" | ".watane-dev.json"
-        ) || generated(root, &path, slugs);
+        ) || generated(root, &path, lock)?;
         if skipped {
             continue;
         }
         let target = to.join(&path);
         if kind.is_dir() {
             fs::create_dir_all(&target).map_err(Problem::internal)?;
-            copy_project(root, &path, to, slugs)?;
+            copy_project(root, &path, to, lock)?;
         } else if kind.is_file() {
             fs::copy(entry.path(), &target).map_err(Problem::internal)?;
         }
@@ -882,8 +942,7 @@ pub(crate) fn stage(
     let path = stage_path(env, dir);
     remove_if_present(&path)?;
     fs::create_dir_all(&path).map_err(Problem::internal)?;
-    let slugs = slug_set(lock);
-    copy_project(dir, "", &path, &slugs)?;
+    copy_project(dir, "", &path, lock)?;
     let mut config = crate::deps::Local::default();
     let mut mods = Vec::new();
     for fetched in &prepared.providers {
@@ -925,14 +984,13 @@ pub(crate) fn stage(
 /// Replaces the generated paths of the project with those of its stage, and adds them to
 /// `.gitignore` (AC8).
 pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(), Problem> {
-    let slugs = slug_set(lock);
     let stage = &staged.path;
     let deps = dir.join("wit/deps");
     if deps.is_dir() {
         for entry in fs::read_dir(&deps).map_err(Problem::internal)? {
             let name = entry.map_err(Problem::internal)?.file_name();
             let relative = format!("wit/deps/{}", name.to_string_lossy());
-            if generated(dir, &relative, &slugs) {
+            if generated(dir, &relative, lock)? {
                 fs::remove_dir_all(dir.join(&relative)).map_err(Problem::internal)?;
             }
         }
@@ -997,6 +1055,7 @@ pub(crate) fn sync(dir: &Path, offline: bool) -> Result<serde_json::Value, Probl
             "Commit a {LOCK} in the mod folder (format 1, TECHNICAL 10.3.1)"
         )));
     };
+    check_slots(dir, &lock)?;
     let env = Env::from_process()?;
     let prepared = prepare(dir, &lock, &env, offline)?;
     let staged = stage(dir, &lock, &prepared, &env)?;

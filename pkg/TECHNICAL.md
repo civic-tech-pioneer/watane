@@ -22,7 +22,7 @@ pkg/
   src/grant.rs      Grant, Provider, Requirement                     (section 5)
   src/meta.rs       mod.toml                                         (section 4.2)
   src/deps.rs       Deps, deps.json                                  (section 4.3)
-  src/add.rs        add_provider, provider_copy_version              (section 4.8)
+  src/add.rs        add_provider, provider_copy_version, wit_package_name              (section 4.8)
   src/inputs.rs     materialize_inputs                               (section 4.8.1)
   src/world.rs      WIT reading, World, classification               (sections 4.4, 4.5)
   src/folder.rs     Mod, Mod::read, Violation, Rule, ModError        (sections 4.6, 4.7)
@@ -454,6 +454,9 @@ parsed by `wit-parser` as in step 1 (depth-checked, panic-guarded), never from a
 comment or a nested package cannot change it. It is `None` when the folder is absent, does not
 parse, or declares another package than `mods:<slug>`. It does not read the consumer's world, so
 it works when a stale copy makes `Mod::read` fail (dev 9.7.1 step 2, `publish.provider_version`).
+`wit_package_name(dir, relative)` is the same parse for any folder: `Some("<namespace>:<name>")` of
+the package its top-level `.wit` files declare, `None` when the folder is absent, a link, or does
+not parse. dev decides with it whether a `wit/deps/<E>` is a generated mod slot (dev 10.3.1).
 
 #### 4.8.1 Materialized release inputs (S425)
 
@@ -945,6 +948,7 @@ impl Deps {
 pub fn add_provider(dir: &Path, provider: &Mod, publisher: Option<PublisherKey>) -> Result<(), ModError>;
 pub fn materialize_inputs(stage: &Path, direct: &[(&Mod, PublisherKey)], closure: &[&Mod], host_wit: &str) -> Result<(), ModError>; // 4.8.1
 pub fn provider_copy_version(dir: &Path, slug: &Slug) -> Option<Version>;   // 4.8
+pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String>;       // 4.8
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModError {
@@ -1179,7 +1183,7 @@ when step 4 starts.
 | `Slug`, `Version`, `InterfaceName`, `HttpHost`, `PublisherKey`, `PackageId`, `ReleaseRef`, `NameError`, `compatible` | all |
 | `Mod` (read, check_component, accessors), `World`, `Violation`, `Rule`, `ModError` | host, dev |
 | `Grant`, `Provider`, `Requirement` (one shape and one JSON form everywhere; step 11: `ClaudeCode`, `ClaudeCodeShell`) | host, app (through host), dev |
-| `Deps`, `add_provider`, `provider_copy_version`, `materialize_inputs` (4.8.1) | dev |
+| `Deps`, `add_provider`, `provider_copy_version`, `wit_package_name`, `materialize_inputs` (4.8.1) | dev |
 | `pack`, `Package`, `PackageError`, `MAX_PACKAGE_BYTES` | host, dev, dist |
 | `Release`, `RELEASE_KIND`, `MAX_RELEASE_BYTES`, `ReleaseError` | dist, host |
 | the classification rows of 4.5 for the interfaces of host 19.1 (step 11), through `World` and `Mod::grants` | host (links the interfaces that a world imports and exports), dev (`check`, templates) |

@@ -209,6 +209,13 @@ pub fn provider_copy_version(dir: &Path, slug: &Slug) -> Option<Version> {
     package.version?.to_string().parse().ok()
 }
 
+/// The package, as `namespace:name`, that the top-level `.wit` files of `<dir>/<relative>` declare
+/// when they parse as one package (4.8); `None` when absent, a link, or not parseable.
+pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String> {
+    let package = parsed_package(&files(dir, relative).ok()?)?;
+    Some(format!("{}:{}", package.namespace, package.name))
+}
+
 /// Copy a provider's WIT and record its publisher without reading the consumer world.
 pub fn add_provider(
     dir: &Path,
