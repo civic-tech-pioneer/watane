@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn rejects_redirects_and_mismatched_state() {
         let (url, server) = fake_api(state(), true, false, true);
-        assert!(read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").is_err());
+        read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").unwrap_err();
         server.join().unwrap();
         let mut wrong = state();
         wrong.state_ref = "refs/heads/other".into();
