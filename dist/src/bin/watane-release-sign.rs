@@ -6,13 +6,13 @@ use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::Path;
 use watane_dist::{
-    ArtifactProvenance, Dist, Entry, EntryId, Link, Options, PackageId, PendingRelease, Release,
-    ReleasePreflight, ReleaseRef, SignError, WriterState, read_controller_state,
-    sign_reserved_release,
+    ArtifactProvenance, Dist, Entry, EntryId, Link, Options, PackageId, PendingRelease,
+    PublisherKey, Release, ReleasePreflight, ReleaseRef, SignError, Slug, WriterState,
+    read_controller_state, sign_reserved_release,
 };
 use zeroize::Zeroizing;
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct ProviderPin {
     reference: String,
     link: String,
@@ -22,6 +22,48 @@ struct ProviderPin {
 
 struct LivePreflight {
     pins: Vec<ProviderPin>,
+}
+type ProviderIdentity = (PublisherKey, Slug);
+type VerifiedPin = (ReleaseRef, Link, EntryId, PackageId);
+fn select_provider_pins(
+    wanted: &std::collections::BTreeSet<ProviderIdentity>,
+    pins: &[ProviderPin],
+    own_listings: &[Link],
+) -> Result<Vec<VerifiedPin>, SignError> {
+    if wanted.len() != pins.len() {
+        return Err(SignError::Preflight("provider pin count differs".into()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut selected = Vec::new();
+    for pin in pins {
+        let reference: ReleaseRef = pin
+            .reference
+            .parse()
+            .map_err(|_| SignError::Preflight("bad provider reference".into()))?;
+        let link: Link = pin
+            .link
+            .parse()
+            .map_err(|e| SignError::Preflight(format!("bad provider link: {e}")))?;
+        let entry: EntryId = pin
+            .entry
+            .parse()
+            .map_err(|_| SignError::Preflight("bad provider entry".into()))?;
+        let package: PackageId = pin
+            .package
+            .parse()
+            .map_err(|_| SignError::Preflight("bad provider digest".into()))?;
+        let identity = (reference.publisher.clone(), reference.slug.clone());
+        if !wanted.contains(&identity)
+            || !seen.insert(identity)
+            || !own_listings.iter().any(|listed| listed == &link)
+        {
+            return Err(SignError::Preflight(
+                "provider has no matching live own listing".into(),
+            ));
+        }
+        selected.push((reference, link, entry, package));
+    }
+    Ok(selected)
 }
 impl ReleasePreflight for LivePreflight {
     fn verify(&self, release: &Release, own_history: &[Entry]) -> Result<(), SignError> {
@@ -37,43 +79,17 @@ impl ReleasePreflight for LivePreflight {
                 _ => None,
             })
             .collect();
-        if wanted.len() != self.pins.len() {
-            return Err(SignError::Preflight("provider pin count differs".into()));
-        }
         if self.pins.is_empty() {
-            return Ok(());
+            return select_provider_pins(&wanted, &[], &[]).map(|_| ());
         }
         let home = tempfile::tempdir().map_err(|e| SignError::Preflight(e.to_string()))?;
         let dist = Dist::open_keyless(home.path(), Options::default())
             .map_err(|e| SignError::Preflight(e.to_string()))?;
         let own_listings = watane_dist::live_listings_for_signing(own_history)
             .map_err(|e| SignError::Preflight(e.to_string()))?;
-        let mut seen = std::collections::BTreeSet::new();
-        for pin in &self.pins {
-            let reference: ReleaseRef = pin
-                .reference
-                .parse()
-                .map_err(|_| SignError::Preflight("bad provider reference".into()))?;
-            let link: Link = pin
-                .link
-                .parse()
-                .map_err(|e| SignError::Preflight(format!("bad provider link: {e}")))?;
-            let entry: EntryId = pin
-                .entry
-                .parse()
-                .map_err(|_| SignError::Preflight("bad provider entry".into()))?;
-            let package: PackageId = pin
-                .package
-                .parse()
-                .map_err(|_| SignError::Preflight("bad provider digest".into()))?;
-            if !wanted.contains(&(reference.publisher.clone(), reference.slug.clone()))
-                || !seen.insert((reference.publisher.clone(), reference.slug.clone()))
-                || !own_listings.iter().any(|listed| listed == &link)
-            {
-                return Err(SignError::Preflight(
-                    "provider has no matching live own listing".into(),
-                ));
-            }
+        for (reference, link, entry, package) in
+            select_provider_pins(&wanted, &self.pins, &own_listings)?
+        {
             dist.fetch_exact_live(&reference, &link, entry, &package)
                 .map_err(|e| SignError::Preflight(e.to_string()))?;
         }
@@ -89,15 +105,58 @@ struct GithubProvenance {
     workflow_sha: String,
     default_branch: String,
 }
-fn reserved_artifact_run_matches(
+fn reserved_artifact_run_matches(reservation: &PendingRelease, artifact_run_id: u64) -> bool {
+    artifact_run_id == reservation.run_id
+}
+fn artifact_name(reservation: &PendingRelease) -> String {
+    let binding = format!(
+        "{}\0{}\0{}\0{}",
+        reservation.source_repo,
+        reservation.source_commit,
+        reservation.mod_path,
+        reservation.package_digest
+    );
+    format!(
+        "watane-release-{}-{}-{}",
+        reservation.run_id,
+        reservation.run_attempt,
+        blake3::hash(binding.as_bytes()).to_hex()
+    )
+}
+fn artifact_metadata_matches(
     reservation: &PendingRelease,
-    artifact_run_id: u64,
-    signer_run_id: u64,
-    signer_attempt: u64,
-) -> bool {
-    reservation.run_id == signer_run_id
-        && reservation.run_attempt == signer_attempt
-        && artifact_run_id == reservation.run_id
+    artifact: &serde_json::Value,
+) -> Result<(), SignError> {
+    if !reserved_artifact_run_matches(
+        reservation,
+        artifact["workflow_run"]["id"].as_u64().unwrap_or_default(),
+    ) || artifact["id"].as_u64().map(|n| n.to_string()) != Some(reservation.artifact_id.clone())
+        || artifact["expired"] != false
+        || artifact["digest"].as_str() != Some(&reservation.artifact_digest)
+        || artifact["name"].as_str() != Some(&artifact_name(reservation))
+    {
+        return Err(SignError::Provenance(
+            "artifact metadata differs from reservation".into(),
+        ));
+    }
+    Ok(())
+}
+fn signer_run_matches(
+    context: &GithubProvenance,
+    run: &serde_json::Value,
+) -> Result<(), SignError> {
+    if run["id"].as_u64() != Some(context.run_id)
+        || run["run_attempt"].as_u64() != Some(context.run_attempt)
+        || run["head_sha"].as_str() != Some(&context.workflow_sha)
+        || run["head_repository"]["full_name"].as_str() != Some(&context.repo)
+        || run["head_branch"].as_str() != Some(&context.default_branch)
+        || run["event"].as_str() != Some("workflow_dispatch")
+    {
+        return Err(SignError::Provenance(
+            "run attempt or protected workflow commit differs".into(),
+        ));
+    }
+    Ok(())
 }
 impl ArtifactProvenance for GithubProvenance {
     fn verify(&self, reservation: &PendingRelease) -> Result<(), SignError> {
@@ -105,8 +164,7 @@ impl ArtifactProvenance for GithubProvenance {
             "https://api.github.com/repos/{}/actions/artifacts/{}",
             self.repo, reservation.artifact_id
         );
-        let agent =
-            ureq::Agent::new_with_config(ureq::Agent::config_builder().max_redirects(0).build());
+        let agent = github_agent();
         let response = agent
             .get(&url)
             .header("Authorization", &format!("Bearer {}", self.token))
@@ -114,39 +172,7 @@ impl ArtifactProvenance for GithubProvenance {
             .call()
             .map_err(|e| SignError::Provenance(format!("artifact API: {e}")))?;
         let artifact = bounded_json(response).map_err(SignError::Provenance)?;
-        if !reserved_artifact_run_matches(
-            reservation,
-            artifact["workflow_run"]["id"].as_u64().unwrap_or_default(),
-            self.run_id,
-            self.run_attempt,
-        ) || artifact["id"].as_u64().map(|n| n.to_string())
-            != Some(reservation.artifact_id.clone())
-            || artifact["expired"] != false
-            || artifact["digest"].as_str() != Some(&reservation.artifact_digest)
-            || artifact["workflow_run"]["id"].as_u64() != Some(reservation.run_id)
-        {
-            return Err(SignError::Provenance(
-                "artifact metadata differs from reservation".into(),
-            ));
-        }
-        let binding = format!(
-            "{}\0{}\0{}\0{}",
-            reservation.source_repo,
-            reservation.source_commit,
-            reservation.mod_path,
-            reservation.package_digest
-        );
-        let expected_name = format!(
-            "watane-release-{}-{}-{}",
-            reservation.run_id,
-            reservation.run_attempt,
-            blake3::hash(binding.as_bytes()).to_hex()
-        );
-        if artifact["name"].as_str() != Some(&expected_name) {
-            return Err(SignError::Provenance(
-                "artifact name does not bind admitted source and attempt".into(),
-            ));
-        }
+        artifact_metadata_matches(reservation, &artifact)?;
         let run_url = format!(
             "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
             self.repo, self.run_id, self.run_attempt
@@ -158,17 +184,7 @@ impl ArtifactProvenance for GithubProvenance {
             .call()
             .map_err(|e| SignError::Provenance(format!("run API: {e}")))?;
         let run = bounded_json(response).map_err(SignError::Provenance)?;
-        if run["id"].as_u64() != Some(self.run_id)
-            || run["run_attempt"].as_u64() != Some(self.run_attempt)
-            || run["head_sha"].as_str() != Some(&self.workflow_sha)
-            || run["head_repository"]["full_name"].as_str() != Some(&self.repo)
-            || run["head_branch"].as_str() != Some(&self.default_branch)
-            || !matches!(run["event"].as_str(), Some("workflow_dispatch"))
-        {
-            return Err(SignError::Provenance(
-                "run attempt or protected workflow commit differs".into(),
-            ));
-        }
+        signer_run_matches(self, &run)?;
         Ok(())
     }
 }
@@ -179,10 +195,19 @@ struct AllowedSource {
     mod_path: String,
     protected_branch: String,
 }
+fn allowed_source_branch<'a>(
+    allowed: &'a [AllowedSource],
+    pending: &PendingRelease,
+) -> Result<&'a str, String> {
+    allowed
+        .iter()
+        .find(|a| a.source_repo == pending.source_repo && a.mod_path == pending.mod_path)
+        .map(|a| a.protected_branch.as_str())
+        .ok_or("source and mod are not protected allowlist entries".into())
+}
 
 fn github_get_json(url: &str, token: &str) -> Result<serde_json::Value, String> {
-    let agent =
-        ureq::Agent::new_with_config(ureq::Agent::config_builder().max_redirects(0).build());
+    let agent = github_agent();
     let response = agent
         .get(url)
         .header("Authorization", &format!("Bearer {token}"))
@@ -190,6 +215,15 @@ fn github_get_json(url: &str, token: &str) -> Result<serde_json::Value, String> 
         .call()
         .map_err(|e| e.to_string())?;
     bounded_json(response)
+}
+fn github_agent() -> ureq::Agent {
+    ureq::Agent::new_with_config(
+        ureq::Agent::config_builder()
+            .max_redirects(0)
+            .timeout_connect(Some(std::time::Duration::from_secs(10)))
+            .timeout_global(Some(std::time::Duration::from_secs(30)))
+            .build(),
+    )
 }
 
 fn bounded_json(response: ureq::http::Response<ureq::Body>) -> Result<serde_json::Value, String> {
@@ -211,25 +245,37 @@ fn bounded_json(response: ureq::http::Response<ureq::Body>) -> Result<serde_json
 
 fn controller_default_branch(repo: &str, token: &str) -> Result<String, String> {
     let response = github_get_json(&format!("https://api.github.com/repos/{repo}"), token)?;
-    let branch = response["default_branch"]
-        .as_str()
-        .ok_or("controller default branch missing")?;
-    if branch.is_empty()
-        || !branch
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
-    {
-        return Err("invalid controller default branch".into());
-    }
+    let branch = controller_branch_name(&response)?;
     let branch_path: String = url::form_urlencoded::byte_serialize(branch.as_bytes()).collect();
     let protected = github_get_json(
         &format!("https://api.github.com/repos/{repo}/branches/{branch_path}"),
         token,
     )?;
-    if protected["protected"] != true {
-        return Err("controller default branch is not protected".into());
+    require_protected_branch(&protected)?;
+    Ok(branch)
+}
+fn controller_branch_name(response: &serde_json::Value) -> Result<String, String> {
+    let branch = response["default_branch"]
+        .as_str()
+        .ok_or("controller default branch missing")?;
+    if !branch.split('/').all(|part| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    }) {
+        return Err("invalid controller default branch".into());
     }
     Ok(branch.into())
+}
+fn require_protected_branch(value: &serde_json::Value) -> Result<(), String> {
+    if value["protected"] == true {
+        Ok(())
+    } else {
+        Err("release branch is not protected".into())
+    }
 }
 
 fn protected_workflow_ref(
@@ -277,6 +323,33 @@ fn protected_source_check(
         "https://api.github.com/repos/{repo}/contents/.github/watane-release-allowlist.json?ref={workflow_sha}"
     );
     let content = github_get_json(&config_url, token)?;
+    let allowed = parse_allowlist_content(&content)?;
+    let protected_branch = allowed_source_branch(&allowed, pending)?;
+    if !protected_branch
+        .split('/')
+        .all(|part| component(part) && part != "." && part != "..")
+    {
+        return Err("invalid protected branch name".into());
+    }
+    let branch_path: String =
+        url::form_urlencoded::byte_serialize(protected_branch.as_bytes()).collect();
+    let source_branch = github_get_json(
+        &format!(
+            "https://api.github.com/repos/{}/branches/{}",
+            pending.source_repo, branch_path
+        ),
+        token,
+    )?;
+    require_protected_branch(&source_branch)?;
+    let compare_url = format!(
+        "https://api.github.com/repos/{}/compare/{}...{}",
+        pending.source_repo, pending.source_commit, branch_path
+    );
+    let comparison = github_get_json(&compare_url, token)?;
+    require_commit_ancestor(&comparison)?;
+    Ok(())
+}
+fn parse_allowlist_content(content: &serde_json::Value) -> Result<Vec<AllowedSource>, String> {
     if content["encoding"] != "base64" {
         return Err("protected allowlist is not base64 content".into());
     }
@@ -290,71 +363,26 @@ fn protected_source_check(
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(compact)
         .map_err(|_| "invalid protected allowlist encoding")?;
-    let allowed: Vec<AllowedSource> =
-        serde_json::from_slice(&bytes).map_err(|_| "invalid protected allowlist")?;
-    let source = allowed
-        .iter()
-        .find(|a| a.source_repo == pending.source_repo && a.mod_path == pending.mod_path)
-        .ok_or("source and mod are not protected allowlist entries")?;
-    if !source
-        .protected_branch
-        .split('/')
-        .all(|part| component(part) && part != "." && part != "..")
-    {
-        return Err("invalid protected branch name".into());
+    serde_json::from_slice(&bytes).map_err(|_| "invalid protected allowlist".into())
+}
+fn require_commit_ancestor(comparison: &serde_json::Value) -> Result<(), String> {
+    if matches!(comparison["status"].as_str(), Some("ahead" | "identical")) {
+        Ok(())
+    } else {
+        Err("source commit is not on authorized release branch".into())
     }
-    let branch_path: String =
-        url::form_urlencoded::byte_serialize(source.protected_branch.as_bytes()).collect();
-    let source_branch = github_get_json(
-        &format!(
-            "https://api.github.com/repos/{}/branches/{}",
-            pending.source_repo, branch_path
-        ),
-        token,
-    )?;
-    if source_branch["protected"] != true {
-        return Err("source release branch is not protected".into());
-    }
-    let compare_url = format!(
-        "https://api.github.com/repos/{}/compare/{}...{}",
-        pending.source_repo, pending.source_commit, branch_path
-    );
-    let comparison = github_get_json(&compare_url, token)?;
-    if !matches!(comparison["status"].as_str(), Some("ahead" | "identical")) {
-        return Err("source commit is not on authorized release branch".into());
-    }
-    Ok(())
 }
 
 fn decode_base64(input: &str) -> Option<[u8; 32]> {
-    let value = input.trim_end_matches('=');
-    if input.len() != 44 || !input.ends_with('=') || value.len() != 43 {
+    let value = input.strip_suffix('\n').unwrap_or(input);
+    if value.len() != 44 {
         return None;
     }
-    let mut bytes = Vec::with_capacity(32);
-    let mut accumulator = 0u32;
-    let mut bits = 0u8;
-    for byte in value.bytes() {
-        let digit = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        accumulator = (accumulator << 6) | u32::from(digit);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            bytes.push((accumulator >> bits) as u8);
-            accumulator &= (1 << bits) - 1;
-        }
-    }
-    if bits != 2 || accumulator != 0 {
-        return None;
-    }
-    bytes.try_into().ok()
+    let mut bytes = Zeroizing::new([0u8; 32]);
+    let length = base64::engine::general_purpose::STANDARD
+        .decode_slice(value, &mut *bytes)
+        .ok()?;
+    (length == 32).then_some(*bytes)
 }
 
 fn verified_artifact_package(path: &Path, expected_digest: &str) -> Result<Vec<u8>, String> {
@@ -543,6 +571,25 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn reservation() -> PendingRelease {
+        PendingRelease {
+            request_id: "r".into(),
+            source_repo: "o/source".into(),
+            source_commit: "a".repeat(40),
+            mod_path: ".".into(),
+            artifact_id: "7".into(),
+            run_id: 100,
+            run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "0".repeat(64)),
+            package_digest: "0".repeat(64),
+            body_hex: "00".into(),
+            seq: 0,
+            prev: None,
+            time: 1,
+            site: "https://example.test/".into(),
+            signed_entry_hex: None,
+        }
+    }
     #[test]
     fn genesis_release_without_providers_passes_live_preflight() {
         let package = watane_pkg::pack(
@@ -559,29 +606,164 @@ mod tests {
     }
     #[test]
     fn reserved_artifact_can_be_signed_by_a_later_protected_run() {
-        let reservation = PendingRelease {
-            request_id: "r".into(),
-            source_repo: "o/source".into(),
-            source_commit: "a".repeat(40),
-            mod_path: ".".into(),
-            artifact_id: "7".into(),
-            run_id: 100,
-            run_attempt: 1,
-            artifact_digest: format!("sha256:{}", "0".repeat(64)),
-            package_digest: "0".repeat(64),
-            body_hex: "00".into(),
-            seq: 0,
-            prev: None,
-            time: 1,
-            site: "https://example.test/".into(),
-            signed_entry_hex: None,
+        let reservation = reservation();
+        assert!(reserved_artifact_run_matches(&reservation, 100));
+        assert!(!reserved_artifact_run_matches(&reservation, 101));
+    }
+    #[test]
+    fn artifact_metadata_refuses_each_changed_binding() {
+        let r = reservation();
+        let original = serde_json::json!({"id":7,"expired":false,"digest":r.artifact_digest,
+            "workflow_run":{"id":100},"name":artifact_name(&r)});
+        artifact_metadata_matches(&r, &original).unwrap();
+        for (path, value) in [
+            ("id", serde_json::json!(8)),
+            ("expired", serde_json::json!(true)),
+            ("digest", serde_json::json!("sha256:wrong")),
+            ("name", serde_json::json!("other")),
+        ] {
+            let mut changed = original.clone();
+            changed[path] = value;
+            artifact_metadata_matches(&r, &changed).unwrap_err();
+        }
+        let mut changed = original;
+        changed["workflow_run"]["id"] = serde_json::json!(101);
+        artifact_metadata_matches(&r, &changed).unwrap_err();
+        let mut changed = r.clone();
+        changed.run_attempt = 2;
+        artifact_metadata_matches(
+            &changed,
+            &serde_json::json!({"id":7,"expired":false,"digest":r.artifact_digest,
+            "workflow_run":{"id":100},"name":artifact_name(&r)}),
+        )
+        .unwrap_err();
+    }
+    #[test]
+    fn signer_run_refuses_each_changed_protected_context() {
+        let context = GithubProvenance {
+            token: String::new(),
+            repo: "o/controller".into(),
+            run_id: 101,
+            run_attempt: 2,
+            workflow_sha: "a".repeat(40),
+            default_branch: "main".into(),
         };
-        assert!(reserved_artifact_run_matches(&reservation, 100, 101, 2));
+        let original = serde_json::json!({"id":101,"run_attempt":2,"head_sha":context.workflow_sha,
+            "head_repository":{"full_name":context.repo},"head_branch":"main","event":"workflow_dispatch"});
+        signer_run_matches(&context, &original).unwrap();
+        for (path, value) in [
+            ("id", serde_json::json!(100)),
+            ("run_attempt", serde_json::json!(1)),
+            ("head_sha", serde_json::json!("b")),
+            ("head_branch", serde_json::json!("pr")),
+            ("event", serde_json::json!("repository_dispatch")),
+        ] {
+            let mut changed = original.clone();
+            changed[path] = value;
+            signer_run_matches(&context, &changed).unwrap_err();
+        }
+        let mut changed = original;
+        changed["head_repository"]["full_name"] = serde_json::json!("other/repo");
+        signer_run_matches(&context, &changed).unwrap_err();
+    }
+    #[test]
+    fn protected_source_decisions_refuse_wrong_json() {
+        controller_branch_name(&serde_json::json!({"default_branch":"main"})).unwrap();
+        controller_branch_name(&serde_json::json!({"default_branch":"../bad"})).unwrap_err();
+        controller_branch_name(&serde_json::json!({})).unwrap_err();
+        require_protected_branch(&serde_json::json!({"protected":true})).unwrap();
+        require_protected_branch(&serde_json::json!({"protected":false})).unwrap_err();
+        require_commit_ancestor(&serde_json::json!({"status":"ahead"})).unwrap();
+        require_commit_ancestor(&serde_json::json!({"status":"identical"})).unwrap();
+        require_commit_ancestor(&serde_json::json!({"status":"behind"})).unwrap_err();
+        let r = reservation();
+        let allowed = [AllowedSource {
+            source_repo: "o/source".into(),
+            mod_path: ".".into(),
+            protected_branch: "release/v1".into(),
+        }];
+        assert_eq!(allowed_source_branch(&allowed, &r).unwrap(), "release/v1");
+        let mut wrong = r;
+        wrong.mod_path = "other".into();
+        allowed_source_branch(&allowed, &wrong).unwrap_err();
+        let body = base64::engine::general_purpose::STANDARD
+            .encode(br#"[{"source_repo":"o/source","mod_path":".","protected_branch":"main"}]"#);
+        let content = serde_json::json!({"encoding":"base64","content":body});
+        assert_eq!(parse_allowlist_content(&content).unwrap().len(), 1);
+        let mut bad = content.clone();
+        bad["encoding"] = serde_json::json!("plain");
+        parse_allowlist_content(&bad).err().unwrap();
+        bad = content.clone();
+        bad["content"] = serde_json::json!("%%%");
+        parse_allowlist_content(&bad).err().unwrap();
+        bad = content;
+        bad["content"] = serde_json::json!(base64::engine::general_purpose::STANDARD.encode(b"{}"));
+        parse_allowlist_content(&bad).err().unwrap();
+    }
+    #[test]
+    fn provider_pins_refuse_missing_duplicate_and_unlisted() {
+        let public = watane_dist::PublicKey::from_bytes(&[
+            0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64,
+            0x07, 0x3a, 0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68,
+            0xf7, 0x07, 0x51, 0x1a,
+        ])
+        .unwrap();
+        let publisher = PublisherKey::from_bytes(*public.as_bytes());
+        let slug: Slug = "provider".parse().unwrap();
+        let other: Slug = "other".parse().unwrap();
+        let reference: ReleaseRef = format!("{publisher}/{slug}@1.0.0").parse().unwrap();
+        let link = Link::new(public, "https://provider.test/", Some(&slug)).unwrap();
+        let pin = ProviderPin {
+            reference: reference.to_string(),
+            link: link.to_string(),
+            entry: EntryId::from_bytes([0; 32]).to_string(),
+            package: PackageId::from_bytes([0; 32]).to_string(),
+        };
+        let wanted = std::collections::BTreeSet::from([(publisher.clone(), slug.clone())]);
+        select_provider_pins(&wanted, &[], &[]).unwrap_err();
+        select_provider_pins(&wanted, std::slice::from_ref(&pin), &[]).unwrap_err();
+        select_provider_pins(
+            &wanted,
+            std::slice::from_ref(&pin),
+            std::slice::from_ref(&link),
+        )
+        .unwrap();
+        let two = std::collections::BTreeSet::from([(publisher.clone(), slug), (publisher, other)]);
+        select_provider_pins(&two, &[pin.clone(), pin], &[link]).unwrap_err();
+    }
+    #[test]
+    fn bounded_json_refuses_bad_status_and_oversize() {
+        fn response(status: u16, body: Vec<u8>) -> ureq::http::Response<ureq::Body> {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let url = format!("http://{}/", server.server_addr());
+            let worker = std::thread::spawn(move || {
+                server
+                    .recv()
+                    .unwrap()
+                    .respond(tiny_http::Response::from_data(body).with_status_code(status))
+                    .unwrap();
+            });
+            let agent = ureq::Agent::new_with_config(
+                ureq::Agent::config_builder()
+                    .http_status_as_error(false)
+                    .build(),
+            );
+            let response = agent.get(&url).call().unwrap();
+            worker.join().unwrap();
+            response
+        }
+        bounded_json(response(404, b"{}".to_vec())).unwrap_err();
+        bounded_json(response(200, vec![b'x'; 1_048_577])).unwrap_err();
+        bounded_json(response(200, b"{broken".to_vec())).unwrap_err();
     }
     #[test]
     fn seed_decoder_accepts_only_canonical_32_byte_value() {
         assert_eq!(
             decode_base64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
+            Some([0; 32])
+        );
+        assert_eq!(
+            decode_base64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n"),
             Some([0; 32])
         );
         assert_eq!(
