@@ -528,6 +528,20 @@ fn main() {
 mod tests {
     use super::*;
     #[test]
+    fn genesis_release_without_providers_passes_live_preflight() {
+        let package = watane_pkg::pack(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/reading-list"),
+            false,
+        )
+        .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let m = package.unpack(&tmp.path().join("mod")).unwrap();
+        let release = Release::new(&m, &package).unwrap();
+        LivePreflight { pins: vec![] }
+            .verify(&release, &[])
+            .unwrap();
+    }
+    #[test]
     fn seed_decoder_accepts_only_canonical_32_byte_value() {
         assert_eq!(
             decode_base64("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="),
