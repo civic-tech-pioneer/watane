@@ -27,27 +27,26 @@ Sketched 2026-12-08 ~08:40 UTC by Deputy Rock. Main line; fourth build slice of 
 - Constraints: the adversary runs (signing boundary); a disposable identity only; controller repo and ref are configuration (S428 ruling); no new signing API beyond dist TECHNICAL 5.2.1. S428's accepted risks are this slice's: R3.a (a tag named like the default branch matches a protected run: restrict the signing environment to branch `main`, a tag ruleset, or check `head_sha` against the protected tip) is fixed here; R3.b (any workflow_dispatch workflow can be the producing run) is bound to the release workflow here; both are recorded in dist TECHNICAL 5.2.1 (PR #492 r3 review).
 
 ### Initiative part: collective-stack / P22 (watane host surface for ST7a, the vault)
-Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430, build S431.
+Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/collective-stack.md (P22, D22, D23, C13). Status: agreed 2026-12-08: ready; design S430 done (#501), build S431 then S432.
 Part, verbatim: "the host surface for ST7a: a mod can be granted the host's environment variables under a stated prefix, never a variable the host itself uses (D22, F-VAULT-5); a calling mod can state a request scope for an interface it calls, which the participant sees and grants or withholds together with the call grant, and the provider reads, for each call, the scope approved for that caller, empty when none (D23, F-VAULT-4); each shown at install and in the manager, withdrawable; a preview gets fixture variables and a fixture scope. watane treats the scope as opaque and holds no vault semantics. Requirements: F-VAULT-4, F-VAULT-5"
 Story ST7a: Alice keeps her keys in one vault: she types `jev.key` on the vault page or exports `WATANE_VAULT_JEV_KEY`, sees at each install which keys a mod asks for, and on the vault page which mod read which key. Demo: the vault page on a real install: a typed key and an env key, a consumer installed with scope `jev.key` reads it, one with no scope is refused, the read log shows the read. Builds on: none. Consumer: vault P23 (waits on this part).
 Contract C13, verbatim: "Need-level only, the watane deputy designs it: D22 and D23. The scope is the caller's data, opaque to watane; the prefix and key names are the vault's". Contract tests (watane-owned): "a granted prefix yields exactly its variables and none of the host's own; a provider reads the approved scope for its caller and an empty one for a caller with none approved".
 
-### S430 watane: design: env-prefix grant and request scope (P22 design)
-Sketched 2026-12-08 ~13:10 UTC by Deputy Paper. Main line: first part of collective-stack ST7a (the vault). Door H and C were settled with the human (#328, `spec/design/vault/PROPOSAL.md`); spec TECHNICAL 9 says the grant `Env { prefix }` and the request scope are "not designed yet". A design slice because both put a format in `mod.toml` and the release (Door C, costly to undo); it runs now, beside S427/S428, since it writes no file they touch. Builder Codex, reviewer Claude. Spec-lint only (0 errors at 39002e03), no full spec-check: the human settled the rules in #328, and this slice's own review reads the very lines a check would.
-1. `spec/design/S430.md` designs, for F-VAULT-5: the `Env { prefix }` grant in `mod.toml` and the release, how install and the manager show and withdraw it, how a running mod reads its variables, the exact rule that keeps every variable the host uses away from it, and the preview's fixture variables (F-VAULT-5).
-2. It designs, for F-VAULT-4: a request scope per called interface in the caller's `mod.toml` (opaque to watane, size and form checked only), shown as the mod's own text with the call grant at install and in the manager, granted or withheld together, a changed scope as a new grant, and the call by which a provider reads the approved scope of its current caller (empty when none); and the preview's fixture scope (F-VAULT-4).
-3. It names the build slice's tasks across `pkg`, `host`, `app`, `dev`, and the C13 contract tests by name, and a patch (`spec/design/S430/SPEC.diff`) to the TECHNICAL documents that S431 applies.
-- Touches: `spec/design/S430.md`, `spec/design/S430/` only. Not any `TECHNICAL.md`, `FUNCTIONAL.md` or code (S427 and S428 hold `dev/`, `pkg/`, `host/`, `app/`); the patch is applied by S431.
-- Constraints: no vault semantics in watane (it does not recognise a vault; key names and the prefix are the mod's data); no change to F-VAULT-1 to 5 or the security row without the human; the gateway's any-HTTPS-host grant (ST7b) is out.
-
-### S431 watane: build: env-prefix grant and request scope (P22 build)
-Sketched 2026-12-08 ~13:10 UTC by Deputy Paper. Hand out once S430 and S427 have merged (S427 holds `dev/`, `pkg/`, `host/`; S428 merged). Builder Codex, reviewer Claude.
+### S431 watane: build: env-prefix grant and request scope in pkg, host, app (P22 build 1)
+Sketched 2026-12-08 ~13:10 UTC by Deputy Paper; split by Deputy Scissors ~15:50 UTC: S429 (in flight) holds `dev/` and `dist/`, so their part is S432. Handed out 2026-12-08 ~15:55 UTC. Builder Codex, reviewer Claude.
 1. A mod granted `Env { prefix }` reads exactly the host's variables under that prefix, never one the host itself uses; the grant shows at install and in the manager and can be withdrawn (F-VAULT-5).
 2. A caller's request scope shows with its call grant at install and in the manager; the provider reads the approved scope for its current caller, and an empty one for a caller with none approved; a changed scope asks again (F-VAULT-4).
-3. A preview gets fixture variables and a fixture scope, never the host's environment.
-4. The C13 contract tests pass; S430's patch is applied to the TECHNICAL documents.
-- Touches: `pkg/`, `host/`, `app/`, `dev/`, the TECHNICAL documents S430's patch names.
-- Constraints: the adversary runs (a new grant on the stranger's-mod boundary: a mod reaching a host variable outside its prefix, or another caller's scope); `deputy compares` the install and manager views against the grants design.
+3. A host preview (`watane --preview --env-fixture`, the Harness env fake) gets fixture variables and a fixture scope, never the host's environment.
+4. The C13 contract tests pass; S430's patch (`spec/design/S430/SPEC.diff`) is applied to `pkg/`, `host/`, `app/` and `spec/TECHNICAL.md`, **without** its `spec/FUNCTIONAL.md` hunk (deputy ruling: F-VAULT-5 is not edited without the human; TECHNICAL's stricter grammar already sits within it) and without its `dev/TECHNICAL.md` hunk (S432).
+- Touches: `pkg/`, `host/`, `app/`, `spec/TECHNICAL.md`. Not `dev/`, `dist/` (S429 holds them).
+- Constraints: the adversary runs (a new grant on the stranger's-mod boundary: a mod reaching a host variable outside its prefix, or another caller's scope); `deputy compares` the install and manager views against the grants design. Fold in S430 r3 polish (PR #501 last review): P3.1, P3.2, P3.5 (pkg, host and app tables, spec 4 W9 stubs), P3.6, P3.7's Harness note; add the accepted-risk lines R5 and R-c to spec/TECHNICAL 6 "Not protected". Hold: nothing on host streams, call limits or durable requests.
+
+### S432 watane: build: env fixture in watane-dev and Env in saved configurations (P22 build 2)
+Sketched 2026-12-08 ~15:50 UTC by Deputy Scissors. Hand out once S431 and S429 have merged. Builder Codex, reviewer Claude.
+1. `watane-dev` preview and `serve` take `--env-fixture`: a previewed mod reads fixture variables and a fixture scope, never the process environment (F-VAULT-4, F-VAULT-5; S430 patch, dev 9 hunk).
+2. A saved configuration that holds an approved `Env` grant saves and imports again (dist 4.1.1: 89 grants, `Env`; S430 r3 P3.3).
+- Touches: `dev/`, `dist/` (configuration codec only).
+- Constraints: apply the S430 patch's `dev/TECHNICAL.md` hunk; fold in S430 r3 P3.3, P3.4, P3.5's dev test-plan row, P3.7's dev 9 wording. On merge, P22 is done.
 
 ## Suite time
 
@@ -166,6 +165,10 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- S430 r3 (Scissors, 2026-12-08): the patch's `spec/FUNCTIONAL.md` hunk (F-VAULT-5 grammar) is not applied: the sketch keeps F-VAULT-1 to 5 for the human, and TECHNICAL's grammar already sits within F-VAULT-5. undo: apply the hunk once the human agrees.
+- security: S430 R5 (Scissors, 2026-12-08): the protected registry lists the names the host and app code read and Claude receives, not a library's non-secret tuning variable (`RUST_BACKTRACE`, `TZ`, `WASMTIME_*`, `WEBKIT_*`). F-VAULT-5: "never gets a variable that the host itself uses". 1 live data: no, none holds a secret, a key or a person's data. 2 boundary: no, a mod granted such a prefix sees its names at install, and the host's own code reads none of them. 3 undo: no, the spec line is reverted and the registry extended. undo: add the names to the registry.
+- S430 R-c (Scissors): a different folder mod installed under the same `local/<slug>` receives that caller's approved scope; accepted by precedent (the P16/P17 local-identity limit).
+- S431 split (Scissors): S429 holds `dev/` and `dist/`, so S431 builds pkg, host and app now and S432 the dev and dist part after S429. undo: merge the sketches.
 - S429 BLOCKED (Scissors, 2026-12-08): the live proof runs in two disposable repositories (`watane-release-proof-controller`, `watane-release-proof-source`) with a disposable identity, never the real channel or watane itself (S425 slice 4; S428 "controller repo and ref are configuration"). undo: archive both repositories.
 - 2026-12-07 (Deputy Rock) S405 r2 stalled: CUT top-level pin replacement (S71 and S405-4 AC6 narrowed to provider pins; a missing top-level pin shows cause and cancel). Undo: build #477.
 - 2026-12-07 (Deputy Rock) trace 78b63352: HOST-F-74 and LOG-F-25 "changed" were reworded by S404 itself, which built them; no new place.
