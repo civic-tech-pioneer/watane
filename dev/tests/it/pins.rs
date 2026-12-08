@@ -1446,3 +1446,23 @@ fn fix6_ac2_non_ascii_and_case_variants_under_wit_are_refused_by_sync_and_check(
         fs::remove_dir_all(&folder).unwrap();
     }
 }
+
+// Acceptance S427: the setup block of `env.deps_platform` ends in the original command and
+// arguments (10.3.1, "Platform setup and retry"). `deps sync --offline --json` was retried as
+// `deps sync --dir <dir>`: the retry read the network and printed text to an agent.
+#[test]
+fn regress_s427_platform_retry_of_deps_sync_keeps_offline_and_json() {
+    let p = simple();
+    let missing = p.dir.join("no-such-helper");
+    let mut lock = p.lock(&[0], &[0]);
+    lock["watane"]["version"] = json!("0.0.1");
+    p.write_lock(&lock);
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], Some(&missing));
+    assert_eq!((status, code(&v)), (3, "env.deps_platform"), "{v}");
+    let fix = v["errors"][0]["fix"].as_str().unwrap();
+    let last = fix.lines().last().unwrap();
+    let (_, retry) = last.rsplit_once("watane-dev\" ").unwrap();
+    assert!(retry.starts_with("deps sync"), "{last}");
+    assert!(retry.contains("--offline"), "{last}");
+    assert!(retry.contains("--json"), "{last}");
+}
