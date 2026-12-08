@@ -53,7 +53,7 @@ Sketched 2026-12-08 ~16:10 UTC by Deputy Scissors, from the human's O-1 answer (
 1. A call is no longer stopped for fuel or wall time: the fuel threaded through invoke, nested and collect, `failed_fuel`, the epoch ticker and deadline callback, `ConsentWaitGuard` and the `lock_until` deadline on the call lock are gone (F-RUN-3, F-RUN-9, W34 as #521 words them).
 2. The memory limit (the `ResourceLimiter`, 64 MiB per instance), depth, hops, deliveries and the state limits still hold, each with its test (F-RUN-3).
 3. host TECHNICAL 6.2, 6.3, the security row "Each call ends" and HOST-F-7 say the same; the tests that exercised fuel or time (runtime, collect, p17, program) are removed or turned into memory and depth tests.
-- Touches: `host/` (call.rs, linker.rs, limits.rs and about five more sites), host's three documents. Not `net/` or `dist/`: their network "deadline" is unrelated. Not app, dev, pkg, install (no citation there on main 2026-12-08).
+- Touches: `host/` (call.rs, linker.rs, limits.rs and about five more sites), host's three documents. Not `net/` or `dist/`: their network "deadline" is unrelated. Not app, dev, pkg, install (no citation there on main 2026-12-08). Out of scope by name: dev's unit-test runner deadline (dev TECHNICAL 7, step 2: `WATANE_DEV_UNIT_SECONDS` epoch ticks and its 512 MiB limiter) is a `cargo test` harness timeout, not a call limit; leave it. "Epoch" in app and log means Unix time.
 - Constraints: the adversary runs (the Sandbox boundary changes: a mod that loops forever now holds only its own call; check what still bounds it, and that a stuck call cannot hold another mod's lock or a consent wait). Nothing new on host streams, durable requests or timers (the rest of the hold).
 
 ## Suite time
