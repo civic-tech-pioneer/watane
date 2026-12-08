@@ -54,7 +54,7 @@ fn helper() -> &'static Path {
         let status = build.status().unwrap();
         assert!(status.success());
         let dev = PathBuf::from(crate::binary_path("CARGO_BIN_EXE_watane-dev"));
-        let path = dev.with_file_name("watane-fetch");
+        let path = dev.with_file_name(format!("watane-fetch{}", std::env::consts::EXE_SUFFIX));
         assert!(path.is_file(), "{}", path.display());
         path
     })
@@ -672,7 +672,8 @@ fn ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_projec
         "package mods:stale@0.1.0;\nworld stale {}\n",
     )
     .unwrap();
-    fs::write(p.dir.join("deps.json"), r#"{"mods:stale":null}"#).unwrap();
+    // A deps.json dev did not write is refused since S427 r1 F1.1
+    // (`regress_s427_sync_never_replaces_a_deps_json_it_did_not_write`): none here.
     let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
     assert_eq!(status, 0, "{v}");
     let deps: Value = serde_json::from_slice(&fs::read(p.dir.join("deps.json")).unwrap()).unwrap();
@@ -1350,13 +1351,37 @@ fn fix5_ac3b_an_unlocked_mods_folder_dev_never_recorded_is_kept() {
     }
 }
 
+/// Creates `folder` under its own name. On a case-insensitive file system (macOS, Windows) a
+/// name that differs only by case from an existing folder lands in that folder and keeps its
+/// name, so the project holds only the generated name and nothing can be refused: remove the
+/// existing folder first, so that the variant name is what the file system holds.
+fn variant_folder(folder: &Path) {
+    fs::create_dir_all(folder).unwrap();
+    let name = folder.file_name().unwrap();
+    let parent = folder.parent().unwrap();
+    let listed = fs::read_dir(parent)
+        .unwrap()
+        .any(|e| e.unwrap().file_name() == name);
+    if !listed {
+        fs::remove_dir_all(folder).unwrap();
+        fs::create_dir_all(folder).unwrap();
+    }
+    assert!(
+        fs::read_dir(parent)
+            .unwrap()
+            .any(|e| e.unwrap().file_name() == name),
+        "{}",
+        folder.display()
+    );
+}
+
 #[test]
 fn fix5_ac3c_a_slot_name_differing_only_by_case_is_refused_in_sync_and_a_stage() {
     let p = simple();
     p.warm(0);
     for name in ["Reading-List", "Watane-Host"] {
         let folder = p.dir.join("wit/deps").join(name);
-        fs::create_dir_all(&folder).unwrap();
+        variant_folder(&folder);
         let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
         assert_ne!(status, 0, "{v}");
         assert_eq!(code(&v), "deps.lock_invalid", "{v}");
@@ -1372,14 +1397,21 @@ fn fix5_ac3c_a_slot_name_differing_only_by_case_is_refused_in_sync_and_a_stage()
 #[cfg(unix)]
 #[test]
 fn fix5_ac3d_a_hard_linked_deps_json_is_replaced_never_written_through() {
+    use std::os::unix::fs::MetadataExt;
     let p = simple();
     p.warm(0);
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    // A file outside, hard-linked in place of the deps.json dev wrote (same bytes: dev replaces
+    // only those since S427 r1 F1.1). The next sync replaces the link, never writes through it.
     let outside = p.dir.join("..").join("outside.json");
-    fs::write(&outside, "precious").unwrap();
+    fs::rename(p.dir.join("deps.json"), &outside).unwrap();
     fs::hard_link(&outside, p.dir.join("deps.json")).unwrap();
     let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
     assert_eq!(status, 0, "{v}");
-    assert_eq!(fs::read_to_string(&outside).unwrap(), "precious");
+    let ino = |path: &Path| fs::metadata(path).unwrap().ino();
+    assert_ne!(ino(&outside), ino(&p.dir.join("deps.json")));
+    assert_eq!(fs::metadata(&outside).unwrap().nlink(), 1);
     let deps: Value = serde_json::from_slice(&fs::read(p.dir.join("deps.json")).unwrap()).unwrap();
     assert_eq!(deps, json!({"mods:reading-list": p.key}));
 }
@@ -1434,7 +1466,7 @@ fn fix6_ac2_non_ascii_and_case_variants_under_wit_are_refused_by_sync_and_check(
     p.warm(0);
     for name in ["wit/deps/réading-list", "wit/Deps", "wit/deps/ändern"] {
         let folder = p.dir.join(name);
-        fs::create_dir_all(&folder).unwrap();
+        variant_folder(&folder);
         let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
         assert_ne!(status, 0, "{name}: {v}");
         assert_eq!(code(&v), "deps.lock_invalid", "{name}: {v}");
@@ -1498,4 +1530,84 @@ fn regress_s427_update_retry_keeps_offline_and_json() {
     assert!(retry.starts_with("deps update --watane 9.9.9"), "{last}");
     assert!(retry.contains("--offline"), "{last}");
     assert!(retry.contains("--json"), "{last}");
+}
+
+// S427 r1 F1.1: `deps sync` replaces deps.json only when dev wrote it. Bytes the maker put there
+// before the first sync, or edited after a sync, are refused before any write.
+#[test]
+fn regress_s427_sync_never_replaces_a_deps_json_it_did_not_write() {
+    let p = simple();
+    p.warm(0);
+    let deps = p.dir.join("deps.json");
+    fs::write(&deps, "{\"mods:mine\": null}\n").unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_ne!(status, 0, "{v}");
+    assert_eq!(code(&v), "deps.lock_invalid", "{v}");
+    assert!(v.to_string().contains("deps.json"), "{v}");
+    assert_eq!(
+        fs::read_to_string(&deps).unwrap(),
+        "{\"mods:mine\": null}\n"
+    );
+    assert!(
+        !p.dir.join(".watane-dev.json").exists(),
+        "refused before any write"
+    );
+    fs::remove_file(&deps).unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    // The bytes dev wrote are replaced on the next sync; an edit is not.
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    fs::write(&deps, "{\"mods:edited\": null}\n").unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_ne!(status, 0, "{v}");
+    assert_eq!(code(&v), "deps.lock_invalid", "{v}");
+    assert_eq!(
+        fs::read_to_string(&deps).unwrap(),
+        "{\"mods:edited\": null}\n"
+    );
+}
+
+// S427 r1 F1.2: a lock whose watane.version is not a version is refused when it is read, so no
+// shell text from it reaches the setup command of a fix. Each fix, run by a shell, makes no file.
+#[test]
+fn regress_s427_a_lock_version_with_shell_text_never_reaches_a_fix() {
+    let p = simple();
+    let marker = p.dir.join("..").join("pwned");
+    let mut lock = p.lock(&[0], &[0]);
+    let version = format!("0.0.1$(touch {})", marker.display());
+    lock["watane"]["version"] = json!(version);
+    p.write_lock(&lock);
+    let missing = p.dir.join("no-such-helper");
+    for args in [
+        vec!["check", "--json"],
+        vec!["deps", "sync", "--offline", "--json"],
+        vec!["deps", "update", "--watane", "9.9.9", "--offline", "--json"],
+    ] {
+        let (status, v) = p.run(&args, Some(&missing));
+        assert_ne!(status, 0, "{v}");
+        assert_eq!(code(&v), "deps.lock_invalid", "{args:?}: {v}");
+        assert!(!v.to_string().contains("touch"), "{v}");
+        #[cfg(unix)]
+        for error in v["errors"].as_array().unwrap() {
+            let fix = error["fix"].as_str().unwrap_or("");
+            let scratch = tempfile::tempdir().unwrap();
+            let _ = std::process::Command::new("sh")
+                .args(["-c", fix])
+                .current_dir(scratch.path())
+                .env("PATH", "/usr/bin:/bin")
+                .output();
+        }
+        assert!(!marker.exists(), "{args:?}");
+    }
+    // The same for a version passed to deps update.
+    p.write_lock(&p.lock(&[0], &[0]));
+    let watane = format!("9.9.9$(touch {})", marker.display());
+    let (status, v) = p.run(
+        &["deps", "update", "--watane", &watane, "--offline", "--json"],
+        Some(&missing),
+    );
+    assert_ne!(status, 0, "{v}");
+    assert_eq!(code(&v), "usage.args", "{v}");
+    assert!(!v["errors"][0]["fix"].to_string().contains("touch"), "{v}");
 }

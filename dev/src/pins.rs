@@ -72,8 +72,9 @@ fn check_lock(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     if lock.format != 1 {
         return bad(format!("`format` is {}, not 1", lock.format));
     }
-    if lock.watane.version.is_empty() {
-        return bad("`watane.version` is empty".into());
+    // A valid version only: the setup fix pastes it into a shell command (S427 r1 F1.2).
+    if semver::Version::parse(&lock.watane.version).is_err() {
+        return bad("`watane.version` is not a valid version".into());
     }
     if !is_hex64(&lock.watane.host_wit_sha256) {
         return bad("`watane.host_wit_sha256` is not 64 lowercase hexadecimal characters".into());
@@ -646,6 +647,14 @@ pub(crate) fn update_watane(
             "Commit a {LOCK} in the mod folder (format 1, TECHNICAL 10.3.1)"
         )));
     };
+    // The version is pasted into the setup command of the fix: a valid version only (S427 r1 F1.2).
+    if semver::Version::parse(version).is_err() {
+        return Err(Problem::new(
+            Code::UsageArgs,
+            format!("--watane {version:?} is not a valid version"),
+        )
+        .fix("Pass the version of the running distribution, such as 0.1.5".to_string()));
+    }
     let running = env!("CARGO_PKG_VERSION");
     if version != running {
         return Err(setup_problem(
@@ -1195,8 +1204,25 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
         found,
     } = plan(dir, lock, &staged.path, true)?;
     let mut found = found;
-    if fs::symlink_metadata(dir.join("deps.json")).is_ok_and(|m| m.is_dir()) {
-        return Err(invalid(dir, "deps.json is a folder; move it"));
+    let deps = fs::read(staged.path.join("deps.json")).map_err(Problem::internal)?;
+    // deps.json too: replaced only when its bytes hash to the record or equal the new ones.
+    match fs::symlink_metadata(dir.join("deps.json")) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(Problem::internal(e)),
+        Ok(m) if m.is_file() => {
+            let bytes = fs::read(dir.join("deps.json")).map_err(Problem::internal)?;
+            let recorded = config
+                .generated_view
+                .get("deps.json")
+                .is_some_and(|d| *d == digest(&bytes));
+            if !recorded && bytes != deps {
+                return Err(invalid(
+                    dir,
+                    "deps.json holds bytes dev did not write (or that were changed since); dev replaces only the files it recorded in .watane-dev.json; move or remove it",
+                ));
+            }
+        }
+        Ok(_) => return Err(invalid(dir, "deps.json is not a file; move it")),
     }
     let file = dir.join(".gitignore");
     // Only an absent `.gitignore` starts empty: one dev cannot read is never replaced.
@@ -1218,7 +1244,6 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
         }
     }
     let mut view: BTreeMap<String, String> = BTreeMap::new();
-    let deps = fs::read(staged.path.join("deps.json")).map_err(Problem::internal)?;
     write_atomic(&dir.join("deps.json"), &deps)?;
     view.insert("deps.json".into(), digest(&deps));
     for (path, bytes) in &new {
@@ -1363,6 +1388,12 @@ mod tests {
             "duplicate field `format`",
         );
         refused(&with(|v| v["format"] = json!(2)), "`format` is 2");
+        for version in ["", "1.2", "0.1.5;rm -rf ~", "0.1.5$(id)"] {
+            refused(
+                &with(|v| v["watane"]["version"] = json!(version)),
+                "`watane.version` is not a valid version",
+            );
+        }
         refused(
             &with(|v| v["watane"]["host_wit_sha256"] = json!("ABC")),
             "host_wit_sha256",
