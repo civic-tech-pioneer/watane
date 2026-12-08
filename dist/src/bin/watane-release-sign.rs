@@ -389,6 +389,20 @@ fn check_authenticated_state(
     Ok(())
 }
 
+fn check_state_unchanged(
+    expected_tip: &str,
+    expected: &WriterState,
+    actual_tip: &str,
+    actual: &WriterState,
+) -> Result<(), SignError> {
+    if expected_tip != actual_tip || expected != actual {
+        return Err(SignError::Reservation(
+            "protected state changed during signing checks",
+        ));
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() != 8 {
@@ -452,6 +466,9 @@ fn run() -> Result<(), String> {
         &history,
         &package_path,
         || {
+            let (current_tip, current_state) = read_controller_state(repo, state_ref, &token)
+                .map_err(|e| SignError::Provenance(e.to_string()))?;
+            check_state_unchanged(&actual_tip, &state, &current_tip, &current_state)?;
             let seed_text =
                 Zeroizing::new(std::env::var("WATANE_RELEASE_IDENTITY_B64").map_err(|_| {
                     SignError::Provenance("release identity secret is missing".into())
@@ -462,7 +479,7 @@ fn run() -> Result<(), String> {
         },
         &LivePreflight { pins },
         &GithubProvenance {
-            token,
+            token: token.clone(),
             repo: repo.into(),
             run_id,
             run_attempt,
@@ -595,5 +612,28 @@ mod tests {
             "refs/heads/main",
             "o/controller/.github/workflows/release.yml@refs/heads/pr"
         ));
+    }
+    #[test]
+    fn changed_state_tip_is_refused_before_seed_loader() {
+        let state = WriterState {
+            version: 1,
+            controller_repo: "owner/controller".into(),
+            state_ref: "refs/heads/state".into(),
+            control_ref: "refs/heads/control".into(),
+            channel: String::new(),
+            site: "https://example.test/".into(),
+            participant_actor_id: 1,
+            handoff_key: String::new(),
+            revision: 1,
+            last_generation: 0,
+            head: None,
+            mode: watane_dist::WriterMode::Unattended,
+            pending: None,
+        };
+        assert!(check_state_unchanged("tip-one", &state, "tip-two", &state).is_err());
+        let mut changed = state.clone();
+        changed.revision += 1;
+        assert!(check_state_unchanged("tip-one", &state, "tip-one", &changed).is_err());
+        assert!(check_state_unchanged("tip-one", &state, "tip-one", &state).is_ok());
     }
 }
