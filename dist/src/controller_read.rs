@@ -32,6 +32,10 @@ struct ContentResponse {
     encoding: String,
     content: String,
 }
+#[derive(Deserialize)]
+struct BranchResponse {
+    protected: bool,
+}
 
 fn target_ok(repo: &str, state_ref: &str) -> bool {
     let Some((owner, name)) = repo.split_once('/') else {
@@ -90,6 +94,28 @@ fn read_exact_tip_at(
     let short_ref = state_ref
         .strip_prefix("refs/")
         .ok_or(ControllerReadError::InvalidTarget)?;
+    let branch = state_ref
+        .strip_prefix("refs/heads/")
+        .ok_or(ControllerReadError::InvalidTarget)?;
+    let encoded_branch = branch
+        .bytes()
+        .map(|b| match b {
+            b'/' => "%2F".to_owned(),
+            _ => (b as char).to_string(),
+        })
+        .collect::<String>();
+    let branch_url = format!("{api_base}/repos/{repo}/branches/{encoded_branch}");
+    let branch: BranchResponse = response_json(
+        agent
+            .get(&branch_url)
+            .header("Authorization", &format!("Bearer {token}"))
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| ControllerReadError::Request(e.to_string()))?,
+    )?;
+    if !branch.protected {
+        return Err(ControllerReadError::BadResponse);
+    }
     let ref_url = format!("{api_base}/repos/{repo}/git/ref/{short_ref}");
     let reference: RefResponse = response_json(
         agent
@@ -184,17 +210,20 @@ mod tests {
         state: WriterState,
         redirect: bool,
         absent: bool,
+        protected: bool,
     ) -> (String, std::thread::JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
-            let count = if redirect { 1 } else { 2 };
+            let count = if redirect || !protected { 1 } else { 3 };
             for index in 0..count {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
                 if index == 0 {
+                    assert!(line.starts_with("GET /repos/owner/repo/branches/state "));
+                } else if index == 1 {
                     assert!(line.starts_with("GET /repos/owner/repo/git/ref/heads/state "));
                 } else {
                     assert!(line.starts_with("GET /repos/owner/repo/contents/state.json?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "));
@@ -212,6 +241,8 @@ mod tests {
                 }
                 assert!(authorized);
                 let body = if index == 0 {
+                    serde_json::json!({"protected": protected}).to_string()
+                } else if index == 1 {
                     serde_json::json!({"object":{"type":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}).to_string()
                 } else {
                     let encoded = base64::engine::general_purpose::STANDARD
@@ -220,7 +251,7 @@ mod tests {
                 };
                 if redirect {
                     stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://evil.example/\r\nContent-Length: 0\r\n\r\n").unwrap();
-                } else if index == 1 && absent {
+                } else if index == 2 && absent {
                     stream
                         .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
                         .unwrap();
@@ -243,7 +274,7 @@ mod tests {
 
     #[test]
     fn reads_state_from_exact_commit_with_token() {
-        let (url, server) = fake_api(state(), false, false);
+        let (url, server) = fake_api(state(), false, false, true);
         let (tip, state) =
             read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").unwrap();
         assert_eq!(tip, "a".repeat(40));
@@ -253,12 +284,12 @@ mod tests {
 
     #[test]
     fn rejects_redirects_and_mismatched_state() {
-        let (url, server) = fake_api(state(), true, false);
+        let (url, server) = fake_api(state(), true, false, true);
         assert!(read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").is_err());
         server.join().unwrap();
         let mut wrong = state();
         wrong.state_ref = "refs/heads/other".into();
-        let (url, server) = fake_api(wrong, false, false);
+        let (url, server) = fake_api(wrong, false, false, true);
         assert!(matches!(
             read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token"),
             Err(ControllerReadError::Mismatch)
@@ -268,10 +299,20 @@ mod tests {
 
     #[test]
     fn authenticated_ref_with_no_state_file_is_absent() {
-        let (url, server) = fake_api(state(), false, true);
+        let (url, server) = fake_api(state(), false, true, true);
         let (_, found) =
             read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").unwrap();
         assert!(found.is_none());
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn unprotected_state_branch_is_refused_before_reading_tip() {
+        let (url, server) = fake_api(state(), false, false, false);
+        assert!(matches!(
+            read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token"),
+            Err(ControllerReadError::BadResponse)
+        ));
         server.join().unwrap();
     }
 }
