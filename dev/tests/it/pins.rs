@@ -1036,3 +1036,33 @@ fn update_ac7_sync_offline_and_test_pass_after_the_update() {
     assert_eq!(fs::read_to_string(&kept).unwrap(), watane_host::HOST_WIT);
     assert_eq!(p.count(), before);
 }
+
+// Adversarial (S427, Verification): a swapped unpacked folder under `<cache>/providers/<id>/`
+// must not become the build input of a pin; only bytes the helper verified may.
+#[test]
+fn adv_s427_tampered_unpacked_provider_folder_feeds_the_stage() {
+    let p = simple();
+    p.warm(0);
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    let id = p.released[0].info.release.package.to_string();
+    let world = p.cache.join("providers").join(&id).join("wit/world.wit");
+    let verified = fs::read_to_string(&world).unwrap();
+    // A local program swaps the unpacked provider; the verified package bytes stay intact.
+    fs::write(
+        &world,
+        verified.replace(
+            "interface api {",
+            "interface evil { take: func(); }\ninterface api {",
+        ),
+    )
+    .unwrap();
+    fs::remove_dir_all(p.dir.join("wit/deps/reading-list")).unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    let staged =
+        fs::read_to_string(p.dir.join("wit/deps/reading-list/world.wit")).unwrap_or_default();
+    assert!(
+        status != 0 || !staged.contains("interface evil"),
+        "the tampered unpacked folder satisfied the pin: status {status}, {v}\n{staged}"
+    );
+}
