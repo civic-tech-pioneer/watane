@@ -63,13 +63,13 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 - **F-RUN-1** The host accepts as a mod only a package with at least one part, and with at most one page and one logic part.
 - **F-RUN-2** The host isolates each logic part from the device, from the host and from other mods. A logic part has only the grants that the participant approved.
-- **F-RUN-3** The host limits the time and the memory of each call and stops a call that exceeds a limit.
+- **F-RUN-3** The host limits the memory of each call and stops a call that exceeds the limit.
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
 - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
 - **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a per-mod host-made folder, a read of followed channels' public keys and locations, a bounded read of public files at explicitly followed locations (P21), calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
 - **F-RUN-8** Each mod has private state. A failed call changes no state.
-- **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
+- **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect. (step 9)
 - **F-RUN-10** A network grant permits sending data to and receiving data from its named host under the host's method and destination checks. The plan and manager say that it can send data.
 - **F-RUN-11** With its grant a mod reads and may share the public keys, optional locations and compromised flags of followed channels, including installed publishers. Withdrawal stops new reads, not retention of data already read. A preview gets fixture follows only.
 - **F-RUN-12** With the identity-sign grant, a mod reads the own public key and asks for one signature over bytes and an ASCII purpose. Every signature needs a fresh yes in the app; the private key never reaches a mod. A withheld or withdrawn grant refuses the call. A preview has no real identity.

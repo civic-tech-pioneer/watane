@@ -2,6 +2,19 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-08: O-1 decided, memory limit only
+
+The human, in the sync session, after seeing how the fuel, time and memory limits work, what they cost and how far they reach into the code:
+
+> Remove fuel and time, keep memory.
+
+- O-1 closed: the sandbox keeps its memory limit and drops the fuel and time limits
+- F-RUN-3 changed (decided, said): the host limits the memory of each call, no longer its time
+- F-RUN-9 changed (decided, inferred): the exception for an answer that uses up the call's time or fuel goes, as those limits go
+- TECHNICAL section 6, Sandbox row; the collect paragraph of section 4; W34: fuel and time removed (inferred from the same words)
+- Deferred: the subsystem documents (host, app, dev and others) and the code follow in one slice; until it merges they still describe fuel and time
+- Bounding execution again stays the VISION's Later line (V5)
+
 ## 2026-12-08: V5 staged by risk appetite; idiomatic component-model forms first; optional durable workflows; limits open
 
 The human, in the sync session, on system-one's 24-hour retention and the per-call limits:
