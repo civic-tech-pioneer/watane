@@ -161,6 +161,121 @@ fn followed_read_fixture() {
 }
 
 #[test]
+#[ignore = "slow: needs development WATANE_BIN; environment preview lifecycle"]
+fn env_preview_fixture() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::new();
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/env-shelf");
+    for file in [
+        "mod.toml",
+        "logic.wasm",
+        "wit/world.wit",
+        "wit/deps/watane-host/host.wit",
+    ] {
+        fs::copy(source.join(file), preview.mod_dir().join(file)).unwrap();
+    }
+    fs::write(preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"fakes":{"watane:host/env":{"get":"fixture","names":["WATANE_VAULT_JEV_KEY"]}},"steps":[{"call":"items.env-get","args":{"name":"WATANE_VAULT_JEV_KEY"},"returns":"fixture"}]}"#).unwrap();
+    let fixture = preview.0.path().join("env.json");
+    fs::write(&fixture, br#"{"WATANE_VAULT_JEV_KEY":"fixture"}"#).unwrap();
+    let fake = preview.host_stub("exit 1");
+    let args = ["--env-fixture", "env.json"];
+    let started = preview.started(&args, false, &fake);
+    assert_eq!(started["env_fixture"], fixture.display().to_string());
+    assert_eq!(
+        preview_call(
+            &started,
+            "items.env-get",
+            json!({"name":"WATANE_VAULT_JEV_KEY"})
+        ),
+        json!("fixture")
+    );
+    preview.started(&args, true, &fake);
+    fs::write(&fixture, br#"{"WATANE_VAULT_JEV_KEY":"changed"}"#).unwrap();
+    let changed = preview.started(&args, false, &fake);
+    assert_eq!(
+        preview_call(
+            &changed,
+            "items.env-get",
+            json!({"name":"WATANE_VAULT_JEV_KEY"})
+        ),
+        json!("changed")
+    );
+}
+
+#[test]
+#[ignore = "slow: needs development WATANE_BIN; caller scope through serve"]
+fn scope_preview_approved_only() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods");
+    for (name, destination, files) in [
+        (
+            "scope-recs",
+            preview.mod_dir(),
+            vec![
+                "mod.toml",
+                "logic.wasm",
+                "deps.json",
+                "wit/world.wit",
+                "wit/deps/watane-host/host.wit",
+                "wit/deps/shelf/world.wit",
+            ],
+        ),
+        (
+            "scope-shelf",
+            preview.0.path().join("shelf"),
+            vec![
+                "mod.toml",
+                "logic.wasm",
+                "wit/world.wit",
+                "wit/deps/watane-host/host.wit",
+            ],
+        ),
+    ] {
+        for file in files {
+            let dest = destination.join(file);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::copy(source.join(name).join(file), dest).unwrap();
+        }
+    }
+    fs::write(
+        preview.mod_dir().join(".watane-dev.json"),
+        br#"{"local_providers":{"shelf":"../shelf"}}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(preview.0.path().join("shelf/tests")).unwrap();
+    fs::write(
+        preview.0.path().join("shelf/tests/initial-state.json"),
+        br#"{"steps":[{"call":"items.scope","returns":null}]}"#,
+    )
+    .unwrap();
+    let scoped = "name = 'recs'\nsummary = 'Scope consumer.'\n[request_scopes]\n'mods:shelf/items' = 'jev.key'\n";
+    fs::write(preview.mod_dir().join("mod.toml"), scoped).unwrap();
+    fs::write(preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"fakes":{"mods:shelf/items":{"scope":"jev.key"}},"steps":[{"call":"api.scope-of-shelf","returns":"jev.key"}]}"#).unwrap();
+    let fake = preview.host_stub("exit 1");
+    let started = preview.started(&[], false, &fake);
+    assert_eq!(
+        preview_call_slug(&started, "recs", "api.scope-of-shelf", json!(null)),
+        json!("jev.key")
+    );
+    fs::write(
+        preview.mod_dir().join("mod.toml"),
+        "name = 'recs'\nsummary = 'Scope consumer.'\n",
+    )
+    .unwrap();
+    fs::write(preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"fakes":{"mods:shelf/items":{"scope":null}},"steps":[{"call":"api.scope-of-shelf","returns":null}]}"#).unwrap();
+    let next = preview.started(&[], true, &fake);
+    assert_eq!(
+        preview_call_slug(&next, "recs", "api.scope-of-shelf", json!(null)),
+        json!(null)
+    );
+}
+
+#[test]
 fn s209_failed_restart_removes_the_old_answer_record() {
     let preview = Preview::new();
     let host = preview.host_stub("exit 1");
@@ -219,9 +334,21 @@ fn s209_restart_refuses_an_unremovable_answer_record() {
 }
 
 fn preview_call(result: &Value, function: &str, args: Value) -> Value {
+    let local = result["pages"][0]["slug"].as_str().unwrap();
+    preview_call_slug(result, local, function, args)
+}
+
+fn preview_call_slug(result: &Value, slug: &str, function: &str, args: Value) -> Value {
     let url = reqwest::Url::parse(result["api"].as_str().unwrap()).unwrap();
     let port = url.port().unwrap();
-    let local = result["pages"][0]["local"].as_str().unwrap();
+    let local = result["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|page| page["slug"] == slug)
+        .unwrap()["local"]
+        .as_str()
+        .unwrap();
     let host = format!("{local}.localhost:{port}");
     let client = reqwest::blocking::Client::builder()
         .no_proxy()

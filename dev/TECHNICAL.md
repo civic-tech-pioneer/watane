@@ -160,7 +160,7 @@ watane-dev [--json] [--dir <path>] <command>
   new <slug>                 --dir is the new folder; default ./<slug>
   check
   test [--home <path>]
-  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>]
+  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>] [--env-fixture <file>]
     [--profile-manager-answer allow|deny] [--profile-access-answer allow|deny]
     [--profile-change-answer allow|deny]
   doctor
@@ -265,6 +265,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `env.preview_start` | 3 | the preview host printed an error, exited, or gave no ready line in 30 s | `the preview did not start: <host error or last 20 log lines>` | `Read <log path>` |
 | `env.preview_start` | 3 | `serve` or `serve --stop` on Windows | `preview is unavailable on Windows because it requires Unix process-group controls` | `Run watane-dev serve on Linux or macOS; on Windows, watane-dev test still builds and tests the mod` |
 | `preview.followed_keys_fixture` | 2 | `serve --followed-keys-fixture` names a missing, invalid, empty-key or duplicate-key JSON file | `<absolute file>: <reason>` | `Correct <file>: a JSON array of {key, location?, compromised} with unique non-empty keys, then run: <rerun>` |
+| `preview.env_fixture` | 2 | `serve --env-fixture` names a missing or invalid JSON object, including invalid or duplicate names | `<absolute file>: <reason>` | `Correct <file>: a JSON object of valid environment names to string values with no duplicate names, then run: <rerun>` |
 | `env.host_not_running` | 3 | no `run.json`, no answer, a preview in that home, or a home host with no app | `no watane app runs for the home <home>` (or the specific cause) | `Start the watane app, then run: <rerun>`; for a home with a missing ancestor, `Pass --home the folder that the watane app uses (<missing> does not exist), then run: <rerun with its --home value replaced by the literal <folder>>`. `<rerun>` is the command's own rerun (2.4), for publish too; `next` is `<rerun>` for every command that needs the app (install, publish, search, `add --release`, `new --from`), and for `test` and `serve` the command of the fix without its `Start the watane app, then run: ` |
 | `mod.invalid` | 1 | each `pkg` `Violation`, or a visible name that vanishes during dev's file scan (5.1) | `[<rule>] <message>`, with the violation's `file`; preserve wit-parser `--> <file>:<line>:<col>` locations when present, using the more specific WIT file relative to the mod | — |
 | `mod.cargo_key` | 1 | a key of `logic/Cargo.toml` outside 5.2 | ``logic/Cargo.toml: `<key>` is not allowed`` | `Remove it. Allowed: <list>` |
@@ -508,7 +509,7 @@ dev preserves the line, column and the specific WIT file.
  "mcp": {"url": "http://localhost:52011/mcp/preview", "toolset": "preview", "token": "wt_..."},
  "log": "/abs/cache/previews/reading-list-1a2b3c4d/watane.log"}
 ```
-P16: `serve` also returns `"followed_keys_fixture": "<absolute file>"` when supplied, or `null` when omitted; the same path is reused on preview restart.
+P16: `serve` also returns `"followed_keys_fixture": "<absolute file>"` when supplied, or `null` when omitted; the same path is reused on preview restart. P22 adds `"env_fixture": "<absolute file>"` or `null` with the same restart rule.
 
 `pages` lists the mod and its local providers, in install order (providers
 first); `url` is null for a mod with no page. A preview with a scripted judge
@@ -1507,6 +1508,8 @@ The fixture and `--stop` are mutually exclusive. In home mode `--followed-keys` 
 P21: `serve --followed-read-fixture <file>` takes a JSON array of `{key,base,explicit_followed,compromised,files:{path:base64}}` rows for preview only; omitted means none. Non-explicit and compromised rows exist only to test refusal; they never serve files. Invalid or duplicate keys fail before serving. It passes `--followed-read <file>` to preview; the host answers from decoded bytes without opening a socket; a missing path is 404 with an empty body. There are no preview trust roots or loopback exemptions in a normal build. Home never uses this fixture. Contract fake `watane:host/followed-read.get` supplies `{"ok":{"status":200,"body":[...]}}` or a 6.14 error; absent fake gives `not-eligible`. `tests/it/scripted_preview.rs::followed_read_fixture` proves no home graph or real member host is used.
 P16: `serve --followed-keys-fixture <file>` takes a local UTF-8 JSON file, passes its absolute path as `--followed-keys <file>` to `watane --preview`, and starts a fixture-only `FollowedKeySource` through `Host::set_followed_keys_fixture`. The array contains `{key, location?, compromised}`; absent fixture means `[]`, not `no-app`. Bad JSON, duplicate keys or a missing file is `preview.followed_keys_fixture` before serving. The fixture file is read again on a preview restart; it is not copied into the preview home. Network grants still make real requests to declared hosts.
 
+P22: `serve --env-fixture <file>` takes a local UTF-8 JSON object mapping valid environment names to string values. It rejects duplicate or invalid names before starting a preview (`preview.env_fixture`), then passes the absolute file path to `watane --preview --env-fixture`. With no file, the preview has an empty environment fixture; it never reads the `watane-dev` process environment for mod variables. Reuse compares the file's absolute path and content hash; changing either restarts the preview. The `serve --json` result names the absolute path or `null` as `env_fixture`. A local consumer and provider served together can exercise request scope: the provider reads the consumer's approved scope for each call and receives none when no Call scope was approved. Harness has no caller-scope step fake; its environment fake is optional and its default is empty.
+
 P17: a mod that imports `watane:host/identity-sign` reaches no real identity in a preview, in `test` or in `serve`: with no fake both functions give `no-identity`, even when `WATANE_HOME` holds one, and only a fake of the contract file (`own-public-key`, `sign`; host 2.6) gives a signature. The fixture `tests/fixtures/signer-holder` is a copy of the host fixture of that name; `tests/it/p17.rs` pins both cases.
 
 ### 9.1 Finding programs and hosts
@@ -1571,14 +1574,14 @@ and the command's `next` are
 2. Preview folder `P = <cache>/previews/<slug>-<h8>/`, home `P/home`.
    If the host of `P/home` runs (9.1) and `P/ready.json` exists: reuse it
    (`reused` true) when the scripted Responses selection and the three
-   profile answers, including absent answers, and the followed-keys fixture's
-   absolute path and content hash (or its absence) still match (18.4, P16).
+   profile answers, including absent answers, and the followed-keys, followed-read and env fixtures'
+   absolute paths and content hashes (or their absence) still match (18.4, P16).
    If the ready line is missing, the selection changed, a profile answer
-   changed, or the followed-keys fixture's path or hash changed, stop the
+   changed, or any fixture's path or hash changed, stop the
    running host (9.4 steps 1 to 3), then start it. Before the restart,
-   remove `P/profile-answers.json` and `P/followed-keys-fixture.json`.
+   remove `P/profile-answers.json`, `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, and `P/env-fixture.json`.
    `P/profile-answers.json` records the answers;
-   `P/followed-keys-fixture.json` records the fixture path and hash.
+   `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, and `P/env-fixture.json` record each fixture path and hash.
    Step 11: find `fake-claude` (9.1). If found, link it as
    `<P>/claude/fake-claude` (a symbolic link, replaced at each `serve`) and, if
    `<P>/claude/fake-claude.json` does not exist, write the default script of
@@ -1588,6 +1591,7 @@ and the command's `next` are
    <P>/claude/fake-claude` when step 2 linked it; host 12.2, 19.9) with stdin null, stdout
    piped, stderr appended to `P/watane.log`, and on Unix
    `process_group(0)`, so the preview outlives dev and the agent's shell.
+   For an environment fixture, pass `--env-fixture <absolute file>`; when omitted, the host preview starts with an empty fixture.
    For scripted Responses, pass `--scripted-openai <program>` and, when a
    script was supplied, `--openai-script <snapshot>` (18.4). A
    thread reads one line of stdout and ends. dev waits up to 30 s:
@@ -2812,6 +2816,8 @@ stop before compilation need no warmed cache. No product code changes.
 | unit | existing `ac1_parse_*`, `ac2_parse_*`; `ac3_panic_classification_counts_location_and_fix`, `ac3_wasm_exit_trap_and_limit_classifications`, `ac3_unit_host_imports_are_unknown_import_traps` | unit: literal libtest output; tiny literal WASI commands prove unsuccessful exit, interrupt, memory limit and trap classifications without Cargo |
 | contract | existing parse/run_steps tests, `ac3_single_event_equality_and_failure_payloads` | unit: literal returns, failures, events, short/full names, order, numeric equality, delivery and fakes |
 | preview | `followed_read_fixture` (`tests/it/scripted_preview.rs`): explicit-follow fixture and in-memory base64 files only; missing file is 404 empty; invalid/duplicate rows refused; no participant graph or socket | literal fixture bytes, no-socket assertion and errors |
+| preview | `env_fixture_refuses_invalid_input_before_serve`: missing, malformed, invalid-name and duplicate-name fixture errors precede serving | unit: literal JSON and error code |
+| preview | `scripted_preview::env_preview_fixture`, `scripted_preview::scope_preview_approved_only`: fixture bytes reach only the preview host; path and content control reuse; a provider sees the approved caller scope, then none when absent | slow integration: real preview host and two committed Wasm mods |
 | preview | `followed_keys_fixture_refuses_invalid_input_before_serve`: missing and duplicate fixture keys fail before serving; preview reuse compares path and bytes | unit: literal JSON and error code |
 | preview | `ac4_mcp_from_literal_ready`, `ac6_serve_posts_all_folders_once_in_provider_order_dev_f_25`, `ac7_previous_warning_requires_answering_preview_and_names_page` | unit: literal Ready/JSON, loopback server; no real host |
 | cli | existing provider-failure and next-page tests; `ac4_install_next_uses_last_available_page`, `ac7_install_help_and_default_wait`, `ac8_template_explains_home_install` | unit: absolute next/fixes, first failing provider, consumer page, install follow-up/help/guide |

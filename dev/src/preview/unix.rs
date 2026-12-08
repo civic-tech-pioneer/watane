@@ -5,6 +5,7 @@ use crate::api::Client;
 use crate::env::Env;
 use crate::outcome::{Code, Problem};
 use crate::{check, deps};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -22,6 +23,32 @@ mod openai;
 use openai::{OpenAi, Refusal, unavailable_warning};
 pub(crate) use openai::{ScriptInput, read_script};
 const DEFAULT_SCRIPT: &str = r#"{"steps":[{"do":"expect-user"},{"do":"delta","text":"This is the fake claude."},{"do":"message","text":"This is the fake claude."},{"do":"result"},{"do":"idle"}]}"#;
+struct EnvFixture;
+impl<'de> serde::Deserialize<'de> for EnvFixture {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, MapAccess, Visitor};
+        struct Object;
+        impl<'de> Visitor<'de> for Object {
+            type Value = EnvFixture;
+            fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+                formatter.write_str("an object of environment names to string values")
+            }
+            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
+                let mut names = std::collections::BTreeSet::new();
+                while let Some((name, _)) = map.next_entry::<String, String>()? {
+                    if !watane_pkg::env::valid_name(&name) {
+                        return Err(M::Error::custom("invalid environment name"));
+                    }
+                    if !names.insert(name) {
+                        return Err(M::Error::custom("duplicate environment name"));
+                    }
+                }
+                Ok(EnvFixture)
+            }
+        }
+        deserializer.deserialize_map(Object)
+    }
+}
 /// Links the fake into `<P>/claude/` (a copy where links fail), keeps the maker's script (TECHNICAL 18.4).
 fn link_fake_claude(folder: &Path, program: &Path) -> Result<PathBuf, Problem> {
     let claude = folder.join("claude");
@@ -136,12 +163,12 @@ fn start(
     home: &Path,
     folder: &Path,
     log: &Path,
-    preview_inputs: (Option<&Path>, Option<&Path>, Option<&Path>),
+    preview_inputs: (Option<&Path>, Option<&Path>, Option<&Path>, Option<&Path>),
     answers: &[Option<String>; 3],
     setting: Option<(&OpenAi, Option<Refusal>)>,
     cause: Option<&str>,
 ) -> Result<Ready, StartFailure> {
-    let (fake_claude, followed_keys_fixture, followed_read_fixture) = preview_inputs;
+    let (fake_claude, followed_keys_fixture, followed_read_fixture, env_fixture) = preview_inputs;
     let binary = find_watane()?;
     fs::create_dir_all(folder).map_err(Problem::internal)?;
     let stderr = fs::OpenOptions::new()
@@ -163,6 +190,9 @@ fn start(
     }
     if let Some(file) = followed_read_fixture {
         command.arg("--followed-read").arg(file);
+    }
+    if let Some(file) = env_fixture {
+        command.arg("--env-fixture").arg(file);
     }
     let openai = setting.and_then(|(openai, refusal)| refusal.is_none().then_some(openai));
     let _snapshot = match openai {
@@ -315,7 +345,15 @@ pub(crate) fn serve_with_fixture(
     answers: [Option<String>; 3],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
-    serve_with_fixtures(dir, env, rerun, script, (fixture, None), answers, warnings)
+    serve_with_fixtures(
+        dir,
+        env,
+        rerun,
+        script,
+        (fixture, None, None),
+        answers,
+        warnings,
+    )
 }
 
 pub(crate) fn serve_with_fixtures(
@@ -323,11 +361,21 @@ pub(crate) fn serve_with_fixtures(
     env: &Env,
     rerun: &str,
     script: Option<ScriptInput>,
-    fixtures: (Option<PathBuf>, Option<PathBuf>),
+    fixtures: (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
     answers: [Option<String>; 3],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
-    let (fixture, read_fixture) = fixtures;
+    let (fixture, read_fixture, env_fixture) = fixtures;
+    let env_fixture = env_fixture.map(|file| -> Result<(PathBuf, String), Problem> {
+        let problem = |reason: String| Problem::new(Code::PreviewEnvFixture, format!("{}: {reason}", file.display()))
+            .fix(format!("Correct {}: a JSON object of valid environment names to string values with no duplicate names, then run: {rerun}", file.display()));
+        let path = file.canonicalize().map_err(|e| problem(e.to_string()))?;
+        let bytes = fs::read(&path).map_err(|e| problem(e.to_string()))?;
+        let mut decoder = serde_json::Deserializer::from_slice(&bytes);
+        EnvFixture::deserialize(&mut decoder).map_err(|e| problem(e.to_string()))?;
+        decoder.end().map_err(|e| problem(e.to_string()))?;
+        Ok((path, blake3::hash(&bytes).to_hex().to_string()))
+    }).transpose().map_err(|e| vec![e])?;
     let read_fixture = read_fixture
         .map(|file| -> Result<(PathBuf, String), Problem> {
             let problem = |reason: String| {
@@ -425,6 +473,16 @@ pub(crate) fn serve_with_fixtures(
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => fixture.is_none(),
                     Err(_) => false,
                 }
+                && match fs::read(folder.join("env-fixture.json")) {
+                    Ok(bytes) => {
+                        serde_json::from_slice::<Option<(PathBuf, String)>>(&bytes).ok()
+                            == Some(env_fixture.clone())
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        env_fixture.is_none()
+                    }
+                    Err(_) => false,
+                }
                 && {
                     if let Some(reason) = openai
                         .as_ref()
@@ -451,6 +509,7 @@ pub(crate) fn serve_with_fixtures(
                 "profile-answers.json",
                 "followed-keys-fixture.json",
                 "followed-read-fixture.json",
+                "env-fixture.json",
             ] {
                 match fs::remove_file(folder.join(name)) {
                     Ok(()) => (),
@@ -469,6 +528,7 @@ pub(crate) fn serve_with_fixtures(
                     fake_claude.as_deref(),
                     fixture.as_ref().map(|(path, _)| path.as_path()),
                     read_fixture.as_ref().map(|(path, _)| path.as_path()),
+                    env_fixture.as_ref().map(|(path, _)| path.as_path()),
                 ),
                 &answers,
                 openai.as_ref().map(|setting| (setting, None)),
@@ -495,6 +555,7 @@ pub(crate) fn serve_with_fixtures(
                             fake_claude.as_deref(),
                             fixture.as_ref().map(|(path, _)| path.as_path()),
                             read_fixture.as_ref().map(|(path, _)| path.as_path()),
+                            env_fixture.as_ref().map(|(path, _)| path.as_path()),
                         ),
                         &answers,
                         Some((setting, Some(reason))),
@@ -516,6 +577,11 @@ pub(crate) fn serve_with_fixtures(
             fs::write(
                 folder.join("followed-read-fixture.json"),
                 serde_json::to_vec(&read_fixture).map_err(Problem::internal)?,
+            )
+            .map_err(Problem::internal)?;
+            fs::write(
+                folder.join("env-fixture.json"),
+                serde_json::to_vec(&env_fixture).map_err(Problem::internal)?,
             )
             .map_err(Problem::internal)?;
             ready
@@ -559,7 +625,7 @@ pub(crate) fn serve_with_fixtures(
             .map(|m| json!({"slug":m.slug,"local":m.local,"url":m.page}))
             .collect::<Vec<_>>();
         // Construct loopback URLs from the host's port, never follow URLs supplied by files.
-        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log,"followed_keys_fixture":fixture.as_ref().map(|(path, _)| path),"followed_read_fixture":read_fixture.as_ref().map(|(path, _)| path)});
+        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log,"followed_keys_fixture":fixture.as_ref().map(|(path, _)| path),"followed_read_fixture":read_fixture.as_ref().map(|(path, _)| path),"env_fixture":env_fixture.as_ref().map(|(path, _)| path)});
         if let Some(origin) = ready.judge_origin {
             result["judge_origin"] = json!(origin);
         }
@@ -727,7 +793,7 @@ mod tests {
                 &env,
                 "rerun",
                 None,
-                (None, Some(file.clone())),
+                (None, Some(file.clone()), None),
                 [None, None, None],
                 &mut Vec::new(),
             )
@@ -738,6 +804,39 @@ mod tests {
             if body.is_some_and(|body| body.contains("\"a\"")) {
                 assert!(error[0].message.contains("duplicate key"));
             }
+        }
+    }
+    #[test]
+    fn env_fixture_refuses_invalid_input_before_serve() {
+        let temp = tempfile::tempdir().unwrap();
+        let env = super::Env {
+            cache: temp.path().join("cache"),
+            unit_seconds: 30,
+        };
+        let file = temp.path().join("env.json");
+        for body in [
+            None,
+            Some("[]"),
+            Some(r#"{"lower":"x"}"#),
+            Some(r#"{"WATANE_VAULT_A":"a","WATANE_VAULT_A":"b"}"#),
+        ] {
+            let _ = std::fs::remove_file(&file);
+            if let Some(body) = body {
+                std::fs::write(&file, body).unwrap();
+            }
+            let error = super::serve_with_fixtures(
+                temp.path(),
+                &env,
+                "rerun",
+                None,
+                (None, None, Some(file.clone())),
+                [None, None, None],
+                &mut Vec::new(),
+            )
+            .unwrap_err();
+            assert_eq!(error[0].code.as_str(), "preview.env_fixture");
+            assert_eq!(error[0].code.class(), crate::outcome::Class::Usage);
+            assert!(error[0].fix.as_deref().unwrap().contains("rerun"));
         }
     }
     #[test]

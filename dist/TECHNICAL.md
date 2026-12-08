@@ -633,7 +633,7 @@ file = [body: bstr, signature: bstr .size 64]
 
 `approved` is strictly ascending by pkg `Grant` order, as release `grants` are; `bindings` are strictly ascending by interface text then provider bytes, with at most one binding per interface. Other orders or duplicates are `NotCanonical`.
 
-`grant` is pkg 7.2's encoding, with these refusals as in a release: a null publisher or an interface that is not `mods:` of another slug is `Malformed`, and at most 88 grants per entry. dist writes this encoding itself (pkg has no public grant codec). Every `base` is the `Display` text of a `Link` (`watane:<key>@<base>[#<slug>]`, as `pin_for` writes it with the entry's slug) whose key equals the entry publisher (else `Malformed`); text that does not write back byte for byte is `NotCanonical`. The 4.5 address rule applies when `fetch_pinned` reads it, not at decode. The
+`grant` is pkg 7.2's encoding, including `Env { prefix }` as `[11, prefix]`, with these refusals as in a release: a null publisher or an interface that is not `mods:` of another slug is `Malformed`, and at most 89 grants per entry. dist writes this encoding itself (pkg has no public grant codec). Every `base` is the `Display` text of a `Link` (`watane:<key>@<base>[#<slug>]`, as `pin_for` writes it with the entry's slug) whose key equals the entry publisher (else `Malformed`); text that does not write back byte for byte is `NotCanonical`. The 4.5 address rule applies when `fetch_pinned` reads it, not at decode. The
 body is signed under log 4.4's domain. All heads are shortest, lengths
 definite; decode re-encodes and byte-compares body and outer file.
 
