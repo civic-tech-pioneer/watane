@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
-use watane_dist::{Confirm, Decision, Dist, Link, Options, SignRequest};
+use watane_dist::{Confirm, Decision, Dist, DistError, Link, Options, SignRequest};
 
 struct Approve;
 impl Confirm for Approve {
@@ -238,16 +238,24 @@ impl Project {
     /// Fetch the release into `<cache>/release-inputs` as `watane-fetch` online would.
     fn warm(&self, at: usize) {
         let r = &self.released[at];
-        Dist::open_keyless(&self.cache.join("release-inputs"), options())
-            .unwrap()
-            .fetch_exact(
-                &r.info.reference,
-                &self.link(),
-                r.info.entry,
-                &r.info.release.package,
-                false,
-            )
-            .unwrap();
+        // A forked helper of a parallel test can briefly inherit the store lock: retry Locked only.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let dist = loop {
+            match Dist::open_keyless(&self.cache.join("release-inputs"), options()) {
+                Err(DistError::Locked { .. }) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                other => break other.unwrap(),
+            }
+        };
+        dist.fetch_exact(
+            &r.info.reference,
+            &self.link(),
+            r.info.entry,
+            &r.info.release.package,
+            false,
+        )
+        .unwrap();
     }
     fn record(&self, at: usize) -> Value {
         let r = &self.released[at];
