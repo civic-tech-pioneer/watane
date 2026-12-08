@@ -30,10 +30,8 @@ fn s428_reserved_release_is_fixed_and_replayable() {
     .unwrap();
     assert_eq!(Entry::decode(&next).unwrap().prev(), Some(entry.id()));
     for (seq, prev) in [(0, Some(head.id)), (1, None), (2, Some(head.id))] {
-        assert!(
-            encode_reserved_release(&oracle::SEED, key, Some(head), seq, prev, 124, b"next")
-                .is_err()
-        );
+        encode_reserved_release(&oracle::SEED, key, Some(head), seq, prev, 124, b"next")
+            .unwrap_err();
     }
     let foreign = PublicKey::from_bytes(
         &ed25519_dalek::SigningKey::from_bytes(&[7; 32])
@@ -41,19 +39,17 @@ fn s428_reserved_release_is_fixed_and_replayable() {
             .to_bytes(),
     )
     .unwrap();
-    assert!(encode_reserved_release(&oracle::SEED, foreign, None, 0, None, 123, b"body").is_err());
-    assert!(
-        encode_reserved_release(
-            &oracle::SEED,
-            key,
-            None,
-            0,
-            Some(EntryId::from_bytes([0; 32])),
-            123,
-            b"body"
-        )
-        .is_err()
-    );
+    encode_reserved_release(&oracle::SEED, foreign, None, 0, None, 123, b"body").unwrap_err();
+    encode_reserved_release(
+        &oracle::SEED,
+        key,
+        None,
+        0,
+        Some(EntryId::from_bytes([0; 32])),
+        123,
+        b"body",
+    )
+    .unwrap_err();
     assert!(matches!(
         encode_reserved_release(&oracle::SEED, key, None, 0, None, 123, &vec![0; 65_537]),
         Err(Error::BodyTooLarge(65_537))
