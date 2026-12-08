@@ -764,6 +764,44 @@ fn handoff_head(head: Option<watane_dist::ChannelHead>) -> Option<String> {
     head.map(|h| format!("{}:{}", h.seq, h.id))
 }
 
+/// Refresh the signed own channel and every live package before the local
+/// app slot becomes usable. Dist verifies entries, packages and fork status.
+fn sync_own_for_slot(
+    dist: &watane_dist::Dist,
+    site: &str,
+    granted_head: Option<watane_dist::ChannelHead>,
+) -> Result<(), CmdError> {
+    let own = dist
+        .identity()
+        .ok_or_else(|| CmdError::new("bad_input", "No own identity."))?;
+    if granted_head.is_none() {
+        if dist.own()?.head.is_none() {
+            return Ok(());
+        }
+        return Err(CmdError::new(
+            "bad_input",
+            "Granted head differs from local head.",
+        ));
+    }
+    let link = watane_dist::Link::new(own, site, None)?;
+    dist.confirm_own(Some(&link))?;
+    let bytes = std::fs::read(dist.site_dir().join("head"))?;
+    let actual = watane_dist::Entry::decode(&bytes)
+        .map_err(|_| CmdError::new("dist", "Imported own head is invalid."))?;
+    if granted_head
+        != Some(watane_dist::ChannelHead {
+            seq: actual.seq(),
+            id: actual.id(),
+        })
+    {
+        return Err(CmdError::new(
+            "bad_input",
+            "Site head differs from granted head.",
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod s428_handoff_tests {
     use super::*;
@@ -797,17 +835,30 @@ mod s428_handoff_tests {
                     let mut request = [0u8; 2048];
                     let count = stream.read(&mut request).unwrap();
                     let line = String::from_utf8_lossy(&request[..count]);
-                    let path = line.split_whitespace().nth(1).unwrap().trim_start_matches('/');
+                    let path = line
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap()
+                        .trim_start_matches('/');
                     let file = dir.join(path);
                     let (status, body) = match std::fs::read(file) {
                         Ok(bytes) => ("200 OK", bytes),
                         Err(_) => ("404 Not Found", Vec::new()),
                     };
-                    write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                    write!(
+                        stream,
+                        "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    )
+                    .unwrap();
                     stream.write_all(&body).unwrap();
                 }
             });
-            Self { url, stop, thread: Some(thread) }
+            Self {
+                url,
+                stop,
+                thread: Some(thread),
+            }
         }
     }
     impl Drop for Site {
@@ -821,25 +872,39 @@ mod s428_handoff_tests {
     fn s428_take_imports_signed_release_and_package_through_granted_head() {
         let source_home = tempfile::tempdir().unwrap();
         let app_home = tempfile::tempdir().unwrap();
-        let source = watane_dist::Dist::open(source_home.path(), Arc::new(Approve), Default::default()).unwrap();
+        let source =
+            watane_dist::Dist::open(source_home.path(), Arc::new(Approve), Default::default())
+                .unwrap();
         source.set_name("Before").unwrap();
         let backup = source.backup("secret").unwrap();
-        let app = watane_dist::Dist::open(app_home.path(), Arc::new(Approve), Default::default()).unwrap();
+        let app = watane_dist::Dist::open(app_home.path(), Arc::new(Approve), Default::default())
+            .unwrap();
         app.restore(&backup, "secret").unwrap();
         let site = Site::serve(source.site_dir());
         let link = watane_dist::Link::new(source.identity().unwrap(), &site.url, None).unwrap();
         app.confirm_own(Some(&link)).unwrap();
         app.fence_app_publication().unwrap();
         let package = watane_host::watane_pkg::pack(
-            &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/tests/fixtures/reading-list"), false
-        ).unwrap();
+            &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../dist/tests/fixtures/reading-list"),
+            false,
+        )
+        .unwrap();
         source.publish(package.into_bytes()).unwrap();
-        let head = watane_dist::Entry::decode(&std::fs::read(source.site_dir().join("head")).unwrap()).unwrap();
-        let granted = watane_dist::ChannelHead { seq: head.seq(), id: head.id() };
+        let head =
+            watane_dist::Entry::decode(&std::fs::read(source.site_dir().join("head")).unwrap())
+                .unwrap();
+        let granted = watane_dist::ChannelHead {
+            seq: head.seq(),
+            id: head.id(),
+        };
         sync_own_for_slot(&app, &site.url, Some(granted)).unwrap();
         assert_eq!(app.own().unwrap().head, Some(granted.seq));
         app.export(&app_home.path().join("return-export")).unwrap();
-        let missing = watane_dist::ChannelHead { seq: granted.seq + 1, id: granted.id };
+        let missing = watane_dist::ChannelHead {
+            seq: granted.seq + 1,
+            id: granted.id,
+        };
         assert!(sync_own_for_slot(&app, &site.url, Some(missing)).is_err());
     }
 }
@@ -991,7 +1056,7 @@ pub(crate) async fn channel_handoff_take(
         }
         let granted_head = granted_head
             .map(|h| {
-                Ok(watane_dist::ChannelHead {
+                Ok::<_, CmdError>(watane_dist::ChannelHead {
                     seq: h.seq,
                     id: h
                         .id
@@ -1007,6 +1072,7 @@ pub(crate) async fn channel_handoff_take(
             generation,
             granted_head,
         };
+        sync_own_for_slot(&dist, &writer.site, slot.granted_head)?;
         dist.grant_app_slot(slot)?;
         Ok(json!({"generation":generation}))
     })
@@ -1023,7 +1089,10 @@ pub(crate) async fn channel_handoff_return(
     let home = state.home.clone();
     blocking(move || {
         let config = crate::controller_state::read_config(&home)?.ok_or_else(|| CmdError::new("bad_input", "Controller not configured."))?;
+        let export = home.join("handoff").join("return-export");
+        std::fs::create_dir_all(&export)?;
         let closed = if let Some(closed) = dist.closed_app_slot()? {
+            dist.close_app_slot_with_export(&export)?;
             closed
         } else {
             let (_, writer) = watane_dist::read_controller_state(&config.controller_repo, &config.state_ref, &config.read_token)
@@ -1035,7 +1104,7 @@ pub(crate) async fn channel_handoff_return(
                 return Err(CmdError::new("bad_input", "Controller has no app slot."));
             };
             if holder != config.holder { return Err(CmdError::new("bad_input", "App holder differs.")); }
-            dist.close_app_slot()?;
+            dist.close_app_slot_with_export(&export)?;
             dist.closed_app_slot()?.ok_or_else(|| CmdError::new("dist", "App slot did not close."))?
         };
         if closed.slot.controller_repo != config.controller_repo || closed.slot.state_ref != config.state_ref
@@ -1047,9 +1116,6 @@ pub(crate) async fn channel_handoff_return(
             granted_head: handoff_head(closed.slot.granted_head),
             final_head: handoff_head(closed.final_head),
         }.sign(&seed).map_err(|_| CmdError::new("bad_input", "Handoff key is invalid."))?;
-        let export = home.join("handoff").join("return-export");
-        std::fs::create_dir_all(&export)?;
-        dist.export(&export)?;
         Ok(json!({"generation":closed.slot.generation,"export":export,"proof":handoff_proof_json(proof)}))
     }).await
 }

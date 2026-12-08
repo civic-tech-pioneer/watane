@@ -85,6 +85,7 @@ pub(crate) struct Proof {
 }
 
 impl Proof {
+    #[cfg(test)]
     pub(crate) fn verify(&self, handoff: &Handoff) -> bool {
         ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, self.public_key)
             .verify(&handoff.signing_bytes(), &self.signature)
@@ -145,6 +146,16 @@ pub(crate) fn load_or_create_seed(home: &Path) -> std::io::Result<[u8; 32]> {
     }
 }
 
+pub(crate) fn public_key_hex(seed: &[u8; 32]) -> Result<String, ring::error::KeyRejected> {
+    let key = Ed25519KeyPair::from_seed_unchecked(seed)?;
+    Ok(key
+        .public_key()
+        .as_ref()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
 fn field(out: &mut Vec<u8>, value: &[u8]) {
     out.extend_from_slice(&(value.len() as u32).to_be_bytes());
     out.extend_from_slice(value);
@@ -163,6 +174,31 @@ fn optional(out: &mut Vec<u8>, value: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn s428_enroll_wire_known_answer_matches_dist() {
+        // Generated independently from the canonical control-domain wire format.
+        let enroll = Handoff::Enroll {
+            controller: "me/controller".into(),
+            channel: "abc".into(),
+            state_revision: None,
+            head: None,
+        };
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        assert_eq!(
+            hex(&enroll.signing_bytes()),
+            "776174616e652f6368616e6e656c2d68616e646f66662f310000000006656e726f6c6c0000000d6d652f636f6e74726f6c6c6572000000036162630000"
+        );
+        let proof = enroll.sign(&[7; 32]).unwrap();
+        assert_eq!(
+            hex(&proof.public_key),
+            "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+        );
+        assert_eq!(
+            hex(&proof.signature),
+            "60b49513620f53ef8fa56727fc79c11f9cd1214fdb6d4cda6f0723ffc30f90ffd24b27d9f70d76df5145caae6783c2f94734db0a36b34cafa8f58587e2d5ae08"
+        );
+    }
 
     #[test]
     fn proof_binds_revision_kind_and_generation() {
