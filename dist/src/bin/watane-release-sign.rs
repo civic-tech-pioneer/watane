@@ -40,6 +40,9 @@ impl ReleasePreflight for LivePreflight {
         if wanted.len() != self.pins.len() {
             return Err(SignError::Preflight("provider pin count differs".into()));
         }
+        if self.pins.is_empty() {
+            return Ok(());
+        }
         let home = tempfile::tempdir().map_err(|e| SignError::Preflight(e.to_string()))?;
         let dist = Dist::open_keyless(home.path(), Options::default())
             .map_err(|e| SignError::Preflight(e.to_string()))?;
