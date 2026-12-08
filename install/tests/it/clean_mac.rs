@@ -179,7 +179,7 @@ fn missing_release_build(root: &Path) -> Option<String> {
         if !is_executable_file(&path) {
             return skip(
                 &path,
-                "cargo build --release -p watane-host -p watane-dev -p watane-node",
+                "cargo build --release -p watane-host -p watane-dev -p watane-node -p watane-dist",
             );
         }
     }
@@ -195,7 +195,7 @@ fn ac3_missing_release_build_is_named_and_a_full_one_is_not() {
     let temp = tempfile::tempdir().expect("temp");
     let release = temp.path().join("target/release");
     fs::create_dir_all(&release).expect("release dir");
-    let build = "cargo build --release -p watane-host -p watane-dev -p watane-node";
+    let build = "cargo build --release -p watane-host -p watane-dev -p watane-node -p watane-dist";
     let tauri = "cargo tauri build (install/TECHNICAL.md 7.3)";
     let line = |path: std::path::PathBuf, command: &str| {
         Some(format!(

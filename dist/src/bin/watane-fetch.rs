@@ -19,6 +19,15 @@ fn run() -> Result<(), (u8, String)> {
     let mut require_live = false;
     while let Some(flag) = args.next() {
         let value = match flag.as_str() {
+            "--help" => {
+                if args.next().is_some() {
+                    return Err((2, "--help takes no arguments".into()));
+                }
+                println!(
+                    "usage: watane-fetch --cache <directory> --reference <release> --link <channel-link> --entry <id> --package <id> [--offline|--require-live]"
+                );
+                return Ok(());
+            }
             "--version"
                 if cache.is_none()
                     && reference.is_none()
