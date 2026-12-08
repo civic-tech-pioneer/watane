@@ -940,5 +940,44 @@ mod tests {
         refused(&with(|v| v["providers"] = json!(many)), "more than 32");
         let big = with(|v| v["direct"] = json!(["x".repeat(130 * 1024)]));
         refused(&big, "larger than 128 KiB");
+        refused(
+            &with(|v| v["direct"] = json!([format!("{KEY}/a@0.1.0"), format!("{KEY}/a@0.1.0")])),
+            "`direct` is not sorted",
+        );
+    }
+
+    #[test]
+    fn write_lock_is_sorted_indented_json_that_reads_back() {
+        let t = tempfile::tempdir().unwrap();
+        let mut lock: Lock = serde_json::from_value(good()).unwrap();
+        lock.providers.reverse();
+        write_lock(t.path(), &lock).unwrap();
+        let text = fs::read_to_string(t.path().join(LOCK)).unwrap();
+        let (a, b) = (record(KEY, "a"), record(KEY, "b"));
+        let expected = format!(
+            "{{\n  \"format\": 1,\n  \"watane\": {{\n    \"version\": \"0.1.5\",\n    \"host_wit_sha256\": \"{c}\"\n  }},\n  \"direct\": [\n    \"{KEY}/a@0.1.0\"\n  ],\n  \"providers\": [\n{}{}  ]\n}}\n",
+            entry(&a, ","),
+            entry(&b, ""),
+            c = "c".repeat(64),
+        );
+        assert_eq!(text, expected);
+        assert_eq!(read_lock(t.path()).unwrap().unwrap(), {
+            lock.providers.reverse();
+            lock
+        });
+        assert_eq!(
+            fs::read_dir(t.path()).unwrap().count(),
+            1,
+            "no temporary file stays"
+        );
+    }
+    fn entry(record: &Value, comma: &str) -> String {
+        format!(
+            "    {{\n      \"release\": \"{}\",\n      \"base\": \"{}\",\n      \"entry\": \"{}\",\n      \"package\": \"{}\"\n    }}{comma}\n",
+            record["release"].as_str().unwrap(),
+            record["base"].as_str().unwrap(),
+            record["entry"].as_str().unwrap(),
+            record["package"].as_str().unwrap(),
+        )
     }
 }

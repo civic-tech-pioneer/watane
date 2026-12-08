@@ -25,14 +25,33 @@ fn options() -> Options {
     }
 }
 
-/// The real helper, built once per run.
+/// The real helper, built once per run. The features of this test build and none of the
+/// variables cargo sets for a test (a build script of `ring` reruns on them) keep the shared
+/// crates fresh: building the helper rebuilds nothing that the next `cargo test` rebuilds back.
 fn helper() -> &'static Path {
     static HELPER: OnceLock<PathBuf> = OnceLock::new();
     HELPER.get_or_init(|| {
-        let status = std::process::Command::new(env!("CARGO"))
+        let mut build = std::process::Command::new(env!("CARGO"));
+        build
             .args(["build", "-p", "watane-dist", "--bin", "watane-fetch"])
-            .status()
-            .unwrap();
+            .args(["-p", "watane-dev", "--test", "it"]);
+        for (name, _) in std::env::vars_os() {
+            let name = name.to_string_lossy();
+            if [
+                "CARGO_PKG_",
+                "CARGO_MANIFEST_",
+                "CARGO_CRATE_",
+                "CARGO_BIN_",
+                "CARGO_PRIMARY_",
+            ]
+            .iter()
+            .any(|p| name.starts_with(p))
+                || name == "CARGO_TARGET_TMPDIR"
+            {
+                build.env_remove(&*name);
+            }
+        }
+        let status = build.status().unwrap();
         assert!(status.success());
         let dev = PathBuf::from(crate::binary_path("CARGO_BIN_EXE_watane-dev"));
         let path = dev.with_file_name("watane-fetch");
@@ -314,9 +333,6 @@ fn script(dir: &Path, name: &str, body: &str) -> (PathBuf, PathBuf) {
     fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
     (path, log)
 }
-fn no_helper_call(p: &Project) {
-    assert_eq!(p.count(), 0);
-}
 
 /// One simple project: `caller` imports the `reading-list` release 0.1.0.
 fn simple() -> Project {
@@ -329,6 +345,9 @@ fn simple() -> Project {
 #[test]
 fn ac2_platform_pin_is_checked_before_any_helper_call() {
     let p = simple();
+    // A warm cache does not skip the check.
+    p.warm(0);
+    let before = p.count();
     let missing = p.dir.join("no-such-helper");
     let mut lock = p.lock(&[0], &[0]);
     lock["watane"]["version"] = json!("0.0.1");
@@ -361,7 +380,7 @@ fn ac2_platform_pin_is_checked_before_any_helper_call() {
         message.contains(&host_wit_digest()) && message.contains(&"0".repeat(64)),
         "{message}"
     );
-    no_helper_call(&p);
+    assert_eq!(p.count(), before);
 }
 
 #[test]
@@ -390,7 +409,7 @@ fn ac3_cold_cache_names_the_first_missing_provider() {
             )
         );
     }
-    no_helper_call(&p);
+    assert_eq!(p.count(), 0, "no request reached the site");
 }
 
 #[test]
@@ -715,4 +734,72 @@ fn publish_push_is_refused_for_a_managed_project() {
     let p = simple();
     let (status, v) = p.run(&["publish", "--push", "--json"], None);
     assert_eq!((status, code(&v)), (2, "usage.args"), "{v}");
+}
+
+/// A fake app home (`fake-watane`), killed on drop.
+#[cfg(feature = "fake-host")]
+struct App(std::process::Child);
+#[cfg(feature = "fake-host")]
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+#[cfg(feature = "fake-host")]
+fn app(home: &Path) -> App {
+    use std::io::BufRead;
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_fake-watane"))
+        .arg("--home")
+        .arg(home)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    App(child)
+}
+
+#[cfg(feature = "fake-host")]
+#[test]
+fn ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent() {
+    let p = simple();
+    p.warm(0);
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path().canonicalize().unwrap();
+    let _app = app(&home);
+    let at_home = ["--home", home.to_str().unwrap()];
+    // The app's consent still decides both.
+    fs::write(home.join("fake.json"), r#"{"answer":"decline"}"#).unwrap();
+    for command in ["publish", "install"] {
+        let (status, v) = p.run(&[&[command, "--json"][..], &at_home].concat(), None);
+        assert_eq!((status, code(&v)), (4, "host.declined"), "{command}: {v}");
+    }
+    fs::remove_file(home.join("fake.json")).unwrap();
+    // publish packs the stage: the generated deps.json and provider WIT, never the lock.
+    let (status, v) = p.run(&[&["publish", "--json"][..], &at_home].concat(), None);
+    assert_eq!(status, 0, "{v}");
+    assert_eq!(v["dir"], p.dir.to_str().unwrap());
+    let sent = watane_pkg::Package::from_bytes(fs::read(home.join("requests/3-publish")).unwrap())
+        .unwrap();
+    let deps: Value = serde_json::from_slice(sent.file("deps.json").unwrap()).unwrap();
+    assert_eq!(deps, json!({"mods:reading-list": p.key}));
+    assert!(sent.file("wit/deps/reading-list/world.wit").is_some());
+    assert!(sent.file("watane.lock").is_none());
+    assert!(
+        !p.dir.join("deps.json").exists(),
+        "the maker's folder is unchanged"
+    );
+    // install sends the stage folder.
+    let (status, v) = p.run(&[&["install", "--json"][..], &at_home].concat(), None);
+    assert_eq!(status, 0, "{v}");
+    let body: Value =
+        serde_json::from_slice(&fs::read(home.join("requests/4-install")).unwrap()).unwrap();
+    let folder = body["folders"][0].as_str().unwrap();
+    assert!(
+        Path::new(folder).starts_with(p.cache.join("stages")),
+        "{body}"
+    );
 }
