@@ -686,7 +686,10 @@ fn ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_projec
         p.dir.join("wit/deps/shared/shared.wit").is_file(),
         "project-owned non-mod WIT stays"
     );
-    assert!(!p.dir.join("wit/deps/stale").exists());
+    assert!(
+        p.dir.join("wit/deps/stale/world.wit").is_file(),
+        "dev never recorded it, so it is the maker's and stays"
+    );
     let ignore = fs::read_to_string(p.dir.join(".gitignore")).unwrap();
     for line in [
         "/deps.json",
@@ -1144,7 +1147,10 @@ fn fix3_ac1_a_commented_package_line_does_not_make_a_project_folder_generated() 
     assert_eq!(fs::read_to_string(docs.join("README.md")).unwrap(), "mine");
     assert_eq!(fs::read_to_string(note.join("note.wit")).unwrap(), text);
     assert!(stage_of(&p).join("wit/deps/note/note.wit").is_file());
-    assert!(!hidden.exists(), "a header behind a comment is generated");
+    assert!(
+        hidden.join("world.wit").is_file(),
+        "dev never recorded it, so it stays"
+    );
 }
 
 #[test]
@@ -1296,4 +1302,83 @@ fn adv_s427_sync_deletes_a_maker_wit_file_in_a_generated_package() {
         Some(mine),
         "sync removed a maker .wit file it did not generate: status {status}, {v}"
     );
+}
+
+#[test]
+fn fix5_ac3a_a_recorded_generated_file_edited_by_the_maker_is_refused_and_kept() {
+    let p = simple();
+    p.warm(0);
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    let record: Value =
+        serde_json::from_slice(&fs::read(p.dir.join(".watane-dev.json")).unwrap()).unwrap();
+    let host = fs::read(p.dir.join("wit/deps/watane-host/host.wit")).unwrap();
+    assert_eq!(
+        record["generated_view"]["wit/deps/watane-host/host.wit"],
+        format!("{:x}", Sha256::digest(&host))
+    );
+    assert!(
+        record["generated_view"]["deps.json"].is_string(),
+        "{record}"
+    );
+    let edited = p.dir.join("wit/deps/reading-list/world.wit");
+    fs::write(&edited, "// my edit\n").unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_ne!(status, 0, "{v}");
+    assert_eq!(code(&v), "deps.lock_invalid", "{v}");
+    assert!(
+        v.to_string()
+            .contains("wit/deps/reading-list holds world.wit"),
+        "{v}"
+    );
+    assert_eq!(fs::read_to_string(&edited).unwrap(), "// my edit\n");
+}
+
+#[test]
+fn fix5_ac3b_an_unlocked_mods_folder_dev_never_recorded_is_kept() {
+    let p = simple();
+    p.warm(0);
+    let mine = p.dir.join("wit/deps/other");
+    fs::create_dir_all(&mine).unwrap();
+    let text = "package mods:other@0.1.0;\nworld other {}\n";
+    fs::write(mine.join("world.wit"), text).unwrap();
+    for _ in 0..2 {
+        let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+        assert_eq!(status, 0, "{v}");
+        assert_eq!(fs::read_to_string(mine.join("world.wit")).unwrap(), text);
+    }
+}
+
+#[test]
+fn fix5_ac3c_a_slot_name_differing_only_by_case_is_refused_in_sync_and_a_stage() {
+    let p = simple();
+    p.warm(0);
+    for name in ["Reading-List", "Watane-Host"] {
+        let folder = p.dir.join("wit/deps").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+        assert_ne!(status, 0, "{v}");
+        assert_eq!(code(&v), "deps.lock_invalid", "{v}");
+        assert!(v.to_string().contains(&format!("wit/deps/{name}")), "{v}");
+        let (_, v) = p.run(&["check", "--json"], None);
+        assert_eq!(code(&v), "deps.lock_invalid", "{v}");
+        assert!(v.to_string().contains(&format!("wit/deps/{name}")), "{v}");
+        assert!(!p.dir.join("deps.json").exists());
+        fs::remove_dir_all(&folder).unwrap();
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn fix5_ac3d_a_hard_linked_deps_json_is_replaced_never_written_through() {
+    let p = simple();
+    p.warm(0);
+    let outside = p.dir.join("..").join("outside.json");
+    fs::write(&outside, "precious").unwrap();
+    fs::hard_link(&outside, p.dir.join("deps.json")).unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{v}");
+    assert_eq!(fs::read_to_string(&outside).unwrap(), "precious");
+    let deps: Value = serde_json::from_slice(&fs::read(p.dir.join("deps.json")).unwrap()).unwrap();
+    assert_eq!(deps, json!({"mods:reading-list": p.key}));
 }

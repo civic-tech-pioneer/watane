@@ -24,6 +24,9 @@ pub(crate) struct Local {
     pub local_providers: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub release_providers: BTreeMap<String, crate::build_on::ReleaseProvider>,
+    /// The files `deps sync` wrote into the project view: relative path -> SHA-256 hex (10.3.1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub generated_view: BTreeMap<String, String>,
 }
 pub(crate) fn read_config(dir: &Path) -> Result<Local, Problem> {
     let file = dir.join(".watane-dev.json");
@@ -39,7 +42,10 @@ pub fn read_local(dir: &Path) -> Result<BTreeMap<String, String>, Problem> {
 }
 pub(crate) fn write_config(dir: &Path, config: &Local) -> Result<(), Problem> {
     let text = serde_json::to_string_pretty(config).map_err(Problem::internal)?;
-    fs::write(dir.join(".watane-dev.json"), format!("{text}\n")).map_err(Problem::internal)
+    crate::pins::write_atomic(
+        &dir.join(".watane-dev.json"),
+        format!("{text}\n").as_bytes(),
+    )
 }
 fn missing(slug: &str, user: &Path) -> Problem {
     Problem::new(

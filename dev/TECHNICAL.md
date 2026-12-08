@@ -785,9 +785,16 @@ The cache folder (dev creates and canonicalizes it):
   },
   "release_providers": {
     "tags": {"release": "<key>/tags@0.2.0", "package": "<64 hex>", "link": null}
+  },
+  "generated_view": {
+    "deps.json": "<64 lowercase hex>",
+    "wit/deps/watane-host/host.wit": "<64 lowercase hex>"
   }
 }
 ```
+`generated_view` is written by `deps sync` of a release-managed project (10.3.1): each file it
+wrote into the project view and the SHA-256 of its bytes, sorted by path. Dev replaces or removes a
+file there only when its bytes still hash to the record.
 
 Keys are slugs; `local_providers` values are paths relative to the mod
 folder, with `/`. `release_providers` (step 5, default `{}`) names the
@@ -2019,17 +2026,13 @@ final newline, through a temporary file and a rename.
 `stage(dir, lock, prepared, env)` makes `<cache>/stages/<h16>/` (3), under its lock, new on every
 run: a copy of the maker's mod (every file but `.git`, `logic/target`, `watane.lock` and
 `.watane-dev.json`; a symbolic link is `mod.symlink`) except the generated slots, which are
-never taken from the project: `deps.json` and the replaceable folders below. Dev removes a folder
-only when everything in it is what dev would generate. A `wit/deps/<E>` (`E` a locked slug or any
-slot whose WIT declares `mods:<E>`) or `wit/deps/watane-host` is replaceable when it is empty, or
-holds only regular `.wit` files (no other file, subfolder or link) whose package, parsed by pkg
-(`wit_package_name`, never a line prefix, so a comment decides nothing), is `mods:<E>` or
-`watane:host` respectively. Any other content at a locked slug or at `watane-host` (a maker file
-such as `NOTES.md`, a subfolder, a link, another package) is `deps.lock_invalid` naming the folder
-and the offending entry or package, before any write, and is kept; a stage applies the same rule to
-decide what to skip. An unparseable locked-slug folder, and any `wit/deps/<E>` whose WIT files do
-not parse as one package, are refused by `deps sync` before any write, naming `wit/deps/<E>`; a
-stage skips an unparseable locked-slug folder as a stale view and never deletes it. Other
+never taken from the project: `deps.json`, `wit/deps/watane-host` and `wit/deps/<slug>` for each locked slug. A
+stage writes nothing in the project; it refuses (`deps.lock_invalid` naming the entry) a generated
+folder that holds a subfolder not on the way to a generated file, a link or a non-regular file. A
+`wit/deps/<E>` that equals a generated slot name ignoring ASCII case but not exactly (`Reading-List`
+for `reading-list`) is `deps.lock_invalid` naming it, in `deps sync` and in a stage, since a
+case-insensitive file system would merge the two. `deps sync` also refuses a maker folder of
+`wit/deps` whose WIT does not parse as one package; it never removes one. Every other
 project-owned `wit/deps/*` is copied. The lock file `<cache>/stages/<h16>.lock` is created when
 absent, never truncated, and a link at that path is `internal` naming it: it is never followed. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
 every locked provider, each with `folder` set to its unpacked `<h16>.providers/<id>/`, so `deps::local_order` and the preview find the verified folders) and calls
@@ -2053,9 +2056,22 @@ the preview key use the stage path, which is the same for every run. A project w
 yet). `install` and `publish` pack the stage and keep the consent and home checks of 9.6 and 9.7.
 
 `deps sync [--offline]` runs `prepare` with the given `offline` (no `--offline` argument to the
-helper otherwise), makes the stage, and writes the project view: it replaces `deps.json` and the
-generated `wit/deps/` slots of the project with those of the stage, keeps project-owned non-mod
-entries, and adds `/deps.json`, `/wit/deps/watane-host/` and `/wit/deps/<slug>/` for each written
+helper otherwise), makes the stage, and writes the project view: `deps.json` and each file of
+`wit/deps/watane-host/` and `wit/deps/<slug>/` (`<slug>` each locked slug), and records each in
+`.watane-dev.json` as `generated_view` (a sorted map of relative path to the lowercase SHA-256 hex
+of the bytes written). Dev removes or replaces in the project only what it can prove it wrote,
+never by guessing from content: before any write, for every path of the new view and every path of
+the old record, a file present is replaced or removed only when its bytes hash to the recorded
+digest or equal the bytes about to be written. Any other entry (an unrecorded or changed file, a
+subfolder, a link, a non-regular file) inside a folder the view writes is `deps.lock_invalid`
+naming `wit/deps/<E> holds <entry>`, nothing is removed, and the fix says to move it (a maker
+migrating from tracked copies removes them first). With no record (a first sync, or the record
+cleared) the same rule applies, so existing files must equal the bytes to be written. A folder is
+removed only when it is empty after the recorded files are removed. A file in no generated folder
+is never touched, including a `wit/deps/<E>` declaring `mods:<E>` that is not locked. `deps.json`
+is dev's whole file: it is replaced without comparison. `deps.json`, `.watane-dev.json` and
+`.gitignore` are written by a temp file and a rename, never through an existing link or hard
+link. It adds `/deps.json`, `/wit/deps/watane-host/` and `/wit/deps/<slug>/` for each written
 slot to `.gitignore` when a line is absent. Its result is 2.4's, with `changes: null` and
 `channels[].freshness` from the helper's `freshness` (`current` is `current`, `cached` is
 `unavailable`, `offline` is `offline`) and `head` from its `head`. A project with no `watane.lock`
@@ -2776,7 +2792,7 @@ stop before compilation need no warmed cache. No product code changes.
 
 ### 15.2 Scenario proofs (`tests/` unless qualified)
 
-S427 proofs (`pins::` in `src/pins.rs` and `tests/it/pins.rs`, 10.3.1): `pins::tests::ac1_the_lock_format_is_accepted_and_each_violation_names_its_cause`; `ac2_platform_pin_is_checked_before_any_helper_call`; `ac3_cold_cache_names_the_first_missing_provider`; `ac4_warm_cache_syncs_checks_and_tests_with_no_request` (the real `watane-fetch`, offline, against a cache filled with `watane_dist`'s `fetch_exact`); `ac5_a_newer_upstream_release_never_changes_the_staged_bytes`; `ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin`; `ac7_helper_results_map_to_codes_and_the_helper_is_always_called` and `ac7_package_bytes_are_rechecked_against_the_locked_id` (fake helper scripts); `ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_project`; `ac9_problems_name_the_makers_files` and `ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent` (`fake-watane`); `pins::tests::write_lock_is_sorted_indented_json_that_reads_back`; `ac10_a_project_without_a_lock_never_calls_the_helper`; `publish_push_is_refused_for_a_managed_project`; `serve_stop_of_a_managed_project_stops_the_preview_of_its_stage`.
+S427 proofs (`pins::` in `src/pins.rs` and `tests/it/pins.rs`, 10.3.1): `pins::tests::ac1_the_lock_format_is_accepted_and_each_violation_names_its_cause`; `ac2_platform_pin_is_checked_before_any_helper_call`; `ac3_cold_cache_names_the_first_missing_provider`; `ac4_warm_cache_syncs_checks_and_tests_with_no_request` (the real `watane-fetch`, offline, against a cache filled with `watane_dist`'s `fetch_exact`); `ac5_a_newer_upstream_release_never_changes_the_staged_bytes`; `ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin`; `ac7_helper_results_map_to_codes_and_the_helper_is_always_called` and `ac7_package_bytes_are_rechecked_against_the_locked_id` (fake helper scripts); `ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_project`; `ac9_problems_name_the_makers_files` and `ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent` (`fake-watane`); `pins::tests::write_lock_is_sorted_indented_json_that_reads_back`; `ac10_a_project_without_a_lock_never_calls_the_helper`; `publish_push_is_refused_for_a_managed_project`; `serve_stop_of_a_managed_project_stops_the_preview_of_its_stage`; `fix5_ac3a_...` to `fix5_ac3d_...` (the recorded view, a kept unlocked folder, case-only slot names, a hard-linked `deps.json`).
 
 S427-3 proofs (`deps update --watane`): `update_ac1_moves_the_platform_pin_and_nothing_else`, `update_ac2_another_version_is_a_setup_block_and_no_write` and `pins::tests::update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument`, `pins::tests::update_ac3_declarations_cover_every_interface_of_the_host_wit`, `update_ac3_a_verified_old_host_wit_gives_a_declaration_diff`, `update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations`, `update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op`, `pins::tests::update_ac6_a_failed_write_leaves_the_old_lock`, `update_ac7_sync_offline_and_test_pass_after_the_update`.
 

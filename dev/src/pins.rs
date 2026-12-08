@@ -775,103 +775,53 @@ pub(crate) fn stage_path(env: &Env, dir: &Path) -> PathBuf {
     env.cache.join("stages").join(&hash[..16])
 }
 
-// What dev may do with a project path it would write (10.3.1): replace it, skip it as a stale view,
-// or leave it to the maker.
-#[derive(PartialEq)]
-enum Slot {
-    Replace,
-    Stale,
-    Maker,
+/// The folders of `wit/deps` that dev generates: `watane-host` and each locked slug.
+fn slots(lock: &Lock) -> Vec<String> {
+    let mut all = vec!["watane-host".to_string()];
+    all.extend(lock.providers.iter().map(|r| r.release.slug.to_string()));
+    all
 }
 
-// Decides by content, never by a line of text: a folder at a path dev would write (`watane-host`
-// or a locked slug) is replaceable only when it is empty or holds only regular `.wit` files whose
-// parsed package is the one dev generates there (`watane:host`, `mods:<slot>`). Any other content
-// there is refused, naming the folder and the entry. An unparseable folder at a locked slug is a
-// stale view: a stage skips it, `check_slots` refuses it before `deps sync` writes.
-fn classify(root: &Path, relative: &str, lock: &Lock) -> Result<Slot, Problem> {
-    if relative == "deps.json" {
-        return Ok(Slot::Replace);
-    }
-    let Some(slot) = relative
-        .strip_prefix("wit/deps/")
-        .filter(|slot| !slot.contains('/'))
-    else {
-        return Ok(Slot::Maker);
-    };
-    let (expected, locked) = if slot == "watane-host" {
-        ("watane:host".to_string(), true)
-    } else {
-        (
-            format!("mods:{slot}"),
-            lock.providers
-                .iter()
-                .any(|r| r.release.slug.as_str() == slot),
-        )
-    };
-    let path = root.join(relative);
-    let mut empty = true;
-    let offending = if fs::symlink_metadata(&path)
-        .map_err(Problem::internal)?
-        .is_dir()
-    {
-        let mut others = BTreeSet::new();
-        for entry in fs::read_dir(&path).map_err(Problem::internal)? {
-            let entry = entry.map_err(Problem::internal)?;
-            empty = false;
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if !(name.ends_with(".wit") && entry.file_type().map_err(Problem::internal)?.is_file())
-            {
-                others.insert(name);
-            }
-        }
-        others.pop_first()
-    } else {
-        empty = false;
-        Some(slot.to_string())
-    };
-    if empty {
-        return Ok(Slot::Replace);
-    }
-    let package = watane_pkg::wit_package_name(root, relative);
-    if offending.is_none() && package.as_deref() == Some(expected.as_str()) {
-        return Ok(Slot::Replace);
-    }
-    if !locked {
-        return Ok(Slot::Maker);
-    }
-    match (offending, package) {
-        (None, None) => Ok(Slot::Stale),
-        (Some(entry), _) => Err(invalid(
-            root,
-            format!(
-                "{relative} holds {entry}, which dev did not generate; dev replaces that folder only when it holds just the .wit files of {expected}; move it out of wit/deps"
-            ),
-        )),
-        (None, Some(found)) => Err(invalid(
-            root,
-            format!(
-                "{relative} is the maker's folder ({found}), not the package {expected} that dev generates there; move or rename it"
-            ),
-        )),
-    }
-}
-
-/// Refuses, before `deps sync` writes anything, a project folder that dev would remove or replace
-/// although it did not generate it, and WIT that does not parse.
-fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
+/// Refuses a `wit/deps/<E>` that equals a generated slot name only ignoring ASCII case: a
+/// case-insensitive file system would merge the two (10.3.1).
+fn check_case(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     let Ok(entries) = fs::read_dir(dir.join("wit/deps")) else {
         return Ok(());
     };
+    let slots = slots(lock);
     for entry in entries {
         let name = entry.map_err(Problem::internal)?.file_name();
-        let relative = format!("wit/deps/{}", name.to_string_lossy());
-        let path = dir.join(&relative);
-        let kind = classify(dir, &relative, lock)?;
-        // A stale view (only unparseable `.wit` files) is refused here too.
-        if kind != Slot::Replace
+        let name = name.to_string_lossy();
+        if let Some(slot) = slots
+            .iter()
+            .find(|s| s.eq_ignore_ascii_case(&name) && **s != *name)
+        {
+            return Err(invalid(
+                dir,
+                format!(
+                    "wit/deps/{name} differs only by case from the generated wit/deps/{slot}; rename or remove it"
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Refuses, before `deps sync` writes anything, a maker folder of `wit/deps` whose WIT does not
+/// parse as one package. It decides nothing about removal: dev never touches such a folder.
+fn check_parse(dir: &Path, lock: &Lock) -> Result<(), Problem> {
+    let Ok(entries) = fs::read_dir(dir.join("wit/deps")) else {
+        return Ok(());
+    };
+    let slots = slots(lock);
+    for entry in entries {
+        let name = entry.map_err(Problem::internal)?.file_name();
+        let name = name.to_string_lossy();
+        let relative = format!("wit/deps/{name}");
+        if !slots.iter().any(|s| *s == *name)
+            && fs::symlink_metadata(dir.join(&relative)).is_ok_and(|m| m.is_dir())
             && watane_pkg::wit_package_name(dir, &relative).is_none()
-            && !wit_files(&path)?.is_empty()
+            && !wit_files(&dir.join(&relative))?.is_empty()
         {
             return Err(invalid(
                 dir,
@@ -884,12 +834,41 @@ fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     Ok(())
 }
 
+/// Writes `bytes` to `path` through a temp file and a rename: an existing link or hard link at
+/// `path` is replaced, never written through.
+pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Problem> {
+    use std::io::Write;
+    let name = path.file_name().expect("a file path").to_string_lossy();
+    let temp = path.with_file_name(format!(".{name}.watane-tmp"));
+    remove_file_if_present(&temp)?;
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temp)
+        .map_err(Problem::internal)?;
+    file.write_all(bytes).map_err(Problem::internal)?;
+    drop(file);
+    fs::rename(&temp, path).map_err(Problem::internal)
+}
+
+fn remove_file_if_present(path: &Path) -> Result<(), Problem> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Problem::internal(e)),
+        _ => Ok(()),
+    }
+}
+
+fn digest(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
 fn copy_project(root: &Path, relative: &str, to: &Path, lock: &Lock) -> Result<(), Problem> {
     let from = if relative.is_empty() {
         root.to_path_buf()
     } else {
         root.join(relative)
     };
+    let slots = slots(lock);
     for entry in fs::read_dir(&from).map_err(Problem::internal)? {
         let entry = entry.map_err(Problem::internal)?;
         let name = entry.file_name().to_string_lossy().into_owned();
@@ -906,10 +885,13 @@ fn copy_project(root: &Path, relative: &str, to: &Path, lock: &Lock) -> Result<(
                     .fix("Replace it with a file"),
             );
         }
+        // The generated slots are never taken from the project.
         let skipped = matches!(
             path.as_str(),
-            ".git" | "logic/target" | "watane.lock" | ".watane-dev.json"
-        ) || classify(root, &path, lock)? != Slot::Maker;
+            ".git" | "logic/target" | "watane.lock" | ".watane-dev.json" | "deps.json"
+        ) || path
+            .strip_prefix("wit/deps/")
+            .is_some_and(|slot| slots.iter().any(|s| s == slot));
         if skipped {
             continue;
         }
@@ -987,6 +969,7 @@ pub(crate) fn stage(
     prepared: &Prepared,
     env: &Env,
 ) -> Result<Staged, Problem> {
+    check_case(dir, lock)?;
     let path = stage_path(env, dir);
     remove_if_present(&path)?;
     fs::create_dir_all(&path).map_err(Problem::internal)?;
@@ -1023,39 +1006,196 @@ pub(crate) fn stage(
     watane_pkg::materialize_inputs(&path, &direct, &all, watane_host::HOST_WIT)
         .map_err(|e| crate::check::mod_problems(e).remove(0))?;
     direct_matches_world(dir, lock, &path)?;
+    plan(dir, lock, &path, false)?;
     Ok(Staged {
         path,
         _lock: prepared.held.try_clone().map_err(Problem::internal)?,
     })
 }
 
-/// Replaces the generated paths of the project with those of its stage, and adds them to
-/// `.gitignore` (AC8).
-pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(), Problem> {
-    let stage = &staged.path;
-    let deps = dir.join("wit/deps");
-    if deps.is_dir() {
-        for entry in fs::read_dir(&deps).map_err(Problem::internal)? {
-            let name = entry.map_err(Problem::internal)?.file_name();
-            let relative = format!("wit/deps/{}", name.to_string_lossy());
-            if classify(dir, &relative, lock)? == Slot::Replace {
-                fs::remove_dir_all(dir.join(&relative)).map_err(Problem::internal)?;
+/// The files of a folder of the stage, relative to `base`, with their bytes.
+fn read_tree(
+    base: &Path,
+    relative: &str,
+    into: &mut BTreeMap<String, Vec<u8>>,
+) -> Result<(), Problem> {
+    let Ok(entries) = fs::read_dir(base.join(relative)) else {
+        return Ok(());
+    };
+    for entry in entries {
+        let entry = entry.map_err(Problem::internal)?;
+        let path = format!("{relative}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type().map_err(Problem::internal)?.is_dir() {
+            read_tree(base, &path, into)?;
+        } else {
+            into.insert(path, fs::read(entry.path()).map_err(Problem::internal)?);
+        }
+    }
+    Ok(())
+}
+
+/// Checks that everything in the project folder `relative` is a file dev wrote (its bytes hash to
+/// the record, or equal the bytes about to be written) or a folder on the way to one; collects the
+/// files and the folders found. Anything else is refused naming it.
+fn check_folder(
+    dir: &Path,
+    slot: &str,
+    relative: &str,
+    old: &BTreeMap<String, String>,
+    new: &BTreeMap<String, Vec<u8>>,
+    strict: bool,
+    found: &mut (Vec<String>, Vec<String>),
+) -> Result<(), Problem> {
+    let refuse = |entry: &str| {
+        invalid(
+            dir,
+            format!(
+                "{slot} holds {entry}, which dev did not write (or that was changed since); dev replaces only the files it recorded in .watane-dev.json; move or remove it (a maker migrating from tracked copies removes them first)"
+            ),
+        )
+    };
+    let shown = |path: &str| {
+        path.strip_prefix(&format!("{slot}/"))
+            .unwrap_or(path)
+            .to_string()
+    };
+    let mut names = Vec::new();
+    for entry in fs::read_dir(dir.join(relative)).map_err(Problem::internal)? {
+        names.push(entry.map_err(Problem::internal)?.file_name());
+    }
+    names.sort();
+    let mut dirs = Vec::new();
+    for name in names {
+        let path = format!("{relative}/{}", name.to_string_lossy());
+        let kind = fs::symlink_metadata(dir.join(&path))
+            .map_err(Problem::internal)?
+            .file_type();
+        if kind.is_dir() {
+            let on_the_way = old
+                .keys()
+                .map(String::as_str)
+                .chain(new.keys().map(String::as_str))
+                .any(|f| f.starts_with(&format!("{path}/")));
+            if !on_the_way {
+                return Err(refuse(&shown(&path)));
             }
+            dirs.push(path);
+        } else if kind.is_file() {
+            let bytes = fs::read(dir.join(&path)).map_err(Problem::internal)?;
+            let recorded = old.get(&path).is_some_and(|d| *d == digest(&bytes));
+            if strict && !recorded && new.get(&path) != Some(&bytes) {
+                return Err(refuse(&shown(&path)));
+            }
+            found.0.push(path);
+        } else {
+            return Err(refuse(&shown(&path)));
         }
     }
+    for path in dirs {
+        check_folder(dir, slot, &path, old, new, strict, found)?;
+        found.1.push(path);
+    }
+    Ok(())
+}
+
+/// What a view write will do: the files of the new view, the record it replaces, and the files
+/// and folders now in the project that dev may replace.
+struct Plan {
+    config: crate::deps::Local,
+    new: BTreeMap<String, Vec<u8>>,
+    folders: BTreeSet<String>,
+    found: (Vec<String>, Vec<String>),
+}
+
+/// Checks the project against the view of `stage` (10.3.1). `strict` also compares each file with
+/// the record and the bytes to be written (`deps sync`); a stage, which writes nothing, refuses
+/// only what is not a regular file or a folder on the way to one.
+fn plan(dir: &Path, lock: &Lock, stage: &Path, strict: bool) -> Result<Plan, Problem> {
+    let slots = slots(lock);
+    let mut new = BTreeMap::new();
+    for slot in &slots {
+        read_tree(stage, &format!("wit/deps/{slot}"), &mut new)?;
+    }
+    let config = crate::deps::read_config(dir)?;
+    let old = &config.generated_view;
+    let mut folders: BTreeSet<String> = slots.iter().map(|s| format!("wit/deps/{s}")).collect();
+    folders.extend(old.keys().filter_map(|path| {
+        let slot = path.strip_prefix("wit/deps/")?.split('/').next()?;
+        Some(format!("wit/deps/{slot}"))
+    }));
+    let mut found = (Vec::new(), Vec::new());
+    for folder in &folders {
+        match fs::symlink_metadata(dir.join(folder)) {
+            Ok(m) if m.is_dir() => {
+                check_folder(dir, folder, folder, old, &new, strict, &mut found)?;
+            }
+            Ok(_) => {
+                return Err(invalid(
+                    dir,
+                    format!("{folder} is not a folder; dev writes generated files there; move it"),
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(Problem::internal(e)),
+        }
+    }
+    Ok(Plan {
+        config,
+        new,
+        folders,
+        found,
+    })
+}
+
+/// Replaces the generated files of the project with those of its stage and records them in
+/// `.watane-dev.json`; adds them to `.gitignore` (AC8). Dev removes or replaces only a file that
+/// it recorded (its bytes still hash to the record) or that already holds the bytes to be written;
+/// anything else in a folder it writes is refused before any write (10.3.1).
+pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(), Problem> {
+    let slots = slots(lock);
+    let Plan {
+        mut config,
+        new,
+        folders,
+        found,
+    } = plan(dir, lock, &staged.path, true)?;
+    let mut found = found;
+    if fs::symlink_metadata(dir.join("deps.json")).is_ok_and(|m| m.is_dir()) {
+        return Err(invalid(dir, "deps.json is a folder; move it"));
+    }
+    // Every check is done: write.
+    for path in &found.0 {
+        if !new.contains_key(path) {
+            fs::remove_file(dir.join(path)).map_err(Problem::internal)?;
+        }
+    }
+    found.1.sort_by_key(|p| std::cmp::Reverse(p.len()));
+    for path in found.1.iter().chain(&folders) {
+        if !new.keys().any(|f| f.starts_with(&format!("{path}/"))) {
+            // Empty after removing the recorded files: remove it; a folder that is not empty stays.
+            let _ = fs::remove_dir(dir.join(path));
+        }
+    }
+    let mut view: BTreeMap<String, String> = BTreeMap::new();
+    let deps = fs::read(staged.path.join("deps.json")).map_err(Problem::internal)?;
+    write_atomic(&dir.join("deps.json"), &deps)?;
+    view.insert("deps.json".into(), digest(&deps));
+    for (path, bytes) in &new {
+        let target = dir.join(path);
+        fs::create_dir_all(target.parent().expect("a file has a parent"))
+            .map_err(Problem::internal)?;
+        write_atomic(&target, bytes)?;
+        view.insert(path.clone(), digest(bytes));
+    }
+    config.generated_view = view;
+    crate::deps::write_config(dir, &config)?;
     let mut ignored = vec!["/deps.json".to_string()];
-    fs::copy(stage.join("deps.json"), dir.join("deps.json")).map_err(Problem::internal)?;
-    fs::create_dir_all(&deps).map_err(Problem::internal)?;
-    for entry in fs::read_dir(stage.join("wit/deps")).map_err(Problem::internal)? {
-        let name = entry.map_err(Problem::internal)?.file_name();
-        let name = name.to_string_lossy().into_owned();
-        let relative = format!("wit/deps/{name}");
-        if dir.join(&relative).exists() {
-            continue;
-        }
-        copy_project_dir(&stage.join(&relative), &dir.join(&relative))?;
-        ignored.push(format!("/{relative}/"));
-    }
+    ignored.extend(
+        slots
+            .iter()
+            .filter(|s| new.keys().any(|f| f.starts_with(&format!("wit/deps/{s}/"))))
+            .map(|s| format!("/wit/deps/{s}/")),
+    );
     let file = dir.join(".gitignore");
     let mut text = fs::read_to_string(&file).unwrap_or_default();
     let mut changed = false;
@@ -1070,21 +1210,7 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
         }
     }
     if changed {
-        fs::write(file, text).map_err(Problem::internal)?;
-    }
-    Ok(())
-}
-
-fn copy_project_dir(from: &Path, to: &Path) -> Result<(), Problem> {
-    fs::create_dir_all(to).map_err(Problem::internal)?;
-    for entry in fs::read_dir(from).map_err(Problem::internal)? {
-        let entry = entry.map_err(Problem::internal)?;
-        let target = to.join(entry.file_name());
-        if entry.file_type().map_err(Problem::internal)?.is_dir() {
-            copy_project_dir(&entry.path(), &target)?;
-        } else {
-            fs::copy(entry.path(), target).map_err(Problem::internal)?;
-        }
+        write_atomic(&file, text.as_bytes())?;
     }
     Ok(())
 }
@@ -1103,7 +1229,8 @@ pub(crate) fn sync(dir: &Path, offline: bool) -> Result<serde_json::Value, Probl
             "Commit a {LOCK} in the mod folder (format 1, TECHNICAL 10.3.1)"
         )));
     };
-    check_slots(dir, &lock)?;
+    check_case(dir, &lock)?;
+    check_parse(dir, &lock)?;
     let env = Env::from_process()?;
     let prepared = prepare(dir, &lock, &env, offline)?;
     let staged = stage(dir, &lock, &prepared, &env)?;
