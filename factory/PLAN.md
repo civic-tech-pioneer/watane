@@ -16,14 +16,23 @@ watane changes the human accepted (N3); TECHNICAL 17 gives each stage its watane
 agentic-harness part. A stage's watane slice goes first; the agentic-harness slice that uses it
 names the same interface in its sketch and fakes it until this one merges.
 
-### S426 watane: build: keyless exact fetch (S425 build slice 1)
-Sketched 2026-12-07 ~19:00 UTC by Deputy Scissors. Main line toward the demo (the human's direction: published mods, a signed saved configuration; "making the whole releasing more mature so that it becomes usable"). First of the six build slices in `spec/design/S425.md` "Build slices in order"; the human approved that design 2026-12-07. Builder Codex, reviewer Claude.
-1. Before code: dist TECHNICAL defines the `watane-fetch` helper's argv, output, exit codes and internal cache layout (S425 P1.3).
-2. `watane-fetch` fetches an exact release (publisher key, slug, version, channel base, entry id, package digest) through the same dist verifier the app uses, with no identity, no home credentials and no consent API; `--offline` serves verified cached evidence with zero requests.
-3. App and helper agree on the same fixtures: bad key or signature, a fork, a published withdrawal, wrong entry or digest, a tampered cache, a stale head, guarded URLs, and a valid offline fetch with zero requests.
-4. The platform release archives ship `bin/watane-fetch`; install aligns INST-S-1, INST-S-29 and its executable and version lists with that layout (S425 P2.5).
-- Touches: `dist/` (TECHNICAL, src, tests), `log/` only if a verified-cache read seam is needed, `install/` (FUNCTIONAL, TECHNICAL, install.sh, archive layout and its tests). Not `dev/`, `app/` src beyond a shared-verifier wiring line, nor `pkg/`.
-- Constraints: no weaker check than the app's fetch (one verifier, not a copy); no new public signing API; on the way, `S425.md:35` says what `:43` says (prep has no cache consumed by a signing or state-writing job; S425 P3.5).
+### S427 watane: build: pinned maker inputs (S425 build slice 2)
+Sketched 2026-12-08 ~05:40 UTC by Deputy Scissors. Main line toward the demo (published mods, a signed saved configuration); second of the six build slices in `spec/design/S425.md`, on the merged keyless fetch (S426, `watane-fetch`). Builder Claude, reviewer Codex.
+1. A maker's project pins its providers and the host WIT to exact releases; from a clean clone and a cold cache, `watane-dev` fetches them through `watane-fetch`, then check, build, test and preview run offline.
+2. The same project still builds after an upstream `main` changes; a version mismatch, a host-WIT digest mismatch and a conflicting closure are each refused with a message that names the pin.
+3. Updating the platform pin works on the Mac and on a fresh Linux runner with no toolchain in cache; pack and install use the existing package reader.
+4. Legacy local workflows (unpinned, sibling checkouts) keep working.
+- Touches: `dev/` (TECHNICAL, src, tests), `pkg/` (pin format if the design puts it there), `install/` (only what the platform pin needs), `host/` (the embedded WIT and preview compatibility seam). Not `dist/` beyond calling `watane-fetch`, not `log/`, not `app/`.
+- Constraints: one verifier (fetch only through `watane-fetch`, never a second check); no identity on the maker path; formats on disk are defined in TECHNICAL before code.
+
+### S428 watane: build: release-only signer and channel writer (S425 build slice 3)
+Sketched 2026-12-08 ~05:40 UTC by Deputy Scissors. Main line, beside S427 (no shared files); third build slice of `spec/design/S425.md`. Builder Codex, reviewer Claude.
+1. Against a disposable identity, an unattended `release` entry and an app release entry pass the same verifier; other signature kinds, stale heads and concurrent app and CI writes are refused.
+2. Enrollment binds its attestation to the current state revision and is accepted only before enrollment or while paused with no app slot; a dispatch credential cannot enroll, pause, take or return a slot; public entries and a replayed relinquishment cannot reopen signing.
+3. Interrupted after reservation, after signing and after handoff, the writer resumes only with the same entry or an authenticated app return.
+4. An app release, a listing and a withdrawal still each require the person's approval.
+- Touches: `log/` (entry kinds and verification), `dist/` (signer `watane-release-sign`, 5.2.1, and the channel writer), `app/` (slot handoff and approval). Not `dev/`, `pkg/`, `host/`, `install/`.
+- Constraints: the adversary runs (signing boundary); no weaker approval for app releases; no new public signing API beyond what dist TECHNICAL 5.2.1 defines.
 
 ## Suite time
 
