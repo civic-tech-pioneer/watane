@@ -994,15 +994,16 @@ decode, re-encode and byte-compare it. It lives in the protected state ref:
 `version: 1`, `controller_repo: "OWNER/REPO"`, `state_ref: "refs/heads/…"`,
 `control_ref: "refs/heads/…"` (different protected participant-only ref),
 `channel: <publisher key text>`, `participant_actor_id: u64`,
-`handoff_key: <Ed25519 public key text>`, `revision: u64`,
+`handoff_key: <64 lowercase hex Ed25519 public key>`, `revision: u64`,
+`last_generation: u64`,
 `head: null | { seq: u64, id: <entry id text> }`, `mode: { kind:
 "unattended" | "paused" | "app", holder?: string, generation?: u64,
 granted_head?: head }`, and `pending: null | { request_id, source_repo,
 source_commit, mod_path, artifact_id, run_id, run_attempt, artifact_digest, package_digest,
-body_hex, seq, prev, time, site, signed_entry_hex? }`. The Git commit tip
+body_hex, seq, prev, time, site, signed_entry_hex? }`.
 `package_digest` is the package's BLAKE3 `PackageId` as 64 lowercase hex;
 `artifact_digest` is the GitHub artifact SHA-256 as `sha256:` followed by 64 lowercase hex.
-SHA is returned by the authenticated ref read and is **not** embedded in
+The Git commit tip SHA is returned by the authenticated ref read and is **not** embedded in
 its own record. Every mutation checks both that exact tip and `revision`,
 then writes a child commit and advances the ref without force. A stale tip
 or revision refuses the transition. The protected workflow supplies the
