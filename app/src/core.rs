@@ -286,6 +286,7 @@ fn offer_grants(
     offer: Option<&watane_dist::ReleaseRef>,
     channel: Option<&watane_dist::ChannelView>,
     installed: &[GrantState],
+    installed_scopes: &std::collections::BTreeMap<String, String>,
     parties: &Parties,
 ) -> Vec<GrantLine> {
     offer
@@ -294,7 +295,19 @@ fn offer_grants(
             r.release
                 .grants
                 .iter()
-                .filter(|grant| !installed.iter().any(|g| &g.grant == *grant))
+                .filter(|grant| {
+                    !installed.iter().any(|g| {
+                        let old = installed_scopes
+                            .get(g.grant.optional_mark().trim_start_matches("call "))
+                            .map(String::as_str);
+                        let new = r
+                            .release
+                            .request_scopes
+                            .get(grant.optional_mark().trim_start_matches("call "))
+                            .map(String::as_str);
+                        watane_host::watane_pkg::same_consent((&g.grant, old), (grant, new))
+                    })
+                })
                 .map(|grant| words::grant_line(grant, parties, false, true))
                 .collect()
         })
@@ -470,7 +483,13 @@ impl Core {
                 })
             });
         let offer = release_offer(m.release.as_ref(), channel);
-        let mut offer_grants = offer_grants(offer.as_ref(), channel, &m.grants, &self.parties);
+        let mut offer_grants = offer_grants(
+            offer.as_ref(),
+            channel,
+            &m.grants,
+            &m.request_scopes,
+            &self.parties,
+        );
         for line in &mut offer_grants {
             if let Some(grant) = offer
                 .as_ref()
@@ -478,6 +497,24 @@ impl Core {
                 .and_then(|r| r.release.grants.iter().find(|g| g.to_string() == line.key))
             {
                 line.short = words::grant_short_bound(grant, &m.binds, &self.parties, names);
+                if matches!(grant, Grant::Call { .. }) {
+                    line.request_scope = offer
+                        .as_ref()
+                        .and_then(|offer| channel?.releases.iter().find(|r| &r.reference == offer))
+                        .and_then(|r| {
+                            r.release
+                                .request_scopes
+                                .get(grant.optional_mark().trim_start_matches("call "))
+                        })
+                        .cloned();
+                    line.approved_request_scope = m
+                        .request_scopes
+                        .get(grant.optional_mark().trim_start_matches("call "))
+                        .cloned();
+                }
+                if let Grant::Env { prefix } = grant {
+                    line.env_names = self.host.env_names(prefix);
+                }
             }
         }
         let offer = offer.map(|r| r.to_string());
@@ -540,6 +577,19 @@ impl Core {
                     if g.grant == Grant::PickedFolder {
                         line.picked_folder =
                             m.picked_folder.as_ref().map(|p| p.display().to_string());
+                    }
+                    if matches!(g.grant, Grant::Call { .. }) {
+                        let key = g.grant.optional_mark().trim_start_matches("call ").to_owned();
+                        line.request_scope = m.request_scopes.get(&key).cloned();
+                        if g.granted { line.approved_request_scope = line.request_scope.clone(); }
+                    }
+                    if let Grant::Env { prefix } = &g.grant {
+                        line.env_names = self.host.env_names(prefix);
+                        let others: Vec<_> = self.host.mods().into_iter().filter(|other| other.local != m.local
+                            && other.grants.iter().any(|s| s.granted && matches!(&s.grant,
+                                Grant::Env { prefix: p } if prefix.starts_with(p) || p.starts_with(prefix))))
+                            .map(|other| other.name).collect();
+                        if !others.is_empty() { line.text.push_str(&format!(" Also granted to {}.", others.join(", "))); }
                     }
                     line.short = if m.binds.is_empty() {
                         words::grant_short(&g.grant, &self.parties, names)
@@ -1868,6 +1918,7 @@ mod stage_d_tests {
                 grants: vec![],
                 origin: None,
                 optional_grants: vec![],
+                request_scopes: Default::default(),
             },
             reference,
             withdrawn: withdrawn.map(|reason| Withdrawal {
@@ -1955,6 +2006,7 @@ mod stage_d_more_tests {
             Some(&reference("0.3.0")),
             Some(&view),
             &installed,
+            &Default::default(),
             &Parties::new(),
         );
         assert_eq!(lines.len(), 1);
@@ -1965,9 +2017,25 @@ mod stage_d_more_tests {
         assert!(!lines[0].granted);
         assert!(lines[0].new);
         assert_eq!(lines[0].key, network.to_string());
-        assert!(offer_grants(None, Some(&view), &installed, &Parties::new()).is_empty());
         assert!(
-            offer_grants(Some(&reference("0.3.0")), None, &installed, &Parties::new()).is_empty()
+            offer_grants(
+                None,
+                Some(&view),
+                &installed,
+                &Default::default(),
+                &Parties::new()
+            )
+            .is_empty()
+        );
+        assert!(
+            offer_grants(
+                Some(&reference("0.3.0")),
+                None,
+                &installed,
+                &Default::default(),
+                &Parties::new()
+            )
+            .is_empty()
         );
     }
     #[test]

@@ -463,6 +463,7 @@ pub(crate) fn read(
                         | "watane:host/claude-code-shell@0.1.0"
                         | "watane:host/followed-keys@0.1.0"
                         | "watane:host/followed-read@0.1.0"
+                        | "watane:host/env@0.1.0"
                         | "watane:host/picked-folder@0.1.0"
                         | "watane:host/streams@0.1.0"
                         | "watane:host/claude-types@0.1.0"
@@ -599,7 +600,7 @@ const INVISIBLE: &[(u32, u32)] = &[
     (0xe0000, 0xe0fff),
 ];
 
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     let c = c as u32;
     INVISIBLE.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
 }

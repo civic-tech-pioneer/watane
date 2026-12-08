@@ -253,6 +253,11 @@ export function modsView(mods) {
       grantIcon(grant, element('span', '', row, 'grant-icon'), 14);
       const text = grant.short || grant.text; element('span', text, row, 'grant-text').title = grant.text;
       makeSwitch(row, text, grant.granted, grant.granted ? 'withdraw' : 'give', () => action(grant.granted ? 'grant_withdraw' : 'grant_give', {local:mod.local,key:grant.key}));
+      if (grant.request_scope != null) {
+        element('div', `${grant.granted ? 'Approved request scope' : 'Request scope shown when you allow this Call'}. The provider may choose whether to honour it.`, grants, 'hint');
+        const scope = element('pre', grant.request_scope, grants, 'request-scope'); scope.dir = 'ltr';
+      }
+      if (grant.kind === 'env') element('div', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`, grants, 'hint');
       if (grant.kind === 'picked-folder') {
         const detail = element('div', grant.picked_folder ? `Folder on this device: ${grant.picked_folder}` : 'Watane will make a new empty folder when you allow access.', grants, 'hint');
         if (grant.picked_folder) detail.dataset.folderPath = grant.picked_folder;
@@ -753,6 +758,9 @@ export function renderUpdates(mods, done, channels, indexes) {
       for (const grant of mod.offerGrants) {
         const chip = element('span','',grants,'newgrant'); chip.title=grant.text;
         grantIcon(grant, chip, 13); element('span',grant.short || grant.text,chip);
+        if (grant.request_scope != null) {
+          const scope = element('pre', grant.request_scope, grants, 'request-scope'); scope.dir = 'ltr';
+        }
       }
       element('p',`Not now keeps ${mod.version} and hides this until the offer changes or watane restarts.`,body,'later-hint');
     }

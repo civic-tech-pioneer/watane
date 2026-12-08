@@ -605,9 +605,25 @@ impl Core {
                 let text = || {
                     words::consent_grant_line(grant, &entry.binds, &self.parties, true, false).text
                 };
-                let held = installed
-                    .as_ref()
-                    .and_then(|m| m.grants.iter().find(|s| s.grant.same_authority(grant)));
+                let held = installed.as_ref().and_then(|m| {
+                    m.grants.iter().find(|s| {
+                        watane_host::watane_pkg::same_consent(
+                            (
+                                &s.grant,
+                                m.request_scopes
+                                    .get(s.grant.optional_mark().trim_start_matches("call "))
+                                    .map(String::as_str),
+                            ),
+                            (
+                                grant,
+                                entry
+                                    .request_scopes
+                                    .get(grant.optional_mark().trim_start_matches("call "))
+                                    .map(String::as_str),
+                            ),
+                        )
+                    })
+                });
                 match (pin.approved.contains(grant), held) {
                     (true, Some(state)) if !state.granted => view.differences.push(format!(
                         "{}: the file allowed \"{}\"; it is withdrawn here",

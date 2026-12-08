@@ -173,6 +173,23 @@ if (process.argv[2] === 's404') {
   expire();
   await nodes['#approve'].click();
   assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,withheld:[{local:'reader',key:'followed-read'}],choice:null}});
+} else if (process.argv[2] === 's431_env_scope') {
+  const scope = 'POST https://api.jev.ai/v1/judge\ncredential: jev.key <script>alert(1)</script>';
+  const env = {kind:'env',key:'env WATANE_VAULT_',new:true,text:'Read variables',env_names:['WATANE_VAULT_JEV_KEY']};
+  const callGrant = {kind:'call',key:'call mods:jev/judge',new:true,text:'Call judge',request_scope:scope,approved_request_scope:'old key'};
+  await load({kind:'install',mods:[{name:'Vault consumer',version:'1.0.0',local:'consumer',publisher:null,uses:[],grants:[env,callGrant]}]});
+  assert.equal(all(main).find(n => n.type === 'checkbox').checked, false);
+  assert.ok(main.textContent.includes('WATANE_VAULT_JEV_KEY'));
+  assert.ok(!main.textContent.includes('secret-value'));
+  const blocks = all(main).filter(n => n.tagName === 'pre');
+  assert.equal(blocks[0].textContent, scope);
+  assert.equal(blocks[0].dir, 'ltr');
+  assert.equal(blocks[0].className, 'request-scope');
+  assert.equal(all(main).filter(n => n.tagName === 'script').length, 0);
+  assert.equal(blocks[1].textContent, 'old key');
+  await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
+    target:{name:'Vault consumer',version:'1.0.0',publisher:null},users:[],grant:callGrant});
+  assert.equal(all(main).filter(n => n.tagName === 'pre')[0].textContent, scope);
 } else if (process.argv[2] === 's118') {
   const storage = 'Keep its own data on this device';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],

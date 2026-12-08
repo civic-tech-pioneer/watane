@@ -26,6 +26,7 @@ fn literal() -> Release {
         grants: vec![],
         origin: None,
         optional_grants: vec![],
+        request_scopes: Default::default(),
     }
 }
 
@@ -101,7 +102,7 @@ fn s404_v2_refuses_ambiguous_and_malformed_optional_marks() {
         Release::decode(&too_many)
             .unwrap_err()
             .to_string()
-            .contains("12 or 13")
+            .contains("format")
     );
     let mut wrong_version = bytes.clone();
     wrong_version[1] = 1; // Thirteen fields, version one.
@@ -198,4 +199,40 @@ fn ac3_local_provider_names_slug_pkg_f_21() {
     let e = Release::new(&m, &p).unwrap_err();
     assert!(matches!(&e,ReleaseError::LocalProvider{slug} if slug.as_str()=="reading-list"));
     assert!(e.to_string().contains("reading-list"));
+}
+#[test]
+fn request_scope_release_v3() {
+    let mut r = literal();
+    r.grants.push(Grant::Call {
+        interface: "mods:reading-list/books@0.1.0".parse().unwrap(),
+        provider: Provider {
+            slug: "reading-list".parse().unwrap(),
+            publisher: Some(PublisherKey::from_bytes([1; 32])),
+        },
+    });
+    r.request_scopes.insert(
+        "mods:reading-list/books".into(),
+        "credential: jev.key".into(),
+    );
+    let encoded = r.encode();
+    assert_eq!(encoded[0], 0x8e); // fourteen fields, version 3
+    assert_eq!(encoded[1], 3);
+    assert_eq!(Release::decode(&encoded).unwrap(), r);
+    assert!(same_consent(
+        (&r.grants[0], Some("a")),
+        (&r.grants[0], Some("a"))
+    ));
+    assert!(!same_consent(
+        (&r.grants[0], Some("a")),
+        (&r.grants[0], Some("b"))
+    ));
+    r.request_scopes
+        .insert("mods:reading-list/books".into(), "\u{202e}hidden".into());
+    Release::decode(&r.encode()).unwrap_err();
+    r.request_scopes.clear();
+    Release::decode(&r.encode()).unwrap(); // v1 with the same Call remains canonical
+    r.grants = vec![Grant::Env {
+        prefix: "WATANE_VAULT_".into(),
+    }];
+    assert_eq!(Release::decode(&r.encode()).unwrap(), r);
 }

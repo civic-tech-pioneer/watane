@@ -300,6 +300,41 @@ fn request_view(
                 .map(|g| {
                     let new = e.new_grants.contains(g);
                     let mut line = words::consent_grant_line(g, &e.binds, parties, true, new);
+                    if matches!(g, watane_host::watane_pkg::Grant::Call { .. }) {
+                        let key = g.optional_mark().trim_start_matches("call ").to_owned();
+                        line.request_scope = e.request_scopes.get(&key).cloned();
+                        if host.and_then(|h| h.get(&e.local)).is_some_and(|m| {
+                            m.grants
+                                .iter()
+                                .any(|s| s.granted && s.grant.same_authority(g))
+                        }) {
+                            line.approved_request_scope =
+                                e.installed_request_scopes.get(&key).cloned();
+                        }
+                    }
+                    if let watane_host::watane_pkg::Grant::Env { prefix } = g {
+                        line.env_names = host.map(|h| h.env_names(prefix)).unwrap_or_default();
+                        if let Some(host) = host {
+                            let others: Vec<_> = host
+                                .mods()
+                                .into_iter()
+                                .filter(|m| {
+                                    m.local != e.local
+                                        && m.grants.iter().any(|s| {
+                                            s.granted
+                                                && matches!(&s.grant,
+                                    watane_host::watane_pkg::Grant::Env { prefix: other }
+                                    if prefix.starts_with(other) || other.starts_with(prefix))
+                                        })
+                                })
+                                .map(|m| m.name)
+                                .collect();
+                            if !others.is_empty() {
+                                line.text
+                                    .push_str(&format!(" Also granted to {}.", others.join(", ")));
+                            }
+                        }
+                    }
                     line.optional = e.optional_grants.contains(&g.optional_mark());
                     if !line.optional {
                         line.affected = e
@@ -321,9 +356,24 @@ fn request_view(
                         (line.new, line.kept) = (false, true);
                     }
                     if let Some(previous) = host.and_then(|h| h.get(&e.local)).and_then(|m| {
-                        m.grants
-                            .into_iter()
-                            .find(|state| state.grant.same_authority(g))
+                        m.grants.into_iter().find(|state| {
+                            watane_host::watane_pkg::same_consent(
+                                (
+                                    &state.grant,
+                                    e.installed_request_scopes
+                                        .get(
+                                            state.grant.optional_mark().trim_start_matches("call "),
+                                        )
+                                        .map(String::as_str),
+                                ),
+                                (
+                                    g,
+                                    e.request_scopes
+                                        .get(g.optional_mark().trim_start_matches("call "))
+                                        .map(String::as_str),
+                                ),
+                            )
+                        })
                     }) {
                         line.granted = previous.granted;
                         line.held = true;
@@ -783,17 +833,20 @@ async fn manage(
                 .ok_or_else(|| crate::CmdError::new("not_found", "mod not found"))?;
             let (action, grant, users) = match &ask {
                 Ask::Enable(_) => (consent::ManageAction::Enable, None, vec![]),
-                Ask::Grant { grant, .. } => (
-                    consent::ManageAction::Grant,
-                    Some(words::consent_grant_line(
-                        grant,
-                        &m.binds,
-                        &core.parties,
-                        false,
-                        true,
-                    )),
-                    vec![],
-                ),
+                Ask::Grant { grant, .. } => {
+                    let mut line =
+                        words::consent_grant_line(grant, &m.binds, &core.parties, false, true);
+                    if matches!(grant, watane_host::watane_pkg::Grant::Call { .. }) {
+                        line.request_scope = m
+                            .request_scopes
+                            .get(grant.optional_mark().trim_start_matches("call "))
+                            .cloned();
+                    }
+                    if let watane_host::watane_pkg::Grant::Env { prefix } = grant {
+                        line.env_names = core.host.env_names(prefix);
+                    }
+                    (consent::ManageAction::Grant, Some(line), vec![])
+                }
                 Ask::Remove { delete_data, .. } => (
                     if *delete_data {
                         consent::ManageAction::RemoveData
@@ -1658,6 +1711,8 @@ mod tests {
             kept_folder: false,
             providers: vec![],
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -1713,6 +1768,8 @@ mod tests {
                 kept_folder,
                 providers: vec![],
                 optional_grants: vec![],
+                request_scopes: Default::default(),
+                installed_request_scopes: Default::default(),
                 affected_by_withheld: BTreeMap::new(),
                 edges: vec![],
             };
@@ -1763,6 +1820,8 @@ mod tests {
             kept_state: false,
             kept_folder: false,
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -1827,6 +1886,8 @@ mod tests {
             kept_state: false,
             kept_folder: false,
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -1849,6 +1910,8 @@ mod tests {
             kept_state: false,
             kept_folder: false,
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -2109,6 +2172,7 @@ mod tests {
                         grants: vec![],
                         origin: parent.as_ref().map(|o| o.parse().unwrap()),
                         optional_grants: vec![],
+                        request_scopes: Default::default(),
                     },
                 };
                 let consent::Request::Sign { details, .. } =
@@ -2168,6 +2232,8 @@ mod tests {
             kept_folder: false,
             providers: vec![],
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -2303,6 +2369,8 @@ mod tests {
             kept_folder: false,
             providers: vec![],
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };

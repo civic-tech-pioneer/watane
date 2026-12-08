@@ -88,7 +88,139 @@ pub(super) fn linker(
             ))
         },
     )?;
+    linker.instance("watane:host/caller@0.1.0")?.func_wrap(
+        "request-scope",
+        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            let inv = &ctx.data().invocation;
+            let scope = match (&ctx.data().who, &inv.via) {
+                (super::call::Who::Caller(crate::Caller::Mod(local)), Some(interface)) => {
+                    let catalog = inv
+                        .chain
+                        .host
+                        .catalog
+                        .lock()
+                        .expect("catalog lock poisoned");
+                    catalog
+                        .mods
+                        .iter()
+                        .find(|m| &m.local == local)
+                        .and_then(|m| {
+                            if m.links.iter().any(|link| {
+                                matches!(link.kind, crate::LinkKind::Call)
+                                    && &link.interface == interface
+                                    && link.provider.as_ref() == Some(&inv.local)
+                            }) && m.grants.iter().any(|g| {
+                                g.granted
+                                    && matches!(&g.grant,
+                            watane_pkg::Grant::Call { interface: call, .. } if call == interface)
+                            }) {
+                                let key = format!(
+                                    "mods:{}/{}",
+                                    interface.package(),
+                                    interface.interface()
+                                );
+                                m.request_scopes.get(&key).cloned()
+                            } else {
+                                None
+                            }
+                        })
+                }
+                _ => None,
+            };
+            Ok((scope,))
+        },
+    )?;
     let ty = component.component_type();
+    const ENV: &str = "watane:host/env@0.1.0";
+    if let Some(import) = ty.get_import(engine, ENV) {
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(HostError::Internal("env is not an interface".into()).into());
+        };
+        let mut interface = linker.instance(ENV)?;
+        for (name, item) in instance.exports(engine) {
+            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                continue;
+            }
+            let name = name.to_owned();
+            let function = name.clone();
+            interface.func_new(&name, move |ctx, ty, values, results| {
+                let inv = ctx.data().invocation.clone();
+                let catalog = inv
+                    .chain
+                    .host
+                    .catalog
+                    .lock()
+                    .expect("catalog lock poisoned");
+                let prefix = catalog
+                    .mods
+                    .iter()
+                    .find(|m| m.local == inv.local)
+                    .and_then(|m| {
+                        m.grants.iter().find_map(|g| match &g.grant {
+                            watane_pkg::Grant::Env { prefix } if g.granted => Some(prefix.clone()),
+                            _ => None,
+                        })
+                    })
+                    .ok_or_else(|| {
+                        CallError::new(crate::CallCode::NotGranted, "env grant withdrawn")
+                    })?;
+                let value = match function.as_str() {
+                    "get" => {
+                        let input = values.first().map(super::json::encode).transpose()?;
+                        let name = input.as_ref().and_then(|v| v.as_str()).unwrap_or("");
+                        if !name.starts_with(&prefix)
+                            || !watane_pkg::env::valid_name(name)
+                            || watane_pkg::env::protected_name(name)
+                        {
+                            serde_json::Value::Null
+                        } else if let Some(fake) = inv
+                            .chain
+                            .fakes
+                            .as_ref()
+                            .and_then(|f| f.get("watane:host/env"))
+                            .and_then(|f| f.get("get"))
+                        {
+                            fake.clone()
+                        } else {
+                            serde_json::json!(inv.chain.host.env_value(name))
+                        }
+                    }
+                    "names" => {
+                        if let Some(fake) = inv
+                            .chain
+                            .fakes
+                            .as_ref()
+                            .and_then(|f| f.get("watane:host/env"))
+                            .and_then(|f| f.get("names"))
+                        {
+                            let mut names: Vec<_> = fake
+                                .as_array()
+                                .into_iter()
+                                .flatten()
+                                .filter_map(|v| v.as_str())
+                                .filter(|name| {
+                                    name.starts_with(&prefix)
+                                        && watane_pkg::env::valid_name(name)
+                                        && !watane_pkg::env::protected_name(name)
+                                })
+                                .map(str::to_owned)
+                                .collect();
+                            names.sort();
+                            names.dedup();
+                            serde_json::json!(names)
+                        } else {
+                            serde_json::json!(inv.chain.host.env_names(&prefix))
+                        }
+                    }
+                    _ => return Err(CallError::internal("unknown env function").into()),
+                };
+                for (result_ty, result) in ty.results().zip(results) {
+                    *result = super::json::decode(&result_ty, &value, "$")?;
+                }
+                Ok(())
+            })?;
+        }
+    }
     link_agent(&mut linker, engine, component)?;
     const FOLLOWED_READ: &str = "watane:host/followed-read@0.1.0";
     if let Some(import) = ty.get_import(engine, FOLLOWED_READ) {

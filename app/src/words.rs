@@ -237,6 +237,10 @@ pub fn grant_line_bound(
             GrantKind::FollowedRead,
             "Read public files from web locations you explicitly followed, except compromised channels. Local and private network addresses are blocked. The file names this mod requests can carry your data to those locations. Its requests tell the mod and those hosts whom you follow; the mod may share what it reads.".into(),
         ),
+        Grant::Env { prefix } => (
+            GrantKind::Env,
+            format!("Read environment variables whose names begin with {prefix}. Values may contain private data and can be kept or shared by this mod."),
+        ),
         Grant::IdentitySign => (
             GrantKind::IdentitySign,
             "Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.".into(),
@@ -275,6 +279,9 @@ pub fn grant_line_bound(
         optional: false,
         affected: Vec::new(),
         picked_folder: None,
+        request_scope: None,
+        approved_request_scope: None,
+        env_names: Vec::new(),
         kept: false,
     }
 }

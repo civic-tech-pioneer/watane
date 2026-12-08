@@ -170,6 +170,7 @@ section 9, step 2). `words::grant_line` renders each `Grant` of `pkg`:
 | followed read (P21) | `followed-read` | `Read public files from web locations you explicitly followed, except compromised channels. Local and private network addresses are blocked. The file names this mod requests can carry your data to those locations. Its requests tell the mod and those hosts whom you follow; the mod may share what it reads.` |
 | identity signing (P17) | `identity-sign` | `Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.` |
 | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
+| environment prefix `{prefix}` | `env` | `Read environment variables whose names begin with {prefix}`; add `; also granted to {other mods}` only when one or more other installed mods hold an overlapping granted prefix |
 | subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
 
 Step 11 adds two rows after the manage row of 17.2, the grants to start
@@ -181,6 +182,8 @@ no interface, host or provider.
 | claude-code (step 11) | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
 | claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
 
+- P22: `GrantKind` gains `Env`; `GrantLine.key` is `env <prefix>`. A new Env consent line starts unchecked. The app calls `Host::env_names(prefix: &str) -> Vec<String>` for the sorted filtered names when install consent opens and manager details render, showing names but no values. `{other mods}` names each installed mod with a granted overlapping prefix by installed name; two prefixes overlap when either is a prefix of the other. Omit the clause when there is no other mod. `Host::env_names` uses the same source and exclusions as host 6.15.
+- P22: a Call line carries `request_scope: Option<String>` from the proposed pinned caller release or local checked package (unversioned key), and `approved_request_scope: Option<String>` from the installed release/package when that Call was approved. For a manager re-grant of a withheld Call, the give-back line shows the installed release's scope as its proposed text. Neither comes from request input. A scope-only difference makes `new: true` and appears in `offerGrants` through host `new_grants`; `needs_confirmation` asks. Render it in a separate labelled `dir="ltr"` block with `unicode-bidi: isolate`, escaped as text, no markup, active links, or clipping. Keep LF and TAB visible. State that the provider may choose whether to honour it. Manager details show exact approved and proposed text; the Call checkbox controls both. `pkg::same_consent` decides whether an old approval carries through plan, commit, app confirmation and configuration import. Apply `Withheld` before any carry-over. A changed scope and withheld Call remain ungranted.
 - P16 folder: `GrantKind` gains `PickedFolder` (`picked-folder`); the plan and manager show the same sentence. `GrantLine.key` is `picked-folder`. `GrantLine.picked_folder: Option<String>` (serde default null, native app only) is the resolved path returned by `InstalledMod`, including when the grant is withdrawn but kept. The app never submits a path. No path is shown for an identity without a root.
 - P21: `GrantKind` gains `FollowedRead` (`followed-read`); `GrantLine.key` is `followed-read`. A newly imported consent line begins unchecked. Manager details use the same words and permit withdrawal. App supplies only current eligible rows through `Dist::followed_explicit()`.
 - P16: `GrantKind` gains `FollowedKeys` with `#[serde(rename = "followed-keys")]`, equal to pkg text. `GrantLine.key` is `followed-keys`. The grant's short form uses the same complete sentence.
@@ -937,10 +940,13 @@ pub struct GrantLine { pub key: String, pub kind: GrantKind, pub text: String, p
                        #[serde(default)] pub affected: Vec<String>, // dependent local names if withheld
                        #[serde(default)] pub picked_folder: Option<String>, // P16: native view only; no manager WIT path
                        #[serde(default)] pub short: String,    // W37: section 4, short form
+                       #[serde(default)] pub request_scope: Option<String>, // P22: only on Call; proposed text
+                       #[serde(default)] pub approved_request_scope: Option<String>, // P22: installed approved text, if any
+                       #[serde(default)] pub env_names: Vec<String>, // P22: only on Env; filtered, no values
                        #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub kept: bool } // S118: 6.3
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum GrantKind { Storage, Http, Call, Subscribe }
+pub enum GrantKind { Storage, Http, Call, Subscribe, Env }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Statement { Profile, Release, Withdraw, List, Include, Unlist }   // step 4: the last three
@@ -1757,8 +1763,7 @@ and unfollowed publishers have neither notice nor offer. Text comes from
 `words.rs`; the launcher renders it through `textContent` and offers
 `Install <version>` via `release_install` (bad ReleaseRef: `bad_input`).
 `ModView.offerGrants` contains the offered release's `ReleaseInfo.release.grants`
-from the followed `ChannelView`, excluding every `Grant` present in
-`InstalledMod.grants` (including withheld grants). Each uses
+from the followed `ChannelView`, excluding every grant with a `pkg::same_consent` match among `InstalledMod.grants` (granted or withheld) and their installed scopes: the same set as host `new_grants`. A Call with changed scope is included even when its Grant value is unchanged. Each uses
 `words::grant_line(grant, parties, false, true)`. No offer gives `[]`.
 A nonempty list adds ` — asks for: <text>, <text>` to the offer button
 (in the details; from W37 the Updates card shows the grants as chips and
@@ -2704,6 +2709,7 @@ Ivy's index, as `tests/it/find.rs` does.
 |---|---|---|
 | `folder_line_new_unchecked`, `folder_update_keeps_binding`, `folder_detail_path_and_keep_words`, `folder_give_reattaches` | new import unchecked; confirmed and automatic updates keep grant and path; detail shows kept path and delete-data words; give-back reattaches (F-RUN-13, F-INST-5, F-INST-11) | literal UI text and `InstalledMod` path |
 | `followed_read_words` (`tests/it/followed_read.rs`) | new line unchecked and withheld on approve | submitted decision; F-RUN-14 |
+| `scope_escaped_in_consent_and_manager` (`tests/it/scope.rs`) | new Env line unchecked, matching names and no values; isolated literal scope text appears on install and manager consent | consent and manager DOM; F-VAULT-4/5 |
 | `consent::tests` (J) | `Manage` and `Read` take `Approve` with no withheld, or `Deny`; else `WrongAnswer`; `stop` denies only requests with `asked_by`, with legacy answers unchanged | the answers that the test submitted |
 | `words::tests` (J) | the `manage` row of 17.2; the asker label for a local and a published manager | literal strings |
 | `tests/it/gui_shell.rs` (J) | through the driver's `ask`: an `install` with `asked_by`, a `manage` request of each action, and `read` show the title and lines of 17.4; hostile links and asker names show as text; requests with `asked_by` show the stop button and keep Deny focused | `eval` of the consent DOM text |

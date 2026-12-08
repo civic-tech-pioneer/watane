@@ -10,9 +10,9 @@ use watane_host::{DEFAULT_PORT, Host, Mode, default_home};
 mod scripted_openai;
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--scripted-openai <program> [--openai-script <file>]], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny] [--scripted-openai <program> [--openai-script <file>]], or --version";
 #[cfg(not(all(unix, watane_dev_profile, debug_assertions)))]
-const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny], or --version";
+const USAGE: &str = "use watane [--home <dir>] [--port <n>], --preview <dir> [--port <n>] [--install <folder>] [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>] [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny] [--fake-profile-change-answer allow|deny], or --version";
 
 struct Args {
     home: Option<PathBuf>,
@@ -22,6 +22,7 @@ struct Args {
     fake_claude: Option<PathBuf>,
     followed_keys: Option<PathBuf>,
     followed_read: Option<PathBuf>,
+    env_fixture: Option<PathBuf>,
     fake_access: Vec<(&'static str, watane_host::ConsentAnswer)>,
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     scripted_openai: scripted_openai::Options,
@@ -43,6 +44,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
     let mut fake_claude = None;
     let mut followed_keys = None;
     let mut followed_read = None;
+    let mut env_fixture = None;
     let mut fake_access = Vec::new();
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     let mut scripted_openai = scripted_openai::Options::default();
@@ -100,6 +102,13 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
                 }
                 followed_read = Some(PathBuf::from(path));
             }
+            Some("--env-fixture") if env_fixture.is_none() => {
+                let path = args.next().ok_or("--env-fixture needs a file")?;
+                if path.to_str().is_some_and(|s| s.starts_with("--")) {
+                    return Err("--env-fixture needs a file, not an option");
+                }
+                env_fixture = Some(PathBuf::from(path));
+            }
             Some(
                 option @ ("--fake-profile-manager-answer"
                 | "--fake-profile-access-answer"
@@ -136,6 +145,9 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
     if matches!(mode, Mode::Home { .. }) && followed_keys.is_some() {
         return Err("--followed-keys requires --preview");
     }
+    if matches!(mode, Mode::Home { .. }) && env_fixture.is_some() {
+        return Err("--env-fixture requires --preview");
+    }
     if matches!(mode, Mode::Home { .. }) && followed_read.is_some() {
         return Err("--followed-read requires --preview");
     }
@@ -156,6 +168,7 @@ fn parse(args: Vec<std::ffi::OsString>) -> Result<Option<Args>, &'static str> {
         fake_claude,
         followed_keys,
         followed_read,
+        env_fixture,
         fake_access,
         #[cfg(all(unix, watane_dev_profile, debug_assertions))]
         scripted_openai,
@@ -217,6 +230,9 @@ async fn run(args: Args) -> Result<(), watane_host::HostError> {
     }
     if let Some(path) = &args.followed_read {
         host.set_followed_read_fixture(path)?;
+    }
+    if let Some(path) = &args.env_fixture {
+        host.set_env_fixture(path)?;
     }
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     let scripted_openai = args.scripted_openai.start(&host)?;
