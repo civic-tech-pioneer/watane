@@ -147,10 +147,7 @@ impl ArtifactProvenance for GithubProvenance {
             || run["head_sha"].as_str() != Some(&self.workflow_sha)
             || run["head_repository"]["full_name"].as_str() != Some(&self.repo)
             || run["head_branch"].as_str() != Some(&self.default_branch)
-            || !matches!(
-                run["event"].as_str(),
-                Some("repository_dispatch" | "workflow_dispatch")
-            )
+            || !matches!(run["event"].as_str(), Some("workflow_dispatch"))
         {
             return Err(SignError::Provenance(
                 "run attempt or protected workflow commit differs".into(),
@@ -283,10 +280,15 @@ fn protected_source_check(
         .iter()
         .find(|a| a.source_repo == pending.source_repo && a.mod_path == pending.mod_path)
         .ok_or("source and mod are not protected allowlist entries")?;
-    if !source.protected_branch.split('/').all(|part| component(part) && part != "." && part != "..") {
+    if !source
+        .protected_branch
+        .split('/')
+        .all(|part| component(part) && part != "." && part != "..")
+    {
         return Err("invalid protected branch name".into());
     }
-    let branch_path: String = url::form_urlencoded::byte_serialize(source.protected_branch.as_bytes()).collect();
+    let branch_path: String =
+        url::form_urlencoded::byte_serialize(source.protected_branch.as_bytes()).collect();
     let source_branch = github_get_json(
         &format!(
             "https://api.github.com/repos/{}/branches/{}",
