@@ -104,6 +104,7 @@ struct GithubProvenance {
     run_attempt: u64,
     workflow_sha: String,
     default_branch: String,
+    workflow_id: u64,
 }
 fn reserved_artifact_run_matches(reservation: &PendingRelease, artifact_run_id: u64) -> bool {
     artifact_run_id == reservation.run_id
@@ -152,6 +153,7 @@ fn artifact_run_matches(
     reservation: &PendingRelease,
     controller: &str,
     protected_branch: &str,
+    workflow_id: u64,
     run: &serde_json::Value,
 ) -> Result<(), SignError> {
     if run["id"].as_u64() != Some(reservation.run_id)
@@ -159,6 +161,7 @@ fn artifact_run_matches(
         || run["head_repository"]["full_name"].as_str() != Some(controller)
         || run["head_branch"].as_str() != Some(protected_branch)
         || run["event"].as_str() != Some("workflow_dispatch")
+        || run["workflow_id"].as_u64() != Some(workflow_id)
     {
         return Err(SignError::Provenance(
             "artifact producing run is not a protected controller workflow".into(),
@@ -176,6 +179,7 @@ fn signer_run_matches(
         || run["head_repository"]["full_name"].as_str() != Some(&context.repo)
         || run["head_branch"].as_str() != Some(&context.default_branch)
         || run["event"].as_str() != Some("workflow_dispatch")
+        || run["workflow_id"].as_u64() != Some(context.workflow_id)
     {
         return Err(SignError::Provenance(
             "run attempt or protected workflow commit differs".into(),
@@ -204,7 +208,13 @@ impl ArtifactProvenance for GithubProvenance {
         );
         let artifact_run = github_get_json(&artifact_run_url, &self.token)
             .map_err(|e| SignError::Provenance(format!("artifact run API: {e}")))?;
-        artifact_run_matches(reservation, &self.repo, &self.default_branch, &artifact_run)?;
+        artifact_run_matches(
+            reservation,
+            &self.repo,
+            &self.default_branch,
+            self.workflow_id,
+            &artifact_run,
+        )?;
         let run_url = format!(
             "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
             self.repo, self.run_id, self.run_attempt
@@ -521,6 +531,22 @@ fn run() -> Result<(), String> {
         .map_err(|_| "bad GITHUB_RUN_ATTEMPT")?;
     let workflow_sha = std::env::var("GITHUB_SHA").map_err(|_| "GITHUB_SHA is required")?;
     let default_branch = controller_default_branch(repo, &token)?;
+    let workflow_id: u64 = std::env::var("WATANE_RELEASE_WORKFLOW_ID")
+        .map_err(|_| "protected release workflow id is required")?
+        .parse()
+        .map_err(|_| "invalid protected release workflow id")?;
+    if workflow_id == 0 {
+        return Err("invalid protected release workflow id".into());
+    }
+    let branch_path: String =
+        url::form_urlencoded::byte_serialize(default_branch.as_bytes()).collect();
+    let protected_tip = github_get_json(
+        &format!("https://api.github.com/repos/{repo}/branches/{branch_path}"),
+        &token,
+    )?;
+    if protected_tip["commit"]["sha"].as_str() != Some(&workflow_sha) {
+        return Err("release workflow SHA differs from protected branch tip".into());
+    }
     if !protected_workflow_ref(
         repo,
         &default_branch,
@@ -564,6 +590,7 @@ fn run() -> Result<(), String> {
             run_attempt,
             workflow_sha,
             default_branch,
+            workflow_id,
         },
     )
     .map_err(|e| e.to_string())?;
@@ -682,9 +709,10 @@ mod tests {
             run_attempt: 2,
             workflow_sha: "a".repeat(40),
             default_branch: "main".into(),
+            workflow_id: 7,
         };
         let original = serde_json::json!({"id":101,"run_attempt":2,"head_sha":context.workflow_sha,
-            "head_repository":{"full_name":context.repo},"head_branch":"main","event":"workflow_dispatch"});
+            "head_repository":{"full_name":context.repo},"head_branch":"main","event":"workflow_dispatch","workflow_id":7});
         signer_run_matches(&context, &original).unwrap();
         for (path, value) in [
             ("id", serde_json::json!(100)),
@@ -692,6 +720,7 @@ mod tests {
             ("head_sha", serde_json::json!("b")),
             ("head_branch", serde_json::json!("pr")),
             ("event", serde_json::json!("repository_dispatch")),
+            ("workflow_id", serde_json::json!(8)),
         ] {
             let mut changed = original.clone();
             changed[path] = value;
@@ -706,21 +735,22 @@ mod tests {
         let r = reservation();
         let original = serde_json::json!({"id":r.run_id,"run_attempt":r.run_attempt,
             "head_sha":"b".repeat(40),"head_repository":{"full_name":"o/controller"},
-            "head_branch":"main","event":"workflow_dispatch"});
-        artifact_run_matches(&r, "o/controller", "main", &original).unwrap();
+            "head_branch":"main","event":"workflow_dispatch","workflow_id":7});
+        artifact_run_matches(&r, "o/controller", "main", 7, &original).unwrap();
         for (path, value) in [
             ("id", serde_json::json!(101)),
             ("run_attempt", serde_json::json!(2)),
             ("head_branch", serde_json::json!("attacker-branch")),
             ("event", serde_json::json!("pull_request")),
+            ("workflow_id", serde_json::json!(8)),
         ] {
             let mut changed = original.clone();
             changed[path] = value;
-            artifact_run_matches(&r, "o/controller", "main", &changed).unwrap_err();
+            artifact_run_matches(&r, "o/controller", "main", 7, &changed).unwrap_err();
         }
         let mut changed = original;
         changed["head_repository"]["full_name"] = serde_json::json!("attacker/fork");
-        artifact_run_matches(&r, "o/controller", "main", &changed).unwrap_err();
+        artifact_run_matches(&r, "o/controller", "main", 7, &changed).unwrap_err();
     }
     #[test]
     fn protected_source_decisions_refuse_wrong_json() {
