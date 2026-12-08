@@ -710,6 +710,44 @@ mod tests {
     }
 
     #[test]
+    fn conflicting_reservation_is_refused_while_pending() {
+        let reservation = || PendingRelease {
+            request_id: "request".into(),
+            source_repo: "owner/source".into(),
+            source_commit: "a".repeat(40),
+            mod_path: "mod".into(),
+            artifact_id: "17".into(),
+            run_id: 18,
+            run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "a".repeat(64)),
+            package_digest: "b".repeat(64),
+            body_hex: "010203".into(),
+            seq: 0,
+            prev: None,
+            time: 12,
+            site: "https://example.test/".into(),
+            signed_entry_hex: None,
+        };
+        let mut state = enrolled();
+        state.reserve(reservation(), &|_| Ok(())).unwrap();
+        let before = state.clone();
+        assert_eq!(
+            state.reserve(
+                PendingRelease {
+                    request_id: "other".into(),
+                    package_digest: "c".repeat(64),
+                    ..reservation()
+                },
+                &|_| Ok(())
+            ),
+            Err(WriterStateError::Invalid(
+                "writer is not free for a release"
+            ))
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
     fn participant_only_pause_take_return_and_replay_refusal() {
         let mut state = enrolled();
         assert_eq!(state.revision, 0);
