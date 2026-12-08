@@ -5,10 +5,9 @@ use super::Ctx;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
-use std::time::Instant;
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker};
-use wasmtime::{Engine, Store, UpdateDeadline};
+use wasmtime::{Engine, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Mod;
 
@@ -269,7 +268,7 @@ pub(super) fn linker(
                                 Some(row) => crate::followed_read::get(
                                     row,
                                     path,
-                                    inv.chain.deadline.get(),
+                                    std::time::Instant::now() + std::time::Duration::from_secs(10),
                                     #[cfg(feature = "test-net")]
                                     inv.chain
                                         .host
@@ -407,7 +406,7 @@ pub(super) fn linker(
                     }
                     let collect_interface = outlet.clone();
                     let collect_function = name.to_owned();
-                    interface.func_new(name, move |mut ctx, ty, values, results| {
+                    interface.func_new(name, move |ctx, ty, values, results| {
                         let args = ty
                             .params()
                             .zip(values)
@@ -416,14 +415,11 @@ pub(super) fn linker(
                             })
                             .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
                         let invocation = ctx.data().invocation.clone();
-                        let fuel = ctx.get_fuel()?;
-                        let (value, fuel) = invocation.collect(
+                        let value = invocation.collect(
                             &collect_interface,
                             &collect_function,
                             args.into(),
-                            fuel,
                         )?;
-                        ctx.set_fuel(fuel)?;
                         for (ty, result) in ty.results().zip(results) {
                             *result = super::json::decode(&ty, &value, "$").map_err(|error| {
                                 CallError::new(
@@ -468,7 +464,7 @@ pub(super) fn linker(
             if let ComponentItem::ComponentFunc(_) = item.ty {
                 let import = import.clone();
                 let name_owned = name.to_owned();
-                interface.func_new(name, move |mut ctx, ty, values, results| {
+                interface.func_new(name, move |ctx, ty, values, results| {
                     let args = ty
                         .params()
                         .zip(values)
@@ -477,10 +473,7 @@ pub(super) fn linker(
                         })
                         .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
                     let invocation = ctx.data().invocation.clone();
-                    let fuel = ctx.get_fuel()?;
-                    let (value, fuel) =
-                        invocation.nested(&import, &name_owned, args.into(), fuel)?;
-                    ctx.set_fuel(fuel)?;
+                    let value = invocation.nested(&import, &name_owned, args.into())?;
                     let function_name = format!(
                         "{}:{}/{}.{name_owned}",
                         import.namespace(),
@@ -544,8 +537,7 @@ fn link_agent(
             .to_owned();
         let mut interface = linker.instance(name)?;
         if short == "streams" {
-            // A typed function: a `list<u8>` of 4 MiB lifted as `Val`s would use up the guest's
-            // hostcall fuel (a `Val` per byte).
+            // A typed function avoids lifting a 4 MiB `list<u8>` into one `Val` per byte.
             interface.func_wrap(
                 "push",
                 |ctx: wasmtime::StoreContextMut<'_, Ctx>, (id, body): (String, Vec<u8>)| {
@@ -652,14 +644,6 @@ pub(super) fn store(
     };
     let mut store = Store::new(engine, ctx);
     store.limiter(|ctx| &mut ctx.limiter);
-    store.set_fuel(limits.fuel).map_err(CallError::internal)?;
-    store.set_epoch_deadline(1);
-    store.epoch_deadline_callback(|ctx| {
-        if Instant::now() >= ctx.data().invocation.chain.deadline.get() {
-            return Err(CallError::limit(crate::Limit::Time, "call exceeded wall time").into());
-        }
-        Ok(UpdateDeadline::Continue(1))
-    });
     Ok(store)
 }
 
@@ -795,8 +779,6 @@ fn identity_sign(
                 })
         })
     };
-    // The whole call into the app waits for the person: the chain's clock stops (6.3).
-    let _wait = super::call::ConsentWaitGuard::new(&inv.chain);
     crate::identity_sign::wit_result(
         signer
             .sign(ask(), still_granted)

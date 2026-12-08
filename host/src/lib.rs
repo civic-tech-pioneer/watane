@@ -308,18 +308,6 @@ impl Host {
             port: std::sync::atomic::AtomicU16::new(0),
             installing: tokio::sync::Mutex::new(()),
         });
-        let weak = Arc::downgrade(&host.engine);
-        std::thread::Builder::new()
-            .name("watane-epoch".into())
-            .spawn(move || {
-                loop {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                    let Some(engine) = weak.upgrade() else {
-                        break;
-                    };
-                    engine.increment_epoch();
-                }
-            })?;
         host.hub.start(&host)?;
         host.timers.start(&host)?;
         Ok(host)
@@ -883,10 +871,9 @@ impl Host {
                 .entry(identity.clone())
                 .or_default(),
         );
-        let deadline = runtime::call::deadline(self).map_err(|e| HostError::Internal(e.message))?;
-        let _call = runtime::call::lock_until(&lock, deadline).map_err(|_| {
-            HostError::Internal(format!("timed out waiting for {local} to finish a call"))
-        })?;
+        let _call = lock
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
         // Lock order: the redb write transaction, then the catalog (a timer commit takes them in
         // this order). The catalog lock is kept until the data is deleted, so a plan that sees
         // the new generation never finds the data (4.2 step 6, 4.4).
@@ -1228,13 +1215,9 @@ mod tests {
     }
 
     #[test]
-    fn s126_remove_times_out_while_the_mod_call_lock_is_held() {
+    fn s126_remove_waits_for_the_mod_call_lock() {
         let dir = tempfile::tempdir().unwrap();
-        let limits = Limits {
-            time: std::time::Duration::from_millis(20),
-            ..Limits::default()
-        };
-        let host = Host::open(dir.path(), Mode::Preview, limits).unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         host.install_folders(&[fixture("counter")], 0).unwrap();
         let local = LocalName::parse("counter").unwrap();
         let lock = Arc::new(Mutex::new(()));
@@ -1246,18 +1229,14 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = Arc::clone(&host);
         let removing = std::thread::spawn(move || tx.send(worker.remove(&local, true)).unwrap());
-        let result = rx.recv_timeout(std::time::Duration::from_secs(10));
+        rx.recv_timeout(std::time::Duration::from_millis(100))
+            .unwrap_err();
         drop(held);
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
         removing.join().unwrap();
-        let error = result.expect("remove did not return").unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "timed out waiting for counter to finish a call"
-        );
-        let local = LocalName::parse("counter").unwrap();
-        assert!(host.get(&local).is_some());
-        host.remove(&local, true).unwrap();
-        assert!(host.get(&local).is_none());
+        assert!(host.get(&LocalName::parse("counter").unwrap()).is_none());
     }
 
     #[test]

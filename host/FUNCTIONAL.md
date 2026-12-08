@@ -34,7 +34,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-4** When the program `watane` listens, it shall print exactly one JSON line on standard output, with the port and the mode, and in a preview the toolset address and its token. Traces: F-MAKE-4, F-MAKE-5, F-AGENT-2.
 - **HOST-F-5** When a mod is installed in a preview, the host shall grant it exactly the grants that it declares, without a question. Traces: F-MAKE-4.
 - **HOST-F-6** The host shall run each call of a logic part in a new sandboxed instance, with no directory, no environment variable, no argument and no socket. Traces: F-RUN-2.
-- **HOST-F-7** If a top-level call exceeds its fuel, memory, wall-time or nested-call-depth limit, then the host shall stop it and report the limit by name. Traces: F-RUN-3.
+- **HOST-F-7** If a call exceeds its memory or nested-call-depth limit, then the host shall stop it and report the limit by name. Calls have no fuel or wall-time limit. Traces: F-RUN-3.
 - **HOST-F-8** The host shall keep private state for each mod, and commit the writes of a call only when that call succeeds. Traces: F-RUN-8.
 - **HOST-F-9** If a mod without the storage grant reads or writes its state, then the host shall fail the call with "not granted". Traces: F-RUN-2, F-RUN-7.
 - **HOST-F-10** The host shall tell a logic part who called it (`page`, `agent:<handle>` or `mod:<local name>`), from the entry point of the call and never from the request. Traces: F-RUN-5, F-AGENT-1.
@@ -89,7 +89,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 ### 2.6 Step 9: Extension points
 
 - **HOST-F-46** When a mod calls a collect, the host shall call the same function in each enabled subscriber that holds the subscription grant, in local-name order, inside the collector's call, and return their lists joined in that order. The collector shall not learn who answered. Traces: F-RUN-9, J9.
-- **HOST-F-47** If an answer of a collect fails, then the host shall leave it out, drop its writes and events, log it, and go on with the next subscriber. Only a failure that ends the whole call (its time or fuel) fails the collector. Traces: F-RUN-3, F-RUN-9.
+- **HOST-F-47** If an answer of a collect fails, then the host shall leave it out, drop its writes and events, log it, and go on with the next subscriber. A subscriber that spins can keep its collector waiting. Traces: F-RUN-3, F-RUN-9.
 - **HOST-F-48** In a contract test, the host shall answer a collect with its fake, or with the empty list when the file gives none. Traces: F-MAKE-3, F-RUN-9.
 
 ### 2.7 Step 10: Own manager
@@ -153,13 +153,8 @@ API, the HTTP server or the program `watane`.
 - **S5 No storage grant** (HOST-F-9). Given `counter` installed with the
   storage grant withdrawn. When `api.add` is called, then it fails with
   code `not_granted` and the message names `watane:host/state`.
-- **S6 Fuel** (HOST-F-7). When `hog`'s `api.spin` is called, then it fails
-  with code `limit` and limit `fuel` within 10 seconds.
 - **S7 Memory** (HOST-F-7). When `hog`'s `api.grow(2000)` (2000 pages of
   64 KiB) is called, then it fails with limit `memory`.
-- **S8 Wall time** (HOST-F-7). Given a host with a time limit of 200 ms and
-  unlimited fuel. When `api.spin` is called, then it fails with limit
-  `time` after at least 200 ms and before 2 s.
 - **S9 No device access** (HOST-F-6). When `hog`'s `api.probe` lists `/`,
   reads `HOME` and opens a TCP socket, then it returns `["no-dir",
   "no-env", "no-socket"]`.
@@ -279,8 +274,7 @@ API, the HTTP server or the program `watane`.
 - **S37 Failed answer** (HOST-F-47). Given S36 and `item-bad`, granted,
   whose answer writes to state and then traps. When `api.items` runs, then
   it returns `["a", "b"]`, the log names `item-bad`, and `item-bad`'s state
-  is unchanged. With `item-spin`, whose answer spins, the call fails with
-  `limit`/`time` or `limit`/`fuel`.
+  is unchanged. A spinning subscriber keeps the collector waiting until it returns or the host closes.
 - **S38 Collect cycle** (HOST-F-24). When `menu` and `item-back`, which
   answers `menu`'s collect and calls `menu`'s `api`, are planned, then the
   plan fails with code `cycle` and the message names both.

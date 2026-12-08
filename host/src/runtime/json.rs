@@ -610,9 +610,8 @@ mod tests {
         }
     }
     #[test]
-    fn ac8_resource_and_async_values_are_not_callable() {
-        use wasmtime::component::types::ComponentItem;
-        use wasmtime::component::{Component, ResourceType};
+    fn ac8_resource_values_are_not_callable() {
+        use wasmtime::component::ResourceType;
         for ty in [
             Type::Own(ResourceType::host::<u32>()),
             Type::Borrow(ResourceType::host::<u32>()),
@@ -623,38 +622,6 @@ mod tests {
                 decode(&ty, &json!(null), "$.x").unwrap_err().code,
                 CallCode::NoFunction
             );
-        }
-        let engine = crate::runtime::engine().unwrap();
-        let component = Component::new(
-            &engine,
-            r#"(component
-          (type $api (instance
-            (type $future (future u32))
-            (type $stream (stream u32))
-            (export "future" (type (eq $future)))
-            (export "stream" (type (eq $stream)))
-            (export "use-future" (func (param "x" $future) (result $future)))
-            (export "use-stream" (func (param "x" $stream) (result $stream)))
-          ))
-          (import "api" (instance $api (type $api)))
-        )"#,
-        )
-        .unwrap();
-        let ty = component.component_type();
-        let ComponentItem::ComponentInstance(api) = ty.get_import(&engine, "api").unwrap().ty
-        else {
-            panic!("api");
-        };
-        for (_, item) in api.exports(&engine) {
-            if let ComponentItem::ComponentFunc(func) = item.ty {
-                for ty in func.params().map(|(_, ty)| ty).chain(func.results()) {
-                    assert!(!callable(&ty));
-                    assert_eq!(
-                        decode(&ty, &json!(null), "$.x").unwrap_err().code,
-                        CallCode::NoFunction
-                    );
-                }
-            }
         }
     }
 }

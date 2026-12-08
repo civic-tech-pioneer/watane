@@ -431,58 +431,6 @@ async fn ac5_extra_api_receives_one_mib_unchanged_under_common_guards_host_f_38(
     served.shutdown().await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn ac3_s91_dropped_call_leaves_server_answering_and_shutdown_bounded() {
-    use std::time::Duration;
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let home = tempfile::tempdir().unwrap();
-    let host = watane_host::Host::open(
-        home.path(),
-        watane_host::Mode::Preview,
-        watane_host::Limits {
-            time: Duration::from_secs(1),
-            fuel: u64::MAX,
-            ..watane_host::Limits::default()
-        },
-    )
-    .unwrap();
-    host.install_folders(&[fixture("hog")], 0).unwrap();
-    let served = host.serve(0, axum::Router::new()).await.unwrap();
-    let port = served.port;
-    let body = r#"{"fn":"api.spin","args":null}"#;
-    let mut stream = tokio::net::TcpStream::connect(("127.0.0.1", port))
-        .await
-        .unwrap();
-    let origin = format!("http://hog.localhost:{port}");
-    let request = format!(
-        "POST /call HTTP/1.1\r\nHost: hog.localhost:{port}\r\nOrigin: {origin}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
-        body.len()
-    );
-    stream.write_all(request.as_bytes()).await.unwrap();
-    // No answer within 200 ms: the call runs (a refusal answers at once; the spin
-    // alone answers 422 `limit` after 1 s).
-    let mut buf = [0u8; 64];
-    let early = tokio::time::timeout(Duration::from_millis(200), stream.read(&mut buf)).await;
-    assert!(early.is_err(), "answered before the drop: {early:?}");
-    drop(stream);
-    let client = reqwest::Client::builder().no_proxy().build().unwrap();
-    let response = client
-        .get(format!("http://127.0.0.1:{port}/api/status"))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 200);
-    let start = std::time::Instant::now();
-    served.shutdown().await;
-    // The documented bound is 5 s (TECHNICAL 2.1, 12.2); measured here: about 1 ms, as
-    // the dropped call's worker holds no served reference. The 7 s ceiling is margin for slow machines.
-    assert!(
-        start.elapsed() < Duration::from_secs(7),
-        "{:?}",
-        start.elapsed()
-    );
-}
-
 #[test]
 fn ac1_s84_installed_is_public_and_confirm_defaults_to_noop() {
     use watane_host::{Answer, Confirm, InstallRequest, Installed, Requester};

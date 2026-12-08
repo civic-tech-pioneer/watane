@@ -7,8 +7,9 @@ use crate::agent::tools::{AgentFailure, AgentRun, Denied};
 use crate::{CallCode, CallError, Caller, EventRecord, Host, Limit, LinkKind, LocalName, Outcome};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+#[cfg(test)]
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
 
@@ -21,14 +22,10 @@ pub(crate) struct Chain {
     pub(crate) host: Arc<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
     pub(crate) fakes: Option<crate::Fakes>,
-    pub(crate) deadline: Deadline,
     effects: Mutex<Effects>,
     publish: bool,
     ready: AtomicBool,
     job: Arc<Job>,
-    // Lowest fuel left by an invoke that failed in the current answer of a
-    // collect; the collect resets it before each answer (9.4).
-    failed_fuel: AtomicU64,
     /// The requests and stream effects of the chain in call order (19.6). An invoke that fails
     /// cuts the log back to where it was when the invoke began.
     pub(crate) log: Mutex<Vec<Effect>>,
@@ -144,77 +141,6 @@ pub(crate) struct Done {
 }
 const DEFERRED: &str = "the consumer deferred the batch";
 const IGNORED: &str = "the timer was cancelled or replaced while its firing waited";
-
-/// The wall-clock deadline of a chain (6.3). Every store of the chain reads it from here, so a
-/// consent wait that extends it reaches the top-level store, each nested call and each collect
-/// subscriber at once.
-pub(crate) struct Deadline(Mutex<Instant>);
-impl Deadline {
-    pub(crate) fn new(at: Instant) -> Self {
-        Self(Mutex::new(at))
-    }
-    pub(crate) fn get(&self) -> Instant {
-        *self
-            .0
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-    }
-    fn extend(&self, by: std::time::Duration) {
-        let mut at = self
-            .0
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        *at = at.checked_add(by).unwrap_or(*at);
-    }
-}
-/// Pauses the chain's clock while the host waits for the person (6.3, P17): when it drops, on
-/// any answer, error or panic, it adds the elapsed time to the chain's deadline.
-pub(crate) struct ConsentWaitGuard {
-    chain: Arc<Chain>,
-    started: Instant,
-}
-impl ConsentWaitGuard {
-    pub(crate) fn new(chain: &Arc<Chain>) -> Self {
-        Self {
-            chain: Arc::clone(chain),
-            started: Instant::now(),
-        }
-    }
-}
-impl Drop for ConsentWaitGuard {
-    fn drop(&mut self) {
-        self.chain.deadline.extend(self.started.elapsed());
-    }
-}
-
-pub(crate) fn lock_until<T>(
-    lock: &Mutex<T>,
-    deadline: Instant,
-) -> Result<MutexGuard<'_, T>, CallError> {
-    loop {
-        let now = Instant::now();
-        if now >= deadline {
-            return Err(CallError::limit(
-                Limit::Time,
-                "call exceeded wall time while waiting for its mod",
-            ));
-        }
-        match lock.try_lock() {
-            Ok(guard) => return Ok(guard),
-            Err(std::sync::TryLockError::Poisoned(_)) => {
-                panic!("mod lock poisoned: another thread panicked while holding it")
-            }
-            Err(std::sync::TryLockError::WouldBlock) => {
-                std::thread::sleep((deadline - now).min(std::time::Duration::from_millis(1)))
-            }
-        }
-    }
-}
-pub(crate) fn deadline(host: &Host) -> Result<Instant, CallError> {
-    Instant::now()
-        .checked_add(host.limits.time)
-        .ok_or_else(|| CallError::internal("time limit is too large"))
-}
 
 fn timer_ops(catalog: &crate::catalog::Catalog, log: &[Effect]) -> Vec<crate::state::TimerOp> {
     crate::agent::timer_ops(log, |origin, generation| {
@@ -389,12 +315,10 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
                 .clone(),
         ),
         fakes: None,
-        deadline: Deadline::new(Instant::now() + std::time::Duration::from_secs(60)),
         effects: Mutex::new(Effects::default()),
         publish: false,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
-        failed_fuel: AtomicU64::new(0),
         log: Mutex::new(effects),
         connection: None,
         defers: false,
@@ -415,10 +339,6 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         unavailable: false,
         outcome: None,
         denied: None,
-    };
-    let deadline = match deadline(host) {
-        Ok(d) => d,
-        Err(e) => return failed(e),
     };
     let snapshot = Arc::new(
         host.catalog
@@ -472,12 +392,10 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .clone(),
-        deadline: Deadline::new(deadline),
         effects: Mutex::new(Effects::default()),
         publish,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
-        failed_fuel: AtomicU64::new(0),
         log: Mutex::new(Vec::new()),
         connection,
         defers,
@@ -499,14 +417,7 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         origin_gen,
         via: None,
     };
-    let result = invocation.invoke(
-        &who,
-        &function,
-        args,
-        host.limits.fuel,
-        subscription,
-        internal,
-    );
+    let result = invocation.invoke(&who, &function, args, subscription, internal);
     let effects = std::mem::take(
         &mut *chain
             .effects
@@ -545,7 +456,7 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         host.agent_gate.finish();
     }
     match result {
-        Ok((value, _)) => Done {
+        Ok(value) => Done {
             outcome: Some(Outcome {
                 value: Value::Null,
                 events,
@@ -656,8 +567,7 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
-        fuel: u64,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         let fake_key = format!(
             "{}:{}/{}",
             interface.namespace(),
@@ -672,7 +582,7 @@ impl Invocation {
                 .ok_or_else(|| {
                     CallError::new(CallCode::Trap, format!("no fake for {fake_key}.{function}"))
                 })?;
-            return Ok((value, fuel));
+            return Ok(value);
         }
         let current = self
             .chain
@@ -735,7 +645,6 @@ impl Invocation {
             &Who::Caller(Caller::Mod(self.local.clone())),
             &format!("{}.{function}", linked_interface.interface()),
             Args::Json(args),
-            fuel,
             false,
             false,
         )
@@ -747,8 +656,7 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
-        mut fuel: u64,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         if let Some(fakes) = &self.chain.fakes {
             let key = format!(
                 "{}:{}/{}",
@@ -761,7 +669,7 @@ impl Invocation {
                 .and_then(|functions| functions.get(function))
                 .cloned()
                 .unwrap_or_else(|| Value::Array(Vec::new()));
-            return Ok((value, fuel));
+            return Ok(value);
         }
         let current = self
             .chain
@@ -797,31 +705,21 @@ impl Invocation {
                     origin_gen: self.chain.snapshot.install_of(&m.local),
                     via: None,
                 };
-                self.chain.failed_fuel.store(fuel, Ordering::Release);
                 match nested.invoke(
                     &Who::Caller(Caller::Mod(self.local.clone())),
                     &format!("{}.{function}", link.interface),
                     Args::Json(args.clone()),
-                    fuel,
                     true,
                     false,
                 ) {
-                    Ok((Value::Array(list), left)) => {
-                        fuel = left;
+                    Ok(Value::Array(list)) => {
                         answers.extend(list);
                     }
                     Ok(_) => eprintln!(
                         "watane: collect {interface}.{function} of {} from {} failed: not a list",
                         self.local, m.local
                     ),
-                    Err(error)
-                        if matches!(error.code, CallCode::Limit(Limit::Time | Limit::Fuel)) =>
-                    {
-                        return Err(error);
-                    }
                     Err(error) => {
-                        // What the failed answer burned stays spent.
-                        fuel = self.chain.failed_fuel.load(Ordering::Acquire).min(fuel);
                         eprintln!(
                             "watane: collect {interface}.{function} of {} from {} failed: {:?}: {}",
                             self.local, m.local, error.code, error.message
@@ -830,7 +728,7 @@ impl Invocation {
                 }
             }
         }
-        Ok((Value::Array(answers), fuel))
+        Ok(Value::Array(answers))
     }
 
     /// Runs one invoke; a failure cuts the chain's log back to where it began (19.6).
@@ -839,17 +737,16 @@ impl Invocation {
         caller: &Who,
         name: &str,
         args: Args,
-        fuel: u64,
         subscription: bool,
         internal: bool,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         let mark = self
             .chain
             .log
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
-        let result = self.invoke_inner(caller, name, args, fuel, subscription, internal);
+        let result = self.invoke_inner(caller, name, args, subscription, internal);
         if result.is_err() {
             self.chain
                 .log
@@ -864,10 +761,9 @@ impl Invocation {
         caller: &Who,
         name: &str,
         args: Args,
-        fuel: u64,
         subscription: bool,
         internal: bool,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         let chain = &self.chain;
         let host = &chain.host;
         if self.depth > host.limits.depth {
@@ -924,7 +820,9 @@ impl Invocation {
                 .entry(m.identity.clone())
                 .or_default(),
         );
-        let _guard = lock_until(&lock, chain.deadline.get())?;
+        let _guard = lock
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
         let (origin, origin_gen);
         {
             let current = host
@@ -1041,7 +939,6 @@ impl Invocation {
                 ..self.clone()
             },
         )?;
-        store.set_fuel(fuel).map_err(CallError::internal)?;
         let stderr = store.data().stderr.clone();
         let result = (|| -> wasmtime::Result<Value> {
             let instance = compiled.pre.instantiate(&mut store)?;
@@ -1057,27 +954,17 @@ impl Invocation {
             let mut results =
                 vec![wasmtime::component::Val::Bool(false); function.ty.results().len()];
             func.call(&mut store, &params, &mut results)?;
-            if Instant::now() >= chain.deadline.get() {
-                return Err(CallError::limit(Limit::Time, "call exceeded wall time").into());
-            }
             Ok(match results.first() {
                 Some(value) => json::encode(value)?,
                 None => Value::Null,
             })
         })();
-        if result.is_err() {
-            // The minimum keeps the burn of a failed nested call of this mod.
-            chain
-                .failed_fuel
-                .fetch_min(store.get_fuel().unwrap_or(0), Ordering::AcqRel);
-        }
         let value = result.map_err(|e| limits::classify(e, &stderr))?;
         if self.depth == 0 && chain.defers && value == Value::String("defer".into()) {
             // A deferred call is rolled back like a failed one, but it is no failure (19.2).
             chain.deferred.store(true, Ordering::Release);
             return Err(CallError::internal(DEFERRED));
         }
-        let fuel = store.get_fuel().map_err(CallError::internal)?;
         let ctx = store.into_data();
         let events = ctx
             .outbox
@@ -1141,7 +1028,7 @@ impl Invocation {
                 .into_iter()
                 .map(|e| (self.local.clone(), e, self.hop)),
         );
-        Ok((value, fuel))
+        Ok(value)
     }
 }
 
@@ -1375,19 +1262,14 @@ fn process(delivery: &Delivery) {
                 return;
             }
             job.deliveries.store(count + 1, Ordering::Relaxed);
-            let Ok(deadline) = deadline(host) else {
-                continue;
-            };
             let subscriber = Arc::new(Chain {
                 host: Arc::clone(host),
                 snapshot: Arc::new(current.clone()),
                 fakes: None,
-                deadline: Deadline::new(deadline),
                 effects: Mutex::new(Effects::default()),
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::clone(job),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
                 connection: None,
                 defers: false,
@@ -1413,7 +1295,6 @@ fn process(delivery: &Delivery) {
                 &Who::Caller(Caller::Mod(emitter.clone())),
                 &format!("{}.{}", link.interface, event.function),
                 Args::Json(event.args.clone()),
-                host.limits.fuel,
                 true,
                 false,
             );
@@ -1453,7 +1334,6 @@ mod tests {
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
             chain: Arc::new(Chain {
-                deadline: Deadline::new(deadline(&host).unwrap()),
                 host,
                 snapshot,
                 fakes: None,
@@ -1461,7 +1341,6 @@ mod tests {
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
                 connection: None,
                 defers: false,
@@ -1493,7 +1372,6 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         let chain = |agent: Option<AgentRun>| {
             Arc::new(Chain {
-                deadline: Deadline::new(deadline(&host).unwrap()),
                 host: Arc::clone(&host),
                 snapshot: Arc::new(host.catalog.lock().unwrap().clone()),
                 fakes: None,
@@ -1501,7 +1379,6 @@ mod tests {
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
                 connection: None,
                 defers: false,

@@ -87,7 +87,6 @@ fn ac2_install_checks_staged_component_and_grants_declarations_host_f_5_host_f_2
 
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use watane_host::{CallCode, CallError, Caller, Limit, LocalName};
 async fn call(
     host: &Arc<Host>,
@@ -259,89 +258,20 @@ async fn ac5_write_and_delete_without_the_storage_grant_are_not_granted_host_f_9
     );
 }
 #[tokio::test]
-// HOST-F-7 (part): checks the fuel, memory and wall-time limits by name, and that the next call answers; not the elapsed-time bounds, which an ignored timing test checks, or the nested-call depth limit, which a sibling checks.
-async fn ac6_limits_by_name_without_timing_host_f_7() {
-    for (limits, function, args, limit) in [
-        (
-            Limits {
-                fuel: 5_000_000,
-                ..Limits::default()
-            },
-            "api.spin",
-            json!(null),
-            Limit::Fuel,
-        ),
-        (Limits::default(), "api.grow", json!([2000]), Limit::Memory),
-        (
-            // 500 ms: the next call (`api.ping`) runs under the same limit, from its own
-            // instantiation on, and must not reach it on a loaded machine.
-            Limits {
-                time: Duration::from_millis(500),
-                fuel: u64::MAX,
-                ..Limits::default()
-            },
-            "api.spin",
-            json!(null),
-            Limit::Time,
-        ),
-    ] {
-        let home = tempfile::tempdir().unwrap();
-        let host = install(home.path(), limits, &["hog"]);
-        let err = call(&host, "hog", function, args).await.unwrap_err();
-        assert_eq!(err.code, CallCode::Limit(limit), "{err}");
-        assert_eq!(
-            call(&host, "hog", "api.ping", json!(null)).await.unwrap(),
-            json!("alive")
-        );
-    }
+// HOST-F-7 (part): memory growth is refused and a later call gets a fresh instance; depth is checked below.
+async fn ac6_memory_limit_and_fresh_instance_host_f_7() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["hog"]);
+    let error = call(&host, "hog", "api.grow", json!([2000]))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, CallCode::Limit(Limit::Memory));
+    assert_eq!(
+        call(&host, "hog", "api.ping", json!(null)).await.unwrap(),
+        json!("alive")
+    );
 }
-#[tokio::test]
-#[ignore = "timing: run on a quiescent machine, see factory/README.md"]
-// HOST-F-7 (part): checks the limits by name and the elapsed-time bounds (at least 200 ms and under 2 s for the time limit, under 10 s for fuel and memory); not the nested-call depth limit, which a sibling checks.
-async fn ac6_limits_stop_calls_and_next_instance_answers_host_f_7() {
-    for (limits, function, args, limit, minimum, maximum) in [
-        (
-            Limits::default(),
-            "api.spin",
-            json!(null),
-            Limit::Fuel,
-            Duration::ZERO,
-            Duration::from_secs(10),
-        ),
-        (
-            Limits::default(),
-            "api.grow",
-            json!([2000]),
-            Limit::Memory,
-            Duration::ZERO,
-            Duration::from_secs(10),
-        ),
-        (
-            Limits {
-                time: Duration::from_millis(200),
-                fuel: u64::MAX,
-                ..Limits::default()
-            },
-            "api.spin",
-            json!(null),
-            Limit::Time,
-            Duration::from_millis(200),
-            Duration::from_secs(2),
-        ),
-    ] {
-        let home = tempfile::tempdir().unwrap();
-        let host = install(home.path(), limits, &["hog"]);
-        let start = Instant::now();
-        let err = call(&host, "hog", function, args).await.unwrap_err();
-        let elapsed = start.elapsed();
-        assert_eq!(err.code, CallCode::Limit(limit), "{err}");
-        assert!(elapsed >= minimum && elapsed < maximum, "{elapsed:?}");
-        assert_eq!(
-            call(&host, "hog", "api.ping", json!(null)).await.unwrap(),
-            json!("alive")
-        );
-    }
-}
+
 #[tokio::test]
 // HOST-F-6 (part): checks no directory, no environment variable, no socket and a new instance for each call; not that the call gets no argument.
 async fn ac7_no_device_access_and_fresh_instance_host_f_6() {
@@ -385,9 +315,7 @@ async fn ac9_call_errors_and_json_statuses_host_f_20() {
         (CallCode::Disabled, 409, "disabled", None),
         (CallCode::NotGranted, 422, "not_granted", None),
         (CallCode::Trap, 422, "trap", None),
-        (CallCode::Limit(Limit::Fuel), 422, "limit", Some("fuel")),
         (CallCode::Limit(Limit::Memory), 422, "limit", Some("memory")),
-        (CallCode::Limit(Limit::Time), 422, "limit", Some("time")),
         (CallCode::Limit(Limit::Depth), 422, "limit", Some("depth")),
         (
             CallCode::Limit(Limit::StateSize),
@@ -673,7 +601,7 @@ async fn ac7_s11_event_cycle_stops_after_eight_deliveries_host_f_33() {
 }
 
 #[tokio::test]
-// HOST-F-7 (part): checks the nested-call depth limit by name; not fuel, memory or wall time, which `ac6_limits_by_name_without_timing_host_f_7` checks.
+// HOST-F-7 (part): checks the nested-call depth limit by name; memory is checked above.
 async fn ac6_s11_depth_counts_nested_calls_only_host_f_7() {
     for depth in [1, 0] {
         let home = tempfile::tempdir().unwrap();
@@ -732,60 +660,6 @@ fn ac13_s11_fixture_slugs_are_valid() {
             name
         );
     }
-}
-
-#[test]
-fn ac1_validator_busy_mod_does_not_stall_another_mod() {
-    let home = tempfile::tempdir().unwrap();
-    let host = install(
-        home.path(),
-        Limits {
-            time: Duration::from_millis(1500),
-            fuel: u64::MAX,
-            ..Limits::default()
-        },
-        &["hog", "counter"],
-    );
-    let (started_tx, started_rx) = std::sync::mpsc::channel();
-    let spinner = Arc::clone(&host);
-    let thread = std::thread::Builder::new()
-        .stack_size(16 << 20)
-        .spawn(move || {
-            started_tx.send(()).unwrap();
-            spinner.call(
-                &Caller::Page,
-                &LocalName::parse("hog").unwrap(),
-                "api.spin",
-                Value::Null,
-            )
-        })
-        .unwrap();
-    started_rx.recv().unwrap();
-    std::thread::sleep(Duration::from_millis(200));
-    let reader = Arc::clone(&host);
-    let read = std::thread::Builder::new()
-        .stack_size(16 << 20)
-        .spawn(move || {
-            let start = Instant::now();
-            let result = reader.call(
-                &Caller::Page,
-                &LocalName::parse("counter").unwrap(),
-                "api.get",
-                Value::Null,
-            );
-            (result, start.elapsed())
-        })
-        .unwrap()
-        .join()
-        .unwrap();
-    let spin = thread.join().unwrap().unwrap_err();
-    assert_eq!(spin.code, CallCode::Limit(Limit::Time));
-    assert_eq!(read.0.unwrap(), json!(0));
-    assert!(
-        read.1 < Duration::from_millis(500),
-        "counter waited {:?} for hog",
-        read.1
-    );
 }
 
 #[test]

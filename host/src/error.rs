@@ -169,9 +169,7 @@ pub enum CallCode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Limit {
-    Fuel,
     Memory,
-    Time,
     Depth,
     StateSize,
     StateQuota,

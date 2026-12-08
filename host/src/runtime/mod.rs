@@ -52,9 +52,8 @@ impl std::fmt::Debug for Compiled {
 pub(crate) fn engine() -> Result<Engine, HostError> {
     let mut config = Config::new();
     config
-        .consume_fuel(true)
-        .epoch_interruption(true)
         .wasm_component_model(true)
+        .wasm_component_model_async(false)
         // ResourceLimiter does not cover shared linear memories.
         .wasm_threads(false)
         .max_wasm_stack(1 << 20);
@@ -313,22 +312,35 @@ impl Compiled {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn ac6_wall_time_bounds_waiting_for_the_mod_lock() {
-        use crate::{CallCode, Caller, Host, Limit, Limits, LocalName};
+    fn component_model_async_is_refused_at_load() {
+        let engine = super::engine().unwrap();
+        for source in [
+            "(component (type (future u8)))",
+            "(component (type (stream u8)))",
+        ] {
+            let error = wasmtime::component::Component::new(&engine, source)
+                .expect_err("async component must be refused");
+            let message = format!("{error:#}");
+            assert!(
+                message.contains("async") || message.contains("CM_ASYNC"),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
+    fn call_waits_for_its_mod_lock_without_a_deadline() {
+        use crate::{Caller, Host, Limits, LocalName};
         use std::sync::{Arc, Mutex, mpsc};
         use std::time::Duration;
         let home = tempfile::tempdir().unwrap();
-        let host = Host::open(
-            home.path(),
-            crate::Mode::Preview,
-            Limits {
-                time: Duration::from_millis(50),
-                ..Limits::default()
-            },
-        )
-        .unwrap();
+        let host = Host::open(home.path(), crate::Mode::Preview, Limits::default()).unwrap();
         host.install_folders(
-            &[std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/hog")],
+            &["hog", "counter"].map(|name| {
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("tests/fixtures/mods")
+                    .join(name)
+            }),
             0,
         )
         .unwrap();
@@ -337,14 +349,13 @@ mod tests {
             .lock()
             .unwrap()
             .insert("local/hog".into(), Arc::clone(&lock));
-        let guard = lock
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
+        let guard = lock.lock().unwrap();
         let (tx, rx) = mpsc::channel();
+        let waiting = Arc::clone(&host);
         let thread = std::thread::Builder::new()
             .stack_size(16 << 20)
             .spawn(move || {
-                tx.send(host.call(
+                tx.send(waiting.call(
                     &Caller::Page,
                     &LocalName::parse("hog").unwrap(),
                     "api.ping",
@@ -353,15 +364,19 @@ mod tests {
                 .unwrap();
             })
             .unwrap();
-        let result = rx.recv_timeout(Duration::from_millis(500));
-        drop(guard);
-        thread.join().unwrap();
+        rx.recv_timeout(Duration::from_millis(100)).unwrap_err();
         assert_eq!(
-            result
-                .expect("call must stop waiting at its deadline")
-                .unwrap_err()
-                .code,
-            CallCode::Limit(Limit::Time)
+            host.call(
+                &Caller::Page,
+                &LocalName::parse("counter").unwrap(),
+                "api.get",
+                serde_json::Value::Null,
+            )
+            .unwrap(),
+            serde_json::json!(0),
         );
+        drop(guard);
+        rx.recv_timeout(Duration::from_secs(3)).unwrap().unwrap();
+        thread.join().unwrap();
     }
 }

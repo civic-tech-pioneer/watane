@@ -14,7 +14,7 @@ use watane_host::watane_log::{Log, PublicKey};
 use watane_host::watane_pkg::Grant;
 use watane_host::{
     Answer, CallCode, Caller, Confirm, Fakes, Harness, Host, IdentitySignAsk, IdentitySignError,
-    IdentitySignResult, IdentitySigner, InstallRequest, Limit, Limits, LocalName, Mode, Requester,
+    IdentitySignResult, IdentitySigner, InstallRequest, Limits, LocalName, Mode, Requester,
 };
 
 const SEED: [u8; 32] = [
@@ -353,11 +353,7 @@ fn p17_two_fixture_contract() {
 }
 
 fn limits() -> Limits {
-    Limits {
-        time: LIMIT,
-        fuel: u64::MAX / 4,
-        ..Limits::default()
-    }
+    Limits::default()
 }
 fn is_signed(value: &Value, asker: &str) -> bool {
     value["ok"]["asker"] == json!(asker) && value["ok"]["signature"].as_array().unwrap().len() == 64
@@ -376,7 +372,7 @@ fn ac2_a_yes_after_a_long_wait_reaches_the_guest() {
     let answer = vote(&host).unwrap();
     assert!(started.elapsed() > LIMIT);
     assert!(is_signed(&answer, HOLDER), "{answer}");
-    // The extended clock is the chain's: a later call has its own full limit again.
+    // A later call also succeeds after the long confirmation wait.
     signer.script(Script::default());
     assert!(is_signed(&vote(&host).unwrap(), HOLDER));
 }
@@ -420,33 +416,6 @@ fn ac2_a_collect_subscriber_that_signs_late_is_in_the_list() {
     assert_eq!(list.len(), 1, "{list:?}");
     let answer: Value = serde_json::from_str(list[0].as_str().unwrap()).unwrap();
     assert!(is_signed(&answer, "local/signer-item"), "{answer}");
-}
-
-#[test]
-fn ac2_a_spin_past_the_limit_still_fails_with_limit_time() {
-    let signer = Signer::new();
-    let (_dir, host) = open(Some(&signer), limits(), &["signer-holder"]);
-    assert_eq!(
-        call(&host, "signer-holder", "api.spin", json!({})).unwrap_err(),
-        CallCode::Limit(Limit::Time)
-    );
-    // After a long wait the clock runs again: the spin that follows the signature still fails,
-    // after the wait and about one limit of its own time.
-    signer.script(Script {
-        block: TWELVE,
-        ..Script::default()
-    });
-    let started = Instant::now();
-    assert_eq!(
-        call(&host, "signer-holder", "api.sign-spin", json!({})).unwrap_err(),
-        CallCode::Limit(Limit::Time)
-    );
-    assert!(
-        started.elapsed() < TWELVE + 3 * LIMIT,
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(signer.signs.load(Ordering::SeqCst), 1);
 }
 
 #[test]
