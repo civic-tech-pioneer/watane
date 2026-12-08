@@ -66,6 +66,10 @@ class ControllerProof(unittest.TestCase):
         cfg = {'controller_repo': 'o/controller', 'state_ref': 'refs/heads/state'}
         with self.assertRaises(ValueError):
             controller.write_state(Fake(), cfg, 'tip', {'revision': 1}, {'revision': 3}, {})
+        class Moved(Fake):
+            def ref_tip(self, repo, ref): return 'moved'
+        with self.assertRaisesRegex(ValueError, 'tip or revision'):
+            controller.write_state(Moved(), cfg, 'tip', {'revision': 1}, {'revision': 2}, {})
         self.assertEqual(controller.write_state(Fake(), cfg, 'tip', {'revision': 1}, {'revision': 2}, {}), 'next')
 
     def test_credentialed_workflow_has_no_cache_or_source_execution(self):
@@ -140,6 +144,17 @@ if __name__ == '__main__':
     unittest.main()
 
 class ReviewRoundOne(unittest.TestCase):
+    def test_stale_cdn_head_is_retried(self):
+        class Site:
+            def api(self, *args, **kwargs): return {'status': 'built', 'commit': 't'}
+        class Result:
+            def __init__(self, code, error=''):
+                self.returncode, self.stderr = code, error
+        fetches = iter([Result(3, 'watane-fetch: unknown release k/mod@1.0.1'), Result(0)])
+        controller.wait_for_public(Site(), {'site_repo':'o/s', 'fetch_binary':'f'}, 't',
+            {'reference':'k/mod@1.0.1', 'link':'l', 'entry':'e'*64, 'package_digest':'p'*64},
+            fetch=lambda command: next(fetches), sleep=lambda seconds: None, attempts=3)
+
     def test_signed_entry_and_site_predecessor_guards(self):
         pending = {'seq': 2, 'body_hex': 'ab', 'prev': 'old', 'time': 100}
         state = {'channel': 'participant'}
@@ -169,17 +184,26 @@ class ReviewRoundOne(unittest.TestCase):
         class Result:
             def __init__(self, code, stderr=''):
                 self.returncode, self.stderr = code, stderr
-        fetches = iter([Result(4, 'site behind'), Result(4, 'not found'), Result(0)])
+        fetches = iter([Result(3, 'watane-fetch: unknown release k/mod@1.0.1'),
+                        Result(3, 'watane-fetch: site does not serve the current head'),
+                        Result(3, 'watane-fetch: not found: entry'), Result(0)])
         calls = []
         config = {'site_repo': 'o/site', 'fetch_binary': 'fetch'}
         record = {'reference': 'key/mod@1.0.0', 'link': 'watane:key@https://example.test/#mod',
                   'entry': 'e'*64, 'package_digest': 'p'*64}
         controller.wait_for_public(Site(), config, 'site-tip', record,
             fetch=lambda command: next(fetches), sleep=lambda seconds: calls.append(seconds), attempts=5)
-        self.assertEqual(calls, [30, 30, 30])
+        self.assertEqual(calls, [30, 30, 30, 30])
+        transient = iter([Result(3, 'watane-fetch: HTTP 503 from site'),
+                          Result(3, 'watane-fetch: request timed out'), Result(0)])
+        controller.wait_for_public(Site(), config, 'site-tip', record,
+            fetch=lambda command: next(transient), sleep=lambda seconds: None, attempts=4)
         with self.assertRaisesRegex(ValueError, 'refused'):
             controller.wait_for_public(Site(), config, 'site-tip', record,
-                fetch=lambda command: Result(4, 'bad signature'), sleep=lambda seconds: None, attempts=3)
+                fetch=lambda command: Result(4, 'watane-fetch: bad signature'), sleep=lambda seconds: None, attempts=3)
+        with self.assertRaisesRegex(ValueError, 'refused'):
+            controller.wait_for_public(Site(), config, 'site-tip', record,
+                fetch=lambda command: Result(4, 'watane-fetch: package hash differs'), sleep=lambda seconds: None, attempts=3)
 
     def test_protected_admission_compares_source_tip_sha_not_branch_name(self):
         policy = {'source_repo': 'o/source', 'mod_path': 'provider', 'protected_branch': 'main',
@@ -226,6 +250,34 @@ class ReviewRoundOne(unittest.TestCase):
                         controller.protected_admission(WrongTip(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
                     with self.assertRaises(ValueError):
                         controller.protected_admission(api, config, 'o/source', 'a'*40, 'provider', '2.0.0')
+                    (root/'.github/watane-release-allowlist.json').write_text(json.dumps([{**policy, 'dispatch_actor_ids':[8]}]))
+                    with self.assertRaisesRegex(ValueError, 'allowlist differs'):
+                        controller.protected_admission(API(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
+                    (root/'.github/watane-release-allowlist.json').write_text(json.dumps([policy]))
+                    class WrongActor(API):
+                        def api(self, method, path):
+                            value = super().api(method, path)
+                            if 'actions/runs/' in path:
+                                value['actor'] = {'id': 8}
+                                value['triggering_actor'] = {'id': 8}
+                            return value
+                    with self.assertRaisesRegex(ValueError, 'actor not authorized'):
+                        controller.protected_admission(WrongActor(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
+                    class UnprotectedSource(API):
+                        def api(self, method, path):
+                            value = super().api(method, path)
+                            if path == 'repos/o/source/branches/main': value['protected'] = False
+                            return value
+                    with self.assertRaisesRegex(ValueError, 'source branch is not protected'):
+                        controller.protected_admission(UnprotectedSource(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
+                    for status in ('behind', 'diverged'):
+                        class WrongComparison(API):
+                            def api(self, method, path):
+                                value = super().api(method, path)
+                                if '/compare/' in path: value['status'] = status
+                                return value
+                        with self.assertRaisesRegex(ValueError, 'not on protected release branch'):
+                            controller.protected_admission(WrongComparison(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
             finally:
                 os.chdir(old)
 
@@ -241,6 +293,10 @@ class ParticipantInputProof(unittest.TestCase):
             (root/'entries/.DS_Store').write_text('junk')
             (root/'entries/0').write_bytes(b'entry')
             self.assertEqual(prepare.entries(root), [b'entry'.hex()])
+            (root/'packages').mkdir()
+            (root/'packages/.DS_Store').write_text('junk')
+            (root/'packages'/('a'*64)).write_bytes(b'package')
+            self.assertEqual(list(prepare.packages(root)), ['a'*64])
             output = root/'request.json'
             with patch.object(sys, 'argv', ['prepare_control.py', 'take', '--holder', 'mac',
                                            '--generation', '0', '--revision', '1', '--output', str(output)]):
@@ -249,6 +305,10 @@ class ParticipantInputProof(unittest.TestCase):
             with patch.object(sys, 'argv', ['prepare_control.py', 'take', '--holder', 'mac',
                                            '--generation', '0', '--revision', '1', '--output', str(output)]):
                 with self.assertRaises(FileExistsError): prepare.main()
+            for kind in ('pause', 'take'):
+                with patch.object(sys, 'argv', ['prepare_control.py', kind, '--holder', 'mac',
+                                               '--generation', '0', '--output', str(root/'new.json')]):
+                    with self.assertRaises(SystemExit): prepare.main()
 
 class DeploymentResumeProof(unittest.TestCase):
     def test_deploy_and_tag_retry_reuses_committed_bytes(self):
@@ -294,6 +354,11 @@ class DeploymentResumeProof(unittest.TestCase):
             try:
                 with patch.object(controller, 'verify_tools'), patch.object(controller, 'load_state',
                      return_value=('state-tip', {'head': {'seq': 2}})), patch.object(controller, 'wait_for_public') as public:
+                    site.head = b'attacker'
+                    with self.assertRaisesRegex(ValueError, 'protected predecessor'):
+                        controller.process_deploy(cfg, Read(), site, source, request)
+                    self.assertEqual(site.commits, 0)
+                    site.head = b'prior'
                     controller.process_deploy(cfg, Read(), site, source, request)
                     controller.process_deploy(cfg, Read(), site, source, request)
                     self.assertEqual(site.commits, 1)
@@ -408,11 +473,26 @@ class CommitProof(unittest.TestCase):
                 (root/'package.watane').write_bytes(b'package')
                 (root/'artifact.zip').write_bytes(b'zip')
                 written = []
+                from types import SimpleNamespace
+                with patch.object(controller, 'load_state', return_value=('changed-tip', state)), \
+                    patch.object(controller.subprocess, 'check_output', return_value=controller.canonical(entry)), \
+                    patch.object(controller, 'artifact_package', return_value=b'package'), \
+                    patch.object(controller, 'write_state', side_effect=lambda *a: written.append(a)):
+                    with self.assertRaisesRegex(ValueError, 'tip changed after reservation'):
+                        controller.process_commit(cfg, None, SimpleNamespace(request_id=request))
+                    self.assertEqual(written, [])
+                attacker_entry = {**entry, 'author':'attacker'}
+                with patch.object(controller, 'load_state', return_value=('tip', state)), \
+                    patch.object(controller.subprocess, 'check_output', return_value=controller.canonical(attacker_entry)), \
+                    patch.object(controller, 'artifact_package', return_value=b'package'), \
+                    patch.object(controller, 'write_state', side_effect=lambda *a: written.append(a)):
+                    with self.assertRaisesRegex(ValueError, 'signed entry differs'):
+                        controller.process_commit(cfg, None, SimpleNamespace(request_id=request))
+                    self.assertEqual(written, [])
                 with patch.object(controller, 'load_state', return_value=('tip', state)), \
                     patch.object(controller.subprocess, 'check_output', return_value=controller.canonical(entry)), \
                     patch.object(controller, 'artifact_package', return_value=b'package'), \
                     patch.object(controller, 'write_state', side_effect=lambda *a: written.append(a)):
-                    from types import SimpleNamespace
                     controller.process_commit(cfg, None, SimpleNamespace(request_id=request))
                     self.assertEqual(len(written), 1)
                     files = written[0][-1]

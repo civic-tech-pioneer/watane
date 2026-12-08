@@ -372,8 +372,18 @@ fn require_protected_branch(value: &serde_json::Value) -> Result<(), String> {
 fn workflow_sha_is_protected_tip(branch: &serde_json::Value, sha: &str) -> bool {
     branch["protected"] == true && branch["commit"]["sha"].as_str() == Some(sha)
 }
-fn source_compare_url(repo: &str, commit: &str, protected_tip: &str) -> String {
-    format!("https://api.github.com/repos/{repo}/compare/{commit}...{protected_tip}")
+fn source_compare_url(
+    repo: &str,
+    commit: &str,
+    source_branch: &serde_json::Value,
+) -> Result<String, String> {
+    require_protected_branch(source_branch)?;
+    let protected_tip = source_branch["commit"]["sha"]
+        .as_str()
+        .ok_or("protected source tip is missing")?;
+    Ok(format!(
+        "https://api.github.com/repos/{repo}/compare/{commit}...{protected_tip}"
+    ))
 }
 
 fn protected_workflow_ref(
@@ -442,12 +452,8 @@ fn protected_source_check(
         ),
         token,
     )?;
-    require_protected_branch(&source_branch)?;
-    let protected_tip = source_branch["commit"]["sha"]
-        .as_str()
-        .ok_or("protected source tip is missing")?;
     let compare_url =
-        source_compare_url(&pending.source_repo, &pending.source_commit, protected_tip);
+        source_compare_url(&pending.source_repo, &pending.source_commit, &source_branch)?;
     let comparison = github_get_json(&compare_url, token)?;
     require_commit_ancestor(&comparison)?;
     let checks = github_get_json(
@@ -1070,10 +1076,17 @@ mod tests {
     }
     #[test]
     fn source_comparison_uses_fetched_tip_not_ambiguous_branch_name() {
+        let branch = serde_json::json!({"protected": true, "commit": {"sha":"protected-sha"}});
         assert_eq!(
-            source_compare_url("o/source", "untrusted", "protected-sha"),
+            source_compare_url("o/source", "untrusted", &branch).unwrap(),
             "https://api.github.com/repos/o/source/compare/untrusted...protected-sha"
         );
+        source_compare_url(
+            "o/source",
+            "untrusted",
+            &serde_json::json!({"protected":false,"commit":{"sha":"tip"}}),
+        )
+        .unwrap_err();
     }
     #[test]
     fn changed_state_tip_is_refused_before_seed_loader() {
