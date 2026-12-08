@@ -218,9 +218,39 @@ if (which === 'look') {
   document.dispatchEvent({type:'keydown',key:'Escape'}); assert.equal($('#confirm-panel').hidden,true);
 }
 
-if (['find-updates','ac11','ac12'].includes(which)) {
+if (['find-updates','ac11','ac12','s431-scope-update'].includes(which)) {
   vm.runInContext(source.slice(source.indexOf("let lastChannels ="), source.indexOf("$('#identity-backup').onclick")).replaceAll('export function ', 'function '),context);
   vm.runInContext(source.slice(source.indexOf("const dismissedOffers ="), source.indexOf('window.wataneDropped')).replaceAll('export function ', 'function '),context);
+  if (which === 's431-scope-update') {
+    const proposed = 'POST https://api.jev.ai/v1/judge\ncredential: new.key <img src=x>';
+    const current = {key:'call mods:jev/judge',kind:'call',short:'Call judge',text:'Call mods:jev/judge',granted:true};
+    const changed = {key:current.key,kind:'call',short:'Call judge',text:current.text,request_scope:proposed,approved_request_scope:'credential: old.key'};
+    const offered = mod('reader',{version:'1.0.0',offer:'key/reader@2.0.0',grants:[current],offerGrants:[changed]});
+    render([offered]);
+    const details = entry('reader');
+    assert.ok(details.querySelector('.scope-change').textContent.includes('scope change'));
+    assert.ok(details.textContent.includes('Approved request scope'));
+    assert.ok(details.textContent.includes('Proposed request scope'));
+    assert.ok(details.textContent.includes('The provider may choose whether to honour it.'));
+    assert.deepEqual(details.querySelectorAll('pre.request-scope').map(n=>n.textContent),['credential: old.key',proposed]);
+    assert.ok(details.querySelectorAll('pre.request-scope').every(n=>n.dir === 'ltr'));
+    assert.equal(details.querySelector('img'),null);
+    context.offered=[offered]; vm.runInContext('renderUpdates(offered, [], [], [])',context);
+    const card=$('#update-offers [data-local=reader]');
+    assert.ok(card.querySelector('.newgrant').textContent.includes('Scope change: Call judge'));
+    assert.deepEqual(card.querySelectorAll('pre.request-scope').map(n=>n.textContent),['credential: old.key',proposed]);
+    assert.ok(card.textContent.includes('Approved request scope'));
+    assert.ok(card.textContent.includes('Proposed request scope'));
+    assert.ok(card.textContent.includes('The provider may choose whether to honour it.'));
+    assert.ok(card.querySelectorAll('pre.request-scope').every(n=>n.dir === 'ltr'));
+    assert.equal(card.querySelector('img'),null);
+    offered.offerGrants=[{...changed,approved_request_scope:null}];
+    render([offered]);
+    assert.ok(entry('reader').textContent.includes('None approved.'));
+    vm.runInContext('renderUpdates(offered, [], [], [])',context);
+    assert.ok($('#update-offers [data-local=reader]').textContent.includes('None approved.'));
+    process.exit(0);
+  }
   if (which === 'ac11') {
     render([mod('book',{version:'1.0.0'})]);
     const alice={name:'Alice',fingerprint:'alicefp'}, ivy={name:'Ivy',fingerprint:'ivyfp'};

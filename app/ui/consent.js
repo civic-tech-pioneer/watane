@@ -42,7 +42,7 @@ function grantText(grant) {
 }
 function grantDetails(parent, grant) {
   if (grant.request_scope != null) {
-    text(parent, 'p', 'Request scope shown to the provider. The provider may choose whether to honour it.');
+    text(parent, 'p', `${grant.approved_request_scope != null && grant.approved_request_scope !== grant.request_scope ? 'Proposed request scope' : 'Request scope shown to the provider'}. The provider may choose whether to honour it.`);
     const scope = text(parent, 'pre', grant.request_scope);
     scope.dir = 'ltr'; scope.className = 'request-scope';
   }

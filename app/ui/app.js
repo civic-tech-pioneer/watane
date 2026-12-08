@@ -198,6 +198,21 @@ function judgeView(mod, entry) {
     }
   });
 }
+function scopeChange(mod, grant) {
+  return grant.kind === 'call' && (mod.grants || []).some(current => current.kind === 'call' && current.key === grant.key)
+    && grant.request_scope !== grant.approved_request_scope;
+}
+function scopeComparison(parent, grant, changed) {
+  if (changed) {
+    element('div', 'Approved request scope', parent, 'hint');
+    if (grant.approved_request_scope == null) element('p', 'None approved.', parent, 'hint');
+    else { const approved = element('pre', grant.approved_request_scope, parent, 'request-scope'); approved.dir = 'ltr'; }
+  }
+  element('div', 'Proposed request scope', parent, 'hint');
+  if (grant.request_scope == null) element('p', 'None requested.', parent, 'hint');
+  else { const proposed = element('pre', grant.request_scope, parent, 'request-scope'); proposed.dir = 'ltr'; }
+  element('p', 'The provider may choose whether to honour it.', parent, 'hint');
+}
 export function modsView(mods) {
   currentMods = mods;
   const signature = JSON.stringify(mods);
@@ -265,6 +280,11 @@ export function modsView(mods) {
         const detail = element('div', grant.picked_folder ? `Folder on this device: ${grant.picked_folder}` : 'Watane will make a new empty folder when you allow access.', grants, 'hint');
         if (grant.picked_folder) detail.dataset.folderPath = grant.picked_folder;
       }
+    }
+    if (mod.offer) for (const grant of mod.offerGrants || []) {
+      if (!scopeChange(mod, grant)) continue;
+      element('div', `Update asks for a scope change: ${grant.short || grant.text}`, grants, 'hint scope-change');
+      scopeComparison(grants, grant, true);
     }
     if (mod.pickedFolder && !mod.grants.some(grant => grant.kind === 'picked-folder')) {
       const detail = element('div', `Folder on this device: ${mod.pickedFolder}`, grants, 'hint');
@@ -760,10 +780,10 @@ export function renderUpdates(mods, done, channels, indexes) {
       const grants = element('div','Asks for something new:',body,'grant-chips hint');
       for (const grant of mod.offerGrants) {
         const chip = element('span','',grants,'newgrant'); chip.title=grant.text;
-        grantIcon(grant, chip, 13); element('span',grant.short || grant.text,chip);
-        if (grant.request_scope != null) {
-          const scope = element('pre', grant.request_scope, grants, 'request-scope'); scope.dir = 'ltr';
-        }
+        grantIcon(grant, chip, 13);
+        const changed = scopeChange(mod, grant);
+        element('span', `${changed ? 'Scope change: ' : ''}${grant.short || grant.text}`, chip);
+        if (grant.kind === 'call' && (grant.request_scope != null || changed)) scopeComparison(grants, grant, changed);
       }
       element('p',`Not now keeps ${mod.version} and hides this until the offer changes or watane restarts.`,body,'later-hint');
     }

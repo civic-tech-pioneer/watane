@@ -507,10 +507,15 @@ impl Core {
                                 .get(grant.optional_mark().trim_start_matches("call "))
                         })
                         .cloned();
-                    line.approved_request_scope = m
-                        .request_scopes
-                        .get(grant.optional_mark().trim_start_matches("call "))
-                        .cloned();
+                    if m.grants
+                        .iter()
+                        .any(|state| state.granted && state.grant.same_authority(grant))
+                    {
+                        line.approved_request_scope = m
+                            .request_scopes
+                            .get(grant.optional_mark().trim_start_matches("call "))
+                            .cloned();
+                    }
                 }
                 if let Grant::Env { prefix } = grant {
                     line.env_names = self.host.env_names(prefix);

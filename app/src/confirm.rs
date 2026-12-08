@@ -1850,6 +1850,72 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&kept[0]).unwrap()["kept"], true);
     }
+
+    #[test]
+    fn env_consent_names_other_granted_mod_by_display_name() {
+        use watane_host::{Host, Mode};
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Default::default()).unwrap();
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../host/tests/fixtures/mods/env-shelf");
+        let other = tempfile::tempdir().unwrap();
+        let folder = other.path().join("shelf");
+        watane_host::watane_pkg::pack(&source, false)
+            .unwrap()
+            .unpack(&folder)
+            .unwrap();
+        std::fs::write(
+            folder.join("mod.toml"),
+            "name = 'Vault Keeper'\nsummary = 'Another granted mod.'\n[env]\nprefix = 'WATANE_VAULT_'\n",
+        )
+        .unwrap();
+        host.install_folders(&[folder], 0).unwrap();
+
+        let grant = Grant::Env {
+            prefix: "WATANE_VAULT_JEV_".into(),
+        };
+        let request = InstallRequest {
+            entries: vec![PlanEntry {
+                local: LocalName::parse("notes").unwrap(),
+                identity: "local/notes".into(),
+                slug: "notes".parse().unwrap(),
+                name: "Notes".into(),
+                summary: String::new(),
+                version: "1.0.0".parse().unwrap(),
+                publisher: None,
+                package: "00".repeat(32).parse().unwrap(),
+                release: None,
+                origin: None,
+                change: Change::New,
+                grants: vec![grant.clone()],
+                new_grants: vec![grant],
+                binds: vec![],
+                kept_state: false,
+                kept_folder: false,
+                providers: vec![],
+                optional_grants: vec![],
+                request_scopes: Default::default(),
+                installed_request_scopes: Default::default(),
+                affected_by_withheld: BTreeMap::new(),
+                edges: vec![],
+            }],
+            requester: Requester::App,
+            digest: [0; 32],
+        };
+        let consent::Request::Install { mods, .. } =
+            request_view(&request, &Parties::new(), Some(&host))
+        else {
+            panic!("install expected")
+        };
+        let line = &mods[0].grants[0];
+        assert!(
+            line.text.contains("Also granted to Vault Keeper."),
+            "{}",
+            line.text
+        );
+        assert!(!line.text.contains("Also granted to shelf."));
+    }
     #[test]
     fn kept_folder_marks_only_a_new_folder_grant_kept() {
         let line = |kept_folder: bool, newly_imported: bool| {

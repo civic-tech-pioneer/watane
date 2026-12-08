@@ -175,11 +175,14 @@ if (process.argv[2] === 's404') {
   assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,withheld:[{local:'reader',key:'followed-read'}],choice:null}});
 } else if (process.argv[2] === 's431_env_scope') {
   const scope = 'POST https://api.jev.ai/v1/judge\ncredential: jev.key <script>alert(1)</script>';
-  const env = {kind:'env',key:'env WATANE_VAULT_',new:true,text:'Read variables',env_names:['WATANE_VAULT_JEV_KEY']};
+  const env = {kind:'env',key:'env WATANE_VAULT_',new:true,text:'Read variables. Also granted to Other Vault.',env_names:['WATANE_VAULT_JEV_KEY']};
   const callGrant = {kind:'call',key:'call mods:jev/judge',new:true,text:'Call judge',request_scope:scope,approved_request_scope:'old key'};
   await load({kind:'install',mods:[{name:'Vault consumer',version:'1.0.0',local:'consumer',publisher:null,uses:[],grants:[env,callGrant]}]});
   assert.equal(all(main).find(n => n.type === 'checkbox').checked, false);
   assert.ok(main.textContent.includes('WATANE_VAULT_JEV_KEY'));
+  assert.ok(main.textContent.includes('Also granted to Other Vault.'));
+  assert.ok(main.textContent.includes('Proposed request scope. The provider may choose whether to honour it.'));
+  assert.ok(main.textContent.includes('Previously approved request scope:'));
   assert.ok(!main.textContent.includes('secret-value'));
   const blocks = all(main).filter(n => n.tagName === 'pre');
   assert.equal(blocks[0].textContent, scope);
