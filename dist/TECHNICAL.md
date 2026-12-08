@@ -57,11 +57,16 @@ url = "2.5"
 minicbor = { version = "2.3", default-features = false, features = ["alloc"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+base64 = "0.23"        # controller JSON and artifact transport
+ring = "0.17"          # fixed-domain app handoff proof verification
+zeroize = "1.9"       # signer seed buffers
+zip = { version = "2.4", default-features = false, features = ["deflate"] }
+sha2 = "0.10"          # GitHub artifact digest
 tempfile = "3.27"       # the temporary unpack folder (section 5.2)
+blake3 = "1.8"         # package and reservation digests
 thiserror = "2.0"
 
 [dev-dependencies]
-blake3 = "1.8"          # test oracle only; dist hashes with watane_pkg::PackageId::of
 tiny_http = "0.12"
 ```
 
@@ -79,7 +84,13 @@ only where the own channel names its own entries.
 
 ```rust
 pub use watane_log::{DecodeError, Entry, EntryId, KeyTextError, PublicKey};
+pub use watane_log::Head as ChannelHead;
 pub use watane_pkg::{Grant, InterfaceName, Package, PackageError, PackageId, Provider, PublisherKey, Release, ReleaseError, ReleaseRef, Slug, Version};   // Grant, InterfaceName, Provider: for node (S64), which names a release's grants and offers only through dist
+
+// S428 protected writer and exact controller read (5.2.1):
+pub use writer_state::{AppSlot, ClosedAppSlot, HandoffProof, HeadRecord, PendingRelease, StateRef, TrustedControlContext, WriterMode, WriterState, WriterStateError, transition, transition_enroll};
+pub use controller_read::{ControllerReadError, read_controller_state, read_controller_state_optional};
+pub use release_sign::{ArtifactProvenance, ReleasePreflight, SignError, check_site_prefix, live_listings_for_signing, sign_reserved_release};
 
 /// One per home. Send + Sync; share it as Arc<Dist>. Every method blocks:
 /// call it from a blocking thread, never from inside an async task.
@@ -122,6 +133,12 @@ impl Dist {
     pub fn set_name(&self, name: &str) -> Result<Entry, DistError>;
     pub fn publish(&self, package: Vec<u8>) -> Result<Published, DistError>;
     pub fn withdraw(&self, release: &ReleaseRef, reason: &str) -> Result<Entry, DistError>;
+    pub fn fence_app_publication(&self) -> Result<Option<ChannelHead>, DistError>;
+    pub fn set_app_slot_verifier(&self, verify: Arc<dyn Fn(&AppSlot) -> Result<bool, DistError> + Send + Sync>);
+    pub fn grant_app_slot(&self, slot: AppSlot) -> Result<(), DistError>;
+    pub fn close_app_slot(&self) -> Result<Option<ChannelHead>, DistError>;
+    pub fn close_app_slot_with_export(&self, dir: &Path) -> Result<(Option<ChannelHead>, Exported), DistError>;
+    pub fn closed_app_slot(&self) -> Result<Option<ClosedAppSlot>, DistError>;
 
     /// P17, proposed: after app confirmation and live-grant recheck only; no channel append.
     /// Rejects a restored identity until its own head is confirmed. Never returns the seed.
@@ -434,6 +451,8 @@ pub enum DistError {
     Release(#[from] ReleaseError),                     // publish: Release::new refused (not LocalProvider)
     // Own statements
     Refused,
+    AppWriterFenced,                               // enrolled app has no verified live slot
+    WriterHandoff { cause: &'static str },         // stale or invalid local handoff
     NotGranted,                                      // P17: withdrawn or disabled after yes
     InvalidModSign,                                  // P17: asker, purpose or payload grammar
     IdentityChanged,                                 // P17: identity differs from pre-confirmation snapshot
@@ -747,6 +766,7 @@ except in `site/` (0644, 0755).
   site/            the site folder of the own channel (4.3)
   follows.json     the followed channels
   site.json        the site URL
+  app-writer.json  atomic, private app fence, live slot or closed return record (5.2.1)
 ```
 
 `follows.json` (serde, `BTreeMap` for a stable order):
@@ -990,18 +1010,20 @@ and `check_component`. The folder is removed when the `TempDir` drops.
 
 S428 protected state record v1 is UTF-8 `serde_json::to_vec(WriterState)`
 in the declared field order, with no whitespace or unknown fields. Readers
-decode, re-encode and byte-compare it. It lives in the protected state ref:
+decode, re-encode and byte-compare it. The file is `state.json` at the
+protected state ref's exact Git commit tip. Its fields, in serialized order, are:
 `version: 1`, `controller_repo: "OWNER/REPO"`, `state_ref: "refs/heads/…"`,
 `control_ref: "refs/heads/…"` (different protected participant-only ref),
-`channel: <publisher key text>`, `participant_actor_id: u64`,
-`site: <configured HTTPS channel base>`,
-`handoff_key: <64 lowercase hex Ed25519 public key>`, `revision: u64`,
+`channel: <publisher key text>`, `site: <configured HTTPS channel base>`,
+`participant_actor_id: u64`, `handoff_key: <64 lowercase hex Ed25519 public key>`, `revision: u64`,
 `last_generation: u64`,
 `head: null | { seq: u64, id: <entry id text> }`, `mode: { kind:
-"unattended" | "paused" | "app", holder?: string, generation?: u64,
-granted_head?: head }`, and `pending: null | { request_id, source_repo,
+"unattended" | "paused" } | { kind: "app", holder: string, generation: u64,
+granted_head: head | null }`, and `pending: null | { request_id, source_repo,
 source_commit, mod_path, artifact_id, run_id, run_attempt, artifact_digest, package_digest,
-body_hex, seq, prev, time, site, signed_entry_hex? }`.
+body_hex, seq, prev, time, site, signed_entry_hex: string | null }`.
+Null is serialized explicitly for both `head` and `pending`, and for an
+app slot's absent `granted_head`. `last_generation` is required on disk.
 `package_digest` is the package's BLAKE3 `PackageId` as 64 lowercase hex;
 `artifact_digest` is the GitHub artifact SHA-256 as `sha256:` followed by 64 lowercase hex.
 The Git commit tip SHA is returned by the authenticated ref read and is **not** embedded in
@@ -1019,6 +1041,15 @@ allowlist, immutable artifact provenance, package and provider/listing checks
 before it can persist pending work. S425 slice 4 supplies the trusted GitHub
 workflow adapters for these callbacks; neither transition has a default
 approval. The signer repeats its own checks after reservation.
+
+Accepted S428 boundary limits: management authority is supplied by a trusted
+`TrustedControlContext` built from GitHub event context by the slice-4
+controller workflow. Handoff proofs bind the controller repository and
+channel but not the state and control ref names; only the participant can
+submit a proof through the protected control ref. If an artifact expires or
+a provider is withdrawn while a reservation waits, the pending entry remains
+unsignable until a repository administrator reconciles the protected state
+branch; a future participant-only abandon transition could provide recovery.
 
 Realises: F-PUB-10, F-AGENT-4, DIST-F-5, DIST-F-10.
 
