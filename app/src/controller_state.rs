@@ -116,7 +116,7 @@ pub(crate) fn slot_matches(
     holder == &slot.holder
         && *generation == slot.generation
         && selected == record
-        && state.head == *granted_head
+        && state.head.as_ref() == granted_head.as_ref()
 }
 
 pub(crate) fn install_verifier(dist: &Arc<Dist>, home: &Path) {

@@ -648,6 +648,29 @@ $('#configuration-import').onclick = async () => {
     configurationNote(lines.join(' '));
   } catch (e) { showError(e); }
 };
+function handoffResult(value) { $('#handoff-result').textContent = JSON.stringify(value, null, 2); }
+$('#handoff-configure').onclick = async () => {
+  errors.begin(); handoffResult('');
+  const readToken = $('#handoff-token').value;
+  $('#handoff-token').value = '';
+  try {
+    const result = await action('channel_handoff_configure', {
+      controllerRepo: $('#handoff-repo').value.trim(), stateRef: $('#handoff-ref').value.trim(),
+      holder: $('#handoff-holder').value.trim(), readToken
+    });
+    handoffResult({configured: true, revision: result.revision});
+  } catch (e) { showError(e); }
+};
+for (const [button, command] of [
+  ['handoff-enroll', 'channel_handoff_enroll'],
+  ['handoff-take', 'channel_handoff_take'],
+  ['handoff-return', 'channel_handoff_return']
+]) {
+  $(`#${button}`).onclick = async () => {
+    errors.begin(); handoffResult('');
+    try { handoffResult(await action(command)); } catch (e) { showError(e); }
+  };
+}
 $('#confirm-identity').onclick = () => {
   errors.begin();
   if (!$('#never-published').checked && !$('#own-channel').value) {showError({message:'Enter your channel link or state that this identity never published'});return;}

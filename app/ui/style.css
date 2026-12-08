@@ -359,3 +359,4 @@ label:not(:has(p)):is(:has(input:is([type=checkbox], [type=radio])), :has(+ inpu
   .card, button.tile, #mod-details, article.result, .update-card, .channel-card, .toast, .start-row, #update-done:has(.done-row), header { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
   #drop-target { background: var(--bg); }
 }
+#handoff-result { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }

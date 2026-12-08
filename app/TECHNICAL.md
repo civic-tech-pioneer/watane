@@ -1430,6 +1430,11 @@ ref, publisher, slot holder, generation and granted head against the local
 fence, and for a signed continuation at the exact recorded head. The app
 checks before prompting and again inside the own append mutex immediately
 before signing; a read failure or mismatch refuses the append.
+Only the main Settings webview can call the four native handoff commands:
+configure, enroll, take and return. The token input is masked and cleared
+immediately after configure. The Settings result shows the export path and
+attestation for the participant to submit through the controller's protected
+control ref. Neither the consent window nor a mod webview has these commands.
 
 The app's handoff key is a separate 32-byte Ed25519 seed in an owner-only
 file. Proof bytes begin `watane/channel-handoff/1\0`, then length-prefixed
