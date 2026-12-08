@@ -7,6 +7,8 @@ use crate::{AppSlot, ChannelHead, Dist, DistError, EntryId};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+pub type AppSlotVerifier = dyn Fn(&AppSlot) -> Result<bool, DistError> + Send + Sync;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "mode", rename_all = "snake_case")]
 enum Gate {
@@ -34,10 +36,7 @@ enum Gate {
 }
 
 impl Dist {
-    pub fn set_app_slot_verifier(
-        &self,
-        verify: std::sync::Arc<dyn Fn(&AppSlot) -> Result<bool, DistError> + Send + Sync>,
-    ) {
+    pub fn set_app_slot_verifier(&self, verify: std::sync::Arc<AppSlotVerifier>) {
         *self
             .app_slot_verifier
             .lock()

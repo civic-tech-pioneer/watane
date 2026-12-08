@@ -82,6 +82,7 @@ mod writer_gate;
 pub use controller_read::{
     ControllerReadError, read_controller_state, read_controller_state_optional,
 };
+use writer_gate::AppSlotVerifier;
 mod writer_state;
 pub use writer_state::{
     AppSlot, ClosedAppSlot, HandoffProof, HeadRecord, PendingRelease, StateRef,
@@ -136,8 +137,7 @@ pub struct Dist {
     log: watane_log::Log,
     confirm: Arc<dyn Confirm>,
     own_mutex: Mutex<()>,
-    app_slot_verifier:
-        Mutex<Option<Arc<dyn Fn(&AppSlot) -> Result<bool, DistError> + Send + Sync>>>,
+    app_slot_verifier: Mutex<Option<Arc<AppSlotVerifier>>>,
     base: Mutex<Option<String>>,
     options: Options,
     follows: Mutex<std::collections::BTreeMap<PublicKey, Follow>>,
