@@ -1,5 +1,6 @@
 //! Protected controller signer. The identity seed is read only from the
 //! participant-provisioned environment secret and is never written to disk.
+use base64::Engine;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
@@ -82,6 +83,8 @@ struct GithubProvenance {
     repo: String,
     run_id: u64,
     run_attempt: u64,
+    workflow_sha: String,
+    default_branch: String,
 }
 impl ArtifactProvenance for GithubProvenance {
     fn verify(&self, reservation: &PendingRelease) -> Result<(), SignError> {
@@ -100,10 +103,7 @@ impl ArtifactProvenance for GithubProvenance {
             .header("Accept", "application/vnd.github+json")
             .call()
             .map_err(|e| SignError::Provenance(format!("artifact API: {e}")))?;
-        let artifact: serde_json::Value = response
-            .into_body()
-            .read_json()
-            .map_err(|e| SignError::Provenance(e.to_string()))?;
+        let artifact = bounded_json(response).map_err(SignError::Provenance)?;
         if artifact["id"].as_u64().map(|n| n.to_string()) != Some(reservation.artifact_id.clone())
             || artifact["expired"] != false
             || artifact["digest"].as_str() != Some(&reservation.artifact_digest)
@@ -113,8 +113,199 @@ impl ArtifactProvenance for GithubProvenance {
                 "artifact metadata differs from reservation".into(),
             ));
         }
+        let binding = format!(
+            "{}\0{}\0{}\0{}",
+            reservation.source_repo,
+            reservation.source_commit,
+            reservation.mod_path,
+            reservation.package_digest
+        );
+        let expected_name = format!(
+            "watane-release-{}-{}-{}",
+            reservation.run_id,
+            reservation.run_attempt,
+            blake3::hash(binding.as_bytes()).to_hex()
+        );
+        if artifact["name"].as_str() != Some(&expected_name) {
+            return Err(SignError::Provenance(
+                "artifact name does not bind admitted source and attempt".into(),
+            ));
+        }
+        let run_url = format!(
+            "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
+            self.repo, self.run_id, self.run_attempt
+        );
+        let response = agent
+            .get(&run_url)
+            .header("Authorization", &format!("Bearer {}", self.token))
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .map_err(|e| SignError::Provenance(format!("run API: {e}")))?;
+        let run = bounded_json(response).map_err(SignError::Provenance)?;
+        if run["id"].as_u64() != Some(self.run_id)
+            || run["run_attempt"].as_u64() != Some(self.run_attempt)
+            || run["head_sha"].as_str() != Some(&self.workflow_sha)
+            || run["head_repository"]["full_name"].as_str() != Some(&self.repo)
+            || run["head_branch"].as_str() != Some(&self.default_branch)
+            || !matches!(
+                run["event"].as_str(),
+                Some("repository_dispatch" | "workflow_dispatch")
+            )
+        {
+            return Err(SignError::Provenance(
+                "run attempt or protected workflow commit differs".into(),
+            ));
+        }
         Ok(())
     }
+}
+
+#[derive(Deserialize)]
+struct AllowedSource {
+    source_repo: String,
+    mod_path: String,
+    protected_branch: String,
+}
+
+fn github_get_json(url: &str, token: &str) -> Result<serde_json::Value, String> {
+    let agent =
+        ureq::Agent::new_with_config(ureq::Agent::config_builder().max_redirects(0).build());
+    let response = agent
+        .get(url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .header("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|e| e.to_string())?;
+    bounded_json(response)
+}
+
+fn bounded_json(response: ureq::http::Response<ureq::Body>) -> Result<serde_json::Value, String> {
+    if response.status() != 200 {
+        return Err("GitHub API response was not successful".into());
+    }
+    let mut bytes = Vec::new();
+    response
+        .into_body()
+        .into_reader()
+        .take(1_048_577)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > 1_048_576 {
+        return Err("GitHub API response too large".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|e| e.to_string())
+}
+
+fn controller_default_branch(repo: &str, token: &str) -> Result<String, String> {
+    let response = github_get_json(&format!("https://api.github.com/repos/{repo}"), token)?;
+    let branch = response["default_branch"]
+        .as_str()
+        .ok_or("controller default branch missing")?;
+    if branch.is_empty()
+        || !branch
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'/'))
+    {
+        return Err("invalid controller default branch".into());
+    }
+    let branch_path: String = url::form_urlencoded::byte_serialize(branch.as_bytes()).collect();
+    let protected = github_get_json(
+        &format!("https://api.github.com/repos/{repo}/branches/{branch_path}"),
+        token,
+    )?;
+    if protected["protected"] != true {
+        return Err("controller default branch is not protected".into());
+    }
+    Ok(branch.into())
+}
+
+fn protected_workflow_ref(
+    repo: &str,
+    default_branch: &str,
+    event_ref: &str,
+    workflow_ref: &str,
+) -> bool {
+    let protected_ref = format!("refs/heads/{default_branch}");
+    event_ref == protected_ref
+        && workflow_ref.starts_with(&format!("{repo}/.github/workflows/"))
+        && workflow_ref.ends_with(&format!("@{protected_ref}"))
+}
+
+fn protected_source_check(
+    repo: &str,
+    workflow_sha: &str,
+    token: &str,
+    pending: &PendingRelease,
+) -> Result<(), String> {
+    let component = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    };
+    let valid_repo = |s: &str| {
+        s.split_once('/')
+            .is_some_and(|(o, r)| component(o) && component(r))
+    };
+    if !valid_repo(repo)
+        || !valid_repo(&pending.source_repo)
+        || (pending.mod_path != "."
+            && !pending
+                .mod_path
+                .split('/')
+                .all(|part| component(part) && part != "." && part != ".."))
+        || workflow_sha.len() != 40
+        || !workflow_sha.bytes().all(|b| b.is_ascii_hexdigit())
+        || pending.source_commit.len() != 40
+        || !pending.source_commit.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return Err("invalid protected source identity".into());
+    }
+    let config_url = format!(
+        "https://api.github.com/repos/{repo}/contents/.github/watane-release-allowlist.json?ref={workflow_sha}"
+    );
+    let content = github_get_json(&config_url, token)?;
+    if content["encoding"] != "base64" {
+        return Err("protected allowlist is not base64 content".into());
+    }
+    let encoded = content["content"]
+        .as_str()
+        .ok_or("protected allowlist missing")?;
+    let compact: String = encoded
+        .chars()
+        .filter(|c| !c.is_ascii_whitespace())
+        .collect();
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(compact)
+        .map_err(|_| "invalid protected allowlist encoding")?;
+    let allowed: Vec<AllowedSource> =
+        serde_json::from_slice(&bytes).map_err(|_| "invalid protected allowlist")?;
+    let source = allowed
+        .iter()
+        .find(|a| a.source_repo == pending.source_repo && a.mod_path == pending.mod_path)
+        .ok_or("source and mod are not protected allowlist entries")?;
+    if !source.protected_branch.split('/').all(|part| component(part) && part != "." && part != "..") {
+        return Err("invalid protected branch name".into());
+    }
+    let branch_path: String = url::form_urlencoded::byte_serialize(source.protected_branch.as_bytes()).collect();
+    let source_branch = github_get_json(
+        &format!(
+            "https://api.github.com/repos/{}/branches/{}",
+            pending.source_repo, branch_path
+        ),
+        token,
+    )?;
+    if source_branch["protected"] != true {
+        return Err("source release branch is not protected".into());
+    }
+    let compare_url = format!(
+        "https://api.github.com/repos/{}/compare/{}...{}",
+        pending.source_repo, pending.source_commit, branch_path
+    );
+    let comparison = github_get_json(&compare_url, token)?;
+    if !matches!(comparison["status"].as_str(), Some("ahead" | "identical")) {
+        return Err("source commit is not on authorized release branch".into());
+    }
+    Ok(())
 }
 
 fn decode_base64(input: &str) -> Option<[u8; 32]> {
@@ -233,16 +424,22 @@ fn run() -> Result<(), String> {
         .map_err(|_| "GITHUB_RUN_ATTEMPT is required")?
         .parse()
         .map_err(|_| "bad GITHUB_RUN_ATTEMPT")?;
-    let seed_text = Zeroizing::new(
-        std::env::var("WATANE_RELEASE_IDENTITY_B64")
-            .map_err(|_| "WATANE_RELEASE_IDENTITY_B64 is required".to_owned())?,
-    );
-    let seed =
-        Zeroizing::new(decode_base64(&seed_text).ok_or("invalid release identity encoding")?);
+    let workflow_sha = std::env::var("GITHUB_SHA").map_err(|_| "GITHUB_SHA is required")?;
+    let default_branch = controller_default_branch(repo, &token)?;
+    if !protected_workflow_ref(
+        repo,
+        &default_branch,
+        &std::env::var("GITHUB_REF").unwrap_or_default(),
+        &std::env::var("GITHUB_WORKFLOW_REF").unwrap_or_default(),
+    ) {
+        return Err("release signer is not running on protected default branch".into());
+    }
     let pending = state
         .pending
         .as_ref()
         .ok_or("no protected release reservation")?;
+    protected_source_check(repo, &workflow_sha, &token, pending)?;
+    watane_dist::check_site_prefix(&state, &history).map_err(|e| e.to_string())?;
     let artifact_package =
         verified_artifact_package(Path::new(&args[5]), &pending.artifact_digest)?;
     let staged = tempfile::tempdir().map_err(|e| e.to_string())?;
@@ -252,13 +449,23 @@ fn run() -> Result<(), String> {
         &state,
         &history,
         &package_path,
-        &seed,
+        || {
+            let seed_text =
+                Zeroizing::new(std::env::var("WATANE_RELEASE_IDENTITY_B64").map_err(|_| {
+                    SignError::Provenance("release identity secret is missing".into())
+                })?);
+            decode_base64(&seed_text).ok_or(SignError::Provenance(
+                "invalid release identity encoding".into(),
+            ))
+        },
         &LivePreflight { pins },
         &GithubProvenance {
             token,
             repo: repo.into(),
             run_id,
             run_attempt,
+            workflow_sha,
+            default_branch,
         },
     )
     .map_err(|e| e.to_string())?;
@@ -345,6 +552,7 @@ mod tests {
             controller_repo: "owner/controller".into(),
             state_ref: "refs/heads/state".into(),
             control_ref: "refs/heads/control".into(),
+            site: "https://example.test/".into(),
             channel: String::new(),
             participant_actor_id: 1,
             handoff_key: String::new(),
@@ -364,5 +572,26 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn workflow_ref_must_name_controller_default_branch() {
+        assert!(protected_workflow_ref(
+            "o/controller",
+            "main",
+            "refs/heads/main",
+            "o/controller/.github/workflows/release.yml@refs/heads/main"
+        ));
+        assert!(!protected_workflow_ref(
+            "o/controller",
+            "main",
+            "refs/heads/pr",
+            "o/controller/.github/workflows/release.yml@refs/heads/main"
+        ));
+        assert!(!protected_workflow_ref(
+            "o/controller",
+            "main",
+            "refs/heads/main",
+            "o/controller/.github/workflows/release.yml@refs/heads/pr"
+        ));
     }
 }
