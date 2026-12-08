@@ -379,7 +379,7 @@ fn ac2_platform_pin_is_checked_before_any_helper_call() {
         assert!(message.contains("expected watane-dev 0.0.1"), "{message}");
         assert!(message.contains(&host_wit_digest()), "{message}");
         let fix = v["errors"][0]["fix"].as_str().unwrap();
-        assert!(fix.contains("v=0.0.1"), "{fix}");
+        assert_platform_block(fix, "0.0.1");
         assert!(fix.contains("watane-dev"), "{fix}");
     }
     let mut lock = p.lock(&[0], &[0]);
