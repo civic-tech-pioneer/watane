@@ -90,7 +90,7 @@ pub use writer_state::{
 };
 mod release_sign;
 pub use release_sign::{
-    ArtifactProvenance, ReleasePreflight, SignError, live_listings_for_signing,
+    ArtifactProvenance, ReleasePreflight, SignError, check_site_prefix, live_listings_for_signing,
     sign_reserved_release,
 };
 
