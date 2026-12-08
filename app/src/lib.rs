@@ -3,6 +3,7 @@
 mod accounts;
 mod build_on;
 mod chatgpt;
+mod channel_handoff;
 mod claude_bin;
 #[cfg(all(feature = "driver", not(debug_assertions)))]
 compile_error!("the driver feature is only for debug test builds");
