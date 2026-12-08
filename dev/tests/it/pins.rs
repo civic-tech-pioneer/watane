@@ -391,6 +391,7 @@ fn ac3_cold_cache_names_the_first_missing_provider() {
         vec!["deps", "sync", "--offline", "--json"],
         vec!["check", "--json"],
         vec!["test", "--json"],
+        vec!["serve", "--json"],
     ] {
         let (status, v) = p.run(&args, None);
         assert_eq!(status, 1, "{v}");
