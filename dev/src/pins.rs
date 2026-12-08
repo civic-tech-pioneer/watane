@@ -782,26 +782,64 @@ fn slots(lock: &Lock) -> Vec<String> {
     all
 }
 
-/// Refuses a `wit/deps/<E>` that equals a generated slot name only ignoring ASCII case: a
-/// case-insensitive file system would merge the two (10.3.1).
+/// Whether a recorded path is plain: every `/`-part matches `[a-z0-9._-]+` and is not `.` or `..`.
+fn plain_key(path: &str) -> bool {
+    path.split('/').all(|part| {
+        !part.is_empty()
+            && part != "."
+            && part != ".."
+            && part
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b))
+    })
+}
+
+/// Refuses a project entry on the way to a generated path that a case-insensitive or Unicode
+/// folding file system could merge with it: under `wit/` and `wit/deps/` any non-ASCII name, and a
+/// name equal to a generated one only ignoring ASCII case; the same for `deps.json`,
+/// `.gitignore` and `wit` at the top (10.3.1).
 fn check_case(dir: &Path, lock: &Lock) -> Result<(), Problem> {
-    let Ok(entries) = fs::read_dir(dir.join("wit/deps")) else {
-        return Ok(());
-    };
     let slots = slots(lock);
-    for entry in entries {
-        let name = entry.map_err(Problem::internal)?.file_name();
-        let name = name.to_string_lossy();
-        if let Some(slot) = slots
-            .iter()
-            .find(|s| s.eq_ignore_ascii_case(&name) && **s != *name)
-        {
-            return Err(invalid(
-                dir,
-                format!(
-                    "wit/deps/{name} differs only by case from the generated wit/deps/{slot}; rename or remove it"
-                ),
-            ));
+    let top = ["wit", "deps.json", ".gitignore"];
+    let under_wit = ["deps"];
+    for (folder, generated, ascii_only) in [
+        ("", &top[..], false),
+        ("wit", &under_wit[..], true),
+        ("wit/deps", &[][..], true),
+    ] {
+        let Ok(entries) = fs::read_dir(dir.join(folder)) else {
+            continue;
+        };
+        for entry in entries {
+            let name = entry.map_err(Problem::internal)?.file_name();
+            let name = name.to_string_lossy();
+            let slot = generated
+                .iter()
+                .copied()
+                .chain(
+                    slots
+                        .iter()
+                        .map(String::as_str)
+                        .filter(|_| folder == "wit/deps"),
+                )
+                .find(|g| g.eq_ignore_ascii_case(&name) && **g != *name);
+            if (ascii_only && !name.is_ascii()) || slot.is_some() {
+                let shown = if folder.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{folder}/{name}")
+                };
+                let why = match slot {
+                    Some(g) => format!("differs only by case from the generated {g}"),
+                    None => "has a non-ASCII name".to_string(),
+                };
+                return Err(invalid(
+                    dir,
+                    format!(
+                        "{shown} {why}; a case or Unicode folding file system would merge it with a generated path; rename or remove it"
+                    ),
+                ));
+            }
         }
     }
     Ok(())
@@ -1120,11 +1158,7 @@ fn plan(dir: &Path, lock: &Lock, stage: &Path, strict: bool) -> Result<Plan, Pro
     let old: BTreeMap<String, String> = config
         .generated_view
         .iter()
-        .filter(|(path, _)| {
-            !path
-                .split('/')
-                .any(|p| p.is_empty() || p == "." || p == "..")
-        })
+        .filter(|(path, _)| plain_key(path))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let old = &old;
@@ -1205,7 +1239,7 @@ pub(crate) fn write_view(dir: &Path, lock: &Lock, staged: &Staged) -> Result<(),
     }
     config.generated_view = view;
     crate::deps::write_config(dir, &config)?;
-    let mut ignored = vec!["/deps.json".to_string()];
+    let mut ignored = vec!["/deps.json".to_string(), "/.watane-dev.json".to_string()];
     ignored.extend(
         slots
             .iter()
