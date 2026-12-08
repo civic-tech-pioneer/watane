@@ -403,7 +403,10 @@ fn verified_artifact_package(path: &Path, expected_digest: &str) -> Result<Vec<u
     let member = archive
         .by_index(0)
         .map_err(|_| "artifact member unavailable")?;
-    if member.name() != "package.watane"
+    if member
+        .name()
+        .map_err(|_| "artifact member name unavailable")?
+        != "package.watane"
         || member.is_dir()
         || member.size() > watane_pkg::MAX_PACKAGE_BYTES
     {
