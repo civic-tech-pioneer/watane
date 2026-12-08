@@ -47,15 +47,25 @@ without an operator and without blind trust.
   publish, find, install or trust a mod. Publication can use any untrusted
   static host that the maker chooses.
 - **V5 Safe by default.** A person can run a stranger's mod without risk to
-  their data or their other mods. Each authority is explicit, minimal and
+  their data, or to the data and authority of their other mods. Each authority is explicit, minimal and
   visible, and the person can withdraw it. Where a safer route exists,
   watane shows it and steers toward it, such as a mod that uses a secret
-  without reading it; it leaves the stronger grant to the person.
+  without reading it; it leaves the stronger grant to the person. Beyond
+  that, each person sets their own appetite for risk, and watane gives them
+  the tools to manage it: first grants, which protect what lies within the
+  system. How much of the device a mod uses stays outside them for now: a
+  mod that uses it badly is stopped by quitting watane and removing it.
 - **V6 Chosen trust.** Trust comes from the people that each person
   chooses. No global authority decides what is good.
 - **V7 Path to explicit collective rationality.** watane keeps the way open
   for mods that exchange signed statements between people. watane itself
   does not carry these statements.
+
+## Trade-offs
+
+- V3 beats V5 for protections against how much of the device a mod uses:
+  watane adds such a protection only when its benefit outweighs the
+  complexity it brings to every mod and every integration.
 
 ## Order of work
 
@@ -113,6 +123,8 @@ with no server that a participant must trust:
 
 - Audits and trust policies (V6). The first version gives signatures,
   isolation and consent.
+- Tools that bound a mod's execution and its use of the device, as further
+  means for a person's appetite for risk (V5).
 - Direct transfer between devices, without a static host: between own
   machines in step 8, between friends and strangers after it.
 - The factory (step 6), which waits for the agent layer (step 11), and the
