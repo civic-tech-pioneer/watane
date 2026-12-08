@@ -629,7 +629,11 @@ fn diff_declarations(old: &str, new: &str) -> serde_json::Value {
 
 /// `deps update --watane <version>`: moves the platform pin to the running dev (10.3.1). No
 /// network read happens, with or without `--offline`.
-pub(crate) fn update_watane(dir: &Path, version: &str) -> Result<serde_json::Value, Problem> {
+pub(crate) fn update_watane(
+    dir: &Path,
+    version: &str,
+    retry: &str,
+) -> Result<serde_json::Value, Problem> {
     let Some(mut lock) = read_lock(dir)? else {
         return Err(Problem::new(
             Code::UsageArgs,
@@ -648,10 +652,7 @@ pub(crate) fn update_watane(dir: &Path, version: &str) -> Result<serde_json::Val
             dir,
             format!("watane-dev {running}, expected watane-dev {version}"),
             version,
-            &format!(
-                "deps update --watane {version} --dir {}",
-                crate::cli::quote(dir)
-            ),
+            retry,
         ));
     }
     let env = Env::from_process()?;
@@ -660,14 +661,7 @@ pub(crate) fn update_watane(dir: &Path, version: &str) -> Result<serde_json::Val
     let unchanged = old.version == running;
     if unchanged {
         // The same version with another digest is refused with no rewrite.
-        platform(
-            dir,
-            &lock,
-            &format!(
-                "deps update --watane {version} --dir {}",
-                crate::cli::quote(dir)
-            ),
-        )?;
+        platform(dir, &lock, retry)?;
     }
     let old_text = fs::read(
         env.cache
@@ -1492,7 +1486,17 @@ mod tests {
         let dir = t.path().join("it's $(touch x) `id`; \"m\"\nnext");
         fs::create_dir(&dir).unwrap();
         write_lock(&dir, &serde_json::from_value(good()).unwrap()).unwrap();
-        let fix = update_watane(&dir, "9.9.9").unwrap_err().fix.unwrap();
+        let fix = update_watane(
+            &dir,
+            "9.9.9",
+            &format!(
+                "deps update --watane 9.9.9 --dir {}",
+                crate::cli::quote(&dir)
+            ),
+        )
+        .unwrap_err()
+        .fix
+        .unwrap();
         let (_, retry) = fix.split_once("watane-dev\" ").unwrap();
         // The shell splits the retry into the exact argv, and runs nothing.
         let out = std::process::Command::new("sh")

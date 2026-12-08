@@ -654,13 +654,21 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
                 let next = format!("watane-dev test --json --dir {}", quote(&dir));
                 deps_command(&dir, next, || crate::pins::sync(&dir, *offline, &retry))
             }
-            DepsAction::Update { watane, .. } => {
+            DepsAction::Update { watane, offline } => {
+                let retry = format!(
+                    "deps update --watane {watane}{}{} --dir {}",
+                    if *offline { " --offline" } else { "" },
+                    if cli.json { " --json" } else { "" },
+                    quote(&dir)
+                );
                 // A fresh machine has an empty provider cache: sync before the test.
                 let next = format!(
                     "Run: watane-dev deps sync --dir {d} --json, then run: watane-dev test --json --dir {d}",
                     d = quote(&dir)
                 );
-                deps_command(&dir, next, || crate::pins::update_watane(&dir, watane))
+                deps_command(&dir, next, || {
+                    crate::pins::update_watane(&dir, watane, &retry)
+                })
             }
         };
     }

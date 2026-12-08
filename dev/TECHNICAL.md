@@ -2108,7 +2108,7 @@ paths and declarations, grant changes and changes to the transitive closure.
 Run the Watane update with the chosen version of `watane-dev`. It hashes
 the WIT that binary stages and reports the old and new version and digest.
 A `--watane` version other than the running one is `env.deps_platform` with the setup block
-for that version ending in `deps update --watane <version> --dir <canonical mod folder>`, and
+for that version ending in `deps update --watane <version> [--offline] [--json] --dir <canonical mod folder>` (as given), and
 no write. The setup block of `deps sync` ends with that command as given (`--offline`, `--json`,
 `--dir <canonical mod folder>`). `--offline` is accepted: the platform pin never reads the network.
 Dev keeps each host WIT it stages (every `prepare` and every update) at

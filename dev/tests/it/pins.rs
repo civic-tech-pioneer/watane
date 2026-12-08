@@ -905,7 +905,7 @@ fn update_ac2_another_version_is_a_setup_block_and_no_write() {
     let last = fix.lines().last().unwrap();
     assert!(
         last.ends_with(&format!(
-            "deps update --watane 9.9.9 --dir {}",
+            "deps update --watane 9.9.9 --json --dir {}",
             p.dir.display()
         )),
         "{last}"
@@ -984,7 +984,7 @@ fn update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op() 
     assert!(message.contains(OLD_DIGEST) && message.contains(&host_wit_digest()));
     let fix = v["errors"][0]["fix"].as_str().unwrap();
     let retry = format!(
-        "deps update --watane {} --dir {}",
+        "deps update --watane {} --json --dir {}",
         running(),
         p.dir.display()
     );
