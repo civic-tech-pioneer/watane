@@ -2,6 +2,7 @@
 //! domain separate from channel entries and cannot be decoded as entries.
 
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use std::path::Path;
 
 const DOMAIN: &[u8] = b"watane/channel-handoff/1\0";
 
@@ -91,6 +92,59 @@ impl Proof {
     }
 }
 
+pub(crate) fn load_or_create_seed(home: &Path) -> std::io::Result<[u8; 32]> {
+    let dir = home.join("handoff");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&dir)?;
+        let metadata = std::fs::symlink_metadata(&dir)?;
+        if !metadata.file_type().is_dir() || metadata.permissions().mode() & 0o077 != 0 {
+            return Err(std::io::Error::other("handoff directory is not private"));
+        }
+    }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("key");
+    match std::fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if !meta.file_type().is_file() {
+                return Err(std::io::Error::other("handoff key is not a regular file"));
+            }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if meta.permissions().mode() & 0o077 != 0 {
+                    return Err(std::io::Error::other("handoff key is not private"));
+                }
+            }
+            std::fs::read(path)?
+                .try_into()
+                .map_err(|_| std::io::Error::other("invalid handoff key"))
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let mut seed = [0; 32];
+            getrandom::fill(&mut seed).map_err(|e| std::io::Error::other(e.to_string()))?;
+            let mut opts = std::fs::OpenOptions::new();
+            opts.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                opts.mode(0o600);
+            }
+            let mut file = opts.open(&path)?;
+            use std::io::Write;
+            file.write_all(&seed)?;
+            file.sync_all()?;
+            Ok(seed)
+        }
+        Err(e) => Err(e),
+    }
+}
+
 fn field(out: &mut Vec<u8>, value: &[u8]) {
     out.extend_from_slice(&(value.len() as u32).to_be_bytes());
     out.extend_from_slice(value);
@@ -138,6 +192,11 @@ mod tests {
         };
         let proof = returned.sign(&seed).unwrap();
         assert!(proof.verify(&returned));
+        assert_eq!(
+            proof,
+            returned.sign(&seed).unwrap(),
+            "re-export after restart must give the same proof"
+        );
         let changed = Handoff::Return {
             controller: "owner/repo".into(),
             channel: "publisher".into(),

@@ -1418,6 +1418,29 @@ providers from the same channel, since each names the own key (dist 5.11).
 
 Realises: F-PUB-10, F-AGENT-4.
 
+S428 configuration stores the controller repository, protected state ref,
+designated app holder and a read-only GitHub credential in the app home under
+`handoff/` with owner-only permissions. The app never accepts a caller's copy
+of a controller state as authority. Its guarded GitHub reader reads the exact
+ref tip and record through the authenticated API with redirects disabled. The configuration is
+bound to the own publisher key; a changed key or controller fails closed.
+The credential is used only for state reads and is never passed to a mod or
+included in a handoff export. A controller response is checked for repository,
+ref, publisher, slot holder, generation and granted head against the local
+fence, and for a signed continuation at the exact recorded head. The app
+checks before prompting and again inside the own append mutex immediately
+before signing; a read failure or mismatch refuses the append.
+
+The app's handoff key is a separate 32-byte Ed25519 seed in an owner-only
+file. Proof bytes begin `watane/channel-handoff/1\0`, then length-prefixed
+fields. `enroll` binds controller, channel, the exact protected state revision
+or an explicit absent-state marker, and the exported own head. `return`
+binds controller, channel, holder, generation, granted head and final head.
+The proof never grants a slot by itself. Dist's persisted fence is set before
+the enrollment export. Closing a slot durably fences app publication before
+the return proof is given to the participant; a restart may re-export the same
+proof but may not reopen a closed generation.
+
 Enrollment and handoff are native participant actions. The app generates
 and keeps a local handoff key for the fixed `watane/channel-handoff/1`
 control domain, separate from the publisher seed. Only these native
