@@ -33,6 +33,7 @@ fn installed(folder: &Path, port: u16) -> Result<InstalledMod, Box<dyn std::erro
         local,
         grants: vec![],
         optional_grants: vec![],
+        request_scopes: Default::default(),
         binds: vec![],
         consents: vec![],
         links: vec![],
