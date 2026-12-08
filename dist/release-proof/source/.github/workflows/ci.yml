@@ -6,9 +6,12 @@ permissions: {contents: read}
 jobs:
   test:
     runs-on: ubuntu-latest
+    env:
+      WATANE_DEV_VENDOR: ${{ github.workspace }}/tools/vendor
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
+      - run: rustup target add wasm32-wasip2
       - name: Test provider and consumer from their exact inputs
         run: |
           set -euo pipefail

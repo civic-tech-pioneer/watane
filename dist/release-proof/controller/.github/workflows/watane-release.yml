@@ -40,6 +40,8 @@ jobs:
     if: ${{ !inputs.resume }}
     needs: admit
     runs-on: ubuntu-latest
+    env:
+      WATANE_DEV_VENDOR: ${{ github.workspace }}/source/tools/vendor
     permissions: {contents: read, actions: read}
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
@@ -54,6 +56,7 @@ jobs:
           ref: ${{ inputs.source_commit }}
           persist-credentials: false
           path: source
+      - run: rustup target add wasm32-wasip2
       - name: Prepare and test keylessly
         env:
           MOD_PATH: ${{ inputs.mod_path }}
