@@ -810,22 +810,26 @@ fn classify(root: &Path, relative: &str, lock: &Lock) -> Result<Slot, Problem> {
         )
     };
     let path = root.join(relative);
-    let meta = fs::symlink_metadata(&path).map_err(Problem::internal)?;
-    let mut offending = (!meta.is_dir()).then(|| slot.to_string());
-    if offending.is_none() {
-        let mut names = Vec::new();
+    let mut empty = true;
+    let offending = if fs::symlink_metadata(&path)
+        .map_err(Problem::internal)?
+        .is_dir()
+    {
+        let mut others = BTreeSet::new();
         for entry in fs::read_dir(&path).map_err(Problem::internal)? {
             let entry = entry.map_err(Problem::internal)?;
+            empty = false;
             let name = entry.file_name().to_string_lossy().into_owned();
             if !(name.ends_with(".wit") && entry.file_type().map_err(Problem::internal)?.is_file())
             {
-                names.push(name);
+                others.insert(name);
             }
         }
-        names.sort();
-        offending = names.into_iter().next();
-    }
-    let empty = offending.is_none() && fs::read_dir(&path).is_ok_and(|mut e| e.next().is_none());
+        others.pop_first()
+    } else {
+        empty = false;
+        Some(slot.to_string())
+    };
     if empty {
         return Ok(Slot::Replace);
     }
@@ -864,9 +868,10 @@ fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
         let relative = format!("wit/deps/{}", name.to_string_lossy());
         let path = dir.join(&relative);
         let kind = classify(dir, &relative, lock)?;
+        // A stale view (only unparseable `.wit` files) is refused here too.
         if kind != Slot::Replace
             && watane_pkg::wit_package_name(dir, &relative).is_none()
-            && (kind == Slot::Stale || !wit_files(&path)?.is_empty())
+            && !wit_files(&path)?.is_empty()
         {
             return Err(invalid(
                 dir,

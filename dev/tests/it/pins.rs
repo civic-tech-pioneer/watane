@@ -1206,7 +1206,13 @@ fn fix4_ac3_a_generated_slot_holding_a_subfolder_or_a_link_is_refused_and_kept()
     let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
     assert_ne!(status, 0, "{v}");
     assert_eq!(code(&v), "deps.lock_invalid", "{v}");
-    assert!(v.to_string().contains("wit/deps/reading-list"), "{v}");
+    assert!(
+        v.to_string().contains("wit/deps/reading-list holds sub"),
+        "{v}"
+    );
+    // A stage applies the same rule.
+    let (_, v) = p.run(&["check", "--json"], None);
+    assert_eq!(code(&v), "deps.lock_invalid", "{v}");
     assert_eq!(
         fs::read_to_string(slot.join("sub/mine.txt")).unwrap(),
         "mine"
@@ -1218,6 +1224,7 @@ fn fix4_ac3_a_generated_slot_holding_a_subfolder_or_a_link_is_refused_and_kept()
         let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
         assert_ne!(status, 0, "{v}");
         assert_eq!(code(&v), "deps.lock_invalid", "{v}");
+        assert!(v.to_string().contains("holds link.wit"), "{v}");
         assert!(fs::symlink_metadata(slot.join("link.wit")).is_ok_and(|m| m.is_symlink()));
     }
 }
