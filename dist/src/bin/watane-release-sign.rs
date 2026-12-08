@@ -872,4 +872,21 @@ mod tests {
         check_state_unchanged("tip-one", &state, "tip-one", &changed).unwrap_err();
         check_state_unchanged("tip-one", &state, "tip-one", &state).unwrap();
     }
+
+    #[test]
+    fn adv_s428_artifact_from_fork_pr_run_is_refused() {
+        let r = PendingRelease {
+            request_id: "r".into(), source_repo: "o/source".into(), source_commit: "a".repeat(40),
+            mod_path: ".".into(), artifact_id: "7".into(), run_id: 100, run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "0".repeat(64)), package_digest: "0".repeat(64),
+            body_hex: "00".into(), seq: 0, prev: None, time: 1, site: "https://example.test/".into(),
+            signed_entry_hex: None,
+        };
+        let artifact = serde_json::json!({"id":7,"expired":false,"digest":r.artifact_digest,
+            "name":artifact_name(&r),
+            "workflow_run":{"id":100,"repository_id":1,"head_repository_id":999,
+                "head_branch":"attacker-branch","head_sha":"b".repeat(40)}});
+        assert!(artifact_metadata_matches(&r, &artifact).is_err(),
+            "signer accepts an artifact whose run is not a protected controller run");
+    }
 }
