@@ -71,6 +71,7 @@ pub struct WriterState {
     pub state_ref: String,
     pub control_ref: String,
     pub channel: String,
+    pub site: String,
     pub participant_actor_id: u64,
     pub handoff_key: String,
     pub revision: u64,
@@ -123,7 +124,10 @@ impl WriterState {
             || self.state_ref == self.control_ref
             || self.participant_actor_id == 0
             || self.channel.parse::<crate::PublicKey>().is_err()
-            || decode_hex(&self.handoff_key).is_none_or(|b| b.len() != 32)
+            || url::Url::parse(&self.site)
+                .map_or(true, |u| u.scheme() != "https" || u.host_str().is_none())
+            || decode_hex(&self.handoff_key)
+                .is_none_or(|b| b.len() != 32 || encode_hex(&b) != self.handoff_key)
         {
             return Err(WriterStateError::Invalid(
                 "invalid protected writer identity or refs",
@@ -154,17 +158,42 @@ impl WriterState {
                 || pending.seq > watane_log::MAX_SEQ
                 || pending.seq != self.head.as_ref().map_or(0, |h| h.seq.saturating_add(1))
                 || pending.prev != self.head.as_ref().map(|h| h.id.clone())
-                || decode_hex(&pending.package_digest).is_none_or(|b| b.len() != 32)
+                || pending.site != self.site
+                || decode_hex(&pending.package_digest)
+                    .is_none_or(|b| b.len() != 32 || encode_hex(&b) != pending.package_digest)
                 || pending
                     .artifact_digest
                     .strip_prefix("sha256:")
                     .and_then(decode_hex)
-                    .is_none_or(|b| b.len() != 32)
-                || decode_hex(&pending.body_hex).is_none()
+                    .is_none_or(|b| {
+                        b.len() != 32
+                            || format!("sha256:{}", encode_hex(&b)) != pending.artifact_digest
+                    })
+                || decode_hex(&pending.body_hex).is_none_or(|b| encode_hex(&b) != pending.body_hex)
                 || pending.run_id == 0
                 || pending.run_attempt == 0
             {
                 return Err(WriterStateError::Invalid("invalid pending reservation"));
+            }
+        }
+        if let Some(pending) = &self.pending
+            && let Some(signed) = &pending.signed_entry_hex
+        {
+            let raw =
+                decode_hex(signed).ok_or(WriterStateError::Invalid("invalid signed entry hex"))?;
+            let entry = crate::Entry::decode(&raw)
+                .map_err(|_| WriterStateError::Invalid("invalid signed entry"))?;
+            if encode_hex(&raw) != *signed
+                || entry.kind() != "release"
+                || entry.author().to_string() != self.channel
+                || entry.seq() != pending.seq
+                || entry.prev().map(|id| id.to_string()) != pending.prev
+                || entry.time() != pending.time
+                || encode_hex(entry.body()) != pending.body_hex
+            {
+                return Err(WriterStateError::Invalid(
+                    "signed entry differs from reservation",
+                ));
             }
         }
         Ok(())
@@ -179,9 +208,11 @@ impl WriterState {
         state_ref: &str,
         control_ref: &str,
         channel: &str,
+        site: &str,
         participant_actor_id: u64,
         export: &[crate::Entry],
         proof: &HandoffProof,
+        published_prefix: &dyn Fn(&str, &[crate::Entry]) -> Result<(), WriterStateError>,
     ) -> Result<Self, WriterStateError> {
         if context.controller_repo != controller_repo
             || context.control_ref != control_ref
@@ -192,6 +223,7 @@ impl WriterState {
             return Err(WriterStateError::Unauthorized);
         }
         let exported_head = verified_continuation(channel, None, export)?;
+        published_prefix(site, export)?;
         let revision = match previous {
             None => None,
             Some(state) => {
@@ -200,6 +232,7 @@ impl WriterState {
                     || state.pending.is_some()
                     || state.head != exported_head
                     || state.channel != channel
+                    || state.site != site
                     || state.controller_repo != controller_repo
                     || state.state_ref != state_ref
                 {
@@ -221,6 +254,7 @@ impl WriterState {
             state_ref: state_ref.into(),
             control_ref: control_ref.into(),
             channel: channel.into(),
+            site: site.into(),
             participant_actor_id,
             handoff_key,
             revision: match revision {
@@ -323,7 +357,11 @@ impl WriterState {
         self.bump()
     }
 
-    pub fn reserve(&mut self, reservation: PendingRelease) -> Result<(), WriterStateError> {
+    pub fn reserve(
+        &mut self,
+        reservation: PendingRelease,
+        preflight: &dyn Fn(&PendingRelease) -> Result<(), WriterStateError>,
+    ) -> Result<(), WriterStateError> {
         if !matches!(self.mode, WriterMode::Unattended) || self.pending.is_some() {
             return Err(WriterStateError::Invalid(
                 "writer is not free for a release",
@@ -346,6 +384,11 @@ impl WriterState {
                 "reservation already contains a signature",
             ));
         }
+        if reservation.site != self.site {
+            return Err(WriterStateError::Invalid(
+                "reservation site differs from configured site",
+            ));
+        }
         if reservation.request_id.is_empty()
             || reservation.source_repo.is_empty()
             || reservation.source_commit.is_empty()
@@ -362,6 +405,10 @@ impl WriterState {
                 "reservation provenance is incomplete",
             ));
         }
+        let mut candidate = self.clone();
+        candidate.pending = Some(reservation.clone());
+        candidate.validate()?;
+        preflight(&reservation)?;
         self.pending = Some(reservation);
         self.bump()
     }
@@ -577,9 +624,11 @@ pub fn transition_enroll<S: StateRef>(
     state_ref: &str,
     control_ref: &str,
     channel: &str,
+    site: &str,
     participant_actor_id: u64,
     export: &[crate::Entry],
     proof: &HandoffProof,
+    published_prefix: &dyn Fn(&str, &[crate::Entry]) -> Result<(), WriterStateError>,
 ) -> Result<(String, WriterState), WriterStateError> {
     let (actual_tip, previous) = store.read()?;
     if actual_tip != expected_tip || previous.as_ref().map(|s| s.revision) != expected_revision {
@@ -595,9 +644,11 @@ pub fn transition_enroll<S: StateRef>(
         state_ref,
         control_ref,
         channel,
+        site,
         participant_actor_id,
         export,
         proof,
+        published_prefix,
     )?;
     next.validate()?;
     let tip = store.compare_and_swap(expected_tip, &next)?;
@@ -639,9 +690,11 @@ mod tests {
             "refs/heads/state",
             "refs/heads/control",
             &channel,
+            "https://example.test/",
             42,
             &[],
             &proof(&bytes),
+            &|_, _| Ok(()),
         )
         .unwrap()
     }
@@ -748,9 +801,11 @@ mod tests {
                 "refs/heads/state",
                 "refs/heads/control",
                 &state.channel,
+                "https://example.test/",
                 42,
                 &[],
-                &proof(&bytes)
+                &proof(&bytes),
+                &|_, _| Ok(()),
             )
             .unwrap_err(),
             WriterStateError::Unauthorized
@@ -763,9 +818,11 @@ mod tests {
                 "refs/heads/state",
                 "refs/heads/control",
                 &state.channel,
+                "https://example.test/",
                 42,
                 &[],
-                &proof(&bytes)
+                &proof(&bytes),
+                &|_, _| Ok(()),
             )
             .is_err()
         );
@@ -819,7 +876,7 @@ mod tests {
             site: "https://example.test/".into(),
             signed_entry_hex: None,
         };
-        state.reserve(reservation.clone()).unwrap();
+        state.reserve(reservation.clone(), &|_| Ok(())).unwrap();
         let after_reservation = state.clone();
         let signed =
             watane_log::encode_reserved_release(&seed, channel, None, 0, None, 12, &[1, 2, 3])
@@ -884,9 +941,11 @@ mod tests {
                 "refs/heads/state",
                 "refs/heads/control",
                 &state.channel,
+                "https://example.test/",
                 42,
                 &[],
-                &proof
+                &proof,
+                &|_, _| Ok(()),
             )
             .unwrap_err(),
             WriterStateError::Stale
@@ -900,9 +959,11 @@ mod tests {
             "refs/heads/state",
             "refs/heads/control",
             &state.channel,
+            "https://example.test/",
             42,
             &[],
             &proof,
+            &|_, _| Ok(()),
         )
         .unwrap();
         assert_eq!(enrolled.revision, 0);
@@ -916,12 +977,67 @@ mod tests {
                 "refs/heads/state",
                 "refs/heads/control",
                 &state.channel,
+                "https://example.test/",
                 42,
                 &[],
-                &proof
+                &proof,
+                &|_, _| Ok(()),
             )
             .unwrap_err(),
             WriterStateError::Stale
         );
+    }
+
+    #[test]
+    fn enrollment_refuses_unverified_site_prefix() {
+        let state = enrolled();
+        let bytes = enroll_bytes("owner/controller", &state.channel, None, None);
+        let result = WriterState::enroll(
+            None,
+            &context(42),
+            "owner/controller",
+            "refs/heads/state",
+            "refs/heads/control",
+            &state.channel,
+            "https://example.test/",
+            42,
+            &[],
+            &proof(&bytes),
+            &|_, _| Err(WriterStateError::Invalid("site head differs")),
+        );
+        assert_eq!(
+            result.unwrap_err(),
+            WriterStateError::Invalid("site head differs")
+        );
+    }
+
+    #[test]
+    fn reservation_refuses_failed_admission_without_pending_state() {
+        let mut state = enrolled();
+        let reservation = PendingRelease {
+            request_id: "request".into(),
+            source_repo: "owner/source".into(),
+            source_commit: "a".repeat(40),
+            mod_path: "mod".into(),
+            artifact_id: "17".into(),
+            run_id: 18,
+            run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "a".repeat(64)),
+            package_digest: "b".repeat(64),
+            body_hex: "010203".into(),
+            seq: 0,
+            prev: None,
+            time: 12,
+            site: state.site.clone(),
+            signed_entry_hex: None,
+        };
+        let before = state.clone();
+        assert_eq!(
+            state.reserve(reservation, &|_| Err(WriterStateError::Invalid(
+                "artifact rejected"
+            ))),
+            Err(WriterStateError::Invalid("artifact rejected"))
+        );
+        assert_eq!(state, before);
     }
 }
