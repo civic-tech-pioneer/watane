@@ -448,4 +448,31 @@ mod tests {
         ));
         assert!(dist.own().unwrap().head.is_none());
     }
+
+    #[test]
+    fn verifier_error_cause_is_preserved() {
+        let home = tempfile::tempdir().unwrap();
+        let dist = open(home.path());
+        dist.fence_app_publication().unwrap();
+        dist.set_app_slot_verifier(Arc::new(|_| {
+            Err(DistError::WriterHandoff {
+                cause: "controller unreachable",
+            })
+        }));
+        let error = dist
+            .grant_app_slot(AppSlot {
+                controller_repo: "owner/controller".into(),
+                state_ref: "refs/heads/state".into(),
+                holder: "device".into(),
+                generation: 1,
+                granted_head: None,
+            })
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            DistError::WriterHandoff {
+                cause: "controller unreachable"
+            }
+        ));
+    }
 }

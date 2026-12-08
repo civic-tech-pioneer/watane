@@ -1,7 +1,7 @@
 //! S428 user-sim regressions.
 use watane_dist::*;
 
-struct Mem(String, Option<WriterState>);
+struct Mem(String, Option<WriterState>, usize);
 impl StateRef for Mem {
     fn read(&self) -> Result<(String, Option<WriterState>), WriterStateError> {
         Ok((self.0.clone(), self.1.clone()))
@@ -14,6 +14,7 @@ impl StateRef for Mem {
         assert_eq!(expected_tip, self.0);
         self.0 = format!("{:040x}", next.revision);
         self.1 = Some(next.clone());
+        self.2 += 1;
         Ok(self.0.clone())
     }
 }
@@ -64,7 +65,7 @@ fn regress_s428_same_signature_resume_is_refused() {
         }),
     };
     let signed = watane_log::encode_reserved_release(&seed, key, None, 0, None, 1, &body).unwrap();
-    let mut store = Mem("0".repeat(40), Some(state));
+    let mut store = Mem("0".repeat(40), Some(state), 0);
     let (tip, st) = transition(&mut store, &"0".repeat(40), 1, |s| {
         s.record_signature(hex(&signed))
     })
@@ -76,4 +77,5 @@ fn regress_s428_same_signature_resume_is_refused() {
         resumed.is_ok(),
         "resume with the same entry was refused: {resumed:?}"
     );
+    assert_eq!(store.2, 1, "same-entry retry must not update the state ref");
 }

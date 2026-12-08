@@ -1119,6 +1119,15 @@ mod tests {
         bad.mode = WriterMode::Paused;
         bad.pending = Some(reservation.clone());
         bad.validate().unwrap_err();
+        let mut bad = valid.clone();
+        bad.mode = WriterMode::App {
+            holder: "device".into(),
+            generation: 1,
+            granted_head: None,
+        };
+        bad.last_generation = 1;
+        bad.pending = Some(reservation.clone());
+        bad.validate().unwrap_err();
         let mut bad = valid;
         bad.pending = Some(PendingRelease {
             signed_entry_hex: Some("00".into()),
