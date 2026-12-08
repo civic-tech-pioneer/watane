@@ -1271,3 +1271,29 @@ fn adv_s427_sync_deletes_a_maker_package_at_watane_host() {
         "sync removed a maker package it did not generate: status {status}, {v}"
     );
 }
+
+// Adversarial (S427, Verification): a maker's own `.wit` file in a locked slot that parses
+// together with a `mods:<slug>` header is not what dev would generate (the stage's slot has no
+// such file), yet `deps sync` removes it with the folder (10.3.1: dev removes a folder only when
+// everything in it is what dev would generate). Classify decides by the parsed package name, not
+// by the generated files.
+#[test]
+fn adv_s427_sync_deletes_a_maker_wit_file_in_a_generated_package() {
+    let p = simple();
+    p.warm(0);
+    let slot = p.dir.join("wit/deps/reading-list");
+    fs::create_dir_all(&slot).unwrap();
+    fs::write(
+        slot.join("world.wit"),
+        "package mods:reading-list@0.1.0;\ninterface api { f: func(); }\n",
+    )
+    .unwrap();
+    let mine = "// my design notes for a later version\ninterface mine { g: func(); }\n";
+    fs::write(slot.join("mine.wit"), mine).unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(
+        fs::read_to_string(slot.join("mine.wit")).ok().as_deref(),
+        Some(mine),
+        "sync removed a maker .wit file it did not generate: status {status}, {v}"
+    );
+}
