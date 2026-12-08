@@ -874,7 +874,7 @@ fn ac3_every_grant_kind_decodes_and_the_bounds_are_exact() {
             "{name}"
         );
     }
-    // 88 grants pass, 89 do not (storage and hosts h000.., ascending).
+    // 89 grants pass, 90 do not (storage and hosts h000.., ascending).
     let grants = |n: usize| {
         let mut x = e(1, "alpha");
         x.approved = std::iter::once(arr(vec![uint(0)]))
@@ -882,8 +882,8 @@ fn ac3_every_grant_kind_decodes_and_the_bounds_are_exact() {
             .collect();
         ok(vec![entry(&x)])
     };
-    decode_ok(&dist, grants(88));
-    assert_eq!(decode(&dist, grants(89)), ConfigError::Malformed);
+    decode_ok(&dist, grants(89));
+    assert_eq!(decode(&dist, grants(90)), ConfigError::Malformed);
     // 256 bindings pass, 257 do not (distinct interfaces, all bound to `alpha`).
     let bindings = |n: usize| {
         let mut c = e(2, "gamma");
