@@ -539,39 +539,73 @@ fn keep_host_wit(env: &Env) -> Result<(), Problem> {
     })
 }
 
-// The declarations of a host WIT by name: `interface <name>`, and each line of an interface
-// by its leading name (`<interface>.<function>`, `<interface>.record <name>`), line-level.
+// The declarations of a host WIT by name: `interface <name>`, and each member of an interface
+// by its leading name (`<interface>.<function>`, `<interface>.record <name>`) with its text,
+// comments dropped; a member whose body spans lines is joined into one text.
 fn declarations(wit: &str) -> BTreeMap<String, String> {
     let mut found = BTreeMap::new();
-    let mut current = String::new();
-    for line in wit.lines().map(str::trim) {
-        if line.is_empty() || line.starts_with("//") || line.starts_with("package ") {
-            continue;
-        }
-        if let Some(name) = line
-            .strip_prefix("interface ")
-            .and_then(|r| r.strip_suffix('{'))
+    let (mut current, mut depth) = (String::new(), 0usize);
+    let mut open: Option<(String, String)> = None;
+    for line in wit.lines() {
+        let line = line.split("//").next().unwrap_or_default().trim();
+        let after = (depth + line.matches('{').count()).saturating_sub(line.matches('}').count());
+        if depth == 0 {
+            if let Some((name, body)) = line
+                .strip_prefix("interface ")
+                .and_then(|r| r.split_once('{'))
+            {
+                current = name.trim().to_string();
+                found.insert(
+                    format!("interface {current}"),
+                    format!("interface {current}"),
+                );
+                // A one-line interface: `interface i { f: func(); }`.
+                for item in body.trim_end().trim_end_matches('}').split(';') {
+                    if let Some(name) = member(item.trim()) {
+                        found.insert(format!("{current}.{name}"), format!("{};", item.trim()));
+                    }
+                }
+            }
+        } else if let Some((_, text)) = open.as_mut() {
+            text.push(' ');
+            text.push_str(line);
+            if after == 1 {
+                let (name, text) = open.take().expect("open");
+                found.insert(name, text);
+            }
+        } else if depth == 1
+            && !current.is_empty()
+            && let Some(name) = member(line)
         {
-            current = name.trim().to_string();
-            found.insert(format!("interface {current}"), line.to_string());
-        } else if line == "}" {
-            current.clear();
-        } else if !current.is_empty() {
-            let kind = ["record", "enum", "variant", "flags", "resource", "type"];
-            let name = match line.split_once(": func") {
-                Some((name, _)) => name.to_string(),
-                None if kind.iter().any(|k| line.starts_with(&format!("{k} "))) => line
-                    .split_whitespace()
-                    .take(2)
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                // A continuation line or a `use`: part of another declaration.
-                None => continue,
-            };
-            found.insert(format!("{current}.{name}"), line.to_string());
+            let name = format!("{current}.{name}");
+            if after > 1 {
+                open = Some((name, line.to_string()));
+            } else {
+                found.insert(name, line.to_string());
+            }
         }
+        if after == 0 {
+            current.clear();
+        }
+        depth = after;
     }
     found
+}
+
+// The name of an interface member: `<function>` or `<kind> <name>`; none for a `use`.
+fn member(line: &str) -> Option<String> {
+    let kind = ["record", "enum", "variant", "flags", "resource", "type"];
+    match line.split_once(": func") {
+        Some((name, _)) => Some(name.trim().trim_start_matches('%').to_string()),
+        None if kind.iter().any(|k| line.starts_with(&format!("{k} "))) => Some(
+            line.split_whitespace()
+                .take(2)
+                .map(|w| w.trim_start_matches('%').trim_end_matches('{'))
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        None => None,
+    }
 }
 
 fn diff_declarations(old: &str, new: &str) -> serde_json::Value {
@@ -619,7 +653,14 @@ pub(crate) fn update_watane(dir: &Path, version: &str) -> Result<serde_json::Val
     let unchanged = old.version == running;
     if unchanged {
         // The same version with another digest is refused with no rewrite.
-        platform(dir, &lock, &format!("deps update --watane {version}"))?;
+        platform(
+            dir,
+            &lock,
+            &format!(
+                "deps update --watane {version} --dir {}",
+                crate::cli::quote(dir)
+            ),
+        )?;
     }
     let old_text = fs::read(
         env.cache
@@ -1109,6 +1150,61 @@ mod tests {
             1,
             "no temporary file stays"
         );
+    }
+    #[test]
+    fn update_ac3_declarations_cover_every_interface_of_the_host_wit() {
+        let found = declarations(watane_host::HOST_WIT);
+        // After a trailing comment, a multi-line record, and in a one-line interface.
+        for name in [
+            "interface streams",
+            "streams.open",
+            "streams.variant outcome",
+            "manage.record mod-info",
+            "manage.mods",
+            "picked-folder.list",
+            "claude-code.start",
+            "interface timer-sink",
+            "timer-sink.fired",
+        ] {
+            assert!(found.contains_key(name), "{name}: {:?}", found.keys());
+        }
+        assert!(
+            !found
+                .keys()
+                .any(|k| k.contains("use ") || k.contains("version-need {"))
+        );
+        assert_eq!(found["timer-sink.fired"], "fired: func(id: string);");
+        // A field change inside a multi-line record is a changed declaration.
+        let old = watane_host::HOST_WIT.replace("enabled: bool, has-page", "enabled: u8, has-page");
+        let diff = diff_declarations(&old, watane_host::HOST_WIT);
+        assert_eq!(diff["changed"][0]["name"], "manage.record mod-info");
+        assert_eq!(diff["changed"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            (diff["added"].clone(), diff["removed"].clone()),
+            (json!([]), json!([]))
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument() {
+        let t = tempfile::tempdir().unwrap();
+        let dir = t.path().join("it's $(touch x) `id`; \"m\"\nnext");
+        fs::create_dir(&dir).unwrap();
+        write_lock(&dir, &serde_json::from_value(good()).unwrap()).unwrap();
+        let fix = update_watane(&dir, "9.9.9").unwrap_err().fix.unwrap();
+        let (_, retry) = fix.split_once("watane-dev\" ").unwrap();
+        // The shell splits the retry into the exact argv, and runs nothing.
+        let out = std::process::Command::new("sh")
+            .current_dir(t.path())
+            .arg("-c")
+            .arg(format!("set -- {retry}; printf '%s\\0' \"$@\""))
+            .output()
+            .unwrap();
+        let argv: Vec<_> = out.stdout.split(|b| *b == 0).collect();
+        let want = ["deps", "update", "--watane", "9.9.9", "--dir"];
+        assert_eq!(&argv[..5], want.map(str::as_bytes), "{fix}");
+        assert_eq!(argv[5], dir.as_os_str().as_encoded_bytes(), "{fix}");
+        assert!(!t.path().join("x").exists());
     }
     #[test]
     fn update_ac6_a_failed_write_leaves_the_old_lock() {

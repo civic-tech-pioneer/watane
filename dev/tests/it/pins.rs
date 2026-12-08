@@ -970,6 +970,13 @@ fn update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op() 
     assert_eq!((status, code(&v)), (3, "env.deps_platform"), "{v}");
     let message = v["errors"][0]["message"].as_str().unwrap();
     assert!(message.contains(OLD_DIGEST) && message.contains(&host_wit_digest()));
+    let fix = v["errors"][0]["fix"].as_str().unwrap();
+    let retry = format!(
+        "deps update --watane {} --dir {}",
+        running(),
+        p.dir.display()
+    );
+    assert!(fix.lines().last().unwrap().ends_with(&retry), "{fix}");
     assert_eq!(
         fs::read_to_string(p.dir.join("watane.lock")).unwrap(),
         before
@@ -1004,6 +1011,12 @@ fn update_ac7_sync_offline_and_test_pass_after_the_update() {
         None,
     );
     assert_eq!(status, 0, "{v}");
+    // Every managed preparation keeps the host WIT it stages, not only the update.
+    let kept = p
+        .cache
+        .join("host-wit")
+        .join(format!("{}.wit", host_wit_digest()));
+    fs::remove_file(&kept).unwrap();
     for args in [
         vec!["deps", "sync", "--offline", "--json"],
         vec!["test", "--json"],
@@ -1011,5 +1024,6 @@ fn update_ac7_sync_offline_and_test_pass_after_the_update() {
         let (status, v) = p.run(&args, None);
         assert_eq!(status, 0, "{v}");
     }
+    assert_eq!(fs::read_to_string(&kept).unwrap(), watane_host::HOST_WIT);
     assert_eq!(p.count(), before);
 }
