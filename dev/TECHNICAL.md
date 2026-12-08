@@ -2025,7 +2025,8 @@ a comment decides nothing), declares a `mods:*` package. Project-owned non-mod `
 copied. Dev never removes what it did not generate: a `wit/deps/<slug>` of a locked slug whose
 parsed package is not `mods:*` is `deps.lock_invalid` naming `wit/deps/<slug>` and the pin (a stage
 too refuses it); and `deps sync` first refuses, before any write, any `wit/deps/<E>` whose WIT
-files do not parse as one package, naming `wit/deps/<E>`, leaving it untouched (a stage skips an
+files do not parse as one package, and any non-empty locked-slug folder that declares no parsed
+package (no WIT at all), naming `wit/deps/<E>`, leaving it untouched (a stage skips an
 unparseable locked-slug folder as a stale view). The lock file `<cache>/stages/<h16>.lock` is created when
 absent, never truncated, and a link at that path is `internal` naming it: it is never followed. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
 every locked provider, each with `folder` set to its unpacked `<h16>.providers/<id>/`, so `deps::local_order` and the preview find the verified folders) and calls

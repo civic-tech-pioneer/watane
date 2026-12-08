@@ -1127,7 +1127,7 @@ fn fix3_ac1_a_commented_package_line_does_not_make_a_project_folder_generated() 
     p.warm(0);
     let note = p.dir.join("wit/deps/note");
     fs::create_dir_all(&note).unwrap();
-    let text = "// package mods:x\npackage wasi:note@0.1.0;\ninterface n { f: func(); }\n";
+    let text = "/*\npackage mods:x;\n*/\npackage wasi:note@0.1.0;\ninterface n { f: func(); }\n";
     fs::write(note.join("note.wit"), text).unwrap();
     let hidden = p.dir.join("wit/deps/stale");
     fs::create_dir_all(&hidden).unwrap();
@@ -1171,4 +1171,18 @@ fn fix3_ac1_a_locked_slug_over_a_non_mod_folder_is_refused_before_any_write() {
     assert!(v.to_string().contains("wit/deps/reading-list"), "{v}");
     assert_eq!(fs::read_to_string(mine.join("mine.wit")).unwrap(), text);
     assert!(!p.dir.join("deps.json").exists());
+}
+
+#[test]
+fn fix3_ac1_a_locked_slug_folder_without_wit_is_refused_and_kept() {
+    let p = simple();
+    p.warm(0);
+    let mine = p.dir.join("wit/deps/reading-list");
+    fs::create_dir_all(&mine).unwrap();
+    fs::write(mine.join("NOTES.md"), "mine").unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_ne!(status, 0, "{v}");
+    assert_eq!(code(&v), "deps.lock_invalid", "{v}");
+    assert!(v.to_string().contains("wit/deps/reading-list"), "{v}");
+    assert_eq!(fs::read_to_string(mine.join("NOTES.md")).unwrap(), "mine");
 }

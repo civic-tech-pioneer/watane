@@ -813,7 +813,8 @@ fn generated(root: &Path, relative: &str, lock: &Lock) -> Result<bool, Problem> 
 }
 
 /// Refuses, before `deps sync` writes anything, a project folder that dev would remove or replace
-/// although it did not generate it: a non-mod folder at a locked slug, or WIT that does not parse.
+/// although it did not generate it: a non-mod folder at a locked slug, WIT that does not parse, or
+/// a non-empty locked slot without a parsed package.
 fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     let Ok(entries) = fs::read_dir(dir.join("wit/deps")) else {
         return Ok(());
@@ -821,9 +822,12 @@ fn check_slots(dir: &Path, lock: &Lock) -> Result<(), Problem> {
     for entry in entries {
         let name = entry.map_err(Problem::internal)?.file_name();
         let relative = format!("wit/deps/{}", name.to_string_lossy());
-        generated(dir, &relative, lock)?;
+        let path = dir.join(&relative);
+        // A slot dev would remove although no WIT package is parsed there must be empty.
+        let removed = generated(dir, &relative, lock)?
+            && fs::read_dir(&path).map_or(true, |mut e| e.next().is_some());
         if watane_pkg::wit_package_name(dir, &relative).is_none()
-            && !wit_files(&dir.join(&relative))?.is_empty()
+            && (removed || !wit_files(&path)?.is_empty())
         {
             return Err(invalid(
                 dir,
