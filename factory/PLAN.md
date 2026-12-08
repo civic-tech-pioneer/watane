@@ -69,6 +69,7 @@ that subsystem's next slice a test-cost slice.
 | pkg | 8 s | not measured | main `393ae6c` (MAIN PASS), integration binary, load ~10 to 17 |
 
 ## Waiting on the human
+- #519 (since 2026-12-08 15:40 UTC): S429's live release proof needs two disposable proof repositories, a `watane-release` environment and a disposable identity secret. The fix is prepared in the issue. S429 builds everything else against fakes meanwhile.
 
 - **Released `v0.1.5-rc.1` (2026-12-06 15:11 UTC, prerelease, PR #450, tag by the deputy)** (prerelease environment, no reviewer: install TECHNICAL 7.1, Q16); the mods that need P21 pin it exactly. A full `0.1.5` stays the human's (`release` environment); nothing waits on it.
 - **After release: Mac test v0.1.5-rc.2 (non-blocking).** Published 2026-12-07 09:35 UTC (prerelease, tagged by the deputy on 08a975cc; carries S404 whole-plan install and S405 signed saved configurations). A full local Mac run with the real providers whenever it suits; results become issues.
@@ -165,6 +166,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-11-24 host 18 **Q38: (b)**, the human ("b is fine for q38"). A workspace or account consent is kept per (origin client, `via` = the provider's identity, folder or account); a new provider asks again. S103 built (b); its next answer round writes host 18 Q38 as decided by the human, 2026-11-24, and the 19.7 rows to match. agentic-harness TECHNICAL 8 already cites 19.7.
 
 ## Deputy decisions
+- S429 BLOCKED (Scissors, 2026-12-08): the live proof runs in two disposable repositories (`watane-release-proof-controller`, `watane-release-proof-source`) with a disposable identity, never the real channel or watane itself (S425 slice 4; S428 "controller repo and ref are configuration"). undo: archive both repositories.
 - 2026-12-07 (Deputy Rock) S405 r2 stalled: CUT top-level pin replacement (S71 and S405-4 AC6 narrowed to provider pins; a missing top-level pin shows cause and cancel). Undo: build #477.
 - 2026-12-07 (Deputy Rock) trace 78b63352: HOST-F-74 and LOG-F-25 "changed" were reworded by S404 itself, which built them; no new place.
 - S400 r2 (Paper, 2026-12-06): A2.1 (a timed-out DNS lookup leaves a detached resolver thread; only a granted mod against a followed host with slow DNS) and A2.2 (`explicit_followed` not checked as a subset of `explicit_given` when `follows.json` loads; only a local program that can edit the home) accepted as risks. Undo: a fix slice.
