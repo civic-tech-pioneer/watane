@@ -1482,3 +1482,20 @@ fn update_ac2_next_syncs_the_providers_before_the_test() {
         "{v}"
     );
 }
+
+#[test]
+fn regress_s427_update_retry_keeps_offline_and_json() {
+    let p = simple();
+    old_pin(&p, "0.0.1", OLD_DIGEST);
+    let (status, v) = p.run(
+        &["deps", "update", "--watane", "9.9.9", "--offline", "--json"],
+        None,
+    );
+    assert_eq!((status, code(&v)), (3, "env.deps_platform"), "{v}");
+    let fix = v["errors"][0]["fix"].as_str().unwrap();
+    let last = fix.lines().last().unwrap();
+    let (_, retry) = last.rsplit_once("watane-dev\" ").unwrap();
+    assert!(retry.starts_with("deps update --watane 9.9.9"), "{last}");
+    assert!(retry.contains("--offline"), "{last}");
+    assert!(retry.contains("--json"), "{last}");
+}
