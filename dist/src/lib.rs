@@ -8,6 +8,7 @@ pub use watane_log::PublicKey;
 pub use watane_pkg::Slug;
 mod error;
 pub use error::DistError;
+pub use watane_log::Head as ChannelHead;
 pub use watane_log::{DecodeError, Entry, EntryId, KeyTextError};
 pub use watane_pkg::{
     Grant, InterfaceName, Package, PackageError, PackageId, Provider, PublisherKey, Release,
@@ -76,6 +77,7 @@ pub enum Status {
 } // seq of the first contradicting position
 
 mod view;
+mod writer_gate;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
