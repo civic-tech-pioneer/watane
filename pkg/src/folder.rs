@@ -567,6 +567,14 @@ impl Mod {
             }
         }
         if let (Some(meta), Some(deps), Some(contract)) = (&meta, &deps, &contract) {
+            if meta.env_prefix.is_some() != contract.imports.contains("watane:host/env@0.1.0") {
+                add(
+                    &mut violations,
+                    Rule::ModToml,
+                    "mod.toml",
+                    "[env] and the env import must occur together",
+                );
+            }
             let candidate = Self {
                 dir: dir.into(),
                 meta: meta.clone(),
@@ -576,6 +584,24 @@ impl Mod {
                 logic,
             };
             let grants = candidate.grants();
+            for key in meta.request_scopes.keys() {
+                if grants
+                    .iter()
+                    .filter(|grant| {
+                        matches!(grant, Grant::Call { .. })
+                            && grant.optional_mark().strip_prefix("call ") == Some(key.as_str())
+                    })
+                    .count()
+                    != 1
+                {
+                    add(
+                        &mut violations,
+                        Rule::ModToml,
+                        "mod.toml",
+                        format!("request_scopes key `{key}` must match one Call import"),
+                    );
+                }
+            }
             for (index, key) in meta.optional_grants.iter().enumerate() {
                 let matches = grants
                     .iter()
@@ -647,6 +673,12 @@ impl Mod {
     }
     pub fn origin(&self) -> Option<&ReleaseRef> {
         self.meta.origin.as_ref()
+    }
+    pub fn env_prefix(&self) -> Option<&str> {
+        self.meta.env_prefix.as_deref()
+    }
+    pub fn request_scopes(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.meta.request_scopes
     }
     pub fn deps(&self) -> &Deps {
         &self.deps
@@ -754,6 +786,11 @@ impl Mod {
             .contains("watane:host/followed-read@0.1.0")
         {
             grants.push(Grant::FollowedRead);
+        }
+        if let Some(prefix) = self.env_prefix() {
+            grants.push(Grant::Env {
+                prefix: prefix.to_owned(),
+            });
         }
         grants.sort();
         grants.dedup();

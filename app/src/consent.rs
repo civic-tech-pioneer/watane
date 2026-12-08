@@ -247,12 +247,21 @@ pub struct GrantLine {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     pub new: bool,
+    /// A changed scope still asks again, but a withdrawn Call must start unchecked.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub previously_withdrawn: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub affected: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picked_folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved_request_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env_names: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
 }
@@ -272,6 +281,7 @@ pub enum GrantKind {
     FollowedKeys,
     #[serde(rename = "followed-read")]
     FollowedRead,
+    Env,
     #[serde(rename = "identity-sign")]
     IdentitySign,
     #[serde(rename = "picked-folder")]
@@ -1429,6 +1439,7 @@ mod stage_c_tests {
             grants: vec![],
             origin: None,
             optional_grants: vec![],
+            request_scopes: Default::default(),
         };
         let reference: watane_dist::ReleaseRef =
             format!("{channel}/reading-list@0.1.0").parse().unwrap();

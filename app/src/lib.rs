@@ -21,6 +21,8 @@ mod driver;
 mod find;
 mod machines;
 mod main_mod;
+#[cfg(test)]
+mod manager_dom_test;
 pub mod mark;
 pub mod views;
 mod words;

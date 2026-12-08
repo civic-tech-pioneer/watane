@@ -103,6 +103,25 @@ fn manager_users(host: &watane_host::Host, target: &watane_host::LocalName) -> V
         .map(|m| m.name.clone())
         .collect()
 }
+fn manager_grant_line(
+    host: &watane_host::Host,
+    installed: &watane_host::InstalledMod,
+    grant: &watane_host::watane_pkg::Grant,
+    parties: &Parties,
+) -> consent::GrantLine {
+    let mut line = words::consent_grant_line(grant, &installed.binds, parties, false, true);
+    if matches!(grant, watane_host::watane_pkg::Grant::Call { .. }) {
+        line.request_scope = installed
+            .request_scopes
+            .get(grant.optional_mark().trim_start_matches("call "))
+            .cloned();
+    }
+    if let watane_host::watane_pkg::Grant::Env { prefix } = grant {
+        line.env_names = host.env_names(prefix);
+        words::add_env_overlap(&mut line, host, &installed.local, prefix);
+    }
+    line
+}
 fn reduction_effect(
     reduction: &watane_host::Reduction,
 ) -> (&watane_host::LocalName, Option<&'static str>, bool) {
@@ -300,6 +319,28 @@ fn request_view(
                 .map(|g| {
                     let new = e.new_grants.contains(g);
                     let mut line = words::consent_grant_line(g, &e.binds, parties, true, new);
+                    if matches!(g, watane_host::watane_pkg::Grant::Call { .. }) {
+                        line.previously_withdrawn = new
+                            && host
+                                .and_then(|h| h.get(&e.local))
+                                .is_some_and(|m| call_was_withdrawn(&m.grants, g));
+                        let key = g.optional_mark().trim_start_matches("call ").to_owned();
+                        line.request_scope = e.request_scopes.get(&key).cloned();
+                        if host.and_then(|h| h.get(&e.local)).is_some_and(|m| {
+                            m.grants
+                                .iter()
+                                .any(|s| s.granted && s.grant.same_authority(g))
+                        }) {
+                            line.approved_request_scope =
+                                e.installed_request_scopes.get(&key).cloned();
+                        }
+                    }
+                    if let watane_host::watane_pkg::Grant::Env { prefix } = g {
+                        line.env_names = host.map(|h| h.env_names(prefix)).unwrap_or_default();
+                        if let Some(host) = host {
+                            words::add_env_overlap(&mut line, host, &e.local, prefix);
+                        }
+                    }
                     line.optional = e.optional_grants.contains(&g.optional_mark());
                     if !line.optional {
                         line.affected = e
@@ -321,9 +362,24 @@ fn request_view(
                         (line.new, line.kept) = (false, true);
                     }
                     if let Some(previous) = host.and_then(|h| h.get(&e.local)).and_then(|m| {
-                        m.grants
-                            .into_iter()
-                            .find(|state| state.grant.same_authority(g))
+                        m.grants.into_iter().find(|state| {
+                            watane_host::watane_pkg::same_consent(
+                                (
+                                    &state.grant,
+                                    e.installed_request_scopes
+                                        .get(
+                                            state.grant.optional_mark().trim_start_matches("call "),
+                                        )
+                                        .map(String::as_str),
+                                ),
+                                (
+                                    g,
+                                    e.request_scopes
+                                        .get(g.optional_mark().trim_start_matches("call "))
+                                        .map(String::as_str),
+                                ),
+                            )
+                        })
                     }) {
                         line.granted = previous.granted;
                         line.held = true;
@@ -742,6 +798,29 @@ fn removes_folder_files(ask: &watane_host::Ask, has_binding: bool) -> bool {
         )
 }
 
+fn call_was_withdrawn(
+    states: &[watane_host::GrantState],
+    proposed: &watane_host::watane_pkg::Grant,
+) -> bool {
+    states
+        .iter()
+        .any(|state| !state.granted && state.grant.same_authority(proposed))
+}
+
+fn manager_grant_still_shown(
+    shown: &watane_host::watane_pkg::Grant,
+    shown_scope: Option<&str>,
+    current_grants: &[watane_host::GrantState],
+    current_scopes: &BTreeMap<String, String>,
+) -> bool {
+    current_grants.iter().any(|state| state.grant == *shown)
+        && (!matches!(shown, watane_host::watane_pkg::Grant::Call { .. })
+            || current_scopes
+                .get(shown.optional_mark().trim_start_matches("call "))
+                .map(String::as_str)
+                == shown_scope)
+}
+
 async fn manage(
     core: Arc<crate::core::Core>,
     by: watane_host::LocalName,
@@ -783,17 +862,10 @@ async fn manage(
                 .ok_or_else(|| crate::CmdError::new("not_found", "mod not found"))?;
             let (action, grant, users) = match &ask {
                 Ask::Enable(_) => (consent::ManageAction::Enable, None, vec![]),
-                Ask::Grant { grant, .. } => (
-                    consent::ManageAction::Grant,
-                    Some(words::consent_grant_line(
-                        grant,
-                        &m.binds,
-                        &core.parties,
-                        false,
-                        true,
-                    )),
-                    vec![],
-                ),
+                Ask::Grant { grant, .. } => {
+                    let line = manager_grant_line(&core.host, &m, grant, &core.parties);
+                    (consent::ManageAction::Grant, Some(line), vec![])
+                }
                 Ask::Remove { delete_data, .. } => (
                     if *delete_data {
                         consent::ManageAction::RemoveData
@@ -806,6 +878,7 @@ async fn manage(
                 _ => unreachable!(),
             };
             let folder_files = removes_folder_files(&ask, m.picked_folder.is_some());
+            let shown_scope = grant.as_ref().and_then(|line| line.request_scope.clone());
             let answer = core
                 .broker
                 .ask(consent::Request::Manage {
@@ -828,7 +901,26 @@ async fn manage(
             manage_answer(answer)?;
             match ask {
                 Ask::Enable(_) => core.enable(local.as_ref())?,
-                Ask::Grant { grant, .. } => core.grant(local.as_ref(), &grant.to_string(), true)?,
+                Ask::Grant { grant, .. } => {
+                    let current = core.host.get(local).ok_or_else(|| {
+                        crate::CmdError::new(
+                            "consent_stale",
+                            "mod changed while consent was queued",
+                        )
+                    })?;
+                    if !manager_grant_still_shown(
+                        &grant,
+                        shown_scope.as_deref(),
+                        &current.grants,
+                        &current.request_scopes,
+                    ) {
+                        return Err(crate::CmdError::new(
+                            "consent_stale",
+                            "grant or request scope changed while consent was queued; ask again",
+                        ));
+                    }
+                    core.grant(local.as_ref(), &grant.to_string(), true)?;
+                }
                 Ask::Remove { delete_data, .. } => core.remove(local.as_ref(), delete_data)?,
                 _ => unreachable!(),
             }
@@ -1088,6 +1180,124 @@ mod tests {
             delete_data: false,
         };
         assert!(!removes_folder_files(&keep, true));
+    }
+
+    #[test]
+    fn queued_manager_grant_refuses_scope_not_shown() {
+        let grant = Grant::Call {
+            interface: "mods:jev/judge@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "jev".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let key = grant.optional_mark().trim_start_matches("call ").to_owned();
+        let states = [watane_host::GrantState {
+            grant: grant.clone(),
+            granted: false,
+        }];
+        let mut scopes = BTreeMap::from([(key.clone(), "old scope".to_owned())]);
+        assert!(manager_grant_still_shown(
+            &grant,
+            Some("old scope"),
+            &states,
+            &scopes
+        ));
+        scopes.insert(key, "new scope".into());
+        assert!(!manager_grant_still_shown(
+            &grant,
+            Some("old scope"),
+            &states,
+            &scopes
+        ));
+        assert!(!manager_grant_still_shown(&grant, None, &states, &scopes));
+        assert!(!manager_grant_still_shown(
+            &grant,
+            Some("new scope"),
+            &[],
+            &scopes
+        ));
+    }
+
+    #[test]
+    fn scope_changed_call_remembers_withdrawal() {
+        let call = Grant::Call {
+            interface: "mods:jev/judge@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "jev".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let states = [watane_host::GrantState {
+            grant: call.clone(),
+            granted: false,
+        }];
+        assert!(call_was_withdrawn(&states, &call));
+        assert!(!call_was_withdrawn(&[], &call));
+        assert!(!call_was_withdrawn(
+            &[watane_host::GrantState {
+                grant: call.clone(),
+                granted: true
+            }],
+            &call,
+        ));
+    }
+
+    #[test]
+    fn scope_changed_request_view_marks_withdrawn_call_unchecked() {
+        use watane_host::{Host, Mode, Source};
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Default::default()).unwrap();
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods");
+        let source = fixture.join("scope-recs");
+        let changed = tempfile::tempdir().unwrap();
+        let folder = changed.path().join("recs");
+        watane_host::watane_pkg::pack(&source, false)
+            .unwrap()
+            .unpack(&folder)
+            .unwrap();
+        let metadata = |scope: &str| {
+            format!(
+                "name = 'recs'\nsummary = 'Scope consumer.'\n[request_scopes]\n'mods:shelf/items' = '{scope}'\n"
+            )
+        };
+        std::fs::write(folder.join("mod.toml"), metadata("old scope")).unwrap();
+        host.install_folders(&[folder.clone(), fixture.join("scope-shelf")], 0)
+            .unwrap();
+        let local = LocalName::parse("recs").unwrap();
+        let call = host
+            .get(&local)
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|state| matches!(state.grant, Grant::Call { .. }))
+            .unwrap()
+            .grant;
+        host.revoke(&local, &call).unwrap();
+
+        std::fs::write(folder.join("mod.toml"), metadata("new scope")).unwrap();
+        let plan = host.plan(vec![Source::Folder(folder)]).unwrap();
+        let request = InstallRequest {
+            entries: plan.entries().to_vec(),
+            requester: Requester::App,
+            digest: plan.digest(),
+        };
+        let consent::Request::Install { mods, .. } =
+            request_view(&request, &Parties::new(), Some(&host))
+        else {
+            panic!("install expected")
+        };
+        let line = mods[0]
+            .grants
+            .iter()
+            .find(|line| line.key == call.to_string())
+            .unwrap();
+        assert!(line.new);
+        assert!(line.previously_withdrawn);
+        assert!(!line.held);
+        assert_eq!(line.request_scope.as_deref(), Some("new scope"));
     }
     // P17 (host 6.12 table): each dist error, and the log's own refusal under its lock, maps to
     // the host error of its row; any other failure is `Unavailable`.
@@ -1658,6 +1868,8 @@ mod tests {
             kept_folder: false,
             providers: vec![],
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -1687,6 +1899,89 @@ mod tests {
         );
         assert_eq!(serde_json::to_value(&kept[0]).unwrap()["kept"], true);
     }
+
+    #[test]
+    fn env_consent_and_manager_name_other_granted_mod_by_display_name() {
+        use watane_host::{Host, Mode};
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Default::default()).unwrap();
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../host/tests/fixtures/mods/env-shelf");
+        let other = tempfile::tempdir().unwrap();
+        let folder = other.path().join("shelf");
+        watane_host::watane_pkg::pack(&source, false)
+            .unwrap()
+            .unpack(&folder)
+            .unwrap();
+        std::fs::write(
+            folder.join("mod.toml"),
+            "name = 'Vault Keeper'\nsummary = 'Another granted mod.'\n[env]\nprefix = 'WATANE_VAULT_'\n",
+        )
+        .unwrap();
+        host.install_folders(&[folder], 0).unwrap();
+
+        let grant = Grant::Env {
+            prefix: "WATANE_VAULT_JEV_".into(),
+        };
+        let request = InstallRequest {
+            entries: vec![PlanEntry {
+                local: LocalName::parse("notes").unwrap(),
+                identity: "local/notes".into(),
+                slug: "notes".parse().unwrap(),
+                name: "Notes".into(),
+                summary: String::new(),
+                version: "1.0.0".parse().unwrap(),
+                publisher: None,
+                package: "00".repeat(32).parse().unwrap(),
+                release: None,
+                origin: None,
+                change: Change::New,
+                grants: vec![grant.clone()],
+                new_grants: vec![grant],
+                binds: vec![],
+                kept_state: false,
+                kept_folder: false,
+                providers: vec![],
+                optional_grants: vec![],
+                request_scopes: Default::default(),
+                installed_request_scopes: Default::default(),
+                affected_by_withheld: BTreeMap::new(),
+                edges: vec![],
+            }],
+            requester: Requester::App,
+            digest: [0; 32],
+        };
+        let consent::Request::Install { mods, .. } =
+            request_view(&request, &Parties::new(), Some(&host))
+        else {
+            panic!("install expected")
+        };
+        let line = &mods[0].grants[0];
+        assert!(
+            line.text.contains("Also granted to Vault Keeper."),
+            "{}",
+            line.text
+        );
+        assert!(!line.text.contains("Also granted to shelf."));
+
+        let mut target = host.get(&LocalName::parse("shelf").unwrap()).unwrap();
+        target.local = LocalName::parse("notes").unwrap();
+        target.identity = "local/notes".into();
+        let manager_line = manager_grant_line(
+            &host,
+            &target,
+            &Grant::Env {
+                prefix: "WATANE_VAULT_JEV_".into(),
+            },
+            &Parties::new(),
+        );
+        assert!(
+            manager_line.text.contains("Also granted to Vault Keeper."),
+            "{}",
+            manager_line.text
+        );
+    }
     #[test]
     fn kept_folder_marks_only_a_new_folder_grant_kept() {
         let line = |kept_folder: bool, newly_imported: bool| {
@@ -1713,6 +2008,8 @@ mod tests {
                 kept_folder,
                 providers: vec![],
                 optional_grants: vec![],
+                request_scopes: Default::default(),
+                installed_request_scopes: Default::default(),
                 affected_by_withheld: BTreeMap::new(),
                 edges: vec![],
             };
@@ -1763,6 +2060,8 @@ mod tests {
             kept_state: false,
             kept_folder: false,
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -1827,6 +2126,8 @@ mod tests {
             kept_state: false,
             kept_folder: false,
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -1849,6 +2150,8 @@ mod tests {
             kept_state: false,
             kept_folder: false,
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -2109,6 +2412,7 @@ mod tests {
                         grants: vec![],
                         origin: parent.as_ref().map(|o| o.parse().unwrap()),
                         optional_grants: vec![],
+                        request_scopes: Default::default(),
                     },
                 };
                 let consent::Request::Sign { details, .. } =
@@ -2168,6 +2472,8 @@ mod tests {
             kept_folder: false,
             providers: vec![],
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };
@@ -2303,6 +2609,8 @@ mod tests {
             kept_folder: false,
             providers: vec![],
             optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
             affected_by_withheld: BTreeMap::new(),
             edges: vec![],
         };

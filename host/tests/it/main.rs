@@ -14,6 +14,7 @@ mod collect;
 mod configuration;
 #[cfg(unix)] // Uses the Unix Claude rig, Unix symlinks and the fake Claude script.
 mod consent;
+mod env;
 mod follow;
 mod followed_keys;
 mod followed_read;
@@ -32,6 +33,7 @@ mod program;
 mod r7;
 mod requests;
 mod runtime;
+mod scope;
 #[cfg(unix)]
 mod scripted_preview;
 mod streams;

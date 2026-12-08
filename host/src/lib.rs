@@ -15,6 +15,7 @@ mod api;
 mod bus;
 mod catalog;
 mod confirm;
+mod env;
 mod error;
 mod followed_read;
 pub use confirm::{
@@ -120,6 +121,7 @@ pub struct Host {
     fake_claude: Mutex<Option<PathBuf>>,
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
     followed_read_fixture: Mutex<Option<Vec<followed_read::FixtureRow>>>,
+    env_fixture: Mutex<std::collections::BTreeMap<String, String>>,
     #[cfg(feature = "test-net")]
     followed_read_net: Mutex<Option<FollowedReadTestNet>>,
     /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
@@ -140,6 +142,64 @@ pub struct Host {
 }
 
 impl Host {
+    pub fn env_names(&self, prefix: &str) -> Vec<String> {
+        let names: Vec<String> = if self.is_preview() {
+            self.env_fixture
+                .lock()
+                .expect("env fixture lock poisoned")
+                .keys()
+                .cloned()
+                .collect()
+        } else {
+            std::env::vars_os()
+                .filter_map(|(name, _)| name.into_string().ok())
+                .collect()
+        };
+        let mut names: Vec<_> = names
+            .into_iter()
+            .filter(|name| {
+                name.starts_with(prefix)
+                    && watane_pkg::env::valid_name(name)
+                    && !watane_pkg::env::protected_name(name)
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+    pub(crate) fn env_value(&self, name: &str) -> Option<String> {
+        if self.is_preview() {
+            self.env_fixture
+                .lock()
+                .expect("env fixture lock poisoned")
+                .get(name)
+                .cloned()
+        } else {
+            std::env::var(name).ok()
+        }
+    }
+    pub fn set_env_fixture(&self, path: &Path) -> Result<(), HostError> {
+        if !self.is_preview() {
+            return Err(HostError::BadRequest(
+                "env fixture requires preview mode".into(),
+            ));
+        }
+        if self.serving.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(HostError::BadRequest(
+                "env fixture must be set before serving".into(),
+            ));
+        }
+        let bytes =
+            std::fs::read(path).map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
+        let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
+        let env::Fixture(values) = serde::Deserialize::deserialize(&mut deserializer)
+            .map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
+        deserializer
+            .end()
+            .map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
+        *self.env_fixture.lock().expect("env fixture lock poisoned") = values;
+        Ok(())
+    }
     #[cfg(feature = "test-net")]
     pub fn set_followed_read_test_net(&self, net: FollowedReadTestNet) {
         *self
@@ -230,6 +290,7 @@ impl Host {
             fake_claude: Mutex::new(None),
             followed_keys_fixture: Mutex::new(None),
             followed_read_fixture: Mutex::new(None),
+            env_fixture: Mutex::new(std::collections::BTreeMap::new()),
             #[cfg(feature = "test-net")]
             followed_read_net: Mutex::new(None),
             fake_identity_asks: Mutex::new(Vec::new()),

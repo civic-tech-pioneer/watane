@@ -1,0 +1,4 @@
+name = "shelf"
+summary = "S11 shelf fixture."
+[env]
+prefix = 'WATANE_VAULT_'

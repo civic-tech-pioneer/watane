@@ -34,6 +34,7 @@ mod p17;
 mod publish_all;
 mod regress_s193;
 mod regress_s55;
+mod scope;
 mod settings_dom;
 mod static_config;
 mod static_style;

@@ -91,6 +91,10 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                 && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
             || (name == "watane:host/followed-read@0.1.0"
                 && m.grants().contains(&watane_pkg::Grant::FollowedRead))
+            || (name == "watane:host/env@0.1.0"
+                && m.grants()
+                    .iter()
+                    .any(|g| matches!(g, watane_pkg::Grant::Env { .. })))
             || (name == "watane:host/picked-folder@0.1.0"
                 && m.grants().contains(&watane_pkg::Grant::PickedFolder))
             || (name == "watane:host/identity-sign@0.1.0"

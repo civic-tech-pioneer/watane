@@ -137,11 +137,21 @@ optional_grants = ["call mods:shelf/items"] # optional (F-INST-16); checked gran
 [http]                                 # optional
 hosts = ["api.openlibrary.org"]        # 1..=16 HttpHost, no duplicates
 
+[env]                                  # optional; requires watane:host/env import
+prefix = "WATANE_VAULT_"
+
+[request_scopes]                       # optional; only for imported Call interfaces
+"mods:gateway/request" = "POST https://api.jev.ai/v1/judge\ncredential: jev.key"
+
 [origin]                               # optional (step 5); written by dev
 release = "<ReleaseRef>"               # the release this mod was made from
 ```
 
 `optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; it deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
+
+`[env]` is present exactly when `watane:host/env@0.1.0` is imported. Its sole key is `prefix`: `[A-Z][A-Z0-9_]{2,}_`, at most 64 bytes. Refuse every prefix beginning `WATANE_` except `WATANE_VAULT_` itself or a prefix beneath that fixed subtree. Outside it, refuse a prefix that begins a protected exact name, or overlaps a protected family in either direction (host 6.15). `WATANE_DRIVER_`, `CLAUDE_CODE_`, `GITHUB_`, `GH_`, and `CARGO_` are refused; `WATANE_VAULT_` and `HOMEBREW_` are valid. `pkg::env::protected_name(name: &str) -> bool` and `pkg::env::prefix_overlaps_protected(prefix: &str) -> bool` own the shared exact-name and prefix-family registry; host and app call them, and a new host environment consumer updates them. An imported env without this table or a table without the import is rule `mod-toml`. `Mod::env_prefix() -> Option<&str>` exposes the checked value.
+
+`[request_scopes]` has at most 16 bytewise sorted, unique keys of the form `mods:<slug>/<interface>`, without an interface version, as for Call optional marks. Each key matches exactly one external Call import after removing its version; provider version bumps keep the key and scope. Values are 1..=4096 UTF-8 bytes. LF and TAB are allowed; other Unicode Cc and Cf, every Unicode Default_Ignorable_Code_Point, the Hangul fillers U+115F, U+1160, U+3164, U+FFA0, and U+2028/U+2029 are refused using the 4.4 table. No other interpretation of scope text is made. Missing key means no scope; an empty value is invalid. `Mod::request_scopes() -> &BTreeMap<String, String>` exposes checked pairs.
 
 `name` and `summary`: no character of Unicode category Cc (this includes
 newlines), no leading or trailing white space, length counted in `char`.
@@ -261,6 +271,7 @@ rule `wit`. Type items are allowed and ignored.
 | import | `watane:host/picked-folder@0.1.0` (P16) | checked operations below a host-made root; no path in mod.toml | `PickedFolder` |
 | import | `watane:host/followed-keys@0.1.0` (P16) | followed public keys, optional bases and compromised flags | `FollowedKeys` |
 | import | `watane:host/followed-read@0.1.0` (P21) | bounded GET beneath an explicitly followed base; no `[http] hosts` | `FollowedRead` |
+| import | `watane:host/env@0.1.0` (P22) | read names and values under `[env] prefix`, after host-owned exclusions (host 6.15) | `Env { prefix }` |
 | import | `watane:host/identity-sign@0.1.0` (P17) | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
 | import | `watane:host/manage@0.1.0` (step 10) | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
 | import | `watane:host/streams@0.1.0` (step 11) | open, push, close, cancel, hand off and resume a stream (host 19.2) | none |
@@ -539,6 +550,7 @@ pub enum Grant {
     IdentitySign,                                 // P17: import watane:host/identity-sign
     PickedFolder,                                 // P16: import watane:host/picked-folder
     FollowedRead,                                 // P21: import watane:host/followed-read
+    Env { prefix: String },                       // P22: import watane:host/env with [env]
 }
 ```
 
@@ -546,7 +558,7 @@ pub enum Grant {
   and `interface.package() == provider.slug`. `Deserialize` checks it
   (through a private `RawGrant`, whose `rename_all` is the same).
 - Order: `Storage`, `Http`, `Call`, `Subscribe`, `Manage`, `ClaudeCode`,
-  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`, `FollowedRead`; then host or interface text; then publisher, with local
+  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`, `FollowedRead`, `Env`; then host or interface text; then publisher, with local
   first. The new variants are last, in that order, so every grant list that
   a release of an earlier step carries keeps its order and its bytes.
 - JSON form, one per kind:
@@ -562,13 +574,15 @@ pub enum Grant {
 - P16 JSON form: `{"kind":"followed-keys"}`. The existing `Http { host }` JSON stays unchanged.
 - P17 JSON form: `{"kind":"identity-sign"}`.
 - P21 JSON form: `{"kind":"followed-read"}`; its text and `GrantLine.key` are `followed-read`.
+- P22 JSON form: `{"kind":"env","prefix":"WATANE_VAULT_"}`; its text, optional mark and `GrantLine.key` are `env WATANE_VAULT_`.
 - Text form (`Display`, for logs and errors, not consent words):
   `storage`, `http <host>`, `call <interface> from <provider>`,
   `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
-  `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21).
+  `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21), `env <prefix>` (P22).
 - `Grant::optional_mark(&self) -> String` gives the 4.2 optional-mark key; for `Call` and `Subscribe` it drops publisher and interface version, and for other grants it uses the stable 5.1 text. Host and app call this one rule.
 - (step 4) `Grant::same_authority(&self, other) -> bool`: equal after
   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
+- P22 `same_consent(old: (&Grant, Option<&str>), new: (&Grant, Option<&str>)) -> bool` is `old.0.same_authority(new.0)` and equal scope bytes (both absent counts equal). For non-Call grants the scope is always absent. A Call version bump with unchanged scope retains consent; a changed scope or provider asks again. All plan, commit, app confirmation, manager and configuration carry-over sites use this rule. The scope lookup uses the unversioned Call key from 4.2.
 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -770,6 +784,7 @@ pub struct Release {
     pub grants: Vec<Grant>,              // Mod::grants(), sorted; every provider has a publisher
     pub origin: Option<ReleaseRef>,      // mod.toml [origin] (step 5)
     pub optional_grants: Vec<String>,    // 4.2 mark keys, bytewise sorted; empty for v1
+    pub request_scopes: BTreeMap<String, String>, // 4.2 unversioned Call keys; empty for v1/v2
 }
 ```
 
@@ -790,6 +805,12 @@ release = [ 1, slug: tstr, version: tstr, name: tstr, summary: tstr,
             offers: [* tstr], events: [* tstr], grants: [* grant],
             origin: null / [publisher: bstr .size 32, slug: tstr, version: tstr],
             optional_grants: [+ tstr] ]
+        / [ 3, slug: tstr, version: tstr, name: tstr, summary: tstr,
+            package: bstr .size 32, size: uint, source: bool,
+            offers: [* tstr], events: [* tstr], grants: [* grant],
+            origin: null / [publisher: bstr .size 32, slug: tstr, version: tstr],
+            optional_grants: [* tstr],
+            request_scopes: [* [call-key: tstr, scope: tstr]] ]
 grant   = [0] / [1, host: tstr]
         / [2, interface: tstr, publisher: bstr .size 32 / null]
         / [3, interface: tstr, publisher: bstr .size 32 / null]
@@ -800,22 +821,23 @@ grant   = [0] / [1, host: tstr]
         / [8]                                    ; P17: IdentitySign
         / [9]                                    ; P16: PickedFolder; [8] is P17 IdentitySign
         / [10]                                   ; P21: FollowedRead
+        / [11, prefix: tstr]                     ; P22: Env
 ```
 
 `Release::decode(bytes)` refuses: more than `MAX_RELEASE_BYTES`; anything
-but an array of 12 with first item `1` or an array of 13 with first item `2`; a value that breaks its type in
+but an array of 12 with first item `1`, 13 with `2`, or 14 with `3`; a value that breaks its type in
 section 3 or 4.2; `offers`, `events` or `grants` not strictly ascending; an
 offer or event whose package is not `mods:<slug>@<version>` of the
 release; a grant whose interface is not `mods:` of another slug; a `null`
 publisher in a grant (`ReleaseError::LocalProvider`); more than 32 offers,
-32 events or 88 grants (1 storage, 16 hosts, 32 calls, 32
+32 events or 89 grants (1 storage, 16 hosts, 32 calls, 32
 subscriptions, 1 manage, 1 each of `ClaudeCode` and `ClaudeCodeShell`,
-1 `FollowedKeys`, 1 `IdentitySign`, 1 `PickedFolder` and 1 `FollowedRead`); bytes that differ from `encode` of the result
+1 `FollowedKeys`, 1 `IdentitySign`, 1 `PickedFolder`, 1 `FollowedRead` and 1 `Env`); bytes that differ from `encode` of the result
 (`ReleaseError::NotCanonical`, which also covers trailing bytes,
-indefinite lengths and long heads). Version 1 has no optional marks. Version 2 requires a nonempty `optional_grants` array of bytewise strictly ascending mark keys, each matching exactly one grant of that release under 4.2; empty marks must use version 1. Readers before version 2 reject it. A mark mismatch between release and package is `Mismatch { field: "optional_grants" }`.
+indefinite lengths and long heads). Version 1 has no optional marks. Version 2 requires a nonempty `optional_grants` array of bytewise strictly ascending mark keys, each matching exactly one grant of that release under 4.2; empty marks must use version 1. Readers before version 2 reject it. A mark mismatch between release and package is `Mismatch { field: "optional_grants" }`. Version 3 permits empty optional marks and is required when Env or a scope exists; v3 with neither is `NotCanonical`. Scope pairs must be bytewise strictly ascending and unique, use the unversioned key of a Call grant of this release, satisfy 4.2 size and character rules, and match the package; otherwise decode refuses (or `Mismatch { field: "request_scopes" }` at `check`). Env prefixes obey 4.2 and host 6.15, including protected-prefix overlap refusal. V1 and v2 have no scopes and no Env; their encoding is unchanged.
 
 `Release::new(m, package)`: build the fields from `m` and `package`; refuse
-a local provider (`LocalProvider { slug }`). `new` emits version 1 when marks are empty and version 2 otherwise. It checks the encoded length against `MAX_RELEASE_BYTES` and returns `ReleaseError::TooLarge { size }` rather than emitting a release its decoder would refuse. The current 16 KiB `mod.toml` limit also bounds the mark list, but does not itself prove a 32 KiB release bound.
+a local provider (`LocalProvider { slug }`). `new` emits version 3 when Env or scopes exist, else version 1 when marks are empty and version 2 otherwise. It checks the encoded length against `MAX_RELEASE_BYTES` and returns `ReleaseError::TooLarge { size }` rather than emitting a release its decoder would refuse. The current 16 KiB `mod.toml` limit also bounds the mark list, but does not itself prove a 32 KiB release bound.
 
 `Release::check(&self, m, package)`: `Release::new(m, package)?` must equal
 `self`; else `Mismatch { field }` with the first differing field in the
@@ -1101,7 +1123,8 @@ expected value.
 | `compatible` | the table of 5.2 | the table |
 | `mod_toml`, `deps_json` | schema, limits, unknown keys (A8), canonical write | literal texts |
 | `grant_manage` (step 10) | A30: the world of A30 gives `World::manage` true and grants `[storage, manage]`; `{"kind":"manage"}` and the text `manage` both ways; `Manage` sorts after a `Subscribe`; `same_authority(Manage, Manage)`; A31: the release of a mod with `[storage, manage]` encodes its grants as `828100 8104` and decodes back; a release whose grants hold `[4]` before a `[3, ...]` is refused as not ascending | the table of 4.5; literal JSON, text and hex written by hand |
-| `followed_read_grant` | import derives `FollowedRead`; JSON, text, order, CBOR `[10]`, 88 accepted and 89 refused; `wasi:http` imports refused with rule `import`; old goldens unchanged | literal WIT, JSON and CBOR |
+| `followed_read_grant` | import derives `FollowedRead`; JSON, text, order, CBOR `[10]`, v1/v2 88 accepted and 89 refused; `wasi:http` imports refused with rule `import`; old goldens unchanged | literal WIT, JSON and CBOR |
+| `env`, `scope` | env import and table pair, protected-prefix refusal, Env JSON/text/CBOR `[11, prefix]`, v3's 89-grant bound; scope keys and text, exact consent comparison and canonical v3 release | literal WIT, TOML and CBOR |
 | `p16_picked_folder::{grant_has_literal_json_and_text, release_tag_nine_round_trips, import_derives_grant_without_a_path_field}` | a temporary WIT import derives `PickedFolder`; JSON/text/order and CBOR `[9]`; release limit is 88 | literal WIT, JSON and CBOR |
 | `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 88-grant limit | literal JSON, WIT and CBOR |
 | `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 88 accepted and 89 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `import`. | literal WIT, JSON and CBOR |

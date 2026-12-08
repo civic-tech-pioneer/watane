@@ -163,6 +163,8 @@ impl Host {
     pub fn account_changed(&self, account: &Account);
     pub fn set_followed_keys_fixture(&self, path: &Path) -> Result<(), HostError>; // preview only; [] by default
     pub fn set_followed_read_fixture(&self, path: &Path) -> Result<(), HostError>; // preview only; decoded files in memory
+    pub fn env_names(&self, prefix: &str) -> Vec<String>; // P22: current filtered names; no values
+    pub fn set_env_fixture(&self, path: &Path) -> Result<(), HostError>; // P22: preview only, before serving
     pub fn set_fake_claude(&self, program: &Path) -> Result<(), HostError>;   // a preview only
     #[cfg(feature = "test-net")]
     pub fn set_test_net(&self, net: TestNet);
@@ -341,6 +343,8 @@ pub struct PlanEntry {
     pub package: PackageId, pub release: Option<ReleaseRef>, // None: local
     pub origin: Option<ReleaseRef>,                          // mod.toml [origin] release
     pub change: Change, pub grants: Vec<Grant>, pub new_grants: Vec<Grant>,
+    pub request_scopes: BTreeMap<String, String>, // proposed signed release or local checked package
+    pub installed_request_scopes: BTreeMap<String, String>, // Update: installed release/package; else empty
     pub providers: Vec<LocalName>,
     pub edges: Vec<PlanEdge>, // exact requiring interface and selected provider
     pub binds: Vec<Bind>,                                    // step 5: the binds in force for this entry (4.5)
@@ -374,6 +378,7 @@ pub struct InstalledMod {         // also Deserialize; fields as in PlanEntry
     pub package: PackageId, pub release: Option<ReleaseRef>, pub origin: Option<ReleaseRef>,
     pub enabled: bool, pub has_logic: bool, pub page: Option<String>, // URL once served and has ui/
     pub grants: Vec<GrantState>, pub links: Vec<LinkView>, pub error: Option<String>,
+    pub request_scopes: BTreeMap<String, String>, // P22: checked installed release/package; authority only with granted Call
     #[serde(default)]
     pub binds: Vec<Bind>,         // step 5 (4.5); [] when none
     #[serde(default)]
@@ -441,6 +446,8 @@ pub struct ManageRecord { pub function: String, pub args: Value /* object by nam
 pub struct RequestRecord { pub function: String, pub args: Value /* object by name */ }
 ```
 
+P22: Harness starts with an empty fixture environment, never the process environment. A `watane:host/env` fake may supply `get` as a JSON string or null and `names` as a JSON array of strings; absent fakes use the empty fixture. The fake gives one result for every `get` name, so present and absent key behavior uses `serve --env-fixture`. Scope behavior is tested through `serve` with a local consumer and provider, because a Harness `call` is a page call and has no mod caller scope.
+
 P16: a `watane:host/picked-folder` fake accepts `list`, `read`, `write`, `remove` and `rename` with the WIT result shape of 6.13. With no fake, Harness uses its disposable preview root. Fake operations do not touch a participant home; F-MAKE-3 can assert a refused path and a granted read.
 
 P21: a `watane:host/followed-read` Harness fake supplies `get` as `{"ok":{"status":200,"body":[...]}}` or any 6.14 error. An absent fake returns `not-eligible`; it never opens app, dist or the network.
@@ -500,6 +507,7 @@ in `Outcome.value`.
 ```
 
 P21 preview: `--followed-read <file>` supplies fixture rows `{key,base,explicit_followed,compromised,files:{path:base64}}`; omitted means no eligible keys. The host answers from those bytes without a socket; a missing file is 404 with an empty body. No test trust root or loopback exemption is in a normal build.
+P22 preview: `--env-fixture <file>` supplies only fixture JSON to `Host::set_env_fixture`; omitted means an empty fixture. Home mode and malformed files fail `HostError::BadRequest`. The environment source is selected once at start and never falls back to process variables.
 P16 preview: `home.json` retains its existing shape. `--followed-keys <file>` supplies only fixture JSON to `Host::set_followed_keys_fixture`, empty by default; no fixture is written to the preview home.
 
 `host` never reads or writes `log/`, `dist/`, `app/` or `configurations/`. P16 adds only `folders/` as a host-owned name; it is created at open for existing and new homes, with 0700 on Unix or an owner-only ACL on Windows. Open checks `folders/` itself without following links: it must be a directory owned by the participant with 0700 on Unix or an owner-only ACL on Windows; otherwise open fails closed. It retries only recorded `{path,root_identity}` orphans by the no-follow deletion rule of 6.13. A failed cleanup is logged and skipped, never aborts `Host::open` or other mods, and is retried later. The host never sweeps unrecorded roots, even empty ones; a crash between creation and catalog commit can leave an inaccessible root for the person to remove. Every fixture copy of `host.wit` gains the new interface and manager variant; any plan hash that includes `host.wit` must be recalculated. A preview home has none of them (W5); it does have `state/`,
@@ -684,9 +692,7 @@ identity: the second is an update of the first.
 4. `change`: no installed mod with the identity gives `New`; the same
    package id gives `Unchanged`; else `Update { from_version }`.
 5. `local`: kept for an update; derived for a new mod (section 3.2).
-6. `grants` = `mod.grants()` and `optional_grants` = the checked pkg 4.2 marks. `new_grants` = the declared grants with no
-   `Grant::same_authority` match among the grants of the installed version
-   (all of them for `New`). `kept_state` is true when the change is `New`
+6. `grants` = `mod.grants()` and `optional_grants` = the checked pkg 4.2 marks. `PlanEntry.request_scopes` comes from the proposed signed release or checked local `mod.toml`; `installed_request_scopes` comes from the installed release or package on Update. `new_grants` = the declared grants with no `pkg::same_consent` match among installed grants and their approved scopes (all for `New`). An unchanged Call with a changed scope is new for consent. `Plan::needs_confirmation()` (12.1) and the app offer list use this `new_grants` set; a scope-only update asks. `kept_state` is true when the change is `New`
    and the state database holds the table `s/<id>` of the identity (7) with
    at least one record: data that a `remove` without `delete_data` kept
    (4.4), which reattaches when this install commits. Otherwise it is false.
@@ -727,6 +733,8 @@ The digest is BLAKE3 of deterministic CBOR `[catalog_generation, entries, edges]
 
 Accepted S404 risk: the app echoes the host's digest, so this check adds no independent guarantee beyond the generation check while host forms the view and plan from one `Plan`. S405's one-shot import must derive its digest in app from the verified signed configuration rather than echoing a host-supplied value. A local program of the same OS user that deletes `catalog.current` can make open re-migrate legacy files; this is within spec/TECHNICAL 6's local-home-control limit.
 
+The P22 Call consent carry-over rule is pkg 5.1 `same_consent`, comparing `same_authority` and exact approved scope bytes or both absent. Plan and commit use the same rule; commit applies the participant's `withhold` answer before carrying any old `granted` bit. An updated Call whose scope changed and was withheld stays ungranted, even if its interface version alone would match. Manager requests and the initial configuration import use the same check. The scope is derived from the pinned release, so saved configuration has no new field (12.1; dist 4.1.1).
+
 ### 4.3 Install
 
 `Host::install(plan, requester)`:
@@ -735,9 +743,7 @@ Accepted S404 risk: the app echoes the host's digest, so this check adds no inde
    changed since the plan: `stale_plan`. If `missing` is not empty:
    `missing_providers`.
 2. Confirmation (section 12.1) gives the withheld grants. The initial-configuration path takes `withhold` from the exact signed configuration: for each release, its declared grants minus the signed approved grants. It checks every pair belongs to that entry, and the one-shot app answer binds the plan and withheld set. A changed or substituted entry cannot use this path: the entire plan goes through `Confirm::install`.
-3. Granted set of each entry: `New`: `grants` minus withheld. `Update`:
-   each grant of `grants` whose same-authority grant was granted, plus
-   `new_grants` minus withheld; so a withdrawn grant stays withdrawn.
+3. Granted set of each entry: `New`: `grants` minus withheld. `Update`: apply `withhold` first; carry an old granted grant only when `pkg::same_consent` matches both authority and exact scope, then add newly approved grants. A changed scope withheld by the participant stays ungranted, even if its Call authority matches.
    P16 folder: the existing grant formula carries a held `PickedFolder` binding through confirmed and automatic updates alike. Withholding applies only to a newly imported grant. If an update drops the import, the root remains bound to the identity but is unreachable; a later re-import, once approved, reattaches that same identity-checked root. A first grant with no kept root creates one at commit. A withheld reinstall retains the kept root without access; its `InstalledMod.picked_folder` still shows the kept path. A denied or failed install grants no access; a crash root is an accepted limit (spec 6 R1.3).
 4. Materialize all changed packages under a new `generations/<id>/`, copy or hard-link unchanged packages from the active generation, and write its complete `installed.json` with newly calculated links. No mod starts during this work. Package verification is already complete in `plan`; a failed stage returns `stage_failure` naming its mod and leaves the old pointer active.
 5. Sync every new file and directory on Unix. On Windows, flush each new file with a writable handle; `File::open` cannot flush a directory, so publish the flushed pointer with a write-through rename. Create the temporary pointer under `staging/` with no-follow exclusive create, sync it, rename it to `catalog.current`, then sync the home directory on Unix. This is the one commit point: a crash exposes the old or the complete new generation, never a partial plan. A pointer sync failure is reported; reopen reads the durable pointer and recovers deterministically.
@@ -837,7 +843,7 @@ bind field (section 11), so `/api/install` can never pass one.
    The usual check holds: `to` must offer each interface that the consumer
    needs (`satisfied_by`), or the provider stays missing. A bind never
    widens a grant: the consumer's grant keeps the pinned `Provider` as its
-   key, and `revoke` and `grant` act on it as before.
+   key, and `revoke` and `grant` act on it as before. `caller.request-scope()` resolves that grant for the bound `to` when it serves the call; it never exposes the scope to the pinned provider while `to` is chosen. The pick and bind consent show the exact scope text beside the Call, and choosing a different `to` asks again.
 4. `remove(to)` deletes every bind whose `to` it is, in the same catalog
    write; the links recompute (4.3 step 5) with the pinned rule, so the
    named provider binds if it is installed. A later install of `to` brings
@@ -894,6 +900,7 @@ component against `mod.world()`. Allowed imports:
   `watane:host/manage@0.1.0` only if `world().manage` (step 10);
   `watane:host/followed-keys@0.1.0` only if `world()` holds `Grant::FollowedKeys` (6.11);
   `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
+  `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
   `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
 - an interface in `world().events` whose functions each return nothing
   (an event) or a `list` (a collect, step 9; pkg 4.5);
@@ -984,6 +991,14 @@ interface caller {
   /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
   identity: func() -> string;
   connection: func() -> option<string>;
+  /// P22: exact approved scope of the active inbound Call; none otherwise.
+  request-scope: func() -> option<string>;
+}
+
+/// P22: live Env grant, filtered process or fixture source (6.15).
+interface env {
+  get: func(name: string) -> option<string>;
+  names: func() -> list<string>;
 }
 
 /// Step 10: the management of mods (W35). Importing it is the grant
@@ -993,7 +1008,7 @@ interface caller {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.
@@ -1055,6 +1070,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/manage` (step 10) | `func_new` for each function of 6.10; each first checks the `Manage` grant, else `not_granted`; in a `Harness`, the fakes of 6.10 |
 | `watane:host/picked-folder` (P16) | each operation checks the live `PickedFolder` grant and bound root (6.13); W9 stub when ungranted, preview root or Harness fake in those modes |
 | `watane:host/followed-read` (P21) | `get` checks the live `FollowedRead` grant and current app source before connect (6.14); fixture in preview, explicit fake in Harness |
+| `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
 | outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
@@ -1080,7 +1096,7 @@ Each call gets a new `Store<Ctx>`. `Ctx` holds:
   growth past a limit returns `Err(CallError limit/memory)`, so the call
   traps with that error;
 - the state transaction of this mod (section 7);
-- the caller string; the chain context (deadline, depth, hop, registry
+- the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (deadline, depth, hop, registry
   snapshot, effects); the outbox; the granted HTTP hosts.
 
 ### 6.6 The call algorithm
@@ -1213,6 +1229,7 @@ the WIT `grant` variant, which maps one to one to pkg's `Grant`
 does not parse is the failure `bad_request`.
 P16 folder: `picked-folder` maps to `Grant::PickedFolder` in `mods` and `withdraw`. `request-grant(picked-folder)` fails `not_declared` for this request kind, even when its import is declared; only the native app give-back may grant it. Older managers whose WIT lacks this variant can fail to decode `mods()` once a holder exists; a later versioned manager WIT is needed to remove that compatibility limit.
 P21: `followed-read` maps one to one to `Grant::FollowedRead` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent.
+P22: `env(prefix)` maps one to one to `Grant::Env { prefix }` in `mods`, `withdraw` and `request-grant`; a give request uses ordinary app consent and shows filtered matching names. An older manager whose WIT lacks this variant has the same decode limit as the P21 variant.
 P16: `followed-keys` maps one to one to `Grant::FollowedKeys` in `mods`, `withdraw` and `request-grant`. Its request uses the app's normal grant consent. `Http` keeps its existing mapping and authority; only its app words change.
 Known limit: adding `followed-keys` to `manage.grant` at `watane:host@0.1.0` can make an older manager unable to decode `mods()` once a mod holds it, as with A2's `claude-code` cases.
 
@@ -1405,6 +1422,14 @@ No invitation-only key is eligible until app/dist TECHNICAL define the accepted-
 The base must be HTTPS, without userinfo, query or fragment. Path is at most 2048 bytes, slash-separated nonempty segments made solely of ASCII `A-Za-z0-9-._~`, excluding `.` and `..`; `%` and `;` are refused. Parse and join once, compare whole segments of the parsed URL against the base path, then connect to that URL. `invalid-path` covers grammar and escape. Only GET; no request body, caller headers, account, cookie, redirect or retry. Send `Accept-Encoding: identity`; do not decompress. Return only status and body, no headers. Response head is capped at 32 KiB and body at 4 MiB per call; excess gives `too-large` with no partial body. Connection and read waits fit the chain deadline (`timeout`); a timed-out DNS lookup does not hold the call while the runtime shuts down. Transport errors yield `failed` without credentials in their text.
 
 The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. Under `test-net` only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
+
+### 6.15 Environment prefix (P22)
+
+`watane:host/env@0.1.0` defines `get: func(name: string) -> option<string>` and `names: func() -> list<string>`. `Host::env_names(&self, prefix: &str) -> Vec<String>` uses the identical filtered inventory for app consent and manager details. On each invocation the host checks the active mod's live `Env { prefix }`; no grant reaches the W9 `not_granted` stub. A name outside the prefix, invalid, protected, or absent returns the same `none`, with no existence signal. `names` returns bytewise sorted, unique matching names only, never values. The host chooses `EnvSource::Process` for a home or `EnvSource::Fixture(BTreeMap<String,String>)` for a preview once at start; every read and inventory uses that source. `Host::set_env_fixture(&self, path: &Path) -> Result<(), HostError>` reads a UTF-8 JSON object into a fixture map before serving; malformed JSON, duplicate or invalid names, a missing file, or a call after serving returns `HostError::BadRequest`. A participant home refuses it with `HostError::BadRequest` even for a valid file. Preview never falls back to process environment.
+
+The single pkg 4.2/host rule refuses every prefix beginning `WATANE_` except `WATANE_VAULT_` and prefixes beneath that fixed subtree. Protected exact names are `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `SHELL`, `PATH`, `CLAUDE_CODE_OAUTH_TOKEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, their lowercase proxy spellings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE`; protected families include `LC_*`, `XDG_*`, `GITHUB_*`, `GH_*`, and `CARGO_*`. The registry also covers every other app/host-consumed or Claude-passed name. Outside the fixed `WATANE_VAULT_` subtree, a prefix that begins a protected exact name, or overlaps a protected family in either direction, is refused at parse time. A protected name inside the fixed subtree is excluded at read time. `CLAUDE_CODE_` and `WATANE_DRIVER_` are refused at parse time; even a legacy grant cannot read `CLAUDE_CODE_OAUTH_TOKEN`. The registry is owned by pkg 4.2, shared with the app's filtered inventory and updated with new host environment consumers. Values never enter errors or logs; WASI environment remains empty (6.5).
+
+`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope.
 
 ## 7. State
 
@@ -2028,7 +2053,7 @@ from the file as differences; import never removes them implicitly. It
 also shows withheld grants. There is no sequence floor.
 
 `Plan::needs_confirmation()` is true in a participant home when an entry
-is `New`, or is an `Update` with a non-empty `new_grants`, or (step 5) has
+is `New`, or is an `Update` with a non-empty `new_grants` (4.2 step 6 uses `same_consent`, so a scope-only change is new), or (step 5) has
 binds that differ from the installed ones (4.5). Step 10: `install` with
 `Requester::Mod(_)` asks the app for every plan that has an entry other
 than `Unchanged`, whatever `needs_confirmation` says (6.10). Then:
@@ -2046,7 +2071,7 @@ nothing for a plan that needs no confirmation.
 
 ```text
 watane [--home <dir>] [--port <n>]
-watane --preview <dir> [--port <n>] [--install <folder>]... [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>]
+watane --preview <dir> [--port <n>] [--install <folder>]... [--fake-claude <path>] [--followed-keys <file>] [--followed-read <file>] [--env-fixture <file>]
     [--fake-profile-manager-answer allow|deny] [--fake-profile-access-answer allow|deny]
     [--fake-profile-change-answer allow|deny]
     [--scripted-openai <program> [--openai-script <file>]]
@@ -2186,6 +2211,8 @@ S404 acceptance: a diamond provider graph and conflict; a required versus option
 | A manager reaches no identity, signature or consent answer | `watane:host/manage` has no such function; the host never signs; only the app answers `Confirm` (W35) | review rule |
 | A network grant is narrow | HTTPS only, exact host list (19.4) | S27 |
 | A followed read is narrow | explicit-follow provenance, checked address and base path (6.14) | P21 host tests |
+| An environment grant is narrow | each read checks the live prefix and protected-name registry; previews have only fixture values (6.15) | P22 env contract tests |
+| A request scope belongs to its caller | current inbound Call frame and approved caller scope, empty otherwise (6.15) | P22 scope contract tests |
 | A preview never holds participant data | mode fixed in `home.json`; one host per home (3.1) | S2, S3 |
 | No path escapes `ui/` | path rules and canonical prefix (8.3) | pages |
 | A mod cannot widen `claude` past its launch (step 11) | the grammar and one argument per value; `--restricted`; fixed flags; closed subagent keys; the host owns stdin; the `initialize` and `init` checks (19.3). Files: `src/agent/claude/launch.rs`, `init.rs`, `control.rs`, `run.rs` | A2: agentic-harness cases 12 to 17 |
@@ -2415,6 +2442,7 @@ is added.
 | 12 Installed hook (W37) | `Confirm::installed` and `Installed` (12.1), called from `install` | stage 5 | none | the W37 row of `tests/it/program/api.rs` passes; every earlier test passes unchanged (the default body) |
 | P16 Folder | `tests/it/folder.rs::p16_folder_two_fixture_contract` with `folder-holder` and `folder-bystander`: holder reads the host-made root, bystander fails; `folder_no_supplied_path`, `folder_withdraw_keep_return_and_delete`, `failed_delete_becomes_inaccessible_orphan_and_does_not_block_open`, `folder_manager_withdraw_keeps_files_and_cannot_request_grant`, `tests/it/folder_store.rs::host_created_root_rejects_replacement_and_confines_read_write`; `tests/it/claude.rs::settings_deny_folders` | pkg PickedFolder; fixed parent | `std::fs` and literal `<home>/folders/` prefix, never host path report; F-RUN-7, F-RUN-13, F-INST-5, spec 6 |
 | P21 Followed read | `tests/it/followed_read.rs`: `followed_read_two_fixture_contract` (preview eligibility, path, withdrawal and bystander), `followed_read_real_https_connection_count` (granted holder, refusal before a connection, no new read after withdrawal), `followed_read_absent_grant_has_no_connection`, `followed_read_missing_and_unavailable_source`, `followed_read_harness_fake`, `followed_read_fixture_is_preview_only`; `src/followed_read.rs` tests: `paths_and_addresses`, `checked_https_get_uses_one_resolution_and_stays_beneath_base`, `redirect_head_body_and_timeout_are_bounded`; fixture mods `followed-reader-holder` and `followed-reader-bystand` | pkg FollowedRead; app source; preview fixture | literal HTTPS server connection count and request paths; F-RUN-14/15 |
+| P22 Env and scope | `tests/it/env.rs::env_prefix_exact_and_host_owned`, `preview_env_fixture_only`; `tests/it/scope.rs::scope_current_caller_only`, `scope_only_update_asks` | pkg Env, request scopes; app consent; fixture process | granted and withheld reads, caller frames, literal values; F-VAULT-4/5 |
 | P16 Followed keys | `tests/it/followed_keys.rs`: fixture scope, missing location, compromised flag, withdrawal, home refusal and Harness fake result shape; `https_stream` keeps legacy POST | pkg FollowedKeys | fixture mod and hand-written JSON | F-RUN-7, F-RUN-10, F-RUN-11 |
 | A1 Streams, requests, timers (step 11) | `streams`, `timers`, `caller.identity`, the host-only exports in `wit/host.wit` (19.1); H1 (19.2) with the page connection id (8.2, 8.4, 8.5, 9.3); H5 (19.6, the chain rule of requests and stream effects, 6.6 step 4) and H7 timers with the `timers` table (7); the linker rows and fakes (6.4, 19.1); fixtures `latch`, `relay`, `relay-front`; `Outcome.requests`; the feature `test-streams` (19.9) | stage 5; `pkg` stage 12 (the step 11 rows of 4.5, `World::host_exports`, 4.6) | `RawMod` and the test streams of 19.9 for host streams | agentic-harness cases 7, 20, 21; 36 and 51 (host parts); 58 (host part); S48 to S56 of FUNCTIONAL; the budgets of stage A; V8 recorded (`tests/it/streams.rs`, `requests.rs`, `agent_load.rs`) |
 | A2 Claude Code (step 11) | H2 (19.3): launch, run, control protocol, folders, the `ask-resolved` and `wrapped` items (19.3; Q35, Q36); `host-info` (19.1, Q34 decided: the interface in `wit/host.wit`, its linker row, the `host` table of 7, the fake); the doc comment of `caller` in `wit/host.wit` lists `host` among `who()`'s values (19.1; S96's user-sim; with it every fixture copy of `host.wit` and the plan hashes that include one); the connection-replaced message of `watane.js` (8.5); R7: a stream that ends from the producer side while its consumer holds a deferred batch delivers the held and queued items after `resume`, then `ended` (19.2, Deferred batch; S69); `claude-code`, `claude-code-shell`, `claude-session`; `claude-types`; `AccountSource::claude_binary` (19.4); the grant checks and stubs; dev's `fake-claude`; `set_fake_claude` and `watane --fake-claude` (19.9) | A1; `pkg` stage 12 (`Grant::ClaudeCode`, `ClaudeCodeShell`; the `host-info` row of pkg 4.5, added in the same slice); dev 18 | `Mode::Home` with no app: `no-app` | agentic-harness cases 10 to 18 (host parts) and the host parts of the other stage B cases; no workspace consent yet (scratch workspace only); `host-info` and the restart rule: `generation()` is raised by one at each `Host::open` and is the same between; S63, S64 (`say` part), S67, S69 |
@@ -3325,6 +3353,7 @@ Linking (rows of 6.4):
 | `claude-code`, `claude-code-shell` | each function first checks `Grant::ClaudeCode` / `Grant::ClaudeCodeShell` granted in the current catalog, else the call traps `not_granted` ("<local> has no grant for watane:host/claude-code"): the stub of W9 |
 | `https-stream` | 19.4; the hosts are those of the mod's granted `Http` grants (19.4) |
 | `followed-read` | `get` checks `FollowedRead` and the current eligible explicit base, then the address and path rules (6.14) |
+| `env` | `get` and `names` check the live Env prefix and protected-name registry; preview reads fixture only (6.15) |
 | `followed-keys` | `list` checks `Grant::FollowedKeys` before and after the source snapshot; home app, preview fixture or Harness fake (6.11) |
 | exports `stream-sink`, `stream-producer`, `timer-sink` | allowed export names (5.3); never a call: `no_function` on `/call` and in tools (6.6 step 2); only the host invokes them, as top-level calls with caller `host` (or the producer, 19.2) |
 

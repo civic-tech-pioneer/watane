@@ -357,6 +357,7 @@ mod tests {
                         grants: vec![],
                         origin: None,
                         optional_grants: vec![],
+                        request_scopes: Default::default(),
                     },
                     withdrawn: None,
                 },

@@ -3,8 +3,35 @@
 
 use crate::consent::{AgentWhat, Asker, ConsentLine, GrantKind, GrantLine, Party};
 use std::collections::BTreeMap;
-use watane_host::GrantState;
 use watane_host::watane_pkg::{Grant, Provider};
+use watane_host::{GrantState, Host, LocalName};
+
+pub fn env_overlap_names(host: &Host, current: &LocalName, prefix: &str) -> Vec<String> {
+    let mut names: Vec<_> = host
+        .mods()
+        .into_iter()
+        .filter(|other| {
+            other.local != *current
+                && other.grants.iter().any(|state| {
+                    state.granted
+                        && matches!(&state.grant,
+                            Grant::Env { prefix: other_prefix }
+                            if prefix.starts_with(other_prefix) || other_prefix.starts_with(prefix))
+                })
+        })
+        .map(|other| other.name)
+        .collect();
+    names.sort();
+    names
+}
+
+pub fn add_env_overlap(line: &mut GrantLine, host: &Host, current: &LocalName, prefix: &str) {
+    let names = env_overlap_names(host, current, prefix);
+    if !names.is_empty() {
+        line.text
+            .push_str(&format!(" Also granted to {}.", names.join(", ")));
+    }
+}
 #[derive(Default)]
 pub struct Parties {
     pub(crate) channels: crate::core::ChannelMemo,
@@ -237,6 +264,10 @@ pub fn grant_line_bound(
             GrantKind::FollowedRead,
             "Read public files from web locations you explicitly followed, except compromised channels. Local and private network addresses are blocked. The file names this mod requests can carry your data to those locations. Its requests tell the mod and those hosts whom you follow; the mod may share what it reads.".into(),
         ),
+        Grant::Env { prefix } => (
+            GrantKind::Env,
+            format!("Read environment variables whose names begin with {prefix}. Values may contain private data and can be kept or shared by this mod."),
+        ),
         Grant::IdentitySign => (
             GrantKind::IdentitySign,
             "Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.".into(),
@@ -272,9 +303,13 @@ pub fn grant_line_bound(
         granted,
         held: false,
         new,
+        previously_withdrawn: false,
         optional: false,
         affected: Vec::new(),
         picked_folder: None,
+        request_scope: None,
+        approved_request_scope: None,
+        env_names: Vec::new(),
         kept: false,
     }
 }

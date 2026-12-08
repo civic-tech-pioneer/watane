@@ -86,7 +86,7 @@ Rules:
 A mod is a folder. The WIT world is its contract; nothing else repeats it.
 
 ```text
-mod.toml        name, summary, repository, [http] hosts, [origin] release
+mod.toml        name, summary, repository, [http] hosts, [env] prefix, [request_scopes], [origin] release
 wit/world.wit   package mods:<slug>@<version>; the exports, imports and events
 wit/deps/       the WIT of each provider, and of watane:host
 deps.json       each provider mods:<slug>: its publisher key, or null if local
@@ -111,7 +111,8 @@ imports and exports. There is no second list.
 | import an interface of another package | a call to that interface of the provider in `deps.json` |
 | export an interface of another package | a subscription to those events and collects of that provider |
 | import an interface of its own package | none: these are the events and collects that the mod sends |
-| import `watane:host/caller` | none: always present |
+| import `watane:host/caller` | none: always present; `request-scope()` reads only the approved scope of the active caller |
+| import `watane:host/env` (P22), with `[env] prefix` | `Env { prefix }`; read matching non-host-owned names and values |
 | import `watane:host/picked-folder` (P16) | `PickedFolder`; host-created empty folder for this installed mod |
 | import `watane:host/followed-keys` (P16) | `FollowedKeys`; followed public keys, optional locations and compromised flags |
 | import `watane:host/followed-read` (P21) | `FollowedRead`; bounded GET beneath an explicitly followed base of a non-compromised channel |
@@ -168,7 +169,12 @@ interface state {             // private storage of this mod
 }
 interface caller {            // "page", "agent:<handle>" or "mod:<local name>"
   who: func() -> string;
-  identity: func() -> string;  // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
+  identity: func() -> string; // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
+  request-scope: func() -> option<string>; // P22: current approved Call only
+}
+interface env {              // P22: host 6.15
+  get: func(name: string) -> option<string>;
+  names: func() -> list<string>;
 }
 interface picked-folder { ... } // P16: signature and confinement in host 6.13
 interface followed-keys { ... } // P16: signature in host 6.11
@@ -206,6 +212,7 @@ accounts, the tools, the requests, the consents and the errors are in
   itself still loads and runs its other calls.
 - `watane:host/picked-folder@0.1.0` uses the W9 stub when ungranted. The host gives it checked operations on its bound root, never a WASI preopen or a page-supplied path.
 - `watane:host/followed-read@0.1.0` uses the W9 stub when ungranted. A granted call asks the app for current eligible key/base pairs and permits only bounded GET; no mod-supplied URL is used (host 6.14).
+- `watane:host/env@0.1.0` uses the W9 stub when ungranted. A granted `get` or `names` uses only the approved prefix and the host-owned-name exclusions (host 6.15).
 - `watane:host/followed-keys@0.1.0` uses the W9 stub when ungranted, so a call fails the whole chain with `not_granted`. With a live grant it gets an app snapshot, not direct dist access.
 - The base WASI interfaces are linked with nothing behind them: no
   directory, no environment variable and no socket.
@@ -280,6 +287,9 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
+- P22: the protected environment registry lists names the host and app code read and Claude receives; a library's non-secret tuning variable is not listed. Names added after consent opens may be read under an approved prefix. A granted mod may retain or relay a returned value. A scope can contain lookalike characters or LF padding that makes it harder to inspect; the provider may disregard the scope. A different folder mod installed later under the same `local/<slug>` receives that caller identity's approved scope, as with the existing local-identity limit.
+- P22 scope relay: an intermediate caller may forward an unscoped request using its own approved Call scope; the provider sees the intermediate caller and that caller's scope.
+- P22 consent races: a manager re-grant checks the displayed Call and scope before granting, but the check and grant are not atomic; an update can commit between them. A Call withdrawn while an update consent is open may be checked in that consent and granted again when the participant approves it.
 - Unattended releases (S425): whoever controls the release secret store or obtains its copy of the participant's identity seed can sign as the participant, including other kinds of statements and other signing domains. Agents are directed not to read, copy or print the seed. This is a policy for agents running outside Watane. W39 does not enforce it. A coding agent given the participant's own GitHub login is that GitHub actor and can submit control-ref requests. Such a login supplies no app handoff proof. Agents use scoped dispatch credentials under S425. The workflow checks limit the trusted release program. An unattended release can reach followers without a new question and run under existing grants under F-INST-7, just like an app-confirmed release. The key itself carries the full identity authority. Disabling the workflow stops authorized automation, and withdrawing a release warns readers that see the withdrawal. Neither operation invalidates a copied seed or retracts a signature. A leaked key requires a new channel key and explicit migration of trust and pins.
 - P21: file names the mod requests can carry its data to explicitly followed locations; eligibility responses reveal to the mod whom the person follows, and requests reveal that interest and the person's IP to those hosts. A granted mod may retain or relay bytes it read. A followed host may track requests or lie about content; TLS authenticates the host name, not the member. An in-flight request may finish after withdrawal or unfollow. A person-given name may resolve inside their network; the local-address check refuses the connection. Dist 4.5 records the address-translation limit for embedded IPv4 forms interpreted only by a local translator (including network-specific NAT64 and Teredo).
 - P16 folder (A3.1): a granted mod may plant scripts or data in its own folder; if a person later deliberately runs or opens them, they execute with that person's authority. Data already read or copied out cannot be recalled after withdrawal. A granted provider can relay folder contents to a caller with only a `Call` grant.
@@ -307,9 +317,11 @@ Not protected in the first version:
   it can call the loopback addresses of the host as if it were a page;
 - a compromised operating system;
 - a vault or gateway mod that the participant granted, within its grants:
-  it sees the secrets it reads and the requests and answers it carries,
+  two mods may hold the same prefix; install consent names the other mods that hold it. Each granted mod sees the secrets it reads and the requests and answers it carries,
   and watane does not check that a provider honours a request scope
   (F-VAULT-4); the participant chooses which ones to trust;
+- A scope can contain lookalike characters or enough LF lines to push text below the fold. Consent isolates and displays the exact text, but a provider interprets it and may disregard it (R4).
+- Environment names added after install may be read under an existing prefix without having appeared in install consent; the app shows the names present when consent opens and refreshes manager details. A Finder start and a terminal start may have different process environments.
 - a fault in Wasmtime: all mods run in the host process (decision W7);
 - a web host that withholds new statements. It can delay, but not forge;
 - two independent writers using one identity can fork the channel. A home
@@ -517,9 +529,7 @@ specified and built in agentic-harness. J11 lives in `app/tests/`. It comes
 before the factory (step 6) in the order of work, and numbers 11 only
 because steps 7 to 10 were named first.
 
-- F-VAULT-1, F-VAULT-2, F-VAULT-4, F-VAULT-5: not designed yet; the
-  slice that builds them designs the grant `Env { prefix }` and the
-  request scope in `pkg`, `host`, `app` and `dev`.
+- F-VAULT-4 and F-VAULT-5: designed in S430 (`spec/design/S430.md`; pkg 4.2, 5.1, 7.1, 7.2; host 4.2, 6.15; app 4; dev 9); S431 builds them. F-VAULT-1 and F-VAULT-2 remain for the vault and gateway mods.
 
 The human fixed these on 2026-12-02 (`spec/design/vault/PROPOSAL.md`, a
 record): the host stays minimal, and the vault and the gateway are mods,
@@ -534,11 +544,7 @@ host check only its size and form (inferred). A mod may set its own
 `Authorization`, `Cookie` and `Proxy-*` headers on `https-stream` to its
 granted `Http` hosts, under the same header restriction; the host still
 refuses them on a request with `account` (the human; host 19.4 and its S64
-test change in that slice). Left to the slice: how the provider reads the
-scope (for example a function of `caller`), the scope's byte limit and
-escaping in the consent view (F-APP-4), and whether `Env { prefix }` is an
-import with a `mod.toml` table, as `[http] hosts` is (inferred), which
-keeps the WASI context of host 6.5 empty. The environment is that of the
+test change in that slice). S430 resolves the provider read as `caller.request-scope()`, an unversioned Call key, exact scope-byte consent, a 4096-byte limit and inert escaped consent text (F-APP-4). `Env { prefix }` uses a WIT import and `[env]` table; the WASI context of host 6.5 remains empty. The environment is that of the
 app's process: an app started from the Finder does not see variables set
 in a shell profile. A gateway reaches only the hosts of its own `[http]`
 (pkg 4.2, at most 16), so its configuration cannot add a destination.

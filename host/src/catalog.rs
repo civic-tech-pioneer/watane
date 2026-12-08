@@ -62,6 +62,10 @@ pub struct PlanEntry {
     pub new_grants: Vec<Grant>,
     /// Checked metadata from the package or release; an empty list means all grants are required.
     pub optional_grants: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub request_scopes: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub installed_request_scopes: BTreeMap<String, String>,
     /// Each withheld grant's affected installed or planned dependents.
     pub affected_by_withheld: BTreeMap<String, Vec<LocalName>>,
     pub providers: Vec<LocalName>,
@@ -193,6 +197,13 @@ fn encode_grant(e: &mut minicbor::Encoder<Vec<u8>>, grant: &Grant) {
         Grant::IdentitySign => e.array(1).expect(OK).u8(8).expect(OK),
         Grant::PickedFolder => e.array(1).expect(OK).u8(9).expect(OK),
         Grant::FollowedRead => e.array(1).expect(OK).u8(10).expect(OK),
+        Grant::Env { prefix } => e
+            .array(2)
+            .expect(OK)
+            .u8(11)
+            .expect(OK)
+            .str(prefix)
+            .expect(OK),
     };
 }
 
@@ -328,6 +339,8 @@ pub struct InstalledMod {
     pub grants: Vec<GrantState>,
     #[serde(default)]
     pub optional_grants: Vec<String>,
+    #[serde(default)]
+    pub request_scopes: BTreeMap<String, String>,
     pub links: Vec<LinkView>,
     pub error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -407,6 +420,8 @@ struct Record {
     grants: Vec<GrantState>,
     #[serde(default)]
     optional_grants: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    request_scopes: BTreeMap<String, String>,
     links: Vec<LinkView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     folder_binding: Option<crate::picked_folder::FolderBinding>,
@@ -426,6 +441,7 @@ impl From<&InstalledMod> for Record {
             enabled: m.enabled,
             grants: m.grants.clone(),
             optional_grants: m.optional_grants.clone(),
+            request_scopes: m.request_scopes.clone(),
             links: m.links.clone(),
             folder_binding: m.folder_binding.clone(),
             binds: m.binds.clone(),
@@ -626,6 +642,7 @@ fn view(m: &Mod, local: LocalName, package: PackageId) -> InstalledMod {
             })
             .collect(),
         optional_grants: m.optional_grants().to_vec(),
+        request_scopes: m.request_scopes().clone(),
         links: vec![],
         error: None,
         picked_folder: None,
@@ -796,6 +813,7 @@ impl Catalog {
                     page: None,
                     grants: vec![],
                     optional_grants: vec![],
+                    request_scopes: BTreeMap::new(),
                     links: vec![],
                     binds: vec![],
                     consents: vec![],
@@ -818,6 +836,7 @@ impl Catalog {
             installed.enabled = r.enabled;
             installed.grants = r.grants;
             installed.optional_grants = r.optional_grants;
+            installed.request_scopes = r.request_scopes;
             installed.links = r.links;
             installed.binds = r.binds;
             installed.consents = r.consents;
@@ -990,7 +1009,24 @@ impl Catalog {
             let new_grants = grants
                 .iter()
                 .filter(|g| {
-                    old.is_none_or(|old| !old.grants.iter().any(|p| p.grant.same_authority(g)))
+                    old.is_none_or(|old| {
+                        !old.grants.iter().any(|p| {
+                            watane_pkg::same_consent(
+                                (
+                                    &p.grant,
+                                    old.request_scopes
+                                        .get(p.grant.optional_mark().trim_start_matches("call "))
+                                        .map(String::as_str),
+                                ),
+                                (
+                                    g,
+                                    m.request_scopes()
+                                        .get(g.optional_mark().trim_start_matches("call "))
+                                        .map(String::as_str),
+                                ),
+                            )
+                        })
+                    })
                 })
                 .cloned()
                 .collect();
@@ -1012,6 +1048,8 @@ impl Catalog {
                 grants,
                 new_grants,
                 optional_grants: m.optional_grants().to_vec(),
+                request_scopes: m.request_scopes().clone(),
+                installed_request_scopes: old.map(|o| o.request_scopes.clone()).unwrap_or_default(),
                 affected_by_withheld: BTreeMap::new(),
                 providers: vec![],
                 edges: vec![],
@@ -1079,6 +1117,8 @@ impl Catalog {
                     grants: m.grants.iter().map(|g| g.grant.clone()).collect(),
                     new_grants: vec![],
                     optional_grants: m.optional_grants.clone(),
+                    request_scopes: m.request_scopes.clone(),
+                    installed_request_scopes: old.request_scopes.clone(),
                     affected_by_withheld: BTreeMap::new(),
                     providers: vec![],
                     edges: vec![],
@@ -1252,18 +1292,37 @@ impl Catalog {
                 installed.enabled = true;
             }
             for state in &mut installed.grants {
+                let withheld = withhold
+                    .iter()
+                    .any(|(local, g)| local == &installed.local && g == &state.grant);
                 state.granted = if preview {
                     true
+                } else if withheld {
+                    false
                 } else {
                     match old.and_then(|m| {
-                        m.grants
-                            .iter()
-                            .find(|g| g.grant.same_authority(&state.grant))
+                        m.grants.iter().find(|g| {
+                            watane_pkg::same_consent(
+                                (
+                                    &g.grant,
+                                    m.request_scopes
+                                        .get(g.grant.optional_mark().trim_start_matches("call "))
+                                        .map(String::as_str),
+                                ),
+                                (
+                                    &state.grant,
+                                    installed
+                                        .request_scopes
+                                        .get(
+                                            state.grant.optional_mark().trim_start_matches("call "),
+                                        )
+                                        .map(String::as_str),
+                                ),
+                            )
+                        })
                     }) {
                         Some(previous) => previous.granted,
-                        None => !withhold
-                            .iter()
-                            .any(|(local, g)| local == &installed.local && g == &state.grant),
+                        None => true,
                     }
                 };
             }
