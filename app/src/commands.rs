@@ -952,16 +952,15 @@ pub(crate) async fn channel_handoff_configure(
                 "The controller state belongs to another channel.",
             ));
         }
-        if let Some(previous) = crate::controller_state::read_config(&home)? {
-            if previous.controller_repo == controller_repo
-                && previous.state_ref == state_ref
-                && writer.as_ref().map_or(0, |w| w.revision) < previous.last_revision
-            {
-                return Err(CmdError::new(
-                    "bad_input",
-                    "Controller state is older than the last verified revision.",
-                ));
-            }
+        if let Some(previous) = crate::controller_state::read_config(&home)?
+            && previous.controller_repo == controller_repo
+            && previous.state_ref == state_ref
+            && writer.as_ref().map_or(0, |w| w.revision) < previous.last_revision
+        {
+            return Err(CmdError::new(
+                "bad_input",
+                "Controller state is older than the last verified revision.",
+            ));
         }
         let config = crate::controller_state::ControllerConfig {
             controller_repo,

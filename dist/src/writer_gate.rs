@@ -124,30 +124,12 @@ impl Dist {
     }
 
     fn write_writer_gate(&self, gate: &Gate) -> Result<(), DistError> {
-        use std::io::Write;
         let path = self.gate_path();
-        let dir = path.parent().expect("gate has a parent");
-        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|source| DistError::Io {
-            path: path.clone(),
-            source,
-        })?;
         let bytes = serde_json::to_vec(gate).map_err(|e| DistError::Corrupt {
             path: path.clone(),
             cause: e.to_string(),
         })?;
-        tmp.write_all(&bytes)
-            .and_then(|_| tmp.as_file().sync_all())
-            .map_err(|source| DistError::Io {
-                path: path.clone(),
-                source,
-            })?;
-        tmp.persist(&path).map_err(|e| DistError::Io {
-            path: path.clone(),
-            source: e.error,
-        })?;
-        std::fs::File::open(dir)
-            .and_then(|f| f.sync_all())
-            .map_err(|source| DistError::Io { path, source })?;
+        super::site::write_equal(&path, &bytes, 0o600)?;
         Ok(())
     }
 
