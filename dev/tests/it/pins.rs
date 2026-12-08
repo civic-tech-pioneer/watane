@@ -1218,7 +1218,7 @@ fn fix4_ac3_a_generated_slot_holding_a_subfolder_or_a_link_is_refused_and_kept()
         let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
         assert_ne!(status, 0, "{v}");
         assert_eq!(code(&v), "deps.lock_invalid", "{v}");
-        assert!(slot.join("link.wit").symlink_metadata().is_ok());
+        assert!(fs::symlink_metadata(slot.join("link.wit")).is_ok_and(|m| m.is_symlink()));
     }
 }
 
