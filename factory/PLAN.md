@@ -56,6 +56,9 @@ Sketched 2026-12-08 ~16:10 UTC by Deputy Scissors, from the human's O-1 answer (
 - Touches: `host/` (call.rs, linker.rs, limits.rs and about five more sites), host's three documents. Not `net/` or `dist/`: their network "deadline" is unrelated. Not app, dev, pkg, install (no citation there on main 2026-12-08). Out of scope by name: dev's unit-test runner deadline (dev TECHNICAL 7, step 2: `WATANE_DEV_UNIT_SECONDS` epoch ticks and its 512 MiB limiter) is a `cargo test` harness timeout, not a call limit; leave it. "Epoch" in app and log means Unix time.
 - Constraints: the adversary runs (the Sandbox boundary changes: a mod that loops forever now holds only its own call; check what still bounds it, and that a stuck call cannot hold another mod's lock or a consent wait). Nothing new on host streams, durable requests or timers (the rest of the hold).
 
+### S434 watane: design: async first (O-2; the human's async redesign)
+Id reserved 2026-12-08 ~16:50 UTC by Deputy Scissors for the async design document, watane#523 (`spec/design/S434.md`), written by its own session, not handed out by the deputy. It was opened as S433, which collides with the fuel-and-time slice. Its merge settles O-2, which lifts the rest of the hold.
+
 ## Suite time
 
 Wall time of each subsystem's tests on `main` (`factory/README.md`, "Time and value"): the
