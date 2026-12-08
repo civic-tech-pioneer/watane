@@ -1190,3 +1190,26 @@ fn fix3_ac1_a_locked_slug_folder_without_wit_is_refused_and_kept() {
     assert!(v.to_string().contains("wit/deps/reading-list"), "{v}");
     assert_eq!(fs::read_to_string(mine.join("NOTES.md")).unwrap(), "mine");
 }
+
+// Adversarial (S427, Verification): a maker file beside a parsed `mods:*` header in a
+// `wit/deps/<E>` folder is not generated, yet `deps sync` removes the whole folder (10.3.1: dev
+// never removes what it did not generate; fix3: no maker data is deleted by a managed command).
+#[test]
+fn adv_s427_sync_deletes_a_maker_file_beside_a_mods_header() {
+    let p = simple();
+    p.warm(0);
+    let slot = p.dir.join("wit/deps/reading-list");
+    fs::create_dir_all(&slot).unwrap();
+    fs::write(
+        slot.join("world.wit"),
+        "package mods:reading-list@0.1.0;\ninterface api { f: func(); }\n",
+    )
+    .unwrap();
+    fs::write(slot.join("NOTES.md"), "mine").unwrap();
+    let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(
+        fs::read_to_string(slot.join("NOTES.md")).ok().as_deref(),
+        Some("mine"),
+        "sync removed a maker file it did not generate: status {status}, {v}"
+    );
+}
