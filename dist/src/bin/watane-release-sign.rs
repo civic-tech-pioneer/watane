@@ -183,6 +183,19 @@ fn verified_artifact_package(path: &Path, expected_digest: &str) -> Result<Vec<u
     Ok(bytes)
 }
 
+fn check_authenticated_state(
+    repo: &str,
+    state_ref: &str,
+    expected_tip: &str,
+    actual_tip: &str,
+    state: &WriterState,
+) -> Result<(), String> {
+    if actual_tip != expected_tip || state.controller_repo != repo || state.state_ref != state_ref {
+        return Err("protected state tip or controller differs".into());
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args_os().collect();
     if args.len() != 8 {
@@ -197,9 +210,7 @@ fn run() -> Result<(), String> {
     let token = std::env::var("GITHUB_TOKEN").map_err(|_| "GITHUB_TOKEN is required")?;
     let (actual_tip, state): (_, WriterState) =
         read_controller_state(repo, state_ref, &token).map_err(|e| e.to_string())?;
-    if actual_tip != expected_tip || state.controller_repo != repo || state.state_ref != state_ref {
-        return Err("protected state tip or controller differs".into());
-    }
+    check_authenticated_state(repo, state_ref, expected_tip, &actual_tip, &state)?;
     let raw: Vec<String> =
         serde_json::from_slice(&std::fs::read(&args[4]).map_err(|e| e.to_string())?)
             .map_err(|e| e.to_string())?;
@@ -325,5 +336,33 @@ mod tests {
         *changed.last_mut().unwrap() ^= 1;
         std::fs::write(&archive_path, changed).unwrap();
         assert!(verified_artifact_package(&archive_path, &digest).is_err());
+    }
+
+    #[test]
+    fn wrong_protected_tip_is_refused_before_seed_is_read() {
+        let state = WriterState {
+            version: 1,
+            controller_repo: "owner/controller".into(),
+            state_ref: "refs/heads/state".into(),
+            control_ref: "refs/heads/control".into(),
+            channel: String::new(),
+            participant_actor_id: 1,
+            handoff_key: String::new(),
+            revision: 1,
+            last_generation: 0,
+            head: None,
+            mode: watane_dist::WriterMode::Unattended,
+            pending: None,
+        };
+        assert!(
+            check_authenticated_state(
+                "owner/controller",
+                "refs/heads/state",
+                "expected",
+                "different",
+                &state
+            )
+            .is_err()
+        );
     }
 }
