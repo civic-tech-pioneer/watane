@@ -41,8 +41,8 @@ jobs:
     needs: admit
     runs-on: ubuntu-latest
     env:
-      WATANE_DEV_VENDOR: ${{ github.workspace }}/source/tools/vendor
-    permissions: {contents: read, actions: read}
+      WATANE_DEV_VENDOR: ${{ github.workspace }}/controller/tools/vendor
+    permissions: {contents: read}
     outputs:
       artifact_id: ${{ steps.upload.outputs.artifact-id }}
       artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
@@ -85,7 +85,7 @@ jobs:
           compression-level: 0
           retention-days: 7
   publish:
-    if: ${{ always() && needs.admit.result == 'success' && (needs.prep.result == 'success' || inputs.resume) }}
+    if: ${{ !cancelled() && needs.admit.result == 'success' && (needs.prep.result == 'success' || inputs.resume) }}
     needs: [admit, prep]
     runs-on: ubuntu-latest
     environment: watane-release
@@ -132,7 +132,8 @@ jobs:
           PY
           root=".release-work/$REQUEST_ID"
           export WATANE_RELEASE_WORKFLOW_ID=$(python3 -c 'import json; print(json.load(open("config.json"))["workflow_id"])')
-          tools/watane-release-sign "$GITHUB_REPOSITORY" refs/heads/watane-release-state "$STATE_TIP" \
+          state_ref=$(python3 -c 'import json; print(json.load(open("config.json"))["state_ref"])')
+          tools/watane-release-sign "$GITHUB_REPOSITORY" "$state_ref" "$STATE_TIP" \
             "$root/history.json" "$root/artifact.zip" "$root/providers.json" "$root/entry.bin"
       - name: Commit signed entry and package
         if: ${{ steps.reserve.outputs.mode != 'committed' }}
@@ -144,6 +145,7 @@ jobs:
   deploy:
     needs: publish
     runs-on: ubuntu-latest
+    environment: watane-release-site
     permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

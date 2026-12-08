@@ -14,9 +14,7 @@ def entries(folder, after=-1):
     root = Path(folder) / 'entries'
     values = []
     if root.exists():
-        for path in sorted(root.iterdir(), key=lambda p: int(p.name)):
-            if not path.name.isdecimal():
-                raise ValueError('export entry filename is not a sequence')
+        for path in sorted((p for p in root.iterdir() if p.name.isdecimal()), key=lambda p: int(p.name)):
             seq = int(path.name)
             if seq > after:
                 values.append(path.read_bytes().hex())
@@ -58,10 +56,11 @@ def main():
             request['continuation'] = entries(answer['export'], args.after_seq)
             request['packages'] = packages(answer['export'])
     elif args.kind == 'take':
-        if not args.holder or not args.generation:
+        if not args.holder or args.generation is None:
             raise ValueError('take requires holder and generation')
         request.update(holder=args.holder, generation=args.generation)
-    args.output.write_text(json.dumps(request, separators=(',', ':')))
+    with args.output.open('x') as output:
+        output.write(json.dumps(request, separators=(',', ':')))
     print(args.output)
 
 

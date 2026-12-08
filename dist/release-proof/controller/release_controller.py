@@ -71,6 +71,10 @@ def verify_resume(existing, request_id, source_repo, source_commit, mod_path, ve
         raise ValueError('resume differs from immutable release intent or digest')
 
 
+def pending_resume_mode(pending):
+    return 'signed' if pending['signed_entry_hex'] is not None else 'sign'
+
+
 def release_order(declarations):
     """Topological order for the two proof mods, independent of input order."""
     paths = {d['mod_path']: d for d in declarations}
@@ -262,7 +266,7 @@ def protected_admission(api, config, source_repo, source_commit, mod_path, versi
     signer_policy = [{key: value for key, value in item.items() if key in
                       ('source_repo', 'mod_path', 'protected_branch', 'required_checks', 'dispatch_actor_ids')}
                      for item in config['sources']]
-    if signer_allowlist != signer_policy:
+    if not allowlist_matches(signer_allowlist, signer_policy):
         raise ValueError('signer allowlist differs from protected controller configuration')
     if not valid_repo(source_repo) or not (mod_path == '.' or all(valid_component(part) for part in mod_path.split('/'))) \
             or len(source_commit) != 40 or any(c not in '0123456789abcdef' for c in source_commit):
@@ -280,7 +284,8 @@ def protected_admission(api, config, source_repo, source_commit, mod_path, versi
     source_branch = api.api('GET', f'repos/{source_repo}/branches/{urllib.parse.quote(policy["protected_branch"], safe="")}')
     if not source_branch['protected']:
         raise ValueError('source branch is not protected')
-    comparison = api.api('GET', f'repos/{source_repo}/compare/{source_commit}...{policy["protected_branch"]}')
+    protected_tip = source_branch['commit']['sha']
+    comparison = api.api('GET', f'repos/{source_repo}/compare/{source_commit}...{protected_tip}')
     if comparison['status'] not in ('identical', 'ahead'):
         raise ValueError('source commit is not on protected release branch')
     checks = api.api('GET', f'repos/{source_repo}/commits/{source_commit}/check-runs?per_page=100&filter=latest')
@@ -293,6 +298,26 @@ def protected_admission(api, config, source_repo, source_commit, mod_path, versi
     if match is None or match.group(1) != version:
         raise ValueError('version differs from exact source WIT')
     return policy
+
+
+def allowlist_matches(protected, configured):
+    return protected == configured
+
+
+def signed_entry_matches(entry, pending, state):
+    return entry['kind'] == 'release' and entry['seq'] == pending['seq'] \
+        and entry['body_hex'] == pending['body_hex'] and entry['author'] == state['channel'] \
+        and entry['prev'] == pending['prev'] and entry['time'] == pending['time']
+
+
+def site_predecessor_matches(site_head, entry, prior, seq):
+    return (site_head is None and seq == 0) or (site_head is not None and site_head in (entry, prior))
+
+
+def control_actor_matches(participant, actor, trigger, state, request):
+    return actor == participant and trigger == participant and (state is None
+        and request.get('participant_actor_id') == participant or state is not None
+        and state['participant_actor_id'] == participant)
 
 
 def source_pins(api, source_repo, source_commit, mod_path):
@@ -410,7 +435,7 @@ def process_reserve(config, api, args):
     (root/'providers.json').write_bytes(canonical(pins))
     (root/'report.json').write_bytes(canonical(report))
     (root/'state.json').write_bytes(canonical(state))
-    mode = 'signed' if pending['signed_entry_hex'] is not None else 'sign'
+    mode = pending_resume_mode(pending)
     if mode == 'signed':
         (root/'entry.bin').write_bytes(bytes.fromhex(pending['signed_entry_hex']))
     handoff_write(root, {'mode': mode, 'tip': tip, 'source_repo': args.source_repo,
@@ -433,8 +458,7 @@ def process_commit(config, api, args):
     entry_path = root/'entry.bin'
     entry_bytes = entry_path.read_bytes()
     entry = json.loads(subprocess.check_output([config['inspect_binary'], '--entry', str(entry_path)], text=True))
-    if entry['kind'] != 'release' or entry['seq'] != pending['seq'] or entry['body_hex'] != pending['body_hex'] \
-            or entry['author'] != state['channel'] or entry['prev'] != pending['prev'] or entry['time'] != pending['time']:
+    if not signed_entry_matches(entry, pending, state):
         raise ValueError('signed entry differs from protected reservation')
     if pending['signed_entry_hex'] is None:
         updated = dict(state)
@@ -466,12 +490,13 @@ def process_commit(config, api, args):
     print(canonical(record).decode())
 
 def process_deploy(config, read_api, site_api, source_api, request_id):
+    verify_tools(config)
     tip, state = load_state(read_api, config, require_unattended=False)
     raw = read_api.content(config['controller_repo'], f'requests/{request_id}.json', tip)
     record = json.loads(raw)
     seq = record['seq']
-    if state['head'] is None or state['head']['seq'] != seq:
-        raise ValueError('request is not the committed protected head')
+    if state['head'] is None or state['head']['seq'] < seq:
+        raise ValueError('request is not in the committed protected history')
     entry = read_api.content(config['controller_repo'], f'entries/{seq}', tip)
     package = read_api.content(config['controller_repo'], f'packages/{record["package_digest"]}', tip)
     site_repo, site_ref = config['site_repo'], config['site_ref']
@@ -479,10 +504,8 @@ def process_deploy(config, read_api, site_api, source_api, request_id):
     # The site job writes only the signed export. It has no state or identity token.
     site_head = site_api.content(site_repo, 'head', site_tip, missing_ok=True)
     prior = None if seq == 0 else read_api.content(config['controller_repo'], f'entries/{seq-1}', tip)
-    if site_head is not None and site_head not in (entry, prior):
+    if not site_predecessor_matches(site_head, entry, prior, seq):
         raise ValueError('site head is not the protected predecessor or exact release')
-    if site_head is None and seq != 0:
-        raise ValueError('site is missing protected predecessor')
     existing_entry = site_api.content(site_repo, f'entries/{seq}', site_tip, missing_ok=True)
     if existing_entry is not None and existing_entry != entry:
         raise ValueError('site has conflicting entry')
@@ -490,14 +513,11 @@ def process_deploy(config, read_api, site_api, source_api, request_id):
     if existing_package is not None and existing_package != package:
         raise ValueError('site has conflicting package')
     if site_head != entry or existing_entry is None or existing_package is None:
-        site_api.commit_files(site_repo, site_ref, site_tip,
+        site_tip = site_api.commit_files(site_repo, site_ref, site_tip,
                               {f'entries/{seq}': entry, f'packages/{record["package_digest"]}': package,
                                'head': entry}, 'Publish ' + record['reference'])
     print('site push', request_id, flush=True)
-    with tempfile.TemporaryDirectory() as cache:
-        subprocess.run([config['fetch_binary'], '--cache', cache, '--reference', record['reference'],
-            '--link', record['link'], '--entry', record['entry'], '--package', record['package_digest'],
-            '--require-live'], check=True)
+    wait_for_public(site_api, config, site_tip, record)
     print('public verification', request_id, flush=True)
     if record['source']:
         tag = 'refs/tags/' + record['reference']
@@ -509,6 +529,31 @@ def process_deploy(config, read_api, site_api, source_api, request_id):
         print('source tag', request_id, flush=True)
     Path('release-result.json').write_bytes(canonical(record))
     print(canonical(record).decode())
+
+
+def wait_for_public(site_api, config, site_tip, record, fetch=None, sleep=time.sleep, attempts=21):
+    """Pages build plus CDN propagation; only transient behind/missing reads retry."""
+    if fetch is None:
+        def fetch(command):
+            return subprocess.run(command, capture_output=True, text=True, check=False)
+    repo = config['site_repo']
+    for attempt in range(attempts):
+        build = site_api.api('GET', f'repos/{repo}/pages/builds/latest', missing_ok=True) or {}
+        if build.get('status') == 'built' and build.get('commit') == site_tip:
+            with tempfile.TemporaryDirectory() as cache:
+                result = fetch([config['fetch_binary'], '--cache', cache, '--reference', record['reference'],
+                    '--link', record['link'], '--entry', record['entry'], '--package', record['package_digest'],
+                    '--require-live'])
+            if result.returncode == 0:
+                return
+            cause = (result.stderr or '').lower()
+            if not any(term in cause for term in ('behind', 'not found', '404')):
+                raise ValueError(f'public verification refused: {result.stderr}')
+        elif build.get('status') in ('errored', 'failed') and build.get('commit') == site_tip:
+            raise ValueError('Pages build failed for pushed commit')
+        if attempt + 1 < attempts:
+            sleep(30)
+    raise ValueError('Pages build or public bytes did not reach the pushed commit within ten minutes')
 
 
 def control_context(config, api, event):
@@ -546,8 +591,7 @@ def process_control(config, api, event):
     state_raw = api.content(config['controller_repo'], 'state.json', state_tip, missing_ok=True)
     state = json.loads(state_raw) if state_raw is not None else None
     participant = config['participant_actor_id']
-    if actor != participant or trigger != participant or (state is None and request.get('participant_actor_id') != participant) \
-            or (state is not None and state['participant_actor_id'] != participant):
+    if not control_actor_matches(participant, actor, trigger, state, request):
         raise ValueError('control request is not from enrolled participant')
     if request.get('expected_revision') != (None if state is None else state['revision']):
         raise ValueError('control request targets stale state revision')

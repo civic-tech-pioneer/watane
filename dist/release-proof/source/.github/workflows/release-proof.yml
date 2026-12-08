@@ -8,6 +8,7 @@ jobs:
   release:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    environment: watane-release-dispatch
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -27,10 +28,11 @@ jobs:
           set -euo pipefail
           result=$(tools/watane-dev release --dir "$MOD_PATH" --json)
           request=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["request_id"])' <<<"$result")
+          workflow_id=$(gh api repos/civic-tech-pioneer/watane-release-proof-controller/actions/workflows/watane-release.yml --jq .id)
           run_id=""
           for attempt in {1..30}; do
-            run_id=$(gh run list -R civic-tech-pioneer/watane-release-proof-controller --workflow watane-release.yml --event workflow_dispatch --json databaseId,displayTitle --limit 100 |
-              python3 -c 'import json,sys; want=sys.argv[1]; print(next((r["databaseId"] for r in json.load(sys.stdin) if r["displayTitle"]=="release "+want),""))' "$request")
+            run_id=$(gh run list -R civic-tech-pioneer/watane-release-proof-controller --workflow watane-release.yml --event workflow_dispatch --json databaseId,displayTitle,headBranch,event,workflowDatabaseId --limit 100 |
+              python3 -c 'import json,sys; want,wid=sys.argv[1:]; print(next((r["databaseId"] for r in json.load(sys.stdin) if r["displayTitle"]=="release "+want and r["headBranch"]=="main" and r["event"]=="workflow_dispatch" and r["workflowDatabaseId"]==int(wid)),""))' "$request" "$workflow_id")
             if [[ -n "$run_id" ]]; then break; fi
             sleep 2
           done

@@ -122,6 +122,9 @@ jobs:
           # copy made 129 install tests fail. It is never worth caching.
           rm -rf target/tmp
           .github/scripts/test-flaky.sh "${{ matrix.features }}" ${{ matrix.skip }}
+      - name: Disposable release controller policy tests
+        if: runner.os == 'Linux' && needs.scope.outputs.code != 'false'
+        run: python3 -m unittest discover -s dist/release-proof/tests -v
       # S103: the agent consent view and its withdrawal on the real app (app S58, S60) need a GUI
       # session; the cloud build team has no Mac, so this job is where they are checked.
       - name: App window tests of the agent consent (S58, S60)

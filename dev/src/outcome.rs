@@ -21,6 +21,7 @@ pub enum Code {
     PublishProviderUnlisted,
     ReleaseTarget,
     ReleaseDenied,
+    ReleaseIncomplete,
     UsageArgs,
     UsageNotAMod,
     UsageSlug,
@@ -88,6 +89,7 @@ impl Code {
             Self::PublishProviderUnlisted => "publish.provider_unlisted",
             Self::ReleaseTarget => "release.target",
             Self::ReleaseDenied => "release.denied",
+            Self::ReleaseIncomplete => "release.incomplete",
             Self::UsageArgs => "usage.args",
             Self::UsageNotAMod => "usage.not_a_mod",
             Self::UsageSlug => "usage.slug",
@@ -152,7 +154,6 @@ impl Code {
             | Self::PublishForkUnavailable
             | Self::TestUncovered => Class::Warning,
             Self::UsageNoSource
-            | Self::ReleaseTarget
             | Self::UsageArgs
             | Self::UsageNotAMod
             | Self::UsageSlug
@@ -170,6 +171,7 @@ impl Code {
             | Self::EnvDepsCacheLocked
             | Self::DepsUnavailable => Class::Env,
             Self::ModReleaseProviderMissing
+            | Self::ReleaseTarget
             | Self::DepsLockInvalid
             | Self::PublishVersionExists
             | Self::PublishProviderVersion
@@ -192,6 +194,7 @@ impl Code {
             | Self::BuildImports => Class::Mod,
             Self::DepsVerificationRefused
             | Self::ReleaseDenied
+            | Self::ReleaseIncomplete
             | Self::HostDeclined
             | Self::HostRefused
             | Self::HostFailed
@@ -511,7 +514,7 @@ mod tests {
             | Code::EnvDepsCacheLocked
             | Code::DepsUnavailable
             | Code::DepsVerificationRefused => None,
-            Code::ReleaseTarget | Code::ReleaseDenied => None,
+            Code::ReleaseTarget | Code::ReleaseDenied | Code::ReleaseIncomplete => None,
         }
     }
     /// Every code, listed once: the match the macro makes from the same list has no wildcard,
@@ -541,6 +544,7 @@ mod tests {
         PublishProviderUnlisted,
         ReleaseTarget,
         ReleaseDenied,
+        ReleaseIncomplete,
         UsageArgs,
         UsageNotAMod,
         UsageSlug,
