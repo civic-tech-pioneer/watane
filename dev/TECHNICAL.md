@@ -2443,6 +2443,12 @@ channel's protected controller workflow using the caller's `gh`
 authorization. A new request identifies the configured source repo, exact
 commit and mod path, and the version from `wit/world.wit`. A resumed
 request names the existing immutable release intent. Dev holds no key.
+The source checkout's `watane.release.toml` names `controller_repo`,
+`workflow` and `ref_name`; the protected controller validates them again.
+The controller's keyless preparation job uses the internal
+`release --dir <mod> --package-output <file>` form to run the test pipeline
+and write a package with `create_new`; `--no-source` is available for a
+multi-mod source repository. This form does not dispatch or read an identity.
 Report the request id and run URL promptly, then report completed stages
 and the exact release and link when available. A dispatch denial names
 the caller or repo configuration to correct. `publish` continues to use

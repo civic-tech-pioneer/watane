@@ -2,6 +2,49 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-08: O-1 decided, memory limit only
+
+The human, in the sync session, after seeing how the fuel, time and memory limits work, what they cost and how far they reach into the code:
+
+> Remove fuel and time, keep memory.
+
+- O-1 closed: the sandbox keeps its memory limit and drops the fuel and time limits
+- F-RUN-3 changed (decided, said): the host limits the memory of each call, no longer its time
+- F-RUN-9 changed (decided, inferred): the exception for an answer that uses up the call's time or fuel goes, as those limits go
+- TECHNICAL section 6, Sandbox row; the collect paragraph of section 4; W34: fuel and time removed (inferred from the same words)
+- Deferred: the subsystem documents (host, app, dev and others) and the code follow in one slice; until it merges they still describe fuel and time
+- Bounding execution again stays the VISION's Later line (V5)
+
+## 2026-12-08: V5 staged by risk appetite; idiomatic component-model forms first; optional durable workflows; limits open
+
+The human, in the sync session, on system-one's 24-hour retention and the per-call limits:
+
+> I would very much like to stick to an idiomatic Rust/WASI style of communication and not put something custom next to it if we don't need to.
+
+> On hindsight, this stuff was a bit premature. They are interesting features, but we may assume that the installation itself is an acceptance of risks. We can add extra protective features, but we have to consider the costs and benefits. A mod that is ill behaved can easily be killed off as a process and uninstalled. Should we complicate all mod integrations for these reasons?
+
+> Sure, but we can kill Watane, it's not like we have never had to deal with runaway processes in OSes
+
+> I don't mind to keep it, but it shouldn't complicate the overal async design. It's async design first, then safety can come after.
+
+> I would prefer it if we can disregard this even for now. Because we will keep dragging these features around. I have to understand first how they could (needlessly) complicate our code
+
+> I'm just more generally looking into keeping the host as lean as possible
+
+> we don't need durable workflow steps for everything. We should just have the option to make durable workflows.
+
+> I feel like this is a rather big re-design. And I want it to be done properly.
+
+- TC-8 added (should, said: "very much like to stick to an idiomatic Rust/WASI style ... if we don't need to")
+- O-1 added (open): the per-call limits; the human wants to see their cost first ("I have to understand first")
+- O-2 added (open): which of watane's own async mechanisms give way, settled by the async design document
+- V5 changed (vision, proposed and approved): safe for the person's data and for the data and authority of their other mods; risk appetite managed with tools, grants first; the device use of a mod outside them for now. The human, on the proposal: "That is fair. Alternatively, we can make the vision also staggered. E.g. it is our ambition to have mods be safe in use, and we will offer tools to manage risk appetite. Initially that is grants that provide a certain level of protection within the system, but leaves part of it outside. In the future that might be additional mechanisms that bound execution and/or resources." On the staggered draft: "LGTM, proceed"
+- Trade-offs section added to VISION (proposed and approved): "V3 beats V5 for protections against how much of the device a mod uses". The human: "I like it!"
+- Later line added to VISION (approved): tools that bound a mod's execution and its use of the device
+- F-RUN-16 added (decided; inferred in its detail: steps, restart, calls across mods): optional durable workflows. The human, asked where they belong: "I imagine that I will want to exchange workflows also across mods. Which options allow that possibility?"; on a library in each mod plus one shared workflow interface, with a runner mod later for handing running workflows between mods: "LGTM, proceed"
+- F-RUN-3 unchanged, under O-1
+- no change: "keeping the host as lean as possible" is already the VISION's thin layer
+
 ## 2026-12-07 — unattended releases with the participant's own identity
 
 The human, on the release demo with each signature approved in the app (deputy, about 16:40 UTC):

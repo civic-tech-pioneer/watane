@@ -737,3 +737,80 @@ fn ac4_readme_shows_install_and_no_toolchain_commands() {
     assert!(readme.contains(&format!("{command} -s -- --no-toolchain")));
     assert!(readme.contains("](install/FUNCTIONAL.md)"));
 }
+
+#[test]
+fn s429_disposable_controller_keeps_credentials_out_of_prep() {
+    let release = read("dist/release-proof/controller/.github/workflows/watane-release.yml");
+    let manage = read("dist/release-proof/controller/.github/workflows/watane-control-manage.yml");
+    assert!(release.contains("permissions: {}"));
+    for workflow in [&release, &manage] {
+        assert!(workflow.contains("group: watane-release-${{ github.repository }}"));
+        assert!(workflow.contains("cancel-in-progress: false"));
+        assert!(!workflow.contains("actions/cache"));
+    }
+    let admit = release
+        .split("  admit:\n")
+        .nth(1)
+        .unwrap()
+        .split("  prep:\n")
+        .next()
+        .unwrap();
+    assert!(admit.contains("permissions: {contents: read, actions: read, checks: read}"));
+    assert!(!admit.contains("write-all"));
+    let prep = release
+        .split("  prep:\n")
+        .nth(1)
+        .unwrap()
+        .split("  publish:\n")
+        .next()
+        .unwrap();
+    assert!(prep.contains("permissions: {contents: read}"));
+    assert!(!prep.contains("environment:"));
+    assert!(!prep.contains("secrets."));
+    assert!(prep.contains("controller/tools/vendor"));
+    assert!(!prep.contains("source/tools/vendor"));
+    let publish = release
+        .split("  publish:\n")
+        .nth(1)
+        .unwrap()
+        .split("  deploy:\n")
+        .next()
+        .unwrap();
+    assert!(publish.contains("!cancelled() && needs.admit.result == 'success' && (needs.prep.result == 'success' || inputs.resume)"));
+    assert!(publish.contains("environment: watane-release"));
+    assert_eq!(
+        publish
+            .matches("secrets.WATANE_RELEASE_IDENTITY_B64")
+            .count(),
+        1
+    );
+    assert!(publish.contains("Sign only the durable reservation"));
+    let reserve = publish
+        .split("      - name: Reserve exact release\n")
+        .nth(1)
+        .unwrap()
+        .split("      - name: Sign only the durable reservation\n")
+        .next()
+        .unwrap();
+    let sign = publish
+        .split("      - name: Sign only the durable reservation\n")
+        .nth(1)
+        .unwrap()
+        .split("      - name: Commit signed entry and package\n")
+        .next()
+        .unwrap();
+    let commit = publish
+        .split("      - name: Commit signed entry and package\n")
+        .nth(1)
+        .unwrap();
+    assert!(!reserve.contains("WATANE_RELEASE_IDENTITY_B64"));
+    assert!(
+        sign.contains("WATANE_RELEASE_IDENTITY_B64: ${{ secrets.WATANE_RELEASE_IDENTITY_B64 }}")
+    );
+    assert!(!commit.contains("WATANE_RELEASE_IDENTITY_B64"));
+    let deploy = release.split("  deploy:\n").nth(1).unwrap();
+    assert!(deploy.contains("environment: watane-release-site"));
+    assert!(!deploy.contains("WATANE_RELEASE_IDENTITY_B64"));
+    let source = read("dist/release-proof/source/.github/workflows/release-proof.yml");
+    assert!(source.contains("environment: watane-release-dispatch"));
+}

@@ -19,6 +19,9 @@ pub enum Code {
     DepsUnavailable,
     DepsVerificationRefused,
     PublishProviderUnlisted,
+    ReleaseTarget,
+    ReleaseDenied,
+    ReleaseIncomplete,
     UsageArgs,
     UsageNotAMod,
     UsageSlug,
@@ -84,6 +87,9 @@ impl Code {
             Self::DepsUnavailable => "deps.unavailable",
             Self::DepsVerificationRefused => "deps.verification_refused",
             Self::PublishProviderUnlisted => "publish.provider_unlisted",
+            Self::ReleaseTarget => "release.target",
+            Self::ReleaseDenied => "release.denied",
+            Self::ReleaseIncomplete => "release.incomplete",
             Self::UsageArgs => "usage.args",
             Self::UsageNotAMod => "usage.not_a_mod",
             Self::UsageSlug => "usage.slug",
@@ -165,6 +171,7 @@ impl Code {
             | Self::EnvDepsCacheLocked
             | Self::DepsUnavailable => Class::Env,
             Self::ModReleaseProviderMissing
+            | Self::ReleaseTarget
             | Self::DepsLockInvalid
             | Self::PublishVersionExists
             | Self::PublishProviderVersion
@@ -186,6 +193,8 @@ impl Code {
             | Self::BuildReadsOutside
             | Self::BuildImports => Class::Mod,
             Self::DepsVerificationRefused
+            | Self::ReleaseDenied
+            | Self::ReleaseIncomplete
             | Self::HostDeclined
             | Self::HostRefused
             | Self::HostFailed
@@ -505,6 +514,7 @@ mod tests {
             | Code::EnvDepsCacheLocked
             | Code::DepsUnavailable
             | Code::DepsVerificationRefused => None,
+            Code::ReleaseTarget | Code::ReleaseDenied | Code::ReleaseIncomplete => None,
         }
     }
     /// Every code, listed once: the match the macro makes from the same list has no wildcard,
@@ -532,6 +542,9 @@ mod tests {
         DepsUnavailable,
         DepsVerificationRefused,
         PublishProviderUnlisted,
+        ReleaseTarget,
+        ReleaseDenied,
+        ReleaseIncomplete,
         UsageArgs,
         UsageNotAMod,
         UsageSlug,

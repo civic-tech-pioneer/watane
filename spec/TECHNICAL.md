@@ -13,6 +13,11 @@ subsystem is in its own `TECHNICAL.md`, and only there.
 - **TC-5** The app is Tauri 2. The host also runs with no app.
 - **TC-6** No function needs a server that a participant must trust.
 - **TC-7** macOS (aarch64) first, Linux (x86_64) second.
+- **TC-8** Parts should talk in the component model's own forms (functions, and async functions,
+  `future` and `stream` where the WASI version in use has them), and watane should add a mechanism
+  of its own only where those forms cannot carry what a requirement needs, naming that requirement:
+  a mechanism of its own is code that only watane maintains and that every maker learns beside the
+  standard one.
 
 ## 2. Subsystems
 
@@ -198,8 +203,6 @@ accounts, the tools, the requests, the consents and the errors are in
   the same function in each granted subscriber, in local-name order, as a
   nested call, and returns the concatenation of their lists. A subscriber
   that fails is left out and logged; its writes and events are dropped.
-  The chain's fuel and time stay shared, so an answer that spends them
-  fails the collector too.
   The collector never learns who answered, as an emitter never learns its
   subscribers. A collect link is an edge from the collector to the
   subscriber, so a subscriber of a collect cannot also call its collector
@@ -247,7 +250,7 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 
 | Boundary | Protects | How |
 |---|---|---|
-| Sandbox | The device and the host from a logic part | Wasmtime; fuel, memory and time limits for each call |
+| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each call |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
 | Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `https-stream` (host 19.4) checks HTTPS and the exact granted hostname; `wasi:http` is refused at `Mod::read` |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
@@ -407,7 +410,7 @@ Each one closes a gap of the old specification. Veto any of them.
 | W31 | A link names a channel by key and a **location**: a URI, read by the resolver of its scheme (`dist` 4.2). `http` and `https` are the only resolvers now; a node resolver comes with `PEERS.md` stage D3, and others (a purl, a content address) when a step needs them. A link whose scheme has no resolver here still parses: the listing stays live, and a read from it fails with the scheme named. So a later scheme never breaks an older reader's view of an index. |
 | W32 | `net` is off until the participant turns it on. No relay, DHT, bootstrap host or public peer is on by default; each is one choice, named in its consent. A personal node serves strangers nothing in step 8. (step 8) |
 | W33 | A replica holds no participant key: `log` and `dist` open a home with no identity, which can read, verify and store but never sign. Own machines are bound by a device list that the anchor's node key signs, never by a public statement. (step 8) |
-| W34 | **Collect** (step 9): an own-package import whose function returns `list<T>` asks every granted subscriber and returns their answers concatenated, in local-name order; a function with no result stays an event; any other result is refused. It reuses the subscription link and the `Subscribe` grant: no new grant kind, no new file, no new host interface. A collect link is a cycle edge from collector to subscriber; event links stay no edges. A failing subscriber is skipped, not fatal, except when it spends the chain's shared fuel or time; the collector does not learn who answered. Answers carry no source: a collector that must address one answerer later says so in the answer type (for example a command id), and reaches it with an event. |
+| W34 | **Collect** (step 9): an own-package import whose function returns `list<T>` asks every granted subscriber and returns their answers concatenated, in local-name order; a function with no result stays an event; any other result is refused. It reuses the subscription link and the `Subscribe` grant: no new grant kind, no new file, no new host interface. A collect link is a cycle edge from collector to subscriber; event links stay no edges. A failing subscriber is skipped, not fatal; the collector does not learn who answered. Answers carry no source: a collector that must address one answerer later says so in the answer type (for example a command id), and reaches it with an event. |
 | W35 | **Management interface** (step 10): the host offers the management of mods through `watane:host/manage`; importing it is the grant `Manage`, the fifth kind, shown in the plan like any other. What a manager may do follows the direction of authority. It reads (the installed mods, their grants, links and origins) and reduces (disable, withdraw a grant, close a page) directly, because a hostile manager can then only make things do less. It asks for each addition (install, update, give a grant, pick a provider) and for a removal that deletes data; the request goes to the consent view, which decides it as if the participant had started it (F-AGENT-4). A world importing both `manage` and `identity-sign` is refused by pkg; it never signs, answers a consent or reaches the identity. The app's own manager is a native view on the same functions. Designed in S73: the WIT and the effects in host 6.4 and 6.10, the grant in pkg 4.5 and 5.1, the consent words and requests in app 17. |
 | W36 | **Main mod**: at start the app opens the main mod, else its manager (F-APP-1, F-APP-7). The choice is the participant's and lives in the app's part of the home; the host knows nothing of it. A mod proposes itself with `main = true` in `mod.toml` (pkg 4.2), and only a mod with a page may; the app takes the proposal at install when no main mod is set. A shell is a mod like any other: there is no application level above mods. |
 | W38 | **The agent layer** (step 11; agentic-harness TECHNICAL, N3 accepted 2026-11-20): mods run agent sessions on the participant's own Claude or ChatGPT plan. It is a layer of mods on the host: the kernel `mods:agent` and the two providers `mods:claude-code` (unchecked, and checked by a judge) live in their own repositories. watane gives them the host interfaces of host 19 (streams, the launch of `claude`, HTTPS streams with accounts, agent tools, requests and timers, consents, errors), the two grants `ClaudeCode` and `ClaudeCodeShell` of pkg 5.1, the app's accounts and consents of app 19, and dev's fakes of dev 18 (the binary `fake-claude`, the test server `ScriptedResponses` with its judge origin). Consents (workspace, account `openai`, toolset) are kept by the host with the grants, per origin client, and withdrawn like grants. The host reaches tokens, keys and the `claude` path only through the in-process trait `AccountSource` that the app implements; with no app, or no entry, it fails `no-app` or `no-account`. watane holds no key and runs no service. |
@@ -445,6 +448,7 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 - F-INST-12, F-INST-13, F-INST-16: designed in S403 (`pkg` 4.2 and 7, `host` 4.2 and 4.3, `app` 6.2 and 9.4.1); S404 builds them.
 - F-INST-14: not designed yet (update settings and auditor statements); F-INST-15: startup check designed in `app` 9.5 and `dist` 4.1.1, built in S405.
 - F-CONF-1 to F-CONF-5: designed in S403 (`log` 4.4, `host` 12.1, `app` 9.4.1, `dist` 4.1.1; design rationale in `spec/design/S403.md`); S405 builds them. Local entries are reserved in version 1 and built later.
+- F-RUN-16: not designed yet; the async design document designs it. Placement decided by the human (2026-12-08): a library that each workflow mod links, keeping its journal in that mod's own state and resuming through its timers, with one shared interface that every durable workflow offers. A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
 - F-LOOK-1 and F-LOOK-4 for the app are designed (`app/TECHNICAL.md` 5.3.1 and 5.2). Not designed yet: the menu of stage I beyond its tokens, and mod windows.
 
 Steps 1 to 3 are designed in the documents of the subsystems: the builder
@@ -556,3 +560,11 @@ app stage I (`app/TECHNICAL.md` 5.3, 5.4), with the `main` key in
 `../colos` holds the prototypes. They are reference, not a base: code is
 written new here, against these specifications. Each subsystem names the
 prototypes that taught the most.
+
+## 11. Open
+
+- O-2 Which of watane's own mechanisms give way to the component model's async forms under TC-8:
+  host streams (host 19.2), durable requests and timers (host 19.6), the rule that a stream's
+  effects commit with the call, and system-one's start, poll and expiry. Options: per mechanism,
+  move, keep with its requirement named, or move into an optional library. Owner: the async design
+  document (to be written), with its Door C and H points for the human.
