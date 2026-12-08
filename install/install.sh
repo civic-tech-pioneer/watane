@@ -16,7 +16,7 @@ DEFAULT_RELEASE="@RELEASE@"
 NL='
 '
 TARGET=aarch64-apple-darwin
-RELS="bin/watane bin/watane-dev bin/watane-node share/watane-dev/vendor share/watane/install.sh share/watane/VERSION Applications/watane.app"
+RELS="bin/watane bin/watane-dev bin/watane-node bin/watane-fetch share/watane-dev/vendor share/watane/install.sh share/watane/VERSION Applications/watane.app"
 
 TMP=""
 SWAP_ACTIVE=0

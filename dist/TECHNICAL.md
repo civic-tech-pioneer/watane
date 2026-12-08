@@ -1203,8 +1203,24 @@ The helper acquires the store lock once per call, online or offline. A
 second call that finds that store locked exits immediately with `Locked`
 and leaves it unchanged. The caller can retry after the first exits or
 choose a separate cache root. It never removes another process's lock.
-Slice 1 owns the exact argv, output, exit codes and layout within this
-store and fixes them here before implementing the helper.
+The executable accepts `--cache <directory> --reference <ReleaseRef> --link
+<Link> --entry <lowercase-hex-id> --package <lowercase-hex-id>` and optionally
+`--offline` or `--require-live`, in any order. Each valued flag occurs once.
+The cache root is caller selected and must be separate from the participant
+home; the helper opens `<cache>/dist` and `<cache>/log` with `open_keyless`.
+Packages are under `<cache>/dist/packages/<package-id>`, and the usual dist
+lock and verified log layout apply. On success stdout is one JSON object with
+`reference`, `entry`, `package`, absolute or caller-relative `path`, `head`
+(sequence or null), `freshness` (`current`, `cached`, `offline`), and
+`provider_hints` (eligible live `list`/`include` links in the verified channel
+for the release's direct provider grants). `--require-live` refuses all fallback
+and requests the package from the specified site even when it is cached; it
+conflicts with `--offline`. `--version` prints the helper version and exits.
+Exit 0 means verified; exit 2 means invalid argv, exit 3 means fetch or
+verification failed, and exit 4 means locked. Errors go to stderr, with no
+output path on failure. `--offline` never invokes a network read. The supplied
+link must match the pinned publisher and any link slug must match the reference.
+The entry and package pins are checked before the package is exposed.
 
 ### 5.8 Updates and withdrawals as the follower sees them
 

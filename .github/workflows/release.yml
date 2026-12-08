@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os, re, tomllib
-          paths = ['host/Cargo.toml', 'dev/Cargo.toml', 'node/Cargo.toml', 'app/Cargo.toml']
+          paths = ['host/Cargo.toml', 'dev/Cargo.toml', 'node/Cargo.toml', 'dist/Cargo.toml', 'app/Cargo.toml']
           versions = [tomllib.loads(open(path).read())['package']['version'] for path in paths]
           versions.append(json.load(open('app/tauri.conf.json'))['version'])
           tag_run = os.environ['GITHUB_REF'].startswith('refs/tags/')
@@ -53,7 +53,7 @@ jobs:
           rustc --version
           cargo --version
       - name: Build programs
-        run: MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-dev -p watane-node
+        run: MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-dev -p watane-node -p watane-dist
       - name: Install pinned Tauri CLI
         run: cargo install tauri-cli --version '=2.12.4' --locked
       - name: Bundle app
@@ -87,7 +87,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Build programs
-        run: cargo build --release --locked -p watane-host -p watane-dev -p watane-node
+        run: cargo build --release --locked -p watane-host -p watane-dev -p watane-node -p watane-dist
       - name: Package Linux archive
         shell: bash
         run: |

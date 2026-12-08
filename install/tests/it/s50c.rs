@@ -24,13 +24,13 @@ fn ac1_resolved_folders_guard_receipt_removals() {
             );
         }
         let lines: Vec<&str> = receipt.lines().collect();
-        assert_eq!(lines.len(), 14, "{receipt}");
+        assert_eq!(lines.len(), 15, "{receipt}");
         assert!(
-            lines[3..10].iter().all(|l| l.starts_with("path ")),
+            lines[3..11].iter().all(|l| l.starts_with("path ")),
             "{receipt}"
         );
         assert!(
-            lines[10..].iter().all(|l| l.starts_with("resolved ")),
+            lines[11..].iter().all(|l| l.starts_with("resolved ")),
             "{receipt}"
         );
         if recorded {
@@ -69,7 +69,7 @@ fn ac1_resolved_folders_guard_receipt_removals() {
                 out.stderr
                     .matches("not to an unrecorded path as at install")
                     .count(),
-                8
+                9
             );
         }
     }
