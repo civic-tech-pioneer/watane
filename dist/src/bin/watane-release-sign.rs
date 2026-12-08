@@ -736,7 +736,7 @@ mod tests {
     }
     #[test]
     fn bounded_json_refuses_bad_status_and_oversize() {
-        fn response(status: u16, body: Vec<u8>) -> ureq::http::Response<ureq::Body> {
+        fn refusal(status: u16, body: Vec<u8>) {
             let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
             let url = format!("http://{}/", server.server_addr());
             let worker = std::thread::spawn(move || {
@@ -752,12 +752,12 @@ mod tests {
                     .build(),
             );
             let response = agent.get(&url).call().unwrap();
+            bounded_json(response).unwrap_err();
             worker.join().unwrap();
-            response
         }
-        bounded_json(response(404, b"{}".to_vec())).unwrap_err();
-        bounded_json(response(200, vec![b'x'; 1_048_577])).unwrap_err();
-        bounded_json(response(200, b"{broken".to_vec())).unwrap_err();
+        refusal(404, b"{}".to_vec());
+        refusal(200, vec![b'x'; 1_048_577]);
+        refusal(200, b"{broken".to_vec());
     }
     #[test]
     fn seed_decoder_accepts_only_canonical_32_byte_value() {

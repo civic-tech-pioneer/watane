@@ -134,8 +134,8 @@ pub(crate) fn load_or_create_seed(home: &Path) -> std::io::Result<[u8; 32]> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
-                opts.mode(0o600);
-            }
+                opts.mode(0o600)
+            };
             let mut file = opts.open(&path)?;
             use std::io::Write;
             file.write_all(&seed)?;

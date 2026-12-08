@@ -77,8 +77,8 @@ pub(crate) fn write_config(home: &Path, config: &ControllerConfig) -> std::io::R
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
+        options.mode(0o600)
+    };
     let mut tmp = options.open(&tmp_path)?;
     use std::io::Write;
     tmp.write_all(&serde_json::to_vec(config).map_err(std::io::Error::other)?)?;
