@@ -17,7 +17,7 @@ agentic-harness part. A stage's watane slice goes first; the agentic-harness sli
 names the same interface in its sketch and fakes it until this one merges.
 
 ### S429 watane: build: maker release command and workflow (S425 build slice 4)
-Sketched 2026-12-08 ~08:40 UTC by Deputy Rock. Main line; fourth build slice of `spec/design/S425.md`. Hand out once S427 has merged (S428 merged 2026-12-08, 7c96e034). Builder Codex, reviewer Claude (rule 3: Codex builds every slice).
+Sketched 2026-12-08 ~08:40 UTC by Deputy Rock. Main line; fourth build slice of `spec/design/S425.md`. Handed out 2026-12-08 ~15:15 UTC by Deputy Scissors (S427 merged b28fd2a4, S428 7c96e034). Builder Codex, reviewer Claude (rule 3: Codex builds every slice).
 1. Without the app, `watane-dev release` dispatches the authorized workflow for an exact commit and version of a checked provider, then of its consumer; it reports the request and the public result, and resumes the same request after an interrupted deployment or tagging by exact digest (F-PUB-10, DEV-F-55, DEV-F-5).
 2. The workflow signs a consumer only once its pinned providers are public and verified; a changed package, provider or listing is refused at signing (F-PUB-10, DEV-F-55).
 3. An unauthorized caller or commit cannot reach signing; required checks bind to successful check runs on the exact commit from named GitHub apps by app id in protected controller configuration, and a plain commit status cannot satisfy them (F-PUB-10, F-AGENT-4).
