@@ -194,7 +194,7 @@ stage=$(mktemp -d) && (
 
 /// The platform pin against the running `watane-dev` (10.3.1): version, then host WIT digest.
 /// `retry` is the command and arguments that the setup block ends with.
-pub(crate) fn platform(lock: &Lock, retry: &str) -> Result<(), Problem> {
+pub(crate) fn platform(dir: &Path, lock: &Lock, retry: &str) -> Result<(), Problem> {
     let version = env!("CARGO_PKG_VERSION");
     let digest = host_wit_sha256();
     if lock.watane.version == version && lock.watane.host_wit_sha256 == digest {
@@ -215,11 +215,8 @@ pub(crate) fn platform(lock: &Lock, retry: &str) -> Result<(), Problem> {
             lock.watane.version, lock.watane.host_wit_sha256
         ),
     )
-    .at(lock_path_text(), None, None)
+    .at(lock_path(dir).to_string_lossy(), None, None)
     .fix(fix))
-}
-fn lock_path_text() -> String {
-    LOCK.to_string()
 }
 
 /// A provider after the helper verified it.
@@ -450,8 +447,11 @@ pub(crate) fn prepare(
     env: &Env,
     offline: bool,
 ) -> Result<Prepared, Problem> {
-    platform(lock, &format!("deps sync --dir {}", crate::cli::quote(dir)))
-        .map_err(|p| with_lock_file(p, dir))?;
+    platform(
+        dir,
+        lock,
+        &format!("deps sync --dir {}", crate::cli::quote(dir)),
+    )?;
     if offline {
         let packages = env.release_inputs().join("dist/packages");
         for record in &lock.providers {
@@ -514,19 +514,6 @@ pub(crate) fn prepare(
             .collect(),
     })
 }
-// The platform problem names the lock file by its path in the project.
-fn with_lock_file(mut problem: Problem, dir: &Path) -> Problem {
-    if problem.code == Code::EnvDepsPlatform && problem.file.as_deref() == Some(LOCK) {
-        problem.file = Some(lock_path(dir).to_string_lossy().into_owned());
-    }
-    problem
-}
-
-/// The check of the platform pin alone, for a command that has not read the providers yet.
-pub(crate) fn check_platform(dir: &Path, lock: &Lock, retry: &str) -> Result<(), Problem> {
-    platform(lock, retry).map_err(|p| with_lock_file(p, dir))
-}
-
 /// A stage that is held (file lock) until it is dropped.
 #[derive(Debug)]
 pub(crate) struct Staged {
@@ -816,7 +803,7 @@ pub(crate) fn managed(dir: &Path, retry: &str) -> Result<Option<Staged>, Problem
     let Some(lock) = read_lock(dir)? else {
         return Ok(None);
     };
-    check_platform(dir, &lock, retry)?;
+    platform(dir, &lock, retry)?;
     let env = Env::from_process()?;
     let prepared = prepare(dir, &lock, &env, true)?;
     stage(dir, &lock, &prepared, &env).map(Some)

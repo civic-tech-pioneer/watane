@@ -359,6 +359,10 @@ fn ac2_platform_pin_is_checked_before_any_helper_call() {
         let (status, v) = p.run(&args, Some(&missing));
         assert_eq!(status, 3, "{v}");
         assert_eq!(code(&v), "env.deps_platform");
+        assert_eq!(
+            v["errors"][0]["file"],
+            p.dir.join("watane.lock").to_str().unwrap()
+        );
         let message = v["errors"][0]["message"].as_str().unwrap();
         assert!(
             message.contains(&format!("watane-dev {}", env!("CARGO_PKG_VERSION"))),
