@@ -499,11 +499,13 @@ fn run() -> Result<(), String> {
 }
 
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
-    if s.len() % 2 != 0 {
+    if !s.len().is_multiple_of(2) {
         return None;
     }
     s.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| {
             let nibble = |b| match b {
                 b'0'..=b'9' => Some(b - b'0'),
@@ -557,11 +559,11 @@ mod tests {
             verified_artifact_package(&archive_path, &digest).unwrap(),
             b"example package bytes"
         );
-        assert!(verified_artifact_package(&archive_path, "sha256:wrong").is_err());
+        verified_artifact_package(&archive_path, "sha256:wrong").unwrap_err();
         let mut changed = archive;
         *changed.last_mut().unwrap() ^= 1;
         std::fs::write(&archive_path, changed).unwrap();
-        assert!(verified_artifact_package(&archive_path, &digest).is_err());
+        verified_artifact_package(&archive_path, &digest).unwrap_err();
     }
 
     #[test]
@@ -581,16 +583,14 @@ mod tests {
             mode: watane_dist::WriterMode::Unattended,
             pending: None,
         };
-        assert!(
-            check_authenticated_state(
-                "owner/controller",
-                "refs/heads/state",
-                "expected",
-                "different",
-                &state
-            )
-            .is_err()
-        );
+        check_authenticated_state(
+            "owner/controller",
+            "refs/heads/state",
+            "expected",
+            "different",
+            &state,
+        )
+        .unwrap_err();
     }
     #[test]
     fn workflow_ref_must_name_controller_default_branch() {
@@ -630,10 +630,10 @@ mod tests {
             mode: watane_dist::WriterMode::Unattended,
             pending: None,
         };
-        assert!(check_state_unchanged("tip-one", &state, "tip-two", &state).is_err());
+        check_state_unchanged("tip-one", &state, "tip-two", &state).unwrap_err();
         let mut changed = state.clone();
         changed.revision += 1;
-        assert!(check_state_unchanged("tip-one", &state, "tip-one", &changed).is_err());
-        assert!(check_state_unchanged("tip-one", &state, "tip-one", &state).is_ok());
+        check_state_unchanged("tip-one", &state, "tip-one", &changed).unwrap_err();
+        check_state_unchanged("tip-one", &state, "tip-one", &state).unwrap();
     }
 }
