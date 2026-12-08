@@ -1040,4 +1040,37 @@ mod tests {
         );
         assert_eq!(state, before);
     }
+
+    #[test]
+    fn app_slot_excludes_concurrent_ci_reservation() {
+        let mut state = enrolled();
+        state.pause(&context(42)).unwrap();
+        state
+            .take_app_slot(&context(42), "device".into(), 1)
+            .unwrap();
+        let reservation = PendingRelease {
+            request_id: "request".into(),
+            source_repo: "owner/source".into(),
+            source_commit: "a".repeat(40),
+            mod_path: "mod".into(),
+            artifact_id: "17".into(),
+            run_id: 18,
+            run_attempt: 1,
+            artifact_digest: format!("sha256:{}", "a".repeat(64)),
+            package_digest: "b".repeat(64),
+            body_hex: "010203".into(),
+            seq: 0,
+            prev: None,
+            time: 12,
+            site: state.site.clone(),
+            signed_entry_hex: None,
+        };
+        assert!(matches!(
+            state.reserve(reservation, &|_| Ok(())),
+            Err(WriterStateError::Invalid(
+                "writer is not free for a release"
+            ))
+        ));
+        assert!(state.pending.is_none());
+    }
 }
