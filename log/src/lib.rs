@@ -165,14 +165,15 @@ pub fn encode_reserved_release(
     if body.len() > MAX_BODY {
         return Err(Error::BodyTooLarge(body.len()));
     }
+    if head.is_some_and(|head| head.seq >= MAX_SEQ) {
+        return Err(Error::ChannelFull);
+    }
     let key = SigningKey::from_bytes(seed);
     if key.verifying_key().as_bytes() != expected.as_bytes()
         || seq > MAX_SEQ
         || time > MAX_SEQ
         || match head {
-            Some(head) => {
-                seq != head.seq.checked_add(1).ok_or(Error::ChannelFull)? || prev != Some(head.id)
-            }
+            Some(head) => seq != head.seq + 1 || prev != Some(head.id),
             None => seq != 0 || prev.is_some(),
         }
     {
