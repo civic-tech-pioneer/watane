@@ -2,7 +2,9 @@
 //! Re-exports only; no logic.
 
 mod add;
-pub use add::{add_provider, provider_copy_version};
+pub use add::{add_provider, provider_copy_version, wit_package_name};
+mod inputs;
+pub use inputs::materialize_inputs;
 mod component;
 mod deps;
 mod folder;

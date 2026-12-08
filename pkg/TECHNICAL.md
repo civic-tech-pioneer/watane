@@ -22,7 +22,8 @@ pkg/
   src/grant.rs      Grant, Provider, Requirement                     (section 5)
   src/meta.rs       mod.toml                                         (section 4.2)
   src/deps.rs       Deps, deps.json                                  (section 4.3)
-  src/add.rs        add_provider, provider_copy_version              (section 4.8)
+  src/add.rs        add_provider, provider_copy_version, wit_package_name              (section 4.8)
+  src/inputs.rs     materialize_inputs                               (section 4.8.1)
   src/world.rs      WIT reading, World, classification               (sections 4.4, 4.5)
   src/folder.rs     Mod, Mod::read, Violation, Rule, ModError        (sections 4.6, 4.7)
   src/component.rs  Mod::check_component                             (section 4.9)
@@ -453,21 +454,50 @@ parsed by `wit-parser` as in step 1 (depth-checked, panic-guarded), never from a
 comment or a nested package cannot change it. It is `None` when the folder is absent, does not
 parse, or declares another package than `mods:<slug>`. It does not read the consumer's world, so
 it works when a stale copy makes `Mod::read` fail (dev 9.7.1 step 2, `publish.provider_version`).
+`wit_package_name(dir, relative)` is the same parse for any folder: `Some("<namespace>:<name>")` of
+the package its top-level `.wit` files declare, `None` when the folder is absent, a link, or does
+not parse. dev decides with it whether a `wit/deps/<E>` is a generated mod slot (dev 10.3.1).
 
 #### 4.8.1 Materialized release inputs (S425)
 
 Realises: F-BUILD-5.
 
-Dev passes a staging directory with `deps.json` and `wit/deps/` in the
-layout of 4.1 to pkg. Pkg obtains each provider's WIT package from its
-verified mod folder using the 4.7 and 4.8 path and parse rules. It checks
-embedded mod dependency snapshots against the verified selected WIT,
-checks the staged world against the distribution's host WIT, and refuses
-conflicting bytes in one WIT slot. Dist establishes the verification of
-provider artifacts. Pkg owns parsing, validation and packing the staged
-folder. The dev lock is a maker file. Packages carry the materialized WIT
-and `deps.json` so the wire format, release body and installed-reader
-contract remain as in sections 6 and 7.
+Dev passes pkg a staging directory: a copy of the maker's mod without generated inputs (no
+`deps.json`, no `wit/deps/` of selected providers), and the verified provider folders. Pkg obtains
+each provider's WIT package from its verified mod folder using the 4.7 and 4.8 path and parse
+rules, checks embedded mod dependency snapshots against the verified selected WIT, and refuses
+conflicting bytes in one WIT slot. The check of the staged world against the distribution's host
+WIT is the one `Mod::read` and `pack` make on the finished stage. Dist establishes the
+verification of provider artifacts. Pkg owns parsing, validation and packing the staged folder.
+The dev lock is a maker file. Packages carry the materialized WIT and `deps.json` so the wire
+format, release body and installed-reader contract remain as in sections 6 and 7.
+
+```rust
+pub fn materialize_inputs(stage: &Path, direct: &[(&Mod, PublisherKey)],
+                          closure: &[&Mod], host_wit: &str) -> Result<(), ModError>
+```
+
+`closure` is every selected provider, the direct ones included, each read from its verified
+unpacked package folder; `direct` entries are also in `closure` (one that is not: rule `provider`,
+file `deps.json`). `stage` is a copy of the maker's mod without generated inputs. The function
+does not read the stage's world. Every read and write goes through the no-follow handles of 6.4,
+and the `.wit` and path rules of 4.7 and 4.8 apply to providers and stage alike. All checks run
+before the first write; a refusal leaves the stage unchanged. Rule `provider` unless stated:
+
+1. More than 32 packages in `closure`: rule `limit`, file `wit/deps`.
+2. The `deps.json` of the selected providers, among themselves, has a dependency cycle: message
+   names it as `a -> b -> a` (file `deps.json`).
+3. For each entry `E` of a provider's own `wit/deps/` (as in 4.8): `watane-host` must be the one
+   file `host.wit` equal to `host_wit`; a mod package `mods:E` must be a selected provider
+   whose top-level `.wit` files equal the snapshot, and one that is not selected is refused with
+   a message naming `E` as missing from the selected providers; any other (non-mod) entry is kept
+   as its bytes. A difference is refused at `wit/deps/E`.
+4. The slots to write are `wit/deps/<slug>` (the top-level `.wit` files of each selected provider),
+   `wit/deps/watane-host/host.wit` (`host_wit`) and each non-mod snapshot. Two different byte sets
+   for one slot, between providers or against a slot the stage already holds, are refused at
+   `wit/deps/<slot>`; equal bytes in the stage are kept as they are.
+5. Then the missing slots are written, and `deps.json` is replaced by one naming each `direct`
+   provider with its publisher key (4.3); the stage's own `deps.json` is not read.
 
 ### 4.9 `Mod::check_component`
 
@@ -916,7 +946,9 @@ impl Deps {
     pub fn iter(&self) -> impl Iterator<Item = (&Slug, Option<&PublisherKey>)>;
 }
 pub fn add_provider(dir: &Path, provider: &Mod, publisher: Option<PublisherKey>) -> Result<(), ModError>;
+pub fn materialize_inputs(stage: &Path, direct: &[(&Mod, PublisherKey)], closure: &[&Mod], host_wit: &str) -> Result<(), ModError>; // 4.8.1
 pub fn provider_copy_version(dir: &Path, slug: &Slug) -> Option<Version>;   // 4.8
+pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String>;       // 4.8
 
 #[derive(Debug, thiserror::Error)]
 pub enum ModError {
@@ -1151,7 +1183,7 @@ when step 4 starts.
 | `Slug`, `Version`, `InterfaceName`, `HttpHost`, `PublisherKey`, `PackageId`, `ReleaseRef`, `NameError`, `compatible` | all |
 | `Mod` (read, check_component, accessors), `World`, `Violation`, `Rule`, `ModError` | host, dev |
 | `Grant`, `Provider`, `Requirement` (one shape and one JSON form everywhere; step 11: `ClaudeCode`, `ClaudeCodeShell`) | host, app (through host), dev |
-| `Deps`, `add_provider`, `provider_copy_version` | dev |
+| `Deps`, `add_provider`, `provider_copy_version`, `wit_package_name`, `materialize_inputs` (4.8.1) | dev |
 | `pack`, `Package`, `PackageError`, `MAX_PACKAGE_BYTES` | host, dev, dist |
 | `Release`, `RELEASE_KIND`, `MAX_RELEASE_BYTES`, `ReleaseError` | dist, host |
 | the classification rows of 4.5 for the interfaces of host 19.1 (step 11), through `World` and `Mod::grants` | host (links the interfaces that a world imports and exports), dev (`check`, templates) |

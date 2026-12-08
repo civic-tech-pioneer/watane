@@ -31,6 +31,7 @@ dev/
   src/contract.rs       the contract test file; run it on the host Harness
   src/json_eq.rs        equality of two JSON values for tests
   src/deps.rs           `add <mod folder>`; .watane-dev.json; local and released providers in order
+  src/pins.rs           `watane.lock`, the keyless helper, the stage of a managed project, `deps sync` (10.3.1)
   src/build_on.rs       step 5: `new --from`, `add --release`, released providers in the cache (10.1)
   src/share.rs          step 6: git and gh child processes; `publish --push`; the fork of `new --from` (10.4)
   src/api.rs            the local API client; find a running host
@@ -169,10 +170,10 @@ watane-dev [--json] [--dir <path>] <command>
   search [<text>...] [--publisher <key>] [--interface <name>] [--home <path>]   (step 4)
   new [<slug>] --from <link> [--home <path>]                (step 5)
   add --release <link or release> [--home <path>]           (step 5)
-  deps init [--offline] [--provider <ReleaseRef> <channel-link>]...  (S425)
   deps sync [--offline]                                              (S425)
-  deps update <ReleaseRef> [--channel <link>] [--offline]            (S425)
-  deps update --watane <version> [--offline]                        (S425)
+  deps init [--offline] [--provider <ReleaseRef> <channel-link>]...  (S425; not built yet)
+  deps update <ReleaseRef> [--channel <link>] [--offline]            (S425; not built yet)
+  deps update --watane <version> [--offline]                        (S425; S427-3)
   publish --push [--owner <account>] [--no-source] [--home <path>] [--wait <seconds>]  (step 6)
   release [--resume <request-id>]                                   (S425)
 ```
@@ -286,11 +287,11 @@ The exit status is the class of the first error; 0 when there is none.
 | `publish.provider_version` | 1 | 9.7.1: a user of a local provider in the publish order names, in `wit/deps/<slug>/`, another version than the provider folder holds | `<user slug> depends on <slug> <deps version>, and the folder <absolute provider folder> holds <slug> <folder version>` | `Run: watane-dev add <provider folder> --dir <user folder>, then run: <rerun>` |
 | `usage.no_source` | 2 | `new --from` of a release whose package holds no source (step 5) | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
 | `mod.release_provider_missing` | 1 | a provider named with a publisher in legacy `deps.json` (10.1) has no cached package, or a locked provider package or its evidence is absent from the cache (10.3.1) | `the provider <ReleaseRef> is not in the cache of watane-dev` | With `watane.lock`: `Run: watane-dev deps sync --dir <canonical mod folder>`. For the legacy flow in 10.1: `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
-| `deps.lock_invalid` | 1 | bad lock, conflicting graph or unresolved WIT import | `cannot use <path>: <cause>` | correct the named pin or import and retry `deps init` or `deps update` |
-| `env.deps_platform` | 3 | the running dev version or actual host WIT does not match the applicable pin | `watane-dev <actual-version> supplies host WIT sha256 <actual-digest>, expected watane-dev <required-version> with host WIT sha256 <required-digest>` (omit both digest clauses if no digest has been pinned yet) | give the runnable setup and retry command of 10.3.1 for the platform and required version |
+| `deps.lock_invalid` | 1 | bad lock, a locked graph that disagrees with the verified packages or with the maker's world, or an unresolved WIT import (10.3.1) | `cannot use <path>: <cause>`; the cause names the field or the pin | `Correct the named pin in watane.lock (or restore it from version control), then run the command again` |
+| `env.deps_platform` | 3 | the running dev version or actual host WIT does not match the applicable pin, or the helper `watane-fetch` is missing (3) | `watane-dev <actual-version> supplies host WIT sha256 <actual-digest>, expected watane-dev <required-version> with host WIT sha256 <required-digest>` (omit both digest clauses if no digest has been pinned yet) | give the runnable setup and retry command of 10.3.1 for the platform and required version |
 | `env.deps_cache_locked` | 3 | helper returns `Locked` (dist 5.7.1) | `the release-input cache at <path> is locked` | retry after its owner exits, or use a separate cache root |
-| `deps.unavailable` | 3 | a requested online channel or package cannot be read and no verified cache can satisfy it | `cannot read provider <ReleaseRef>: <cause>` | restore the site or populate the verified cache and retry |
-| `deps.verification_refused` | 4 | helper rejects signature, identity, release, withdrawal, fork or package evidence | `cannot verify provider <ReleaseRef>: <cause>` | verify the source or explicitly select a usable published release |
+| `deps.unavailable` | 3 | a requested online channel or package cannot be read and no verified cache can satisfy it; not produced yet: the helper does not tell unreachable from invalid, so its exit 3 is `deps.verification_refused` (10.3.1) | `cannot read provider <ReleaseRef>: <cause>` | restore the site or populate the verified cache and retry |
+| `deps.verification_refused` | 4 | helper exits 3: it rejects signature, identity, release, withdrawal, fork or package evidence, or cannot read the channel; or the package bytes it returns do not have the locked package id | `cannot verify provider <ReleaseRef>: <cause>` (the helper's stderr) | verify the source or explicitly select a usable published release |
 | `release.target` | 1 | invalid or missing local controller or source selection | `cannot release <mod>: invalid <field>: <cause>` | select the configured controller or a valid source revision |
 | `release.denied` | 4 | controller refused dispatch or release | `release request <request-id> was refused: <cause>` (use `release request was refused: <cause>` without an id) | correct the reported cause before retrying |
 | `release.incomplete` | 4 | run or public read-back stopped with a resumable request | `release request <request-id> stopped at <stage>: <cause>` | `Run: watane-dev release --resume <request-id> --dir <canonical mod folder>` |
@@ -687,6 +688,19 @@ changes and added, removed or changed transitive pins for a successful
 init or update. Sync gives `changes: null`. Failure before a usable plan
 gives a null `result`.
 
+`deps update --watane <version>` (S427-3) gives `changes` as
+`{"watane": {"changed": bool, "old": {"version", "host_wit_sha256", "wit"}, "new": {"version",
+"host_wit_sha256", "declarations"}, "declarations": null | {"added": [name], "removed": [name],
+"changed": [{"name", "old", "new"}]}}}`. `old.wit` is `present` when the verified old host WIT
+is in the cache, else `absent`. `declarations` is the sorted line-level diff of the interface
+and function declarations (`interface <i>`, `<i>.<function>`, `<i>.<kind> <name>`) when `wit` is
+`present` and the pin moved. With `wit` `absent` it is null and `new.declarations` lists every
+declaration name of the new host WIT, sorted; otherwise `new.declarations` is null.
+`channels` is `[]` and `providers` the lock's. `changed` is false (no write) when the lock
+already holds the running version and digest. After a success its `next` is `Run: watane-dev deps
+sync --dir <dir> --json, then run: watane-dev test --json --dir <dir>`, since a fresh machine has
+an empty provider cache.
+
 **release**
 
 `result` holds `request_id`, `run_url`, `release`, `package`, `link` and
@@ -728,6 +742,7 @@ folder, so a test of those starts the program.
 | `WATANE_DEV_UNIT_SECONDS` | the time limit of one unit test binary | 60 |
 | `WATANE_DEV_PUBLISH_TIMING` | test diagnostics: after an accepted publish POST, write phase durations here on a best-effort basis without changing the outcome. `preflight+test` includes the release-list GET; `fake-host` labels the phase even for a real host | unset: write nothing |
 | `WATANE_BIN` | the program `watane` | 9.1 |
+| `WATANE_FETCH` | the keyless helper `watane-fetch` for `watane.lock` projects (10.3.1); set and missing is `env.deps_platform` | `watane-fetch` beside the running `watane-dev`; no `PATH` search |
 | `WATANE_HOME` | the home of the participant | read through `watane_host::default_home()` |
 | `PATH` | where dev finds `git` and `gh` for `publish --push` and `gh` for `release` | the process `PATH`. Git and gh keep the whole environment (10.4). |
 
@@ -753,6 +768,7 @@ The cache folder (dev creates and canonicalizes it):
   packages/<id>          step 5: verified released packages; <id> = PackageId::of(bytes), computed by dev
   providers/<id>/        step 5: Package::unpack of packages/<id>, for previews
   release-inputs/        keyless helper store owned by dist 5.7.1 (S425)
+  stages/<h16>/          the stage of a managed project: h16 is the first 16 hex characters of BLAKE3(canonical mod path); `stages/<h16>.lock` is held while a command uses it; `stages/<h16>.providers/<id>/` are its unpacked providers, rebuilt on every preparation (10.3.1)
   host-wit/<sha256>.wit  optional verified old host WIT for a declaration diff (S425)
   previews/<slug>-<h8>/  h8: the first 8 hex characters of BLAKE3(canonical mod path)
     home/                the preview home
@@ -771,16 +787,24 @@ The cache folder (dev creates and canonicalizes it):
   },
   "release_providers": {
     "tags": {"release": "<key>/tags@0.2.0", "package": "<64 hex>", "link": null}
+  },
+  "generated_view": {
+    "deps.json": "<64 lowercase hex>",
+    "wit/deps/watane-host/host.wit": "<64 lowercase hex>"
   }
 }
 ```
+`generated_view` is written by `deps sync` of a release-managed project (10.3.1): each file it
+wrote into the project view and the SHA-256 of its bytes, sorted by path. Dev replaces or removes a
+file there only when its bytes still hash to the record.
 
 Keys are slugs; `local_providers` values are paths relative to the mod
 folder, with `/`. `release_providers` (step 5, default `{}`) names the
 released providers of this mod and of its providers, with the package id
 of each in the cache (10.1), and the link that `add --release` was given
 (null for a ReleaseRef or a provider of a provider); `add --release` and
-`new --from` write it.
+`new --from` write it. An entry's optional `folder` is written only into a
+managed stage (10.3.1): it must be `<cache>/stages/<name>.providers/<package>/`.
 dev writes it with sorted keys, two-space indent and a final newline.
 
 ## 4. The template
@@ -802,10 +826,10 @@ After the replacement no `{{` may remain; a unit test checks this.
 |---|---|
 | `AGENTS.md` | `template/AGENTS.md` |
 | `CLAUDE.md` | one line: `@AGENTS.md` |
-| `.gitignore` | `logic.wasm` and `logic/target/` |
+| `.gitignore` | `logic.wasm`, `logic/target/` and `/.watane-dev.json` (the managed-project record never travels in a clone) |
 | `mod.toml` | `template/mod.toml` |
 | `wit/world.wit` | `template/wit/world.wit` |
-| `wit/deps/watane-host/host.wit` | `watane_host::HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it |
+| `wit/deps/watane-host/host.wit` | `watane_host::HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it in a project without `watane.lock` (in a release-managed project it is generated and git-ignored, 10.3.1) |
 | `logic/Cargo.toml` | `template/logic/Cargo.toml.tmpl` (`.tmpl` keeps cargo away from it) |
 | `logic/src/lib.rs` | `template/logic/src/lib.rs` |
 | `ui/index.html` | `template/ui/index.html` |
@@ -973,7 +997,10 @@ read is needed (host 8.4–8.5).
 with these sections in this order (section 10 joins with its slice):
 1. **This folder**: a table of the files above and who edits each.
    `wit/deps/`, `deps.json` and `.watane-dev.json` are written by
-   `watane-dev`; do not edit them.
+   `watane-dev`; do not edit them. A paragraph below it: a release-managed
+   project commits `watane.lock` and runs `watane-dev deps sync` (online
+   once, then `--offline`); the generated view of 10.3.1 is git-ignored and
+   never committed or edited; the lock is written by hand until `deps init`.
 2. **Order of work**: first `watane-dev doctor --json`; run each error's
    `fix` before going on; for `env.allowlist`, run it as given: dev finds
    the filled folder without an exported variable, including in a sandbox
@@ -1206,7 +1233,7 @@ The allowlist is the closed set of crates that a logic part may use.
 
 ### 6.3 The copy
 
-The build never runs in the mod folder. Under the lock
+The build never runs in the mod folder. A project with `watane.lock` builds in its stage (10.3.1), and this copy is taken from the stage. Under the lock
 `<cache>/build/<slug>.lock` (`File::lock`), dev deletes
 `<cache>/build/<slug>/` and copies into it only `wit/**`,
 `logic/Cargo.toml` and `logic/src/**/*.rs`. The mod's `Cargo.lock` is not
@@ -1512,7 +1539,8 @@ publisher, through the folder that `.watane-dev.json` names for its slug
 first, and returns the folders with providers before their users and `dir`
 last. A folder seen twice on one path is `mod.dependency_cycle`. Step 5:
 a provider with a publisher is the folder `<cache>/providers/<id>/` of its
-`release_providers` entry, whose ReleaseRef must equal
+`release_providers` entry, or its `folder` when that is exactly
+`<cache>/stages/<name>.providers/<id>/` (any other `folder` is refused), whose ReleaseRef must equal
 `<publisher>/<slug>@<version in wit/deps/<slug>/>`; else
 `mod.release_provider_missing`. Its own providers follow the same rule,
 and it runs no test pipeline (it is a built package). Each
@@ -1667,8 +1695,11 @@ watane app (from its link), then run: <rerun>`. When
 A home installs a release only through the app. dev reports the `installed` answer.
 Pipeline failures send no install request and retain the provider-specific
 next command and fixes of `serve`.
+A project with `watane.lock` runs all of this on its stage (10.3.1).
 
 ### 9.7 `publish` (step 3)
+
+A project with `watane.lock` runs steps 1 to 4 on its stage and packs the stage (10.3.1).
 
 1. Before validating the mod or contacting a host, read `Deps::read(dir)`. If a
    provider has no publisher, walk the local providers as 9.2 does (folders from
@@ -1929,7 +1960,7 @@ Realises: F-BUILD-5, DEV-F-56.
 JSON object of at most 128 KiB with `format` (integer `1`), `watane`,
 `direct` (the sorted set of direct `ReleaseRef` strings) and `providers`
 (records sorted by `release`). `watane` has `version` (an exact distribution
-version) and `host_wit_sha256` (64 lowercase hexadecimal characters from
+version, in semver grammar: any other text is refused when the lock is read, since a fix pastes it into a shell command) and `host_wit_sha256` (64 lowercase hexadecimal characters from
 SHA-256 of the exact host WIT bytes). Each
 provider record contains `release`, `base` (a dist channel link with no
 slug whose key equals the publisher in `release`), `entry` (`EntryId` text)
@@ -1939,7 +1970,7 @@ closure is limited to 32 packages, as in 10.1. Edges come from the verified
 packages' provider requirements. Newly discovered bases come from the
 maker's explicit link or the signed provider hints of dist 5.11.
 
-`deps init [--offline] [--provider <ReleaseRef> <channel-link>]...` verifies
+`deps init [--offline] [--provider <ReleaseRef> <channel-link>]...` (not built yet: the helper needs the entry and package pins, so it cannot discover them) verifies
 the given direct releases, resolves their closure, and writes the running
 dev version and its host WIT digest to the initial lock. It reports legacy copies to remove
 after comparing them to the staged WIT, before the maker commits the
@@ -1951,12 +1982,116 @@ materializes a replaceable project view for the existing tools. `check`,
 preparation for managed projects. `install` passes the staged files to the
 9.6 test and pack path, then requests installation and its usual app
 confirmation. Providers still need to be installed in the home as in 9.6.
-Call `watane-fetch` beside the installed `watane-dev` binary, outside the builder sandbox, with `<cache>/release-inputs/`
-as its cache root (dist 5.7.1). The helper owns that store's internal layout
+Call `watane-fetch`, outside the builder sandbox, with `<cache>/release-inputs/`
+as its cache root (dist 5.7.1). The helper is `WATANE_FETCH` when set (a missing file is `env.deps_platform`), else
+`watane-fetch` (`.exe` on Windows) beside the running executable: no `PATH` search, because the helper
+belongs to the pinned distribution. A missing one is `env.deps_platform` naming the path looked at. The helper owns that store's internal layout
 and its protocol. Map a busy store to `env.deps_cache_locked` (2.2).
 The cache is separate from a participant home. An unpacked directory
 alone never satisfies a pin.
 Missing or invalid inputs stop the build and name the pin and remedy.
+
+##### What dev builds (S427)
+
+`src/pins.rs` holds the lock and the preparation. `Lock` is read by `read_lock(dir)` (`None` when
+the project has no `watane.lock`): every refusal of the format above is `deps.lock_invalid`,
+`cannot use <lock path>: <cause>`, the cause naming the field or the pin. Beyond the format:
+`format` is `1`; `direct` and `providers` are strictly sorted by the `Display` text of the
+release; every `direct` has a record; two records never share a slug; at most 32 records; `base`
+is `watane:<key>@<location>` with the key of its release's publisher and no `#slug`; `entry` and
+`package` are 64 lowercase hex characters. `write_lock` writes it sorted, as indented JSON with a
+final newline, through a temporary file and a rename.
+
+`prepare(dir, lock, env, offline)` runs these steps, and a failure of one stops the rest:
+
+1. The platform pin, before any helper call and with a warm cache too: `watane.version` against
+   `CARGO_PKG_VERSION`, then `host_wit_sha256` against the SHA-256 of `watane_host::HOST_WIT`. Either
+   is `env.deps_platform` (2.2) with the setup block below for the required version, ending in
+   the command that was run.
+2. Offline only: a locked package absent from `<cache>/release-inputs/dist/packages/<package id>` is
+   `mod.release_provider_missing` for the first such record, without a helper call.
+3. For each record in order, one helper call with `--cache <cache>/release-inputs`, the record's
+   `--reference`, `--link <base>`, `--entry`, `--package`, and `--offline` when `offline`. An
+   unpacked folder never satisfies a pin: the helper is always called. Exit 0 gives the JSON of dist
+   5.7.1; exit 4 is `env.deps_cache_locked`; exit 3 is `deps.verification_refused` with the helper's
+   stderr as the cause (the helper does not tell an unreachable site from an invalid input, so
+   `deps.unavailable` stays unused until dist separates them); any other exit is `internal`. Dev
+   rechecks the result: `reference`, `entry` and `package` are the pin's, and the bytes of the
+   returned `path` read as a package whose id is the locked `package`; else
+   `deps.verification_refused`. The package is stored by `build_on::store` (legacy
+   10.1 folders, never read back for a pin) and, with the stage lock held, unpacked into
+   `<cache>/stages/<h16>.providers/<id>/`; that folder is removed and recreated from the verified
+   bytes on every preparation, so an edited or planted file there never reaches a stage. Its mod
+   must have the record's slug and version.
+4. The closure is checked against the verified packages: for each provider and each provider its
+   `deps.json` names, the `<ReleaseRef>` its `wit/deps/<slug>/` declares must be a record, and that
+   record's `wit/*.wit` must equal the snapshot; a record not reachable from `direct` is refused.
+   Each refusal is `deps.lock_invalid` naming the pin.
+
+`stage(dir, lock, prepared, env)` makes `<cache>/stages/<h16>/` (3), under its lock, new on every
+run: a copy of the maker's mod (every file but `.git`, `logic/target`, `watane.lock` and
+`.watane-dev.json`; a symbolic link is `mod.symlink`) except the generated slots, which are
+never taken from the project: `deps.json`, `wit/deps/watane-host` and `wit/deps/<slug>` for each locked slug. A
+stage writes nothing in the project; it refuses (`deps.lock_invalid` naming the entry) a generated
+folder that holds a subfolder not on the way to a generated file, a link or a non-regular file. A
+`wit/deps/<E>` that equals a generated slot name ignoring ASCII case but not exactly (`Reading-List`
+for `reading-list`) is `deps.lock_invalid` naming it, in `deps sync` and in a stage, since a
+case-insensitive file system would merge the two. `deps sync` also refuses a maker folder of
+`wit/deps` whose WIT does not parse as one package; it never removes one. Every other
+project-owned `wit/deps/*` is copied. The lock file `<cache>/stages/<h16>.lock` is created when
+absent, never truncated, and a link at that path is `internal` naming it: it is never followed. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
+every locked provider, each with `folder` set to its unpacked `<h16>.providers/<id>/`, so `deps::local_order` and the preview find the verified folders) and calls
+`watane_pkg::materialize_inputs(stage, direct, closure, HOST_WIT)`. A refusal of pkg is reported as
+`mod.invalid` with its file. Last, when the stage reads as a mod, the `mods:*` interfaces its world
+calls, collects or subscribes to must be exactly `direct` by slug and version, else
+`deps.lock_invalid`.
+
+Limit: during a run, the per-stage provider folders are protected only by the stage lock against
+cooperating dev processes. A program of the same user that ignores the lock can change them while a
+build or preview reads them; spec/TECHNICAL.md section 6 does not protect against another program
+of the same user.
+
+`check`, `test`, `serve`, `install` and `publish` of a project with a `mod.toml` and a
+`watane.lock` run `prepare` with `offline: true`, then the existing command on the stage. The
+outcome then names the maker's folder: `dir` is the canonical mod folder, a relative `file` is
+joined to it and a stage path in a message, fix or `next` is replaced by it. `serve --stop` and
+the preview key use the stage path, which is the same for every run. A project with no
+`watane.lock` never calls the helper and never creates `<cache>/release-inputs/`.
+`publish --push` of a managed project is `usage.args` (it needs the maker's git folder; not built
+yet). `install` and `publish` pack the stage and keep the consent and home checks of 9.6 and 9.7.
+
+`deps sync [--offline]` runs `prepare` with the given `offline` (no `--offline` argument to the
+helper otherwise), makes the stage, and writes the project view: `deps.json` and each file of
+`wit/deps/watane-host/` and `wit/deps/<slug>/` (`<slug>` each locked slug), and records each in
+`.watane-dev.json` as `generated_view` (a sorted map of relative path to the lowercase SHA-256 hex
+of the bytes written). Dev removes or replaces in the project only what it can prove it wrote,
+never by guessing from content: before any write, for every path of the new view and every path of
+the old record, a file present is replaced or removed only when its bytes hash to the recorded
+digest or equal the bytes about to be written. Any other entry (an unrecorded or changed file, a
+subfolder, a link, a non-regular file) inside a folder the view writes is `deps.lock_invalid`
+naming `wit/deps/<E> holds <entry>`, nothing is removed, and the fix says to move it (a maker
+migrating from tracked copies removes them first). With no record (a first sync, or the record
+cleared) the same rule applies, so existing files must equal the bytes to be written. A folder is
+removed only when it is empty after the recorded files are removed. A file in no generated folder
+is never touched, including a `wit/deps/<E>` declaring `mods:<E>` that is not locked. `deps.json`
+is dev's whole file: it is replaced without comparison (in a managed project it is dev's own
+generated file; a tracked copy from before the migration is in git). A recorded path is used only when every `/`-separated part matches `[a-z0-9._-]+` and is not `.` or `..`
+(so `\`, `:`, absolute or drive paths, uppercase and non-ASCII are dropped on every OS); any other names
+nothing dev wrote and is ignored. In `deps sync` and every stage, an entry on the way to a generated path
+is refused with `deps.lock_invalid` naming it when a case-insensitive or Unicode-folding file system could
+merge it with a generated name: under `wit/` and `wit/deps/` any non-ASCII name, and a name equal to
+`deps` (under `wit/`) or to `watane-host` or a locked slug (under `wit/deps/`) only ignoring ASCII case;
+at the top, a `wit`, `deps.json` or `.gitignore` spelled with other case. `wit` and `wit/deps` must be
+spelled exactly in lowercase. An existing `deps.json` is replaced only when its bytes hash to its record in
+`.watane-dev.json` or equal the bytes to be written; any other `deps.json` (a maker's, or one edited since) is
+refused with `deps.lock_invalid` before any write. `deps.json`,
+`.watane-dev.json` and `.gitignore` are written by a temp file of the process's own name, created
+new (an existing file is never removed for it), and a rename, never through an existing link or
+hard link. A `.gitignore` dev cannot read is refused before any write, never replaced. It adds `/deps.json`, `/.watane-dev.json`, `/wit/deps/watane-host/` and `/wit/deps/<slug>/` for each written
+slot to `.gitignore` when a line is absent. Its result is 2.4's, with `changes: null` and
+`channels[].freshness` from the helper's `freshness` (`current` is `current`, `cached` is
+`unavailable`, `offline` is `offline`) and `head` from its `head`. A project with no `watane.lock`
+is `usage.args`.
 
 The running dev version must equal `watane.version`. Hash the exact host
 WIT bytes that dev will stage against `host_wit_sha256`, including when
@@ -1969,15 +2104,20 @@ staging area, generated views for repository tests are ignored. Legacy
 local `add` and the existing app-dependent forms of `add --release` and
 `new --from` continue to work on their existing inputs.
 
-`deps update <ReleaseRef> [--channel <link>] [--offline]` and
-`deps update --watane <version> [--offline]` verify the candidate inputs
+`deps update <ReleaseRef> [--channel <link>] [--offline]` (not built yet, as `deps init`) and
+`deps update --watane <version> [--offline]` (S427-3, built) verify the candidate inputs
 before committing changes. With `--offline`, provider reads use only the
 verified cache. Provider updates report old and new pins, changed WIT
 paths and declarations, grant changes and changes to the transitive closure.
 
 Run the Watane update with the chosen version of `watane-dev`. It hashes
 the WIT that binary stages and reports the old and new version and digest.
-Dev can keep the previously verified WIT in `<cache>/host-wit/<sha256>.wit`.
+A `--watane` version other than the running one is `env.deps_platform` with the setup block
+for that version ending in `deps update --watane <version> [--offline] [--json] --dir <canonical mod folder>` (as given), and
+no write. The setup block of `deps sync` ends with that command as given (`--offline`, `--json`,
+`--dir <canonical mod folder>`). `--offline` is accepted: the platform pin never reads the network.
+Dev keeps each host WIT it stages (every `prepare` and every update) at
+`<cache>/host-wit/<sha256>.wit`, through a temporary file and a rename.
 Recheck that file against the old digest before showing a declaration diff.
 When old WIT is absent or invalid, report its digest and show the new
 host declarations. This still updates the pin on a fresh machine. At the
@@ -1988,15 +2128,23 @@ old project inputs usable.
 
 ##### Platform setup and retry
 
-Use the existing pinned installer on a desktop Mac, or the Linux CLI
+Use the existing pinned installer on an Apple silicon (aarch64) Mac, or the Linux CLI
 archive of install 4.1 and 5 on a fresh CI runner. For an upgrade, choose
 `WATANE_VERSION` and run the matching block from the mod folder. The
 final command is the one lock update. For an `env.deps_platform` fix, dev
 prints the matching block with the required version assigned instead of
 reading `WATANE_VERSION`, and substitutes the original command and
-arguments at the end, using the installed binary and canonical mod path.
+arguments at the end, using the installed binary and canonical mod path
+(quoted for the shell as `next` quotes it, without Windows' verbatim
+`\\?\` prefix). The Mac block is for macOS aarch64, the Linux block for x86_64
+Linux. A release ships no archive for any other platform (install 4), so
+there the fix prints no block: `No watane <version> release archive exists
+for <os> <arch>: a release ships macOS (aarch64) and Linux (x86_64)
+archives only. Build watane-dev <version> from its tagged source for this
+machine, then run:`, a newline, and `"watane-dev" <original command and
+arguments>`.
 
-Desktop Mac:
+Desktop Mac (aarch64):
 
 ```sh
 v=${WATANE_VERSION:?set WATANE_VERSION to the version without v}
@@ -2668,6 +2816,10 @@ stop before compilation need no warmed cache. No product code changes.
 | share (step 6) | `tests/it/share.rs` asserts whole command lists on the scripted runner (15.4); here: the command lists of 10.4.1 steps 5 and 6 for a new and an existing `.git`; the `push_failed` fix from the failed index (quoting as 2.4); URL equality (trailing `/`, `.git`); `raw` from stored origin URLs (`https://github.com/o/r`, `.../r.git`, `git@github.com:o/r`, another host); the gh stderr classes (404, 401, `gh auth login`, other); stage 11: first differing path of two packages (missing, extra, different, byte order), GitHub upstream parsing, and the watane branch list ending in repo edit | unit: literal argument vectors and texts; packages built by `watane_pkg::pack` from literal folders, no git run |
 
 ### 15.2 Scenario proofs (`tests/` unless qualified)
+
+S427 proofs (`pins::` in `src/pins.rs` and `tests/it/pins.rs`, 10.3.1): `pins::tests::ac1_the_lock_format_is_accepted_and_each_violation_names_its_cause`; `ac2_platform_pin_is_checked_before_any_helper_call`; `ac3_cold_cache_names_the_first_missing_provider`; `ac4_warm_cache_syncs_checks_and_tests_with_no_request` (the real `watane-fetch`, offline, against a cache filled with `watane_dist`'s `fetch_exact`); `ac5_a_newer_upstream_release_never_changes_the_staged_bytes`; `ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin`; `ac7_helper_results_map_to_codes_and_the_helper_is_always_called` and `ac7_package_bytes_are_rechecked_against_the_locked_id` (fake helper scripts); `ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_project`; `ac9_problems_name_the_makers_files` and `ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent` (`fake-watane`); `pins::tests::write_lock_is_sorted_indented_json_that_reads_back`; `ac10_a_project_without_a_lock_never_calls_the_helper`; `publish_push_is_refused_for_a_managed_project`; `serve_stop_of_a_managed_project_stops_the_preview_of_its_stage`; `fix5_ac3a_...` to `fix5_ac3d_...` (the recorded view, a kept unlocked folder, case-only slot names, a hard-linked `deps.json`), `fix5_a_record_path_outside_wit_deps_is_never_removed`, `fix5_sync_never_removes_a_maker_file_named_like_its_temp_file`, `fix5_sync_never_replaces_a_gitignore_it_cannot_read`; `regress_s427_sync_never_replaces_a_deps_json_it_did_not_write`, `regress_s427_a_lock_version_with_shell_text_never_reaches_a_fix`; `fix6_ac1_...` (unit, plain record keys), `fix6_ac2_...` (non-ASCII and case variants under `wit/`).
+
+S427-3 proofs (`deps update --watane`): `update_ac1_moves_the_platform_pin_and_nothing_else`, `update_ac2_another_version_is_a_setup_block_and_no_write` and `pins::tests::update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument`, `pins::tests::update_ac3_declarations_cover_every_interface_of_the_host_wit`, `update_ac3_a_verified_old_host_wit_gives_a_declaration_diff`, `update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations`, `update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op`, `pins::tests::update_ac6_a_failed_write_leaves_the_old_lock`, `update_ac7_sync_offline_and_test_pass_after_the_update`, `update_ac2_next_syncs_the_providers_before_the_test`, `regress_s427_platform_retry_of_deps_sync_keeps_offline_and_json`.
 
 S39 cleanup proofs: `publish::ac1_default_home_and_publish_retry_paths_are_canonical`
 sets HOME through a symlink and clears WATANE_HOME, checking install, publish

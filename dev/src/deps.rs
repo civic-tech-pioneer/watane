@@ -5,7 +5,7 @@ use crate::outcome::{Code, Problem};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use watane_pkg::{Deps, Mod};
 
 #[derive(Serialize, Debug)]
@@ -24,6 +24,9 @@ pub(crate) struct Local {
     pub local_providers: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub release_providers: BTreeMap<String, crate::build_on::ReleaseProvider>,
+    /// The files `deps sync` wrote into the project view: relative path -> SHA-256 hex (10.3.1).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub generated_view: BTreeMap<String, String>,
 }
 pub(crate) fn read_config(dir: &Path) -> Result<Local, Problem> {
     let file = dir.join(".watane-dev.json");
@@ -39,7 +42,10 @@ pub fn read_local(dir: &Path) -> Result<BTreeMap<String, String>, Problem> {
 }
 pub(crate) fn write_config(dir: &Path, config: &Local) -> Result<(), Problem> {
     let text = serde_json::to_string_pretty(config).map_err(Problem::internal)?;
-    fs::write(dir.join(".watane-dev.json"), format!("{text}\n")).map_err(Problem::internal)
+    crate::pins::write_atomic(
+        &dir.join(".watane-dev.json"),
+        format!("{text}\n").as_bytes(),
+    )
 }
 fn missing(slug: &str, user: &Path) -> Problem {
     Problem::new(
@@ -72,6 +78,19 @@ fn cycle(paths: &[PathBuf], dir: &Path) -> Problem {
         format!("{} is a cycle", names.join(" -> ")),
     )
 }
+/// The package id of `folder` when it is `<cache>/stages/<h16>.providers/<id>`, the only place
+/// a managed preparation unpacks a verified pin into (TECHNICAL 10.3.1).
+pub(crate) fn stage_provider(cache: &Path, folder: &Path) -> Option<String> {
+    let rest = folder.strip_prefix(cache.join("stages")).ok()?;
+    match rest.components().collect::<Vec<_>>().as_slice() {
+        [Component::Normal(stage), Component::Normal(id)]
+            if stage.to_string_lossy().ends_with(".providers") =>
+        {
+            Some(id.to_string_lossy().into_owned())
+        }
+        _ => None,
+    }
+}
 fn visit(
     dir: &Path,
     stack: &mut Vec<PathBuf>,
@@ -103,10 +122,17 @@ fn visit(
                 .get(slug.as_str())
                 .filter(|r| r.release == release)
                 .ok_or_else(missing)?;
-            let folder = crate::env::Env::from_process()?
-                .cache
-                .join("providers")
-                .join(record.package.to_string());
+            let cache = crate::env::Env::from_process()?.cache;
+            let folder = match &record.folder {
+                // Only a stage's own unpacked copy of this package (10.3.1), never any folder.
+                Some(folder)
+                    if stage_provider(&cache, folder) == Some(record.package.to_string()) =>
+                {
+                    folder.clone()
+                }
+                Some(_) => return Err(missing()),
+                None => cache.join("providers").join(record.package.to_string()),
+            };
             let m = Mod::read(&folder).map_err(|_| missing())?;
             if m.slug() != slug || *m.version() != release.version {
                 return Err(missing());
@@ -470,6 +496,45 @@ mod tests {
                     .as_str()
                 )
             );
+        }
+    }
+    #[test]
+    fn a_release_folder_is_only_a_stage_copy_of_its_package() {
+        let t = tempfile::tempdir().unwrap();
+        let key = "yryonyebyryonyebyryonyebyryonyebyryonyebyryonyebyryo";
+        let (a, b) = (t.path().join("a"), t.path().join("b"));
+        crate::template::new_mod(&a, "a").unwrap();
+        crate::template::new_mod(&b, "b").unwrap();
+        add_local(&b, &a).unwrap();
+        fs::write(b.join("deps.json"), format!(r#"{{"mods:a":"{key}"}}"#)).unwrap();
+        let cache = t.path().join("cache");
+        let id = watane_pkg::PackageId::of(b"a").to_string();
+        let unpacked = cache.join("stages/0123456789abcdef.providers");
+        fs::create_dir_all(&unpacked).unwrap();
+        crate::template::new_mod(&unpacked.join(&id), "a").unwrap();
+        let other = watane_pkg::PackageId::of(b"other").to_string();
+        crate::template::new_mod(&unpacked.join(&other), "a").unwrap();
+        let cache = cache.canonicalize().unwrap();
+        let unpacked = cache.join("stages/0123456789abcdef.providers");
+        let order = |folder: &Path| {
+            let record = serde_json::json!({"release_providers": {"a": {
+                "release": format!("{key}/a@0.1.0"), "package": id, "link": null, "folder": folder,
+            }}});
+            fs::write(b.join(".watane-dev.json"), record.to_string()).unwrap();
+            crate::env::with_vars(&[("WATANE_DEV_CACHE", Some(cache.as_os_str()))], || {
+                local_order(&b)
+            })
+        };
+        assert_eq!(order(&unpacked.join(&id)).unwrap()[0], unpacked.join(&id));
+        for folder in [
+            a.canonicalize().unwrap(),
+            unpacked.join(&other),
+            unpacked.join(&id).join("../../../../a"),
+            cache.join("stages/0123456789abcdef/").join(&id),
+            cache.join("stages/0123456789abcdef.providers/x").join(&id),
+        ] {
+            let e = order(&folder).unwrap_err();
+            assert_eq!(e.code, Code::ModReleaseProviderMissing, "{folder:?}");
         }
     }
 }

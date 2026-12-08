@@ -90,6 +90,11 @@ pub enum Command {
         #[arg(long, help = "Home of the running watane app")]
         home: Option<PathBuf>,
     },
+    /// Fetch and verify the pinned inputs of a project with a watane.lock
+    Deps {
+        #[command(subcommand)]
+        action: DepsAction,
+    },
     /// Test the mod and serve it in a preview
     Serve {
         #[arg(long, help = "Stops the preview and deletes its data")]
@@ -122,6 +127,39 @@ pub enum Command {
         home: Option<PathBuf>,
     },
 }
+#[derive(Subcommand, Debug)]
+pub enum DepsAction {
+    /// Fetch every locked provider and write the generated project view
+    Sync {
+        #[arg(long, help = "Use only the verified cache: no request")]
+        offline: bool,
+    },
+    /// Move the platform pin of watane.lock to this watane-dev
+    Update {
+        #[arg(
+            long,
+            value_parser = version_text,
+            help = "The version of this watane-dev, without v"
+        )]
+        watane: String,
+        #[arg(long, help = "Accepted: the platform pin never reads the network")]
+        offline: bool,
+    },
+}
+fn version_text(text: &str) -> Result<String, String> {
+    if !text.is_empty()
+        && text.len() <= 64
+        && text
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b".+-".contains(&c))
+    {
+        Ok(text.into())
+    } else {
+        Err(format!(
+            "{text:?} is not a version: use letters, digits, `.`, `+` and `-`"
+        ))
+    }
+}
 fn github_account(account: &str) -> Result<String, String> {
     if (1..=39).contains(&account.len())
         && account
@@ -136,6 +174,95 @@ fn github_account(account: &str) -> Result<String, String> {
         Err(format!(
             "{account:?} is not a valid GitHub account: use 1..=39 ASCII letters or digits with single inner hyphens"
         ))
+    }
+}
+
+/// The stage of a managed project for a command that builds, or `None` (legacy or no build).
+fn managed_stage(
+    command: &Command,
+    name: &str,
+    dir: &Path,
+) -> Result<Option<(PathBuf, Option<crate::pins::Staged>)>, Problem> {
+    match command {
+        Command::Check | Command::Test { .. } | Command::Install { .. } => {}
+        Command::Serve { stop: false, .. } => {}
+        Command::Publish { push, .. } => {
+            if *push && dir.join("watane.lock").is_file() {
+                return Err(Problem::new(
+                    crate::outcome::Code::UsageArgs,
+                    "publish --push is not available for a project with a watane.lock yet",
+                )
+                .fix(format!(
+                    "Run: watane-dev publish --json --dir {}",
+                    quote(dir)
+                )));
+            }
+        }
+        Command::Serve { stop: true, .. } => {
+            // The preview of a managed project is keyed by its stage path.
+            if dir.join("mod.toml").is_file() && dir.join("watane.lock").is_file() {
+                let env = Env::from_process()?;
+                return Ok(Some((crate::pins::stage_path(&env, dir), None)));
+            }
+            return Ok(None);
+        }
+        _ => return Ok(None),
+    }
+    let retry = format!("{name} --json --dir {}", quote(dir));
+    Ok(crate::pins::managed(dir, &retry)?.map(|staged| (staged.path.clone(), Some(staged))))
+}
+
+/// The problems and the outcome of a staged run name the maker's folder, not the stage.
+fn remap(outcome: &mut Outcome, stage: &Path, maker: &Path) {
+    let from = stage.to_string_lossy().into_owned();
+    let to = maker.to_string_lossy().into_owned();
+    let text = |s: &mut String| *s = s.replace(&from, &to);
+    if outcome.dir.as_deref() == Some(stage) {
+        outcome.dir = Some(maker.to_path_buf());
+    }
+    for problem in outcome.errors.iter_mut().chain(outcome.warnings.iter_mut()) {
+        text(&mut problem.message);
+        if let Some(fix) = &mut problem.fix {
+            text(fix);
+        }
+        if let Some(file) = &mut problem.file {
+            if Path::new(file.as_str()).is_relative() {
+                *file = maker.join(&*file).to_string_lossy().into_owned();
+            } else {
+                text(file);
+            }
+        }
+    }
+    if let Some(next) = &mut outcome.next {
+        text(next);
+    }
+}
+
+fn deps_command(
+    dir: &Path,
+    next: String,
+    run: impl FnOnce() -> Result<serde_json::Value, Problem>,
+) -> Outcome {
+    let mut outcome = Outcome::new("deps", Some(dir.to_path_buf()));
+    if !dir.join("mod.toml").is_file() {
+        let problem = Problem::new(
+            crate::outcome::Code::UsageNotAMod,
+            format!("{} is not a mod folder: it has no mod.toml", dir.display()),
+        )
+        .fix("Run the command in a mod folder, or pass --dir <folder>. Create a mod with: watane-dev new <slug>");
+        outcome.next = problem.fix.clone();
+        return outcome.fail(vec![problem]);
+    }
+    match run() {
+        Ok(result) => {
+            outcome.result = Some(result);
+            outcome.next = Some(next);
+            outcome
+        }
+        Err(problem) => {
+            outcome.next = problem.fix.clone();
+            outcome.fail(vec![problem])
+        }
     }
 }
 
@@ -186,6 +313,7 @@ pub fn main_with(
                     "install" => Some("install"),
                     "publish" => Some("publish"),
                     "search" => Some("search"),
+                    "deps" => Some("deps"),
                     "help" => Some("help"),
                     _ => None,
                 })
@@ -278,6 +406,18 @@ fn fallback_rerun(cli: &Cli, cwd: Option<&Path>) -> String {
             from.as_deref()
                 .map_or_else(String::new, |f| format!(" --from {}", word(f))),
             home_of(home)
+        ),
+        Command::Deps {
+            action: DepsAction::Sync { offline },
+        } => format!(
+            "watane-dev deps sync{} --json{dir}",
+            if *offline { " --offline" } else { "" }
+        ),
+        Command::Deps {
+            action: DepsAction::Update { watane, offline },
+        } => format!(
+            "watane-dev deps update --watane {watane}{} --json{dir}",
+            if *offline { " --offline" } else { "" }
         ),
         Command::Check => format!("watane-dev check --json{dir}"),
         Command::Doctor => format!("{DOCTOR_RERUN}{dir}"),
@@ -405,6 +545,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
         Command::Install { .. } => "install",
         Command::Publish { .. } => "publish",
         Command::Search { .. } => "search",
+        Command::Deps { .. } => "deps",
     };
     let cwd = match cwd {
         Ok(p) => p,
@@ -500,8 +641,67 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
             profile_change_answer,
         ]));
     }
+    if let Command::Deps { action } = &cli.command {
+        return match action {
+            DepsAction::Sync { offline } => {
+                // The setup block of a platform failure ends with this command as given.
+                let retry = format!(
+                    "deps sync{}{} --dir {}",
+                    if *offline { " --offline" } else { "" },
+                    if cli.json { " --json" } else { "" },
+                    quote(&dir)
+                );
+                let next = format!("watane-dev test --json --dir {}", quote(&dir));
+                deps_command(&dir, next, || crate::pins::sync(&dir, *offline, &retry))
+            }
+            DepsAction::Update { watane, offline } => {
+                let retry = format!(
+                    "deps update --watane {watane}{}{} --dir {}",
+                    if *offline { " --offline" } else { "" },
+                    if cli.json { " --json" } else { "" },
+                    quote(&dir)
+                );
+                // A fresh machine has an empty provider cache: sync before the test.
+                let next = format!(
+                    "Run: watane-dev deps sync --dir {d} --json, then run: watane-dev test --json --dir {d}",
+                    d = quote(&dir)
+                );
+                deps_command(&dir, next, || {
+                    crate::pins::update_watane(&dir, watane, &retry)
+                })
+            }
+        };
+    }
+    // A project with a watane.lock builds from a stage of verified inputs (TECHNICAL 10.3.1).
+    let maker = dir.clone();
+    let staged = match managed_stage(&cli.command, name, &dir) {
+        Ok(staged) => staged,
+        Err(problem) => {
+            let mut outcome = Outcome::new(name, Some(dir.clone()));
+            outcome.next = problem.fix.clone();
+            return outcome.fail(vec![problem]);
+        }
+    };
+    let dir = staged.as_ref().map_or(dir, |(path, _)| path.clone());
+    let mut outcome = run_in_dir(cli.command, cli.json, cwd, dir, dir_given, args, name);
+    if let Some((path, _)) = &staged {
+        remap(&mut outcome, path, &maker);
+    }
+    outcome
+}
+
+fn run_in_dir(
+    command: Command,
+    json: bool,
+    cwd: PathBuf,
+    dir: PathBuf,
+    dir_given: bool,
+    args: String,
+    name: &'static str,
+) -> Outcome {
     let mut outcome = Outcome::new(name, Some(dir.clone()));
-    let result = match cli.command {
+    let result = match command {
+        Command::Deps { .. } => unreachable!("deps sync returned earlier"),
         Command::Search { .. } => unreachable!("search needs no mod folder"),
         Command::Doctor => return crate::doctor::doctor_with_args(&dir, &args),
         Command::Install { home, wait } => return install(&dir, home, wait, &args),
@@ -616,7 +816,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
     match result {
         Ok(v) => {
             if name == "serve" {
-                outcome.next = serve_next(&v, cli.json, &args);
+                outcome.next = serve_next(&v, json, &args);
             }
             outcome.result = Some(v);
             if name == "new" {
@@ -646,7 +846,7 @@ fn run_command(cli: Cli, cwd: std::io::Result<PathBuf>) -> Outcome {
             {
                 let rerun = format!("watane-dev check --json{args}");
                 outcome.next = Some(format!("Fix the errors, then run: {rerun}"));
-                if !cli.json {
+                if !json {
                     end_prose_in_rerun(&mut e, &mut outcome.next, &rerun);
                 }
             }
@@ -679,7 +879,10 @@ fn serve_script_arg(cwd: Option<&Path>, script: &Path) -> String {
 }
 
 fn is_cached_provider(dir: &Path) -> bool {
-    Env::from_process().is_ok_and(|env| dir.starts_with(env.cache.join("providers")))
+    Env::from_process().is_ok_and(|env| {
+        dir.starts_with(env.cache.join("providers"))
+            || deps::stage_provider(&env.cache, dir).is_some()
+    })
 }
 
 fn derive(

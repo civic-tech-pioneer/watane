@@ -91,7 +91,7 @@ fn ac1_new_counter_template_envelope_dev_f_1_dev_f_6() {
     }
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
-        "logic.wasm\nlogic/target/\n"
+        "logic.wasm\nlogic/target/\n/.watane-dev.json\n"
     );
     assert_eq!(
         fs::read_to_string(root.join("wit/deps/watane-host/host.wit")).unwrap(),

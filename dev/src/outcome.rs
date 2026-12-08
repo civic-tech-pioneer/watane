@@ -13,6 +13,11 @@ pub enum Code {
     PublishForkUnavailable,
     UsageNoSource,
     ModReleaseProviderMissing,
+    DepsLockInvalid,
+    EnvDepsPlatform,
+    EnvDepsCacheLocked,
+    DepsUnavailable,
+    DepsVerificationRefused,
     PublishProviderUnlisted,
     UsageArgs,
     UsageNotAMod,
@@ -73,6 +78,11 @@ impl Code {
             Self::NewPrebuiltRenamed => "new.prebuilt_renamed",
             Self::UsageNoSource => "usage.no_source",
             Self::ModReleaseProviderMissing => "mod.release_provider_missing",
+            Self::DepsLockInvalid => "deps.lock_invalid",
+            Self::EnvDepsPlatform => "env.deps_platform",
+            Self::EnvDepsCacheLocked => "env.deps_cache_locked",
+            Self::DepsUnavailable => "deps.unavailable",
+            Self::DepsVerificationRefused => "deps.verification_refused",
             Self::PublishProviderUnlisted => "publish.provider_unlisted",
             Self::UsageArgs => "usage.args",
             Self::UsageNotAMod => "usage.not_a_mod",
@@ -150,8 +160,12 @@ impl Code {
             | Self::EnvPreviewStart
             | Self::EnvToolchain
             | Self::EnvNoWasmTarget
-            | Self::EnvAllowlist => Class::Env,
+            | Self::EnvAllowlist
+            | Self::EnvDepsPlatform
+            | Self::EnvDepsCacheLocked
+            | Self::DepsUnavailable => Class::Env,
             Self::ModReleaseProviderMissing
+            | Self::DepsLockInvalid
             | Self::PublishVersionExists
             | Self::PublishProviderVersion
             | Self::ModInvalid
@@ -171,9 +185,11 @@ impl Code {
             | Self::BuildCompile
             | Self::BuildReadsOutside
             | Self::BuildImports => Class::Mod,
-            Self::HostDeclined | Self::HostRefused | Self::HostFailed | Self::HostNoAnswer => {
-                Class::Refused
-            }
+            Self::DepsVerificationRefused
+            | Self::HostDeclined
+            | Self::HostRefused
+            | Self::HostFailed
+            | Self::HostNoAnswer => Class::Refused,
             Self::EnvGitMissing | Self::EnvGhMissing | Self::EnvGhAuth | Self::EnvGitIdentity => {
                 Class::Env
             }
@@ -483,7 +499,12 @@ mod tests {
             | Code::EnvGitIdentity
             | Code::PublishOriginDiffers
             | Code::PublishRepositoryExists
-            | Code::PublishPushFailed => None,
+            | Code::PublishPushFailed
+            | Code::DepsLockInvalid
+            | Code::EnvDepsPlatform
+            | Code::EnvDepsCacheLocked
+            | Code::DepsUnavailable
+            | Code::DepsVerificationRefused => None,
         }
     }
     /// Every code, listed once: the match the macro makes from the same list has no wildcard,
@@ -505,6 +526,11 @@ mod tests {
         PublishForkUnavailable,
         UsageNoSource,
         ModReleaseProviderMissing,
+        DepsLockInvalid,
+        EnvDepsPlatform,
+        EnvDepsCacheLocked,
+        DepsUnavailable,
+        DepsVerificationRefused,
         PublishProviderUnlisted,
         UsageArgs,
         UsageNotAMod,

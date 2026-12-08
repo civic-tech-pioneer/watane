@@ -328,6 +328,15 @@ mod tests {
         assert!(guide.lines().count() <= 150);
         assert!(guide.contains("commit `wit/deps/watane-host/host.wit`"));
         assert!(guide.contains("`check` and `serve` rewrite it to the host's copy"));
+        // S427-fix7: the release-managed paragraph (10.3.1).
+        for text in [
+            "in a project without `watane.lock` commit",
+            "committed `watane.lock`",
+            "`watane-dev deps sync` (online once, then `--offline`)",
+            "are git-ignored: do not commit or edit them",
+        ] {
+            assert!(guide.contains(text), "missing {text}");
+        }
         let sections: Vec<_> = guide
             .lines()
             .filter(|line| line.starts_with("## "))

@@ -71,3 +71,4 @@ mod vendor;
 mod version;
 
 mod folder;
+mod pins;
