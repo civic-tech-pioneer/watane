@@ -27,7 +27,7 @@ rustix = { version = "1", features = ["fs"] }
 [dev-dependencies]
 tempfile = "3.27"
 wit-component = { version = "0.254", features = ["dummy-module"] }
-wat = "=1.254.2"
+wat = "=1.264.0"
 
 [lints]
 workspace = true

@@ -8673,7 +8673,6 @@ version = "48.0.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5f3e8ce1ba03e2bb9514396f51c5379f01d3c8713664b3dc90f5484ed8c62eaf"
 dependencies = [
- "anyhow",
  "hashbrown 0.17.1",
  "libm",
  "serde",
@@ -8970,19 +8969,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2ef140f1b49946586078353a453a1d28ba90adfc54dde75710bc1931de204d68"
 dependencies = [
  "leb128",
-]
-
-[[package]]
-name = "wast"
-version = "254.0.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "febc59cde513fc8f39b8ffd487893723c555fdd024e2e3dc7d165181e6397ea0"
-dependencies = [
- "bumpalo",
- "leb128fmt",
- "memchr",
- "unicode-width",
- "wasm-encoder 0.254.2",
 ]
 
 [[package]]
@@ -9997,13 +9983,13 @@ dependencies = [
  "cc",
  "chacha20",
  "constant_time_eq 0.4.2",
+ "cranelift-bitset 0.135.11",
  "crc32fast",
  "crypto-common 0.1.7",
  "crypto-common 0.2.2",
  "curve25519-dalek",
  "data-encoding",
  "derive_more",
- "digest 0.10.7",
  "digest 0.11.3",
  "dispatch2",
  "displaydoc",
@@ -10011,6 +9997,7 @@ dependencies = [
  "ed25519-dalek",
  "errno",
  "fastrand",
+ "flate2",
  "fnv",
  "foldhash",
  "form_urlencoded",
@@ -10037,7 +10024,7 @@ dependencies = [
  "objc2",
  "objc2-core-foundation",
  "objc2-foundation",
- "object 0.39.1",
+ "object 0.40.0",
  "once_cell",
  "percent-encoding",
  "phf_shared 0.13.1",
@@ -10045,6 +10032,7 @@ dependencies = [
  "postcard",
  "proc-macro2",
  "pulley-interpreter 48.0.11",
+ "pulley-interpreter 51.0.1",
  "rand 0.10.3",
  "rcgen",
  "regex-automata",
@@ -10059,7 +10047,6 @@ dependencies = [
  "serde",
  "serde_core",
  "serde_json",
- "sha2 0.10.9",
  "signature",
  "simd-adler32",
  "simdutf8",
@@ -10088,10 +10075,14 @@ dependencies = [
  "url",
  "uuid",
  "wasm-encoder 0.254.2",
+ "wasm-encoder 0.263.0",
+ "wasm-encoder 0.264.0",
  "wasmparser 0.254.2",
- "wasmtime-environ 48.0.11",
+ "wasmparser 0.263.0",
+ "wasmtime-environ 51.0.1",
  "wasmtime-internal-core 48.0.11",
- "wast 254.0.2",
+ "wasmtime-internal-core 51.0.1",
+ "wast 264.0.0",
  "wat",
  "winnow 1.0.5",
  "wit-component 0.254.2",
