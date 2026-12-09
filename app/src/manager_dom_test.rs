@@ -41,3 +41,18 @@ fn scope_change_across_interface_version_is_visible_and_stacked() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[test]
+// #561 and #544: manager details and update cards show scope controls as code points.
+fn request_scope_controls_are_visible_in_manager() {
+    let result = std::process::Command::new("node")
+        .args(["tests/support/manager_dom.mjs", "s445-scope-controls"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run manager DOM check");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+}
