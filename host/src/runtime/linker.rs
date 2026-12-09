@@ -119,299 +119,276 @@ pub(super) fn linker(
     )?;
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
         "request-scope",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            let inv = &ctx.data().frame().invocation;
-            let scope = match (&ctx.data().frame().who, &inv.via) {
-                (super::call::Who::Caller(crate::Caller::Mod(local)), Some(interface)) => {
+        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(ctx.data()),)),
+    )?;
+    let ty = component.component_type();
+    for ENV in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
+        if let Some(import) = ty.get_import(engine, ENV) {
+            let ComponentItem::ComponentInstance(instance) = import.ty else {
+                return Err(HostError::Internal("env is not an interface".into()).into());
+            };
+            let mut interface = linker.instance(ENV)?;
+            for (name, item) in instance.exports(engine) {
+                if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                    continue;
+                }
+                let name = name.to_owned();
+                let function = name.clone();
+                interface.func_new(&name, move |ctx, ty, values, results| {
+                    let inv = ctx.data().frame().invocation.clone();
                     let catalog = inv
                         .chain
                         .host
                         .catalog
                         .lock()
                         .expect("catalog lock poisoned");
-                    catalog
+                    let prefix = catalog
                         .mods
                         .iter()
-                        .find(|m| &m.local == local)
+                        .find(|m| m.local == inv.local)
                         .and_then(|m| {
-                            if m.links.iter().any(|link| {
-                                matches!(link.kind, crate::LinkKind::Call)
-                                    && &link.interface == interface
-                                    && link.provider.as_ref() == Some(&inv.local)
-                            }) && m.grants.iter().any(|g| {
-                                g.granted
-                                    && matches!(&g.grant,
-                            watane_pkg::Grant::Call { interface: call, .. } if call == interface)
-                            }) {
-                                let key = format!(
-                                    "mods:{}/{}",
-                                    interface.package(),
-                                    interface.interface()
-                                );
-                                m.request_scopes.get(&key).cloned()
+                            m.grants.iter().find_map(|g| match &g.grant {
+                                watane_pkg::Grant::Env { prefix } if g.granted => {
+                                    Some(prefix.clone())
+                                }
+                                _ => None,
+                            })
+                        })
+                        .ok_or_else(|| {
+                            CallError::new(crate::CallCode::NotGranted, "env grant withdrawn")
+                        })?;
+                    let value = match function.as_str() {
+                        "get" => {
+                            let input = values.first().map(super::json::encode).transpose()?;
+                            let name = input.as_ref().and_then(|v| v.as_str()).unwrap_or("");
+                            if !name.starts_with(&prefix)
+                                || !watane_pkg::env::valid_name(name)
+                                || watane_pkg::env::protected_name(name)
+                            {
+                                serde_json::Value::Null
+                            } else if let Some(fake) = inv
+                                .chain
+                                .fakes
+                                .as_ref()
+                                .and_then(|f| f.get("watane:host/env"))
+                                .and_then(|f| f.get("get"))
+                            {
+                                fake.clone()
                             } else {
-                                None
+                                serde_json::json!(inv.chain.host.env_value(name))
                             }
-                        })
-                }
-                _ => None,
-            };
-            Ok((scope,))
-        },
-    )?;
-    let ty = component.component_type();
-    const ENV: &str = "watane:host/env@0.1.0";
-    if let Some(import) = ty.get_import(engine, ENV) {
-        let ComponentItem::ComponentInstance(instance) = import.ty else {
-            return Err(HostError::Internal("env is not an interface".into()).into());
-        };
-        let mut interface = linker.instance(ENV)?;
-        for (name, item) in instance.exports(engine) {
-            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-                continue;
+                        }
+                        "names" => {
+                            if let Some(fake) = inv
+                                .chain
+                                .fakes
+                                .as_ref()
+                                .and_then(|f| f.get("watane:host/env"))
+                                .and_then(|f| f.get("names"))
+                            {
+                                let mut names: Vec<_> = fake
+                                    .as_array()
+                                    .into_iter()
+                                    .flatten()
+                                    .filter_map(|v| v.as_str())
+                                    .filter(|name| {
+                                        name.starts_with(&prefix)
+                                            && watane_pkg::env::valid_name(name)
+                                            && !watane_pkg::env::protected_name(name)
+                                    })
+                                    .map(str::to_owned)
+                                    .collect();
+                                names.sort();
+                                names.dedup();
+                                serde_json::json!(names)
+                            } else {
+                                serde_json::json!(inv.chain.host.env_names(&prefix))
+                            }
+                        }
+                        _ => return Err(CallError::internal("unknown env function").into()),
+                    };
+                    for (result_ty, result) in ty.results().zip(results) {
+                        *result = super::json::decode(&result_ty, &value, "$")?;
+                    }
+                    Ok(())
+                })?;
             }
-            let name = name.to_owned();
-            let function = name.clone();
-            interface.func_new(&name, move |ctx, ty, values, results| {
-                let inv = ctx.data().frame().invocation.clone();
-                let catalog = inv
-                    .chain
-                    .host
-                    .catalog
-                    .lock()
-                    .expect("catalog lock poisoned");
-                let prefix = catalog
-                    .mods
-                    .iter()
-                    .find(|m| m.local == inv.local)
-                    .and_then(|m| {
-                        m.grants.iter().find_map(|g| match &g.grant {
-                            watane_pkg::Grant::Env { prefix } if g.granted => Some(prefix.clone()),
-                            _ => None,
-                        })
-                    })
-                    .ok_or_else(|| {
-                        CallError::new(crate::CallCode::NotGranted, "env grant withdrawn")
-                    })?;
-                let value = match function.as_str() {
-                    "get" => {
-                        let input = values.first().map(super::json::encode).transpose()?;
-                        let name = input.as_ref().and_then(|v| v.as_str()).unwrap_or("");
-                        if !name.starts_with(&prefix)
-                            || !watane_pkg::env::valid_name(name)
-                            || watane_pkg::env::protected_name(name)
-                        {
-                            serde_json::Value::Null
-                        } else if let Some(fake) = inv
-                            .chain
-                            .fakes
-                            .as_ref()
-                            .and_then(|f| f.get("watane:host/env"))
-                            .and_then(|f| f.get("get"))
-                        {
-                            fake.clone()
-                        } else {
-                            serde_json::json!(inv.chain.host.env_value(name))
-                        }
-                    }
-                    "names" => {
-                        if let Some(fake) = inv
-                            .chain
-                            .fakes
-                            .as_ref()
-                            .and_then(|f| f.get("watane:host/env"))
-                            .and_then(|f| f.get("names"))
-                        {
-                            let mut names: Vec<_> = fake
-                                .as_array()
-                                .into_iter()
-                                .flatten()
-                                .filter_map(|v| v.as_str())
-                                .filter(|name| {
-                                    name.starts_with(&prefix)
-                                        && watane_pkg::env::valid_name(name)
-                                        && !watane_pkg::env::protected_name(name)
-                                })
-                                .map(str::to_owned)
-                                .collect();
-                            names.sort();
-                            names.dedup();
-                            serde_json::json!(names)
-                        } else {
-                            serde_json::json!(inv.chain.host.env_names(&prefix))
-                        }
-                    }
-                    _ => return Err(CallError::internal("unknown env function").into()),
-                };
-                for (result_ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&result_ty, &value, "$")?;
-                }
-                Ok(())
-            })?;
         }
     }
     link_agent(&mut linker, engine, component)?;
-    const FOLLOWED_READ: &str = "watane:host/followed-read@0.1.0";
-    if let Some(import) = ty.get_import(engine, FOLLOWED_READ) {
-        let ComponentItem::ComponentInstance(instance) = import.ty else {
-            return Err(HostError::Internal("followed-read is not an interface".into()).into());
-        };
-        let mut interface = linker.instance(FOLLOWED_READ)?;
-        for (name, item) in instance.exports(engine) {
-            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-                continue;
-            }
-            interface.func_new(name, move |ctx, ty, values, results| {
-                let inv = ctx.data().frame().invocation.clone();
-                inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
-                let args: Vec<_> = values
-                    .iter()
-                    .map(super::json::encode)
-                    .collect::<Result<_, _>>()?;
-                let Some((key, path)) = args
-                    .first()
-                    .and_then(|v| v.as_str())
-                    .zip(args.get(1).and_then(|v| v.as_str()))
-                else {
-                    return Err(CallError::internal("followed-read.get: bad argument").into());
-                };
-                let value = if let Some(fakes) = &inv.chain.fakes {
-                    fakes
-                        .get("watane:host/followed-read")
-                        .and_then(|functions| functions.get("get"))
-                        .cloned()
-                        .unwrap_or_else(|| serde_json::json!({"err":"not-eligible"}))
-                } else if inv.chain.host.is_preview() {
-                    let rows = inv
-                        .chain
-                        .host
-                        .followed_read_fixture
-                        .lock()
-                        .expect("followed read fixture lock poisoned")
-                        .clone()
-                        .unwrap_or_default();
-                    crate::followed_read::fixture_get(&rows, key, path)
-                } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
-                    match app.followed_read() {
-                        Some(source) => match source.list() {
-                            Ok(rows) => match rows.iter().find(|row| row.key == key) {
-                                Some(row) => crate::followed_read::get(
-                                    row,
-                                    path,
-                                    std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
-                                    #[cfg(feature = "test-net")]
-                                    inv.chain
-                                        .host
-                                        .followed_read_net
-                                        .lock()
-                                        .expect("followed read net lock poisoned")
-                                        .clone(),
-                                ),
-                                None => serde_json::json!({"err":"not-eligible"}),
-                            },
-                            Err(crate::FollowedReadError::Unavailable) => {
-                                serde_json::json!({"err":"unavailable"})
-                            }
-                        },
-                        None => serde_json::json!({"err":"no-app"}),
-                    }
-                } else {
-                    serde_json::json!({"err":"no-app"})
-                };
-                inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
-                for (result_ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&result_ty, &value, "$")?;
+    for FOLLOWED_READ in [
+        "watane:host/followed-read@0.1.0",
+        "watane:host/followed-read@0.2.0",
+    ] {
+        if let Some(import) = ty.get_import(engine, FOLLOWED_READ) {
+            let ComponentItem::ComponentInstance(instance) = import.ty else {
+                return Err(HostError::Internal("followed-read is not an interface".into()).into());
+            };
+            let mut interface = linker.instance(FOLLOWED_READ)?;
+            for (name, item) in instance.exports(engine) {
+                if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                    continue;
                 }
-                Ok(())
-            })?;
+                interface.func_new(name, move |ctx, ty, values, results| {
+                    let inv = ctx.data().frame().invocation.clone();
+                    inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
+                    let args: Vec<_> = values
+                        .iter()
+                        .map(super::json::encode)
+                        .collect::<Result<_, _>>()?;
+                    let Some((key, path)) = args
+                        .first()
+                        .and_then(|v| v.as_str())
+                        .zip(args.get(1).and_then(|v| v.as_str()))
+                    else {
+                        return Err(CallError::internal("followed-read.get: bad argument").into());
+                    };
+                    let value = if let Some(fakes) = &inv.chain.fakes {
+                        fakes
+                            .get("watane:host/followed-read")
+                            .and_then(|functions| functions.get("get"))
+                            .cloned()
+                            .unwrap_or_else(|| serde_json::json!({"err":"not-eligible"}))
+                    } else if inv.chain.host.is_preview() {
+                        let rows = inv
+                            .chain
+                            .host
+                            .followed_read_fixture
+                            .lock()
+                            .expect("followed read fixture lock poisoned")
+                            .clone()
+                            .unwrap_or_default();
+                        crate::followed_read::fixture_get(&rows, key, path)
+                    } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
+                        match app.followed_read() {
+                            Some(source) => match source.list() {
+                                Ok(rows) => match rows.iter().find(|row| row.key == key) {
+                                    Some(row) => crate::followed_read::get(
+                                        row,
+                                        path,
+                                        std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
+                                        #[cfg(feature = "test-net")]
+                                        inv.chain
+                                            .host
+                                            .followed_read_net
+                                            .lock()
+                                            .expect("followed read net lock poisoned")
+                                            .clone(),
+                                    ),
+                                    None => serde_json::json!({"err":"not-eligible"}),
+                                },
+                                Err(crate::FollowedReadError::Unavailable) => {
+                                    serde_json::json!({"err":"unavailable"})
+                                }
+                            },
+                            None => serde_json::json!({"err":"no-app"}),
+                        }
+                    } else {
+                        serde_json::json!({"err":"no-app"})
+                    };
+                    inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
+                    for (result_ty, result) in ty.results().zip(results) {
+                        *result = super::json::decode(&result_ty, &value, "$")?;
+                    }
+                    Ok(())
+                })?;
+            }
         }
     }
-    const FOLLOWED_KEYS: &str = "watane:host/followed-keys@0.1.0";
-    if let Some(import) = ty.get_import(engine, FOLLOWED_KEYS) {
-        let ComponentItem::ComponentInstance(instance) = import.ty else {
-            return Err(HostError::Internal("followed-keys is not an interface".into()).into());
-        };
-        let mut interface = linker.instance(FOLLOWED_KEYS)?;
-        for (name, item) in instance.exports(engine) {
-            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-                continue;
-            }
-            interface.func_new(name, move |ctx, ty, _values, results| {
-                let inv = ctx.data().frame().invocation.clone();
-                inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
-                let value = if let Some(fakes) = &inv.chain.fakes {
-                    fakes
-                        .get("watane:host/followed-keys")
-                        .and_then(|functions| functions.get("list"))
-                        .cloned()
-                        .unwrap_or_else(|| serde_json::json!({"ok": []}))
-                } else if inv.chain.host.is_preview() {
-                    let keys = inv
-                        .chain
-                        .host
-                        .followed_keys_fixture
-                        .lock()
-                        .expect("followed keys fixture lock poisoned")
-                        .clone()
-                        .unwrap_or_default();
-                    serde_json::json!({"ok": keys})
-                } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
-                    match app.followed_keys() {
-                        Some(source) => match source.list() {
-                            Ok(keys) => serde_json::json!({"ok": keys}),
-                            Err(crate::FollowedKeyError::Unavailable) => {
-                                serde_json::json!({"err": "unavailable"})
-                            }
-                        },
-                        None => serde_json::json!({"err": "no-app"}),
-                    }
-                } else {
-                    serde_json::json!({"err": "no-app"})
-                };
-                inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
-                for (result_ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&result_ty, &value, "$")?;
+    for FOLLOWED_KEYS in [
+        "watane:host/followed-keys@0.1.0",
+        "watane:host/followed-keys@0.2.0",
+    ] {
+        if let Some(import) = ty.get_import(engine, FOLLOWED_KEYS) {
+            let ComponentItem::ComponentInstance(instance) = import.ty else {
+                return Err(HostError::Internal("followed-keys is not an interface".into()).into());
+            };
+            let mut interface = linker.instance(FOLLOWED_KEYS)?;
+            for (name, item) in instance.exports(engine) {
+                if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                    continue;
                 }
-                Ok(())
-            })?;
+                interface.func_new(name, move |ctx, ty, _values, results| {
+                    let inv = ctx.data().frame().invocation.clone();
+                    inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
+                    let value = if let Some(fakes) = &inv.chain.fakes {
+                        fakes
+                            .get("watane:host/followed-keys")
+                            .and_then(|functions| functions.get("list"))
+                            .cloned()
+                            .unwrap_or_else(|| serde_json::json!({"ok": []}))
+                    } else if inv.chain.host.is_preview() {
+                        let keys = inv
+                            .chain
+                            .host
+                            .followed_keys_fixture
+                            .lock()
+                            .expect("followed keys fixture lock poisoned")
+                            .clone()
+                            .unwrap_or_default();
+                        serde_json::json!({"ok": keys})
+                    } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
+                        match app.followed_keys() {
+                            Some(source) => match source.list() {
+                                Ok(keys) => serde_json::json!({"ok": keys}),
+                                Err(crate::FollowedKeyError::Unavailable) => {
+                                    serde_json::json!({"err": "unavailable"})
+                                }
+                            },
+                            None => serde_json::json!({"err": "no-app"}),
+                        }
+                    } else {
+                        serde_json::json!({"err": "no-app"})
+                    };
+                    inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
+                    for (result_ty, result) in ty.results().zip(results) {
+                        *result = super::json::decode(&result_ty, &value, "$")?;
+                    }
+                    Ok(())
+                })?;
+            }
         }
     }
     link_identity_sign(&mut linker, engine, &ty)?;
     link_picked_folder(&mut linker, engine, &ty)?;
-    if m.world().manage
-        && let Some(import) = ty.get_import(engine, crate::manage::MANAGE)
-    {
-        let ComponentItem::ComponentInstance(instance) = import.ty else {
-            return Err(HostError::Internal("manage is not an interface".into()).into());
-        };
-        let mut interface = linker.instance(crate::manage::MANAGE)?;
-        for (name, item) in instance.exports(engine) {
-            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-                continue;
-            }
-            let function = name.to_owned();
-            interface.func_new(name, move |mut ctx, ty, values, results| {
-                let args = ty
-                    .params()
-                    .zip(values)
-                    .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
-                    .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                let invocation = ctx.data().frame().invocation.clone();
-                let value = invocation.manage(
-                    &mut ctx.data_mut().frame_mut().manages,
-                    &function,
-                    args.into(),
-                )?;
-                for (ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&ty, &value, "$").map_err(|error| {
-                        CallError::new(
-                            crate::CallCode::Trap,
-                            format!("watane:host/manage.{function}: {error}"),
-                        )
-                    })?;
+    for manage_name in [crate::manage::MANAGE, "watane:host/manage@0.2.0"] {
+        if m.world().manage
+            && let Some(import) = ty.get_import(engine, manage_name)
+        {
+            let ComponentItem::ComponentInstance(instance) = import.ty else {
+                return Err(HostError::Internal("manage is not an interface".into()).into());
+            };
+            let mut interface = linker.instance(manage_name)?;
+            for (name, item) in instance.exports(engine) {
+                if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                    continue;
                 }
-                Ok(())
-            })?;
+                let function = name.to_owned();
+                interface.func_new(name, move |mut ctx, ty, values, results| {
+                    let args = ty
+                        .params()
+                        .zip(values)
+                        .map(|((name, _), value)| {
+                            Ok((name.to_owned(), super::json::encode(value)?))
+                        })
+                        .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                    let invocation = ctx.data().frame().invocation.clone();
+                    let value = invocation.manage(
+                        &mut ctx.data_mut().frame_mut().manages,
+                        &function,
+                        args.into(),
+                    )?;
+                    for (ty, result) in ty.results().zip(results) {
+                        *result = super::json::decode(&ty, &value, "$").map_err(|error| {
+                            CallError::new(
+                                crate::CallCode::Trap,
+                                format!("watane:host/manage.{function}: {error}"),
+                            )
+                        })?;
+                    }
+                    Ok(())
+                })?;
+            }
         }
     }
     for outlet in &m.world().events {
@@ -553,7 +530,140 @@ pub(super) fn linker(
             }
         }
     }
+    link_v2_state_and_caller(&mut linker)?;
     Ok(linker)
+}
+
+fn caller_scope(ctx: &Ctx) -> Option<String> {
+    let frame = ctx.frame();
+    let inv = &frame.invocation;
+    match (&frame.who, &inv.via) {
+        (super::call::Who::Caller(crate::Caller::Mod(local)), Some(interface)) => {
+            let catalog = inv
+                .chain
+                .host
+                .catalog
+                .lock()
+                .expect("catalog lock poisoned");
+            catalog.mods.iter().find(|m| &m.local == local).and_then(|m| {
+                if m.links.iter().any(|link| {
+                    matches!(link.kind, crate::LinkKind::Call)
+                        && &link.interface == interface
+                        && link.provider.as_ref() == Some(&inv.local)
+                }) && m.grants.iter().any(|g| {
+                    g.granted && matches!(&g.grant, watane_pkg::Grant::Call { interface: call, .. } if call == interface)
+                }) {
+                    let key = format!("mods:{}/{}", interface.package(), interface.interface());
+                    m.request_scopes.get(&key).cloned()
+                } else {
+                    None
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
+fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
+    linker.instance("watane:host/host-info@0.2.0")?.func_wrap(
+        "generation",
+        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            let inv = &cx.data().frame().invocation;
+            Ok((if inv.chain.fakes.is_some() {
+                1
+            } else {
+                inv.chain.host.generation
+            },))
+        },
+    )?;
+    let mut state = linker.instance("watane:host/state@0.2.0")?;
+    state.func_wrap(
+        "get",
+        |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
+            cx.data().frame().invocation.storage()?;
+            Ok((cx.data_mut().frame_mut().state.get(&key)?,))
+        },
+    )?;
+    state.func_wrap(
+        "put",
+        |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key, value): (String, Vec<u8>)| {
+            cx.data().frame().invocation.storage()?;
+            cx.data_mut().frame_mut().state.put(key, value)?;
+            Ok(())
+        },
+    )?;
+    state.func_wrap(
+        "delete",
+        |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
+            cx.data().frame().invocation.storage()?;
+            cx.data_mut().frame_mut().state.delete(key);
+            Ok(())
+        },
+    )?;
+    state.func_new("commit", |mut cx, ty, _, results| {
+        cx.data().frame().invocation.storage()?;
+        let value = match super::call::commit_async_frame(cx.data_mut().frame_mut()) {
+            Ok(_) => serde_json::json!({"ok": null}),
+            Err(error) if error.code == crate::CallCode::Conflict => {
+                serde_json::json!({"err":"conflict"})
+            }
+            Err(error) => return Err(error.into()),
+        };
+        for (result_ty, slot) in ty.results().zip(results) {
+            *slot = super::json::decode(&result_ty, &value, "$")?;
+        }
+        Ok(())
+    })?;
+    let mut caller = linker.instance("watane:host/caller@0.2.0")?;
+    caller.func_wrap("who", |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+        Ok((cx.data().frame().caller.clone(),))
+    })?;
+    caller.func_wrap(
+        "identity",
+        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((cx.data().frame().identity.clone(),)),
+    )?;
+    caller.func_wrap(
+        "connection",
+        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            let frame = cx.data().frame();
+            Ok((
+                if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
+                    frame.invocation.chain.connection.clone()
+                } else {
+                    None
+                },
+            ))
+        },
+    )?;
+    caller.func_wrap(
+        "request-scope",
+        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(cx.data()),)),
+    )?;
+    caller.func_wrap(
+        "cancelled",
+        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((cx.data().frame().cancel.load(),)),
+    )?;
+    caller.func_wrap_concurrent("on-cancel", |accessor, (): ()| {
+        Box::pin(async move {
+            let signal = accessor.with(|mut a| Arc::clone(&a.data_mut().frame().cancel));
+            signal.cancelled().await;
+            Ok(())
+        })
+    })?;
+    let mut timers = linker.instance("watane:host/timers@0.2.0")?;
+    for function in ["after", "cancel", "firing-origin"] {
+        timers.func_new(function, move |mut cx, ty, values, results| {
+            let frame = cx.data_mut().frame_mut();
+            let inv = frame.invocation.clone();
+            let value =
+                crate::agent::stage_async_timer(&inv, function, values, &mut frame.timer_effects)?;
+            for (result_ty, slot) in ty.results().zip(results) {
+                *slot = super::json::decode(&result_ty, &value, "$")?;
+            }
+            Ok(())
+        })?;
+    }
+    Ok(())
 }
 /// The WIT `stream-error` (19.1), for the typed `streams.push`.
 #[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
@@ -690,6 +800,7 @@ pub(super) fn store(
         outbox: Vec::new(),
         outbox_bytes: 0,
         manages: Vec::new(),
+        timer_effects: Vec::new(),
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
         cancel: Arc::clone(&interrupt),
@@ -765,33 +876,37 @@ fn link_identity_sign(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    const IDENTITY_SIGN: &str = "watane:host/identity-sign@0.1.0";
-    let Some(import) = ty.get_import(engine, IDENTITY_SIGN) else {
-        return Ok(());
-    };
-    let ComponentItem::ComponentInstance(instance) = import.ty else {
-        return Err(HostError::Internal("identity-sign is not an interface".into()).into());
-    };
-    let mut interface = linker.instance(IDENTITY_SIGN)?;
-    for (name, item) in instance.exports(engine) {
-        if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-            continue;
-        }
-        let function = name.to_owned();
-        interface.func_new(name, move |ctx, ty, values, results| {
-            let inv = ctx.data().frame().invocation.clone();
-            inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
-            let args = ty
-                .params()
-                .zip(values)
-                .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
-                .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-            let value = identity_sign(&inv, &function, &args)?;
-            for (result_ty, result) in ty.results().zip(results) {
-                *result = super::json::decode(&result_ty, &value, "$")?;
+    for IDENTITY_SIGN in [
+        "watane:host/identity-sign@0.1.0",
+        "watane:host/identity-sign@0.2.0",
+    ] {
+        let Some(import) = ty.get_import(engine, IDENTITY_SIGN) else {
+            return Ok(());
+        };
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(HostError::Internal("identity-sign is not an interface".into()).into());
+        };
+        let mut interface = linker.instance(IDENTITY_SIGN)?;
+        for (name, item) in instance.exports(engine) {
+            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                continue;
             }
-            Ok(())
-        })?;
+            let function = name.to_owned();
+            interface.func_new(name, move |ctx, ty, values, results| {
+                let inv = ctx.data().frame().invocation.clone();
+                inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
+                let args = ty
+                    .params()
+                    .zip(values)
+                    .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
+                    .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                let value = identity_sign(&inv, &function, &args)?;
+                for (result_ty, result) in ty.results().zip(results) {
+                    *result = super::json::decode(&result_ty, &value, "$")?;
+                }
+                Ok(())
+            })?;
+        }
     }
     Ok(())
 }
@@ -903,91 +1018,98 @@ fn link_picked_folder(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    const NAME: &str = "watane:host/picked-folder@0.1.0";
-    let Some(import) = ty.get_import(engine, NAME) else {
-        return Ok(());
-    };
-    let ComponentItem::ComponentInstance(instance) = import.ty else {
-        return Err(HostError::Internal("picked-folder is not an interface".into()).into());
-    };
-    let mut interface = linker.instance(NAME)?;
-    for (name, item) in instance.exports(engine) {
-        if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
-            continue;
-        }
-        let function = name.to_owned();
-        interface.func_new(name, move |mut ctx, ty, values, results| {
-            use serde_json::{Value, json};
-            let inv = ctx.data().frame().invocation.clone();
-            inv.granted(&watane_pkg::Grant::PickedFolder, "picked-folder")?;
-            let args = ty
-                .params()
-                .zip(values)
-                .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
-                .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-            let value = if let Some(fake) = inv
-                .chain
-                .fakes
-                .as_ref()
-                .and_then(|f| f.get("watane:host/picked-folder"))
-                .and_then(|f| f.get(&function))
-            {
-                fake.clone()
-            } else {
-                let binding = inv
-                    .chain
-                    .host
-                    .catalog
-                    .lock()
-                    .expect("catalog lock poisoned")
-                    .mods
-                    .iter()
-                    .find(|m| m.local == inv.local && m.identity == inv.identity)
-                    .and_then(|m| m.folder_binding.clone())
-                    .ok_or_else(|| HostError::Internal("granted folder has no binding".into()))?;
-                let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
-                    .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
-                let root = store.root(&binding);
-                let budget_ok = ctx.data_mut().frame_mut().folder_budget.charge().is_ok();
-                let string = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
-                let result = if budget_ok {
-                    root.and_then(|root| match function.as_str() {
-                        "list" => root.list(string("path")).map(|names| json!(names)),
-                        "read" => root.read(string("path")).map(|bytes| json!(bytes)),
-                        "write" => {
-                            let bytes = args
-                                .get("bytes")
-                                .and_then(Value::as_array)
-                                .map(|items| {
-                                    items
-                                        .iter()
-                                        .filter_map(|v| {
-                                            v.as_u64().and_then(|n| u8::try_from(n).ok())
-                                        })
-                                        .collect::<Vec<_>>()
-                                })
-                                .unwrap_or_default();
-                            root.write(string("path"), &bytes).map(|()| Value::Null)
-                        }
-                        "remove" => root.remove(string("path")).map(|()| Value::Null),
-                        "rename" => root
-                            .rename(string("from"), string("to"))
-                            .map(|()| Value::Null),
-                        _ => Err(crate::picked_folder::StoreError::BadPath),
-                    })
-                } else {
-                    Err(crate::picked_folder::StoreError::TooLarge)
-                };
-                match result {
-                    Ok(value) => json!({"ok": value}),
-                    Err(error) => json!({"err": folder_error(&error)}),
-                }
-            };
-            for (result_ty, result) in ty.results().zip(results) {
-                *result = super::json::decode(&result_ty, &value, "$")?;
+    for NAME in [
+        "watane:host/picked-folder@0.1.0",
+        "watane:host/picked-folder@0.2.0",
+    ] {
+        let Some(import) = ty.get_import(engine, NAME) else {
+            return Ok(());
+        };
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(HostError::Internal("picked-folder is not an interface".into()).into());
+        };
+        let mut interface = linker.instance(NAME)?;
+        for (name, item) in instance.exports(engine) {
+            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                continue;
             }
-            Ok(())
-        })?;
+            let function = name.to_owned();
+            interface.func_new(name, move |mut ctx, ty, values, results| {
+                use serde_json::{Value, json};
+                let inv = ctx.data().frame().invocation.clone();
+                inv.granted(&watane_pkg::Grant::PickedFolder, "picked-folder")?;
+                let args = ty
+                    .params()
+                    .zip(values)
+                    .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
+                    .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                let value = if let Some(fake) = inv
+                    .chain
+                    .fakes
+                    .as_ref()
+                    .and_then(|f| f.get("watane:host/picked-folder"))
+                    .and_then(|f| f.get(&function))
+                {
+                    fake.clone()
+                } else {
+                    let binding = inv
+                        .chain
+                        .host
+                        .catalog
+                        .lock()
+                        .expect("catalog lock poisoned")
+                        .mods
+                        .iter()
+                        .find(|m| m.local == inv.local && m.identity == inv.identity)
+                        .and_then(|m| m.folder_binding.clone())
+                        .ok_or_else(|| {
+                            HostError::Internal("granted folder has no binding".into())
+                        })?;
+                    let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
+                        .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
+                    let root = store.root(&binding);
+                    let budget_ok = ctx.data_mut().frame_mut().folder_budget.charge().is_ok();
+                    let string =
+                        |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
+                    let result = if budget_ok {
+                        root.and_then(|root| match function.as_str() {
+                            "list" => root.list(string("path")).map(|names| json!(names)),
+                            "read" => root.read(string("path")).map(|bytes| json!(bytes)),
+                            "write" => {
+                                let bytes = args
+                                    .get("bytes")
+                                    .and_then(Value::as_array)
+                                    .map(|items| {
+                                        items
+                                            .iter()
+                                            .filter_map(|v| {
+                                                v.as_u64().and_then(|n| u8::try_from(n).ok())
+                                            })
+                                            .collect::<Vec<_>>()
+                                    })
+                                    .unwrap_or_default();
+                                root.write(string("path"), &bytes).map(|()| Value::Null)
+                            }
+                            "remove" => root.remove(string("path")).map(|()| Value::Null),
+                            "rename" => root
+                                .rename(string("from"), string("to"))
+                                .map(|()| Value::Null),
+                            _ => Err(crate::picked_folder::StoreError::BadPath),
+                        })
+                    } else {
+                        Err(crate::picked_folder::StoreError::TooLarge)
+                    };
+                    match result {
+                        Ok(value) => json!({"ok": value}),
+                        Err(error) => json!({"err": folder_error(&error)}),
+                    }
+                };
+                for (result_ty, result) in ty.results().zip(results) {
+                    *result = super::json::decode(&result_ty, &value, "$")?;
+                }
+                Ok(())
+            })?;
+        }
     }
     Ok(())
 }

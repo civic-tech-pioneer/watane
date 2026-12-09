@@ -573,6 +573,20 @@ pub(crate) struct Transaction {
     written: usize,
 }
 impl Transaction {
+    /// Begin the next segment of a task after `state.commit`; its snapshot starts
+    /// on the next read, after the previous segment's commit (TECHNICAL 7).
+    pub(crate) fn renew(&self) -> Self {
+        Self {
+            db: Arc::clone(&self.db),
+            stats: Arc::clone(&self.stats),
+            id: self.id.clone(),
+            read: None,
+            reads: BTreeMap::new(),
+            overlay: BTreeMap::new(),
+            limits: self.limits.clone(),
+            written: 0,
+        }
+    }
     pub fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, CallError> {
         if let Some(value) = self.overlay.get(key) {
             return Ok(value.clone());

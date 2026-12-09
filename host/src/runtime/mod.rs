@@ -1,6 +1,7 @@
 //! The runtime (TECHNICAL 6): the engine, and compiling a mod with the host's
 //! own import check (TECHNICAL 5.3), which runs even when pkg already checked.
 
+pub(crate) mod async_instance;
 pub(crate) mod call;
 pub(crate) mod json;
 pub(crate) mod limits;
@@ -34,6 +35,7 @@ pub(super) struct CallFrame {
     outbox: Vec<crate::bus::Emission>,
     outbox_bytes: usize,
     manages: Vec<crate::manage::Effect>,
+    timer_effects: Vec<crate::agent::Effect>,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
     pub(super) cancel: Arc<crate::CallInterrupt>,
@@ -71,6 +73,9 @@ pub(crate) struct Compiled {
     pre: InstancePre<Ctx>,
     functions: BTreeMap<String, Function>,
     host_exports: Vec<String>,
+    /// A3 guests run in one concurrent instance; p2/0.1.0 guests keep their
+    /// per-call store until the clean-break release.
+    async_model: bool,
 }
 impl std::fmt::Debug for Compiled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -100,14 +105,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     let Some(path) = m.logic() else {
         return Ok(None);
     };
-    let component = Component::from_file(engine, path).map_err(|e| {
-        let detail = format!("{e:#}");
-        if detail.contains("component model async feature") {
-            invalid(format!("component-model async is not supported: {detail}"))
-        } else {
-            invalid(detail)
-        }
-    })?;
+    let component = Component::from_file(engine, path).map_err(|e| invalid(format!("{e:#}")))?;
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
@@ -123,20 +121,54 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     && n.version().major == 0
                     && n.version().minor == 2
             });
+        // The wasm32-wasip3 fixture built with wit-bindgen/async-spawn imports
+        // these fourteen base interfaces. Keep this explicit at the host's
+        // independent security boundary (pkg TECHNICAL 4.5).
+        let p3_base = matches!(
+            name,
+            "wasi:cli/environment@0.3.0"
+                | "wasi:cli/exit@0.3.0"
+                | "wasi:cli/stderr@0.3.0"
+                | "wasi:cli/stdin@0.3.0"
+                | "wasi:cli/stdout@0.3.0"
+                | "wasi:cli/terminal-input@0.3.0"
+                | "wasi:cli/terminal-output@0.3.0"
+                | "wasi:cli/terminal-stderr@0.3.0"
+                | "wasi:cli/terminal-stdin@0.3.0"
+                | "wasi:cli/terminal-stdout@0.3.0"
+                | "wasi:cli/types@0.3.0"
+                | "wasi:clocks/monotonic-clock@0.3.0"
+                | "wasi:clocks/system-clock@0.3.0"
+                | "wasi:clocks/types@0.3.0"
+        );
         let allowed = base
+            || p3_base
             || name == "watane:host/caller@0.1.0"
-            || (name == "watane:host/followed-keys@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
-            || (name == "watane:host/followed-read@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::FollowedRead))
-            || (name == "watane:host/env@0.1.0"
+            || name == "watane:host/caller@0.2.0"
+            || (name == "watane:host/timers@0.2.0")
+            || (name == "watane:host/host-info@0.2.0")
+            || (name == "watane:host/manage@0.2.0" && m.world().manage)
+            || (name == "watane:host/state@0.2.0" && m.world().storage)
+            || (matches!(
+                name,
+                "watane:host/followed-keys@0.1.0" | "watane:host/followed-keys@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
+            || (matches!(
+                name,
+                "watane:host/followed-read@0.1.0" | "watane:host/followed-read@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::FollowedRead))
+            || (matches!(name, "watane:host/env@0.1.0" | "watane:host/env@0.2.0")
                 && m.grants()
                     .iter()
                     .any(|g| matches!(g, watane_pkg::Grant::Env { .. })))
-            || (name == "watane:host/picked-folder@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::PickedFolder))
-            || (name == "watane:host/identity-sign@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::IdentitySign))
+            || (matches!(
+                name,
+                "watane:host/picked-folder@0.1.0" | "watane:host/picked-folder@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::PickedFolder))
+            || (matches!(
+                name,
+                "watane:host/identity-sign@0.1.0" | "watane:host/identity-sign@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::IdentitySign))
             || (linker::AGENT_IMPORTS.contains(&name)
                 && (name != "watane:host/agent-access@0.1.0" || m.slug().as_str() == "agent")
                 && (name != "watane:host/claude-code@0.1.0"
@@ -266,6 +298,10 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         .iter()
         .map(ToString::to_string)
         .collect();
+    let async_model = ty.imports(engine).any(|(name, _)| {
+        name.starts_with("wasi:") && name.ends_with("@0.3.0")
+            || name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+    }) || functions.values().any(|f| f.ty.async_());
     let pre = linker::linker(engine, &component, m)
         .and_then(|l| l.instantiate_pre(&component))
         .map_err(|e| invalid(format!("{e:#}")))?;
@@ -273,6 +309,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         pre,
         functions,
         host_exports,
+        async_model,
     })))
 }
 impl Compiled {

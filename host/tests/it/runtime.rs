@@ -727,12 +727,13 @@ fn ac5_s82_fixture_host_wit_copies_match_host_wit() {
                     count += check(&path);
                 }
             } else if path.file_name().unwrap() == "host.wit" {
-                assert_eq!(
-                    fs::read_to_string(&path).unwrap(),
-                    watane_host::HOST_WIT,
-                    "{}",
-                    path.display()
-                );
+                let contents = fs::read_to_string(&path).unwrap();
+                let expected = if contents.contains("package watane:host@0.2.0;") {
+                    include_str!("../../wit/v0.2.0/host.wit")
+                } else {
+                    watane_host::HOST_WIT
+                };
+                assert_eq!(contents, expected, "{}", path.display());
                 count += 1;
             }
         }
