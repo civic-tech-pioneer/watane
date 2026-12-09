@@ -27,7 +27,7 @@ semver = "1"
 blake3 = "1.8"
 sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["json"] }
-wasmtime = { version = "=48.0.11", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
+wasmtime = { version = "=48.0.11", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "threads"] }
 wasmtime-wasi = { version = "=48.0.11", default-features = false, features = ["p2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
