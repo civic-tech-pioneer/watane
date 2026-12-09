@@ -761,7 +761,7 @@ fn s429_disposable_controller_keeps_credentials_out_of_prep() {
         .split("  prep:\n")
         .nth(1)
         .unwrap()
-        .split("  publish:\n")
+        .split("  sign:\n")
         .next()
         .unwrap();
     assert!(prep.contains("permissions: {contents: read}"));
@@ -770,7 +770,7 @@ fn s429_disposable_controller_keeps_credentials_out_of_prep() {
     assert!(prep.contains("controller/tools/vendor"));
     assert!(!prep.contains("source/tools/vendor"));
     let publish = release
-        .split("  publish:\n")
+        .split("  sign:\n")
         .nth(1)
         .unwrap()
         .split("  deploy:\n")
@@ -809,8 +809,11 @@ fn s429_disposable_controller_keeps_credentials_out_of_prep() {
     );
     assert!(!commit.contains("WATANE_RELEASE_IDENTITY_B64"));
     let deploy = release.split("  deploy:\n").nth(1).unwrap();
-    assert!(deploy.contains("environment: watane-release-site"));
+    assert!(!deploy.contains("environment:"));
+    assert!(deploy.contains("permissions: {contents: write, actions: read, pages: write}"));
     assert!(!deploy.contains("WATANE_RELEASE_IDENTITY_B64"));
-    let source = read("dist/release-proof/source/.github/workflows/release-proof.yml");
-    assert!(source.contains("environment: watane-release-dispatch"));
+    let dispatch = read("dist/release-proof/controller/.github/workflows/dispatch-proof.yml");
+    assert!(!dispatch.contains("environment:"));
+    assert!(!dispatch.contains("secrets."));
+    assert!(dispatch.contains("permissions: {contents: read, actions: write}"));
 }

@@ -1057,8 +1057,10 @@ The S441 live proof uses one disposable controller repository for its protected
 workflow and provider and consumer source. It creates no source tag. Its only
 secret is `WATANE_RELEASE_IDENTITY_B64`; jobs use the built-in `GITHUB_TOKEN`
 with explicit per-job permissions. The state and Pages refs are in that
-repository. The state ref stays unprotected so `contents: write` can advance
-it, while the non-force child-commit update refuses a competing writer.
+repository. The state and Pages refs permit ordinary fast-forward writes by
+`contents: write`; their setup blocks force pushes and deletion where the
+job token can still advance them. The non-force child-commit update refuses
+a competing writer.
 Protected `main` and the participant-only protected control ref remain the
 authority for signing and management. A dedicated dispatch GitHub App is
 deferred until agents have their own GitHub identity.
@@ -1129,6 +1131,14 @@ the maker. This may give the maker a false result for their intended release;
 it does not admit an unchecked source or give the job the signing seed. A
 dev-side intent check is upkeep. Keyless preparation uses only the controller's
 protected, digest-checked Watane release inputs, not the source checkout's files.
+The one-repository proof's releases may contain a `repository` but omit the
+general W29 source tag. `watane-dev new --from` therefore does not work on
+those proof releases. The state ref and `gh-pages` remain writable by any
+repository writer or `contents: write` workflow; without branch rules that
+block force pushes and deletion, such a writer can force-push or delete them.
+The proof setup requests those narrow rules and checks the first live reserve
+with the job token. If the rule blocks it, the deputy removes that rule and
+the force-push and deletion limit stands.
 
 The controller journals the source revision, exact package and entry body,
 fixed time, sequence, prior entry id, request id and site destination in a

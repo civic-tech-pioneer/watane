@@ -50,7 +50,7 @@ def install(config, wanted):
                     if not member.name.startswith(prefix) or member.isdir():
                         continue
                     relative = Path(member.name.removeprefix(prefix))
-                    if not member.isfile() or not relative.parts or '..' in relative.parts or member.size > 20 * 1024 * 1024:
+                    if not member.isfile() or not relative.parts or relative.is_absolute() or '..' in relative.parts or member.size > 20 * 1024 * 1024:
                         raise ValueError('unsafe vendor member')
                     vendor[relative] = tar.extractfile(member).read()
                 if not vendor:

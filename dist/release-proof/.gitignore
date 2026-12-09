@@ -1,6 +1,0 @@
-__pycache__/
-*.pyc
-controller/tools/
-source/tools/
-.release-work/
-release-result.json
