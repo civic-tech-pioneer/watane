@@ -2083,6 +2083,18 @@ mod tests {
                 .unwrap();
             if count == serde_json::json!(1) {
                 assert_eq!(
+                    host.call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.after-refusal-count".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap(),
+                    serde_json::json!(0),
+                    "the refused state.put import returned to guest code",
+                );
+                assert_eq!(
                     host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
                         .await
                         .unwrap(),

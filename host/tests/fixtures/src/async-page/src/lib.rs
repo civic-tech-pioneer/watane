@@ -6,6 +6,7 @@ use wit_bindgen::rt::async_support::spawn_local;
 use wit_bindgen::rt::async_support::{FutureReader, StreamReader};
 
 static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
+static AFTER_REFUSAL: AtomicU32 = AtomicU32::new(0);
 
 struct Page;
 
@@ -38,11 +39,16 @@ impl exports::mods::async_page::api::Guest for Page {
             }
         }));
         watane::host::state::put("too-large", &[1, 2]);
+        AFTER_REFUSAL.fetch_add(1, Ordering::Relaxed);
         1
     }
 
     fn refusal_count() -> u32 {
         REFUSAL_COUNT.load(Ordering::Relaxed)
+    }
+
+    fn after_refusal_count() -> u32 {
+        AFTER_REFUSAL.load(Ordering::Relaxed)
     }
 }
 
