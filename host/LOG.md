@@ -16,3 +16,4 @@ Deputy answer to the build team's BLOCKED S443 question, recorded in
 - HOST-F-7, HOST-F-31 and S25 changed (decided): a host-owned refusal returns its WIT error, fails the task's call, signals cancellation and preserves the instance; an admitted async nested call stays pending.
 - TECHNICAL 5.3, 6.4, 6.6, 6.7 and 19.1 changed (decided): the 0.2.0 nested-call admission rule, closed WIT refusal codes, rollback and import fences follow D006. The 0.1.0 contract is unchanged.
 - The component metadata cannot prove that a synchronous caller export never reaches a nested async import, so admission conservatively rejects every synchronous callable export in a 0.2.0 world with a `mods:*` Call import.
+- A3 also refuses an async-model mod's own synchronous event or collect outlet at admission and load. That mod-owned WIT signature has no error result for `limit`/`call_buffer`; this fence leaves its future error-bearing ABI open and preserves 0.1.0 outlets.

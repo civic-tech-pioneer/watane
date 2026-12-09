@@ -905,8 +905,11 @@ component against `mod.world()`. Allowed imports:
   `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
   `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
   `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
-- an interface in `world().events` whose functions each return nothing
-  (an event) or a `list` (a collect, step 9; pkg 4.5);
+- for 0.1.0, an interface in `world().events` whose functions each return
+  nothing (an event) or a `list` (a collect, step 9; pkg 4.5). An A3
+  async-model world with an own `mods:*` outlet import is refused at pkg
+  admission and host load: its sync void or list return cannot report a
+  `limit`/`call_buffer` refusal as a WIT error (6.7);
 - an interface in `world().calls`;
 - for 0.2.0, each function of a `mods:*` Call import is `async`, and the matching
   provider export is `async`. A world with a `mods:*` Call import has no
@@ -1182,7 +1185,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
+| outlet | for 0.1.0, `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4). A3 async-model outlets are refused at admission/load (5.3) |
 | in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
