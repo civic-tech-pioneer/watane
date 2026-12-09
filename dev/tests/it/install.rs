@@ -304,12 +304,6 @@ mod fake {
                 .build()
                 .into()
         };
-        // The ready line precedes the fake's request loop. Serve its first request
-        // before testing whether it can answer another while an install is parked.
-        agent(2)
-            .get(format!("http://localhost:{port}/api/status"))
-            .call()
-            .unwrap();
         // Keep the install's connection open until both status replies arrive.
         // A client timeout would make this test a race on a loaded runner.
         use std::io::Write;
@@ -337,6 +331,12 @@ mod fake {
             let status: Value = status.body_mut().read_json().unwrap();
             assert_eq!(status["watane"], 1, "{status}");
         }
+        parked.set_nonblocking(true).unwrap();
+        let mut byte = [0];
+        assert!(
+            matches!(parked.peek(&mut byte), Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "the parked install got an answer"
+        );
         drop(parked);
     }
     #[test]
