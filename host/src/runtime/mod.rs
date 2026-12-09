@@ -443,11 +443,41 @@ mod tests {
         for source in [
             "(component (type (future u8)))",
             "(component (type (stream u8)))",
-            "(component (type $ft (func async)) (import \"f\" (func $f (type $ft))) (export \"f\" (func $f)))",
         ] {
             wasmtime::component::Component::new(&engine, source)
                 .expect("async component type must compile");
         }
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mods/async-page/logic.wasm");
+        wasmtime::component::Component::new(&engine, std::fs::read(fixture).unwrap())
+            .expect("real async-export fixture must compile");
+    }
+
+    #[test]
+    fn s443_host_f_62_async_page_function_metadata_renders_future_without_panic() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mods/async-page/logic.wasm");
+        let component =
+            wasmtime::component::Component::new(&engine, std::fs::read(fixture).unwrap()).unwrap();
+        let component_type = component.component_type();
+        let item = component_type
+            .get_export(&engine, "mods:async-page/api@0.1.0")
+            .unwrap();
+        let ComponentItem::ComponentInstance(instance) = item.ty else {
+            panic!("page export is an instance")
+        };
+        let future = instance
+            .exports(&engine)
+            .find(|(name, _)| *name == "future-hold")
+            .unwrap()
+            .1;
+        let ComponentItem::ComponentFunc(func) = future.ty else {
+            panic!("future-hold is a function")
+        };
+        let result = func.results().next().unwrap();
+        assert_eq!(super::json::type_text(&result), "future<list<u8>>");
     }
 
     #[test]
