@@ -1,0 +1,7 @@
+package mods:bytes-page@0.1.0;
+interface api {
+  upload: async func(n: u32) -> u32;
+  wait: async func() -> u32;
+  quick: async func() -> u32;
+}
+world bytes-page { import mods:bytes-prov/api@0.1.0; import watane:host/caller@0.2.0; export api; }

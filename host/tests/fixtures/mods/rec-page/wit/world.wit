@@ -1,0 +1,8 @@
+package mods:rec-page@0.1.0;
+interface api {
+  describe: async func(n: u32) -> u32;
+  upload: async func(n: u32) -> u32;
+  wait: async func() -> u32;
+  quick: async func() -> u32;
+}
+world rec-page { import mods:rec-prov/api@0.1.0; import watane:host/caller@0.2.0; export api; }
