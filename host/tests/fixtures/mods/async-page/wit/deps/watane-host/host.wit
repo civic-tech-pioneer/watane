@@ -128,4 +128,3 @@ interface host-info {
 }
 
 interface timer-sink { fired: async func(id: string); }
-
