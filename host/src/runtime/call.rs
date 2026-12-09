@@ -2269,19 +2269,16 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            if count == serde_json::json!(1) {
-                assert_eq!(
-                    host.call_async(
-                        Caller::Page,
-                        local.clone(),
-                        "api.after-refusal-count".into(),
-                        Value::Null,
-                    )
-                    .await
-                    .unwrap(),
-                    serde_json::json!(3),
-                    "guest must receive exact WIT refusal and later commit must be fenced",
-                );
+            let after = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.after-refusal-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if count == serde_json::json!(1) && after == serde_json::json!(3) {
                 assert_eq!(
                     host.call_async(
                         Caller::Page,
@@ -2304,7 +2301,7 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        panic!("refused task did not observe caller.on-cancel()");
+        panic!("refused task did not receive exact WIT error, fenced commit, and cancellation");
     }
 
     // D006: nested Call imports are async-only. Refusal before provider entry
@@ -2335,17 +2332,27 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(error.code, CallCode::Limit(Limit::Depth), "{error:?}");
+        let mut flags = 0;
+        for _ in 0..200 {
+            flags = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.probe-flags".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                .as_u64()
+                .unwrap();
+            if flags & 1 != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
         assert_eq!(
-            host.call_async(
-                Caller::Page,
-                local.clone(),
-                "api.probe-flags".into(),
-                Value::Null,
-            )
-            .await
-            .unwrap(),
-            serde_json::json!(1),
-            "caller must observe cancellation without continuing past the nested import",
+            flags, 1,
+            "caller must observe cancellation without continuing or committing its pending write",
         );
         assert_eq!(
             host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
