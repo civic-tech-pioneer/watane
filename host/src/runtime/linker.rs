@@ -25,6 +25,18 @@ pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/agent-access@0.1.0",
 ];
 const FOLLOWED_READ_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+async fn answer_or_park<T: Send>(
+    answer: Result<T, CallError>,
+    refusal: Arc<super::Refusal>,
+) -> wasmtime::Result<T> {
+    match answer {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            refusal.reject(error);
+            std::future::pending().await
+        }
+    }
+}
 impl WasiView for Ctx {
     fn ctx(&mut self) -> WasiCtxView<'_> {
         WasiCtxView {
@@ -635,7 +647,14 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
                 .catalog
                 .lock()
                 .expect("catalog lock poisoned");
+            if inv.fence_catalog(&catalog).is_err() {
+                return None;
+            }
             catalog.mods.iter().find(|m| &m.local == local).and_then(|m| {
+                if m.identity != frame.identity
+                    || catalog.install_of(local) != inv.chain.snapshot.install_of(local) {
+                    return None;
+                }
                 if m.links.iter().any(|link| {
                     matches!(link.kind, crate::LinkKind::Call)
                         && &link.interface == interface
@@ -667,27 +686,41 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         },
     )?;
     let mut state = linker.instance("watane:host/state@0.2.0")?;
-    state.func_wrap(
+    state.func_wrap_async(
         "get",
         |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            cx.data().frame().invocation.storage()?;
-            Ok((cx.data_mut().frame_mut().state.get(&key)?,))
+            let refusal = Arc::clone(&cx.data().frame().refusal);
+            let result = cx
+                .data()
+                .frame()
+                .invocation
+                .storage()
+                .and_then(|_| cx.data_mut().frame_mut().state.get(&key))
+                .map(|value| (value,));
+            Box::new(answer_or_park(result, refusal))
         },
     )?;
-    state.func_wrap(
+    state.func_wrap_async(
         "put",
         |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key, value): (String, Vec<u8>)| {
-            cx.data().frame().invocation.storage()?;
-            cx.data_mut().frame_mut().state.put(key, value)?;
-            Ok(())
+            let refusal = Arc::clone(&cx.data().frame().refusal);
+            let result = cx
+                .data()
+                .frame()
+                .invocation
+                .storage()
+                .and_then(|_| cx.data_mut().frame_mut().state.put(key, value));
+            Box::new(answer_or_park(result, refusal))
         },
     )?;
-    state.func_wrap(
+    state.func_wrap_async(
         "delete",
         |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            cx.data().frame().invocation.storage()?;
-            cx.data_mut().frame_mut().state.delete(key);
-            Ok(())
+            let refusal = Arc::clone(&cx.data().frame().refusal);
+            let result = cx.data().frame().invocation.storage().map(|_| {
+                cx.data_mut().frame_mut().state.delete(key);
+            });
+            Box::new(answer_or_park(result, refusal))
         },
     )?;
     state.func_new("commit", |mut cx, ty, _, results| {
@@ -895,6 +928,7 @@ pub(super) fn store(
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
         cancel: Arc::clone(&interrupt),
+        refusal: super::Refusal::new(Arc::clone(&interrupt)),
     };
     let ctx = Ctx {
         wasi: builder.build(),

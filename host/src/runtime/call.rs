@@ -833,6 +833,31 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
 }
 
 impl Invocation {
+    pub(super) fn fence_catalog(&self, catalog: &crate::catalog::Catalog) -> Result<(), CallError> {
+        let callee_live = catalog.mods.iter().any(|m| {
+            m.local == self.local
+                && m.identity == self.identity
+                && m.enabled
+                && m.error.is_none()
+                && catalog.install_of(&m.local) == self.chain.snapshot.install_of(&m.local)
+        });
+        let origin_live = catalog.mods.iter().any(|m| {
+            m.identity == self.origin
+                && m.enabled
+                && m.error.is_none()
+                && self
+                    .origin_gen
+                    .is_none_or(|generation| catalog.install_of(&m.local) == Some(generation))
+        });
+        if callee_live && origin_live {
+            Ok(())
+        } else {
+            Err(CallError::new(
+                CallCode::Cancelled,
+                "call origin or mod install changed",
+            ))
+        }
+    }
     /// The resolved origin is visible only in the timer owner's top-level firing (19.6).
     pub(crate) fn firing_origin(&self) -> Option<&str> {
         (self.depth == 0 && self.chain.timer.is_some()).then_some(self.origin.as_str())
@@ -850,6 +875,7 @@ impl Invocation {
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        self.fence_catalog(&catalog)?;
         if catalog.mods.iter().any(|m| {
             m.local == self.local
                 && m.grants
@@ -872,6 +898,7 @@ impl Invocation {
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        self.fence_catalog(&catalog)?;
         if catalog.mods.iter().any(|m| {
             m.local == self.local && m.grants.iter().any(|g| g.granted && &g.grant == grant)
         }) {
@@ -1319,6 +1346,7 @@ impl Invocation {
                         "mod was removed or updated",
                     ))
                 })?;
+            self.fence_catalog(&current).map_err(unavailable)?;
             if !active.enabled {
                 return Err(unavailable(CallError::new(
                     CallCode::Disabled,
@@ -1433,6 +1461,7 @@ impl Invocation {
                 invocation,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
                 cancel: Arc::clone(&frame_cancel),
+                refusal: super::Refusal::new(Arc::clone(&frame_cancel)),
             };
             let result = host.async_instances.invoke(
                 host.engine.as_ref().clone(),
@@ -1905,6 +1934,7 @@ mod tests {
         );
     }
 
+    #[tokio::test]
     #[ignore = "exploratory handle-cap probe for S443 adversarial test"]
     async fn adv_s443_probe_handle_cap() {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
