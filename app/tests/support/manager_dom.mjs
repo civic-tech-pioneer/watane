@@ -218,7 +218,7 @@ if (which === 'look') {
   document.dispatchEvent({type:'keydown',key:'Escape'}); assert.equal($('#confirm-panel').hidden,true);
 }
 
-if (['find-updates','ac11','ac12','s431-scope-update','regress-s431-scope-bump'].includes(which)) {
+if (['find-updates','ac11','ac12','s431-scope-update','regress-s431-scope-bump','s445-scope-controls'].includes(which)) {
   vm.runInContext(source.slice(source.indexOf("let lastChannels ="), source.indexOf("$('#identity-backup').onclick")).replaceAll('export function ', 'function '),context);
   vm.runInContext(source.slice(source.indexOf("const dismissedOffers ="), source.indexOf('window.wataneDropped')).replaceAll('export function ', 'function '),context);
   if (which === 's431-scope-update' || which === 'regress-s431-scope-bump' || which === 's445-scope-controls') {
