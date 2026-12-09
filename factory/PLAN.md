@@ -79,7 +79,7 @@ that subsystem's next slice a test-cost slice.
 - #519 (since 2026-12-08 15:40 UTC): S429's live release proof needs two disposable proof repositories, a `watane-release` environment and a disposable identity secret. The fix is prepared in the issue. S429 builds everything else against fakes meanwhile.
 
 - **Released `v0.1.5-rc.1` (2026-12-06 15:11 UTC, prerelease, PR #450, tag by the deputy)** (prerelease environment, no reviewer: install TECHNICAL 7.1, Q16); the mods that need P21 pin it exactly. A full `0.1.5` stays the human's (`release` environment); nothing waits on it.
-- **After release: Mac test v0.1.5-rc.2 (non-blocking).** Published 2026-12-07 09:35 UTC (prerelease, tagged by the deputy on 08a975cc; carries S404 whole-plan install and S405 signed saved configurations). A full local Mac run with the real providers whenever it suits; results become issues.
+- **After release: Mac test v0.1.5-rc.4 (non-blocking).** Published 2026-12-09 ~13:45 UTC (prerelease, tagged by the deputy on caef21da; supersedes the rc.2 test; carries S442 sign-request causes and dev intent checks, S444 release-proof tools in the archive). A full local Mac run with the real providers whenever it suits; results become issues.
 - **After release: Mac test v0.1.2 (non-blocking; Human answers 2026-11-30).** A full local Mac run with the real providers (real `claude`, Sign in with ChatGPT once S210 lands). Nothing waits on it; results become issues.
 
 - **V8 writer busy share (S96).** One durable write per batch costs 24.5% writer busy at stage A's load
