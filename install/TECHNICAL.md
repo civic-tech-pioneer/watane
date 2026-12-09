@@ -1553,6 +1553,9 @@ not-protected line. Rustup, if the person says yes, is rustup's own trust
   or removal); same limit;
 - the rustup installer, when the person says yes (it is code from the
   network; the question names its origin).
+- a program input of `package.sh` that is a symbolic link: it is followed and its target packed
+  as a regular file (the archive still holds no link member, IN-34); this needs a same-user
+  change to the builder's own inputs, outside the install boundary (S444 r1, accepted).
 
 ## 11. Build plan
 
@@ -1562,7 +1565,7 @@ a day for an agent, M is a day.
 | Stage | Build | Touches (folders) | Needs | Done when |
 |---|---|---|---|---|
 | 1 Script | `install.sh` (3), the crate `watane-install` with `tests/it/script.rs`, `tests/support/`, `tests/fakes/`; add `install` to the root `Cargo.toml` members and run `cargo hakari generate` | `install/`, root `Cargo.toml`, `workspace-hack/` (generated) | none | INST-S-1 to INST-S-22, INST-S-26 to 28, 30 and 31 pass in `cargo test`; the swap of 3.6 is built whole. Size M |
-| 2 Versions | `watane-node --version`; `--version` of each executable in the applicable 4.2 layout prints `<name> <version>` and exits 0 (a test each) | `node/` (bin and its `program.rs` test), `host/` and `dev/` only if a test finds a difference | none | `watane-node --version` prints `watane-node 0.1.0`. Size S |
+| 2 Versions | `watane-node --version`; `--version` of each of the four programs (`watane`, `watane-dev`, `watane-node`, `watane-fetch`) in the applicable 4.2 layout prints `<name> <version>` and exits 0 (a test each); the three release tools of S444 are not held to it | `node/` (bin and its `program.rs` test), `host/` and `dev/` only if a test finds a difference | none | `watane-node --version` prints `watane-node 0.1.0`. Size S |
 | 3 Packer | `package.sh` (4), `tests/it/package.rs` | `install/` | stage 1 (the script copy) | the tree of 4.2 is made from fake programs; refused when a part is missing; INST-S-32 to 35 pass in `cargo test`. Size S |
 | 4 Workflow | `.github/workflows/release.yml` (7); the bundle step (7.3); README line with the one-liner; a dry run on `macos-15` | `.github/`, `install/`, `README.md`; `app/` only if the bundle needs a field of `tauri.conf.json` or `Info.plist` | stages 1 to 3 | INST-S-29 passes in `cargo test`; a `workflow_dispatch` dry run uploads an archive that stage 5's test installs. Size M |
 | 5 Clean Mac | `tests/clean_mac.sh` and `tests/vm_mac.sh` (12.3, 12.4); the Tart VM (the human approves the tool and image); the first real release `v0.1.0` cut by the human | `install/`; the human | stage 4 | INST-S-1, 23, 24, 25 pass in the VM against the real release. Size M, local |
@@ -2077,6 +2080,7 @@ starting an app window or reaching the internet.
 | `host` | `watane --version` (exists); the program `watane` built with `--release --locked` |
 | `dev` | `watane-dev --version` (exists); `scripts/vendor.sh [<out>]` and the `<exe>/../share/watane-dev/vendor` lookup (`dev 6.2`); `doctor --json` for 12.4; DEV-F-13 unchanged |
 | `node` | `watane-node --version` (stage 2) |
+| `dist` | from S444, the release build of `dist/src/bin/`: `target/release/watane-release-inspect`, `watane-release-sign` and `watane-release-control`, packed into `bin/` of both archives (4.2) and not installed by `install.sh` |
 | `app` | the buildable bundle: `cargo tauri build --bundles app` with the config override of 7.3; `Info.plist`; the same `version` in `tauri.conf.json` and `Cargo.toml` |
 | `spec` | TC-7; `factory/check.sh` for the gate |
 
@@ -2152,7 +2156,7 @@ otherwise.
 | IN-31 | The app is built with `cargo tauri build ... -- --locked`, and INST-S-29 checks the workflow line. | A release must build the app from the reviewed lock, as the programs are (7.3). |
 | IN-32 | Dev's fix texts for the toolchain and the vendor folder are not changed in this design; a later `dev` slice points them at the installer (Q17). | `install` changes no code of another subsystem and INST-F-13 keeps `watane-dev` as it is. |
 | IN-33 | A live journal of another pid stops the run (exit 5); the message names the journal file to remove when that pid was reused by an unrelated program. The script never removes it itself, since it cannot tell a reused pid from a running install. | Undo: drop the line; or later add a lock with the start time. |
-| IN-34 | An archive with any symbolic-link or hard-link member is refused (exit 5) before it is unpacked, and `package.sh` refuses a link among its inputs. | A link to a file outside the tree would make `chmod` or a copy touch it; a watane archive has none. Undo: drop the check. |
+| IN-34 | An archive with any symbolic-link or hard-link member is refused (exit 5) before it is unpacked, and `package.sh` refuses to make an archive with such a member (a link inside the app bundle or the vendor folder); a program input that is itself a link is followed, not refused (10, Not protected). | A link to a file outside the tree would make `chmod` or a copy touch it; a watane archive has none. Undo: drop the check. |
 | IN-35 | `journal.<pid>` and `receipt.new.<pid>` are created only where nothing exists, under noclobber. | A link planted at a predictable name must not be written through. Undo: drop the check and `set -C`. |
 | IN-36 | A home that resolves outside the resolved `$HOME` is never deleted by the script, even on a typed `delete`; the `rm -rf` command is printed. The question names the resolved path. | One typed word must not delete another disk's folder through a link. Undo: allow it with the question. |
 | IN-37 | With `WATANE_RUSTUP_URL` set, the offer-A question names that URL. | The question says where the download comes from. |

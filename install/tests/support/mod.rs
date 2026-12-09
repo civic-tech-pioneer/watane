@@ -1202,6 +1202,25 @@ pub fn listing(archive: &Path) -> Vec<String> {
     v
 }
 
+/// The permission bits of one archive member, read from its header (`tar -tvzf`), so that the
+/// extracting user's umask has no say.
+pub fn member_mode(archive: &Path, member: &str) -> u32 {
+    let o = Command::new(which("tar"))
+        .arg("-tvzf")
+        .arg(archive)
+        .output()
+        .expect("tar");
+    assert!(o.status.success(), "tar -tv failed");
+    let text = String::from_utf8_lossy(&o.stdout);
+    let line = text
+        .lines()
+        .find(|l| l.split_whitespace().last() == Some(member))
+        .unwrap_or_else(|| panic!("no member {member} in\n{text}"));
+    line.as_bytes()[1..10]
+        .iter()
+        .fold(0, |m, &c| (m << 1) | u32::from(c != b'-'))
+}
+
 /// A `.tar.gz` of one file with exactly this member name; the ustar header is written by hand,
 /// so that no tar tool has a say in the name, then gzip'd with the tool.
 pub fn archive_with_member(name: &str) -> Vec<u8> {
