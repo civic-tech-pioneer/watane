@@ -87,9 +87,6 @@ fn read_exact_tip_at(
             .http_status_as_error(false)
             .max_redirects(0)
             .max_redirects_will_error(false)
-            // These three independent reads do not need a pooled socket. ureq's
-            // reuse probe can race the peer closing an idle connection (#524/#552).
-            .max_idle_connections(0)
             .timeout_connect(Some(std::time::Duration::from_secs(10)))
             .timeout_global(Some(std::time::Duration::from_secs(30)))
             .build(),
@@ -219,7 +216,7 @@ mod tests {
         let handle = std::thread::spawn(move || {
             // Answers by path and stops after the last request the case expects. Each request
             // and response is logged: #552/#524 failed with the client's `Connection reset by
-            // peer`; these lines identify the step if the failure recurs.
+            // peer`, cause not found, and the log names the step it hit when it recurs.
             let branch = state_ref
                 .strip_prefix("refs/heads/")
                 .unwrap()
