@@ -351,6 +351,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         name.starts_with("wasi:") && name.ends_with("@0.3.0")
             || name.starts_with("watane:host/") && name.ends_with("@0.2.0")
     }) || functions.values().any(|f| f.ty.async_());
+    if async_model && !m.world().events.is_empty() {
+        return Err(invalid(
+            "0.2.0 async mod-owned event or collect outlets have no refusal result".into(),
+        ));
+    }
     if async_model && !m.world().calls.is_empty() {
         if let Some((name, _)) = functions.iter().find(|(_, function)| !function.ty.async_()) {
             return Err(invalid(format!(
