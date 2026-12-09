@@ -291,7 +291,7 @@ rule `wit`. Type items are allowed and ignored.
 | import | `wasi:http/*@0.2.x` | not built; refused at `Mod::read` | rule `import` |
 | import | `wasi:http/*@0.3.x` (`spec/design/S434.md` 1.3) | an HTTP client; the host links `send` with its checks, to the exact hosts of the grants only (spec 6, Network grant); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
 | import | other `wasi:*` | — | rule `import` |
-| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; below) | none |
+| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; below); the A3 async model refuses this sync import until an error-bearing outlet ABI is decided (4.7) | none |
 | import | `mods:<other slug>/*` | a call (`World::calls`) | `Call { interface, provider }` |
 | import | any other namespace | — | rule `import` |
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
@@ -423,6 +423,13 @@ It refuses a sync caller entry under rule `export` with
 `check_component` checks the decoded import and export async ABI against the
 WIT, and also applies the rule when the component uses WASI 0.3. Existing
 0.1.0 synchronous nested calls remain accepted.
+
+**Async outlet fence (D006).** An async-model world cannot import its own
+`mods:*` event or collect outlet: its required synchronous void or list
+return (C10) has no WIT error for `limit`/`call_buffer`. `Mod::read` refuses
+that shape under rule `import` before it reaches the linker. The admitted
+0.1.0 synchronous outlet remains available. The A3 fence leaves the
+error-bearing 0.2.0 outlet ABI for a later decision.
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
 linked interface, or of an interface a page may call, is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). Any other payload type
