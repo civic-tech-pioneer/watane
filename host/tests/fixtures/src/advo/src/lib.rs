@@ -5,7 +5,7 @@ use watane::host::{state, streams, timers};
 
 wit_bindgen::generate!({ path: "../../mods/advo/wit", world: "advo", generate_all });
 struct Guest;
-/// Wall time without fuel: a WASI sleep.
+/// A WASI sleep used by call tests.
 fn spin(ms: u64) -> u64 {
     std::thread::sleep(std::time::Duration::from_millis(ms));
     ms

@@ -5,7 +5,6 @@ use super::Ctx;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
-use std::time::Instant;
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Engine, Store, UpdateDeadline};
@@ -25,6 +24,7 @@ pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/host-info@0.1.0",
     "watane:host/agent-access@0.1.0",
 ];
+const FOLLOWED_READ_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 impl WasiView for Ctx {
     fn ctx(&mut self) -> WasiCtxView<'_> {
         WasiCtxView {
@@ -40,6 +40,32 @@ pub(super) fn linker(
 ) -> wasmtime::Result<Linker<Ctx>> {
     let mut linker = Linker::<Ctx>::new(engine);
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    // The synchronous WASI poll implementation waits inside the host, where an
+    // epoch interrupt cannot run. Shadow only its blocking operations so the
+    // person's disable/remove action can wake that store without a clock.
+    linker.allow_shadowing(true);
+    let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
+    poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
+        let interrupt = Arc::clone(&cx.data().interrupt);
+        let ready = wasmtime_wasi::runtime::in_tokio(async {
+            tokio::select! {
+                result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
+                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+            }
+        })?;
+        Ok((ready,))
+    })?;
+    poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
+        let interrupt = Arc::clone(&cx.data().interrupt);
+        wasmtime_wasi::runtime::in_tokio(async {
+            tokio::select! {
+                result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
+                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+            }
+        })?;
+        Ok(())
+    })?;
+    linker.allow_shadowing(false);
     let mut state = linker.instance("watane:host/state@0.1.0")?;
     state.func_wrap(
         "get",
@@ -269,7 +295,7 @@ pub(super) fn linker(
                                 Some(row) => crate::followed_read::get(
                                     row,
                                     path,
-                                    inv.chain.deadline.get(),
+                                    std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
                                     #[cfg(feature = "test-net")]
                                     inv.chain
                                         .host
@@ -407,7 +433,7 @@ pub(super) fn linker(
                     }
                     let collect_interface = outlet.clone();
                     let collect_function = name.to_owned();
-                    interface.func_new(name, move |mut ctx, ty, values, results| {
+                    interface.func_new(name, move |ctx, ty, values, results| {
                         let args = ty
                             .params()
                             .zip(values)
@@ -416,14 +442,11 @@ pub(super) fn linker(
                             })
                             .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
                         let invocation = ctx.data().invocation.clone();
-                        let fuel = ctx.get_fuel()?;
-                        let (value, fuel) = invocation.collect(
+                        let value = invocation.collect(
                             &collect_interface,
                             &collect_function,
                             args.into(),
-                            fuel,
                         )?;
-                        ctx.set_fuel(fuel)?;
                         for (ty, result) in ty.results().zip(results) {
                             *result = super::json::decode(&ty, &value, "$").map_err(|error| {
                                 CallError::new(
@@ -446,10 +469,29 @@ pub(super) fn linker(
                             Ok((name.to_owned(), super::json::encode(value)?))
                         })
                         .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                    ctx.data_mut().outbox.push(crate::bus::Emission {
+                    let args = serde_json::Value::Object(args);
+                    let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
+                        + event_interface.len()
+                        + event_function.len()
+                        + serde_json::to_vec(&args)
+                            .map_err(CallError::internal)?
+                            .len();
+                    let data = ctx.data_mut();
+                    let limits = &data.invocation.chain.host.limits;
+                    if data.outbox.len() >= limits.outbox_events
+                        || data.outbox_bytes.saturating_add(entry_bytes) > limits.outbox_bytes
+                    {
+                        return Err(CallError::limit(
+                            crate::Limit::CallBuffer,
+                            "call event outbox limit exceeded",
+                        )
+                        .into());
+                    }
+                    data.outbox_bytes += entry_bytes;
+                    data.outbox.push(crate::bus::Emission {
                         interface: event_interface.clone(),
                         function: event_function.clone(),
-                        args: args.into(),
+                        args,
                     });
                     Ok(())
                 })?;
@@ -468,7 +510,7 @@ pub(super) fn linker(
             if let ComponentItem::ComponentFunc(_) = item.ty {
                 let import = import.clone();
                 let name_owned = name.to_owned();
-                interface.func_new(name, move |mut ctx, ty, values, results| {
+                interface.func_new(name, move |ctx, ty, values, results| {
                     let args = ty
                         .params()
                         .zip(values)
@@ -477,10 +519,7 @@ pub(super) fn linker(
                         })
                         .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
                     let invocation = ctx.data().invocation.clone();
-                    let fuel = ctx.get_fuel()?;
-                    let (value, fuel) =
-                        invocation.nested(&import, &name_owned, args.into(), fuel)?;
-                    ctx.set_fuel(fuel)?;
+                    let value = invocation.nested(&import, &name_owned, args.into())?;
                     let function_name = format!(
                         "{}:{}/{}.{name_owned}",
                         import.namespace(),
@@ -544,8 +583,7 @@ fn link_agent(
             .to_owned();
         let mut interface = linker.instance(name)?;
         if short == "streams" {
-            // A typed function: a `list<u8>` of 4 MiB lifted as `Val`s would use up the guest's
-            // hostcall fuel (a `Val` per byte).
+            // A typed function avoids lifting a 4 MiB `list<u8>` into one `Val` per byte.
             interface.func_wrap(
                 "push",
                 |ctx: wasmtime::StoreContextMut<'_, Ctx>, (id, body): (String, Vec<u8>)| {
@@ -628,6 +666,7 @@ pub(super) fn store(
     (who, identity): (super::call::Who, String),
     limits: &Limits,
     invocation: super::call::Invocation,
+    interrupt: Arc<crate::CallInterrupt>,
 ) -> Result<Store<Ctx>, CallError> {
     let stderr = wasmtime_wasi::p2::pipe::MemoryOutputPipe::new(64 << 10);
     let mut builder = WasiCtx::builder();
@@ -646,19 +685,21 @@ pub(super) fn store(
         identity,
         stderr,
         outbox: Vec::new(),
+        outbox_bytes: 0,
         manages: Vec::new(),
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
+        interrupt: Arc::clone(&interrupt),
     };
     let mut store = Store::new(engine, ctx);
     store.limiter(|ctx| &mut ctx.limiter);
-    store.set_fuel(limits.fuel).map_err(CallError::internal)?;
     store.set_epoch_deadline(1);
-    store.epoch_deadline_callback(|ctx| {
-        if Instant::now() >= ctx.data().invocation.chain.deadline.get() {
-            return Err(CallError::limit(crate::Limit::Time, "call exceeded wall time").into());
+    store.epoch_deadline_callback(move |_| {
+        if interrupt.load() {
+            Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during call").into())
+        } else {
+            Ok(UpdateDeadline::Continue(1))
         }
-        Ok(UpdateDeadline::Continue(1))
     });
     Ok(store)
 }
@@ -795,8 +836,6 @@ fn identity_sign(
                 })
         })
     };
-    // The whole call into the app waits for the person: the chain's clock stops (6.3).
-    let _wait = super::call::ConsentWaitGuard::new(&inv.chain);
     crate::identity_sign::wit_result(
         signer
             .sign(ask(), still_granted)

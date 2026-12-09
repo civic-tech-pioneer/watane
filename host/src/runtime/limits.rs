@@ -1,13 +1,9 @@
 //! Limits (TECHNICAL 6.2) and error classification (TECHNICAL 6.7): `Limits`,
 //! the memory limiter and the mapping of wasmtime errors to `CallError`.
 
-use std::time::Duration;
-
 #[derive(Clone, Debug)]
 pub struct Limits {
-    pub fuel: u64,
     pub memory: usize,
-    pub time: Duration,
     pub depth: u32,
     pub hops: u8,
     pub deliveries: usize,
@@ -15,13 +11,15 @@ pub struct Limits {
     pub value_bytes: usize,
     pub call_write_bytes: usize,
     pub quota_bytes: u64,
+    pub outbox_events: usize,
+    pub outbox_bytes: usize,
+    pub effect_entries: usize,
+    pub effect_bytes: usize,
 }
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            fuel: 5_000_000_000,
             memory: 64 << 20,
-            time: Duration::from_secs(10),
             depth: 8,
             hops: 8,
             deliveries: 256,
@@ -29,6 +27,10 @@ impl Default for Limits {
             value_bytes: 4 << 20,
             call_write_bytes: 16 << 20,
             quota_bytes: 256 << 20,
+            outbox_events: 256,
+            outbox_bytes: 16 << 20,
+            effect_entries: 1024,
+            effect_bytes: 64 << 20,
         }
     }
 }
@@ -97,9 +99,6 @@ pub(crate) fn classify(
         .last()
     {
         return cause.clone();
-    }
-    if error.downcast_ref::<wasmtime::Trap>() == Some(&wasmtime::Trap::OutOfFuel) {
-        return CallError::limit(Limit::Fuel, "call exhausted its fuel");
     }
     let bytes = stderr.contents();
     let tail = &bytes[bytes.len().saturating_sub(4096)..];

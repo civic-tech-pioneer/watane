@@ -15,7 +15,7 @@ impl exports::mods::signer_holder::api::Guest for Guest {
     fn spin() {
         loop {}
     }
-    /// One signature, then a spin: the consent wait pauses the clock only while it waits.
+    /// One signature, then a spin: the consent wait has its own bound.
     #[allow(clippy::empty_loop)]
     fn sign_spin() {
         let _ = watane::host::identity_sign::sign("attitudes/vote", b"yes");

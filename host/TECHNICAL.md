@@ -86,7 +86,7 @@ target `wasm32-wasip2`.
 | `src/runtime/mod.rs` | engine, registry snapshot, the import check (sections 5.3, 6) |
 | `src/runtime/call.rs` | the call algorithm (6.6), event delivery (9.2) |
 | `src/runtime/linker.rs` | host interfaces, links, stubs, outlets, fakes |
-| `src/runtime/limits.rs` | `Limits`, epoch ticker, limiter, error classification |
+| `src/runtime/limits.rs` | `Limits`, limiter, error classification |
 | `src/runtime/json.rs` | JSON to WIT values, JSON Schema, WIT type text |
 | `src/state.rs` | redb store and transactions (section 7) |
 | `src/bus.rs` | outbox records, delivery, page bus and SSE adapter (section 9) |
@@ -269,12 +269,12 @@ pub enum VerifyCheck { Kind, ReleaseBody, PackageHash, Mismatch }
 
 pub struct CallError { pub code: CallCode, pub message: String }
 pub enum CallCode { BadRequest, NoMod, NoFunction, Disabled, NotGranted, Trap, Limit(Limit), Internal }
-pub enum Limit { Fuel, Memory, Time, Depth, StateSize, StateQuota }
+pub enum Limit { Memory, Depth, StateSize, StateQuota, CallBuffer }
 ```
 
 Each `Display` text names the cause and the thing (mod, grant, path,
 check). JSON form of a `CallError`:
-`{"code":"limit","limit":"fuel","message":"..."}`; `limit` is present only
+`{"code":"limit","limit":"memory","message":"..."}`; `limit` is present only
 for code `limit`. JSON form of a `HostError`:
 `{"code":"<code>","message":"<Display>"}`, plus `"missing":[...]` for
 `missing_providers`, `"check":"<check>"` for `verify`, `"cycle":[...]` for
@@ -395,9 +395,11 @@ pub struct LinkView {
 
 ```rust
 pub struct Limits {
-    pub fuel: u64, pub memory: usize, pub time: Duration, pub depth: u32,
+    pub memory: usize, pub depth: u32,
     pub key_bytes: usize, pub value_bytes: usize, pub call_write_bytes: usize,
     pub quota_bytes: u64, pub hops: u8, pub deliveries: usize,
+    pub outbox_events: usize, pub outbox_bytes: usize,
+    pub effect_entries: usize, pub effect_bytes: usize,
 }
 impl Default for Limits { /* section 6.2 */ }
 
@@ -592,7 +594,7 @@ do not continue doing host work in a forked copy of the process.
 5. Recover any timer rows left by an interrupted removal (19.6). Raise
    `run_generation` in the `host` table of state by one (19.1, 7). This creates
    `state/state.redb` at every open, a preview's too.
-6. Start the epoch ticker (6.3), the stream worker (19.2) and the timer worker
+6. Start the stream worker (19.2) and the timer worker
    (19.6).
 
 ### 3.2 Local name grammar
@@ -775,10 +777,9 @@ Install checks the generation again before committing (Q24).
   delivery; a consumer's call into it fails with `not_granted` ("provider
   <local> is disabled"); its `/events` streams end; its page answers 404.
 - `enable`: `enabled = true`; send `reload` to its pages.
-- `remove(local, delete_data)` waits for the mod's call lock up to the
-  configured call duration (6.3). If it expires, the error names the mod
-  whose call did not finish. Removal leaves the mod installed and releases
-  the removal lock. After getting the call lock, removal drops the mod from
+- `remove(local, delete_data)` interrupts the mod's active calls, waits for
+  their call lock, and only then takes the global removes gate (6.3). After
+  getting the call lock, removal drops the mod from
   the registry; the unreferenced package stays in the active immutable tree until the next install builds a new tree. If `delete_data`, it deletes its state
   (section 7) while it still holds the catalog mutex, so that no plan sees
   the new catalog without the deletion (4.2 step 6). The lock order is the
@@ -922,17 +923,16 @@ world-level function (not in an interface) is never a call.
 ### 6.1 Engine
 
 One `wasmtime::Engine` per host:
-`Config::new().consume_fuel(true).epoch_interruption(true).wasm_component_model(true).max_wasm_stack(1 << 20)`.
+`Config::new().epoch_interruption(true).wasm_component_model(true).wasm_component_model_async(false).max_wasm_stack(1 << 20)`.
 Components are compiled from `logic.wasm` at open and at install. No
-compiled artefact is written to disk.
+compiled artefact is written to disk. A component using component-model async,
+including an async export, future or stream, is refused as `invalid_mod` at load.
 
 ### 6.2 Limits
 
 | Limit | Default | Scope | Error |
 |---|---|---|---|
-| `fuel` | 5 000 000 000 | one top-level call and all its nested calls | `limit`/`fuel` |
 | `memory` | 64 MiB | each instance (linear memories together) | `limit`/`memory` |
-| `time` | 10 s | one top-level call, nested calls and HTTP included | `limit`/`time` |
 | `depth` | 8 | nested calls below a top-level call | `limit`/`depth` |
 | `key_bytes` | 1 024 | one state key | `limit`/`state_size` |
 | `value_bytes` | 4 MiB | one state value | `limit`/`state_size` |
@@ -940,33 +940,39 @@ compiled artefact is written to disk.
 | `quota_bytes` | 256 MiB | stored keys + values of one mod | `limit`/`state_quota` |
 | `hops` | 8 | event chain (section 9) | dropped, logged |
 | `deliveries` | 256 | event deliveries per top-level call | dropped, logged |
+| `outbox_events` | 256 | events emitted by one invoke | `limit`/`call_buffer` |
+| `outbox_bytes` | 16 MiB | encoded events of one invoke | `limit`/`call_buffer` |
+| `effect_entries` | 1 024 | queued effects of one call chain | `limit`/`call_buffer` |
+| `effect_bytes` | 64 MiB | queued effects of one call chain | `limit`/`call_buffer` |
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
 100 000, memories 16, captured stderr 64 KiB, confirmation wait 600 s,
 `/call` and `/mcp` bodies 1 MiB, local API bodies 64 KiB.
 
-### 6.3 Time
+### 6.3 Call duration
 
-An epoch ticker thread calls `engine.increment_epoch()` every 10 ms. It
-holds a `Weak` of the host and stops when the host drops. Each store sets
-`set_epoch_deadline(1)` and an `epoch_deadline_callback` that returns
-`Err(CallError limit/time)` when `Instant::now()` passes the chain deadline,
-else `Ok(UpdateDeadline::Continue(1))`. A nested store uses the same
-deadline.
+A call runs until it returns, fails, hits a memory or depth limit, or the person
+disables or removes its mod. There is no fuel or wall-time limit (spec/LOG O-1).
+A call of a mod the person disabled or removed ends promptly wherever it
+waits, except while it waits at or runs in another mod's call (it ends when
+that call returns, or when the person disables that mod too) and in the P17
+prompt (bounded at 600 s). Disable and remove mark that installed mod's active
+stores for interruption and advance Wasmtime's epoch once; no ticker or call
+deadline runs. Each store's epoch callback traps only if its mod was marked;
+blocking WASI clock and poll waits wake on that same action. A queued call at
+that mod's own call lock wakes too. Its failed transaction and effects are
+dropped. Removal takes the global removal gate only after the mod's call lock
+is free, so other installs remain possible while it waits.
 
-Consent wait (P17). A host import that waits for the person (only `sign` of
-6.12) runs its whole call into the app source inside a `ConsentWaitGuard`:
-the wait for dist's own mutex, the time queued behind earlier app requests
-and the open prompt, with no cap of its own (the app answers Deny after
-W19's 600 s for each prompt). When the guard ends, on any answer, error or
-panic, it adds the elapsed time to the chain deadline and to every store's
-copy of it in the chain (the top-level store, each nested call store and
-each collect subscriber store), before Wasm resumes. The epoch callback,
-`lock_until` and the post-call deadline check read the adjusted deadline.
-Fuel and memory limits are unchanged. Cost: the mod's call mutex (6.6) and
-dist's own mutex stay held during the wait, so another call into that mod,
-and its removal, fail with `limit`/`time` on their own clock, and own-identity
-operations of dist wait (spec TECHNICAL 6, P17 "Not protected").
+A looping mod still holds its call worker thread and its own call lock until
+the person disables or removes it, or restarts watane. Calls queued behind it
+also hold threads until that action. A nested call can hold more than one mod's
+lock. Disabling outer mod A does not interrupt a wait at mod B's call lock or
+B's active call; A's removal waits for B to return or for the person to disable
+B too. This device-use limit is accepted under V5 and spec/LOG O-1. Tables and
+nested stores retain their existing size bounds but can occupy that memory for
+the same unbounded duration. The confirmation prompt retains its own 600 s
+wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).
 
 ### 6.4 Host interfaces and the linker
 
@@ -1096,7 +1102,7 @@ Each call gets a new `Store<Ctx>`. `Ctx` holds:
   growth past a limit returns `Err(CallError limit/memory)`, so the call
   traps with that error;
 - the state transaction of this mod (section 7);
-- the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (deadline, depth, hop, registry
+- the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (depth, hop, registry
   snapshot, effects); the outbox; the granted HTTP hosts.
 
 ### 6.6 The call algorithm
@@ -1110,8 +1116,7 @@ Top-level `call(caller, local, "<interface>.<function>", args)`:
    subscription export, a host-only export (`stream-sink`, `stream-producer`,
    `timer-sink`, 19.1) or a function with a resource type is `no_function`.
 3. Convert `args` (section 6.9); a mismatch is `bad_request` with the path.
-4. Create the chain context: deadline = now + `time`, fuel = `fuel`,
-   depth 0, hop 0, empty effects.
+4. Create the chain context: depth 0, hop 0, empty effects.
 5. Invoke (below). Convert the result to JSON.
 6. Apply the chain's requests (19.6) and manage effects (6.10) in order,
    deliver the committed events (section 9), then send the `changed`
@@ -1127,22 +1132,21 @@ nested calls:
    order and cannot deadlock. Calls into the same installed mod instance are
    serialized through return and state commit, including page calls and
    subscription deliveries. A second call cannot enter while the instance
-   mutex is held. The lock wait counts against the caller's wall-time limit;
-   while the holder is in a P17 consent wait (6.3) its mutex stays held, and the
-   waiter's own clock keeps running.
-   `src/runtime/mod.rs::tests::ac6_wall_time_bounds_waiting_for_the_mod_lock`
-   pins the bounded wait; `tests/it/program/events.rs::ac1_validator_concurrent_commits_keep_page_order`
+   mutex is held. The lock wait has no deadline; disabling or removing that mod
+   wakes queued calls. While the holder is in a P17 consent wait its mutex stays
+   held.
+   `src/runtime/mod.rs::tests::call_waits_for_its_mod_lock_without_a_deadline`
+   pins the wait; `tests/it/program/events.rs::ac1_validator_concurrent_commits_keep_page_order`
    pins page order through the state commits. Mod makers can rely on a load,
    nested call, and save staying in one call before another call into that
    instance begins.
-3. New store; `set_fuel(ctx.fuel)`; deadline callback; instantiate from the
-   `InstancePre`; call; `post_return`.
-4. On success: read the fuel left; commit the state transaction; append
+3. New store with its memory limiter; instantiate from the `InstancePre`; call; `post_return`.
+4. On success: commit the state transaction; append
    the outbox to the chain effects (step 11: its requests and stream
    effects go instead to the outbox of the calling invoke, and reach the
    chain effects only from a succeeded top-level invoke, whose commit also
    writes the chain's timers, 19.6); mark the mod changed if a value
-   changed; unlock; return the values and the fuel left.
+   changed; unlock; return the values.
 5. On failure: drop the transaction and the outbox; unlock; return the
    classified error (6.7).
 
@@ -1152,8 +1156,8 @@ A nested call (the `func_new` of a call import of consumer C):
    `not_granted` ("<C> may not call <interface>: not granted" or "... no
    provider is linked" or "... provider <P> is disabled").
 2. Invoke(P, link.provider_interface, function, args, ctx with depth + 1,
-   caller `mod:<C>`, fuel = the consumer store's fuel left).
-3. Set the consumer store's fuel to the fuel that P left. Copy the results.
+   caller `mod:<C>`).
+3. Copy the results.
 4. An error of P returns `Err` from the host function, so C traps; the
    error keeps its `CallError` (6.7).
 
@@ -1163,8 +1167,7 @@ The writes of P commit when P's call succeeds, even if C fails later
 ### 6.7 Error classification
 
 Search the error and its causes for a `CallError`; the innermost one wins.
-Else: wasmtime `Trap::OutOfFuel` is `limit`/`fuel`; any other trap or
-error is `trap`, with the error text and the last 4 KiB of stderr. A
+Else: any trap or error is `trap`, with the error text and the last 4 KiB of stderr. A
 failure of the host itself (redb, I/O) is `internal`.
 
 ### 6.8 Network grant
@@ -1345,7 +1348,7 @@ App supplies `FollowedKeySource` over `Dist::followed()`: sorted `(ChannelView.c
 
 `watane:host/identity-sign@0.1.0` has `own-public-key() -> result<string, error>` and `sign(purpose: string, bytes: list<u8>) -> result<signed, error>` where `signed` is `record { asker: string, signature: list<u8> }`. Errors are `no-app`, `no-identity`, `own-head-unconfirmed`, `compromised`, `refused`, `unavailable`, `invalid-request`. Key is 52-character z-base-32; signature is 64 raw Ed25519 bytes. Purpose is 1–64 printable ASCII bytes from `A-Z a-z 0-9 . _ - /`, with no empty slash component or leading/trailing slash; payload is at most 65,536 bytes. A zero-length payload is valid. Invalid input fails before asking.
 
-The W9 stub fails an ungranted import with `not_granted`. The host checks `IdentitySign` before asking and gives the source a `still_granted` callback that dist calls before the prompt and again after yes. `still_granted` is true when the registry holds an enabled mod under the caller's local name, with the same asker identity, that holds `IdentitySign`. A removal and reinstall under the same local name during a prompt passes it (accepted: the signature returns only to the old call). The host obtains the asker identity, the installed name, the origin and the origin client from the call transport and the catalog, never from mod arguments. `name` is the installed local name; `origin` is the publisher key for a release and `local` for a folder mod. The whole `IdentitySigner::sign` call runs inside the consent wait of 6.3 (`ConsentWaitGuard`), so a yes at any time, after a wait for dist's mutex or behind other prompts included, returns the signed result to the guest, and a nested caller or collector of the signer returns it too; after denial or timeout the import returns `refused`. No signature is made on a timeout or denied answer. A later guest trap can still discard its own return value, but the wait itself never turns an approved signature into `limit/time`. `own-public-key` takes no guard: it waits for no person.
+The W9 stub fails an ungranted import with `not_granted`. The host checks `IdentitySign` before asking and gives the source a `still_granted` callback that dist calls before the prompt and again after yes. `still_granted` is true when the registry holds an enabled mod under the caller's local name, with the same asker identity, that holds `IdentitySign`. A removal and reinstall under the same local name during a prompt may pass that grant recheck; the old call is interrupted and cannot commit its own writes or return normally. The host obtains the asker identity, the installed name, the origin and the origin client from the call transport and the catalog, never from mod arguments. `name` is the installed local name; `origin` is the publisher key for a release and `local` for a folder mod. The whole `IdentitySigner::sign` call may wait for dist's mutex or earlier prompts. A yes returns the signed result to the guest, and a nested caller or collector of the signer returns it too; after denial or prompt timeout the import returns `refused`. No signature is made on a timeout or denied answer. A later guest trap can still discard its own return value, but the wait itself does not impose a call deadline. `own-public-key` waits for no person.
 
 `IdentitySignAsk` and `IdentitySignError` are owned here; app 9.2 maps the ask to dist 3's `ModSignRequest`, and dist 5.1.1 owns its confirm and grant recheck. The host interface is:
 
@@ -1386,7 +1389,7 @@ App 9.2 implements this trait in process; the host calls it on the calling threa
 
 The WIT `signed` record returns the exact transport-derived asker and signature. Host interprets no statement and verifies nothing. In Harness only an explicit fake can succeed; host 2.6 owns the fake shape.
 
-P17 build stage: after pkg adds `IdentitySign`, add the WIT import, linker row, signer source and explicit Harness fake. `host::p17_two_fixture_contract` uses `signer-holder` and `signer-bystander`: only the holder reads the key, refusal makes no signature, yes makes one strict-verifying signature for exact asker, purpose and bytes, and withdrawal during the ask refuses. It also pins the consent wait of 6.3: a signer that first blocks 12 s (as on dist's mutex) and then approves after 1 s still returns `{"ok":{"asker":"local/signer-holder","signature":[...64]}}`; a denial after 11 s returns `refused`; a caller mod that calls the holder, which signs after 12 s, returns the holder's `signed`; a collect subscriber that signs after 12 s is in the collector's list.
+P17 build stage: after pkg adds `IdentitySign`, add the WIT import, linker row, signer source and explicit Harness fake. `host::p17_two_fixture_contract` uses `signer-holder` and `signer-bystander`: only the holder reads the key, refusal makes no signature, yes makes one strict-verifying signature for exact asker, purpose and bytes, and withdrawal during the ask refuses. It also pins successful consent without a call clock: an approving signer returns `{"ok":{"asker":"local/signer-holder","signature":[...64]}}`; a denial returns `refused`; a caller mod that calls the holder, which signs, returns the holder's `signed`; a collect subscriber that signs is in the collector's list.
 
 ### 6.13 Host-made folder (P16)
 
@@ -1419,7 +1422,7 @@ The `FollowedRead` grant is derived only from this import; an ungranted import u
 
 No invitation-only key is eligible until app/dist TECHNICAL define the accepted-invitation record and its removal; a link from a mod, a listing or an index is never an invitation.
 
-The base must be HTTPS, without userinfo, query or fragment. Path is at most 2048 bytes, slash-separated nonempty segments made solely of ASCII `A-Za-z0-9-._~`, excluding `.` and `..`; `%` and `;` are refused. Parse and join once, compare whole segments of the parsed URL against the base path, then connect to that URL. `invalid-path` covers grammar and escape. Only GET; no request body, caller headers, account, cookie, redirect or retry. Send `Accept-Encoding: identity`; do not decompress. Return only status and body, no headers. Response head is capped at 32 KiB and body at 4 MiB per call; excess gives `too-large` with no partial body. Connection and read waits fit the chain deadline (`timeout`); a timed-out DNS lookup does not hold the call while the runtime shuts down. Transport errors yield `failed` without credentials in their text.
+The base must be HTTPS, without userinfo, query or fragment. Path is at most 2048 bytes, slash-separated nonempty segments made solely of ASCII `A-Za-z0-9-._~`, excluding `.` and `..`; `%` and `;` are refused. Parse and join once, compare whole segments of the parsed URL against the base path, then connect to that URL. `invalid-path` covers grammar and escape. Only GET; no request body, caller headers, account, cookie, redirect or retry. Send `Accept-Encoding: identity`; do not decompress. Return only status and body, no headers. Response head is capped at 32 KiB and body at 4 MiB per call; excess gives `too-large` with no partial body. Connection and read waits have an independent 10 s timeout (`timeout`); a timed-out DNS lookup does not hold the call while the runtime shuts down. Transport errors yield `failed` without credentials in their text.
 
 The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. Under `test-net` only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
 
@@ -1812,7 +1815,7 @@ returns its result:
 3. Send the event message to the emitter's pages.
 4. Subscribers: the enabled mods with a subscription link to (emitter,
    outlet interface) and the `Subscribe` grant, in local-name order.
-5. For each: a new chain (fresh fuel and deadline, depth 0, hop =
+5. For each: a new chain (depth 0, hop =
    `event.hop + 1`), caller `mod:<emitter>` (step 11: origin client the
    subscriber, never the emitter; 19, Terms), invoke the subscriber's
    subscription export, the same function name, the same values. On
@@ -1851,17 +1854,14 @@ C's invoke, from the `func_new` of the outlet:
    subscription link to (C, O) and the `Subscribe` grant, in local-name
    order: the set of 9.2 step 4.
 2. For each subscriber S: Invoke(S, its subscription export of O, the same
-   function, the same values, ctx with depth + 1, caller `mod:<C>`, fuel =
-   C's store's fuel left), as a nested call (6.6). Step 11: S and every call
+   function, the same values, ctx with depth + 1, caller `mod:<C>`),
+   as a nested call (6.6). Step 11: S and every call
    nested in it run with S as origin client, never C's (19, Terms); C's
    origin client is back when the collect returns.
-   - On success: set C's store fuel to the fuel that S left, and append
+   - On success: append
      S's list to the answer. S's writes commit and its events join the
      chain effects, as for a nested call.
-   - On a `limit`/`time` or `limit`/`fuel` error: the budget of the whole
-     chain is spent (6.2), so return the error, and C traps with it.
    - On any other error: S's writes and events are dropped (6.6 step 5).
-     A failed answer's fuel stays spent.
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
      <code>: <message>`, and go on. No retry.
 3. Return the joined list to C. Lowering it into C counts against C's
@@ -1869,14 +1869,11 @@ C's invoke, from the `func_new` of the outlet:
 
 C learns nothing of who answered: the list has no source, and the order
 is the subscribers' local-name order. No new limit: the subscribers are
-bounded by the catalog, and their work by the chain's fuel, time and
-depth. A collect is not an event: it is never queued, never counts as a
+bounded by the catalog, and their nested calls by depth. A collect is not an event: it is never queued, never counts as a
 hop or a delivery, and sends no page bus message. A subscriber cannot call
 C (4.2 step 8), so C's held lock is never awaited inside the collect.
 
-Known limit: one budget for the whole chain, so one subscriber that spins
-fails the collector. The way up is a share of the fuel and time for each
-answer, when a real shell meets it.
+Known limit: a subscriber that loops can hold its collector indefinitely.
 
 ## 10. Tools and MCP
 
@@ -2141,7 +2138,7 @@ folder in pkg's format, package `mods:<name>@0.1.0`.
 | `empty` | `mod.toml` and an empty world; no part |
 | `menu` (step 9) | outlet `menu { ask: func() -> list<string>; clicked: func(id: string); }`; export `api { items: func() -> list<string>; ping: func() -> string; click: func(id: string); }`, where `items` returns `ask()` and `click` calls `clicked`; its world is named `shell`, because the outlet already has the name `menu` |
 | `item-a`, `item-b`, `item-c` (step 9) | `deps.json` `{"mods:menu": null}`; export `mods:menu/menu`: `ask` returns `["a"]`, `["b"]`, `["c"]` and puts the state key `asked`; `clicked` puts the state key `clicked` |
-| `item-bad`, `item-spin` (step 9) | as `item-a`; `ask` of `item-bad` puts a state key, burns a fixed loop of about 19.5M fuel and then traps; `ask` of `item-spin` spins |
+| `item-bad` (step 9) | as `item-a`; `ask` puts a state key, runs a fixed busy loop and then traps |
 | `item-loud`, `item-ear` (step 9) | `item-loud` subscribes to `menu` and has the outlet `mods:item-loud/loud` (`noted`); its `ask` emits `noted` and then traps, its `clicked` emits `noted`; `item-ear` subscribes to that outlet and puts the state key `heard` |
 | `item-back` (step 9) | as `item-a`, and imports `mods:menu/api` |
 | `manager` (step 10) | `mod.toml` `name = "Desk"`; import caller and `watane:host/manage`; export `api` with one function per function of 6.10, each passing its arguments through and returning the result as it is (`mods`, `disable`, `withdraw`, `close-page`, `open-page`, `request-install`, `request-update`, `request-enable`, `request-grant`, `request-remove`, `request`), plus `open-page-then-fail(local: string)`, which calls `open-page` and then traps, `close-open-close(local: string)`, which queues those three page effects in order, `disable-then-fail(local: string)`, which calls `disable` and then traps, and `disable-then-read(local: string) -> bool`, which calls `disable` and returns the `enabled` of that mod from `mods` |
@@ -2188,7 +2185,7 @@ S404 acceptance: a diamond provider graph and conflict; a required versus option
 | Property | Enforced by | Tests |
 |---|---|---|
 | A logic part has no device access | empty `WasiCtx` (6.5); import check (5.3) | S9, S17 |
-| Each call ends | fuel shared by the chain; epoch deadline; memory limiter; depth; state limits (6.2) | S6 to S8, runtime |
+| Call resources stay bounded | memory limiter; depth; state limits (6.2) | S7, runtime |
 | An ungranted import never reaches a provider | link and grant read from the current catalog at each nested call (6.6); stub otherwise | S25 |
 | The caller comes from the transport | `Caller` set by the entry point; `mod:` only by the linker; `/call` refuses unknown fields | S10, hostile |
 | Only the host calls a subscription | `/call` and tools exclude subscription exports (6.6 step 2) | hostile |
@@ -2396,9 +2393,8 @@ Stage 2 now runs on preview folder installs. Preview links every declared
 call and subscription to a compatible local provider, rejects missing
 providers and call cycles, and persists links in provider-first order.
 Subscription cycles are allowed; their order breaks ties by local name.
-Calls share fuel and deadline across nested providers. Event delivery runs
-without mod locks, with fresh invocation budgets and shared hop and delivery
-limits. Each emitter queues committed events before releasing its call
+Nested providers have their own memory limit. Event delivery runs
+without mod locks, with shared hop and delivery limits. Each emitter queues committed events before releasing its call
 mutex. A queue head becomes ready after its invoking chain releases its
 mod locks. Callers drain their own ready events, one at a time per emitter.
 They release queue locks before invoking a subscriber and hold no emitter
@@ -2428,7 +2424,7 @@ is added.
 
 | Stage | Build | Needs | Until it exists | Done when |
 |---|---|---|---|---|
-| 1 Runtime core | engine, limits, epoch ticker, `Ctx`, state store, `watane:host` interfaces, JSON encoding, top-level call; fixtures `counter`, `echo`, `hog` | none | load a mod through a crate-private `RawMod { local, identity, package, component bytes, grants, links }` built by the test | `tests/it/json.rs`, S4 to S9 pass |
+| 1 Runtime core | engine, limits, `Ctx`, state store, `watane:host` interfaces, JSON encoding, top-level call; fixtures `counter`, `echo`, `hog` | none | load a mod through a crate-private `RawMod { local, identity, package, component bytes, grants, links }` built by the test | `tests/it/json.rs`, S4 to S9 pass |
 | 2 Links and events | nested calls, stubs, outlets, delivery, hops, page bus; fixtures `shelf`, `recs`, `loop-*` | none | `RawMod` with hand-written links | S10 (through `recs`), S24 to S26 pass on `RawMod` |
 | 3 Server and pages | routing, `/call`, `/events`, files, CSP, `watane.js` | none | `RawMod` | `tests/it/program/pages.rs`, page rows of `tests/it/program/hostile.rs` pass |
 | 4 Tools | toolsets, tokens, MCP | none | `RawMod` | `tests/it/mcp.rs` passes |
@@ -3130,8 +3126,7 @@ undo, and none changes a WIT signature):
 Raised by S96's adversary (fifth pass) and resolved in S126.
 
 - **Q47** (4.4) The wait for the mod's call lock delayed every install and could
-  continue indefinitely while new calls acquired the lock. The removal now
-  waits up to the call duration and reports the name of the mod on timeout.
+  continue indefinitely while new calls acquired the lock. The removal now interrupts that mod's calls before waiting for its lock and takes the global removes gate only after the lock is free (6.3).
 - **Q48** (3.1, 19.6) A crash between the catalog save and the timer rewrite
   left timer rows for the removed identity. Startup now compares timer owners
   and origins with the committed catalog before arming them.
@@ -3390,8 +3385,8 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Id | 128 random bits, never reused |
 | Sequence | each item numbered from 1 per stream |
 | Batch | every waiting item, up to 256 items or 1 MiB but always at least one item, one `stream-sink.items` call |
-| Delivery | one call to a consumer mod at a time, in FIFO order of its queued batches; each `items` or `ended` call is a top-level call with fresh fuel and deadline (as 9.2 step 5) |
-| Driver | delivery is asynchronous: `Host::call` returns after step 6 of 6.6 without waiting for any `items`, `ready` or `ended` call. The host runs deliveries and timer firings (19.6) on its own workers, started by `Host::open` in every mode (no `serve` needed) and holding a `Weak` of the host like the epoch ticker (6.3): dropping the last `Arc<Host>` stops them after the call in progress, so a test can open `state/state.redb` after `drop(host)` |
+| Delivery | one call to a consumer mod at a time, in FIFO order of its queued batches; each `items` or `ended` call is a top-level call (as 9.2 step 5) |
+| Driver | delivery is asynchronous: `Host::call` returns after step 6 of 6.6 without waiting for any `items`, `ready` or `ended` call. The host runs deliveries and timer firings (19.6) on its own workers, started by `Host::open` in every mode (no `serve` needed) and holding a `Weak` of the host: dropping the last `Arc<Host>` stops them after the call in progress, so a test can open `state/state.redb` after `drop(host)` |
 | Producer signals | a producer mod that does not export `stream-producer` gets no `ready` and no `ended`; its pushes still fail `full` |
 | Failed batch | delivered once more with the same numbers; a second failure ends the stream `consumer-failed` |
 | Deferred batch | an `items` call that returns `defer` is rolled back like a failed call (its pushes, writes and requests are dropped) but is not a failure: it does not count towards `consumer-failed`. The host keeps that batch and every later item, delivers nothing more on that stream, and a host stream stops reading its source, until the consumer calls `resume`. A stream that ends from the producer side while its consumer holds a deferred batch (the producer's `close` or `cancel`, or a host source that ends: `closed`, `cancelled`, `idle-timeout`, `failed`, `mismatch`, and so on) delivers the held batch and every item still queued, in order, after `resume`, and only then `ended(outcome)`; `ended` never overtakes a held item, and the items count against the budgets until delivered (agentic-harness S32, R7; stage A2 builds it, today only a producer's `close` delivers what is queued before `ended`). The other ends drop the held items and call `ended` at once, as built: `gone` (a side disabled, removed or updated, a lost grant or consent, a closed page connection, app quit), `lagging` of a page connection past its 16 MiB (Byte budgets), the consumer's own `cancel`, and `consumer-failed`; this keeps the consent rule (HOST-F-68): no item reaches a consumer after its consent is withdrawn. Backstop: a consumer that still has not resumed 5 minutes after the deferral gets its held items dropped and the stream ends `consumer-failed`, also when a producer end is pending |
@@ -3401,7 +3396,7 @@ A stream carries numbered items from a producer to one consumer, in order.
 | Hops | an item call that pushes on passes its hop count; at `limits.hops` (8) the item is dropped and logged |
 | In flight | items queued and not yet taken, 256 items or 4 MiB per stream; `push` past it fails `full`; the producer's `ready` runs once when it drops below half after a `push` to it failed `full` (never without such a push); host streams stop reading their source; the host's `ask-resolved` items bypass the item and byte limit; their bytes are reserved in the budgets when the ask or check opens, 19.3 step 5 |
 | Page queue | lossless, one per connection, apart from the page bus of 9.3. The host takes a batch for a page when its SSE write completes |
-| Ends | close, cancel, `lagging`, `replaced`, disable, removal or update of either side, lost grant or consent (a mod stream depends on the consumer's `Call` grant of the link through which `open` ran, the link and its provider too: revoked, withdrawn (`manage.withdraw`) or unbound, it ends `gone` for both sides at once, after the catalog write (Q24, Q46), or at apply for an `open` of a chain still in flight (19.6, At apply); a side disabled and enabled again while that `open` was in flight keeps the stream, which did not exist at the disable; none for a page or a host stream until A2), closed page connection, `consumer-failed`, `idle-timeout`, app quit; each side gets `ended(outcome)` (`stream-sink.ended`, `stream-producer.ended`; a page gets the message of 8.4) |
+| Ends | close, cancel, `lagging`, `replaced`, disable, removal or update of either side, lost grant or consent (a mod stream depends on the consumer's `Call` grant of the link through which `open` ran, the link and its provider too: revoked, withdrawn (`manage.withdraw`) or unbound, it ends `gone` for both sides at once, after the catalog write (Q24, Q46), or at apply for an `open` of a chain still in flight (19.6, At apply); a side disabled while that `open` is in flight interrupts the call and rolls back the queued open; none for a page or a host stream until A2), closed page connection, `consumer-failed`, `idle-timeout`, app quit; each side gets `ended(outcome)` (`stream-sink.ended`, `stream-producer.ended`; a page gets the message of 8.4) |
 | Forwarding | a mod that forwards defers when a `push` to its own downstream stream fails `full`, and resumes in its `stream-producer.ready` for that stream. When that downstream stream ends with any outcome (closed, `replaced`, `lagging`, page gone), `stream-producer.ended` runs and the mod resumes every deferred upstream of it |
 | Lag clock | a stream's clock starts when a `push` to it fails `full` and stops and resets when the host calls `ready` for it or when a producer's push to it commits (19.3 step 5; an `ask-resolved` close item is no producer push and changes nothing); after 10 s on one run of the clock the stream ends `lagging` and both sides get `ended`. So a consumer that stops taking items, or takes a few and stops (a page that stays connected but stops reading), cannot hold its producer, nor the producer's deferred upstream, for longer |
 | Deferral | a stream whose consumer has deferred it has no lag clock (a running one stops when the consumer defers; a new one starts only at a failed push after `resume`; its producer's pushes fail `full` because the consumer chose to wait). Backstop: a stream deferred for 5 minutes without `resume` ends `consumer-failed`. Neither needs a timer of the mod |
@@ -4684,7 +4679,7 @@ pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String
     deferred and its writer is waiting for room. The loopback HTTPS test
     uses it to synchronize resume with backpressure.
   - `Host::set_test_clock(TestClock)` replaces the clock of the lag clock and
-    the deferral backstop of 19.2 (not the call deadline of 6.3, not the
+    the deferral backstop of 19.2 (not the
     timers of 19.6, which tests wait for in real time); `TestClock::advance`
     moves it, and the host checks the stream clocks at each advance.
   - `Host::test_stats()` reads the counters of the state writer (7) since

@@ -1,5 +1,5 @@
 //! S96 adversary fixture: a front mod. It calls `advo` or `relay` and then sleeps by WASI
-//! (no fuel), so its chain stays in flight with the effect queued while others call.
+//! (no call clock), so its chain stays in flight with the effect queued while others call.
 use watane::host::streams::{Item, Outcome, SinkOutcome};
 
 wit_bindgen::generate!({ path: "../../mods/advo-front/wit", world: "advo-front", generate_all });

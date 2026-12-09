@@ -1046,21 +1046,14 @@ mod participant {
         shutdown_after_request_release(std::time::Duration::from_millis(4500)).await;
     }
 
-    async fn shutdown_with_held_route_and_spin(
-        bound: std::time::Duration,
-        call_time: std::time::Duration,
-    ) {
+    async fn shutdown_with_held_route_and_spin(bound: std::time::Duration) {
         let dir = tempfile::tempdir().unwrap();
         let host = Host::open(
             dir.path(),
             Mode::Home {
                 app: Some(Fake::new(vec![approve()])),
             },
-            Limits {
-                time: call_time,
-                fuel: u64::MAX,
-                ..Limits::default()
-            },
+            Limits::default(),
         )
         .unwrap();
         install(&host, &["hog"]).await;
@@ -1087,7 +1080,6 @@ mod participant {
                 .unwrap()
                 .json::<Value>()
                 .await
-                .unwrap()
         });
         // Caller + Served + router owner + call worker + invocation chain.
         tokio::time::timeout(std::time::Duration::from_secs(30), async {
@@ -1098,13 +1090,13 @@ mod participant {
         .await
         .unwrap();
         let result = tokio::time::timeout(bound, served.shutdown()).await;
-        // The route stays blocked throughout shutdown, even after spin ends.
-        // Release it only for test cleanup, including on a failed bound.
+        // The person's disable ends the spinning call so the test leaves no live worker.
+        host.disable(&LocalName::parse("hog").unwrap()).unwrap();
         let _ = release.send(());
         assert_eq!(held.await.unwrap(), "done");
-        let response = spinner.await.unwrap();
-        assert_eq!(response["error"]["code"], "limit");
-        assert_eq!(response["error"]["limit"], "time");
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), spinner)
+            .await
+            .unwrap();
         assert!(
             result.is_ok(),
             "shutdown exceeded its bound with active requests"
@@ -1114,21 +1106,13 @@ mod participant {
     #[tokio::test]
     async fn ac3_shutdown_finishes_with_never_released_route_and_slow_call() {
         // Wide hang guard. Overlap both requests to keep default waits short.
-        shutdown_with_held_route_and_spin(
-            std::time::Duration::from_secs(30),
-            std::time::Duration::from_secs(6),
-        )
-        .await;
+        shutdown_with_held_route_and_spin(std::time::Duration::from_secs(30)).await;
     }
 
     #[tokio::test]
-    #[ignore = "timing: run on a quiescent machine; five-second shutdown during a 20-second call"]
+    #[ignore = "timing: run on a quiescent machine; five-second shutdown during a spinning call"]
     async fn ac3_shutdown_five_second_bound_with_never_released_route_and_slow_call() {
-        shutdown_with_held_route_and_spin(
-            std::time::Duration::from_millis(5500),
-            std::time::Duration::from_secs(20),
-        )
-        .await;
+        shutdown_with_held_route_and_spin(std::time::Duration::from_millis(5500)).await;
     }
 
     async fn shutdown_with_open_events(bound: std::time::Duration) {

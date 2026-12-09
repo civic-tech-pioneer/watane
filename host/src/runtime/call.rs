@@ -7,8 +7,9 @@ use crate::agent::tools::{AgentFailure, AgentRun, Denied};
 use crate::{CallCode, CallError, Caller, EventRecord, Host, Limit, LinkKind, LocalName, Outcome};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+#[cfg(test)]
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
 
@@ -21,17 +22,15 @@ pub(crate) struct Chain {
     pub(crate) host: Arc<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
     pub(crate) fakes: Option<crate::Fakes>,
-    pub(crate) deadline: Deadline,
     effects: Mutex<Effects>,
     publish: bool,
     ready: AtomicBool,
     job: Arc<Job>,
-    // Lowest fuel left by an invoke that failed in the current answer of a
-    // collect; the collect resets it before each answer (9.4).
-    failed_fuel: AtomicU64,
     /// The requests and stream effects of the chain in call order (19.6). An invoke that fails
     /// cuts the log back to where it was when the invoke began.
     pub(crate) log: Mutex<Vec<Effect>>,
+    log_bytes: AtomicUsize,
+    log_overflow: AtomicBool,
     /// The live `/events` connection that a page call named (8.2).
     pub(crate) connection: Option<String>,
     /// The top-level call is an `items` call: a `defer` answer rolls it back (19.2).
@@ -46,6 +45,43 @@ pub(crate) struct Chain {
     pub(crate) agent: Option<AgentRun>,
     /// Why the host did not start that tool.
     denied: Mutex<Option<Denied>>,
+}
+pub(crate) struct LogGuard<'a> {
+    chain: &'a Chain,
+    entries: MutexGuard<'a, Vec<Effect>>,
+}
+impl LogGuard<'_> {
+    pub(crate) fn push(&mut self, effect: Effect) {
+        // Debug form includes the owned strings, payloads and shared launch/request data.
+        // Charge at least the inline enum size as well as that representation.
+        let bytes = format!("{effect:?}")
+            .len()
+            .max(std::mem::size_of::<Effect>());
+        let limits = &self.chain.host.limits;
+        let used = self.chain.log_bytes.load(Ordering::Relaxed);
+        if self.entries.len() >= limits.effect_entries
+            || used.saturating_add(bytes) > limits.effect_bytes
+        {
+            self.chain.log_overflow.store(true, Ordering::Release);
+        } else {
+            self.chain.log_bytes.store(used + bytes, Ordering::Relaxed);
+            self.entries.push(effect);
+        }
+    }
+}
+impl std::ops::Deref for LogGuard<'_> {
+    type Target = Vec<Effect>;
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+impl Chain {
+    pub(crate) fn log_guard(&self) -> LogGuard<'_> {
+        LogGuard {
+            chain: self,
+            entries: self.log.lock().expect("chain log lock poisoned"),
+        }
+    }
 }
 #[derive(Clone)]
 pub(crate) struct Invocation {
@@ -144,77 +180,6 @@ pub(crate) struct Done {
 }
 const DEFERRED: &str = "the consumer deferred the batch";
 const IGNORED: &str = "the timer was cancelled or replaced while its firing waited";
-
-/// The wall-clock deadline of a chain (6.3). Every store of the chain reads it from here, so a
-/// consent wait that extends it reaches the top-level store, each nested call and each collect
-/// subscriber at once.
-pub(crate) struct Deadline(Mutex<Instant>);
-impl Deadline {
-    pub(crate) fn new(at: Instant) -> Self {
-        Self(Mutex::new(at))
-    }
-    pub(crate) fn get(&self) -> Instant {
-        *self
-            .0
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-    }
-    fn extend(&self, by: std::time::Duration) {
-        let mut at = self
-            .0
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        *at = at.checked_add(by).unwrap_or(*at);
-    }
-}
-/// Pauses the chain's clock while the host waits for the person (6.3, P17): when it drops, on
-/// any answer, error or panic, it adds the elapsed time to the chain's deadline.
-pub(crate) struct ConsentWaitGuard {
-    chain: Arc<Chain>,
-    started: Instant,
-}
-impl ConsentWaitGuard {
-    pub(crate) fn new(chain: &Arc<Chain>) -> Self {
-        Self {
-            chain: Arc::clone(chain),
-            started: Instant::now(),
-        }
-    }
-}
-impl Drop for ConsentWaitGuard {
-    fn drop(&mut self) {
-        self.chain.deadline.extend(self.started.elapsed());
-    }
-}
-
-pub(crate) fn lock_until<T>(
-    lock: &Mutex<T>,
-    deadline: Instant,
-) -> Result<MutexGuard<'_, T>, CallError> {
-    loop {
-        let now = Instant::now();
-        if now >= deadline {
-            return Err(CallError::limit(
-                Limit::Time,
-                "call exceeded wall time while waiting for its mod",
-            ));
-        }
-        match lock.try_lock() {
-            Ok(guard) => return Ok(guard),
-            Err(std::sync::TryLockError::Poisoned(_)) => {
-                panic!("mod lock poisoned: another thread panicked while holding it")
-            }
-            Err(std::sync::TryLockError::WouldBlock) => {
-                std::thread::sleep((deadline - now).min(std::time::Duration::from_millis(1)))
-            }
-        }
-    }
-}
-pub(crate) fn deadline(host: &Host) -> Result<Instant, CallError> {
-    Instant::now()
-        .checked_add(host.limits.time)
-        .ok_or_else(|| CallError::internal("time limit is too large"))
-}
 
 fn timer_ops(catalog: &crate::catalog::Catalog, log: &[Effect]) -> Vec<crate::state::TimerOp> {
     crate::agent::timer_ops(log, |origin, generation| {
@@ -359,6 +324,7 @@ fn take_and_apply(host: &Host, chain: &Chain, apply: bool) -> Vec<Effect> {
                 .lock()
                 .expect("lock poisoned: another thread panicked while holding it"),
         );
+        chain.log_bytes.store(0, Ordering::Relaxed);
         if apply {
             host.apply_effects(log);
             Vec::new()
@@ -389,13 +355,13 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
                 .clone(),
         ),
         fakes: None,
-        deadline: Deadline::new(Instant::now() + std::time::Duration::from_secs(60)),
         effects: Mutex::new(Effects::default()),
         publish: false,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
-        failed_fuel: AtomicU64::new(0),
         log: Mutex::new(effects),
+        log_bytes: AtomicUsize::new(0),
+        log_overflow: AtomicBool::new(false),
         connection: None,
         defers: false,
         deferred: AtomicBool::new(false),
@@ -415,10 +381,6 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         unavailable: false,
         outcome: None,
         denied: None,
-    };
-    let deadline = match deadline(host) {
-        Ok(d) => d,
-        Err(e) => return failed(e),
     };
     let snapshot = Arc::new(
         host.catalog
@@ -472,13 +434,13 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .clone(),
-        deadline: Deadline::new(deadline),
         effects: Mutex::new(Effects::default()),
         publish,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
-        failed_fuel: AtomicU64::new(0),
         log: Mutex::new(Vec::new()),
+        log_bytes: AtomicUsize::new(0),
+        log_overflow: AtomicBool::new(false),
         connection,
         defers,
         deferred: AtomicBool::new(false),
@@ -499,14 +461,7 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         origin_gen,
         via: None,
     };
-    let result = invocation.invoke(
-        &who,
-        &function,
-        args,
-        host.limits.fuel,
-        subscription,
-        internal,
-    );
+    let result = invocation.invoke(&who, &function, args, subscription, internal);
     let effects = std::mem::take(
         &mut *chain
             .effects
@@ -545,7 +500,7 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         host.agent_gate.finish();
     }
     match result {
-        Ok((value, _)) => Done {
+        Ok(value) => Done {
             outcome: Some(Outcome {
                 value: Value::Null,
                 events,
@@ -656,8 +611,7 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
-        fuel: u64,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         let fake_key = format!(
             "{}:{}/{}",
             interface.namespace(),
@@ -672,7 +626,7 @@ impl Invocation {
                 .ok_or_else(|| {
                     CallError::new(CallCode::Trap, format!("no fake for {fake_key}.{function}"))
                 })?;
-            return Ok((value, fuel));
+            return Ok(value);
         }
         let current = self
             .chain
@@ -735,7 +689,6 @@ impl Invocation {
             &Who::Caller(Caller::Mod(self.local.clone())),
             &format!("{}.{function}", linked_interface.interface()),
             Args::Json(args),
-            fuel,
             false,
             false,
         )
@@ -747,8 +700,7 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
-        mut fuel: u64,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         if let Some(fakes) = &self.chain.fakes {
             let key = format!(
                 "{}:{}/{}",
@@ -761,7 +713,7 @@ impl Invocation {
                 .and_then(|functions| functions.get(function))
                 .cloned()
                 .unwrap_or_else(|| Value::Array(Vec::new()));
-            return Ok((value, fuel));
+            return Ok(value);
         }
         let current = self
             .chain
@@ -797,31 +749,21 @@ impl Invocation {
                     origin_gen: self.chain.snapshot.install_of(&m.local),
                     via: None,
                 };
-                self.chain.failed_fuel.store(fuel, Ordering::Release);
                 match nested.invoke(
                     &Who::Caller(Caller::Mod(self.local.clone())),
                     &format!("{}.{function}", link.interface),
                     Args::Json(args.clone()),
-                    fuel,
                     true,
                     false,
                 ) {
-                    Ok((Value::Array(list), left)) => {
-                        fuel = left;
+                    Ok(Value::Array(list)) => {
                         answers.extend(list);
                     }
                     Ok(_) => eprintln!(
                         "watane: collect {interface}.{function} of {} from {} failed: not a list",
                         self.local, m.local
                     ),
-                    Err(error)
-                        if matches!(error.code, CallCode::Limit(Limit::Time | Limit::Fuel)) =>
-                    {
-                        return Err(error);
-                    }
                     Err(error) => {
-                        // What the failed answer burned stays spent.
-                        fuel = self.chain.failed_fuel.load(Ordering::Acquire).min(fuel);
                         eprintln!(
                             "watane: collect {interface}.{function} of {} from {} failed: {:?}: {}",
                             self.local, m.local, error.code, error.message
@@ -830,7 +772,7 @@ impl Invocation {
                 }
             }
         }
-        Ok((Value::Array(answers), fuel))
+        Ok(Value::Array(answers))
     }
 
     /// Runs one invoke; a failure cuts the chain's log back to where it began (19.6).
@@ -839,23 +781,29 @@ impl Invocation {
         caller: &Who,
         name: &str,
         args: Args,
-        fuel: u64,
         subscription: bool,
         internal: bool,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         let mark = self
             .chain
             .log
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
-        let result = self.invoke_inner(caller, name, args, fuel, subscription, internal);
+        let result = self.invoke_inner(caller, name, args, subscription, internal);
         if result.is_err() {
-            self.chain
+            let mut log = self
+                .chain
                 .log
                 .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .truncate(mark);
+                .expect("lock poisoned: another thread panicked while holding it");
+            log.truncate(mark);
+            self.chain.log_bytes.store(
+                log.iter()
+                    .map(|e| format!("{e:?}").len().max(std::mem::size_of::<Effect>()))
+                    .sum(),
+                Ordering::Relaxed,
+            );
         }
         result
     }
@@ -864,10 +812,9 @@ impl Invocation {
         caller: &Who,
         name: &str,
         args: Args,
-        fuel: u64,
         subscription: bool,
         internal: bool,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         let chain = &self.chain;
         let host = &chain.host;
         if self.depth > host.limits.depth {
@@ -917,6 +864,7 @@ impl Invocation {
         if self.depth == 0 && matches!(caller, Who::Caller(Caller::Agent(_))) {
             host.agent_gate.pass();
         }
+        let interrupt = host.call_token(&m.identity);
         let lock = Arc::clone(
             host.call_locks
                 .lock()
@@ -924,7 +872,7 @@ impl Invocation {
                 .entry(m.identity.clone())
                 .or_default(),
         );
-        let _guard = lock_until(&lock, chain.deadline.get())?;
+        let _guard = lock.lock(&interrupt).map_err(unavailable)?;
         let (origin, origin_gen);
         {
             let current = host
@@ -1040,8 +988,14 @@ impl Invocation {
                 origin_gen,
                 ..self.clone()
             },
+            Arc::clone(&interrupt),
         )?;
-        store.set_fuel(fuel).map_err(CallError::internal)?;
+        if interrupt.load() {
+            return Err(CallError::new(
+                CallCode::Trap,
+                "mod disabled or removed during call",
+            ));
+        }
         let stderr = store.data().stderr.clone();
         let result = (|| -> wasmtime::Result<Value> {
             let instance = compiled.pre.instantiate(&mut store)?;
@@ -1057,27 +1011,27 @@ impl Invocation {
             let mut results =
                 vec![wasmtime::component::Val::Bool(false); function.ty.results().len()];
             func.call(&mut store, &params, &mut results)?;
-            if Instant::now() >= chain.deadline.get() {
-                return Err(CallError::limit(Limit::Time, "call exceeded wall time").into());
+            if interrupt.load() {
+                return Err(
+                    CallError::new(CallCode::Trap, "mod disabled or removed during call").into(),
+                );
+            }
+            if chain.log_overflow.load(Ordering::Acquire) {
+                return Err(
+                    CallError::limit(Limit::CallBuffer, "call effect log limit exceeded").into(),
+                );
             }
             Ok(match results.first() {
                 Some(value) => json::encode(value)?,
                 None => Value::Null,
             })
         })();
-        if result.is_err() {
-            // The minimum keeps the burn of a failed nested call of this mod.
-            chain
-                .failed_fuel
-                .fetch_min(store.get_fuel().unwrap_or(0), Ordering::AcqRel);
-        }
         let value = result.map_err(|e| limits::classify(e, &stderr))?;
         if self.depth == 0 && chain.defers && value == Value::String("defer".into()) {
             // A deferred call is rolled back like a failed one, but it is no failure (19.2).
             chain.deferred.store(true, Ordering::Release);
             return Err(CallError::internal(DEFERRED));
         }
-        let fuel = store.get_fuel().map_err(CallError::internal)?;
         let ctx = store.into_data();
         let events = ctx
             .outbox
@@ -1126,6 +1080,12 @@ impl Invocation {
             ops.extend(timer_ops(&catalog, &log));
             ops
         };
+        if interrupt.load() {
+            return Err(CallError::new(
+                CallCode::Trap,
+                "mod disabled or removed during call",
+            ));
+        }
         let changed = ctx.state.commit(&timers, has_timers)?;
         let mut effects = chain
             .effects
@@ -1141,7 +1101,7 @@ impl Invocation {
                 .into_iter()
                 .map(|e| (self.local.clone(), e, self.hop)),
         );
-        Ok((value, fuel))
+        Ok(value)
     }
 }
 
@@ -1375,20 +1335,17 @@ fn process(delivery: &Delivery) {
                 return;
             }
             job.deliveries.store(count + 1, Ordering::Relaxed);
-            let Ok(deadline) = deadline(host) else {
-                continue;
-            };
             let subscriber = Arc::new(Chain {
                 host: Arc::clone(host),
                 snapshot: Arc::new(current.clone()),
                 fakes: None,
-                deadline: Deadline::new(deadline),
                 effects: Mutex::new(Effects::default()),
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::clone(job),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1413,7 +1370,6 @@ fn process(delivery: &Delivery) {
                 &Who::Caller(Caller::Mod(emitter.clone())),
                 &format!("{}.{}", link.interface, event.function),
                 Args::Json(event.args.clone()),
-                host.limits.fuel,
                 true,
                 false,
             );
@@ -1453,7 +1409,6 @@ mod tests {
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
             chain: Arc::new(Chain {
-                deadline: Deadline::new(deadline(&host).unwrap()),
                 host,
                 snapshot,
                 fakes: None,
@@ -1461,8 +1416,9 @@ mod tests {
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1493,7 +1449,6 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         let chain = |agent: Option<AgentRun>| {
             Arc::new(Chain {
-                deadline: Deadline::new(deadline(&host).unwrap()),
                 host: Arc::clone(&host),
                 snapshot: Arc::new(host.catalog.lock().unwrap().clone()),
                 fakes: None,
@@ -1501,8 +1456,9 @@ mod tests {
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1600,14 +1556,12 @@ mod tests {
             .find(|g| matches!(g.grant, Grant::Subscribe { .. }))
             .unwrap()
             .grant;
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(crate::CallLock::default());
         host.call_locks
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .insert("local/recs".into(), Arc::clone(&lock));
-        let guard = lock
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
+        let guard = lock.hold();
         let emitter = Arc::clone(&host);
         let thread = std::thread::Builder::new()
             .stack_size(16 << 20)
@@ -1622,7 +1576,7 @@ mod tests {
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         // The map and this test own two references. The third is the
-        // subscriber invocation waiting in lock_until, after grant selection.
+        // subscriber invocation waiting at its call lock, after grant selection.
         while Arc::strong_count(&lock) < 3 {
             assert!(Instant::now() < deadline, "delivery did not start");
             std::thread::sleep(Duration::from_millis(1));
@@ -1641,6 +1595,131 @@ mod tests {
         assert_eq!(received, serde_json::json!([]));
     }
 
+    #[test]
+    fn adv_r2_disable_and_remove_end_a_call_parked_in_a_wasi_sleep() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &["latch", "relay", "advo", "advo-front"].map(|n| fixtures.join(n)),
+            0,
+        )
+        .unwrap();
+        let caller = Arc::clone(&host);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                let _ = tx.send(
+                    caller
+                        .call(
+                            &Caller::Page,
+                            &LocalName::parse("advo-front").unwrap(),
+                            "api.cancel-then-sleep",
+                            serde_json::json!({"s": "x", "ms": 1_000_000_000u64}),
+                        )
+                        .map_err(|e| e.code),
+                );
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        host.disable(&LocalName::parse("advo-front").unwrap())
+            .unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "the sleeping call survives its mod's disable"
+        );
+        host.enable(&LocalName::parse("advo-front").unwrap())
+            .unwrap();
+        let caller = Arc::clone(&host);
+        let (call_tx, call_rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                call_tx
+                    .send(
+                        caller
+                            .call(
+                                &Caller::Page,
+                                &LocalName::parse("advo-front").unwrap(),
+                                "api.cancel-then-sleep",
+                                serde_json::json!({"s":"x", "ms":1_000_000_000u64}),
+                            )
+                            .map_err(|e| e.code),
+                    )
+                    .unwrap();
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let remover = Arc::clone(&host);
+        let (remove_tx, remove_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            remove_tx
+                .send(remover.remove(&LocalName::parse("advo-front").unwrap(), true))
+                .unwrap()
+        });
+        remove_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("remove stayed blocked in WASI sleep")
+            .unwrap();
+        assert_eq!(
+            call_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap_err(),
+            crate::CallCode::Trap
+        );
+    }
+
+    #[test]
+    fn adv_s433_stuck_subscriber_freezes_its_emitter_after_disable() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixture = |name| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+        };
+        host.install_folders(&[fixture("shelf"), fixture("recs")], 0)
+            .unwrap();
+        let lock = Arc::new(crate::CallLock::default());
+        host.call_locks
+            .lock()
+            .unwrap()
+            .insert("local/recs".into(), Arc::clone(&lock));
+        let held = lock.hold();
+        let add = |title: &'static str| {
+            let host = Arc::clone(&host);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .stack_size(16 << 20)
+                .spawn(move || {
+                    tx.send(host.call(
+                        &Caller::Page,
+                        &LocalName::parse("shelf").unwrap(),
+                        "items.add",
+                        serde_json::json!({"title":title}),
+                    ))
+                    .unwrap();
+                })
+                .unwrap();
+            rx
+        };
+        let first = add("X");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Arc::strong_count(&lock) < 3 {
+            assert!(Instant::now() < deadline, "delivery did not start");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        host.disable(&LocalName::parse("recs").unwrap()).unwrap();
+        first.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        add("Y")
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        drop(held);
+    }
+
     /// 19.6 (Timers): `Done.unavailable` says the call's own mod was disabled while it waited,
     /// not a nested call's: a firing keeps its row for the first only.
     #[test]
@@ -1653,14 +1732,12 @@ mod tests {
             .unwrap();
         // Each case: the mod whose lock is held while the call waits, then disabled.
         for (waits, own) in [("relay", false), ("advo-front", true)] {
-            let lock = Arc::new(Mutex::new(()));
+            let lock = Arc::new(crate::CallLock::default());
             host.call_locks
                 .lock()
                 .expect("lock poisoned: another thread panicked while holding it")
                 .insert(format!("local/{waits}"), Arc::clone(&lock));
-            let guard = lock
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it");
+            let guard = lock.hold();
             let caller = Arc::clone(&host);
             let thread = std::thread::Builder::new()
                 .stack_size(16 << 20)

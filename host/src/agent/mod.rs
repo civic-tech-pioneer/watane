@@ -11,7 +11,7 @@ pub(crate) mod streams;
 pub(crate) mod timers;
 pub(crate) mod tools;
 
-use crate::runtime::call::{Chain, Invocation, Who};
+use crate::runtime::call::{Chain, Invocation, LogGuard, Who};
 use crate::runtime::json;
 use crate::{CallCode, CallError, Caller, Host, LocalName, RequestRecord};
 use serde_json::{Value, json};
@@ -410,11 +410,8 @@ impl Invocation {
             _chains: chains,
         }
     }
-    fn log(&self) -> std::sync::MutexGuard<'_, Vec<Effect>> {
-        self.chain
-            .log
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
+    fn log(&self) -> LogGuard<'_> {
+        self.chain.log_guard()
     }
 }
 

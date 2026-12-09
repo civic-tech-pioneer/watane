@@ -50,8 +50,8 @@ pub use identity_sign::{IdentitySignAsk, IdentitySignError, IdentitySignResult, 
 use serde::{Deserialize, Serialize};
 pub use server::Served;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 pub use watane_log;
 pub use watane_pkg;
 
@@ -91,7 +91,10 @@ pub struct Host {
     engine: Arc<wasmtime::Engine>,
     limits: Limits,
     state: state::State,
-    call_locks: Mutex<std::collections::BTreeMap<String, Arc<Mutex<()>>>>,
+    call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
+    /// One interruption flag per installed identity. A disable leaves the old flag set;
+    /// re-enable starts with a new flag so an old call cannot resume.
+    call_interrupts: Mutex<std::collections::BTreeMap<String, Arc<CallInterrupt>>>,
     /// The chains in flight, and the gate of 19.2 (Commit): a call checks the limits and queues
     /// its effect, and a chain takes its log to apply it, under this lock.
     chains: Mutex<Vec<std::sync::Weak<runtime::call::Chain>>>,
@@ -140,6 +143,101 @@ pub struct Host {
     // Fields drop in declaration order. Keep the home lock until all other fields,
     // including the state database, have been dropped.
     home: home::Home,
+}
+
+/// One generation of a mod's calls. The watch signal also wakes a blocking WASI poll.
+#[derive(Debug)]
+struct CallInterrupt {
+    stopped: AtomicBool,
+    signal: tokio::sync::watch::Sender<bool>,
+}
+impl CallInterrupt {
+    fn new() -> Self {
+        let (signal, _) = tokio::sync::watch::channel(false);
+        Self {
+            stopped: AtomicBool::new(false),
+            signal,
+        }
+    }
+    fn load(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
+        self.signal.send_replace(true);
+    }
+    async fn cancelled(&self) {
+        let mut signal = self.signal.subscribe();
+        if *signal.borrow() {
+            return;
+        }
+        let _ = signal.changed().await;
+    }
+}
+
+/// A mod's serial call gate. A disable wakes calls queued at the gate without
+/// waiting for the call holding it to return.
+#[derive(Debug, Default)]
+struct CallLock {
+    held: Mutex<bool>,
+    wake: Condvar,
+}
+struct CallGuard<'a>(&'a CallLock);
+impl CallLock {
+    fn lock(&self, interrupt: &CallInterrupt) -> Result<CallGuard<'_>, CallError> {
+        let mut held = self.held.lock().expect("call lock poisoned");
+        while *held {
+            if interrupt.load() {
+                return Err(CallError::new(
+                    CallCode::Disabled,
+                    "mod disabled or removed while waiting",
+                ));
+            }
+            held = self.wake.wait(held).expect("call lock poisoned");
+        }
+        if interrupt.load() {
+            return Err(CallError::new(
+                CallCode::Disabled,
+                "mod disabled or removed while waiting",
+            ));
+        }
+        *held = true;
+        Ok(CallGuard(self))
+    }
+    fn hold(&self) -> CallGuard<'_> {
+        let mut held = self.held.lock().expect("call lock poisoned");
+        while *held {
+            held = self.wake.wait(held).expect("call lock poisoned");
+        }
+        *held = true;
+        CallGuard(self)
+    }
+    fn wake(&self) {
+        let _held = self.held.lock().expect("call lock poisoned");
+        self.wake.notify_all();
+    }
+}
+impl Drop for CallGuard<'_> {
+    fn drop(&mut self) {
+        *self.0.held.lock().expect("call lock poisoned") = false;
+        self.0.wake.notify_all();
+    }
+}
+
+/// A removal may fail after interrupting a call. Keep a fresh token available for
+/// later calls if the old mod is still installed.
+struct ResetCallInterrupt<'a> {
+    host: &'a Host,
+    identity: String,
+}
+impl Drop for ResetCallInterrupt<'_> {
+    fn drop(&mut self) {
+        self.host
+            .call_interrupts
+            .lock()
+            .expect("call interrupt lock poisoned")
+            .remove(&self.identity);
+    }
 }
 
 impl Host {
@@ -300,6 +398,7 @@ impl Host {
             bus: bus::PageBus::new(1024),
             state,
             call_locks: Mutex::new(std::collections::BTreeMap::new()),
+            call_interrupts: Mutex::new(std::collections::BTreeMap::new()),
             chains: Mutex::new(Vec::new()),
             removes: Mutex::new(()),
             engine,
@@ -310,18 +409,6 @@ impl Host {
             port: std::sync::atomic::AtomicU16::new(0),
             installing: tokio::sync::Mutex::new(()),
         });
-        let weak = Arc::downgrade(&host.engine);
-        std::thread::Builder::new()
-            .name("watane-epoch".into())
-            .spawn(move || {
-                loop {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                    let Some(engine) = weak.upgrade() else {
-                        break;
-                    };
-                    engine.increment_epoch();
-                }
-            })?;
         host.hub.start(&host)?;
         host.timers.start(&host)?;
         Ok(host)
@@ -667,6 +754,14 @@ impl Host {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .commit(self.home(), plan, withhold, self.is_preview())?;
+        for local in &revived {
+            if let Some(identity) = self.get(local).map(|m| m.identity) {
+                self.call_interrupts
+                    .lock()
+                    .expect("call interrupt lock poisoned")
+                    .insert(identity, Arc::new(CallInterrupt::new()));
+            }
+        }
         for identity in updated {
             // An update of either side ends its streams (19.2, Ends).
             self.hub.end_mod(&identity);
@@ -751,10 +846,17 @@ impl Host {
         })
     }
     pub fn enable(&self, local: &LocalName) -> Result<(), HostError> {
+        let identity = self.get(local).map(|m| m.identity);
         self.change_mod(local, |m| {
             m.enabled = true;
             Ok(())
         })?;
+        if let Some(identity) = identity {
+            self.call_interrupts
+                .lock()
+                .expect("call interrupt lock poisoned")
+                .insert(identity, Arc::new(CallInterrupt::new()));
+        }
         self.bus.send(local, bus::RELOAD);
         self.catalog_written();
         // A disabled mod's timers waited (19.6).
@@ -768,11 +870,36 @@ impl Host {
             Ok(())
         })?;
         if let Some(identity) = identity {
+            self.interrupt_calls(&identity);
             self.hub.end_mod(&identity);
         }
         self.bus.send(local, bus::CLOSE);
         self.catalog_written();
         Ok(())
+    }
+    fn call_token(&self, identity: &str) -> Arc<CallInterrupt> {
+        Arc::clone(
+            self.call_interrupts
+                .lock()
+                .expect("call interrupt lock poisoned")
+                .entry(identity.to_owned())
+                .or_insert_with(|| Arc::new(CallInterrupt::new())),
+        )
+    }
+    fn interrupt_calls(&self, identity: &str) {
+        self.call_token(identity).stop();
+        let lock = self
+            .call_locks
+            .lock()
+            .expect("call lock map poisoned")
+            .get(identity)
+            .cloned();
+        if let Some(lock) = lock {
+            lock.wake();
+        }
+        // There is no ticker: an epoch advances only for a person's disable or remove.
+        // Stores of other mods continue from their deadline callback.
+        self.engine.increment_epoch();
     }
     fn set_grant(
         &self,
@@ -866,11 +993,6 @@ impl Host {
         self.set_grant(local, grant, false)
     }
     pub fn remove(&self, local: &LocalName, delete_data: bool) -> Result<(), HostError> {
-        // An install waits for the whole removal (4.4).
-        let _removes = self
-            .removes
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
         // Lock the mod before the catalog; a running call may read the catalog.
         let removed = self.get(local);
         let mut binding = None;
@@ -878,6 +1000,11 @@ impl Host {
             .clone()
             .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?
             .identity;
+        self.interrupt_calls(&identity);
+        let _reset_interrupt = ResetCallInterrupt {
+            host: self,
+            identity: identity.clone(),
+        };
         let lock = Arc::clone(
             self.call_locks
                 .lock()
@@ -885,10 +1012,12 @@ impl Host {
                 .entry(identity.clone())
                 .or_default(),
         );
-        let deadline = runtime::call::deadline(self).map_err(|e| HostError::Internal(e.message))?;
-        let _call = runtime::call::lock_until(&lock, deadline).map_err(|_| {
-            HostError::Internal(format!("timed out waiting for {local} to finish a call"))
-        })?;
+        let _call = lock.hold();
+        // Never hold the global removal gate while waiting for a call to stop.
+        let _removes = self
+            .removes
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
         // Lock order: the redb write transaction, then the catalog (a timer commit takes them in
         // this order). The catalog lock is kept until the data is deleted, so a plan that sees
         // the new generation never finds the data (4.2 step 6, 4.4).
@@ -1230,36 +1359,103 @@ mod tests {
     }
 
     #[test]
-    fn s126_remove_times_out_while_the_mod_call_lock_is_held() {
+    fn s126_remove_waits_for_the_mod_call_lock() {
         let dir = tempfile::tempdir().unwrap();
-        let limits = Limits {
-            time: std::time::Duration::from_millis(20),
-            ..Limits::default()
-        };
-        let host = Host::open(dir.path(), Mode::Preview, limits).unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         host.install_folders(&[fixture("counter")], 0).unwrap();
         let local = LocalName::parse("counter").unwrap();
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(CallLock::default());
         host.call_locks
             .lock()
             .unwrap()
             .insert("local/counter".into(), Arc::clone(&lock));
-        let held = lock.lock().unwrap();
+        let held = lock.hold();
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = Arc::clone(&host);
         let removing = std::thread::spawn(move || tx.send(worker.remove(&local, true)).unwrap());
-        let result = rx.recv_timeout(std::time::Duration::from_secs(10));
+        rx.recv_timeout(std::time::Duration::from_millis(100))
+            .unwrap_err();
         drop(held);
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
         removing.join().unwrap();
-        let error = result.expect("remove did not return").unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "timed out waiting for counter to finish a call"
+        assert!(host.get(&LocalName::parse("counter").unwrap()).is_none());
+    }
+
+    #[test]
+    fn adv_s433_removing_a_spinning_mod_freezes_every_other_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("hog"), fixture("counter")], 0)
+            .unwrap();
+        let call_lock = Arc::new(CallLock::default());
+        host.call_locks
+            .lock()
+            .unwrap()
+            .insert("local/hog".into(), Arc::clone(&call_lock));
+        let (spin_tx, spin_rx) = std::sync::mpsc::channel();
+        let spinner = Arc::clone(&host);
+        let spin = std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                spin_tx
+                    .send(spinner.call(
+                        &Caller::Page,
+                        &LocalName::parse("hog").unwrap(),
+                        "api.spin",
+                        serde_json::Value::Null,
+                    ))
+                    .unwrap();
+            })
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while Arc::strong_count(&call_lock) < 3 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "hog call did not start"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let (remove_tx, remove_rx) = std::sync::mpsc::channel();
+        let remover = Arc::clone(&host);
+        let remove = std::thread::spawn(move || {
+            remove_tx
+                .send(remover.remove(&LocalName::parse("hog").unwrap(), true))
+                .unwrap();
+        });
+        let (install_tx, install_rx) = std::sync::mpsc::channel();
+        let installer = Arc::clone(&host);
+        let install = std::thread::spawn(move || {
+            install_tx
+                .send(installer.install_folders(&[fixture("echo")], 0))
+                .unwrap();
+        });
+        let concurrent_install = install_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(
+            concurrent_install.is_ok() || matches!(&concurrent_install, Err(HostError::StalePlan))
         );
-        let local = LocalName::parse("counter").unwrap();
-        assert!(host.get(&local).is_some());
-        host.remove(&local, true).unwrap();
-        assert!(host.get(&local).is_none());
+        remove_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            spin_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap_err()
+                .code,
+            CallCode::Trap
+        );
+        spin.join().unwrap();
+        remove.join().unwrap();
+        install.join().unwrap();
+        if concurrent_install.is_err() {
+            host.install_folders(&[fixture("echo")], 0).unwrap();
+        }
+        assert!(host.get(&LocalName::parse("echo").unwrap()).is_some());
     }
 
     #[test]

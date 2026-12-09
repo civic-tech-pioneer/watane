@@ -455,7 +455,7 @@ pub(crate) fn get(
             .map_err(|_| "timeout")?
         });
         // A timed-out getaddrinfo may still occupy Tokio's blocking pool. Dropping the
-        // runtime would wait for it and hold the mod call past its chain deadline.
+        // runtime would wait for it beyond the fetch timeout.
         runtime.shutdown_background();
         result
     };

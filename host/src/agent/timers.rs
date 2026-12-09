@@ -276,7 +276,7 @@ mod tests {
     /// A firing rechecks its row after waiting for the mod's call lock (19.6).
     #[test]
     fn ac3_a_timer_cancelled_or_replaced_while_its_firing_waits_does_not_run() {
-        use super::{Arc, Duration, Mutex, TimerOp, unix_ms};
+        use super::{Arc, Duration, TimerOp, unix_ms};
         use std::time::Instant;
 
         let dir = tempfile::tempdir().unwrap();
@@ -285,7 +285,7 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/advo");
         host.install_folders(&[advo], 0).unwrap();
 
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(crate::CallLock::default());
         host.call_locks
             .lock()
             .unwrap()
@@ -295,7 +295,7 @@ mod tests {
             let key = crate::state::timer_key("local/advo", &format!("t{trial}"));
             let due = unix_ms();
             // Arm only after taking the mod's lock, so the due timer cannot beat the cancel.
-            let held = lock.lock().unwrap();
+            let held = lock.hold();
             host.state
                 .timer_write(&[TimerOp::After {
                     key: key.clone(),

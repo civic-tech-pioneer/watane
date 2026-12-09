@@ -1580,6 +1580,41 @@ mod tests {
         }
     }
 
+    #[test]
+    fn adv_r2_hand_off_to_a_target_disabled_before_apply_ends_the_stream() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &["latch", "relay", "advo", "advo-front"].map(|n| fixtures.join(n)),
+            0,
+        )
+        .unwrap();
+        let front = LocalName::parse("advo-front").unwrap();
+        let to_gen = host.catalog.lock().unwrap().install_of(&front);
+        for disabled in [false, true] {
+            let id = host
+                .hub
+                .test_open(Consumer::Mod(modref("relay")), "local/relay".into())
+                .unwrap();
+            if disabled {
+                host.disable(&front).unwrap();
+            }
+            let _gate = host.chains.lock().unwrap();
+            host.apply_effects(vec![crate::agent::Effect::HandOff {
+                id: id.clone(),
+                to: modref("advo-front"),
+                to_gen,
+            }]);
+            let consumer = host.hub.info(&id).map(|i| i.consumer);
+            if disabled {
+                assert_eq!(consumer, None, "a hand-off to a disabled target applied");
+            } else {
+                assert_eq!(consumer, Some(Consumer::Mod(modref("advo-front"))));
+            }
+        }
+    }
+
     fn budgets(hub: &Hub) -> (usize, Option<usize>) {
         let inner = hub.lock();
         (inner.host_bytes, inner.origin_bytes.get("o").copied())
