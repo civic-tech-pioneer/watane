@@ -89,9 +89,9 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
     .iter()
     .map(|s| format!("{t}{s}"))
     .collect();
-    if std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .any(|dir| dir.join("codesign").is_file())
-    {
+    let signed = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .any(|dir| dir.join("codesign").is_file());
+    if signed {
         for name in [
             "",
             "/CodeDirectory",
@@ -121,21 +121,23 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
     let baked = fs::read_to_string(tree.join("share/watane/install.sh")).expect("script");
     assert_eq!(baked, baked_script(V));
     assert!(!baked.contains("@RELEASE@"));
-    for n in [
-        "watane",
-        "watane-dev",
-        "watane-node",
-        "watane-fetch",
-        "watane-release-inspect",
-        "watane-release-sign",
-        "watane-release-control",
-        "../share/watane/install.sh",
-    ] {
-        let mode = fs::metadata(tree.join("bin").join(n))
-            .expect("md")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o111, 0o111, "{n} is executable");
+    let mode = fs::metadata(tree.join("share/watane/install.sh"))
+        .expect("md")
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o111, 0o111, "install.sh is executable");
+    for n in ALL_PROGRAMS {
+        let shipped = tree.join("bin").join(n);
+        let mode = fs::metadata(&shipped).expect("md").permissions().mode();
+        assert_eq!(mode & 0o777, 0o755, "{n} is mode 755");
+        if !signed {
+            let input = fs::read(co.path(&format!("target/release/{n}"))).expect("input");
+            assert_eq!(
+                fs::read(&shipped).expect("shipped"),
+                input,
+                "{n} is its input"
+            );
+        }
     }
     // the third asset is the same bytes, and the sum line is the bare name, two spaces
     assert_eq!(
@@ -150,7 +152,7 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
 #[test]
 fn ac2_a_missing_part_is_refused_and_named() {
     type Spoil = fn(&Checkout);
-    let parts: [(&str, &str, Spoil); 11] = [
+    let parts: [(&str, &str, Spoil); 12] = [
         ("watane", "target/release/watane", |c| {
             fs::remove_file(c.path("target/release/watane")).expect("rm");
         }),
@@ -182,6 +184,14 @@ fn ac2_a_missing_part_is_refused_and_named() {
             "target/release/watane-release-control",
             |c| {
                 fs::remove_file(c.path("target/release/watane-release-control")).expect("rm");
+            },
+        ),
+        (
+            "a release tool that is not executable",
+            "target/release/watane-release-sign",
+            |c| {
+                let p = c.path("target/release/watane-release-sign");
+                fs::set_permissions(p, fs::Permissions::from_mode(0o644)).expect("chmod");
             },
         ),
         ("the app", "watane.app", |c| {
@@ -249,6 +259,12 @@ fn ac3_signing_runs_only_where_the_tools_are() {
                 .iter()
                 .any(|l| l.starts_with("codesign --verify --deep --strict ")
                     && l.ends_with(&format!("/bin/{p}"))),
+            "{calls}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("otool -L ") && l.ends_with(&format!("/bin/{p}"))),
             "{calls}"
         );
     }
@@ -452,11 +468,15 @@ fn ac1_linux_archive_contains_cli_without_app() {
         format!("{V}\n")
     );
     for name in ALL_PROGRAMS {
-        let mode = fs::metadata(tree.join("bin").join(name))
-            .expect("binary")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o111, 0o111, "{name} is executable");
+        let shipped = tree.join("bin").join(name);
+        let mode = fs::metadata(&shipped).expect("binary").permissions().mode();
+        assert_eq!(mode & 0o777, 0o755, "{name} is mode 755");
+        let input = fs::read(co.path(&format!("target/release/{name}"))).expect("input");
+        assert_eq!(
+            fs::read(&shipped).expect("shipped"),
+            input,
+            "{name} is its input"
+        );
     }
     let sums = fs::read_to_string(out.path().join("SHA256SUMS")).expect("sums");
     assert_eq!(
