@@ -106,6 +106,15 @@ impl Mod {
                 .chain(actual_import_functions.values())
                 .any(|functions| functions.values().any(|is_async| *is_async));
         if async_model {
+            for outlet in &contract.world.events {
+                violations.push(Violation {
+                    rule: Rule::Component,
+                    file: FILE.into(),
+                    message: format!(
+                        "logic.wasm uses the async model with outlet `{outlet}`, which cannot return a refusal"
+                    ),
+                });
+            }
             for (direction, expected, actual) in [
                 (
                     "import",

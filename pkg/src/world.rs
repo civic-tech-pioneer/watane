@@ -816,6 +816,18 @@ pub(crate) fn read(
             .chain(import_functions.values())
             .any(|functions| functions.values().any(|is_async| *is_async));
     let nested_calls = !world.calls.is_empty();
+    if async_model {
+        for outlet in &world.events {
+            violation(
+                violations,
+                Rule::Import,
+                "wit/world.wit",
+                format!(
+                    "{outlet}: an event or collect outlet in the async model cannot return a refusal; remove this import"
+                ),
+            );
+        }
+    }
     if async_model && nested_calls {
         for call in &world.calls {
             if let Some(functions) = import_functions.get(&call.to_string()) {

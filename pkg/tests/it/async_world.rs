@@ -115,6 +115,39 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
 }
 
 #[test]
+fn s443_async_model_refuses_own_outlets_but_legacy_accepts_them() {
+    let main = "package mods:asyncmod@0.1.0;
+interface events { tick: func(); }
+interface api { run: async func(); }
+world asyncmod { import watane:host/caller@0.2.0; import events; export api; }";
+    refused(
+        main,
+        true,
+        None,
+        Rule::Import,
+        "mods:asyncmod/events@0.1.0: an event or collect outlet in the async model cannot return a refusal; remove this import",
+    );
+
+    let main = "package mods:asyncmod@0.1.0;
+interface collects { take: func() -> list<u8>; }
+interface api { run: async func(); }
+world asyncmod { import collects; export api; }";
+    refused(
+        main,
+        false,
+        None,
+        Rule::Import,
+        "mods:asyncmod/collects@0.1.0: an event or collect outlet in the async model cannot return a refusal; remove this import",
+    );
+
+    let main = "package mods:asyncmod@0.1.0;
+interface events { tick: func(); }
+interface api { run: func(); }
+world asyncmod { import events; export api; }";
+    read(main, false, None).unwrap();
+}
+
+#[test]
 fn s443_nested_async_call_requires_async_provider_function() {
     let provider = "package mods:provider@0.1.0;
 interface api { send: func() -> u32; }
