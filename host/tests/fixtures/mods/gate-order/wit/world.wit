@@ -2,7 +2,7 @@ package mods:gate-order@0.1.0;
 
 interface api {
   async-commit: async func() -> u32;
-  started: func() -> bool;
+  started: async func() -> bool;
   sync-write: func() -> u32;
   value: func() -> u32;
 }

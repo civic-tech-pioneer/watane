@@ -36,7 +36,7 @@ impl exports::mods::gate_order::api::Guest for Gate {
         }
     }
 
-    fn started() -> bool {
+    async fn started() -> bool {
         STARTED.load(Ordering::SeqCst)
     }
 

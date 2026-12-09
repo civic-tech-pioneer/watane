@@ -91,7 +91,7 @@ async fn s443_host_f_31_sync_export_commit_wins_over_overlapping_async_commit() 
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/gate-order");
     host.install_folders(&[fixture], 0).unwrap();
     let local = LocalName::parse("gate-order").unwrap();
-    let pending = {
+    let mut pending = {
         let host = std::sync::Arc::clone(&host);
         let local = local.clone();
         tokio::spawn(async move {
@@ -102,6 +102,10 @@ async fn s443_host_f_31_sync_export_commit_wins_over_overlapping_async_commit() 
 
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
+            if pending.is_finished() {
+                let early = (&mut pending).await.expect("async task panicked");
+                panic!("async call ended before its started flag: {early:?}");
+            }
             let started = host
                 .call_async(
                     Caller::Page,
