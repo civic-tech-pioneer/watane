@@ -399,6 +399,18 @@ pub(super) fn type_text(ty: &Type) -> String {
         Type::Char => "char".into(),
         Type::String => "string".into(),
         Type::List(t) => format!("list<{}>", type_text(&t.ty())),
+        Type::Future(t) => format!(
+            "future<{}>",
+            t.ty().map(|ty| type_text(&ty)).unwrap_or("_".into())
+        ),
+        Type::Stream(t) => format!(
+            "stream<{}>",
+            t.ty().map(|ty| type_text(&ty)).unwrap_or("_".into())
+        ),
+        Type::Own(_) | Type::Borrow(_) => "resource".into(),
+        Type::ErrorContext => "error-context".into(),
+        Type::Map(_) => "map".into(),
+        Type::FixedLengthList(_) => "fixed-length-list".into(),
         Type::Option(t) => format!("option<{}>", type_text(&t.ty())),
         Type::Tuple(t) => format!(
             "tuple<{}>",
@@ -431,7 +443,6 @@ pub(super) fn type_text(ty: &Type) -> String {
             t.ok().map(|t| type_text(&t)).unwrap_or("_".into()),
             t.err().map(|t| type_text(&t)).unwrap_or("_".into())
         ),
-        _ => unreachable!("only callable types have text"),
     }
 }
 pub(super) fn object_schema<'a>(fields: impl Iterator<Item = (&'a str, Type)>) -> Value {
