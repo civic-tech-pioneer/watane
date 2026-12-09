@@ -1048,7 +1048,7 @@ impl From<crate::CallCode> for StateRefusalCode {
 #[component(variant)]
 enum StatePutError {
     #[component(name = "conflict")]
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "WIT exposes conflict, but this handler only returns refusals")]
     Conflict,
     #[component(name = "refused")]
     Refused(StateRefusalCode),
