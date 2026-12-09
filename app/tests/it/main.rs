@@ -6,6 +6,7 @@ mod support;
 
 mod agent;
 mod api;
+mod async_page;
 mod build_on;
 mod channels;
 mod configuration;
