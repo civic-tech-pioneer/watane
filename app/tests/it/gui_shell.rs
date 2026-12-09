@@ -225,9 +225,7 @@ fn ac2_real_catalog_opens_one_window_and_no_page_is_not_found_app_f_5_app_f_6_ap
         "main",
         "!!document.querySelector('[data-local=books] button.enable') && !document.querySelector('[data-local=books] button.disable')",
     );
-    // The disabled manager row is updated before the webview's Destroyed event.
-    // Check the eventual close, which is the behaviour this action promises.
-    no_window(&app, "mod-books");
+    assert!(!app.windows().iter().any(|w| w["label"] == "mod-books"));
     assert!(
         app.log()["commands"]
             .as_array()
