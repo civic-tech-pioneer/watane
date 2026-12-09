@@ -341,6 +341,16 @@ mod tests {
         w.holder = "other-app".into();
         assert!(!slot_ok(&c, ch, &s, &key, &w));
         assert!(!slot_ok(&c, ch, &s, &"08".repeat(32), &sl));
+        // The local config alone differs: the slot and state still agree.
+        let mut d = c.clone();
+        d.controller_repo = "other/repo".into();
+        assert!(!slot_ok(&d, ch, &s, &key, &sl));
+        let mut d = c.clone();
+        d.state_ref = "refs/heads/other".into();
+        assert!(!slot_ok(&d, ch, &s, &key, &sl));
+        let mut d = c.clone();
+        d.holder = "other-app".into();
+        assert!(!slot_ok(&d, ch, &s, &key, &sl));
     }
 
     // #506 AC3
@@ -387,6 +397,17 @@ mod tests {
                 "refs/heads/state"
             ),
             Some(older)
+        );
+        // the same revision as the last verified one is no rollback
+        assert_eq!(
+            configure_refusal(
+                "publisher",
+                Some(&s),
+                Some(&c),
+                "owner/repo",
+                "refs/heads/state"
+            ),
+            None
         );
         // another repo or ref is a different controller: no rollback claim
         assert_eq!(

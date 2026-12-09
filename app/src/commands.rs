@@ -832,7 +832,7 @@ mod s428_handoff_tests {
                         std::thread::sleep(std::time::Duration::from_millis(5));
                         continue;
                     };
-                    // On Windows an accepted socket inherits the listener's
+                    // On Windows and macOS an accepted socket inherits the listener's
                     // non-blocking mode, so a read before the request arrives
                     // fails with WouldBlock (#534).
                     stream.set_nonblocking(false).unwrap();
