@@ -1341,7 +1341,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
-   arguments or results is carried by a *pipe*.
+   result is carried by a *pipe*; a nested-call parameter containing one is
+   refused at admission because its end cannot move into the provider's store.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a
@@ -1351,7 +1352,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `Val`, so any other payload type is refused by pkg as `invalid_mod` at
    `Mod::read` (pkg 4.7). A nested-call result with a future or stream inside
    an `option`, `result`, record or other wrapper is also refused at admission:
-   the host cannot re-pipe a wrapped result. Inside one mod's store any payload is fine.
+   the host cannot re-pipe a wrapped result. A nested-call parameter with a
+   future or stream at any depth is refused for the same cross-store reason.
+   Inside one mod's store any payload is fine.
    Of the host-defined resources, a `session` can move between stores and a `toolset` cannot; a resource a mod
    defines never crosses and stays refused in a linked interface, as today (step 2 of
    the top-level call above). A pipe applies 19.1 to every host resource in an item: a

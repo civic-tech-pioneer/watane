@@ -302,7 +302,9 @@ the errors are in `host/TECHNICAL.md` 19.
   payload type in a linked interface or a page-callable function at `Mod::read`, as
   `invalid_mod` (pkg 4.7). A nested-call result with a future or stream inside
   an `option`, `result`, record or other wrapper is also refused at admission;
-  the host cannot re-pipe a wrapped result. Inside one mod any payload is fine. A host-defined `session` moves
+  the host cannot re-pipe a wrapped result. A nested-call parameter containing
+  a future or stream is also refused: its end cannot move into the provider's store.
+  Inside one mod any payload is fine. A host-defined `session` moves
   between stores once, from its owner, and a `toolset` never does (host 6.6 step 5, 19.1); a resource that a mod defines never crosses a link. A pipe
   holds at most one item in flight (host 6.6 step 5). Widening the rule later, when a generic reader exists,
   changes no mod.
