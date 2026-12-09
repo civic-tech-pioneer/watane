@@ -1347,7 +1347,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    install generations it depends on. It holds one item in flight, and for a
    `stream<u8>` one read of at most 64 KiB; an awaited write is the
    backpressure. A future or stream that crosses a link or reaches a page is
-   a future or stream of `u8` or `list<u8>`. Wasmtime 51 has no reader over
+   a `stream<u8>`, `stream<list<u8>>` or `future<list<u8>>`. Wasmtime 51 has no reader over
    `Val`, so any other payload type is refused by pkg as `invalid_mod` at
    `Mod::read` (pkg 4.7). A nested-call result with a future or stream inside
    an `option`, `result`, record or other wrapper is also refused at admission:

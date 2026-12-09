@@ -295,8 +295,8 @@ the errors are in `host/TECHNICAL.md` 19.
   that is async or carries one (pkg 4.7).
   > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
   > function at load (A0).
-- A future or stream that crosses a link or reaches a page (C8) has a payload
-  of `u8` or `list<u8>`. Wasmtime 51 has no public reader for a payload type
+- A future or stream that crosses a link or reaches a page (C8) is
+  `future<list<u8>>`, `stream<u8>` or `stream<list<u8>>`. Wasmtime 51 has no public reader for a payload type
   known only at run time, so a pipe for another type is not available
   (`spec/design/A1.md`). pkg refuses any other
   payload type in a linked interface or a page-callable function at `Mod::read`, as
