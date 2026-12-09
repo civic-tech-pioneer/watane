@@ -203,43 +203,37 @@ pub fn read_controller_state_optional(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
-
     fn fake_api(
         state: WriterState,
         redirect: bool,
         absent: bool,
         protected: bool,
+        state_ref: &str,
     ) -> (String, std::thread::JoinHandle<()>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        let server = std::thread::spawn(move || {
+        let state_ref = state_ref.to_owned();
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr());
+        let handle = std::thread::spawn(move || {
             let count = if redirect || !protected { 1 } else { 3 };
             for index in 0..count {
-                let (mut stream, _) = listener.accept().unwrap();
-                let mut reader = BufReader::new(stream.try_clone().unwrap());
-                let mut line = String::new();
-                reader.read_line(&mut line).unwrap();
-                if index == 0 {
-                    assert!(line.starts_with("GET /repos/owner/repo/branches/state "));
-                } else if index == 1 {
-                    assert!(line.starts_with("GET /repos/owner/repo/git/ref/heads/state "));
-                } else {
-                    assert!(line.starts_with("GET /repos/owner/repo/contents/state.json?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "));
-                }
-                let mut authorized = false;
-                loop {
-                    line.clear();
-                    reader.read_line(&mut line).unwrap();
-                    if line == "\r\n" {
-                        break;
-                    }
-                    if line.eq_ignore_ascii_case("authorization: Bearer read-token\r\n") {
-                        authorized = true;
-                    }
-                }
-                assert!(authorized);
+                let request = server.recv().unwrap();
+                let branch = state_ref
+                    .strip_prefix("refs/heads/")
+                    .unwrap()
+                    .replace('/', "%2F");
+                let path = match index {
+                    0 => format!("/repos/owner/repo/branches/{branch}"),
+                    1 => format!("/repos/owner/repo/git/ref/{}", state_ref.strip_prefix("refs/").unwrap()),
+                    _ => "/repos/owner/repo/contents/state.json?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
+                };
+                assert_eq!(request.url(), path);
+                assert!(
+                    request
+                        .headers()
+                        .iter()
+                        .any(|header| header.field.equiv("Authorization")
+                            && header.value.as_str() == "Bearer read-token")
+                );
                 let body = if index == 0 {
                     serde_json::json!({"protected": protected}).to_string()
                 } else if index == 1 {
@@ -249,18 +243,28 @@ mod tests {
                         .encode(serde_json::to_vec(&state).unwrap());
                     serde_json::json!({"encoding":"base64","content":encoded}).to_string()
                 };
-                if redirect {
-                    stream.write_all(b"HTTP/1.1 302 Found\r\nLocation: https://evil.example/\r\nContent-Length: 0\r\n\r\n").unwrap();
+                let response = if redirect {
+                    tiny_http::Response::empty(302)
+                        .with_header(
+                            tiny_http::Header::from_bytes("Location", "https://evil.example/")
+                                .unwrap(),
+                        )
+                        .boxed()
                 } else if index == 2 && absent {
-                    stream
-                        .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
-                        .unwrap();
+                    tiny_http::Response::empty(404).boxed()
                 } else {
-                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
-                }
+                    tiny_http::Response::from_string(body)
+                        .with_status_code(200)
+                        .with_header(
+                            tiny_http::Header::from_bytes("Content-Type", "application/json")
+                                .unwrap(),
+                        )
+                        .boxed()
+                };
+                request.respond(response).unwrap();
             }
         });
-        (url, server)
+        (url, handle)
     }
 
     fn state() -> WriterState {
@@ -274,7 +278,7 @@ mod tests {
 
     #[test]
     fn reads_state_from_exact_commit_with_token() {
-        let (url, server) = fake_api(state(), false, false, true);
+        let (url, server) = fake_api(state(), false, false, true, "refs/heads/state");
         let (tip, state) =
             read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").unwrap();
         assert_eq!(tip, "a".repeat(40));
@@ -284,12 +288,12 @@ mod tests {
 
     #[test]
     fn rejects_redirects_and_mismatched_state() {
-        let (url, server) = fake_api(state(), true, false, true);
+        let (url, server) = fake_api(state(), true, false, true, "refs/heads/state");
         read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").unwrap_err();
         server.join().unwrap();
         let mut wrong = state();
         wrong.state_ref = "refs/heads/other".into();
-        let (url, server) = fake_api(wrong, false, false, true);
+        let (url, server) = fake_api(wrong, false, false, true, "refs/heads/state");
         assert!(matches!(
             read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token"),
             Err(ControllerReadError::Mismatch)
@@ -299,7 +303,7 @@ mod tests {
 
     #[test]
     fn authenticated_ref_with_no_state_file_is_absent() {
-        let (url, server) = fake_api(state(), false, true, true);
+        let (url, server) = fake_api(state(), false, true, true, "refs/heads/state");
         let (_, found) =
             read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token").unwrap();
         assert!(found.is_none());
@@ -308,11 +312,66 @@ mod tests {
 
     #[test]
     fn unprotected_state_branch_is_refused_before_reading_tip() {
-        let (url, server) = fake_api(state(), false, false, false);
+        let (url, server) = fake_api(state(), false, false, false, "refs/heads/state");
         assert!(matches!(
             read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token"),
             Err(ControllerReadError::BadResponse)
         ));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn target_rejects_traversal_tags_and_wrong_repo() {
+        assert!(target_ok("owner/repo", "refs/heads/state"));
+        for reference in [
+            "refs/tags/state",
+            "refs/heads/../state",
+            "refs/heads/.hidden/..",
+        ] {
+            assert!(!target_ok("owner/repo", reference), "{reference}");
+        }
+        for repo in ["owner/../repo", "other/repo/extra", "owner//repo"] {
+            assert!(!target_ok(repo, "refs/heads/state"), "{repo}");
+        }
+    }
+
+    #[test]
+    fn nested_branch_is_encoded_and_state_must_match_repo_and_ref() {
+        let mut nested = state();
+        nested.state_ref = "refs/heads/release/state".into();
+        let (url, server) = fake_api(nested, false, false, true, "refs/heads/release/state");
+        let (_, found) =
+            read_exact_tip_at(&url, "owner/repo", "refs/heads/release/state", "read-token")
+                .unwrap();
+        assert!(found.is_some());
+        server.join().unwrap();
+
+        let mut wrong = state();
+        wrong.controller_repo = "other/repo".into();
+        let (url, server) = fake_api(wrong, false, false, true, "refs/heads/state");
+        assert!(matches!(
+            read_exact_tip_at(&url, "owner/repo", "refs/heads/state", "read-token"),
+            Err(ControllerReadError::Mismatch)
+        ));
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn response_json_rejects_body_over_one_mib() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", server.server_addr());
+        let handle = std::thread::spawn(move || {
+            server
+                .recv()
+                .unwrap()
+                .respond(tiny_http::Response::from_string(" ".repeat(1_048_577)))
+                .unwrap();
+        });
+        let response = ureq::get(&url).call().unwrap();
+        assert!(matches!(
+            response_json::<serde_json::Value>(response),
+            Err(ControllerReadError::BadResponse)
+        ));
+        handle.join().unwrap();
     }
 }
