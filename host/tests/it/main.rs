@@ -33,6 +33,7 @@ mod preview_enable;
 mod program;
 mod r7;
 mod regress_s443;
+mod regress_s443_r2;
 mod regress_s443_page;
 mod regress_s443_r2;
 mod requests;
