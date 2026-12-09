@@ -262,6 +262,7 @@ that subsystem's next slice a test-cost slice.
 - 2026-12-06 Scissors: S404 and S405 sketched with spec-lint only (0 errors on a74e330d..bcf92b64, the S403 diff), not the full spec-check: S403's spec patch had five Claude review rounds. The trace's new ids (APP-F-88/89, DIST-F-63, HOST-F-74/76/77/78, LOG-F-25/27) are placed in their outcomes. spec-check bcf92b64.
 
 ## Friction
+- 2026-12-09 (Scissors): S436 ran on the Codex composer's default Light effort and delivered a probe with every question open; it runs again at High. Proposed: claude-plugin#42 (High by default).
 - 2026-12-06 S404 r1: the build team delivered a PR whose workspace did not compile. Codex cloud cannot build the app, but the foreman gate must still run `cargo build --all-targets` on the crates it can build, and say which it could not.
 - 2026-12-05 S390: Codex cloud cannot install GUI system libraries, so a Codex review of a watane app slice cannot run its user-sim; the Claude cloud can. Also: S390 had merge commits of main and was merged with --rebase, not --squash (merge.md step 3).
 - 2026-12-05 (sync session, for the human): the real-Jev round passed through three deputies within an hour (Paper, Scissors, Rock), and the human got its consent steps one at a time. A human-facing run that spans a handover should ask for every consent step in one batch up front, and the handover note should carry it as one wait.
