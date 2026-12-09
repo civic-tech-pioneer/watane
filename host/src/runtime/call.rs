@@ -848,6 +848,17 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
 
 impl Invocation {
     pub(super) fn fence_catalog(&self, catalog: &crate::catalog::Catalog) -> Result<(), CallError> {
+        // The per-task generation fence belongs to persistent 0.2.0 instances.
+        // Legacy host-only callbacks may finish after their mod is removed.
+        if !self
+            .chain
+            .snapshot
+            .components
+            .get(&self.local)
+            .is_some_and(|component| component.async_model)
+        {
+            return Ok(());
+        }
         let callee_live = catalog.mods.iter().any(|m| {
             m.local == self.local
                 && m.identity == self.identity

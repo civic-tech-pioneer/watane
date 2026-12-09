@@ -788,19 +788,36 @@ impl Host {
         } else {
             vec![]
         };
-        let updated: Vec<String> = updates
-            .iter()
-            .filter_map(|l| self.get(l).map(|m| m.identity))
-            .collect();
+        let updated: Vec<(String, bool)> = {
+            let catalog = self.catalog.lock().expect("catalog lock poisoned");
+            updates
+                .iter()
+                .filter_map(|local| {
+                    let identity = catalog
+                        .mods
+                        .iter()
+                        .find(|m| &m.local == local)?
+                        .identity
+                        .clone();
+                    let async_model = catalog
+                        .components
+                        .get(local)
+                        .is_some_and(|component| component.async_model());
+                    Some((identity, async_model))
+                })
+                .collect()
+        };
         // A persistent actor must never serve the next install with compiled code
         // from the previous one, even when the mod identity stays the same.
         let mut reset_updates = Vec::new();
-        for identity in &updated {
-            self.interrupt_calls(identity);
-            reset_updates.push(ResetCallInterrupt {
-                host: self,
-                identity: identity.clone(),
-            });
+        for (identity, async_model) in &updated {
+            if *async_model {
+                self.interrupt_calls(identity);
+                reset_updates.push(ResetCallInterrupt {
+                    host: self,
+                    identity: identity.clone(),
+                });
+            }
         }
         let installed = self
             .catalog
@@ -815,7 +832,7 @@ impl Host {
                     .insert(identity, Arc::new(CallInterrupt::new()));
             }
         }
-        for identity in updated {
+        for (identity, _) in updated {
             // An update of either side ends its streams (19.2, Ends).
             self.hub.end_mod(&identity);
         }
