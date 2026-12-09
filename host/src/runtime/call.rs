@@ -990,7 +990,7 @@ impl Invocation {
             },
             Arc::clone(&interrupt),
         )?;
-        if interrupt.load(Ordering::Acquire) {
+        if interrupt.load() {
             return Err(CallError::new(
                 CallCode::Trap,
                 "mod disabled or removed during call",
@@ -1011,7 +1011,7 @@ impl Invocation {
             let mut results =
                 vec![wasmtime::component::Val::Bool(false); function.ty.results().len()];
             func.call(&mut store, &params, &mut results)?;
-            if interrupt.load(Ordering::Acquire) {
+            if interrupt.load() {
                 return Err(
                     CallError::new(CallCode::Trap, "mod disabled or removed during call").into(),
                 );
@@ -1080,7 +1080,7 @@ impl Invocation {
             ops.extend(timer_ops(&catalog, &log));
             ops
         };
-        if interrupt.load(Ordering::Acquire) {
+        if interrupt.load() {
             return Err(CallError::new(
                 CallCode::Trap,
                 "mod disabled or removed during call",
@@ -1593,6 +1593,82 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(received, serde_json::json!([]));
+    }
+
+    #[test]
+    fn adv_r2_disable_and_remove_end_a_call_parked_in_a_wasi_sleep() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &["latch", "relay", "advo", "advo-front"].map(|n| fixtures.join(n)),
+            0,
+        )
+        .unwrap();
+        let caller = Arc::clone(&host);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                let _ = tx.send(
+                    caller
+                        .call(
+                            &Caller::Page,
+                            &LocalName::parse("advo-front").unwrap(),
+                            "api.cancel-then-sleep",
+                            serde_json::json!({"s": "x", "ms": 1_000_000_000u64}),
+                        )
+                        .map_err(|e| e.code),
+                );
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        host.disable(&LocalName::parse("advo-front").unwrap())
+            .unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "the sleeping call survives its mod's disable"
+        );
+        host.enable(&LocalName::parse("advo-front").unwrap())
+            .unwrap();
+        let caller = Arc::clone(&host);
+        let (call_tx, call_rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                call_tx
+                    .send(
+                        caller
+                            .call(
+                                &Caller::Page,
+                                &LocalName::parse("advo-front").unwrap(),
+                                "api.cancel-then-sleep",
+                                serde_json::json!({"s":"x", "ms":1_000_000_000u64}),
+                            )
+                            .map_err(|e| e.code),
+                    )
+                    .unwrap();
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let remover = Arc::clone(&host);
+        let (remove_tx, remove_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            remove_tx
+                .send(remover.remove(&LocalName::parse("advo-front").unwrap(), true))
+                .unwrap()
+        });
+        remove_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("remove stayed blocked in WASI sleep")
+            .unwrap();
+        assert_eq!(
+            call_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap_err(),
+            crate::CallCode::Trap
+        );
     }
 
     #[test]

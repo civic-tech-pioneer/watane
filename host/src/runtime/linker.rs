@@ -5,7 +5,6 @@ use super::Ctx;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker};
 use wasmtime::{Engine, Store, UpdateDeadline};
@@ -41,6 +40,32 @@ pub(super) fn linker(
 ) -> wasmtime::Result<Linker<Ctx>> {
     let mut linker = Linker::<Ctx>::new(engine);
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    // The synchronous WASI poll implementation waits inside the host, where an
+    // epoch interrupt cannot run. Shadow only its blocking operations so the
+    // person's disable/remove action can wake that store without a clock.
+    linker.allow_shadowing(true);
+    let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
+    poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
+        let interrupt = Arc::clone(&cx.data().interrupt);
+        let ready = wasmtime_wasi::runtime::in_tokio(async {
+            tokio::select! {
+                result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
+                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+            }
+        })?;
+        Ok((ready,))
+    })?;
+    poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
+        let interrupt = Arc::clone(&cx.data().interrupt);
+        wasmtime_wasi::runtime::in_tokio(async {
+            tokio::select! {
+                result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
+                _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+            }
+        })?;
+        Ok(())
+    })?;
+    linker.allow_shadowing(false);
     let mut state = linker.instance("watane:host/state@0.1.0")?;
     state.func_wrap(
         "get",
@@ -641,7 +666,7 @@ pub(super) fn store(
     (who, identity): (super::call::Who, String),
     limits: &Limits,
     invocation: super::call::Invocation,
-    interrupt: Arc<AtomicBool>,
+    interrupt: Arc<crate::CallInterrupt>,
 ) -> Result<Store<Ctx>, CallError> {
     let stderr = wasmtime_wasi::p2::pipe::MemoryOutputPipe::new(64 << 10);
     let mut builder = WasiCtx::builder();
@@ -664,12 +689,13 @@ pub(super) fn store(
         manages: Vec::new(),
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
+        interrupt: Arc::clone(&interrupt),
     };
     let mut store = Store::new(engine, ctx);
     store.limiter(|ctx| &mut ctx.limiter);
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(move |_| {
-        if interrupt.load(Ordering::Acquire) {
+        if interrupt.load() {
             Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during call").into())
         } else {
             Ok(UpdateDeadline::Continue(1))

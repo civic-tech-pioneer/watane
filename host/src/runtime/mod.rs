@@ -27,6 +27,7 @@ pub(crate) struct Ctx {
     manages: Vec<crate::manage::Effect>,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
+    interrupt: Arc<crate::CallInterrupt>,
 }
 #[derive(Clone, Debug)]
 struct Function {

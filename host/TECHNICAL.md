@@ -953,17 +953,23 @@ Fixed, not in `Limits`: instances per store 64, tables 64, table elements
 
 A call runs until it returns, fails, hits a memory or depth limit, or the person
 disables or removes its mod. There is no fuel or wall-time limit (spec/LOG O-1).
-Disable and remove mark that installed mod's active stores for interruption and
-advance Wasmtime's epoch once; no ticker or deadline runs. Each store's epoch
-callback traps only if its mod was marked, so other mods continue. A queued
-call at that mod's call lock wakes on the same action. Its failed transaction
-and effects are dropped. Removal takes the global removal gate only after the
-mod's call lock is free, so other installs remain possible while it waits.
+A call of a mod the person disabled or removed ends promptly wherever it
+waits, except while it waits at or runs in another mod's call (it ends when
+that call returns, or when the person disables that mod too) and in the P17
+prompt (bounded at 600 s). Disable and remove mark that installed mod's active
+stores for interruption and advance Wasmtime's epoch once; no ticker or call
+deadline runs. Each store's epoch callback traps only if its mod was marked;
+blocking WASI clock and poll waits wake on that same action. A queued call at
+that mod's own call lock wakes too. Its failed transaction and effects are
+dropped. Removal takes the global removal gate only after the mod's call lock
+is free, so other installs remain possible while it waits.
 
 A looping mod still holds its call worker thread and its own call lock until
 the person disables or removes it, or restarts watane. Calls queued behind it
 also hold threads until that action. A nested call can hold more than one mod's
-lock. This device-use limit is accepted under V5 and spec/LOG O-1. Tables and
+lock. Disabling outer mod A does not interrupt a wait at mod B's call lock or
+B's active call; A's removal waits for B to return or for the person to disable
+B too. This device-use limit is accepted under V5 and spec/LOG O-1. Tables and
 nested stores retain their existing size bounds but can occupy that memory for
 the same unbounded duration. The confirmation prompt retains its own 600 s
 wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).

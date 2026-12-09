@@ -598,7 +598,7 @@ fn ac2_stream_opened_by_a_chain_in_flight_ends_at_an_update_of_its_consumer() {
 /// 19.6 (At apply): a `HandOff` applies only if its target is still installed, enabled and the
 /// install that was called. The target is disabled while the chain is in flight.
 #[test]
-fn ac1_a_hand_off_to_a_target_disabled_in_flight_ends_the_stream_gone() {
+fn ac1_disable_of_running_hand_off_rolls_back_before_apply() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let s = env
         .host

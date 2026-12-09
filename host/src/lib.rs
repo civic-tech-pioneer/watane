@@ -94,7 +94,7 @@ pub struct Host {
     call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
     /// One interruption flag per installed identity. A disable leaves the old flag set;
     /// re-enable starts with a new flag so an old call cannot resume.
-    call_interrupts: Mutex<std::collections::BTreeMap<String, Arc<AtomicBool>>>,
+    call_interrupts: Mutex<std::collections::BTreeMap<String, Arc<CallInterrupt>>>,
     /// The chains in flight, and the gate of 19.2 (Commit): a call checks the limits and queues
     /// its effect, and a chain takes its log to apply it, under this lock.
     chains: Mutex<Vec<std::sync::Weak<runtime::call::Chain>>>,
@@ -145,6 +145,36 @@ pub struct Host {
     home: home::Home,
 }
 
+/// One generation of a mod's calls. The watch signal also wakes a blocking WASI poll.
+#[derive(Debug)]
+struct CallInterrupt {
+    stopped: AtomicBool,
+    signal: tokio::sync::watch::Sender<bool>,
+}
+impl CallInterrupt {
+    fn new() -> Self {
+        let (signal, _) = tokio::sync::watch::channel(false);
+        Self {
+            stopped: AtomicBool::new(false),
+            signal,
+        }
+    }
+    fn load(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+    fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
+        self.signal.send_replace(true);
+    }
+    async fn cancelled(&self) {
+        let mut signal = self.signal.subscribe();
+        if *signal.borrow() {
+            return;
+        }
+        let _ = signal.changed().await;
+    }
+}
+
 /// A mod's serial call gate. A disable wakes calls queued at the gate without
 /// waiting for the call holding it to return.
 #[derive(Debug, Default)]
@@ -154,10 +184,10 @@ struct CallLock {
 }
 struct CallGuard<'a>(&'a CallLock);
 impl CallLock {
-    fn lock(&self, interrupt: &AtomicBool) -> Result<CallGuard<'_>, CallError> {
+    fn lock(&self, interrupt: &CallInterrupt) -> Result<CallGuard<'_>, CallError> {
         let mut held = self.held.lock().expect("call lock poisoned");
         while *held {
-            if interrupt.load(Ordering::Acquire) {
+            if interrupt.load() {
                 return Err(CallError::new(
                     CallCode::Disabled,
                     "mod disabled or removed while waiting",
@@ -165,7 +195,7 @@ impl CallLock {
             }
             held = self.wake.wait(held).expect("call lock poisoned");
         }
-        if interrupt.load(Ordering::Acquire) {
+        if interrupt.load() {
             return Err(CallError::new(
                 CallCode::Disabled,
                 "mod disabled or removed while waiting",
@@ -729,7 +759,7 @@ impl Host {
                 self.call_interrupts
                     .lock()
                     .expect("call interrupt lock poisoned")
-                    .insert(identity, Arc::new(AtomicBool::new(false)));
+                    .insert(identity, Arc::new(CallInterrupt::new()));
             }
         }
         for identity in updated {
@@ -825,7 +855,7 @@ impl Host {
             self.call_interrupts
                 .lock()
                 .expect("call interrupt lock poisoned")
-                .insert(identity, Arc::new(AtomicBool::new(false)));
+                .insert(identity, Arc::new(CallInterrupt::new()));
         }
         self.bus.send(local, bus::RELOAD);
         self.catalog_written();
@@ -847,17 +877,17 @@ impl Host {
         self.catalog_written();
         Ok(())
     }
-    fn call_token(&self, identity: &str) -> Arc<AtomicBool> {
+    fn call_token(&self, identity: &str) -> Arc<CallInterrupt> {
         Arc::clone(
             self.call_interrupts
                 .lock()
                 .expect("call interrupt lock poisoned")
                 .entry(identity.to_owned())
-                .or_insert_with(|| Arc::new(AtomicBool::new(false))),
+                .or_insert_with(|| Arc::new(CallInterrupt::new())),
         )
     }
     fn interrupt_calls(&self, identity: &str) {
-        self.call_token(identity).store(true, Ordering::Release);
+        self.call_token(identity).stop();
         let lock = self
             .call_locks
             .lock()
@@ -1359,6 +1389,11 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         host.install_folders(&[fixture("hog"), fixture("counter")], 0)
             .unwrap();
+        let call_lock = Arc::new(CallLock::default());
+        host.call_locks
+            .lock()
+            .unwrap()
+            .insert("local/hog".into(), Arc::clone(&call_lock));
         let (spin_tx, spin_rx) = std::sync::mpsc::channel();
         let spinner = Arc::clone(&host);
         let spin = std::thread::Builder::new()
@@ -1374,7 +1409,14 @@ mod tests {
                     .unwrap();
             })
             .unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(300));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while Arc::strong_count(&call_lock) < 3 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "hog call did not start"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         let (remove_tx, remove_rx) = std::sync::mpsc::channel();
         let remover = Arc::clone(&host);
         let remove = std::thread::spawn(move || {
