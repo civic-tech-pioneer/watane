@@ -2278,7 +2278,7 @@ mod tests {
                 )
                 .await
                 .unwrap();
-            if count == serde_json::json!(1) && after == serde_json::json!(3) {
+            if count == serde_json::json!(1) && after == serde_json::json!(15) {
                 assert_eq!(
                     host.call_async(
                         Caller::Page,
