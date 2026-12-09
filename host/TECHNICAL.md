@@ -928,11 +928,24 @@ Components are compiled from `logic.wasm` at open and at install. No
 compiled artefact is written to disk. A component using component-model async,
 including an async export, future or stream, is refused as `invalid_mod` at load.
 
+> 0.2.0: built in A3; until then the code is the engine above and refuses async (A0).
+
+**0.2.0 engine** (R2; `spec/design/A1.md`). wasmtime `=51.0.1` with the features
+`component-model-async` and `task-group-hook`. The engine turns component-model
+async on explicitly; epoch yields are not used (6.3). The guest target is
+`wasm32-wasip3`. `wasi:http@0.3` comes through wasmtime-wasi's `p3` feature,
+which its documentation calls experimental. The human chose to follow its
+advisories and to move to each release that fixes one (S434 7, H1 (a)). A
+component with async exports, futures and streams loads; pkg refuses a payload
+type that a link or a page cannot carry (R7, 6.6, pkg 4.7). Compiled code and
+`InstancePre` stay as above.
+
 ### 6.2 Limits
 
 | Limit | Default | Scope | Error |
 |---|---|---|---|
 | `memory` | 64 MiB | each instance (linear memories together) | `limit`/`memory` |
+| `handles` | 10 000 | each mod instance (0.2.0, R4) | `limit`/`handles` |
 | `depth` | 8 | nested calls below a top-level call | `limit`/`depth` |
 | `key_bytes` | 1 024 | one state key | `limit`/`state_size` |
 | `value_bytes` | 4 MiB | one state value | `limit`/`state_size` |
@@ -944,6 +957,19 @@ including an async export, future or stream, is refused as `invalid_mod` at load
 | `outbox_bytes` | 16 MiB | encoded events of one invoke | `limit`/`call_buffer` |
 | `effect_entries` | 1 024 | queued effects of one call chain | `limit`/`call_buffer` |
 | `effect_bytes` | 64 MiB | queued effects of one call chain | `limit`/`call_buffer` |
+
+> 0.2.0: built in A3; until then the code has no `handles` limit, and each call has its own store and its own `memory` limit.
+
+**0.2.0 limits** (S434 3; F-RUN-3 keeps its id). `memory` is 64 MiB for each
+mod instance, the one long-lived store of a mod (6.5), not for each call;
+the calls of a mod share it. `handles` is set explicitly with
+`Store::set_max_component_handles(10_000)`: wasmtime 51's default is 100 000,
+and handle tables are not charged to the memory limit (`spec/design/A1.md`,
+handle-table row). A host import that would give the guest a handle past it
+(a future, a stream, a resource) fails the calling task with
+`limit`/`handles` and the instance lives on. A handle that the guest itself
+makes past it traps, and the trap rule applies (6.6, R5). `effect_entries` and
+`effect_bytes` go with the effect log in A4 (19.6, S434 1.2).
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
 100 000, memories 16, captured stderr 64 KiB, confirmation wait 600 s,
@@ -973,6 +999,19 @@ B too. This device-use limit is accepted under V5 and spec/LOG O-1. Tables and
 nested stores retain their existing size bounds but can occupy that memory for
 the same unbounded duration. The confirmation prompt retains its own 600 s
 wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).
+
+> 0.2.0: built in A3; until then the code runs a call in a new store under its call lock, as above.
+
+**0.2.0 duration** (S434 2.1 and 2.2, I2; R3). There is still no fuel or
+wall-time limit. One thread drives each running store under `run_concurrent`:
+no shared executor and no epoch yields (`spec/design/A1.md`, fairness row). So
+a spinning call in one mod does not stall the calls of another mod. Disable and
+remove end the mod's store at once, which drops everything it held, and every
+task of the mod fails as 6.6 says (a trap is the same). A call that runs pure
+Wasm with no host import keeps its thread until it returns or its instance
+ends (6.6, the known limit of cancellation). The confirmation prompt
+and the followed-read timeout stay as above. The device-use limit stays
+accepted under V5 and spec/LOG O-1.
 
 ### 6.4 Host interfaces and the linker
 
@@ -1063,6 +1102,25 @@ and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
 `manage` on a host without it is refused at its plan by pkg (rule
 `import`), so it never half-runs.
 
+> 0.2.0: built in A3 (timers, state) and A4 (the agent surface); until then the code links `watane:host@0.1.0` as above and pkg accepts only that.
+
+**0.2.0 package** (R1, C1). The contract is `watane:host@0.2.0`, a clean
+break: from release R on pkg accepts only `0.2.0` (pkg 4.7); until R the code
+accepts `0.1.0` and refuses async (A0). The interfaces (S434 1.3; the WIT of the
+agent ones is in 19.1):
+
+| Interface | In 0.2.0 |
+|---|---|
+| `state` | kept; gains `commit` and `state-error::conflict` (7) |
+| `caller`, `host-info`, `env`, `manage`, `picked-folder`, `followed-keys`, `followed-read` | kept |
+| `identity-sign` | kept; `sign` becomes `async` (it waits for the person) |
+| `timers`, export `timer-sink` | kept; timers commit with the writes of their invoke (19.6); `timer-sink.fired` becomes `async` |
+| `streams`, exports `stream-sink`, `stream-producer` | removed in A4 (19.2) |
+| `claude-code`, `claude-code-shell`, `claude-session`, `claude-types` | `start` returns `starting`; `resource session` (19.1) |
+| `https-stream` | removed in A4; `wasi:http@0.3` `send` for granted hosts, `accounts.send` for accounts (19.4) |
+| `agent-tools` | `open` returns `opening`; `resource toolset` (19.1) |
+| `agent-access` | `ask` is `async` and returns a `stream<list<u8>>` (19.1) |
+
 The linker of a mod is built once per registry and kept as an
 `InstancePre`. It holds:
 
@@ -1090,6 +1148,19 @@ Event delivery checks current subscriptions. Compiled code stays in the
 chain snapshot. A revoked grant cannot authorize a later host import in
 an already running chain (Q24).
 
+> 0.2.0: built in A3 and A4; until then the code links as the table above says.
+
+**0.2.0 linker** (S434 2.2; `spec/design/A1.md`). The engine has component-model
+async on. A host import that waits (`identity-sign.sign`, the `claude` and
+`session` methods, `accounts.send`, `toolset.call`, `agent-access.ask`, a
+nested call to an async export) is linked with `func_new_concurrent`; every other
+import with `func_wrap`. A plain sync WIT import whose host code blocks
+(a sync function that waits for the app) uses `func_wrap_async`: A1 shows that
+`func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
+blocked there still holds its instance. The grant checks, the catalog reads at
+every call and the Q24 rule do not change. The list of interfaces is the table
+above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
+
 ### 6.5 Instance context
 
 Each call gets a new `Store<Ctx>`. `Ctx` holds:
@@ -1104,6 +1175,21 @@ Each call gets a new `Store<Ctx>`. `Ctx` holds:
 - the state transaction of this mod (section 7);
 - the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (depth, hop, registry
   snapshot, effects); the outbox; the granted HTTP hosts.
+
+> 0.2.0: built in A3; until then the code makes the `Store<Ctx>` above for each call and keeps these fields in it.
+
+**0.2.0 context** (R3). A mod has one `Store<Ctx>`, long-lived: the `WasiCtx`,
+the `ResourceTable` and the `ResourceLimiter` above live as long as the
+instance (6.2). The fields that belong to one call move out of `Ctx` into a
+context keyed by task group: caller, origin client (with its install
+generation), the active inbound call frame, depth and hop, the transaction
+(7), the outbox and the page connection. A host call finds its root task by
+wasmtime 51's task-group hook: `TaskGroupHook::handle_enter` matched to
+`start_call_concurrent().group()`, never by `async_call_stack`, which 51 no
+longer has. The host reads its context from that group before the first
+`await`, because the stack is gone after the host future resumes
+(`spec/design/A1.md`, root-task row). Two overlapping tasks of one store so keep
+their own caller, origin client and transaction.
 
 ### 6.6 The call algorithm
 
@@ -1164,11 +1250,99 @@ A nested call (the `func_new` of a call import of consumer C):
 The writes of P commit when P's call succeeds, even if C fails later
 (section 18, Q3).
 
+> 0.2.0: built in A3 (the core) and A4 (what 19 adds); until then the code runs the algorithm above, with one call at a time per mod.
+
+**0.2.0 call algorithm** (S434 2.2 and 2.3; I2, C2). Steps 1 to 3 of the
+top-level call stay (a host-only export is now `timer-sink` alone). Then:
+
+1. **A task for each call.** The mod has one long-lived instance, started at its
+   first call or timer firing and ended at disable, update, removal or a trap; the
+   host may end an instance with no task and no handle (R3). Each top-level call,
+   nested call, event delivery and timer firing starts a task in it
+   (`start_call_concurrent`). The host records the task's group and its context
+   (6.5) before the task runs. One thread drives the store (6.3).
+2. **The sync-export gate.** A call to a sync export starts only when no other sync
+   call of the mod is between its start and its commit. While one is, the
+   commit of any other call of the mod waits. Async calls run beside it under the
+   guest's own `backpressure`; only their commits wait. So a load, a nested call
+   and a save stay in one call through commit, as the maker's guarantee above says.
+   pkg accepts only a component whose exports all come from one instance (pkg 4.7).
+3. **Commit at return.** When a task returns its value (`task.return`), the host
+   holds the value, commits the task's transaction with its timers (7), and only then
+   passes the value on. If the commit fails `conflict`, the caller gets that error
+   instead of the value, and nothing of the transaction is written. An async export may
+   go on working after it returns; its later writes belong to a new transaction that
+   commits only at `state.commit` (7). The events of a commit follow it (9).
+4. **Nested calls.** A nested call (the steps above, with the link and grant
+   checks) starts a task in the provider's instance with depth + 1; depth and the
+   acyclic links stay, so a wait cannot form a cycle. A future or stream in its
+   arguments or results is carried by a *pipe*.
+5. **Pipes** (R7, C8). A pipe reads from the producer's end in one store and writes
+   to a new end in the other, and records the link, the origin client and the
+   install generations it depends on. It holds at most one item in flight; an
+   awaited write is the backpressure. A future or stream that crosses a link or
+   reaches a page carries `u8` (stream), `list<u8>` (future), or a type of
+   `watane:host@0.2.0` or `watane:workflow@0.1.0`, which the host compiles; wasmtime 51
+   has no reader over `Val`, so any other payload type is refused by pkg as
+   `invalid_mod` at `Mod::read` (pkg 4.7). Inside one mod's store any payload is fine.
+   Host-defined resources (`session`, `toolset`) move between stores; a resource a mod
+   defines never crosses and stays refused in a linked interface, as today (step 2).
+6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
+   host resource or a suspended host operation depends on changes, the host ends it
+   under the catalog lock. A host operation that suspends (a start waiting for a
+   consent, a process launch) registers itself before it suspends, with the origin
+   client and the install generations it depends on, and is checked again where its
+   effect lands (19.6, At apply, kept for these points). A fence is a call end for
+   step 7. HOST-F-68 holds: no item reaches a consumer after its consent is withdrawn.
+7. **Cancellation** (R6, D-AF1). Dropping a caller's future does not stop the
+   callee's task (`spec/design/A1.md`, cancellation row). So where the host sees a
+   caller's call end (a page connection or page handle closed; a caller's subtask
+   cancelled, so the host's import future for a nested call or a host-resource
+   method is dropped; or a fence), it cancels the callee's work explicitly:
+   (a) it closes every future and stream end it holds for that call with `close`,
+   never by drop; (b) it marks the callee task cancelled: each host import the task
+   waits in returns at once with the cancellation error of that interface
+   (`cancelled`, or the start's `gone`, 19.8), each later host import of the task
+   fails the same way, and host-owned work the task started is aborted (a `claude`
+   turn by `interrupt`, a `wasi:http` request, a consent wait, a nested call
+   recursively; `JoinHandle::abort` for host tasks); (c) where wasmtime 51 offers the
+   component model's cancel of a guest task, the host uses it too (A3 checks). So
+   dropping a caller's call cancels the turn. *Known limit:* a callee that runs pure
+   Wasm with no host import keeps its thread until it returns or its instance ends
+   (6.3; V5, Trade-offs).
+8. **Trap** (R5). A trap poisons the mod's one instance (`cannot enter component
+   instance`). The host ends that store at once. Every task of the mod fails with
+   `trap`: its callers, page handles and pipes see the failure or `Dropped`. Every
+   uncommitted transaction is dropped, its pipes and page handles are closed, and its
+   suspended host operations are aborted. The next call or timer firing starts a new
+   instance; durable runs come back through their timers (S434 4.2).
+9. **The page adapter** (S434 1.4). A page call is answered as soon as the function
+   returns. Each future and stream inside the value, at any depth, becomes a page
+   handle: `{"future": <id>}` or `{"stream": <id>}` in its place. A future sends one
+   `future` message when it resolves; a stream sends one `stream` message per read,
+   numbered by the adapter, and `stream-end`. The host reads again only after the
+   channel write completes, so a page that stops reading holds its producer. Only R7
+   payloads can be read; a function with another payload type, or a resource, is not
+   callable from a page. A tool call awaits each future in a result and refuses a
+   stream. A closed page connection closes every page handle (step 7).
+10. After the task: the manage effects (6.10) apply; committed events are delivered
+    as in 9.2; then the `changed` messages. Requests and stream effects of a chain
+    no longer exist (19.6).
+
 ### 6.7 Error classification
 
 Search the error and its causes for a `CallError`; the innermost one wins.
 Else: any trap or error is `trap`, with the error text and the last 4 KiB of stderr. A
 failure of the host itself (redb, I/O) is `internal`.
+
+> 0.2.0: built in A3; until then the code has no `handles` limit, no `conflict` and no cancellation error.
+
+**0.2.0 additions.** `limit`/`handles` (6.2): a host import that would give a
+handle past the budget fails the calling task, and the instance lives on. A trap
+is classified as above, then 6.6 step 8 ends the store; the other tasks of the mod
+fail with `trap`. A task that the host cancelled (6.6 step 7) fails with the
+cancellation error of its interface (19.8). `conflict` is a `state-error`, not a
+`CallError` (7).
 
 ### 6.8 Network grant
 
@@ -1475,6 +1649,29 @@ chain's commits (N4, 19.6).
 
 A put of the stored value is no change, so a page that re-reads on
 `changed` cannot loop through a read function that writes the same value.
+
+> 0.2.0: built in A3; until then the code commits one transaction for each invoke at its success, as above, with no `commit` and no `conflict`.
+
+**0.2.0 state** (S434 2.3; C2, C11). A transaction belongs to a task (6.5), not to
+an invoke: reads see its own writes, nothing is visible before commit, and a trap
+drops it. A task's writes commit when it returns its value, and the host passes
+the value on only after the commit (6.6 step 3). Two changes:
+
+- **`state.commit: func() -> result<_, state-error>`** commits what the task wrote so
+  far, with its timers (19.6), and starts a new transaction. A call that waits a
+  long time calls it first, so its progress survives a restart. After an async export
+  returns, its later writes commit only at an explicit `state.commit`; what is left
+  uncommitted when the task or its instance ends is dropped.
+- **`state-error::conflict`.** A commit fails `conflict` if a key that the
+  transaction read and then wrote was committed by another task since the read.
+  Nothing of that commit is written; its writes and reads are dropped, as after a
+  commit, and the task can read again and retry. Lost updates are refused. A blind
+  write (a key written without reading it) is last-writer-wins. A sync export never
+  sees `conflict`: from its start to its commit, no other call of the mod commits
+  (6.6 step 2).
+
+The size checks, the quota and the write transaction above do not change. `timers`
+rows are written in the same write transaction (19.6).
 
 ## 8. Server and pages
 
@@ -1832,6 +2029,17 @@ Order: events of one emitter arrive in emission order. The emitter never
 learns its subscribers. The queue is in memory; a crash loses undelivered
 events.
 
+> 0.2.0: built in A3; until then the code delivers synchronously before the top-level call returns, as above.
+
+**0.2.0 delivery** (S434 2.2; C10). The events of a commit, at a task's return or
+at `state.commit` (7), are delivered after that commit, each as a new task in the
+subscriber's instance, in commit order, with the hop and delivery counts above. A
+delivery into an instance that is busy in a sync export waits in its queue
+(6.6 step 2). A subscription function and a collect function must be sync, and
+their types must carry no future, stream or resource: one value is copied to many
+subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
+runs as a nested call (6.6 step 4) and keeps its rules.
+
 ### 9.3 Page bus
 
 One `tokio::sync::broadcast` channel per host, capacity 1024, of
@@ -1844,6 +2052,8 @@ queue (19.2), written to the same response in order with the bus messages;
 a batch counts as taken when its write completes. The queue holds at most
 16 MiB of items; past it the connection's streams end `lagging` and the
 connection ends. A closed connection ends its streams `gone`.
+
+> 0.1.0, removed in A4 (S434 1.1): the page queue and its 16 MiB limit go. 0.2.0: the page adapter (6.6 step 9) serves futures and streams one read at a time; a closed connection closes its page handles (6.6 step 7). The bus of this section stays.
 
 ### 9.4 Collect (step 9)
 
@@ -2926,7 +3136,7 @@ then; the questions stay here as the record, and the rule is in 19.1 (Q34) and
 
 Raised by S95 itself (not one of the three above):
 
-- **Q37** Requests ride with the chain, writes do not (19.6; source:
+- **Q37** > 0.2.0: replaced by the timer commit rule (19.6; `spec/design/S434.md` 1.2, C3): a timer commits with the writes of the invoke that made them, and requests no longer ride with a chain (built in A3 for timers and A4 for requests). The question below stays as the record of the 0.1.0 rule that the code still runs. Requests ride with the chain, writes do not (19.6; source:
   agentic-harness TECHNICAL 7, "applied only after the whole call chain
   commits", and its "A call commits whole", which assume that a chain commits
   as one). The host commits each invoke on its own success (Q3), so a nested
@@ -3169,6 +3379,18 @@ Q36) and 19.1 and 19.3 state the rules. S95's adversary step adds Q38 to Q43
 (A2 and A3), still open. Text that depends on one says so. Q37 names where the request rule of 19.6 parts from the
 source's, because the host commits each invoke on its own (Q3).
 
+> 0.2.0: built in A3 (timers, state) and A4 (the rest of this section); until then the code runs the 0.1.0 text below.
+
+**0.2.0 in this section** (S434 1; C3 to C5, C9). The agent surface moves to the
+component model's own forms. Host streams (19.2) and `https-stream` (19.4) go,
+with the chain rule, "durable first" and the effect log (19.6). Sessions and
+toolsets are host resources, with the owner checks of today (19.1). A granted
+host is reached with `wasi:http@0.3`, an account with `accounts.send` (19.4).
+Outside effects happen when a call makes them, as in any program. The
+consents, the origin client rules, the grants and the claude launcher limits
+(19.3, 19.5, 19.7) stay. What the spec says here is the target; each marker
+says which part builds it.
+
 **Terms.** *Producer* and *consumer* of a stream (19.2). A *host stream* has
 the host as producer (`claude-code.start`, `https-stream.start`,
 `agent-tools.call`); a *mod stream* is opened by a mod with `streams.open`.
@@ -3205,6 +3427,8 @@ mod ends every stream and closes every handle whose origin client it is
 
 All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
 6.4 (the package version stays `0.1.0`, as for `manage`).
+
+> 0.2.0: the WIT of the agent interfaces is at the end of this section (A4); `timer-sink.fired` and `identity-sign.sign` async and `state.commit` are A3.
 
 ```wit
 interface streams {                                  // no grant
@@ -3369,7 +3593,97 @@ call is recorded in `Outcome.requests` as `RequestRecord { function, args }`
 in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
 
+**0.2.0 interfaces** (R1, S434 1.3). All are `watane:host/<name>@0.2.0`, in
+`watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
+come from its package.
+
+> 0.2.0: built in A4, except `timer-sink` and `identity-sign` (A3); until then the code has the WIT above.
+
+```wit
+interface claude-types {                       // types only, no grant
+  record bad-launch { field: string, reason: string }
+  record version-need { found: string, need: string }
+  variant decision { allow(option<string>), deny(string), none }
+  variant progress { consent-pending(string) }          // at most once, 19.7
+  /// How a session's events ended; the cases of 19.2's `outcome` that still exist.
+  variant end { closed, cancelled, gone, mismatch(string), no-binary,
+                version(version-need), consent-refused(string), failed(string) }
+  variant start-error {
+    bad-launch(bad-launch), destination, forbidden-header(string), too-large, full,
+    not-owner, not-direct, gone,                         // `gone`: the cancellation error (R6)
+    mismatch(string), no-binary, version(version-need), consent-refused(string), failed(string),
+  }
+  variant session-error { not-yours, slash-command, unknown-ask, not-allowed-here,
+                          not-owner, not-direct, cancelled }
+}
+interface claude-session {                     // no grant; the owner is the calling instance
+  use claude-types.{decision, session-error, end};
+  resource session {
+    events: func() -> tuple<stream<list<u8>>, future<result<_, end>>>;
+    say: async func(content: string) -> result<_, session-error>;
+    answer: async func(ask: string, d: decision) -> result<_, session-error>;
+    interrupt: async func() -> result<_, session-error>;
+    compact: async func() -> result<_, session-error>;
+  }
+}
+interface claude-code {                        // grant: ClaudeCode
+  use claude-types.{start-error, progress};  use claude-session.{session};
+  record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  start: func(launch: string) -> result<starting, start-error>;
+}
+interface claude-code-shell { /* the same, grant: ClaudeCodeShell */ }
+interface accounts {                           // no grant; reaches only the account's endpoints
+  use claude-types.{progress};
+  use wasi:http/types@0.3.0.{request, response, error-code};
+  variant error { destination, forbidden-header(string), too-large, no-app, no-account,
+                  consent-refused(string), gone, failed(string), http(error-code) }
+  record sending { progress: stream<progress>, response: future<result<response, error>> }
+  send: func(account: string, request: request) -> result<sending, error>;
+}
+interface agent-tools {                        // no grant; a toolset needs consent (19.7)
+  use claude-types.{progress};
+  record tool { name: string, description: string, input-schema: string, parallel: bool, idempotent: bool }
+  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled }
+  resource toolset {
+    describe: func() -> result<list<tool>, tools-error>;
+    call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
+  }
+  record opening { progress: stream<progress>, toolset: future<result<toolset, tools-error>> }
+  open: func(toolsets: list<string>) -> result<opening, tools-error>;
+}
+interface agent-access {                       // only mods:agent (pkg 4.5)
+  enum access-error { not-page, no-mod, too-large, too-many, cancelled }
+  variant question { manage, allow(tuple<string, string, string>), store(tuple<string, string>), remove(string) }
+  ask: async func(q: question) -> result<stream<list<u8>>, access-error>;   // the `manage` lease lasts as long as the stream
+}
+interface state { /* get, put, delete as 6.4 */  enum state-error { conflict }
+                  commit: func() -> result<_, state-error>; }               // A3, 7
+interface timer-sink { fired: async func(id: string); }                    // A3
+// identity-sign.sign (6.12) becomes `async func`; A3
+```
+
+`timers` (19.6), `host-info`, `caller` and the `claude-types` types not shown are
+as in 0.1.0. The owner checks of today are kept for the host's own resources:
+
+- A **`session`** records its owner mod and origin client. Each method checks that the
+  calling instance belongs to the owner, else `not-yours`. It moves once, as the
+  hand-off of 19.2 does today: from its owner to the caller of the current call, which
+  must be a mod (`not-direct` otherwise). A provider returns its `session` to the
+  kernel this way.
+- A **`toolset`** belongs to the origin client and the mod that opened it, and never
+  moves: a call whose arguments or results would carry it across a link fails
+  `not-yours` (19.5).
+
+Only host resources cross links. A resource a mod defines stays refused in a linked
+interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
+while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a
+forbidden header) are the immediate `result` of the start, as today. The
+Harness fakes (2.6) follow: `starting`, `opening` and `sending` resolve at once,
+unless a `Fakes` entry says otherwise.
+
 ### 19.2 Streams (H1)
+
+> 0.1.0, removed in A4 (S434 1.1): host streams, `streams`, `stream-sink` and `stream-producer` go. The component model's `stream<T>` and `future<T>` replace them: a handle cannot be guessed and only its holder can use it (so no stream ids and no `not-yours` for streams); a stream is unbuffered, so a reader that does not read is the backpressure (so no batches, no deferral, no `resume`, no in-flight limit, no byte budgets, no lag clock); a consumer that traps drops its end and the producer's write returns `Dropped` (so no `consumer-failed`). A producer numbers its own items when a consumer replays; the page adapter numbers its messages (6.6 step 9). The hand-off becomes the `session` move (19.1). The `gone` end becomes the fences (6.6 step 6). The table below is the 0.1.0 behaviour that the code still runs.
 
 A stream carries numbered items from a producer to one consumer, in order.
 (agentic-harness TECHNICAL 3.)
@@ -3415,6 +3729,8 @@ and recovers by replay (a rule of the kernel, agentic-harness TECHNICAL 9.4).
 under the rules below. They are requests: they return a stream id at once; the
 outcomes (consent refused, no binary, version too old, a mismatch) arrive as
 `ended` (19.6). (agentic-harness TECHNICAL 4.)
+
+> 0.2.0: built in A4; until then the code returns a stream id as above. `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
 
 **The launch document.** JSON with `"version": 1`, parsed into a Rust type
 that refuses unknown fields. A value outside its grammar is `bad-launch
@@ -3953,6 +4269,8 @@ checks of the table above are made at the call.
 
 ### 19.4 HTTPS streams and accounts (H3)
 
+> 0.1.0, removed in A4 (S434 1.1, C5): `https-stream` goes. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi's `p3` hook with these checks, as `https-stream` makes them today (`spec/design/A1.md`, hook row): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules); no redirect is followed; request and response size bounds hold, so a body over the bound is refused (`HttpRequestBodySize`, `HttpResponseBodySize`) also when it is streamed with no declared size; the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout move to the consumer and to the `wasi:http` request options. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). Until A4 the code runs the text below.
+
 `https-stream.start(request)`; a request (19.6). The request is JSON: `url`,
 `method`, `headers`, `body`, `account?`, `idle-s?` (default 90, at most 300).
 (agentic-harness TECHNICAL 5.) Stage A4 builds all of it but the account `judge`.
@@ -4138,6 +4456,8 @@ development-only scripted OpenAI are in 19.9.
 
 ### 19.5 Agent tools (H4)
 
+> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a call that would carry it across a link fails `not-yours`. `call` is async and returns the result, not a job stream; the job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
+
 (agentic-harness TECHNICAL 6.) `agent-tools.open` and `call` are requests
 (19.6); `describe` is a read and `close` acts at once (it only takes away).
 The toolsets are those of 10.1; `open` with no toolset, or one that
@@ -4247,6 +4567,23 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
 
 (agentic-harness TECHNICAL 7.)
 
+> 0.2.0: built in A3 for timers, the chain rule and `firing-origin` below; in A4 for requests. Until then the code runs the text below.
+
+**0.2.0 rule** (S434 1.2; C3, C11). An outside effect happens when the call makes it,
+as in any program: an awaited `say` reaches `claude` when it returns. Nothing gives
+back "an effect happens only if its whole chain commits"; a maker who needs an
+effect once gives it a key that the receiver deduplicates. A request is then an
+ordinary host import (19.1), not an entry in an outbox. The checks that a catalog
+change can falsify stay, as the fences of 6.6 step 6, made where the effect lands.
+**Timers** commit with the writes of the invoke that made them: a `timers.after` or
+`timers.cancel` is written in the same redb transaction as the writes of the
+task that made it, at its commit or at `state.commit` (7), also when a caller
+fails later. So a workflow's head and its wake-up timer commit together (Q37 is
+replaced by this rule). The 128-byte timer id, the 256 live timers, the 30 days,
+the origin client of a row, `timer-sink.fired` (now `async`, so a firing may return
+and keep working) and `timers.firing-origin` with the origin checks of HOST-F-73 all
+stay as the text below says.
+
 **Requests.** Each of these has an outside effect: `claude-code.start`,
 `claude-code-shell.start`, `https-stream.start`, `agent-tools.open`,
 `agent-tools.call`, `streams.open`, `timers.after`, `timers.cancel`, and
@@ -4256,6 +4593,8 @@ its checks that need nothing outside are made at the call; its outcomes
 stream's first item or as `ended`. `streams.resume`, `push`, `close`, `cancel`
 and `hand-off` are not requests, but they follow the same chain rule below
 (19.2, Commit).
+
+> 0.1.0, removed in A3 (S434 1.2, C3): the chain rule. The timer part goes in A3 and the request part in A4.
 
 - **When applied: with the whole chain.** A request (and a stream effect of
   19.2) goes to the outbox of its invoke. When the invoke succeeds, the outbox
@@ -4274,6 +4613,8 @@ and `hand-off` are not requests, but they follow the same chain rule below
   differs from that of writes (Q3: a succeeded nested call keeps its writes
   when its caller fails), of events (9.1) and of manage effects (6.10), which
   a nested call keeps: section 18, Q37.
+> 0.1.0, removed in A4 (S434 1.2): "durable first" for requests, the effect log (the outbox of requests and stream effects, `effect_entries`, `effect_bytes`) and the reservations of chains in flight. A write still commits with redb's default durability (7).
+
 - **Durable first.** The host applies a request only after the commit of its
   chain is durable, whatever the durability of other calls (N4, the human,
   2026-11-20: every commit keeps the host's full durability, one fsync per
@@ -4416,6 +4757,8 @@ grants. Profile answers are ephemeral and the kernel records their effect.
 | Toolset | `agent-tools.open` with a toolset new for the origin client, or whose current functions are not all in the stored list (19.5) | (origin client, toolset), with the functions named |
 | Profile manager, access, change | `agent-access.ask` from the calling mod's own page channel (19.1) | Nothing in the host; a granted `manage` stream is a live lease |
 
+> 0.2.0: built in A4; until then the code tells `consent-pending {what}` as the first item of the stream. `consent-pending(what)` is sent once, on the `progress` stream of the start, of `accounts.send` or of `agent-tools.open` (19.1), while a consent waits (HOST-F-68). A consent withdrawn ends the dependent work through the fences (6.6 step 6) and closes the dependent resources. The account consent is asked by `accounts.send` with `account: "openai"`.
+
 `agent-access.ask` accepts `manage`, `allow(client, profile, reach)`,
 `store(profile, text)` and `remove(profile)`. `client` is `page` for the
 caller's own page or the installed identity of another mod. An absent,
@@ -4538,6 +4881,8 @@ Every error carries a message that names the cause.
 | `too-many`, `bad-id`, `bad-delay` | `timers` | 19.6 |
 | `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
 | `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the stream is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
+
+> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error. `agent-tools` gains `not-yours`: a `toolset` that a call would carry across a link (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
 
 `bad-delay` is the host's own: agentic-harness TECHNICAL 12 names no code for
 a delay past 30 days (7 sets the limit), so the host refuses it at the call
