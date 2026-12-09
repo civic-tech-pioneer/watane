@@ -34,6 +34,7 @@ mod program;
 mod r7;
 mod requests;
 mod regress_s443;
+mod regress_s443_page;
 mod runtime;
 mod s443_bad_refusal_admission;
 mod s443_nested_refusal_probe;
