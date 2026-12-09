@@ -9,7 +9,6 @@ subsystem is in its own `TECHNICAL.md`, and only there.
 - **TC-1** All trusted code is Rust.
 - **TC-2** A logic part is a WebAssembly component (WASI 0.3, built for `wasm32-wasip3`), run by
   Wasmtime (`spec/design/A1.md`).
-  > 0.2.0: built in A3; until then the code runs WASI 0.2 components.
 - **TC-3** A page is plain web content (HTML, CSS, JavaScript) on an origin of its own.
 - **TC-4** The contract of a mod is WIT: its exports, its imports and its events.
 - **TC-5** The app is Tauri 2. The host also runs with no app.
@@ -265,8 +264,10 @@ the errors are in `host/TECHNICAL.md` 19.
   The per-task 0.2.0 transaction, conflict check and timer commit are implemented in S443 (A3).
 - A sync export holds the instance, also while it waits in an async import. The host also
   starts a call to a sync export only when no other sync call of the mod is between its start
-  and its commit, so that a load, a nested call and a save stay in one call; while one is, the
-  commit of any other call of the mod waits (the sync-export gate, `spec/design/S434.md` 2.2). pkg accepts only a
+  and its commit, so that a load, a nested call and a save stay in one sync call
+  before another sync call begins. Async commits do not wait for this gate;
+  if a sync call commits first and changes a value an overlapping async call
+  read, the async commit gets `conflict` (`spec/design/S434.md` 2.2). pkg accepts only a
   component whose exports all come from one instance (pkg 4.7); that pkg can tell such a
   component is not yet shown (`spec/design/A1.md`), and A3 proves it.
   > 0.2.0: built in A3 (the gate and pkg's refusal); until then each call has its own instance,
@@ -294,28 +295,27 @@ the errors are in `host/TECHNICAL.md` 19.
   that is async or carries one (pkg 4.7).
   > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
   > function at load (A0).
-- A future or stream that crosses a link or reaches a page (C8) is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`),
-  which the host compiles. wasmtime 51 has no public reader for a payload type known only at run time, so
-  a pipe for such a type is not available (`spec/design/A1.md`). pkg refuses any other
+- A future or stream that crosses a link or reaches a page (C8) has a payload
+  of `u8` or `list<u8>`. Wasmtime 51 has no public reader for a payload type
+  known only at run time, so a pipe for another type is not available
+  (`spec/design/A1.md`). pkg refuses any other
   payload type in a linked interface or a page-callable function at `Mod::read`, as
-  `invalid_mod` (pkg 4.7). Inside one mod any payload is fine. A host-defined `session` moves
+  `invalid_mod` (pkg 4.7). A nested-call result with a future or stream inside
+  an `option`, `result`, record or other wrapper is also refused at admission;
+  the host cannot re-pipe a wrapped result. Inside one mod any payload is fine. A host-defined `session` moves
   between stores once, from its owner, and a `toolset` never does (host 6.6 step 5, 19.1); a resource that a mod defines never crosses a link. A pipe
   holds at most one item in flight (host 6.6 step 5). Widening the rule later, when a generic reader exists,
   changes no mod.
-  > 0.2.0: built in A3 (the pipe and the refusal); until then the code has no pipe, and the host
-  > refuses every future and stream at load (A0).
 - Cancellation is cooperative: the host cannot stop one guest task (wasmtime 51.0.1 stops a task
   only by dropping the whole store; `spec/design/A1.md`, cancellation row). When a caller's call
-  ends, the host closes every future and stream it returned to that caller, so the callee's next
-  read or write fails, and sets the call's cancellation signal (`caller.cancelled()`,
+  ends, the host closes each stream end it returned to that caller, so the callee's next
+  write fails, and sets the call's cancellation signal (`caller.cancelled()`,
   `caller.on-cancel()`; host 6.6 step 7). A callee that honours the signal ends its turn; one that
   ignores it runs until it returns, holding only its own instance (section 6, Not protected). A
   cancellation by another mod never traps the callee or drops its store (host 6.7, rule 3).
-  > 0.2.0: built in A3; until then a call runs to its end on its own thread.
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
-  itself still loads. The host fails the call for its caller and signals that task; the instance goes on (host 6.7, rules 2 and 3).
-  > 0.2.0: built in A3; until then the code fails the call.
+  itself still loads. The host fails the call for its caller and signals that task; the instance goes on (host 6.7, rules 1 and 3).
 - `watane:host/picked-folder` uses the W9 stub when ungranted. The host gives it checked operations on its bound root, never a WASI preopen or a page-supplied path.
 - `watane:host/followed-read` uses the W9 stub when ungranted. A granted call asks the app for current eligible key/base pairs and permits only bounded GET; no mod-supplied URL is used (host 6.14).
 - `watane:host/env` uses the W9 stub when ungranted. A granted `get` or `names` uses only the approved prefix and the host-owned-name exclusions (host 6.15).
@@ -398,8 +398,9 @@ domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
 - Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task,
-  and the host cannot stop one task of a mod; it only signals it and closes what it returned (host 6.6
-  step 7). A mod that ignores the cancellation signal keeps its own task running until it returns or
+  and the host cannot stop one task of a mod; it only signals it and closes returned stream ends (host 6.6
+  step 7). It closes returned stream ends, but a returned future end stays pending: Wasmtime 51
+  cannot close that end without fabricating a value or ending the whole instance. A mod that ignores the cancellation signal keeps its own task running until it returns or
   the person disables it; it holds only its own instance. A cancellation by another mod never traps the
   callee (host 6.7, rule 3). A refused nested call may leave pending tasks in several mod instances,
   each until it returns or its mod is disabled. A3 builds what this entry describes.
@@ -413,6 +414,7 @@ Not protected in the first version:
   1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
   can fill the callee's total (1 000 tasks, 5 000 handles, 32 MiB) and so block each other's new
   calls to it and the pipe items of calls in flight, which wait until room frees.
+  A callee that ignores cancellation keeps its caller's inbound allowance occupied until its task ends.
   The allowance bounds what callers lower into a callee and what a provider lowers into its caller. A provider that sets no `backpressure` (host 6.6
   step 2) can still exhaust its own budget under many callers, and then host 6.7 applies
   (`spec/design/S434.md` 2.1). A pipe item larger than the pair allowance (16 MiB, 1 000 handles) could never fit; the host drops

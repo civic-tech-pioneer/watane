@@ -433,12 +433,19 @@ that shape under rule `import` before it reaches the linker. The admitted
 error-bearing 0.2.0 outlet ABI for a later decision.
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
-linked interface, or of an interface a page may call, is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). Any other payload type
+linked interface, or of an interface a page may call, has a payload of `u8` or `list<u8>`. Any other payload type
 is refused at `Mod::read`: rule `import` for an interface that the mod imports from another
 mod or its own outlet, rule `export` for an interface that it exports; the host reports it as
 `invalid_mod`. The message is `<interface>.<function>: a future or stream that crosses a link
-carries u8, list<u8> or a type of watane's own packages`. The rule applies at any depth of
-a record, tuple, variant, `result`, `option` or list. This narrows the allowance of watane's own types above: a `toolset` is refused, at any depth, in any argument, result, or future or stream payload of an interface that crosses a link, and in any page-callable function; rule `import` or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
+carries u8 or list<u8>`. The payload rule applies at any depth of a record,
+tuple, variant, `result`, `option` or list. A future or stream in a nested-call
+result is admitted only as its top-level result, since the host cannot re-pipe a
+wrapped result; rule `import` or `export` by direction, message
+`<interface>.<function>: a nested-call result holds no wrapped future or stream`.
+A `toolset` is refused,
+at any depth, in any argument, result, or future or stream payload of an
+interface that crosses a link, and in any page-callable function; rule `import`
+or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
 A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
 A resource that the mod itself defines, in a function of a linked interface or a page-callable

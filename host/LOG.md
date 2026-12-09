@@ -2,6 +2,19 @@
 
 Newest entries first; records explain changes, while FUNCTIONAL and TECHNICAL hold the contract.
 
+## 2026-12-09: review round 1 accepted async limits
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):
+
+> A stream end is closed; a future end stays pending. The sync gate does not hold async commits. An inbound allowance can remain held by a callee that ignores cancellation. Pipe payloads are `u8` or `list<u8>` until A4.
+
+- TECHNICAL 6.6 step 7(a) changed (decided): a cancelled returned stream end closes, while a future end stays pending rather than receiving a fabricated value or ending the instance.
+- TECHNICAL 6.6 step 2 changed (decided): the gate serializes sync calls; an overlapping async commit may get `conflict` instead of waiting for that gate.
+- TECHNICAL 6.6 step 5 changed (decided): cross-store future and stream payloads are `u8` or `list<u8>`; wrapped nested results are refused at admission because the host does not re-pipe them.
+- TECHNICAL 5.3 changed (decided): the host checks the installed provider's actual async export when the link is computed, as required by D006; caller WIT alone is not enough.
+- TECHNICAL 6.2 changed (decided): zero-size list and tuple elements incur a minimum inbound-byte charge for Wasmtime's value-lifting work.
+- Removed stale pre-A3 status markers from TECHNICAL 6.2 and 6.7 and corrected a stale 6.7 rule citation in 19.1.
+
 ## 2026-12-09: D006 explicit refusals in 0.2.0
 
 Deputy answer to the build team's BLOCKED S443 question, recorded in

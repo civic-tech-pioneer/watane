@@ -916,7 +916,8 @@ component against `mod.world()`. Allowed imports:
   synchronous callable export: component metadata cannot prove that a sync
   export never reaches the import. Pkg refuses any other shape at `Mod::read`
   or `check_component`, including a binary that disagrees with its WIT. The
-  host repeats the shape check at load (6.6, 6.7);
+  host repeats the caller shape check at load and checks the installed
+  provider's actual exported function when the link is computed (6.6, 6.7);
 - step 11 (19.1): `watane:host/streams`, `claude-types`, `claude-session`,
   `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
   the `mods:agent` package; `claude-code` only if
@@ -979,8 +980,6 @@ type that a link or a page cannot carry (6.6 step 5, pkg 4.7). Compiled code and
 | `effect_entries` | 1 024 | queued effects of one call chain | `limit`/`call_buffer` |
 | `effect_bytes` | 64 MiB | queued effects of one call chain | `limit`/`call_buffer` |
 
-> 0.2.0: built in A3; until then the code has no `handles` or `inbound` limit, and each call has its own store and its own `memory` limit.
-
 **0.2.0 limits** (S434 3; F-RUN-3 keeps its id). `memory` is 64 MiB for each
 mod instance, the one long-lived store of a mod (6.5), not for each call;
 the calls of a mod share it. `handles` is set explicitly with
@@ -993,7 +992,8 @@ pending and the task's call fails with that code, 6.7 rules 2 and 3). A handle t
 rule applies (6.6 step 8). `inbound` is the allowance of callers into a callee: at most 100 tasks, 1 000 handles
 and 16 MiB for each (caller mod, callee mod) pair, and 1 000 tasks, 5 000 handles and
 32 MiB for each callee from all callers together. A task's lowered argument bytes and
-handles count from lowering until that task ends. A handle moved into the callee counts
+handles count from lowering until that task ends. A zero-size list or tuple
+element is charged at least one byte for Wasmtime's value-lifting work. A handle moved into the callee counts
 until it leaves the callee's handle table, dropped or moved on. A pipe item counts until the callee reads it. A pipe item past a
 limit waits (backpressure) and fails nothing, while room can free for it. An item that
 can never fit, larger than the pair's byte or handle allowance (16 MiB, 1 000 handles), is
@@ -1326,9 +1326,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    (6.5) before the task runs. One thread drives the store (6.3).
 2. **The sync-export gate.** A call to a sync export starts only when no other sync
    call of the mod is between its start and its commit. While one is, the
-   commit of any other call of the mod waits. Async calls run beside it under the
-   guest's own `backpressure`; only their commits wait. So a load, a nested call
-   and a save stay in one call through commit, as the maker's guarantee above says.
+   next sync call waits. Async calls run beside it under the guest's own
+   `backpressure`; their commits do not wait for the sync-export gate. A load,
+   a nested call and a save stay in one sync call through commit before another
+   sync call begins. If the sync call commits first and changes a value an
+   overlapping async call read, the async commit gets `conflict` (7).
    pkg accepts only a component whose exports all come from one instance (pkg 4.7).
 3. **Commit at return.** When a task returns its value (`task.return`), the host
    holds the value, commits the task's transaction with its timers (7), and only then
@@ -1345,9 +1347,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    install generations it depends on. It holds one item in flight, and for a
    `stream<u8>` one read of at most 64 KiB; an awaited write is the
    backpressure. A future or stream that crosses a link or reaches a page is
-   a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`), which the host compiles; wasmtime 51
-   has no reader over `Val`, so any other payload type is refused by pkg as
-   `invalid_mod` at `Mod::read` (pkg 4.7). Inside one mod's store any payload is fine.
+   a future or stream of `u8` or `list<u8>`. Wasmtime 51 has no reader over
+   `Val`, so any other payload type is refused by pkg as `invalid_mod` at
+   `Mod::read` (pkg 4.7). A nested-call result with a future or stream inside
+   an `option`, `result`, record or other wrapper is also refused at admission:
+   the host cannot re-pipe a wrapped result. Inside one mod's store any payload is fine.
    Of the host-defined resources, a `session` can move between stores and a `toolset` cannot; a resource a mod
    defines never crosses and stays refused in a linked interface, as today (step 2 of
    the top-level call above). A pipe applies 19.1 to every host resource in an item: a
@@ -1374,9 +1378,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    caller's own task cancelled or ended, so the host's import future for a nested call or
    a host-resource method is dropped; a link withdrawn, or another fence), it signals the
    callee's task and takes back what it gave it:
-   (a) it closes every future and stream end it returned to that caller for the call with
-   `close`, never by drop, so the callee's next write or read on them fails at once
-   (`spec/design/A1.md`, returned-handle row);
+   (a) it closes each stream end it returned to that caller for the call with
+   `close`, never by drop, so the callee's next write fails at once
+   (`spec/design/A1.md`, returned-handle row). A returned future end stays
+   pending: Wasmtime 51 cannot close it without fabricating a value or ending
+   the whole instance;
    (b) it sets the call's cancellation signal. The signal belongs to the call's context,
    as caller and origin do, keyed by the task group (`spec/design/A1.md`, root-task row):
    `caller.cancelled()` turns `true`, and `caller.on-cancel()` resolves (19.1, 0.2.0
@@ -1433,8 +1439,6 @@ Search the error and its causes for a `CallError`; the innermost one wins.
 Else: any trap or error is `trap`, with the error text and the last 4 KiB of stderr. A
 failure of the host itself (redb, I/O) is `internal`.
 
-> 0.2.0: built in A3; until then the code has no `handles` limit, no `conflict` and no cancellation error.
-
 **0.2.0 additions.** A1 shows that a trap poisons the instance and that a host
 import that returns `Err` traps the guest. A1 shows no guest-task cancel, and wasmtime
 51.0.1 has none for one `call_concurrent` task, so the host never cancels a guest task
@@ -1447,8 +1451,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    `refusal.code` names `not-granted` and each `limit` kind, among the task's
    other codes. Before returning that error to the guest, the host fails the
    task's call for its caller with the same code, drops its uncommitted
-   transaction, sets its cancellation signal, closes every future and stream
-   end returned for the call (6.6 step 7(a)), and aborts its host work. Every
+   transaction, sets its cancellation signal, closes every stream end
+   returned for the call (6.6 step 7(a)), and aborts its host work. Every
    later import of that task is fenced and fails with the cancellation code;
    `caller.cancelled()` and `caller.on-cancel()` instead always answer `true`
    and resolve. A guest that handles the WIT error may keep running, but the
@@ -3873,7 +3877,7 @@ its turn. The owner checks of today are kept for the host's own resources:
   moves: a call whose arguments or results would carry it across a link fails
   `not-yours` (19.5), the second check after pkg 4.7.
 - When a direct result would carry a `session` or `toolset` that these rules forbid, the
-  callee's task is refused (6.7, rule 2), never the caller's import. This move check runs
+  callee's task is refused (6.7), never the caller's import. This move check runs
   before the commit at return (6.6 step 3), so a refused task's writes are dropped.
 
 Only host resources cross links. A resource a mod defines stays refused in a linked
