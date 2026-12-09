@@ -88,24 +88,9 @@ pub(super) fn one_instance(
             Payload::ComponentInstanceSection(section) => {
                 for instance in section {
                     let origins = match instance? {
-                        ComponentInstance::Instantiate { args, .. } => {
-                            let sources: Sources = args
-                                .iter()
-                                .flat_map(|arg| match arg.kind {
-                                    ComponentExternalKind::Func => source(&funcs, arg.index),
-                                    ComponentExternalKind::Instance => {
-                                        source(&instances, arg.index)
-                                    }
-                                    _ => Sources::new(),
-                                })
-                                .filter(|origin| !matches!(origin, Origin::Imported(_)))
-                                .collect();
-                            if sources.is_empty() {
-                                one(Origin::Builtin)
-                            } else {
-                                sources
-                            }
-                        }
+                        // A nested component can instantiate a core module of its own.
+                        // Its imports do not prove where its callable exports originated.
+                        ComponentInstance::Instantiate { .. } => one(Origin::Builtin),
                         ComponentInstance::FromExports(exports) => exports
                             .iter()
                             .flat_map(|item| match item.kind {
