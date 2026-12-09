@@ -428,7 +428,7 @@ fn ac5_install_and_each_statement_show_fields_and_withhold_app_f_12_app_f_15_app
 }
 #[test]
 // APP-F-17
-// APP-F-18 (part): checks that closing the view and quitting the app answer deny; not the 10 minute timeout.
+// APP-F-18 (part): checks that closing the view answers the person's deny and quitting answers deny with the quit cause; not the 10 minute timeout.
 fn ac6_fifo_and_quit_denies_open_request_app_f_17_app_f_18() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -446,7 +446,10 @@ fn ac6_fifo_and_quit_denies_open_request_app_f_17_app_f_18() {
     );
     assert!(second.is_open());
     assert!(app.quit().success());
-    assert_eq!(second.wait(TIMEOUT), Some(json!({"answer":"deny"})));
+    assert_eq!(
+        second.wait(TIMEOUT),
+        Some(json!({"answer":"deny","unanswered":"quit"}))
+    );
 }
 #[test]
 fn ac7_untrusted_name_is_literal_text() {
