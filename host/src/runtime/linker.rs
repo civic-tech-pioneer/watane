@@ -271,6 +271,10 @@ pub(super) fn linker(
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(ctx.data()),)),
     )?;
     let ty = component.component_type();
+    let v2 = ty.imports(engine).any(|(name, _)| {
+        (name.starts_with("wasi:") && name.ends_with("@0.3.0"))
+            || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
+    });
     for env_import in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
         if let Some(import) = ty.get_import(engine, env_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
@@ -591,7 +595,7 @@ pub(super) fn linker(
                     }
                     let collect_interface = outlet.clone();
                     let collect_function = name.to_owned();
-                    interface.func_new(name, move |ctx, ty, values, results| {
+                    link_host_fn(&mut interface, name, v2, move |ctx, ty, values, results| {
                         let args = ty
                             .params()
                             .zip(values)
@@ -619,7 +623,7 @@ pub(super) fn linker(
                 }
                 let event_interface = outlet.to_string();
                 let event_function = name.to_owned();
-                interface.func_new(name, move |mut ctx, ty, values, _| {
+                link_host_fn(&mut interface, name, v2, move |mut ctx, ty, values, _| {
                     let args = ty
                         .params()
                         .zip(values)
@@ -730,10 +734,12 @@ pub(super) fn linker(
                                             let budget = match budget {
                                                 Ok(budget) => budget,
                                                 Err(error) => {
-                                                    host.async_instances.close_value(
-                                                        &identity,
-                                                        wasmtime::component::Val::Stream(any),
-                                                    )?;
+                                                    host.async_instances
+                                                        .close_value_async(
+                                                            &identity,
+                                                            wasmtime::component::Val::Stream(any),
+                                                        )
+                                                        .await?;
                                                     return Err(error.into());
                                                 }
                                             };
@@ -772,10 +778,12 @@ pub(super) fn linker(
                                             let budget = match budget {
                                                 Ok(budget) => budget,
                                                 Err(error) => {
-                                                    host.async_instances.close_value(
-                                                        &identity,
-                                                        wasmtime::component::Val::Future(any),
-                                                    )?;
+                                                    host.async_instances
+                                                        .close_value_async(
+                                                            &identity,
+                                                            wasmtime::component::Val::Future(any),
+                                                        )
+                                                        .await?;
                                                     return Err(error.into());
                                                 }
                                             };
@@ -823,7 +831,64 @@ pub(super) fn linker(
                     )?;
                     continue;
                 }
-                interface.func_new(name, move |ctx, ty, values, results| {
+                if v2 {
+                    let async_import = import.clone();
+                    let async_name = name_owned.clone();
+                    interface.func_new_async(name, move |ctx, ty, values, results| {
+                        let refusal = Arc::clone(&ctx.data().frame().refusal);
+                        let active = ctx.data().frame().ensure_active();
+                        let invocation = ctx.data().frame().invocation.clone();
+                        let import = async_import.clone();
+                        let name = async_name.clone();
+                        let params = ty
+                            .params()
+                            .zip(values)
+                            .map(|((key, _), value)| {
+                                Ok((key.to_owned(), super::json::encode(value)?))
+                            })
+                            .collect::<Result<serde_json::Map<_, _>, CallError>>();
+                        let result_types: Vec<_> = ty.results().collect();
+                        Box::new(async move {
+                            let answer: Result<(), CallError> = async {
+                                active?;
+                                let args = params?;
+                                let value = tokio::task::spawn_blocking(move || {
+                                    invocation.nested(&import, &name, args.into())
+                                })
+                                .await
+                                .map_err(CallError::internal)??;
+                                if result_types.is_empty() && !value.is_null() {
+                                    return Err(CallError::new(
+                                        crate::CallCode::Trap,
+                                        "nested call returned a value to a void import",
+                                    ));
+                                }
+                                for (result_ty, slot) in result_types.iter().zip(results.iter_mut())
+                                {
+                                    *slot = super::json::decode(result_ty, &value, "$").map_err(
+                                        |error| {
+                                            CallError::new(crate::CallCode::Trap, error.to_string())
+                                        },
+                                    )?;
+                                }
+                                Ok(())
+                            }
+                            .await;
+                            match answer {
+                                Ok(()) => Ok(()),
+                                Err(error) => {
+                                    refusal.reject(error);
+                                    for (ty, slot) in result_types.iter().zip(results.iter_mut()) {
+                                        *slot = harmless_value(ty)?;
+                                    }
+                                    Ok(())
+                                }
+                            }
+                        })
+                    })?;
+                    continue;
+                }
+                link_host_fn(&mut interface, name, v2, move |ctx, ty, values, results| {
                     let args = ty
                         .params()
                         .zip(values)

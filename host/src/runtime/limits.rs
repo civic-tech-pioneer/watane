@@ -52,7 +52,10 @@ impl Default for Limits {
 
 use crate::{CallError, Limit};
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU64, Ordering},
+};
 use std::task::Waker;
 use wasmtime::ResourceLimiter;
 use wasmtime::component::Val;
@@ -60,7 +63,8 @@ use wasmtime::component::Val;
 #[derive(Default, Debug)]
 pub(crate) struct InboundMeter {
     pairs: Mutex<HashMap<(String, String), InboundUse>>,
-    waiters: Mutex<Vec<Waker>>,
+    waiters: Mutex<HashMap<u64, Waker>>,
+    next_waiter: AtomicU64,
 }
 #[derive(Clone, Copy, Debug, Default)]
 struct InboundUse {
@@ -68,6 +72,7 @@ struct InboundUse {
     handles: usize,
     bytes: usize,
 }
+#[derive(Debug)]
 pub(super) struct InboundGuard {
     meter: Arc<InboundMeter>,
     pair: (String, String),
@@ -84,6 +89,7 @@ pub(super) struct PipeBudget {
     interface: watane_pkg::InterfaceName,
     consumer_generation: Option<u64>,
     provider_generation: Option<u64>,
+    waiter_id: u64,
 }
 impl PipeBudget {
     pub(super) fn new(
@@ -115,6 +121,7 @@ impl PipeBudget {
                 "Call link withdrawn before pipe attachment",
             ));
         }
+        let waiter_id = meter.next_waiter.fetch_add(1, Ordering::Relaxed);
         Ok(Self {
             meter,
             caller,
@@ -126,6 +133,7 @@ impl PipeBudget {
             interface,
             consumer_generation,
             provider_generation,
+            waiter_id,
         })
     }
     pub(super) fn try_item(
@@ -139,6 +147,7 @@ impl PipeBudget {
             bytes,
             &self.limits,
             waker,
+            self.waiter_id,
         )
     }
     pub(super) fn poll_deliver(
@@ -171,6 +180,15 @@ impl PipeBudget {
         Ok(guard)
     }
 }
+impl Drop for PipeBudget {
+    fn drop(&mut self) {
+        self.meter
+            .waiters
+            .lock()
+            .expect("inbound waiters lock poisoned")
+            .remove(&self.waiter_id);
+    }
+}
 impl Drop for InboundGuard {
     fn drop(&mut self) {
         let mut pairs = self.meter.pairs.lock().expect("inbound lock poisoned");
@@ -183,7 +201,7 @@ impl Drop for InboundGuard {
             }
         }
         drop(pairs);
-        for waker in std::mem::take(
+        for (_, waker) in std::mem::take(
             &mut *self
                 .meter
                 .waiters
@@ -238,6 +256,7 @@ impl InboundMeter {
         bytes: usize,
         limits: &Limits,
         waker: &Waker,
+        waiter_id: u64,
     ) -> Result<Option<InboundGuard>, CallError> {
         if bytes > limits.inbound_pair_bytes || bytes > limits.inbound_total_bytes {
             return Err(CallError::limit(
@@ -251,7 +270,7 @@ impl InboundMeter {
                 self.waiters
                     .lock()
                     .expect("inbound waiters lock poisoned")
-                    .push(waker.clone());
+                    .insert(waiter_id, waker.clone());
                 match self.reserve_payload(caller, callee, bytes, 0, limits) {
                     Ok(guard) => Ok(Some(guard)),
                     Err(error) if matches!(error.code, crate::CallCode::Limit(Limit::Inbound)) => {
@@ -421,4 +440,50 @@ pub(crate) fn classify(
         crate::CallCode::Trap,
         format!("{error:#}\n{}", String::from_utf8_lossy(tail)),
     )
+}
+
+#[cfg(test)]
+mod s443_tests {
+    use super::*;
+    struct Noop;
+    impl std::task::Wake for Noop {
+        fn wake(self: Arc<Self>) {}
+    }
+
+    // HOST-F-6/HOST-F-7: a feasible pipe item waits for released bytes;
+    // an item larger than the absolute allowance is refused at once.
+    #[test]
+    fn s443_host_f_6_host_f_7_inbound_pipe_backpressure_and_absolute_refusal() {
+        let meter = Arc::new(InboundMeter::default());
+        let limits = Limits {
+            inbound_pair_bytes: 4,
+            inbound_total_bytes: 4,
+            ..Limits::default()
+        };
+        let first = meter
+            .reserve_payload("caller".into(), "callee".into(), 4, 0, &limits)
+            .unwrap();
+        let waker = Waker::from(Arc::new(Noop));
+        assert!(
+            meter
+                .try_payload("caller".into(), "callee".into(), 2, &limits, &waker, 1)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(meter.waiters.lock().unwrap().len(), 1);
+        drop(first);
+        assert!(
+            meter
+                .try_payload("caller".into(), "callee".into(), 2, &limits, &waker, 1)
+                .unwrap()
+                .is_some()
+        );
+        assert!(matches!(
+            meter
+                .try_payload("caller".into(), "callee".into(), 5, &limits, &waker, 1)
+                .unwrap_err()
+                .code,
+            crate::CallCode::Limit(Limit::Inbound)
+        ));
+    }
 }

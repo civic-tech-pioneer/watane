@@ -855,14 +855,15 @@ impl Invocation {
                 && m.error.is_none()
                 && catalog.install_of(&m.local) == self.chain.snapshot.install_of(&m.local)
         });
-        let origin_live = catalog.mods.iter().any(|m| {
-            m.identity == self.origin
-                && m.enabled
-                && m.error.is_none()
-                && self
-                    .origin_gen
-                    .is_none_or(|generation| catalog.install_of(&m.local) == Some(generation))
-        });
+        let origin_live = (self.depth == 0 && self.chain.timer.is_some())
+            || catalog.mods.iter().any(|m| {
+                m.identity == self.origin
+                    && m.enabled
+                    && m.error.is_none()
+                    && self
+                        .origin_gen
+                        .is_none_or(|generation| catalog.install_of(&m.local) == Some(generation))
+            });
         if callee_live && origin_live {
             Ok(())
         } else {
