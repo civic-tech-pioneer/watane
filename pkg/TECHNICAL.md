@@ -42,6 +42,7 @@ no threads, no global state.
 | Crate | Version | Features | Use |
 |---|---|---|---|
 | `wit-parser` | `0.254` | default (`decoding`, `serde`) | parse `wit/`, decode `logic.wasm` |
+| `wasmparser` | `=0.254.2` | default | inspect component instance origins (4.9) |
 | `blake3` | `1.8` | default | package id |
 | `data-encoding` | `2.11` | default | z-base-32, hex |
 | `minicbor` | `2.3` | `default-features = false, features = ["alloc"]` | release body |
@@ -52,12 +53,13 @@ no threads, no global state.
 | Unix: `rustix` | `1` | `fs` | safe descriptor-relative no-follow reads (6.4) |
 | dev: `tempfile` | `3.27` | default | test folders |
 | dev: `wit-component` | `0.254` | `dummy-module` | make test components (`dummy_module`, `ComponentEncoder`) |
+| dev: `wat` | `=1.264.0` | default | make test components from WAT |
 
-Wasmtime 48.0.11 (`host`, `dev`) requires `wit-parser` and `wasmparser` `0.254.1`,
-which resolve to 0.254.2; `wit-parser`, `wasmparser` and `wit-component`
-are 0.254.2, one copy each. The calls of 4.4, 4.9 and section 11 compile
-against 0.254.2. No public item exposes a `wit-parser` type; when `host`
-moves Wasmtime, raise these crates to what `cargo tree -i wit-parser` shows.
+Wasmtime 51.0.1 (`host`, `dev`) and pkg's component checks use compatible
+`wit-parser`, `wasmparser` and `wit-component` 0.254.2 APIs; the workspace
+also resolves other versions of these crates. The calls of 4.4, 4.9 and
+section 11 compile against 0.254.2. No public item exposes a `wit-parser`
+type; when `host` moves Wasmtime, check these versions with `cargo tree`.
 
 ## 3. Text forms
 
