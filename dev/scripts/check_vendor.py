@@ -9,16 +9,20 @@ import sys
 def locked_packages(lock):
     """Read the four simple quoted fields used by registry package lock entries."""
     fields = {}
+    in_package = False
     for line in lock.splitlines():
-        if line.strip() == "[[package]]":
-            if fields.get("source", "").startswith("registry+"):
+        if line.startswith("["):
+            if in_package and fields.get("source", "").startswith("registry+"):
                 yield fields
             fields = {}
+            in_package = line.strip() == "[[package]]"
+            continue
+        if not in_package:
             continue
         match = re.fullmatch(r'\s*(name|version|source|checksum)\s*=\s*("[^"\\]*")\s*', line)
         if match:
             fields[match.group(1)] = json.loads(match.group(2))
-    if fields.get("source", "").startswith("registry+"):
+    if in_package and fields.get("source", "").startswith("registry+"):
         yield fields
 
 
@@ -35,7 +39,7 @@ for name in sorted(expected.keys() - actual):
 for name in sorted(actual - expected.keys()):
     problems.append(f"stale or unexpected {name}")
 for name in sorted(expected.keys() & actual):
-    if not (vendor / name).is_dir():
+    if (vendor / name).is_symlink() or not (vendor / name).is_dir():
         problems.append(f"{name}: expected a directory")
         continue
     try:

@@ -11,6 +11,11 @@ name = "watane_dist"
 # No doc examples: skip the rustdoc pass of every `cargo test`.
 doctest = false
 
+[features]
+# A test-only opt-in of `watane-fetch` for loopback fixtures. No release build enables it:
+# only the dev-dependency of `watane-dev` does, which cargo builds for tests alone.
+test-loopback = []
+
 [dependencies]
 watane-log = { path = "../log" }
 watane-pkg = { path = "../pkg" }

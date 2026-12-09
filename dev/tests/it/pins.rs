@@ -542,6 +542,51 @@ fn ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin() {
     );
 }
 
+/// #516: an online `deps sync` through the real helper. The helper is the test build of
+/// `watane-fetch` (feature `test-loopback`); a wrapper script sets its one opt-in variable,
+/// because dev passes the process's own environment to the helper.
+#[cfg(unix)]
+#[test]
+fn ac3_516_online_sync_runs_through_the_real_helper_and_fills_the_cache() {
+    let p = simple();
+    let (wrapper, _) = script(
+        p._temp.path(),
+        "loopback",
+        &format!(
+            "WATANE_FETCH_TEST_LOOPBACK=1 exec '{}' \"$@\"",
+            helper().display()
+        ),
+    );
+    let package = p.released[0].info.release.package.to_string();
+    let stored = p.cache.join("release-inputs/dist/packages").join(&package);
+    assert!(!stored.exists(), "a cold cache");
+    let (status, v) = p.run(&["deps", "sync", "--json"], Some(&wrapper));
+    assert_eq!(status, 0, "{v}");
+    assert_eq!(v["result"]["providers"], json!([p.record(0)]));
+    assert!(p.count() > 0, "the helper read the fixture release online");
+    assert_eq!(
+        fs::read(&stored).unwrap(),
+        reading_list("0.1.0", ""),
+        "the cache holds the verified package"
+    );
+}
+/// The opt-in is inert without its variable: the real helper still refuses a loopback base.
+#[test]
+fn ac3_516_the_helper_without_the_opt_in_refuses_a_loopback_release() {
+    let p = simple();
+    let (status, v) = p.run(&["deps", "sync", "--json"], None);
+    assert_eq!(status, 4, "{v}");
+    assert_eq!(code(&v), "deps.verification_refused");
+    assert_eq!(p.count(), 0, "no request reached the loopback host");
+    let package = p.released[0].info.release.package.to_string();
+    assert!(
+        !p.cache
+            .join("release-inputs/dist/packages")
+            .join(package)
+            .exists()
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn ac7_helper_results_map_to_codes_and_the_helper_is_always_called() {
