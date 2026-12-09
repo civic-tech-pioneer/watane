@@ -214,54 +214,79 @@ mod tests {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.server_addr());
         let handle = std::thread::spawn(move || {
-            let count = if redirect || !protected { 1 } else { 3 };
-            for index in 0..count {
+            // Routes by path, not by arrival order, and closes every connection after its
+            // response (`Connection: close`), so the client never reuses a pooled connection
+            // and the server never depends on how many requests or connections it sees.
+            // It stops after the last request the case expects, not after a request count.
+            let branch = state_ref
+                .strip_prefix("refs/heads/")
+                .unwrap()
+                .replace('/', "%2F");
+            let branch_path = format!("/repos/owner/repo/branches/{branch}");
+            let ref_path = format!(
+                "/repos/owner/repo/git/ref/{}",
+                state_ref.strip_prefix("refs/").unwrap()
+            );
+            let contents_path = "/repos/owner/repo/contents/state.json?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            let last = if redirect || !protected {
+                &branch_path
+            } else {
+                contents_path
+            };
+            let close = || tiny_http::Header::from_bytes("Connection", "close").unwrap();
+            let json =
+                || tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap();
+            loop {
                 let request = server.recv().unwrap();
-                let branch = state_ref
-                    .strip_prefix("refs/heads/")
-                    .unwrap()
-                    .replace('/', "%2F");
-                let path = match index {
-                    0 => format!("/repos/owner/repo/branches/{branch}"),
-                    1 => format!("/repos/owner/repo/git/ref/{}", state_ref.strip_prefix("refs/").unwrap()),
-                    _ => "/repos/owner/repo/contents/state.json?ref=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".to_owned(),
-                };
-                assert_eq!(request.url(), path);
+                let url = request.url().to_owned();
                 assert!(
                     request
                         .headers()
                         .iter()
                         .any(|header| header.field.equiv("Authorization")
-                            && header.value.as_str() == "Bearer read-token")
+                            && header.value.as_str() == "Bearer read-token"),
+                    "{url}"
                 );
-                let body = if index == 0 {
-                    serde_json::json!({"protected": protected}).to_string()
-                } else if index == 1 {
-                    serde_json::json!({"object":{"type":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}).to_string()
-                } else {
-                    let encoded = base64::engine::general_purpose::STANDARD
-                        .encode(serde_json::to_vec(&state).unwrap());
-                    serde_json::json!({"encoding":"base64","content":encoded}).to_string()
-                };
                 let response = if redirect {
                     tiny_http::Response::empty(302)
                         .with_header(
                             tiny_http::Header::from_bytes("Location", "https://evil.example/")
                                 .unwrap(),
                         )
+                        .with_header(close())
                         .boxed()
-                } else if index == 2 && absent {
-                    tiny_http::Response::empty(404).boxed()
+                } else if url == branch_path {
+                    tiny_http::Response::from_string(
+                        serde_json::json!({"protected": protected}).to_string(),
+                    )
+                    .with_header(json())
+                    .with_header(close())
+                    .boxed()
+                } else if url == ref_path {
+                    tiny_http::Response::from_string(
+                        serde_json::json!({"object":{"type":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}).to_string(),
+                    )
+                    .with_header(json())
+                    .with_header(close())
+                    .boxed()
+                } else if url == contents_path && absent {
+                    tiny_http::Response::empty(404).with_header(close()).boxed()
+                } else if url == contents_path {
+                    let encoded = base64::engine::general_purpose::STANDARD
+                        .encode(serde_json::to_vec(&state).unwrap());
+                    tiny_http::Response::from_string(
+                        serde_json::json!({"encoding":"base64","content":encoded}).to_string(),
+                    )
+                    .with_header(json())
+                    .with_header(close())
+                    .boxed()
                 } else {
-                    tiny_http::Response::from_string(body)
-                        .with_status_code(200)
-                        .with_header(
-                            tiny_http::Header::from_bytes("Content-Type", "application/json")
-                                .unwrap(),
-                        )
-                        .boxed()
+                    panic!("unexpected request {url}");
                 };
                 request.respond(response).unwrap();
+                if url == *last {
+                    break;
+                }
             }
         });
         (url, handle)
@@ -371,7 +396,13 @@ mod tests {
             });
             let response = ureq::get(&url).call().unwrap();
             let result = response_json::<serde_json::Value>(response);
-            assert_eq!(result.is_ok(), accepted, "body size {size}: {result:?}");
+            assert_eq!(
+                result.is_ok(),
+                accepted,
+                "body size {size}: is_ok {}, error {:?}",
+                result.is_ok(),
+                result.as_ref().err()
+            );
             handle.join().unwrap();
         }
     }
