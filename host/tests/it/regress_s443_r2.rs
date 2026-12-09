@@ -145,5 +145,9 @@ async fn regress_s443_async_state_put_of_8_mb_is_refused_not_trapped() {
     .await
     .expect("call did not complete")
     .unwrap_err();
-    assert_eq!(error.code, watane_host::CallCode::Limit(watane_host::Limit::StateSize), "{error:?}");
+    assert_eq!(
+        error.code,
+        watane_host::CallCode::Limit(watane_host::Limit::StateSize),
+        "{error:?}"
+    );
 }

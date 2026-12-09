@@ -2,6 +2,12 @@
 
 Newest entries first; records explain changes, while FUNCTIONAL and TECHNICAL hold the contract.
 
+## 2026-12-09: immediate nested results release inbound capacity
+
+Deputy ruling on S443 review round 2: "A nested result counts against the inbound allowance only while it is in flight; say so in host 6.2."
+
+- TECHNICAL 6.2 clarified (decided): an immediate nested result releases its inbound charge once lowered into the caller; sequential results do not accumulate through the caller's task.
+
 ## 2026-12-09: review round 1 accepted async limits
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):

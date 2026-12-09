@@ -752,6 +752,7 @@ pub(super) fn linker(
                                         .unwrap_or(wasmtime::component::Val::Bool(false));
                                     let pipe_cancel =
                                         Arc::clone(on_drop.0.as_ref().expect("active nested call"));
+                                    let mut result_inbound = None;
                                     let value = match value {
                                         wasmtime::component::Val::Stream(any) => {
                                             let budget = super::limits::PipeBudget::new(
@@ -842,23 +843,16 @@ pub(super) fn linker(
                                             })?
                                         }
                                         other => {
-                                            // The callee's return value is about to be lowered
-                                            // into this caller's store. Keep its allowance until
-                                            // the caller task ends, as for call arguments.
+                                            // Hold the charge while passing this result to the
+                                            // caller's lowering path. Sequential results must
+                                            // not consume a task-lifetime allowance.
                                             if has_result {
-                                                let guard = host.inbound.reserve_value(
+                                                result_inbound = Some(host.inbound.reserve_value(
                                                     consumer_identity,
                                                     identity,
                                                     &other,
                                                     &host.limits,
-                                                )?;
-                                                accessor.with(|mut store| {
-                                                    store
-                                                        .data_mut()
-                                                        .frame_mut()
-                                                        .result_inbound
-                                                        .push(guard);
-                                                });
+                                                )?);
                                             }
                                             other
                                         }
@@ -866,6 +860,7 @@ pub(super) fn linker(
                                     if let Some(slot) = results.first_mut() {
                                         *slot = value;
                                     }
+                                    drop(result_inbound);
                                     // The callee returned. Its stream remains owned by the caller's store.
                                     on_drop.0.take();
                                     Ok(())
@@ -965,6 +960,77 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
     }
 }
 
+/// Typed state errors keep byte-list imports off Wasmtime's per-element `Val` path.
+#[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(enum)]
+#[repr(u8)]
+enum StateRefusalCode {
+    #[component(name = "bad-request")]
+    BadRequest,
+    #[component(name = "no-mod")]
+    NoMod,
+    #[component(name = "no-function")]
+    NoFunction,
+    #[component(name = "disabled")]
+    Disabled,
+    #[component(name = "not-granted")]
+    NotGranted,
+    #[component(name = "conflict")]
+    Conflict,
+    #[component(name = "cancelled")]
+    Cancelled,
+    #[component(name = "trap")]
+    Trap,
+    #[component(name = "internal")]
+    Internal,
+    #[component(name = "limit-memory")]
+    LimitMemory,
+    #[component(name = "limit-handles")]
+    LimitHandles,
+    #[component(name = "limit-inbound")]
+    LimitInbound,
+    #[component(name = "limit-depth")]
+    LimitDepth,
+    #[component(name = "limit-state-size")]
+    LimitStateSize,
+    #[component(name = "limit-state-quota")]
+    LimitStateQuota,
+    #[component(name = "limit-call-buffer")]
+    LimitCallBuffer,
+}
+impl From<crate::CallCode> for StateRefusalCode {
+    fn from(code: crate::CallCode) -> Self {
+        use crate::{CallCode, Limit};
+        match code {
+            CallCode::BadRequest => Self::BadRequest,
+            CallCode::NoMod => Self::NoMod,
+            CallCode::NoFunction => Self::NoFunction,
+            CallCode::Disabled => Self::Disabled,
+            CallCode::NotGranted => Self::NotGranted,
+            CallCode::Conflict => Self::Conflict,
+            CallCode::Cancelled => Self::Cancelled,
+            CallCode::Trap => Self::Trap,
+            CallCode::Internal => Self::Internal,
+            CallCode::Limit(Limit::Memory) => Self::LimitMemory,
+            CallCode::Limit(Limit::Handles) => Self::LimitHandles,
+            CallCode::Limit(Limit::Inbound) => Self::LimitInbound,
+            CallCode::Limit(Limit::Depth) => Self::LimitDepth,
+            CallCode::Limit(Limit::StateSize) => Self::LimitStateSize,
+            CallCode::Limit(Limit::StateQuota) => Self::LimitStateQuota,
+            CallCode::Limit(Limit::CallBuffer) => Self::LimitCallBuffer,
+        }
+    }
+}
+#[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(variant)]
+enum StatePutError {
+    #[component(name = "conflict")]
+    #[allow(dead_code)]
+    Conflict,
+    #[component(name = "refused")]
+    Refused(StateRefusalCode),
+}
+
 fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     let mut info = linker.instance("watane:host/host-info@0.2.0")?;
     link_host_fn(&mut info, "generation", true, |cx, ty, _, results| {
@@ -985,21 +1051,24 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let value = cx.data_mut().frame_mut().state.get(key)?;
         write_json_result(&ty, results, &serde_json::json!({"ok": value}))
     })?;
-    link_host_fn(&mut state, "put", true, |mut cx, ty, values, results| {
-        let [Val::String(key), Val::List(items)] = values else {
-            return Err(wasmtime::Error::msg("state.put arguments"));
-        };
-        let bytes = items
-            .iter()
-            .map(|item| match item {
-                Val::U8(byte) => Ok(*byte),
-                _ => Err(wasmtime::Error::msg("state.put byte")),
-            })
-            .collect::<wasmtime::Result<Vec<_>>>()?;
-        cx.data().frame().invocation.storage()?;
-        cx.data_mut().frame_mut().state.put(key.clone(), bytes)?;
-        write_json_result(&ty, results, &serde_json::json!({"ok": null}))
-    })?;
+    state.func_wrap(
+        "put",
+        |mut cx: StoreContextMut<'_, Ctx>, (key, bytes): (String, Vec<u8>)| {
+            let answer = (|| -> Result<(), CallError> {
+                cx.data().frame().ensure_active()?;
+                cx.data().frame().invocation.storage()?;
+                cx.data_mut().frame_mut().state.put(key, bytes)
+            })();
+            Ok((match answer {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    super::call::abort_refused_frame(cx.data_mut().frame_mut());
+                    cx.data().frame().refusal.reject(error.clone());
+                    Err(StatePutError::Refused(error.code.into()))
+                }
+            },))
+        },
+    )?;
     link_host_fn(&mut state, "delete", true, |mut cx, ty, values, results| {
         let [Val::String(key)] = values else {
             return Err(wasmtime::Error::msg("state.delete argument"));
@@ -1204,7 +1273,6 @@ pub(super) fn store(
         .allow_ip_name_lookup(false);
     let frame = super::CallFrame {
         _inbound: None,
-        result_inbound: Vec::new(),
         state,
         caller: who.who(),
         who,
@@ -1271,16 +1339,6 @@ pub(super) fn async_store(
     );
     store.limiter(|ctx| &mut ctx.limiter);
     store.set_max_component_handles(limits.handles);
-    // Dynamic component values represent each byte as a Val. Allow the full
-    // advertised state value to reach our own value_bytes check without
-    // Wasmtime's per-hostcall copy allowance trapping first.
-    store.set_hostcall_fuel(
-        limits
-            .value_bytes
-            .saturating_mul(64)
-            .saturating_add(1 << 20)
-            .max(128 << 20),
-    );
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(move |_| {
         if interrupt.load() {

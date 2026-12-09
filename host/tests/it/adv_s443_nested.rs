@@ -72,9 +72,17 @@ async fn adv_s443_nested_result_bytes_uncharged() {
 #[tokio::test]
 async fn adv_s443_sequential_nested_results_do_not_accumulate() {
     let home = tempfile::tempdir().unwrap();
-    let limits = Limits { inbound_pair_bytes: 3 << 19, inbound_total_bytes: 3 << 19, ..Limits::default() };
+    let limits = Limits {
+        inbound_pair_bytes: 3 << 19,
+        inbound_total_bytes: 3 << 19,
+        ..Limits::default()
+    };
     let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
-    host.install_folders(&[mods().join("adv-sink-big"), mods().join("adv-src-twice")], 0).unwrap();
+    host.install_folders(
+        &[mods().join("adv-sink-big"), mods().join("adv-src-twice")],
+        0,
+    )
+    .unwrap();
     let src = LocalName::parse("adv-src-big").unwrap();
     assert_eq!(call(&host, &src, "pull-big").await.unwrap(), 1 << 20);
 }

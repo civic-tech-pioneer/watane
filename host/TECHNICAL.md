@@ -1008,7 +1008,9 @@ limits hold under one caller or many: callers that fill a callee's totals block 
 other's new calls and the pipe items of calls in flight, which wait until room frees.
 The allowance runs both ways. What a provider lowers into its caller, that is the result of
 a nested call and the items of a future or stream it returned, counts against the same
-per-pair and per-mod bounds. Past them the caller's nested-call import fails
+per-pair and per-mod bounds. An immediate nested result counts while it is in flight;
+its charge ends once it is lowered into the caller, so sequential results do not accumulate
+through the caller's task. Past the bounds the caller's nested-call import fails
 `limit`/`inbound` under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
 calls between mods only. A tool call into a mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
