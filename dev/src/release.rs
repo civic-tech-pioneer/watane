@@ -799,6 +799,33 @@ mod tests {
         let message = &out.errors[0].message;
         assert!(!message.contains("this machine asked for"), "{message}");
     }
+    #[test]
+    fn ac1_a_record_missing_a_field_or_naming_it_as_no_string_is_refused() {
+        let id = fresh_id();
+        for field in ["source_repo", "source_commit", "mod_path", "version"] {
+            let mut missing = record(&id, "", "");
+            missing.as_object_mut().unwrap().remove(field);
+            assert!(intent().check(&missing).is_err(), "{field} missing");
+            let mut number = record(&id, "", "");
+            number[field] = json!(1);
+            assert!(intent().check(&number).is_err(), "{field} a number");
+        }
+        intent().check(&record(&id, "", "")).unwrap();
+    }
+    #[test]
+    fn ac2_an_unreadable_stored_intent_is_an_error_not_an_unknown_intent() {
+        let cache = tempfile::tempdir().unwrap();
+        let id = fresh_id();
+        let at = cache
+            .path()
+            .join("release-intents")
+            .join(format!("{id}.json"));
+        std::fs::create_dir_all(&at).unwrap();
+        crate::env::with_vars(
+            &[("WATANE_DEV_CACHE", Some(cache.path().as_os_str()))],
+            || Intent::load(&id).unwrap_err(),
+        );
+    }
     #[cfg(unix)]
     #[test]
     fn ac2_a_dispatch_stores_its_intent_under_the_cache_by_request_id() {

@@ -74,6 +74,12 @@ fn run_script(root: &Path, offline: bool) {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    // #569: cargo's progress lines and config hint stay off the terminal.
+    let said = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !said.contains("To use vendored sources") && !said.contains("Vendoring"),
+        "{said}"
+    );
     // Independent oracle: registry packages and checksums from the committed lock.
     let lock: toml::Table =
         toml::from_str(&fs::read_to_string(manifest.join("allowlist/Cargo.lock")).unwrap())
@@ -103,4 +109,54 @@ fn run_script(root: &Path, offline: bool) {
         .collect();
     actual.sort();
     assert_eq!(actual, expected);
+}
+
+/// #570: an interrupt during the offline `cargo vendor` fails the script, never starts the
+/// online call, and leaves no temporary folder. Once the signal reaches the script itself (Ctrl-C),
+/// once only cargo (status 130).
+#[cfg(unix)]
+#[test]
+fn s442_interrupt_during_the_offline_vendor_never_goes_online() {
+    use std::os::unix::fs::PermissionsExt;
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("scripts/vendor.sh");
+    for interrupt in ["kill -INT $PPID", ":"] {
+        let root = tempfile::tempdir().unwrap();
+        let (bin, tmp, calls) = (
+            root.path().join("bin"),
+            root.path().join("tmp"),
+            root.path().join("calls"),
+        );
+        fs::create_dir(&bin).unwrap();
+        fs::create_dir(&tmp).unwrap();
+        let cargo = format!(
+            "#!/bin/sh\nprintf '%s\\n' \"$*\" >> '{}'\n{interrupt}\nexit 130\n",
+            calls.display()
+        );
+        fs::write(bin.join("cargo"), cargo).unwrap();
+        fs::set_permissions(bin.join("cargo"), fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let output = Command::new("sh")
+            .arg(&script)
+            .arg("out/vendor")
+            .current_dir(root.path())
+            .env("PATH", path)
+            .env("TMPDIR", &tmp)
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{interrupt}");
+        let calls = fs::read_to_string(&calls).unwrap();
+        assert_eq!(calls.lines().count(), 1, "{interrupt}: {calls}");
+        assert!(calls.contains("--offline"), "{calls}");
+        assert_eq!(
+            fs::read_dir(&tmp).unwrap().count(),
+            0,
+            "{interrupt}: work left"
+        );
+        let out = root.path().join("out");
+        assert_eq!(
+            fs::read_dir(&out).unwrap().count(),
+            0,
+            "{interrupt}: staged left"
+        );
+    }
 }

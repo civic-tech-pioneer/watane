@@ -8,10 +8,10 @@ if [ "$#" -gt 1 ]; then
     exit 2
 fi
 # Cargo's workspace and lock writes stay outside the watane checkout.
+staged=
 work=$(mktemp -d)
 trap 'rm -rf "$work" "$staged"' EXIT
 trap 'exit 1' HUP INT TERM
-staged=
 mkdir -p "$(dirname "$out")"
 staged=$(mktemp -d "$(dirname "$out")/.vendor-XXXXXX")
 cp "$dev/allowlist/Cargo.toml" "$dev/allowlist/Cargo.lock" "$dev/allowlist/lib.rs" "$work/"
