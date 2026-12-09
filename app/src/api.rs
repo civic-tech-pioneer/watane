@@ -263,13 +263,12 @@ fn publish_one(
         Ok(body) => return Ok(body),
         Err(e) => e,
     };
-    // A refusal nobody answered is not "the person declined": its own code.
+    // A refusal nobody answered keeps code `refused`; its message names the cause.
     let unanswered = match e {
         DistError::Refused => crate::consent::take_unanswered(),
         _ => None,
     };
     let (status, code) = match &e {
-        DistError::Refused if unanswered.is_some() => (StatusCode::FORBIDDEN, "no_answer"),
         DistError::NoIdentity => (StatusCode::CONFLICT, "no_identity"),
         DistError::Refused => (StatusCode::FORBIDDEN, "refused"),
         DistError::VersionExists { .. } => (StatusCode::CONFLICT, "version_exists"),
@@ -704,6 +703,51 @@ mod tests {
         assert_eq!(body["error"]["code"], "refused");
         assert_eq!(
             body["error"]["message"],
+            "You denied publishing reading-list 0.1.0; nothing was signed."
+        );
+    }
+
+    // #484: a publish nobody answered names its cause and keeps code `refused`;
+    // a cause left on the thread by an earlier request does not reach a later denial.
+    #[test]
+    fn ac4_unanswered_publish_names_its_cause_app_f_18() {
+        struct Lost;
+        impl watane_dist::Confirm for Lost {
+            fn confirm(&self, _: &watane_dist::SignRequest) -> watane_dist::Decision {
+                crate::consent::note_unanswered(Some(crate::consent::Unanswered::Destroyed));
+                watane_dist::Decision::Refuse
+            }
+        }
+        struct Deny;
+        impl watane_dist::Confirm for Deny {
+            fn confirm(&self, _: &watane_dist::SignRequest) -> watane_dist::Decision {
+                watane_dist::Decision::Refuse
+            }
+        }
+        let home = tempfile::tempdir().unwrap();
+        let dist = Home {
+            dist: Arc::new(Dist::open(home.path(), Arc::new(Lost), Default::default()).unwrap()),
+            node: None,
+        };
+        let failure = publish_one(&dist, package(), &[]).unwrap_err();
+        assert_eq!(
+            (failure.status, failure.code),
+            (StatusCode::FORBIDDEN, "refused")
+        );
+        assert_eq!(
+            failure.message,
+            "Nothing was signed: the consent window closed before an answer \
+             (publishing reading-list 0.1.0)."
+        );
+        let home = tempfile::tempdir().unwrap();
+        let dist = Home {
+            dist: Arc::new(Dist::open(home.path(), Arc::new(Deny), Default::default()).unwrap()),
+            node: None,
+        };
+        crate::consent::note_unanswered(Some(crate::consent::Unanswered::Quit));
+        let failure = publish_one(&dist, package(), &[]).unwrap_err();
+        assert_eq!(
+            failure.message,
             "You denied publishing reading-list 0.1.0; nothing was signed."
         );
     }
