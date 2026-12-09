@@ -414,6 +414,44 @@ fn s443_exports_from_two_instances_are_refused() {
 }
 
 #[test]
+fn s443_nested_component_with_its_own_core_instance_is_refused() {
+    let dir = folder("export api; export extra;");
+    let component = wat::parse_str(
+        r#"(component
+          (type $function (func (result u32)))
+          (core module $module
+            (func (export "f") (result i32) i32.const 1))
+          (core instance $first (instantiate $module))
+          (alias core export $first "f" (core func $first-f))
+          (func $count (type $function) (canon lift (core func $first-f)))
+          (component $nested
+            (type $function (func (result u32)))
+            (import "origin" (func $origin (type $function)))
+            (core module $second-module
+              (func (export "f") (result i32) i32.const 2))
+            (core instance $second (instantiate $second-module))
+            (alias core export $second "f" (core func $second-f))
+            (func $other (type $function) (canon lift (core func $second-f)))
+            (instance $extra (export "f" (func $other)))
+            (export "mods:hello/extra@0.1.0" (instance $extra)))
+          (instance $nested-instance (instantiate $nested (with "origin" (func $count))))
+          (alias export $nested-instance "mods:hello/extra@0.1.0" (instance $extra))
+          (instance $api (export "count" (func $count)))
+          (export "mods:hello/api@0.1.0" (instance $api))
+          (export "mods:hello/extra@0.1.0" (instance $extra))
+        )"#,
+    )
+    .unwrap();
+    put(dir.path(), "logic.wasm", component);
+    let v = violations(&Mod::read(dir.path()).unwrap());
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert_eq!(
+        v[0].message,
+        "logic.wasm exports come from more than one instance; build one component with wit-bindgen"
+    );
+}
+
+#[test]
 fn unbuilt_logic_is_a_component_violation() {
     let dir = folder("export api;");
     let v = violations(&Mod::read(dir.path()).unwrap());
