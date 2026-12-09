@@ -2,6 +2,14 @@
 
 Newest entries first; records explain changes, while FUNCTIONAL and TECHNICAL hold the contract.
 
+## 2026-12-09: review round 2 independent writing replies
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7561922346):
+
+> A call that committed and then waits never holds back the reply of a later call of the same mod.
+
+- TECHNICAL 6.6 step 10 and 9.2 changed (decided): a later task replies after its own deliveries even when its page batch remains queued behind an earlier active call; publication retains commit order.
+
 ## 2026-12-09: immediate nested results release inbound capacity
 
 Deputy ruling on S443 review round 2: "A nested result counts against the inbound allowance only while it is in flight; say so in host 6.2."

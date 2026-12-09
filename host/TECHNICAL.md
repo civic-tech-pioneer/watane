@@ -1439,7 +1439,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
-    no longer exist (19.6).
+    no longer exist (19.6). A later task whose own deliveries are complete
+    answers even if its page batch remains behind an earlier committed call
+    of the same mod that is still waiting. The page batches retain commit
+    order and publish when the earlier chain ends.
 
 ### 6.7 Error classification
 
@@ -2182,7 +2185,10 @@ events.
 at `state.commit` (7), are delivered after that commit, each as a new task in the
 subscriber's instance, in commit order, with the hop and delivery counts above. A
 delivery into an instance that is busy in a sync export waits in its queue
-(6.6 step 2). A subscription function and a collect function must be sync, and
+(6.6 step 2). A later call's reply does not wait for an earlier still-active
+call's page batch once the later call's own deliveries finish; the queued
+page batches publish in commit order when that earlier chain ends. A
+subscription function and a collect function must be sync, and
 their types must carry no future, stream or resource: one value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
