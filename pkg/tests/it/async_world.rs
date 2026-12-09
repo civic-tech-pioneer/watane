@@ -276,6 +276,54 @@ world asyncmod { export api; }";
 }
 
 #[test]
+fn s443_f1_8_forged_host_alias_cannot_be_a_pipe_payload() {
+    let host = "package watane:host@0.2.0;
+interface refusal { type blob = list<string>; variant code { denied } }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { use watane:host/refusal@0.2.0.{blob}; send: async func() -> stream<blob>; }
+world asyncmod { export api; }";
+    assert!(matches!(read_with_host(main, Some(host), None), Err(ModError::Invalid(_))));
+}
+
+#[test]
+fn s443_f1_8_nested_wrapped_stream_is_refused_at_admission() {
+    let provider = "package mods:provider@0.1.0;
+interface api { opt: async func() -> option<stream<list<u8>>>; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: async func(); }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    assert!(matches!(read(main, false, Some(provider)), Err(ModError::Invalid(_))));
+}
+
+#[test]
+fn s443_f1_8_other_unsupported_pipe_payloads_are_refused() {
+    for (definition, result) in [
+        ("", "future<u8>"),
+        ("record item { name: string }", "stream<item>"),
+    ] {
+        let main = format!("package mods:asyncmod@0.1.0;
+interface api {{ {definition} send: async func() -> {result}; }}
+world asyncmod {{ export api; }}");
+        assert!(matches!(read(&main, false, None), Err(ModError::Invalid(_))), "{result}");
+    }
+    let old = "package watane:host@0.1.0;
+interface state { type blob = list<u8>; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { use watane:host/state@0.1.0.{blob}; send: async func() -> stream<blob>; }
+world asyncmod { export api; }";
+    assert!(matches!(read_with_host(main, Some(old), None), Err(ModError::Invalid(_))));
+
+    let provider = "package mods:provider@0.1.0;
+interface events { resource private; tick: func(x: private); }
+world provider { import events; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: func(); }
+world asyncmod { export api; export mods:provider/events@0.1.0; }";
+    assert!(matches!(read(main, false, Some(provider)), Err(ModError::Invalid(_))));
+}
+
+#[test]
 fn s443_page_results_hold_no_host_resource() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/agent-tools@0.2.0.{toolset}; give: func() -> option<toolset>; }
