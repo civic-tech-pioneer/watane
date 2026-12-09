@@ -8,6 +8,7 @@ interface api {
   quick: func() -> u32;
   refuse-state: async func() -> u32;
   refusal-count: func() -> u32;
+  after-refusal-count: func() -> u32;
 }
 
 world async-page {
