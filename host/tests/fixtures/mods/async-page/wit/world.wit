@@ -17,6 +17,9 @@ interface api {
   after-refusal-count: func() -> u32;
   sync-refusal: func() -> u32;
   after-sync-refusal-count: func() -> u32;
+  probe-nested: async func() -> u32;
+  probe-recover: async func() -> u32;
+  probe-flags: func() -> u32;
 }
 
 world async-page {

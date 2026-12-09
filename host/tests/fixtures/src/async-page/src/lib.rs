@@ -9,10 +9,38 @@ static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
 static AFTER_REFUSAL: AtomicU32 = AtomicU32::new(0);
 static AFTER_SYNC_REFUSAL: AtomicU32 = AtomicU32::new(0);
 static ACTIVE: AtomicU32 = AtomicU32::new(0);
+static PROBE_CANCELLED: AtomicU32 = AtomicU32::new(0);
+static PROBE_AFTER: AtomicU32 = AtomicU32::new(0);
 
 struct Page;
 
 impl exports::mods::async_page::api::Guest for Page {
+    async fn probe_nested() -> u32 {
+        drop(spawn_local(async {
+            watane::host::caller::on_cancel().await;
+            if watane::host::caller::cancelled() {
+                PROBE_CANCELLED.fetch_add(1, Ordering::SeqCst);
+            }
+        }));
+        watane::host::state::put("p", &[1]);
+        let value = mods::async_provider::api::probe_return_refusal().await;
+        PROBE_AFTER.fetch_add(1, Ordering::SeqCst);
+        value
+    }
+
+    async fn probe_recover() -> u32 {
+        watane::host::state::put("ok", &[]);
+        watane::host::state::commit().expect("caller recovery commit");
+        75
+    }
+
+    fn probe_flags() -> u32 {
+        u32::from(PROBE_CANCELLED.load(Ordering::SeqCst) != 0)
+            | (u32::from(PROBE_AFTER.load(Ordering::SeqCst) != 0) << 1)
+            | (u32::from(watane::host::state::get("p").is_some()) << 2)
+            | (u32::from(watane::host::state::get("ok").is_some()) << 3)
+    }
+
     async fn read() -> StreamReader<Vec<u8>> {
         mods::async_provider::api::bytes_two().await
     }

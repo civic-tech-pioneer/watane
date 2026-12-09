@@ -5,10 +5,41 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use wit_bindgen::rt::async_support::{FutureReader, StreamReader, spawn_local};
 
 static CANCELLED: AtomicU32 = AtomicU32::new(0);
+static PROBE_ENTERED: AtomicU32 = AtomicU32::new(0);
+static PROBE_CANCELLED: AtomicU32 = AtomicU32::new(0);
+static PROBE_RETURNED: AtomicU32 = AtomicU32::new(0);
 
 struct Provider;
 
 impl exports::mods::async_provider::api::Guest for Provider {
+    async fn probe_return_refusal() -> u32 {
+        PROBE_ENTERED.fetch_add(1, Ordering::SeqCst);
+        drop(spawn_local(async {
+            watane::host::caller::on_cancel().await;
+            if watane::host::caller::cancelled() {
+                PROBE_CANCELLED.fetch_add(1, Ordering::SeqCst);
+            }
+        }));
+        // The export succeeds; its host-owned automatic commit must refuse.
+        watane::host::state::put("r", &[1, 2]);
+        PROBE_RETURNED.fetch_add(1, Ordering::SeqCst);
+        73
+    }
+
+    async fn probe_recover() -> u32 {
+        watane::host::state::put("ok", &[]);
+        watane::host::state::commit().expect("provider recovery commit");
+        74
+    }
+
+    fn probe_flags() -> u32 {
+        u32::from(PROBE_ENTERED.load(Ordering::SeqCst) != 0)
+            | (u32::from(PROBE_CANCELLED.load(Ordering::SeqCst) != 0) << 1)
+            | (u32::from(watane::host::state::get("r").is_some()) << 2)
+            | (u32::from(watane::host::state::get("ok").is_some()) << 3)
+            | (u32::from(PROBE_RETURNED.load(Ordering::SeqCst) != 0) << 4)
+    }
+
     async fn bytes_two() -> StreamReader<Vec<u8>> {
         let (mut writer, reader) = wit_stream::new();
         drop(spawn_local(async move {
