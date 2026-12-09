@@ -92,6 +92,8 @@ pub struct Host {
     limits: Limits,
     state: state::State,
     call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
+    /// One component-model async actor and store per enabled 0.2.0 mod.
+    async_instances: runtime::async_instance::AsyncInstances,
     /// One interruption flag per installed identity. A disable leaves the old flag set;
     /// re-enable starts with a new flag so an old call cannot resume.
     call_interrupts: Mutex<std::collections::BTreeMap<String, Arc<CallInterrupt>>>,
@@ -398,6 +400,7 @@ impl Host {
             bus: bus::PageBus::new(1024),
             state,
             call_locks: Mutex::new(std::collections::BTreeMap::new()),
+            async_instances: runtime::async_instance::AsyncInstances::new(),
             call_interrupts: Mutex::new(std::collections::BTreeMap::new()),
             chains: Mutex::new(Vec::new()),
             removes: Mutex::new(()),
@@ -888,6 +891,7 @@ impl Host {
     }
     fn interrupt_calls(&self, identity: &str) {
         self.call_token(identity).stop();
+        self.async_instances.stop(identity);
         let lock = self
             .call_locks
             .lock()

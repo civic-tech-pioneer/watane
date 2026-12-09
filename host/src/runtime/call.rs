@@ -192,6 +192,62 @@ fn timer_ops(catalog: &crate::catalog::Catalog, log: &[Effect]) -> Vec<crate::st
     })
 }
 
+/// Commit one segment of an async task before its value or a `state.commit`
+/// answer becomes visible. The frame stays in the instance for work that the
+/// guest keeps running after an async export returns (TECHNICAL 6.6, 7).
+pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, CallError> {
+    let inv = &frame.invocation;
+    let chain = &inv.chain;
+    let host = &chain.host;
+    let events = std::mem::take(&mut frame.outbox)
+        .into_iter()
+        .map(|event| {
+            Ok(EventRecord {
+                interface: event.interface.parse().map_err(CallError::internal)?,
+                function: event.function,
+                args: event.args,
+            })
+        })
+        .collect::<Result<Vec<_>, CallError>>()?;
+    frame.outbox_bytes = 0;
+    let manages = std::mem::take(&mut frame.manages);
+    let effects = std::mem::take(&mut frame.timer_effects);
+    let has_timers = chain.fakes.is_none() && (chain.timer.is_some() || !effects.is_empty());
+    let timer_changes = || {
+        if !has_timers {
+            return Vec::new();
+        }
+        let mut ops: Vec<_> = chain
+            .timer
+            .iter()
+            .map(|(key, due)| crate::state::TimerOp::DeleteIfDue {
+                key: key.clone(),
+                due: *due,
+            })
+            .collect();
+        let catalog = host.catalog.lock().expect("catalog lock poisoned");
+        ops.extend(timer_ops(&catalog, &effects));
+        ops
+    };
+    let next = frame.state.renew();
+    let transaction = std::mem::replace(&mut frame.state, next);
+    let changed = transaction.commit(&timer_changes, has_timers)?;
+    if has_timers {
+        host.timers.reload(host);
+    }
+    let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
+    queued.manages.extend(manages);
+    if chain.publish {
+        host.events.enqueue(inv, &events, changed);
+    }
+    queued.events.extend(
+        events
+            .into_iter()
+            .map(|event| (inv.local.clone(), event, inv.hop)),
+    );
+    Ok(changed)
+}
+
 pub(crate) fn run(
     host: &Host,
     caller: &Caller,
@@ -872,7 +928,11 @@ impl Invocation {
                 .entry(m.identity.clone())
                 .or_default(),
         );
-        let _guard = lock.lock(&interrupt).map_err(unavailable)?;
+        let _guard = if compiled.async_model {
+            None
+        } else {
+            Some(lock.lock(&interrupt).map_err(unavailable)?)
+        };
         let (origin, origin_gen);
         {
             let current = host
@@ -978,16 +1038,47 @@ impl Invocation {
             Who::Caller(Caller::Mod(l)) => identity_of(&chain.snapshot, l),
             Who::Host => "host".to_owned(),
         };
+        let invocation = Self {
+            origin: origin.clone(),
+            origin_gen,
+            ..self.clone()
+        };
+        if compiled.async_model {
+            let frame = super::CallFrame {
+                state: transaction,
+                caller: caller.who(),
+                who: caller.clone(),
+                identity,
+                outbox: Vec::new(),
+                outbox_bytes: 0,
+                manages: Vec::new(),
+                timer_effects: Vec::new(),
+                invocation,
+                folder_budget: crate::picked_folder::OperationBudget::default(),
+                cancel: Arc::clone(&interrupt),
+            };
+            let result = host.async_instances.invoke(
+                host.engine.as_ref().clone(),
+                Arc::clone(compiled),
+                host.limits.clone(),
+                m.identity.clone(),
+                Arc::clone(&interrupt),
+                function.clone(),
+                params,
+                frame,
+                commit_async_frame,
+            )?;
+            return Ok(match result.values.first() {
+                Some(value) => json::encode(value)?,
+                None => Value::Null,
+            });
+        }
         let mut store = super::linker::store(
             &host.engine,
             transaction,
             (caller.clone(), identity),
             &host.limits,
-            Self {
-                origin,
-                origin_gen,
-                ..self.clone()
-            },
+            invocation,
             Arc::clone(&interrupt),
         )?;
         if interrupt.load() {
