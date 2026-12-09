@@ -71,6 +71,39 @@ pub(super) struct InboundGuard {
     pair: (String, String),
     charge: InboundUse,
 }
+pub(super) struct PipeBudget {
+    meter: Arc<InboundMeter>,
+    caller: String,
+    callee: String,
+    limits: Limits,
+    _handle: InboundGuard,
+}
+impl PipeBudget {
+    pub(super) fn new(
+        meter: Arc<InboundMeter>,
+        caller: String,
+        callee: String,
+        limits: Limits,
+    ) -> Result<Self, CallError> {
+        let handle = meter.reserve_payload(caller.clone(), callee.clone(), 0, 1, &limits)?;
+        Ok(Self {
+            meter,
+            caller,
+            callee,
+            limits,
+            _handle: handle,
+        })
+    }
+    pub(super) fn item(&self, bytes: usize) -> Result<InboundGuard, CallError> {
+        self.meter.reserve_payload(
+            self.caller.clone(),
+            self.callee.clone(),
+            bytes,
+            0,
+            &self.limits,
+        )
+    }
+}
 impl Drop for InboundGuard {
     fn drop(&mut self) {
         let mut pairs = self.meter.pairs.lock().expect("inbound lock poisoned");
@@ -101,7 +134,32 @@ impl InboundMeter {
             charge.bytes = charge.bytes.saturating_add(bytes);
             charge.handles = charge.handles.saturating_add(handles);
         }
-        let pair = (caller, callee);
+        self.reserve_charge((caller, callee), charge, limits)
+    }
+    pub(super) fn reserve_payload(
+        self: &Arc<Self>,
+        caller: String,
+        callee: String,
+        bytes: usize,
+        handles: usize,
+        limits: &Limits,
+    ) -> Result<InboundGuard, CallError> {
+        self.reserve_charge(
+            (caller, callee),
+            InboundUse {
+                tasks: 0,
+                bytes,
+                handles,
+            },
+            limits,
+        )
+    }
+    fn reserve_charge(
+        self: &Arc<Self>,
+        pair: (String, String),
+        charge: InboundUse,
+        limits: &Limits,
+    ) -> Result<InboundGuard, CallError> {
         let mut pairs = self.pairs.lock().expect("inbound lock poisoned");
         let one = pairs.get(&pair).copied().unwrap_or_default();
         let total = pairs

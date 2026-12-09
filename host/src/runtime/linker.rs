@@ -5,9 +5,9 @@ use super::Ctx;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
-use wasmtime::component::types::ComponentItem;
-use wasmtime::component::{Component, Linker};
-use wasmtime::{Engine, Store, UpdateDeadline};
+use wasmtime::component::types::{ComponentFunc, ComponentItem};
+use wasmtime::component::{Component, Linker, LinkerInstance, Val};
+use wasmtime::{Engine, Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Mod;
 
@@ -35,6 +35,72 @@ async fn answer_or_park<T: Send>(
             refusal.reject(error);
             std::future::pending().await
         }
+    }
+}
+async fn answer_or_refuse<T: Send + Default>(
+    answer: Result<T, CallError>,
+    refusal: Arc<super::Refusal>,
+) -> wasmtime::Result<T> {
+    match answer {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            refusal.reject(error);
+            Ok(T::default())
+        }
+    }
+}
+async fn park_host_error(
+    result: wasmtime::Result<()>,
+    refusal: Arc<super::Refusal>,
+) -> wasmtime::Result<()> {
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => match split_host_error(error) {
+            Ok(cause) => answer_or_park(Err(cause), refusal).await,
+            Err(error) => Err(error),
+        },
+    }
+}
+fn host_call_error(error: &wasmtime::Error) -> Option<CallError> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<CallError>())
+        .cloned()
+}
+fn split_host_error(error: wasmtime::Error) -> Result<CallError, wasmtime::Error> {
+    match host_call_error(&error) {
+        Some(cause) => Ok(cause),
+        None => Err(error),
+    }
+}
+fn link_host_fn(
+    interface: &mut LinkerInstance<'_, Ctx>,
+    name: &str,
+    v2: bool,
+    run: impl Fn(StoreContextMut<'_, Ctx>, ComponentFunc, &[Val], &mut [Val]) -> wasmtime::Result<()>
+    + Send
+    + Sync
+    + 'static,
+) -> wasmtime::Result<()> {
+    if v2 {
+        interface.func_new_async(name, move |mut cx, ty, values, results| {
+            let refusal = Arc::clone(&cx.data_mut().frame().refusal);
+            let result = run(cx, ty, values, results);
+            Box::new(park_host_error(result, refusal))
+        })
+    } else {
+        interface.func_new(name, run)
+    }
+}
+fn host_handle_error(error: wasmtime::Error) -> wasmtime::Error {
+    if error.to_string().contains("store handle limit exceeded") {
+        CallError::limit(
+            crate::Limit::Handles,
+            "host import exceeded component handle allowance",
+        )
+        .into()
+    } else {
+        error
     }
 }
 impl WasiView for Ctx {
@@ -146,84 +212,89 @@ pub(super) fn linker(
                 }
                 let name = name.to_owned();
                 let function = name.clone();
-                interface.func_new(&name, move |ctx, ty, values, results| {
-                    let inv = ctx.data().frame().invocation.clone();
-                    let catalog = inv
-                        .chain
-                        .host
-                        .catalog
-                        .lock()
-                        .expect("catalog lock poisoned");
-                    let prefix = catalog
-                        .mods
-                        .iter()
-                        .find(|m| m.local == inv.local)
-                        .and_then(|m| {
-                            m.grants.iter().find_map(|g| match &g.grant {
-                                watane_pkg::Grant::Env { prefix } if g.granted => {
-                                    Some(prefix.clone())
-                                }
-                                _ => None,
+                link_host_fn(
+                    &mut interface,
+                    &name,
+                    env_import.ends_with("@0.2.0"),
+                    move |ctx, ty, values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        let catalog = inv
+                            .chain
+                            .host
+                            .catalog
+                            .lock()
+                            .expect("catalog lock poisoned");
+                        let prefix = catalog
+                            .mods
+                            .iter()
+                            .find(|m| m.local == inv.local)
+                            .and_then(|m| {
+                                m.grants.iter().find_map(|g| match &g.grant {
+                                    watane_pkg::Grant::Env { prefix } if g.granted => {
+                                        Some(prefix.clone())
+                                    }
+                                    _ => None,
+                                })
                             })
-                        })
-                        .ok_or_else(|| {
-                            CallError::new(crate::CallCode::NotGranted, "env grant withdrawn")
-                        })?;
-                    let value = match function.as_str() {
-                        "get" => {
-                            let input = values.first().map(super::json::encode).transpose()?;
-                            let name = input.as_ref().and_then(|v| v.as_str()).unwrap_or("");
-                            if !name.starts_with(&prefix)
-                                || !watane_pkg::env::valid_name(name)
-                                || watane_pkg::env::protected_name(name)
-                            {
-                                serde_json::Value::Null
-                            } else if let Some(fake) = inv
-                                .chain
-                                .fakes
-                                .as_ref()
-                                .and_then(|f| f.get("watane:host/env"))
-                                .and_then(|f| f.get("get"))
-                            {
-                                fake.clone()
-                            } else {
-                                serde_json::json!(inv.chain.host.env_value(name))
+                            .ok_or_else(|| {
+                                CallError::new(crate::CallCode::NotGranted, "env grant withdrawn")
+                            })?;
+                        let value = match function.as_str() {
+                            "get" => {
+                                let input = values.first().map(super::json::encode).transpose()?;
+                                let name = input.as_ref().and_then(|v| v.as_str()).unwrap_or("");
+                                if !name.starts_with(&prefix)
+                                    || !watane_pkg::env::valid_name(name)
+                                    || watane_pkg::env::protected_name(name)
+                                {
+                                    serde_json::Value::Null
+                                } else if let Some(fake) = inv
+                                    .chain
+                                    .fakes
+                                    .as_ref()
+                                    .and_then(|f| f.get("watane:host/env"))
+                                    .and_then(|f| f.get("get"))
+                                {
+                                    fake.clone()
+                                } else {
+                                    serde_json::json!(inv.chain.host.env_value(name))
+                                }
                             }
-                        }
-                        "names" => {
-                            if let Some(fake) = inv
-                                .chain
-                                .fakes
-                                .as_ref()
-                                .and_then(|f| f.get("watane:host/env"))
-                                .and_then(|f| f.get("names"))
-                            {
-                                let mut names: Vec<_> = fake
-                                    .as_array()
-                                    .into_iter()
-                                    .flatten()
-                                    .filter_map(|v| v.as_str())
-                                    .filter(|name| {
-                                        name.starts_with(&prefix)
-                                            && watane_pkg::env::valid_name(name)
-                                            && !watane_pkg::env::protected_name(name)
-                                    })
-                                    .map(str::to_owned)
-                                    .collect();
-                                names.sort();
-                                names.dedup();
-                                serde_json::json!(names)
-                            } else {
-                                serde_json::json!(inv.chain.host.env_names(&prefix))
+                            "names" => {
+                                if let Some(fake) = inv
+                                    .chain
+                                    .fakes
+                                    .as_ref()
+                                    .and_then(|f| f.get("watane:host/env"))
+                                    .and_then(|f| f.get("names"))
+                                {
+                                    let mut names: Vec<_> = fake
+                                        .as_array()
+                                        .into_iter()
+                                        .flatten()
+                                        .filter_map(|v| v.as_str())
+                                        .filter(|name| {
+                                            name.starts_with(&prefix)
+                                                && watane_pkg::env::valid_name(name)
+                                                && !watane_pkg::env::protected_name(name)
+                                        })
+                                        .map(str::to_owned)
+                                        .collect();
+                                    names.sort();
+                                    names.dedup();
+                                    serde_json::json!(names)
+                                } else {
+                                    serde_json::json!(inv.chain.host.env_names(&prefix))
+                                }
                             }
+                            _ => return Err(CallError::internal("unknown env function").into()),
+                        };
+                        for (result_ty, result) in ty.results().zip(results) {
+                            *result = super::json::decode(&result_ty, &value, "$")?;
                         }
-                        _ => return Err(CallError::internal("unknown env function").into()),
-                    };
-                    for (result_ty, result) in ty.results().zip(results) {
-                        *result = super::json::decode(&result_ty, &value, "$")?;
-                    }
-                    Ok(())
-                })?;
+                        Ok(())
+                    },
+                )?;
             }
         }
     }
@@ -241,69 +312,78 @@ pub(super) fn linker(
                 if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                     continue;
                 }
-                interface.func_new(name, move |ctx, ty, values, results| {
-                    let inv = ctx.data().frame().invocation.clone();
-                    inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
-                    let args: Vec<_> = values
-                        .iter()
-                        .map(super::json::encode)
-                        .collect::<Result<_, _>>()?;
-                    let Some((key, path)) = args
-                        .first()
-                        .and_then(|v| v.as_str())
-                        .zip(args.get(1).and_then(|v| v.as_str()))
-                    else {
-                        return Err(CallError::internal("followed-read.get: bad argument").into());
-                    };
-                    let value = if let Some(fakes) = &inv.chain.fakes {
-                        fakes
-                            .get("watane:host/followed-read")
-                            .and_then(|functions| functions.get("get"))
-                            .cloned()
-                            .unwrap_or_else(|| serde_json::json!({"err":"not-eligible"}))
-                    } else if inv.chain.host.is_preview() {
-                        let rows = inv
-                            .chain
-                            .host
-                            .followed_read_fixture
-                            .lock()
-                            .expect("followed read fixture lock poisoned")
-                            .clone()
-                            .unwrap_or_default();
-                        crate::followed_read::fixture_get(&rows, key, path)
-                    } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
-                        match app.followed_read() {
-                            Some(source) => match source.list() {
-                                Ok(rows) => match rows.iter().find(|row| row.key == key) {
-                                    Some(row) => crate::followed_read::get(
-                                        row,
-                                        path,
-                                        std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
-                                        #[cfg(feature = "test-net")]
-                                        inv.chain
-                                            .host
-                                            .followed_read_net
-                                            .lock()
-                                            .expect("followed read net lock poisoned")
-                                            .clone(),
-                                    ),
-                                    None => serde_json::json!({"err":"not-eligible"}),
+                link_host_fn(
+                    &mut interface,
+                    name,
+                    followed_read_import.ends_with("@0.2.0"),
+                    move |ctx, ty, values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
+                        let args: Vec<_> = values
+                            .iter()
+                            .map(super::json::encode)
+                            .collect::<Result<_, _>>()?;
+                        let Some((key, path)) = args
+                            .first()
+                            .and_then(|v| v.as_str())
+                            .zip(args.get(1).and_then(|v| v.as_str()))
+                        else {
+                            return Err(
+                                CallError::internal("followed-read.get: bad argument").into()
+                            );
+                        };
+                        let value = if let Some(fakes) = &inv.chain.fakes {
+                            fakes
+                                .get("watane:host/followed-read")
+                                .and_then(|functions| functions.get("get"))
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::json!({"err":"not-eligible"}))
+                        } else if inv.chain.host.is_preview() {
+                            let rows = inv
+                                .chain
+                                .host
+                                .followed_read_fixture
+                                .lock()
+                                .expect("followed read fixture lock poisoned")
+                                .clone()
+                                .unwrap_or_default();
+                            crate::followed_read::fixture_get(&rows, key, path)
+                        } else if let crate::Mode::Home { app: Some(app) } =
+                            &inv.chain.host.home.mode
+                        {
+                            match app.followed_read() {
+                                Some(source) => match source.list() {
+                                    Ok(rows) => match rows.iter().find(|row| row.key == key) {
+                                        Some(row) => crate::followed_read::get(
+                                            row,
+                                            path,
+                                            std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
+                                            #[cfg(feature = "test-net")]
+                                            inv.chain
+                                                .host
+                                                .followed_read_net
+                                                .lock()
+                                                .expect("followed read net lock poisoned")
+                                                .clone(),
+                                        ),
+                                        None => serde_json::json!({"err":"not-eligible"}),
+                                    },
+                                    Err(crate::FollowedReadError::Unavailable) => {
+                                        serde_json::json!({"err":"unavailable"})
+                                    }
                                 },
-                                Err(crate::FollowedReadError::Unavailable) => {
-                                    serde_json::json!({"err":"unavailable"})
-                                }
-                            },
-                            None => serde_json::json!({"err":"no-app"}),
+                                None => serde_json::json!({"err":"no-app"}),
+                            }
+                        } else {
+                            serde_json::json!({"err":"no-app"})
+                        };
+                        inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
+                        for (result_ty, result) in ty.results().zip(results) {
+                            *result = super::json::decode(&result_ty, &value, "$")?;
                         }
-                    } else {
-                        serde_json::json!({"err":"no-app"})
-                    };
-                    inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
-                    for (result_ty, result) in ty.results().zip(results) {
-                        *result = super::json::decode(&result_ty, &value, "$")?;
-                    }
-                    Ok(())
-                })?;
+                        Ok(())
+                    },
+                )?;
             }
         }
     }
@@ -320,44 +400,51 @@ pub(super) fn linker(
                 if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                     continue;
                 }
-                interface.func_new(name, move |ctx, ty, _values, results| {
-                    let inv = ctx.data().frame().invocation.clone();
-                    inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
-                    let value = if let Some(fakes) = &inv.chain.fakes {
-                        fakes
-                            .get("watane:host/followed-keys")
-                            .and_then(|functions| functions.get("list"))
-                            .cloned()
-                            .unwrap_or_else(|| serde_json::json!({"ok": []}))
-                    } else if inv.chain.host.is_preview() {
-                        let keys = inv
-                            .chain
-                            .host
-                            .followed_keys_fixture
-                            .lock()
-                            .expect("followed keys fixture lock poisoned")
-                            .clone()
-                            .unwrap_or_default();
-                        serde_json::json!({"ok": keys})
-                    } else if let crate::Mode::Home { app: Some(app) } = &inv.chain.host.home.mode {
-                        match app.followed_keys() {
-                            Some(source) => match source.list() {
-                                Ok(keys) => serde_json::json!({"ok": keys}),
-                                Err(crate::FollowedKeyError::Unavailable) => {
-                                    serde_json::json!({"err": "unavailable"})
-                                }
-                            },
-                            None => serde_json::json!({"err": "no-app"}),
+                link_host_fn(
+                    &mut interface,
+                    name,
+                    followed_keys_import.ends_with("@0.2.0"),
+                    move |ctx, ty, _values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
+                        let value = if let Some(fakes) = &inv.chain.fakes {
+                            fakes
+                                .get("watane:host/followed-keys")
+                                .and_then(|functions| functions.get("list"))
+                                .cloned()
+                                .unwrap_or_else(|| serde_json::json!({"ok": []}))
+                        } else if inv.chain.host.is_preview() {
+                            let keys = inv
+                                .chain
+                                .host
+                                .followed_keys_fixture
+                                .lock()
+                                .expect("followed keys fixture lock poisoned")
+                                .clone()
+                                .unwrap_or_default();
+                            serde_json::json!({"ok": keys})
+                        } else if let crate::Mode::Home { app: Some(app) } =
+                            &inv.chain.host.home.mode
+                        {
+                            match app.followed_keys() {
+                                Some(source) => match source.list() {
+                                    Ok(keys) => serde_json::json!({"ok": keys}),
+                                    Err(crate::FollowedKeyError::Unavailable) => {
+                                        serde_json::json!({"err": "unavailable"})
+                                    }
+                                },
+                                None => serde_json::json!({"err": "no-app"}),
+                            }
+                        } else {
+                            serde_json::json!({"err": "no-app"})
+                        };
+                        inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
+                        for (result_ty, result) in ty.results().zip(results) {
+                            *result = super::json::decode(&result_ty, &value, "$")?;
                         }
-                    } else {
-                        serde_json::json!({"err": "no-app"})
-                    };
-                    inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
-                    for (result_ty, result) in ty.results().zip(results) {
-                        *result = super::json::decode(&result_ty, &value, "$")?;
-                    }
-                    Ok(())
-                })?;
+                        Ok(())
+                    },
+                )?;
             }
         }
     }
@@ -376,30 +463,35 @@ pub(super) fn linker(
                     continue;
                 }
                 let function = name.to_owned();
-                interface.func_new(name, move |mut ctx, ty, values, results| {
-                    let args = ty
-                        .params()
-                        .zip(values)
-                        .map(|((name, _), value)| {
-                            Ok((name.to_owned(), super::json::encode(value)?))
-                        })
-                        .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                    let invocation = ctx.data().frame().invocation.clone();
-                    let value = invocation.manage(
-                        &mut ctx.data_mut().frame_mut().manages,
-                        &function,
-                        args.into(),
-                    )?;
-                    for (ty, result) in ty.results().zip(results) {
-                        *result = super::json::decode(&ty, &value, "$").map_err(|error| {
-                            CallError::new(
-                                crate::CallCode::Trap,
-                                format!("watane:host/manage.{function}: {error}"),
-                            )
-                        })?;
-                    }
-                    Ok(())
-                })?;
+                link_host_fn(
+                    &mut interface,
+                    name,
+                    manage_name.ends_with("@0.2.0"),
+                    move |mut ctx, ty, values, results| {
+                        let args = ty
+                            .params()
+                            .zip(values)
+                            .map(|((name, _), value)| {
+                                Ok((name.to_owned(), super::json::encode(value)?))
+                            })
+                            .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                        let invocation = ctx.data().frame().invocation.clone();
+                        let value = invocation.manage(
+                            &mut ctx.data_mut().frame_mut().manages,
+                            &function,
+                            args.into(),
+                        )?;
+                        for (ty, result) in ty.results().zip(results) {
+                            *result = super::json::decode(&ty, &value, "$").map_err(|error| {
+                                CallError::new(
+                                    crate::CallCode::Trap,
+                                    format!("watane:host/manage.{function}: {error}"),
+                                )
+                            })?;
+                        }
+                        Ok(())
+                    },
+                )?;
             }
         }
     }
@@ -513,84 +605,120 @@ pub(super) fn linker(
                             let import = import.clone();
                             let name = name_owned.clone();
                             Box::pin(async move {
-                                struct CancelNested(Option<Arc<crate::CallInterrupt>>);
-                                impl Drop for CancelNested {
-                                    fn drop(&mut self) {
-                                        if let Some(cancel) = self.0.take() {
-                                            cancel.stop();
+                                let refusal = accessor.with(|mut store| {
+                                    Arc::clone(&store.data_mut().frame().refusal)
+                                });
+                                let result: wasmtime::Result<()> = async {
+                                    struct CancelNested(Option<Arc<crate::CallInterrupt>>);
+                                    impl Drop for CancelNested {
+                                        fn drop(&mut self) {
+                                            if let Some(cancel) = self.0.take() {
+                                                cancel.stop();
+                                            }
                                         }
                                     }
-                                }
-                                let (inv, parent_cancel) = accessor.with(|mut store| {
-                                    let frame = store.data_mut().frame();
-                                    (frame.invocation.clone(), Arc::clone(&frame.cancel))
-                                });
-                                let host = Arc::clone(&inv.chain.host);
-                                let cancel = Arc::new(crate::CallInterrupt::new());
-                                parent_cancel.add_child(&cancel);
-                                let mut on_drop = CancelNested(Some(Arc::clone(&cancel)));
-                                host.register_async_pipe(
-                                    inv.local.clone(),
-                                    import.clone(),
-                                    &cancel,
-                                );
-                                let params = values.to_vec();
-                                let (identity, mut returned) =
-                                    tokio::task::spawn_blocking(move || {
-                                        inv.nested_values(&import, &name, params, cancel)
-                                    })
-                                    .await
-                                    .map_err(CallError::internal)??;
-                                let value = returned
-                                    .pop()
-                                    .unwrap_or(wasmtime::component::Val::Bool(false));
-                                let pipe_cancel =
-                                    Arc::clone(on_drop.0.as_ref().expect("active nested call"));
-                                let value = match value {
-                                    wasmtime::component::Val::Stream(any) => {
-                                        let pipe = host
-                                            .async_instances
-                                            .take_byte_stream_async(
-                                                &identity,
-                                                wasmtime::component::Val::Stream(any),
-                                            )
-                                            .await?;
-                                        accessor.with(|mut store| -> wasmtime::Result<_> {
-                                            let reader = pipe.into_reader(
-                                                &mut store,
-                                                Arc::clone(&pipe_cancel),
+                                    let (inv, parent_cancel) = accessor.with(|mut store| {
+                                        let frame = store.data_mut().frame();
+                                        (frame.invocation.clone(), Arc::clone(&frame.cancel))
+                                    });
+                                    let host = Arc::clone(&inv.chain.host);
+                                    let cancel = Arc::new(crate::CallInterrupt::new());
+                                    parent_cancel.add_child(&cancel);
+                                    let mut on_drop = CancelNested(Some(Arc::clone(&cancel)));
+                                    host.register_async_pipe(
+                                        inv.local.clone(),
+                                        import.clone(),
+                                        &cancel,
+                                    );
+                                    let consumer_identity = inv.identity.clone();
+                                    let params = values.to_vec();
+                                    let (identity, mut returned) =
+                                        tokio::task::spawn_blocking(move || {
+                                            inv.nested_values(&import, &name, params, cancel)
+                                        })
+                                        .await
+                                        .map_err(CallError::internal)??;
+                                    let value = returned
+                                        .pop()
+                                        .unwrap_or(wasmtime::component::Val::Bool(false));
+                                    let pipe_cancel =
+                                        Arc::clone(on_drop.0.as_ref().expect("active nested call"));
+                                    let value = match value {
+                                        wasmtime::component::Val::Stream(any) => {
+                                            let budget = super::limits::PipeBudget::new(
+                                                Arc::clone(&host.inbound),
+                                                consumer_identity.clone(),
+                                                identity.clone(),
+                                                host.limits.clone(),
                                             )?;
-                                            Ok(wasmtime::component::Val::Stream(
-                                                reader.try_into_stream_any(&mut store)?,
-                                            ))
-                                        })?
-                                    }
-                                    wasmtime::component::Val::Future(any) => {
-                                        let pipe = host
-                                            .async_instances
-                                            .take_byte_future_async(
-                                                &identity,
-                                                wasmtime::component::Val::Future(any),
-                                            )
-                                            .await?;
-                                        accessor.with(|mut store| -> wasmtime::Result<_> {
-                                            let reader = pipe.into_reader(
-                                                &mut store,
-                                                Arc::clone(&pipe_cancel),
+                                            let pipe = host
+                                                .async_instances
+                                                .take_byte_stream_async(
+                                                    &identity,
+                                                    wasmtime::component::Val::Stream(any),
+                                                )
+                                                .await?;
+                                            accessor.with(|mut store| -> wasmtime::Result<_> {
+                                                let reader = pipe
+                                                    .into_reader(
+                                                        &mut store,
+                                                        Arc::clone(&pipe_cancel),
+                                                        budget,
+                                                    )
+                                                    .map_err(host_handle_error)?;
+                                                Ok(wasmtime::component::Val::Stream(
+                                                    reader
+                                                        .try_into_stream_any(&mut store)
+                                                        .map_err(host_handle_error)?,
+                                                ))
+                                            })?
+                                        }
+                                        wasmtime::component::Val::Future(any) => {
+                                            let budget = super::limits::PipeBudget::new(
+                                                Arc::clone(&host.inbound),
+                                                consumer_identity.clone(),
+                                                identity.clone(),
+                                                host.limits.clone(),
                                             )?;
-                                            Ok(wasmtime::component::Val::Future(
-                                                reader.try_into_future_any(&mut store)?,
-                                            ))
-                                        })?
+                                            let pipe = host
+                                                .async_instances
+                                                .take_byte_future_async(
+                                                    &identity,
+                                                    wasmtime::component::Val::Future(any),
+                                                )
+                                                .await?;
+                                            accessor.with(|mut store| -> wasmtime::Result<_> {
+                                                let reader = pipe
+                                                    .into_reader(
+                                                        &mut store,
+                                                        Arc::clone(&pipe_cancel),
+                                                        budget,
+                                                    )
+                                                    .map_err(host_handle_error)?;
+                                                Ok(wasmtime::component::Val::Future(
+                                                    reader
+                                                        .try_into_future_any(&mut store)
+                                                        .map_err(host_handle_error)?,
+                                                ))
+                                            })?
+                                        }
+                                        other => other,
+                                    };
+                                    if let Some(slot) = results.first_mut() {
+                                        *slot = value;
                                     }
-                                    other => other,
-                                };
-                                if let Some(slot) = results.first_mut() {
-                                    *slot = value;
+                                    // The callee returned. Its stream remains owned by the caller's store.
+                                    on_drop.0.take();
+                                    Ok(())
                                 }
-                                // The callee returned. Its stream remains owned by the caller's store.
-                                on_drop.0.take();
-                                Ok(())
+                                .await;
+                                match result {
+                                    Ok(()) => Ok(()),
+                                    Err(error) => match split_host_error(error) {
+                                        Ok(cause) => answer_or_park(Err(cause), refusal).await,
+                                        Err(error) => Err(error),
+                                    },
+                                }
                             })
                         },
                     )?;
@@ -693,11 +821,11 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             let result = cx
                 .data()
                 .frame()
-                .invocation
-                .storage()
+                .ensure_active()
+                .and_then(|_| cx.data().frame().invocation.storage())
                 .and_then(|_| cx.data_mut().frame_mut().state.get(&key))
                 .map(|value| (value,));
-            Box::new(answer_or_park(result, refusal))
+            Box::new(answer_or_refuse(result, refusal))
         },
     )?;
     state.func_wrap_async(
@@ -707,35 +835,56 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             let result = cx
                 .data()
                 .frame()
-                .invocation
-                .storage()
+                .ensure_active()
+                .and_then(|_| cx.data().frame().invocation.storage())
                 .and_then(|_| cx.data_mut().frame_mut().state.put(key, value));
-            Box::new(answer_or_park(result, refusal))
+            Box::new(answer_or_refuse(result, refusal))
         },
     )?;
     state.func_wrap_async(
         "delete",
         |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
             let refusal = Arc::clone(&cx.data().frame().refusal);
-            let result = cx.data().frame().invocation.storage().map(|_| {
-                cx.data_mut().frame_mut().state.delete(key);
-            });
-            Box::new(answer_or_park(result, refusal))
+            let result = cx
+                .data()
+                .frame()
+                .ensure_active()
+                .and_then(|_| cx.data().frame().invocation.storage())
+                .map(|_| {
+                    cx.data_mut().frame_mut().state.delete(key);
+                });
+            Box::new(answer_or_refuse(result, refusal))
         },
     )?;
-    state.func_new("commit", |mut cx, ty, _, results| {
-        cx.data().frame().invocation.storage()?;
-        let value = match super::call::commit_async_frame(cx.data_mut().frame_mut()) {
-            Ok(_) => serde_json::json!({"ok": null}),
-            Err(error) if error.code == crate::CallCode::Conflict => {
-                serde_json::json!({"err":"conflict"})
+    state.func_new_async("commit", |mut cx, ty, _, results| {
+        let refusal = Arc::clone(&cx.data().frame().refusal);
+        let value = cx
+            .data()
+            .frame()
+            .ensure_active()
+            .and_then(|_| cx.data().frame().invocation.storage())
+            .and_then(|_| super::call::commit_async_frame(cx.data_mut().frame_mut()))
+            .map(|_| serde_json::json!({"ok": null}))
+            .or_else(|error| {
+                if error.code == crate::CallCode::Conflict {
+                    Ok(serde_json::json!({"err":"conflict"}))
+                } else {
+                    Err(error)
+                }
+            });
+        Box::new(async move {
+            let value = match value {
+                Ok(value) => value,
+                Err(error) => {
+                    refusal.reject(error);
+                    serde_json::json!({"err":"conflict"})
+                }
+            };
+            for (result_ty, slot) in ty.results().zip(results) {
+                *slot = super::json::decode(&result_ty, &value, "$")?;
             }
-            Err(error) => return Err(error.into()),
-        };
-        for (result_ty, slot) in ty.results().zip(results) {
-            *slot = super::json::decode(&result_ty, &value, "$")?;
-        }
-        Ok(())
+            Ok(())
+        })
     })?;
     let mut caller = linker.instance("watane:host/caller@0.2.0")?;
     caller.func_wrap("who", |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
@@ -775,16 +924,25 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     })?;
     let mut timers = linker.instance("watane:host/timers@0.2.0")?;
     for function in ["after", "cancel", "firing-origin"] {
-        timers.func_new(function, move |mut cx, ty, values, results| {
-            let frame = cx.data_mut().frame_mut();
-            let inv = frame.invocation.clone();
-            let value =
-                crate::agent::stage_async_timer(&inv, function, values, &mut frame.timer_effects)?;
-            for (result_ty, slot) in ty.results().zip(results) {
-                *slot = super::json::decode(&result_ty, &value, "$")?;
-            }
-            Ok(())
-        })?;
+        link_host_fn(
+            &mut timers,
+            function,
+            true,
+            move |mut cx, ty, values, results| {
+                let frame = cx.data_mut().frame_mut();
+                let inv = frame.invocation.clone();
+                let value = crate::agent::stage_async_timer(
+                    &inv,
+                    function,
+                    values,
+                    &mut frame.timer_effects,
+                )?;
+                for (result_ty, slot) in ty.results().zip(results) {
+                    *slot = super::json::decode(&result_ty, &value, "$")?;
+                }
+                Ok(())
+            },
+        )?;
     }
     Ok(())
 }
@@ -1017,20 +1175,27 @@ fn link_identity_sign(
                 continue;
             }
             let function = name.to_owned();
-            interface.func_new(name, move |ctx, ty, values, results| {
-                let inv = ctx.data().frame().invocation.clone();
-                inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
-                let args = ty
-                    .params()
-                    .zip(values)
-                    .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
-                    .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                let value = identity_sign(&inv, &function, &args)?;
-                for (result_ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&result_ty, &value, "$")?;
-                }
-                Ok(())
-            })?;
+            link_host_fn(
+                &mut interface,
+                name,
+                identity_sign_import.ends_with("@0.2.0"),
+                move |ctx, ty, values, results| {
+                    let inv = ctx.data().frame().invocation.clone();
+                    inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
+                    let args = ty
+                        .params()
+                        .zip(values)
+                        .map(|((name, _), value)| {
+                            Ok((name.to_owned(), super::json::encode(value)?))
+                        })
+                        .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                    let value = identity_sign(&inv, &function, &args)?;
+                    for (result_ty, result) in ty.results().zip(results) {
+                        *result = super::json::decode(&result_ty, &value, "$")?;
+                    }
+                    Ok(())
+                },
+            )?;
         }
     }
     Ok(())
@@ -1159,81 +1324,90 @@ fn link_picked_folder(
                 continue;
             }
             let function = name.to_owned();
-            interface.func_new(name, move |mut ctx, ty, values, results| {
-                use serde_json::{Value, json};
-                let inv = ctx.data().frame().invocation.clone();
-                inv.granted(&watane_pkg::Grant::PickedFolder, "picked-folder")?;
-                let args = ty
-                    .params()
-                    .zip(values)
-                    .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
-                    .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                let value = if let Some(fake) = inv
-                    .chain
-                    .fakes
-                    .as_ref()
-                    .and_then(|f| f.get("watane:host/picked-folder"))
-                    .and_then(|f| f.get(&function))
-                {
-                    fake.clone()
-                } else {
-                    let binding = inv
-                        .chain
-                        .host
-                        .catalog
-                        .lock()
-                        .expect("catalog lock poisoned")
-                        .mods
-                        .iter()
-                        .find(|m| m.local == inv.local && m.identity == inv.identity)
-                        .and_then(|m| m.folder_binding.clone())
-                        .ok_or_else(|| {
-                            HostError::Internal("granted folder has no binding".into())
-                        })?;
-                    let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
-                        .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
-                    let root = store.root(&binding);
-                    let budget_ok = ctx.data_mut().frame_mut().folder_budget.charge().is_ok();
-                    let string =
-                        |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
-                    let result = if budget_ok {
-                        root.and_then(|root| match function.as_str() {
-                            "list" => root.list(string("path")).map(|names| json!(names)),
-                            "read" => root.read(string("path")).map(|bytes| json!(bytes)),
-                            "write" => {
-                                let bytes = args
-                                    .get("bytes")
-                                    .and_then(Value::as_array)
-                                    .map(|items| {
-                                        items
-                                            .iter()
-                                            .filter_map(|v| {
-                                                v.as_u64().and_then(|n| u8::try_from(n).ok())
-                                            })
-                                            .collect::<Vec<_>>()
-                                    })
-                                    .unwrap_or_default();
-                                root.write(string("path"), &bytes).map(|()| Value::Null)
-                            }
-                            "remove" => root.remove(string("path")).map(|()| Value::Null),
-                            "rename" => root
-                                .rename(string("from"), string("to"))
-                                .map(|()| Value::Null),
-                            _ => Err(crate::picked_folder::StoreError::BadPath),
+            link_host_fn(
+                &mut interface,
+                name,
+                folder_import.ends_with("@0.2.0"),
+                move |mut ctx, ty, values, results| {
+                    use serde_json::{Value, json};
+                    let inv = ctx.data().frame().invocation.clone();
+                    inv.granted(&watane_pkg::Grant::PickedFolder, "picked-folder")?;
+                    let args = ty
+                        .params()
+                        .zip(values)
+                        .map(|((name, _), value)| {
+                            Ok((name.to_owned(), super::json::encode(value)?))
                         })
+                        .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                    let value = if let Some(fake) = inv
+                        .chain
+                        .fakes
+                        .as_ref()
+                        .and_then(|f| f.get("watane:host/picked-folder"))
+                        .and_then(|f| f.get(&function))
+                    {
+                        fake.clone()
                     } else {
-                        Err(crate::picked_folder::StoreError::TooLarge)
+                        let binding = inv
+                            .chain
+                            .host
+                            .catalog
+                            .lock()
+                            .expect("catalog lock poisoned")
+                            .mods
+                            .iter()
+                            .find(|m| m.local == inv.local && m.identity == inv.identity)
+                            .and_then(|m| m.folder_binding.clone())
+                            .ok_or_else(|| {
+                                HostError::Internal("granted folder has no binding".into())
+                            })?;
+                        let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
+                            .map_err(|e| {
+                            HostError::Internal(format!("folder parent: {e:?}"))
+                        })?;
+                        let root = store.root(&binding);
+                        let budget_ok = ctx.data_mut().frame_mut().folder_budget.charge().is_ok();
+                        let string =
+                            |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
+                        let result = if budget_ok {
+                            root.and_then(|root| match function.as_str() {
+                                "list" => root.list(string("path")).map(|names| json!(names)),
+                                "read" => root.read(string("path")).map(|bytes| json!(bytes)),
+                                "write" => {
+                                    let bytes = args
+                                        .get("bytes")
+                                        .and_then(Value::as_array)
+                                        .map(|items| {
+                                            items
+                                                .iter()
+                                                .filter_map(|v| {
+                                                    v.as_u64().and_then(|n| u8::try_from(n).ok())
+                                                })
+                                                .collect::<Vec<_>>()
+                                        })
+                                        .unwrap_or_default();
+                                    root.write(string("path"), &bytes).map(|()| Value::Null)
+                                }
+                                "remove" => root.remove(string("path")).map(|()| Value::Null),
+                                "rename" => root
+                                    .rename(string("from"), string("to"))
+                                    .map(|()| Value::Null),
+                                _ => Err(crate::picked_folder::StoreError::BadPath),
+                            })
+                        } else {
+                            Err(crate::picked_folder::StoreError::TooLarge)
+                        };
+                        match result {
+                            Ok(value) => json!({"ok": value}),
+                            Err(error) => json!({"err": folder_error(&error)}),
+                        }
                     };
-                    match result {
-                        Ok(value) => json!({"ok": value}),
-                        Err(error) => json!({"err": folder_error(&error)}),
+                    for (result_ty, result) in ty.results().zip(results) {
+                        *result = super::json::decode(&result_ty, &value, "$")?;
                     }
-                };
-                for (result_ty, result) in ty.results().zip(results) {
-                    *result = super::json::decode(&result_ty, &value, "$")?;
-                }
-                Ok(())
-            })?;
+                    Ok(())
+                },
+            )?;
         }
     }
     Ok(())
