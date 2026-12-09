@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use wasmtime::Engine;
 use wasmtime::component::{
-    Destination, FutureConsumer, FutureReader, Instance, Source, StreamConsumer, StreamProducer,
-    StreamReader, StreamResult, TaskGroupHook, TaskGroupId, Val,
+    Destination, FutureConsumer, FutureProducer, FutureReader, Instance, Source, StreamConsumer,
+    StreamProducer, StreamReader, StreamResult, TaskGroupHook, TaskGroupId, Val,
 };
 
 /// Commit policy lives with the call algorithm (including timer effects).
@@ -74,22 +74,75 @@ impl ByteFuture {
         cancel: Arc<CallInterrupt>,
         budget: limits::PipeBudget,
     ) -> wasmtime::Result<FutureReader<Vec<u8>>> {
-        FutureReader::new(store, async move {
-            let _on_drop = CancelOnDrop(Some(Arc::clone(&cancel)));
-            let value = self.receiver.await.map_err(wasmtime::Error::from)?;
-            let allowance = std::future::poll_fn(|cx| {
-                match budget.poll_deliver(value.len(), cx.waker(), || {}) {
-                    Ok(Some(charge)) => Poll::Ready(Ok(charge)),
-                    Ok(None) => Poll::Pending,
-                    Err(error) => Poll::Ready(Err(error)),
+        let signal = Arc::clone(&cancel);
+        FutureReader::new(
+            store,
+            ByteFutureProducer {
+                receiver: self.receiver,
+                cancel,
+                cancelled: Box::pin(async move { signal.cancelled().await }),
+                budget,
+                pending_item: None,
+            },
+        )
+    }
+}
+
+/// A future pipe reports cancellation through Wasmtime's `finish` poll.
+/// Returning an error from a `FutureReader::new` future poisons the entire
+/// instance, while returning a fabricated byte value would acknowledge a
+/// closed page handle. Keep the producer pending until the reader closes.
+struct ByteFutureProducer {
+    receiver: tokio::sync::oneshot::Receiver<Vec<u8>>,
+    cancel: Arc<CallInterrupt>,
+    cancelled: Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    budget: limits::PipeBudget,
+    pending_item: Option<Vec<u8>>,
+}
+impl Drop for ByteFutureProducer {
+    fn drop(&mut self) {
+        self.cancel.stop();
+    }
+}
+impl FutureProducer<super::Ctx> for ByteFutureProducer {
+    type Item = Vec<u8>;
+
+    fn poll_produce(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: wasmtime::StoreContextMut<'_, super::Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        let this = self.get_mut();
+        if finish {
+            return Poll::Ready(Ok(None));
+        }
+        if this.cancel.load() || this.cancelled.as_mut().poll(cx).is_ready() {
+            return Poll::Pending;
+        }
+        let value = if let Some(value) = this.pending_item.take() {
+            value
+        } else {
+            match Pin::new(&mut this.receiver).poll(cx) {
+                Poll::Ready(Ok(value)) => value,
+                Poll::Ready(Err(_)) => {
+                    this.cancel.stop();
+                    return Poll::Pending;
                 }
-            });
-            let _item_charge = tokio::select! {
-                result = allowance => result?,
-                _ = cancel.cancelled() => return Err(wasmtime::Error::msg("future pipe cancelled")),
-            };
-            Ok::<Vec<u8>, wasmtime::Error>(value)
-        })
+                Poll::Pending => return Poll::Pending,
+            }
+        };
+        match this.budget.poll_deliver(value.len(), cx.waker(), || {}) {
+            Ok(Some(_charge)) => Poll::Ready(Ok(Some(value))),
+            Ok(None) => {
+                this.pending_item = Some(value);
+                Poll::Pending
+            }
+            Err(_) => {
+                this.cancel.stop();
+                Poll::Pending
+            }
+        }
     }
 }
 

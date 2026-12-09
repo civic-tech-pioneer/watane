@@ -9,7 +9,7 @@ mod linker;
 use crate::{CallCode, CallError, HostError};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
-use wasmtime::component::types::{ComponentFunc, ComponentItem};
+use wasmtime::component::types::{ComponentFunc, ComponentItem, Type};
 use wasmtime::component::{Component, InstancePre, TaskGroupId};
 use wasmtime::{Config, Engine};
 use watane_pkg::Mod;
@@ -68,10 +68,11 @@ impl Refusal {
         Arc::new(Self { signal, cancel })
     }
     pub(super) fn reject(&self, error: CallError) {
-        let first = self.signal.borrow().is_none();
-        if first {
-            self.signal.send_replace(Some(error));
-        }
+        self.signal.send_modify(|current| {
+            if current.is_none() {
+                *current = Some(error);
+            }
+        });
         self.cancel.stop();
     }
     pub(super) fn current(&self) -> Option<CallError> {
@@ -145,6 +146,99 @@ pub(crate) fn engine() -> Result<Engine, HostError> {
         .max_wasm_stack(1 << 20);
     Engine::new(&config).map_err(|e| HostError::Internal(e.to_string()))
 }
+const REFUSAL_CASES: [&str; 16] = [
+    "bad-request",
+    "no-mod",
+    "no-function",
+    "disabled",
+    "not-granted",
+    "conflict",
+    "cancelled",
+    "trap",
+    "internal",
+    "limit-memory",
+    "limit-handles",
+    "limit-inbound",
+    "limit-depth",
+    "limit-state-size",
+    "limit-state-quota",
+    "limit-call-buffer",
+];
+
+fn has_refusal_code(ty: &Type) -> bool {
+    matches!(ty, Type::Enum(cases) if cases.names().eq(REFUSAL_CASES))
+}
+
+/// Dynamic linker callbacks accept the component's declared result type.
+/// Reject a local 0.2.0 WIT copy that cannot encode every host refusal before
+/// any call reaches a callback. The 0.1.0 ABI is unaffected.
+fn check_refusal_shapes(engine: &Engine, component: &Component) -> Result<(), String> {
+    for (interface_name, import) in component.component_type().imports(engine) {
+        if !interface_name.starts_with("watane:host/")
+            || !interface_name.ends_with("@0.2.0")
+            || interface_name == "watane:host/refusal@0.2.0"
+        {
+            continue;
+        }
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(format!("{interface_name} is not an interface"));
+        };
+        for (function_name, export) in instance.exports(engine) {
+            let ComponentItem::ComponentFunc(function) = export.ty else {
+                continue;
+            };
+            if interface_name == "watane:host/caller@0.2.0"
+                && matches!(function_name, "cancelled" | "on-cancel")
+            {
+                continue;
+            }
+            let mut results = function.results();
+            let Some(Type::Result(result)) = results.next() else {
+                return Err(format!(
+                    "{interface_name}.{function_name} lacks a refusal result"
+                ));
+            };
+            if results.next().is_some() {
+                return Err(format!(
+                    "{interface_name}.{function_name} has extra results"
+                ));
+            }
+            let Some(error_ty) = result.err() else {
+                return Err(format!(
+                    "{interface_name}.{function_name} lacks a refusal error"
+                ));
+            };
+            let direct = matches!(
+                (interface_name, function_name),
+                ("watane:host/caller@0.2.0", _)
+                    | ("watane:host/env@0.2.0", _)
+                    | ("watane:host/host-info@0.2.0", _)
+                    | ("watane:host/timers@0.2.0", "cancel" | "firing-origin")
+                    | ("watane:host/manage@0.2.0", "mods" | "request")
+            );
+            let case_name = if interface_name == "watane:host/identity-sign@0.2.0" {
+                "host-refused"
+            } else {
+                "refused"
+            };
+            let matches = if direct {
+                has_refusal_code(&error_ty)
+            } else if let Type::Variant(variant) = error_ty {
+                variant.cases().any(|case| {
+                    case.name == case_name && case.ty.as_ref().is_some_and(has_refusal_code)
+                })
+            } else {
+                false
+            };
+            if !matches {
+                return Err(format!(
+                    "{interface_name}.{function_name} has a noncanonical refusal error"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
 pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>, HostError> {
     let invalid = |reason: String| HostError::InvalidMod {
         input: m.dir().display().to_string(),
@@ -155,6 +249,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         return Ok(None);
     };
     let component = Component::from_file(engine, path).map_err(|e| invalid(format!("{e:#}")))?;
+    check_refusal_shapes(engine, &component).map_err(invalid)?;
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
@@ -475,6 +570,35 @@ impl Compiled {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn s443_host_f_7_first_refusal_code_survives_later_concurrent_failures() {
+        use std::sync::{Arc, Barrier};
+        let refusal = super::Refusal::new(Arc::new(crate::CallInterrupt::new()));
+        refusal.reject(crate::CallError::limit(
+            crate::Limit::StateSize,
+            "first refusal",
+        ));
+        let barrier = Arc::new(Barrier::new(17));
+        std::thread::scope(|scope| {
+            for _ in 0..16 {
+                let refusal = Arc::clone(&refusal);
+                let barrier = Arc::clone(&barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    refusal.reject(crate::CallError::new(
+                        crate::CallCode::Cancelled,
+                        "later refusal",
+                    ));
+                });
+            }
+            barrier.wait();
+        });
+        assert_eq!(
+            refusal.current().expect("first refusal retained").code,
+            crate::CallCode::Limit(crate::Limit::StateSize),
+        );
+    }
+
     #[test]
     fn s443_host_f_6_component_model_async_is_enabled_at_load() {
         let engine = super::engine().unwrap();
