@@ -266,6 +266,7 @@ rule `wit`. Type items are allowed and ignored.
 
 | World item | Interface | Meaning | Grant |
 |---|---|---|---|
+| import | `watane:host/refusal@0.2.0` | type-only closed WIT refusal codes (host 6.7); no callable function, accepted in declared WIT and decoded component imports | none |
 | import | `watane:host/state@0.2.0` | private storage | `Storage` |
 | import | `watane:host/caller@0.2.0` | the caller (`identity`, step 11, host 19) | none |
 | import | `watane:host/picked-folder@0.2.0` (P16) | checked operations below a host-made root; no path in mod.toml | `PickedFolder` |
