@@ -306,10 +306,12 @@ the errors are in `host/TECHNICAL.md` 19.
 - A caller's call that ends cancels the callee's work: the host closes the futures and streams it
   holds for that call, and marks the callee task cancelled (host 6.6). A callee that runs pure
   Wasm with no host import keeps its thread until it returns or its instance ends.
+  If A3 cannot cancel one guest task and keep the instance, it asks the product owner; a
+  cancellation by another mod never traps the callee (host 6.7, rule 3).
   > 0.2.0: built in A3; until then a call runs to its end on its own thread.
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
-  itself still loads, and whether its instance goes on is host 6.7's rule.
+  itself still loads. The host cancels that one task and the instance goes on (host 6.7, rule 2).
 - `watane:host/picked-folder` uses the W9 stub when ungranted. The host gives it checked operations on its bound root, never a WASI preopen or a page-supplied path.
 - `watane:host/followed-read` uses the W9 stub when ungranted. A granted call asks the app for current eligible key/base pairs and permits only bounded GET; no mod-supplied URL is used (host 6.14).
 - `watane:host/env` uses the W9 stub when ungranted. A granted `get` or `names` uses only the approved prefix and the host-owned-name exclusions (host 6.15).
@@ -350,7 +352,7 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 
 | Boundary | Protects | How |
 |---|---|---|
-| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); at most 1 000 nested calls at once from one mod into another (host 6.2, `inbound_tasks`); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
+| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); an inbound allowance for each pair of mods, at most 1 000 tasks, 1 000 handles and 16 MiB in flight from one caller into one callee, and 5 000 handles and 32 MiB for each callee from all callers, checked before the callee is touched, past which the caller fails with `limit`, `inbound` (host 6.2); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
 | Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `wasi:http@0.3` `send`, linked with the host's checks: HTTPS, the exact granted hostnames, no redirect, and size bounds on the request and the response (`spec/design/A1.md`, the `wasi:http` hook row); `https-stream` (host 19.4) is marked for removal in A4 |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
@@ -394,7 +396,11 @@ Not protected in the first version:
 - Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task.
   The host cancels the callee's work explicitly where it sees a call end (host 6.6), but a
   callee that runs pure Wasm with no host import keeps its thread until it returns or its
-  instance ends, as a spinning call does (V5).
+  instance ends, as a spinning call does (V5). A cancellation by another mod never traps the
+  callee (host 6.7, rule 3).
+- Inbound allowance (host 6.2): a caller mod can fill its own allowance into a callee (1 000 tasks,
+  1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
+  can fill the callee's total (5 000 handles, 32 MiB) and so block each other's calls to it. The callee's own work keeps its other handles and memory.
 - Pipe sum (C9, `spec/design/S434.md` 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it

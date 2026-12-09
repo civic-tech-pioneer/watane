@@ -36,7 +36,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-6** The host shall run each call of a logic part in a new sandboxed instance, with no directory, no environment variable, no argument and no socket. Traces: F-RUN-2.
   > 0.2.0: built in A3; until then the code starts a new instance for each call. The host shall run each mod in one long-lived sandboxed instance, started at its first call or timer firing and ended at disable, update, removal or a trap, with the same denials; a trap ends that instance and fails every task of the mod.
 - **HOST-F-7** If a call exceeds its memory or nested-call-depth limit, then the host shall stop it and report the limit by name. Calls have no fuel or wall-time limit. Traces: F-RUN-3.
-  > 0.2.0: built in A3; until then the code limits each call. The memory limit is 64 MiB for each mod instance; the host shall also refuse, with limit `handles`, a host import that would give it a handle past 10 000 in the instance, as host `TECHNICAL.md` 6.7 says (an error value where the import has one; else the task is cancelled, which A3 proves, or the instance ends); a trap by the guest's own handle past it ends the instance.
+  > 0.2.0: built in A3; until then the code limits each call. The memory limit is 64 MiB for each mod instance; the host shall also refuse, with limit `handles`, a host import that would give it a handle past 10 000 in the instance, as host `TECHNICAL.md` 6.7 says (an error value where the import has one; else the task is cancelled, and its call fails with that limit's code); a trap by the guest's own handle past it ends the instance. The host shall also refuse, with limit `inbound`, a nested call that would put more than 1 000 tasks, 1 000 handles or 16 MiB into one callee from one caller (5 000 handles and 32 MiB from all callers), and leave the callee untouched (6.2). If A3 cannot cancel one task and keep the instance, it asks the product owner (6.7, rule 3).
 - **HOST-F-8** The host shall keep private state for each mod, and commit the writes of a call only when that call succeeds. Traces: F-RUN-8.
   > 0.2.0: built in A3. The host shall commit the writes of a task when it returns its value, before the value is passed on; a commit that would lose another task's update fails `conflict`, and `state.commit` commits what a task wrote so far.
 - **HOST-F-9** If a mod without the storage grant reads or writes its state, then the host shall fail the call with "not granted". Traces: F-RUN-2, F-RUN-7.
@@ -65,6 +65,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-29** The host shall give each installed mod a local name that is unique in that home and follows the grammar of `TECHNICAL.md` 3.2. Traces: F-AGENT-3.
 - **HOST-F-30** The host shall link an import or a subscription only to an installed mod of the WIT package and the publisher that `deps.json` pins, at a compatible version. Traces: F-RUN-5, F-RUN-6.
 - **HOST-F-31** When a mod calls an import that is not linked or not granted, the host shall fail that call with "not granted" and still run the mod for its other calls. Traces: F-RUN-2, F-RUN-5.
+  > 0.2.0: built in A3; until then the code fails the call. The host shall cancel the task that made the call, fail it with `not_granted`, and go on with the mod's other calls (6.7, rule 2).
 - **HOST-F-32** When a call that emitted events succeeds, the host shall deliver each event as one call into each granted subscriber, in the order of emission. The emitter shall not learn its subscribers. Traces: F-RUN-6.
 - **HOST-F-33** If an event chain reaches 8 hops, then the host shall drop the event and log it. Traces: F-RUN-3, F-RUN-6.
 - **HOST-F-34** Where a mod has a network grant, the host shall allow its outgoing HTTPS requests only to the hosts that the grant names. Traces: F-RUN-7.
@@ -232,6 +233,7 @@ API, the HTTP server or the program `watane`.
 - **S25 Withdrawn grant** (HOST-F-31, 36). Given S24. When the call grant
   of `recs` on `shelf/items` is withdrawn, then `recs`'s `api.suggest` fails
   with code `not_granted`, and `recs`'s `api.ping` still succeeds.
+  > 0.2.0: built in A3. `api.suggest` is cancelled under host 6.7, rule 2; the instance goes on and `api.ping` still succeeds.
 - **S26 Hop limit** (HOST-F-33). Given two mods that each re-emit the
   event they receive. When one emits, then exactly 8 deliveries happen.
 - **S27 Network** (HOST-F-34). Given `https` granted `example.org` only.
