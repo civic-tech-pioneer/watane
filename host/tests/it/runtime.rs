@@ -744,7 +744,11 @@ fn ac5_s82_fixture_host_wit_copies_match_host_wit() {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                if path.file_name().unwrap() != "target" {
+                // This one fixture deliberately changes state.put's error type
+                // to prove host load rejects a noncanonical refusal ABI.
+                if path.file_name().unwrap() != "target"
+                    && path.file_name().unwrap() != "async-bad-refusal"
+                {
                     count += check(&path);
                 }
             } else if path.file_name().unwrap() == "host.wit" {
