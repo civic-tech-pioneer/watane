@@ -43,15 +43,6 @@ Sketched 2026-12-09 ~06:45 UTC by Deputy Rock. Side lane (the human, 2026-12-09,
 - Constraints: no new GitHub identity, App or token; the deputy, not the team, creates the repositories (cloud teams have no human `gh`).
 - Size: small, a setup trim that unblocks the S429 live proof; exempt as a gate-clearing slice.
 
-### S437 watane: upkeep: guards and flakes
-Sketched 2026-12-09 ~02:55 UTC by Deputy Scissors. Upkeep lane (guards first, then flakes; the human, 2026-12-05: no new upkeep while main-line work is open, guards still go in; flakes guard `main`'s CI). Runs beside S436, which changes only `spec/design/A1.md` on `main`. Builder Codex, reviewer Claude. Each outcome is its issue's own check; the PR says `Fixes #<n>` for each issue it closes and `Refs #<n>` for one it fixes only in part; an issue already fixed on `main` is closed with the commit that fixed it.
-1. Guards: #536 (dev checks the reported release against the dispatched intent, S429 A2.1), #515 (the gate detects a stale git-ignored `dev/allowlist/vendor`), #506 (the app's slot validity decision as a pure function with its tests), #505 (controller_read tests on `tiny_http`, its reader guards tested), #516 (an online `watane-dev deps sync` end to end through the real helper, by a test-only opt-in or a CI job).
-2. #484: the cause of a sign request answered `Deny` with no consent window shown is found and fixed, or, where it cannot be reproduced, a sign request that ends without the person's answer reports its cause instead of "the person declined" (APP-F-18); a test covers it.
-3. Flakes: #552, #549, #548, #540, #534, #529, #524, #459, #427: each one's cause found and fixed so the test is deterministic (no retry, no longer timeout as the fix), or the test rewritten to check the same outcome without the race.
-- Touches: `dev/`, `dist/`, `app/`, `host/` and `net/` tests where a flake lives, `factory/check.sh` (#515). Not `spec/design/` (S436). Not the host call path that A3 will rewrite beyond a test.
-- Constraints: no behaviour change beyond what an issue asks; the hold stands (no new work on host streams, `https-stream`, durable requests or polling timers). An issue that needs more than its check (a design question) is left open with a comment saying what it needs.
-- Size: upkeep, exempt from the size rule.
-
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
