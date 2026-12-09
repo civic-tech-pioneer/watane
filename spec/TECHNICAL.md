@@ -412,6 +412,7 @@ Not protected in the first version:
   cancellation does. The host fences its later imports and drops its
   uncommitted transaction, so the task cannot commit or deliver a successful
   result; the person can disable the mod to end its instance.
+- Parked nested refusal (host 6.2): a refused nested call holds its lifted arguments on the host until its task ends, so a hostile mod can hold about 48 host bytes per refused list byte many times over until the person disables it.
 - Inbound allowance (host 6.2): a caller mod can fill its own allowance into a callee (100 tasks,
   1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
   can fill the callee's total (1 000 tasks, 5 000 handles, 32 MiB) and so block each other's new

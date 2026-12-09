@@ -2,6 +2,12 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-09: parked nested refusal device-use limit
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7569788659): a parked refused nested call holds its lifted arguments on the host until its task ends, many times over, until the person disables the mod.
+
+- TECHNICAL section 6 Not protected changed (decided): this host memory use is an accepted device-use limit.
+
 ## 2026-12-09: review round 1 accepted async limits
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):
