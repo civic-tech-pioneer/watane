@@ -260,7 +260,7 @@ fn ac3_rules_wit_contracts() {
     fs::remove_file(dir.path().join("wit/world.wit")).unwrap();
     refused(dir.path(), Rule::Wit, "wit/world.wit");
     for (name, text) in [
-        ("watane-host", "package watane:host@0.2.0;"),
+        ("watane-host", "package watane:host@0.3.0;"),
         ("alien", "package alien:pkg@0.1.0;"),
         ("unversioned", "package wasi:cli;"),
         ("wrong", "package mods:tags@0.1.0; world tags {}"),

@@ -2,10 +2,12 @@
 //! its world, after checking its size.
 
 use crate::folder::{invalid, read_file};
-use crate::{InterfaceName, Mod, ModError, Rule, Violation};
+use crate::{Mod, ModError, Rule, Violation};
 use std::collections::BTreeSet;
 use wit_parser::decoding::{DecodedWasm, decode};
 use wit_parser::{Resolve, WorldItem, WorldKey};
+
+mod origin;
 
 const MAX_COMPONENT_BYTES: u64 = 67_108_864;
 const FILE: &str = "logic.wasm";
@@ -20,17 +22,7 @@ fn name(resolve: &Resolve, key: &WorldKey) -> String {
 }
 
 fn base_wasi(name: &str) -> bool {
-    let Ok(interface) = name.parse::<InterfaceName>() else {
-        return false;
-    };
-    let version = interface.version();
-    interface.namespace() == "wasi"
-        && matches!(
-            interface.package(),
-            "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets"
-        )
-        && version.major == 0
-        && version.minor == 2
+    crate::world::base_wasi(name)
 }
 
 impl Mod {
@@ -91,6 +83,18 @@ impl Mod {
             .keys()
             .map(|key| name(&resolve, key))
             .collect();
+        let callable: BTreeSet<_> = world
+            .exports
+            .iter()
+            .filter_map(|(key, item)| match item {
+                WorldItem::Interface { id, .. }
+                    if !resolve.interfaces[*id].functions.is_empty() =>
+                {
+                    Some(name(&resolve, key))
+                }
+                _ => None,
+            })
+            .collect();
         let expected: BTreeSet<_> = self
             .world()
             .exports
@@ -115,6 +119,13 @@ impl Mod {
                 message: format!(
                     "logic.wasm exports `{name}`, which wit/world.wit does not declare"
                 ),
+            });
+        }
+        if violations.is_empty() && !origin::one_instance(&bytes, &callable).unwrap_or(false) {
+            violations.push(Violation {
+                rule: Rule::Component,
+                file: FILE.into(),
+                message: "logic.wasm exports come from more than one instance; build one component with wit-bindgen".into(),
             });
         }
         if violations.is_empty() {

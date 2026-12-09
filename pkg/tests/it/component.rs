@@ -171,18 +171,51 @@ fn ac4_base_wasi_packages_at_0_2_x_pass() {
     let dir = folder("export api;");
     let m = Mod::read(dir.path()).unwrap();
     for package in ["random", "cli", "clocks", "filesystem", "io", "sockets"] {
-        for patch in [0, 7] {
+        for (minor, patch) in [(2, 0), (2, 7)] {
             let interface = if package == "random" {
                 "random"
             } else {
                 "anything"
             };
             let dep = format!(
-                "package wasi:{package}@0.2.{patch}; interface {interface} {{ f: func(); }}"
+                "package wasi:{package}@0.{minor}.{patch}; interface {interface} {{ f: func(); }}"
             );
-            let items = format!("import wasi:{package}/{interface}@0.2.{patch}; export api;");
+            let items = format!("import wasi:{package}/{interface}@0.{minor}.{patch}; export api;");
             put(dir.path(), "logic.wasm", component(&items, &[&dep]));
-            assert!(m.check_component().is_ok(), "{package}@0.2.{patch}");
+            assert!(m.check_component().is_ok(), "{package}@0.{minor}.{patch}");
+        }
+    }
+}
+
+#[test]
+fn s443_exact_base_wasip3_imports_pass() {
+    let dir = folder("export api;");
+    let m = Mod::read(dir.path()).unwrap();
+    for (package, interfaces) in [
+        (
+            "cli",
+            &[
+                "environment",
+                "exit",
+                "stderr",
+                "stdin",
+                "stdout",
+                "terminal-input",
+                "terminal-output",
+                "terminal-stderr",
+                "terminal-stdin",
+                "terminal-stdout",
+                "types",
+            ][..],
+        ),
+        ("clocks", &["monotonic-clock", "system-clock", "types"][..]),
+    ] {
+        for interface in interfaces {
+            let dep =
+                format!("package wasi:{package}@0.3.0; interface {interface} {{ f: func(); }}");
+            let items = format!("import wasi:{package}/{interface}@0.3.0; export api;");
+            put(dir.path(), "logic.wasm", component(&items, &[&dep]));
+            m.check_component().unwrap();
         }
     }
 }
@@ -192,7 +225,9 @@ fn ac4_other_wasi_versions_and_packages_are_refused() {
     let dir = folder("export api;");
     let m = Mod::read(dir.path()).unwrap();
     for name in [
+        "wasi:random/random@1.0.0",
         "wasi:random/random@0.3.0",
+        "wasi:cli/unlisted@0.3.0",
         "wasi:cli/run@1.2.0",
         "wasi:keyvalue/store@0.2.0",
     ] {
@@ -281,6 +316,36 @@ fn host_exports_are_expected_exports() {
         v.iter().any(|v| v.message
             == "logic.wasm does not export `watane:host/stream-sink@0.1.0`, which wit/world.wit declares"),
         "{v:?}"
+    );
+}
+
+#[test]
+fn s443_exports_from_two_instances_are_refused() {
+    let dir = folder("export api; export extra;");
+    let component = wat::parse_str(
+        r#"(component
+          (type $function (func (result u32)))
+          (core module $module
+            (func (export "f") (result i32) i32.const 1))
+          (core instance $first (instantiate $module))
+          (core instance $second (instantiate $module))
+          (alias core export $first "f" (core func $first-f))
+          (alias core export $second "f" (core func $second-f))
+          (func $count (type $function) (canon lift (core func $first-f)))
+          (func $other (type $function) (canon lift (core func $second-f)))
+          (instance $api (export "count" (func $count)))
+          (instance $extra (export "f" (func $other)))
+          (export "mods:hello/api@0.1.0" (instance $api))
+          (export "mods:hello/extra@0.1.0" (instance $extra))
+        )"#,
+    )
+    .unwrap();
+    put(dir.path(), "logic.wasm", component);
+    let v = violations(&Mod::read(dir.path()).unwrap());
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert_eq!(
+        v[0].message,
+        "logic.wasm exports come from more than one instance; build one component with wit-bindgen"
     );
 }
 
