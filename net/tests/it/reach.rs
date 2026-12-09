@@ -450,7 +450,10 @@ fn ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine() {
     // or it fails as unreachable; the squatter is neither way taken for a
     let reached = match b.net.hello(&a.key) {
         Ok(_) => true,
-        Err(NetError::Unreachable { node, .. }) => {
+        // A dial that lost time to the squatter and ran out its one-second
+        // deadline after the connection was made ends `Timeout`, not
+        // `Unreachable`: the same race, one step later.
+        Err(NetError::Unreachable { node, .. } | NetError::Timeout { node }) => {
             assert_eq!(node, a.key);
             false
         }

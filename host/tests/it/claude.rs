@@ -1499,6 +1499,18 @@ impl Rig {
         .unwrap()
         .to_owned()
     }
+    /// Waits until no process holds the read end of the pipe that was the fake's stdin (Linux:
+    /// the fake logged its inode as `STDIN pipe:[n]`; elsewhere it logged none and this returns).
+    fn wait_stdin_unread(&self) {
+        let Some(pipe) = self.entries("STDIN").pop() else {
+            return;
+        };
+        wait(
+            "no reader on the fake's stdin pipe",
+            Duration::from_secs(20),
+            || !pipe_has_reader(&pipe),
+        );
+    }
     /// The lines the fake read from stdin, parsed.
     fn ins(&self) -> Vec<Value> {
         self.entries("IN")
@@ -1695,6 +1707,32 @@ fn s100_fix4_ac4_an_answer_at_the_instant_of_expires_at_is_unknown_ask() {
     assert_eq!(rig.ins().len(), 2, "initialize and the one deny");
 }
 
+/// Whether any process has the pipe `pipe` (`pipe:[inode]`) open for reading.
+fn pipe_has_reader(pipe: &str) -> bool {
+    let Ok(procs) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    for process in procs.flatten() {
+        let Ok(fds) = std::fs::read_dir(process.path().join("fd")) else {
+            continue;
+        };
+        for fd in fds.flatten() {
+            if std::fs::read_link(fd.path()).is_ok_and(|l| l.to_str() == Some(pipe)) {
+                let info = process.path().join("fdinfo").join(fd.file_name());
+                // `flags: <octal>`; the low two bits are the access mode, 0 = read only.
+                let flags = std::fs::read_to_string(info).ok().and_then(|text| {
+                    let (_, value) = text.lines().find_map(|l| l.split_once("flags:"))?;
+                    u32::from_str_radix(value.trim(), 8).ok()
+                });
+                if flags.is_some_and(|f| f & 3 != 1) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
 #[test]
 fn s100_fix4_ac5_no_answered_is_pushed_when_the_answer_cannot_be_written() {
     let lines = lines_of(&[can_use("r1", "t1", "Bash", json!({"command":"ls"}))]);
@@ -1702,6 +1740,10 @@ fn s100_fix4_ac5_no_answered_is_pushed_when_the_answer_cannot_be_written() {
     let s = rig.start_ok(ASKING);
     rig.wait_items(&s, 3);
     rig.wait_log("stdin closed", |l| l.iter().any(|e| e == "CLOSEDIN"));
+    // A write fails only when no process holds the read end. A child that another test of this
+    // binary forked while the pipe was new keeps a copy until its own exec, which under load can
+    // come after the fake closed its copy: wait until the last one is gone.
+    rig.wait_stdin_unread();
     // The fake has closed its stdin: the answer is accepted at the call, its write fails.
     assert_eq!(rig.decide(&s, "1", "allow"), "ok");
     // Let the fake exit so the failed write and its stream cleanup have completed.
