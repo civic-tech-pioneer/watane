@@ -53,12 +53,14 @@ impl Default for Limits {
 use crate::{CallError, Limit};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::task::Waker;
 use wasmtime::ResourceLimiter;
 use wasmtime::component::Val;
 
 #[derive(Default, Debug)]
 pub(crate) struct InboundMeter {
     pairs: Mutex<HashMap<(String, String), InboundUse>>,
+    waiters: Mutex<Vec<Waker>>,
 }
 #[derive(Clone, Copy, Debug, Default)]
 struct InboundUse {
@@ -77,6 +79,11 @@ pub(super) struct PipeBudget {
     callee: String,
     limits: Limits,
     _handle: InboundGuard,
+    host: std::sync::Weak<crate::Host>,
+    consumer: crate::LocalName,
+    interface: watane_pkg::InterfaceName,
+    consumer_generation: Option<u64>,
+    provider_generation: Option<u64>,
 }
 impl PipeBudget {
     pub(super) fn new(
@@ -84,24 +91,84 @@ impl PipeBudget {
         caller: String,
         callee: String,
         limits: Limits,
+        host: &Arc<crate::Host>,
+        consumer: crate::LocalName,
+        interface: watane_pkg::InterfaceName,
     ) -> Result<Self, CallError> {
         let handle = meter.reserve_payload(caller.clone(), callee.clone(), 0, 1, &limits)?;
+        let catalog = host.catalog.lock().expect("catalog lock poisoned");
+        let consumer_generation = catalog.install_of(&consumer);
+        let provider_generation = catalog
+            .mods
+            .iter()
+            .find(|m| m.identity == callee)
+            .and_then(|provider| catalog.install_of(&provider.local));
+        let live = catalog.mods.iter().find(|m| m.local == consumer && m.identity == caller && m.enabled && m.error.is_none())
+            .is_some_and(|consumer_mod| consumer_mod.grants.iter().any(|grant| grant.granted && matches!(&grant.grant, watane_pkg::Grant::Call { interface: granted_interface, .. } if granted_interface == &interface))
+                && consumer_mod.links.iter().any(|link| matches!(link.kind, crate::LinkKind::Call)
+                    && link.interface == interface
+                    && link.provider.as_ref().and_then(|provider| catalog.mods.iter().find(|m| &m.local == provider))
+                        .is_some_and(|provider| provider.identity == callee && provider.enabled && provider.error.is_none())));
+        if !live || consumer_generation.is_none() || provider_generation.is_none() {
+            return Err(CallError::new(
+                crate::CallCode::Cancelled,
+                "Call link withdrawn before pipe attachment",
+            ));
+        }
         Ok(Self {
             meter,
             caller,
             callee,
             limits,
             _handle: handle,
+            host: Arc::downgrade(host),
+            consumer,
+            interface,
+            consumer_generation,
+            provider_generation,
         })
     }
-    pub(super) fn item(&self, bytes: usize) -> Result<InboundGuard, CallError> {
-        self.meter.reserve_payload(
+    pub(super) fn try_item(
+        &self,
+        bytes: usize,
+        waker: &Waker,
+    ) -> Result<Option<InboundGuard>, CallError> {
+        self.meter.try_payload(
             self.caller.clone(),
             self.callee.clone(),
             bytes,
-            0,
             &self.limits,
+            waker,
         )
+    }
+    pub(super) fn poll_deliver(
+        &self,
+        bytes: usize,
+        waker: &Waker,
+        land: impl FnOnce(),
+    ) -> Result<Option<InboundGuard>, CallError> {
+        let host = self
+            .host
+            .upgrade()
+            .ok_or_else(|| CallError::new(crate::CallCode::Cancelled, "host closed"))?;
+        let catalog = host.catalog.lock().expect("catalog lock poisoned");
+        let live = catalog.mods.iter().find(|m| m.local == self.consumer && m.identity == self.caller && m.enabled && catalog.install_of(&m.local) == self.consumer_generation)
+            .is_some_and(|consumer| consumer.grants.iter().any(|grant| grant.granted && matches!(&grant.grant, watane_pkg::Grant::Call { interface, .. } if interface == &self.interface))
+                && consumer.links.iter().any(|link| matches!(link.kind, crate::LinkKind::Call)
+                    && link.interface == self.interface
+                    && link.provider.as_ref().and_then(|provider| catalog.mods.iter().find(|m| &m.local == provider))
+                        .is_some_and(|provider| provider.identity == self.callee && provider.enabled && catalog.install_of(&provider.local) == self.provider_generation)));
+        if !live {
+            return Err(CallError::new(
+                crate::CallCode::Cancelled,
+                "Call link withdrawn before pipe item",
+            ));
+        }
+        let guard = self.try_item(bytes, waker)?;
+        if guard.is_some() {
+            land();
+        }
+        Ok(guard)
     }
 }
 impl Drop for InboundGuard {
@@ -114,6 +181,16 @@ impl Drop for InboundGuard {
             if use_.tasks == 0 && use_.handles == 0 && use_.bytes == 0 {
                 pairs.remove(&self.pair);
             }
+        }
+        drop(pairs);
+        for waker in std::mem::take(
+            &mut *self
+                .meter
+                .waiters
+                .lock()
+                .expect("inbound waiters lock poisoned"),
+        ) {
+            waker.wake();
         }
     }
 }
@@ -153,6 +230,38 @@ impl InboundMeter {
             },
             limits,
         )
+    }
+    fn try_payload(
+        self: &Arc<Self>,
+        caller: String,
+        callee: String,
+        bytes: usize,
+        limits: &Limits,
+        waker: &Waker,
+    ) -> Result<Option<InboundGuard>, CallError> {
+        if bytes > limits.inbound_pair_bytes || bytes > limits.inbound_total_bytes {
+            return Err(CallError::limit(
+                Limit::Inbound,
+                "pipe item exceeds inbound byte allowance",
+            ));
+        }
+        match self.reserve_payload(caller.clone(), callee.clone(), bytes, 0, limits) {
+            Ok(guard) => Ok(Some(guard)),
+            Err(error) if matches!(error.code, crate::CallCode::Limit(Limit::Inbound)) => {
+                self.waiters
+                    .lock()
+                    .expect("inbound waiters lock poisoned")
+                    .push(waker.clone());
+                match self.reserve_payload(caller, callee, bytes, 0, limits) {
+                    Ok(guard) => Ok(Some(guard)),
+                    Err(error) if matches!(error.code, crate::CallCode::Limit(Limit::Inbound)) => {
+                        Ok(None)
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) => Err(error),
+        }
     }
     fn reserve_charge(
         self: &Arc<Self>,

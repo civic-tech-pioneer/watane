@@ -222,7 +222,7 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     let manages = std::mem::take(&mut frame.manages);
     let effects = std::mem::take(&mut frame.timer_effects);
     let has_timers = chain.fakes.is_none() && (chain.timer.is_some() || !effects.is_empty());
-    let timer_changes = || {
+    let timer_changes = |catalog: &crate::catalog::Catalog| {
         if !has_timers {
             return Vec::new();
         }
@@ -234,13 +234,26 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
                 due: *due,
             })
             .collect();
-        let catalog = host.catalog.lock().expect("catalog lock poisoned");
-        ops.extend(timer_ops(&catalog, &effects));
+        ops.extend(timer_ops(catalog, &effects));
         ops
     };
     let next = frame.state.renew();
     let transaction = std::mem::replace(&mut frame.state, next);
-    let changed = transaction.commit(&timer_changes, has_timers)?;
+    let changed = transaction.commit_fenced(
+        &host.catalog,
+        &|catalog| {
+            inv.fence_catalog(catalog)?;
+            if frame.cancel.load() {
+                return Err(CallError::new(
+                    crate::CallCode::Cancelled,
+                    "call cancelled before commit",
+                ));
+            }
+            Ok(())
+        },
+        &timer_changes,
+        has_timers,
+    )?;
     if has_timers {
         host.timers.reload(host);
     }

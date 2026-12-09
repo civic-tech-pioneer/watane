@@ -49,17 +49,67 @@ async fn answer_or_refuse<T: Send + Default>(
         }
     }
 }
-async fn park_host_error(
-    result: wasmtime::Result<()>,
-    refusal: Arc<super::Refusal>,
-) -> wasmtime::Result<()> {
-    match result {
-        Ok(()) => Ok(()),
-        Err(error) => match split_host_error(error) {
-            Ok(cause) => answer_or_park(Err(cause), refusal).await,
-            Err(error) => Err(error),
-        },
-    }
+fn harmless_value(ty: &wasmtime::component::Type) -> wasmtime::Result<Val> {
+    use wasmtime::component::Type;
+    Ok(match ty {
+        Type::Bool => Val::Bool(false),
+        Type::S8 => Val::S8(0),
+        Type::U8 => Val::U8(0),
+        Type::S16 => Val::S16(0),
+        Type::U16 => Val::U16(0),
+        Type::S32 => Val::S32(0),
+        Type::U32 => Val::U32(0),
+        Type::S64 => Val::S64(0),
+        Type::U64 => Val::U64(0),
+        Type::Float32 => Val::Float32(0.0),
+        Type::Float64 => Val::Float64(0.0),
+        Type::Char => Val::Char('\0'),
+        Type::String => Val::String(String::new()),
+        Type::List(_) => Val::List(Vec::new()),
+        Type::Map(_) => Val::Map(Vec::new()),
+        Type::Option(_) => Val::Option(None),
+        Type::Flags(_) => Val::Flags(Vec::new()),
+        Type::Tuple(tuple) => Val::Tuple(
+            tuple
+                .types()
+                .map(|ty| harmless_value(&ty))
+                .collect::<wasmtime::Result<_>>()?,
+        ),
+        Type::Record(record) => Val::Record(
+            record
+                .fields()
+                .map(|field| Ok((field.name.to_owned(), harmless_value(&field.ty)?)))
+                .collect::<wasmtime::Result<_>>()?,
+        ),
+        Type::Enum(enumeration) => Val::Enum(
+            enumeration
+                .names()
+                .next()
+                .ok_or_else(|| wasmtime::Error::msg("empty enum"))?
+                .to_owned(),
+        ),
+        Type::Variant(variant) => {
+            let case = variant
+                .cases()
+                .next()
+                .ok_or_else(|| wasmtime::Error::msg("empty variant"))?;
+            Val::Variant(
+                case.name.to_owned(),
+                case.ty
+                    .map(|ty| harmless_value(&ty).map(Box::new))
+                    .transpose()?,
+            )
+        }
+        Type::Result(result) => Val::Result(Err(result
+            .err()
+            .map(|ty| harmless_value(&ty).map(Box::new))
+            .transpose()?)),
+        _ => {
+            return Err(wasmtime::Error::msg(
+                "no harmless result for refused import",
+            ));
+        }
+    })
 }
 fn host_call_error(error: &wasmtime::Error) -> Option<CallError> {
     error
@@ -85,8 +135,29 @@ fn link_host_fn(
     if v2 {
         interface.func_new_async(name, move |mut cx, ty, values, results| {
             let refusal = Arc::clone(&cx.data_mut().frame().refusal);
-            let result = run(cx, ty, values, results);
-            Box::new(park_host_error(result, refusal))
+            let result_types: Vec<_> = ty.results().collect();
+            let active = cx.data().frame().ensure_active();
+            let answer = match active {
+                Ok(()) => run(cx, ty, values, results),
+                Err(error) => Err(error.into()),
+            };
+            let result = match answer {
+                Ok(()) => Ok(()),
+                Err(error) => match split_host_error(error) {
+                    Ok(cause) => {
+                        refusal.reject(cause);
+                        result_types
+                            .iter()
+                            .zip(results.iter_mut())
+                            .try_for_each(|(ty, slot)| {
+                                *slot = harmless_value(ty)?;
+                                Ok(())
+                            })
+                    }
+                    Err(error) => Err(error),
+                },
+            };
+            Box::new(async move { result })
         })
     } else {
         interface.func_new(name, run)
@@ -631,6 +702,8 @@ pub(super) fn linker(
                                         &cancel,
                                     );
                                     let consumer_identity = inv.identity.clone();
+                                    let consumer_local = inv.local.clone();
+                                    let pipe_interface = import.clone();
                                     let params = values.to_vec();
                                     let (identity, mut returned) =
                                         tokio::task::spawn_blocking(move || {
@@ -650,7 +723,20 @@ pub(super) fn linker(
                                                 consumer_identity.clone(),
                                                 identity.clone(),
                                                 host.limits.clone(),
-                                            )?;
+                                                &host,
+                                                consumer_local.clone(),
+                                                pipe_interface.clone(),
+                                            );
+                                            let budget = match budget {
+                                                Ok(budget) => budget,
+                                                Err(error) => {
+                                                    host.async_instances.close_value(
+                                                        &identity,
+                                                        wasmtime::component::Val::Stream(any),
+                                                    )?;
+                                                    return Err(error.into());
+                                                }
+                                            };
                                             let pipe = host
                                                 .async_instances
                                                 .take_byte_stream_async(
@@ -679,7 +765,20 @@ pub(super) fn linker(
                                                 consumer_identity.clone(),
                                                 identity.clone(),
                                                 host.limits.clone(),
-                                            )?;
+                                                &host,
+                                                consumer_local.clone(),
+                                                pipe_interface.clone(),
+                                            );
+                                            let budget = match budget {
+                                                Ok(budget) => budget,
+                                                Err(error) => {
+                                                    host.async_instances.close_value(
+                                                        &identity,
+                                                        wasmtime::component::Val::Future(any),
+                                                    )?;
+                                                    return Err(error.into());
+                                                }
+                                            };
                                             let pipe = host
                                                 .async_instances
                                                 .take_byte_future_async(
@@ -802,17 +901,23 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
 }
 
 fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
-    linker.instance("watane:host/host-info@0.2.0")?.func_wrap(
-        "generation",
-        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            let inv = &cx.data().frame().invocation;
-            Ok((if inv.chain.fakes.is_some() {
-                1
-            } else {
-                inv.chain.host.generation
-            },))
-        },
-    )?;
+    linker
+        .instance("watane:host/host-info@0.2.0")?
+        .func_wrap_async(
+            "generation",
+            |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+                let frame = cx.data().frame();
+                let inv = &frame.invocation;
+                let result = frame.ensure_active().map(|_| {
+                    (if inv.chain.fakes.is_some() {
+                        1
+                    } else {
+                        inv.chain.host.generation
+                    },)
+                });
+                Box::new(answer_or_refuse(result, Arc::clone(&frame.refusal)))
+            },
+        )?;
     let mut state = linker.instance("watane:host/state@0.2.0")?;
     state.func_wrap_async(
         "get",
@@ -887,29 +992,48 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         })
     })?;
     let mut caller = linker.instance("watane:host/caller@0.2.0")?;
-    caller.func_wrap("who", |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-        Ok((cx.data().frame().caller.clone(),))
+    caller.func_wrap_async("who", |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+        let frame = cx.data().frame();
+        Box::new(answer_or_refuse(
+            frame.ensure_active().map(|_| (frame.caller.clone(),)),
+            Arc::clone(&frame.refusal),
+        ))
     })?;
-    caller.func_wrap(
+    caller.func_wrap_async(
         "identity",
-        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((cx.data().frame().identity.clone(),)),
-    )?;
-    caller.func_wrap(
-        "connection",
         |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
             let frame = cx.data().frame();
-            Ok((
-                if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
-                    frame.invocation.chain.connection.clone()
-                } else {
-                    None
-                },
+            Box::new(answer_or_refuse(
+                frame.ensure_active().map(|_| (frame.identity.clone(),)),
+                Arc::clone(&frame.refusal),
             ))
         },
     )?;
-    caller.func_wrap(
+    caller.func_wrap_async(
+        "connection",
+        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            let frame = cx.data().frame();
+            let value = frame.ensure_active().map(|_| {
+                (
+                    if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
+                        frame.invocation.chain.connection.clone()
+                    } else {
+                        None
+                    },
+                )
+            });
+            Box::new(answer_or_refuse(value, Arc::clone(&frame.refusal)))
+        },
+    )?;
+    caller.func_wrap_async(
         "request-scope",
-        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(cx.data()),)),
+        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            let frame = cx.data().frame();
+            Box::new(answer_or_refuse(
+                frame.ensure_active().map(|_| (caller_scope(cx.data()),)),
+                Arc::clone(&frame.refusal),
+            ))
+        },
     )?;
     caller.func_wrap(
         "cancelled",

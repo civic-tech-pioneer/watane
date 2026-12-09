@@ -58,6 +58,7 @@ impl ByteStream {
                 cancelled: Box::pin(async move { signal.cancelled().await }),
                 budget,
                 item_charge: None,
+                pending_item: None,
             },
         )
     }
@@ -76,7 +77,14 @@ impl ByteFuture {
         FutureReader::new(store, async move {
             let _on_drop = CancelOnDrop(Some(cancel));
             let value = self.receiver.await.map_err(wasmtime::Error::from)?;
-            let _item_charge = budget.item(value.len())?;
+            let _item_charge = std::future::poll_fn(|cx| {
+                match budget.poll_deliver(value.len(), cx.waker(), || {}) {
+                    Ok(Some(charge)) => Poll::Ready(Ok(charge)),
+                    Ok(None) => Poll::Pending,
+                    Err(error) => Poll::Ready(Err(error)),
+                }
+            })
+            .await?;
             Ok::<Vec<u8>, wasmtime::Error>(value)
         })
     }
@@ -88,6 +96,7 @@ struct ByteProducer {
     cancelled: Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
     budget: limits::PipeBudget,
     item_charge: Option<limits::InboundGuard>,
+    pending_item: Option<Vec<u8>>,
 }
 impl Drop for ByteProducer {
     fn drop(&mut self) {
@@ -110,16 +119,29 @@ impl StreamProducer<super::Ctx> for ByteProducer {
             return Poll::Ready(Ok(StreamResult::Cancelled));
         }
         this.item_charge.take();
-        match this.receiver.poll_recv(cx) {
+        let next = if let Some(item) = this.pending_item.take() {
+            Poll::Ready(Some(item))
+        } else {
+            this.receiver.poll_recv(cx)
+        };
+        match next {
             Poll::Ready(Some(item)) => {
-                match this.budget.item(item.len()) {
-                    Ok(charge) => this.item_charge = Some(charge),
+                let bytes = item.len();
+                let mut item = Some(item);
+                match this
+                    .budget
+                    .poll_deliver(bytes, cx.waker(), || destination.set_buffer(item.take()))
+                {
+                    Ok(Some(charge)) => this.item_charge = Some(charge),
+                    Ok(None) => {
+                        this.pending_item = item;
+                        return Poll::Pending;
+                    }
                     Err(_) => {
                         this.cancel.stop();
                         return Poll::Ready(Ok(StreamResult::Cancelled));
                     }
                 }
-                destination.set_buffer(Some(item));
                 Poll::Ready(Ok(StreamResult::Completed))
             }
             Poll::Ready(None) => Poll::Ready(Ok(StreamResult::Dropped)),

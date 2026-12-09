@@ -652,12 +652,42 @@ impl Transaction {
         timers: &dyn Fn() -> Vec<TimerOp>,
         has_timers: bool,
     ) -> Result<bool, CallError> {
+        self.commit_inner(&|_| timers(), has_timers, None)
+    }
+    pub(crate) fn commit_fenced(
+        self,
+        catalog: &std::sync::Mutex<crate::catalog::Catalog>,
+        fence: &dyn Fn(&crate::catalog::Catalog) -> Result<(), CallError>,
+        timers: &dyn Fn(&crate::catalog::Catalog) -> Vec<TimerOp>,
+        has_timers: bool,
+    ) -> Result<bool, CallError> {
+        self.commit_inner(
+            &|guard| timers(guard.expect("fenced catalog")),
+            has_timers,
+            Some((catalog, fence)),
+        )
+    }
+    fn commit_inner(
+        self,
+        timers: &dyn Fn(Option<&crate::catalog::Catalog>) -> Vec<TimerOp>,
+        has_timers: bool,
+        fence: Option<(
+            &std::sync::Mutex<crate::catalog::Catalog>,
+            &dyn Fn(&crate::catalog::Catalog) -> Result<(), CallError>,
+        )>,
+    ) -> Result<bool, CallError> {
         if self.overlay.is_empty() && !has_timers {
             return Ok(false);
         }
         let mut changed = false;
         let txn = self.db.begin_write().map_err(CallError::internal)?;
-        apply_timer_ops(&txn, &timers())?;
+        let guard = fence
+            .as_ref()
+            .map(|(catalog, _)| catalog.lock().expect("catalog lock poisoned"));
+        if let (Some((_, validate)), Some(guard)) = (fence.as_ref(), guard.as_ref()) {
+            validate(guard)?;
+        }
+        apply_timer_ops(&txn, &timers(guard.as_deref()))?;
         if !self.overlay.is_empty() {
             let name = format!("s/{}", self.id);
             let mut table = txn
