@@ -973,7 +973,7 @@ and handle tables are not charged to the memory limit (`spec/design/A1.md`,
 handle-table row). A host import that would give the guest a handle past it
 (a future, a stream, a resource) is refused with `limit`/`handles`, as 6.7
 says (a WIT error value where the import has one; else the task is
-cancelled, 6.7 rule 2). A handle that the guest itself makes past it traps, and the trap
+cancelled, 6.7 rules 2 and 3). A handle that the guest itself makes past it traps, and the trap
 rule applies (6.6 step 8). `inbound` is the allowance of one caller mod into one
 callee mod: at most 1 000 tasks, 1 000 handles and 16 MiB of argument and pipe-item
 bytes in flight. Each callee also takes at most 5 000 inbound handles and 32 MiB inbound

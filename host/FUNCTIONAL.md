@@ -65,7 +65,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-29** The host shall give each installed mod a local name that is unique in that home and follows the grammar of `TECHNICAL.md` 3.2. Traces: F-AGENT-3.
 - **HOST-F-30** The host shall link an import or a subscription only to an installed mod of the WIT package and the publisher that `deps.json` pins, at a compatible version. Traces: F-RUN-5, F-RUN-6.
 - **HOST-F-31** When a mod calls an import that is not linked or not granted, the host shall fail that call with "not granted" and still run the mod for its other calls. Traces: F-RUN-2, F-RUN-5.
-  > 0.2.0: built in A3; until then the code fails the call. The host shall cancel the task that made the call, fail it with `not_granted`, and go on with the mod's other calls (6.7, rule 2).
+  > 0.2.0: built in A3; until then the code fails the call. The host shall cancel the task that made the call, fail it with `not_granted`, and go on with the mod's other calls (6.7, rules 2 and 3).
 - **HOST-F-32** When a call that emitted events succeeds, the host shall deliver each event as one call into each granted subscriber, in the order of emission. The emitter shall not learn its subscribers. Traces: F-RUN-6.
 - **HOST-F-33** If an event chain reaches 8 hops, then the host shall drop the event and log it. Traces: F-RUN-3, F-RUN-6.
 - **HOST-F-34** Where a mod has a network grant, the host shall allow its outgoing HTTPS requests only to the hosts that the grant names. Traces: F-RUN-7.
