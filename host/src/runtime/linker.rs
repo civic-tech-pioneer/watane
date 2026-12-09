@@ -199,10 +199,33 @@ pub(super) fn linker(
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     }
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
-    // The synchronous WASI poll implementation waits inside the host, where an
-    // epoch interrupt cannot run. Shadow only its blocking operations so the
-    // person's disable/remove action can wake that store without a clock.
-    if !async_model {
+    // A WASI poll can wait inside the host, where an epoch interrupt cannot
+    // run. Shadow its blocking operations so disable/remove wakes the store.
+    if async_model {
+        linker.allow_shadowing(true);
+        let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
+        poll.func_wrap_async("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
+            Box::new(async move {
+                let interrupt = Arc::clone(&cx.data().interrupt);
+                let ready = tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }?;
+                Ok((ready,))
+            })
+        })?;
+        poll.func_wrap_async("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
+            Box::new(async move {
+                let interrupt = Arc::clone(&cx.data().interrupt);
+                tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }?;
+                Ok(())
+            })
+        })?;
+        linker.allow_shadowing(false);
+    } else {
         linker.allow_shadowing(true);
         let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
         poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {

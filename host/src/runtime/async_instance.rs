@@ -172,7 +172,7 @@ impl StreamProducer<super::Ctx> for ByteProducer {
     ) -> Poll<wasmtime::Result<StreamResult>> {
         let this = self.get_mut();
         if this.cancel.load() || this.cancelled.as_mut().poll(cx).is_ready() {
-            return Poll::Ready(Ok(StreamResult::Cancelled));
+            return Poll::Ready(Ok(StreamResult::Dropped));
         }
         this.item_charge.take();
         let next = if let Some(item) = this.pending_item.take() {
@@ -195,7 +195,7 @@ impl StreamProducer<super::Ctx> for ByteProducer {
                     }
                     Err(_) => {
                         this.cancel.stop();
-                        return Poll::Ready(Ok(StreamResult::Cancelled));
+                        return Poll::Ready(Ok(StreamResult::Dropped));
                     }
                 }
                 Poll::Ready(Ok(StreamResult::Completed))

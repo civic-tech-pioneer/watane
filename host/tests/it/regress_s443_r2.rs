@@ -17,7 +17,12 @@ async fn serve_async_page() -> Served {
         .build()
         .unwrap();
     let origin = format!("http://async-page.localhost:{}", served.port);
-    Served { _env: env, served, client, origin }
+    Served {
+        _env: env,
+        served,
+        client,
+        origin,
+    }
 }
 
 fn page_call_grant(w: &Served) -> Grant {
@@ -63,12 +68,18 @@ async fn regress_s443_link_withdrawal_does_not_trap_the_page_instance() {
     .await
     .expect("api.wait never started");
     w.host()
-        .revoke(&LocalName::parse("async-page").unwrap(), &page_call_grant(&w))
+        .revoke(
+            &LocalName::parse("async-page").unwrap(),
+            &page_call_grant(&w),
+        )
         .unwrap();
     until_end(&mut page, &stream).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     let early = tokio::time::timeout(Duration::from_millis(200), waiter.next()).await;
-    assert!(early.is_err(), "the unrelated waiting api.wait ended at the withdrawal: {early:?}");
+    assert!(
+        early.is_err(),
+        "the unrelated waiting api.wait ended at the withdrawal: {early:?}"
+    );
     assert_eq!(
         w.call("api.active-count", json!(null), None).await["value"],
         json!(1),
@@ -95,7 +106,12 @@ async fn regress_s443_stream_item_past_inbound_does_not_trap_the_page_instance()
         .build()
         .unwrap();
     let origin = format!("http://async-page.localhost:{}", served.port);
-    let w = Served { _env: Env { dir, host }, served, client, origin };
+    let w = Served {
+        _env: Env { dir, host },
+        served,
+        client,
+        origin,
+    };
     let mut waiter = Channel::open(&w).await;
     waiter.send_call("api.wait", json!(null)).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
@@ -108,7 +124,10 @@ async fn regress_s443_stream_item_past_inbound_does_not_trap_the_page_instance()
         }
     }
     let early = tokio::time::timeout(Duration::from_millis(300), waiter.next()).await;
-    assert!(early.is_err(), "api.wait ended when a stream item crossed the inbound allowance: {early:?}");
+    assert!(
+        early.is_err(),
+        "api.wait ended when a stream item crossed the inbound allowance: {early:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -125,7 +144,10 @@ async fn regress_s443_closing_one_page_keeps_another_pages_call() {
     drop(first); // the person closes the first page window
     tokio::time::sleep(Duration::from_millis(800)).await;
     let early = tokio::time::timeout(Duration::from_millis(200), second.next()).await;
-    assert!(early.is_err(), "the second page's api.wait ended when the first page closed: {early:?}");
+    assert!(
+        early.is_err(),
+        "the second page's api.wait ended when the first page closed: {early:?}"
+    );
 }
 
 #[tokio::test]
