@@ -179,15 +179,17 @@ if (process.argv[2] === 's404') {
   await nodes['#approve'].click();
   assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,withheld:[{local:'reader',key:'followed-read'}],choice:null}});
 } else if (process.argv[2] === 's445_scope_controls') {
-  const scope = 'jev.key\n*\t\u202eoverridden\u2066hidden\u2069\u200f';
-  const shown = 'jev.key\\u000A*\\u0009\\u202Eoverridden\\u2066hidden\\u2069\\u200F';
-  const grant = {kind:'call',key:'call mods:jev/judge',new:true,text:'Call judge',request_scope:scope,approved_request_scope:scope};
+  const scope = 'jev.key\n*\t\\u000A\u0085\u2028\uFEFF\u202eoverridden\u2066hidden\u2069\u200f';
+  const shown = 'jev.key\\u000A*\\u0009\\\\u000A\\u0085\\u2028\\uFEFF\\u202Eoverridden\\u2066hidden\\u2069\\u200F';
+  const approved = 'old\t\\u202E\u0085';
+  const approvedShown = 'old\\u0009\\\\u202E\\u0085';
+  const grant = {kind:'call',key:'call mods:jev/judge',new:true,text:'Call judge',request_scope:scope,approved_request_scope:approved};
   await load({kind:'install',mods:[{name:'Caller',version:'1.0.0',local:'caller',publisher:null,uses:[],grants:[grant]}]});
-  assert.equal(all(main).find(n => n.tagName === 'pre').textContent, shown);
+  assert.deepEqual(all(main).filter(n => n.tagName === 'pre').map(n => n.textContent), [shown, approvedShown]);
   assert.notEqual(words.visibleScope('jev.key\\u000A*'), words.visibleScope('jev.key\n*'));
   await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
     target:{name:'Caller',version:'1.0.0',publisher:null},users:[],grant});
-  assert.equal(all(main).find(n => n.tagName === 'pre').textContent, shown);
+  assert.deepEqual(all(main).filter(n => n.tagName === 'pre').map(n => n.textContent), [shown, approvedShown]);
 } else if (process.argv[2] === 's431_env_scope') {
   const scope = 'POST https://api.jev.ai/v1/judge\ncredential: jev.key <script>alert(1)</script>';
   const env = {kind:'env',key:'env WATANE_VAULT_',new:true,text:'Read variables. Also granted to Other Vault.',env_names:['WATANE_VAULT_JEV_KEY']};
