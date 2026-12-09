@@ -78,14 +78,16 @@ What `pkg` does, free of implementation. `TECHNICAL.md` says how. Ids in
   Traces: F-INST-7, J4.
 - **PKG-F-25** (step 5) pkg shall read and keep the origin of a derived mod, and carry it in the release body.
   Traces: F-BUILD-1, F-BUILD-4, J5.
-- **PKG-F-26** (step 9) pkg shall tell each function of an interface that a mod imports from its own package as an event (no result) or a collect (a `list` result), and refuse any other result, naming the function.
+- **PKG-F-26** (step 9) pkg shall tell each function of an interface that a mod imports from its own package as an event (no result) or a collect (a `list` result), and refuse any other result, naming the function. From `watane:host@0.2.0`, pkg shall also refuse an outlet function that is async or whose types carry a future, stream or resource, naming the function (built in R).
   Traces: F-RUN-6, F-RUN-9, J9.
 - **PKG-F-27** pkg shall read whether a mod with a page proposes itself as the main mod, and refuse the proposal from a mod with no page.
   Traces: F-APP-7, J10.
 - **PKG-F-28** (step 10) pkg shall give a mod whose world imports the management interface of the host the grant to manage mods, and carry that grant in the release body like any other.
   Traces: F-RUN-7, F-INST-9, J10.
-- **PKG-F-29** (step 11) pkg shall give a mod whose world imports an agent-layer interface of the host its own grant, or none, as the table of `TECHNICAL.md` 4.5 says: importing the unchecked Claude Code start gives the grant to start Claude Code, importing the one with shell and web gives the grant to start Claude Code with shell and web, and the other agent-layer interfaces give none. pkg shall allow a mod to export the three host-only interfaces for streams and timers and no other host interface, and shall carry the two Claude Code grants in the release body like any other grant.
+- **PKG-F-29** (step 11) pkg shall give a mod whose world imports an agent-layer interface of the host its own grant, or none, as the table of `TECHNICAL.md` 4.5 says: importing the unchecked Claude Code start gives the grant to start Claude Code, importing the one with shell and web gives the grant to start Claude Code with shell and web, and the other agent-layer interfaces give none. pkg shall allow a mod to export the host-only interface for timers (and, until A4, the two for streams) and no other host interface, shall give a mod that imports `wasi:http@0.3` or the accounts interface the network grant for each host of `mod.toml`, none for the sessions and toolsets that the host owns, and shall carry the two Claude Code grants in the release body like any other grant.
   Traces: F-RUN-7, F-INST-1, F-INST-9, F-AGENT-5, F-AGENT-7.
+- **PKG-F-31** (async-first, built in R) From the release R, pkg shall accept only the host interfaces of `watane:host@0.2.0` and refuse a mod that names another version, saying which version to build against. pkg shall refuse a logic part whose exports come from more than one instance, and a future or stream of a linked or page-callable function that carries a payload other than `u8`, `list<u8>` or a type of watane's own packages, naming the function.
+  Traces: F-RUN-2, F-RUN-3, F-MAKE-2.
 
 - **PKG-F-30** pkg shall read a maker's optional mark only for a grant the mod requests, preserve it in a published release and verify that the release and package agree. A release without marks means all grants are required for consent wording.
   Traces: F-INST-16.
@@ -137,3 +139,8 @@ Each scenario is one test. The expected values come from this file or from
 | A36 | an unmarked mod | its release is encoded | v1 bytes remain the section 7.3 golden | PKG-F-30 |
 | A37 | a call grant marked optional before `add_provider`, publish-with-providers and a provider version bump | each changed folder is read and published | the mark still names the grant; the release has v2 marks | PKG-F-30 |
 | A38 | duplicate or unknown mark keys; a release with a different mark set from its package | each is checked | the folder is refused with `mod-toml`, or release `Mismatch` names `optional_grants` | PKG-F-30 |
+| A39 | a world that imports `watane:host/state@0.1.0`, read from the release R on | it is read | refused with rule `wit`, saying to build against `watane:host@0.2.0` (before R it is accepted) | PKG-F-31 |
+| A40 | a component whose exports come from two instances | `check_component` runs | refused with rule `component`, saying to build one component | PKG-F-31 |
+| A41 | an outlet function `ask: async func() -> list<string>`, one `watch: func() -> stream<u8>`, and a subscription function with a resource in its types | each is read | each refused (outlets with rule `import`, the subscription with rule `export`), naming the function | PKG-F-26, PKG-F-31 |
+| A42 | an exported function returning `stream<u8>`, one returning `future<list<u8>>`, one returning `stream<record { a: u32 }>` | each is read | the first two pass; the third is refused with rule `export`, naming the function | PKG-F-31 |
+| A43 | a world that imports `wasi:http@0.3` and `mod.toml` with hosts `a.example` and `b.example` | it is read | grants include `http a.example` and `http b.example`; with no hosts it is refused with rule `http` | PKG-F-29 |
