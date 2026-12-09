@@ -110,6 +110,12 @@ impl exports::mods::async_page::api::Guest for Page {
                 if matches!(watane::host::state::commit(), Err(watane::host::state::StateError::Refused(watane::host::refusal::Code::Cancelled))) {
                     AFTER_REFUSAL.fetch_add(2, Ordering::Relaxed);
                 }
+                if matches!(watane::host::caller::identity(), Err(watane::host::refusal::Code::Cancelled)) {
+                    AFTER_REFUSAL.fetch_add(4, Ordering::Relaxed);
+                }
+                if matches!(watane::host::timers::firing_origin(), Err(watane::host::refusal::Code::Cancelled)) {
+                    AFTER_REFUSAL.fetch_add(8, Ordering::Relaxed);
+                }
             }
             other => panic!("expected a real state-size WIT refusal: {other:?}"),
         }
