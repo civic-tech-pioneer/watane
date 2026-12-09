@@ -266,35 +266,48 @@ rule `wit`. Type items are allowed and ignored.
 
 | World item | Interface | Meaning | Grant |
 |---|---|---|---|
-| import | `watane:host/state@0.1.0` | private storage | `Storage` |
-| import | `watane:host/caller@0.1.0` | the caller (`identity`, step 11, host 19) | none |
-| import | `watane:host/picked-folder@0.1.0` (P16) | checked operations below a host-made root; no path in mod.toml | `PickedFolder` |
-| import | `watane:host/followed-keys@0.1.0` (P16) | followed public keys, optional bases and compromised flags | `FollowedKeys` |
-| import | `watane:host/followed-read@0.1.0` (P21) | bounded GET beneath an explicitly followed base; no `[http] hosts` | `FollowedRead` |
-| import | `watane:host/env@0.1.0` (P22) | read names and values under `[env] prefix`, after host-owned exclusions (host 6.15) | `Env { prefix }` |
-| import | `watane:host/identity-sign@0.1.0` (P17) | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
-| import | `watane:host/manage@0.1.0` (step 10) | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
-| import | `watane:host/streams@0.1.0` (step 11) | open, push, close, cancel, hand off and resume a stream (host 19.2) | none |
-| import | `watane:host/claude-types@0.1.0` (step 11) | the types shared by the Claude Code interfaces (host 19.3, 19.8) | none |
-| import | `watane:host/claude-code@0.1.0` (step 11) | start Claude Code, unchecked (host 19.3) | `ClaudeCode` |
-| import | `watane:host/claude-code-shell@0.1.0` (step 11) | start Claude Code with shell and web, unchecked (host 19.3) | `ClaudeCodeShell` |
-| import | `watane:host/claude-session@0.1.0` (step 11) | say, answer, interrupt and compact on the stream a mod consumes (host 19.3) | none |
-| import | `watane:host/https-stream@0.1.0` (step 11) | an HTTPS request as a stream (host 19.4); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
-| import | `watane:host/agent-tools@0.1.0` (step 11) | open, describe, call and close toolsets (host 19.5) | none |
-| import | `watane:host/timers@0.1.0` (step 11) | per-mod timers (host 19.6) | none |
-| import | `watane:host/host-info@0.1.0` (step 11) | the host's start number (host 19.1) | none |
-| import | `watane:host/agent-access@0.1.0` (S172) | ask the participant about the kernel's profiles (host 19.1); only `mods:agent` may import it, all other slugs get rule `import` | none |
+| import | `watane:host/state@0.2.0` | private storage | `Storage` |
+| import | `watane:host/caller@0.2.0` | the caller (`identity`, step 11, host 19) | none |
+| import | `watane:host/picked-folder@0.2.0` (P16) | checked operations below a host-made root; no path in mod.toml | `PickedFolder` |
+| import | `watane:host/followed-keys@0.2.0` (P16) | followed public keys, optional bases and compromised flags | `FollowedKeys` |
+| import | `watane:host/followed-read@0.2.0` (P21) | bounded GET beneath an explicitly followed base; no `[http] hosts` | `FollowedRead` |
+| import | `watane:host/env@0.2.0` (P22) | read names and values under `[env] prefix`, after host-owned exclusions (host 6.15) | `Env { prefix }` |
+| import | `watane:host/identity-sign@0.2.0` (P17) | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
+| import | `watane:host/manage@0.2.0` (step 10) | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
+| import | `watane:host/streams@0.1.0` (step 11) | 0.1.0, removed in A4 (S434 1.1): open, push, close, cancel, hand off and resume a stream (host 19.2) | none |
+| import | `watane:host/claude-types@0.2.0` (step 11) | the types shared by the Claude Code interfaces (host 19.3, 19.8) | none |
+| import | `watane:host/claude-code@0.2.0` (step 11) | start Claude Code, unchecked (host 19.3) | `ClaudeCode` |
+| import | `watane:host/claude-code-shell@0.2.0` (step 11) | start Claude Code with shell and web, unchecked (host 19.3) | `ClaudeCodeShell` |
+| import | `watane:host/claude-session@0.2.0` (step 11) | say, answer, interrupt and compact on the stream a mod consumes (host 19.3) | none |
+| import | `watane:host/https-stream@0.1.0` (step 11) | 0.1.0, removed in A4 (S434 1.1): an HTTPS request as a stream (host 19.4); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
+| import | `watane:host/accounts@0.2.0` (S434 1.3) | send a request with an account that the host holds, as `sending`: `progress` and a `future` of the response (host 19.4); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
+| import | `watane:host/agent-tools@0.2.0` (step 11) | open, describe, call and close toolsets (host 19.5) | none |
+| import | `watane:host/timers@0.2.0` (step 11) | per-mod timers (host 19.6) | none |
+| import | `watane:host/host-info@0.2.0` (step 11) | the host's start number (host 19.1) | none |
+| import | `watane:host/agent-access@0.2.0` (S172) | ask the participant about the kernel's profiles (host 19.1); only `mods:agent` may import it, all other slugs get rule `import` | none |
 | import | other `watane:*` | — | rule `import` |
 | import | `wasi:{cli,clocks,filesystem,io,random,sockets}/*@0.2.x` | base WASI, linked to nothing | none |
 | import | `wasi:http/*@0.2.x` | not built; refused at `Mod::read` | rule `import` |
+| import | `wasi:http/*@0.3.x` (S434 1.3) | an HTTP client; the host links `send` with its checks, to the exact hosts of the grants only (spec 6, Network grant); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
 | import | other `wasi:*` | — | rule `import` |
 | import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; below) | none |
 | import | `mods:<other slug>/*` | a call (`World::calls`) | `Call { interface, provider }` |
 | import | any other namespace | — | rule `import` |
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
-| export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0`, `watane:host/timer-sink@0.1.0` (step 11) | the host calls the mod with the items, the producer signals and the fired timers of host 19.2 and 19.6; host-only: no other mod calls them | none |
+| export | `watane:host/timer-sink@0.2.0` (step 11) | the host calls the mod with the fired timers of host 19.6; `fired` is an `async func`; host-only: no other mod calls it | none |
+| export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0` (step 11) | 0.1.0, removed in A4 (S434 1.1): the host calls the mod with the items and the producer signals of host 19.2; host-only | none |
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
+
+> 0.2.0: built in R (the version) and A4 (the rows of `accounts`, `wasi:http@0.3` and the
+> removals); until then the code classifies the `@0.1.0` rows above, refuses `wasi:http`, and
+> refuses a component that uses async at load, as `invalid_mod` (A0, host 6.1).
+
+In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and
+`agent-tools` that the host owns; they give no grant, because the host records the owner of each
+and checks it at each method (S434 1.3). `identity-sign.sign` and `timer-sink.fired` are
+`async func`s of interfaces already allowed, so they change no row. A resource that the mod
+itself defines is refused where it would cross a link (4.7, payload rule).
 
 **The agent layer** (step 11; agentic-harness TECHNICAL 2.1, 4.2). The
 rows marked step 11 list every import and export of the Interface list of
@@ -329,7 +342,9 @@ function of an own interface that the world imports returns nothing (an
 event) or a list (a collect)`. `World::collects` lists the outlets that
 hold at least one collect; it is a subset of `World::events`. A
 subscription to an outlet takes its collects with its events: the
-subscriber exports the whole interface, so it answers both.
+subscriber exports the whole interface, so it answers both. From 0.2.0 each outlet function and
+each subscribed function is sync, and its types carry no `future`, `stream` or resource (4.7,
+rule C10).
 
 `provider` = `Provider { slug: <other slug>, publisher: deps.json value }`.
 `Mod::grants()` returns the grants sorted by `Ord` (5.1), without
@@ -366,13 +381,49 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `limit` | the file | a `.wit` file over 1 MiB, all `.wit` files over 4 MiB, nesting over 32; more than 32 exports, events, calls or subscriptions |
 | `mod-toml` | `mod.toml` | missing, over 16 KiB, not UTF-8 TOML, an unknown key, a missing key, a bad value |
 | `deps-json` | `deps.json` | over 64 KiB, not a JSON object, more than 32 members, a bad key or value |
-| `wit` | the `.wit` file, or `wit/world.wit` | `wit/world.wit` missing; a parse or resolve error; a package line other than `mods:<slug>@<version>`; not exactly one world in the main package; a package without a version; one package name at two versions; a package whose namespace is not `mods`, `wasi` or `watane`; a `watane` package other than `watane:host@0.1.0`; a `mods:<slug>` dependency that is not in `wit/deps/<slug>/`; a world function or a plain-named interface |
+| `wit` | the `.wit` file, or `wit/world.wit` | `wit/world.wit` missing; a parse or resolve error; a package line other than `mods:<slug>@<version>`; not exactly one world in the main package; a package without a version; one package name at two versions; a package whose namespace is not `mods`, `wasi` or `watane`; a `watane` package other than `watane:host` at the accepted version (below); a `mods:<slug>` dependency that is not in `wit/deps/<slug>/`; a world function or a plain-named interface |
 | `import` | `wit/world.wit` | an import that 4.5 refuses |
 | `export` | `wit/world.wit` | an export that 4.5 refuses |
 | `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses; a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
-| `http` | `mod.toml` | `watane:host/https-stream` imported with no `[http] hosts`, or hosts listed without that import |
+| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts` (or, until A4, `watane:host/https-stream`) imported with no `[http] hosts`, or hosts listed without such an import |
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
+
+**Accepted versions of `watane:host` (C1).** From release R, `Mod::read` accepts only
+`watane:host@0.2.0`. A mod whose `wit/deps/` or imports name `watane:host@0.1.0` is rule `wit`,
+message `watane:host@0.1.0 is not accepted; build against watane:host@0.2.0`. A mod that names
+any other version is rule `wit`, message `watane:host@<v> is not accepted; the version is
+0.2.0`.
+> 0.2.0: built in R; until then the code accepts only `watane:host@0.1.0`, and the host refuses
+> a component that uses component-model async (an async export, a future or a stream) as
+> `invalid_mod` at load (A0, host 6.1, #513).
+
+**One instance (S434 2.2).** The host starts one instance for each mod, so `check_component`
+(4.9) refuses a component whose exports come from more than one instance, rule `component`,
+message `logic.wasm exports come from more than one instance; build one component with
+wit-bindgen`.
+> 0.2.0: built in R; until then `check_component` compares the export names only.
+
+**Sync outlet and subscription functions (C10).** A function of an outlet (an event or a
+collect, 4.5), and a function of an interface that the mod exports as a subscription, must be
+sync, and its parameter and result types must contain no `future`, `stream` or resource. A
+function of an outlet that breaks this is rule `import`; one of a subscription is rule `export`.
+The message is `<interface>.<function>: an event, a collect or a subscription is a sync
+function with no future, stream or resource`.
+> 0.2.0: built in R; until then the host refuses every async function, future and stream at
+> load (A0, host 6.1).
+
+**Payloads across a link (S434, "The model", item 1).** A future or a stream in a function of a
+linked interface, or of an interface a page may call, has the payload `u8` (a stream), `list<u8>`
+(a future), or a type of `watane:host@0.2.0` or `watane:workflow@0.1.0`. Any other payload type
+is refused at `Mod::read`: rule `import` for an interface that the mod imports from another
+mod or its own outlet, rule `export` for an interface that it exports; the host reports it as
+`invalid_mod`. The message is `<interface>.<function>: a future or stream that crosses a link
+carries u8, list<u8> or a type of watane's own packages`. The rule applies at any depth of
+a record, tuple, `result`, `option` or list. Inside the world of one mod, a type is not checked.
+A resource that the mod itself defines, in a function of a linked interface or a page-callable
+function, is refused as today. A resource of `watane:host` is not.
+> 0.2.0: built in R; until then the host refuses every future and stream at load (A0, host 6.1).
 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly

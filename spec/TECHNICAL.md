@@ -8,6 +8,8 @@ subsystem is in its own `TECHNICAL.md`, and only there.
 
 - **TC-1** All trusted code is Rust.
 - **TC-2** A logic part is a WebAssembly component (WASI 0.2), run by Wasmtime.
+  > 0.2.0: built in A3; until then the code runs WASI 0.2 components. From `watane:host@0.2.0`
+  > a logic part is built for `wasm32-wasip3` and may use WASI 0.3 (`spec/design/A1.md`).
 - **TC-3** A page is plain web content (HTML, CSS, JavaScript) on an origin of its own.
 - **TC-4** The contract of a mod is WIT: its exports, its imports and its events.
 - **TC-5** The app is Tauri 2. The host also runs with no app.
@@ -17,7 +19,15 @@ subsystem is in its own `TECHNICAL.md`, and only there.
   `future` and `stream` where the WASI version in use has them), and watane should add a mechanism
   of its own only where those forms cannot carry what a requirement needs, naming that requirement:
   a mechanism of its own is code that only watane maintains and that every maker learns beside the
-  standard one.
+  standard one. Under `watane:host@0.2.0` watane keeps three, each with its requirement:
+  linking across mods, which carries a future or a stream from the store of one mod to that of
+  another (V5, each mod in its own store); fences, which end a link, a host resource or a
+  suspended host operation when the grant, consent, link, install or enable state it depends on
+  is withdrawn (V5, withdrawal; HOST-F-68); and durable wake-up, the `timers` kept in host state
+  with their origin client (F-RUN-16, the origin-client rule). They are specified in section 4
+  and in `host/TECHNICAL.md` 6 and 19; `spec/design/S434.md` ("The model") gives the reasons.
+  Everything else of the old host streams and requests moved into a mod, into the library of
+  F-RUN-16, or was removed (O-2, section 11).
 
 ## 2. Subsystems
 
@@ -80,6 +90,10 @@ Rules:
   A dependency on a sibling is a path dependency
   (`{ path = "../pkg" }`).
   One version of Wasmtime (48.0.11) and of each wasm-tools crate is in the build.
+  > 0.2.0: built in A3; until then the pin is 48.0.11. The target is wasmtime `=51.0.1` with the
+  > features `component-model-async` and `task-group-hook`, and `wasi:http@0.3` through
+  > wasmtime-wasi's `p3` module, which is experimental: watane follows wasmtime's advisories and
+  > moves to each release that fixes one (S434 H1, answer (a); `spec/design/A1.md`).
 
 ## 3. The mod
 
@@ -123,6 +137,10 @@ imports and exports. There is no second list.
 | import `watane:host/https-stream` (step 11) | none: it reaches only the hosts of the mod's `Http` grants (W38) |
 | import `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers`; export `stream-sink`, `stream-producer`, `timer-sink` (step 11) | none (W38) |
 
+> 0.2.0: built in A4; until then the code grants as the rows above say. In `watane:host@0.2.0`
+> the `Http` grant is an import of `wasi:http@0.3` (`send`) with hosts in `mod.toml`, and
+> `https-stream`, `streams`, `stream-sink` and `stream-producer` are removed (section 4).
+
 **Events and collects.** A function of an interface that a mod imports from
 its own package is an **event** when it has no result, and a **collect**
 when its result is `list<T>` (step 9). Any other result is refused. One
@@ -160,12 +178,13 @@ the mod, so that kept data comes back when the mod is installed again.
 A logic part reaches the host only through `watane:host`:
 
 ```wit
-package watane:host@0.1.0;
+package watane:host@0.2.0;
 
 interface state {             // private storage of this mod
   get: func(key: string) -> option<list<u8>>;
   put: func(key: string, value: list<u8>);
   delete: func(key: string);
+  commit: func() -> result<_, state-error>;  // commits what the call wrote so far; `conflict` (S434 2.3)
 }
 interface caller {            // "page", "agent:<handle>" or "mod:<local name>"
   who: func() -> string;
@@ -179,26 +198,77 @@ interface env {              // P22: host 6.15
 interface picked-folder { ... } // P16: signature and confinement in host 6.13
 interface followed-keys { ... } // P16: signature in host 6.11
 interface followed-read { ... } // P21: signature and checks in host 6.14
-interface identity-sign { ... } // P17: signature in host 6.12
+interface identity-sign { ... } // P17: signature in host 6.12; `sign` is an async func
 interface manage { ... }      // step 10 (W35): reads, reductions, requests; host 6.4, 6.10
-// step 11 (W38): streams, claude-types, claude-code, claude-code-shell, claude-session,
-// https-stream, agent-tools, timers; exports stream-sink, stream-producer, timer-sink
+// step 11 (W38), in 0.2.0 (S434 1.3; signatures in host 19.1):
+//   timers, export timer-sink (`fired` is an async func);
+//   claude-code, claude-code-shell, claude-session, claude-types: one `start` per grant that
+//     returns `starting { progress: stream<progress>, session: future<result<session, start-error>> }`;
+//     `session` is a resource (events, say, answer, interrupt, compact);
+//   agent-tools: `open` returns a `future` of a `toolset` resource (describe, async call);
+//   agent-access: `ask` is an async func that returns a stream;
+//   accounts: `send(account, request)` returns `sending`: `progress` and a `future` of the response;
+//   wasi:http@0.3 `send` to the exact hosts of the mod's `Http` grants.
+// removed: streams, https-stream, stream-sink, stream-producer.
 ```
 
-**Agent layer (step 11).** The interfaces `streams`, `claude-types`,
-`claude-code`, `claude-code-shell`, `claude-session`, `https-stream`,
-`agent-tools` and `timers`, all `watane:host/<name>@0.1.0`, join the
-imports above, with the host-only exports `stream-sink`, `stream-producer`
-and `timer-sink`. Their WIT, the streams, the launch of `claude`, the
-accounts, the tools, the requests, the consents and the errors are in
-`host/TECHNICAL.md` 19.
+> 0.2.0: built in A3 (`state.commit`, `timer-sink.fired`, `identity-sign.sign`) and A4 (the
+> agent surface, `wasi:http@0.3`, the removals); the whole contract is accepted from release R.
+> Until then the code serves `package watane:host@0.1.0`: `state` has no `commit`, `timers`
+> has a sync `fired`, and the streams and `https-stream` below are the code's own.
 
-- A mod is a reactor: each call runs in a new instance and ends.
-- The writes of a call commit only when the call succeeds. In a nested
-  call, the writes of each mod commit when its own call succeeds.
+**Agent layer (step 11).** The interfaces `claude-types`, `claude-code`,
+`claude-code-shell`, `claude-session`, `agent-tools`, `agent-access`, `accounts` and
+`timers`, all `watane:host/<name>@0.2.0`, join the imports above, with the host-only
+export `timer-sink`. Sessions and toolsets are host resources; the host records the
+owner of each and checks it at each method (S434 1.3). A mod reaches a granted host
+with `wasi:http@0.3` `send`, and an account-bound request with `accounts.send`. Their
+WIT, the launch of `claude`, the accounts, the tools, the requests, the consents and
+the errors are in `host/TECHNICAL.md` 19.
+
+> 0.1.0, removed in A4 (S434 1.1): the interfaces `streams` and `https-stream`, and the host-only
+> exports `stream-sink` and `stream-producer`, all `watane:host/<name>@0.1.0`. Host streams
+> (host 19.2), the chain rule of host 19.6 and `https-stream` (host 19.4) keep their text and
+> headings, because the code and its `//!` lines cite them.
+
+**One instance for each mod (C2).**
+
+- A mod is a reactor with one long-lived instance. The host starts it at the first call or
+  timer firing of the mod, and ends it at disable, update, removal or a trap. It may end an
+  instance that has no task and no handle, to free memory. Each call, nested call, event delivery
+  and timer firing is a task in that instance. One thread drives each running instance, so a
+  mod that spins does not stall another mod. The host finds the root task of a host call through
+  wasmtime's task-group hook, and keys the caller, the origin client and the transaction by it.
+  Memory is limited for each mod instance (section 6, Sandbox).
+  > 0.2.0: built in A3; until then each call runs in a new instance and ends.
+- Each call keeps a transaction of its own, owned by its root task. The writes of a call commit
+  when it returns its value: the host receives the value, commits, and only then passes the
+  value on. If the commit fails with `conflict`, the caller gets that error instead of the
+  value. In a nested call, the writes of each mod commit when its own call returns. A trap
+  drops the transaction. An async export may go on working after it returns: its later writes
+  go to a new transaction that commits only at `state.commit`. What is uncommitted when the
+  task or the instance ends is dropped. `state.commit` commits what the call wrote so far, with
+  its timers, and starts a new transaction.
+  `state-error::conflict` means that another call committed a key that this transaction read
+  and then wrote. Nothing is written; the call can read again and retry. A blind write wins
+  last.
+  > 0.2.0: built in A3; until then the writes of a call commit only when the call succeeds, and
+  > the timers of a nested call wait for the outer chain.
+- A sync export holds the instance, also while it waits in an async import. The host also
+  starts a call to a sync export only when no other sync call of the mod is between its start
+  and its commit, so that a load, a nested call and a save stay in one call; while one is, the
+  commit of any other call of the mod waits (the sync-export gate, S434 2.2). pkg accepts only a
+  component whose exports all come from one instance (pkg 4.7).
+  > 0.2.0: built in A3 (the gate) and R (pkg's refusal); until then each call has its own
+  > instance, so the code needs neither, and pkg refuses async (A0).
+- An outside effect happens when the call makes it: an awaited request reaches its target when
+  the call returns from it. A nested call that is rolled back does not take its effect back.
+  A maker who needs an effect once gives it a key that the receiver deduplicates, or makes the
+  workflow durable (section 9, F-RUN-16).
+  > 0.2.0: built in A4; until then the requests of host 19.6 apply after the chain commits.
 - An event is a call to an interface of the mod's own package. The host
-  queues it and, after the call succeeds, delivers it as one call into each
-  granted subscriber.
+  queues it and, after the commit of the call (at its return or at `state.commit`), delivers it
+  as one task in each granted subscriber, in commit order.
 - A collect (step 9) runs inside the call that makes it. The host invokes
   the same function in each granted subscriber, in local-name order, as a
   nested call, and returns the concatenation of their lists. A subscriber
@@ -207,6 +277,25 @@ accounts, the tools, the requests, the consents and the errors are in
   subscribers. A collect link is an edge from the collector to the
   subscriber, so a subscriber of a collect cannot also call its collector
   (no cycles, as for calls).
+- A subscription function and a collect function are sync, and their types carry no `future`,
+  `stream` or resource (C10): one value is copied to many subscribers. pkg refuses a function
+  that is async or carries one (pkg 4.7).
+  > 0.2.0: built in R; until then pkg refuses every async function (A0).
+- A future or stream that crosses a link or reaches a page carries `u8` (a stream), `list<u8>`
+  (a future), or a type of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`),
+  which the host compiles. wasmtime has no reader for a payload type known only at run time, so
+  a pipe for such a type is not available (`spec/design/A1.md`). pkg refuses any other
+  payload type in a linked interface or a page-callable function at `Mod::read`, as
+  `invalid_mod` (pkg 4.7). Inside one mod any payload is fine. Host-defined resources (`session`,
+  `toolset`) move between stores; a resource that a mod defines never crosses a link. A pipe
+  holds at most one item in flight. Widening the rule later, when a generic reader exists,
+  changes no mod.
+  > 0.2.0: built in A3 (the pipe) and R (the refusal); until then the code has no pipe, and
+  > pkg refuses async (A0).
+- A caller's call that ends cancels the callee's work: the host closes the futures and streams it
+  holds for that call, and marks the callee task cancelled (host 6.6). A callee that runs pure
+  Wasm with no host import keeps its thread until it returns or its instance ends.
+  > 0.2.0: built in A3; until then a call runs to its end on its own thread.
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
   itself still loads and runs its other calls.
@@ -250,9 +339,9 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 
 | Boundary | Protects | How |
 |---|---|---|
-| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each call |
+| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget fails the calling task with `limit`, `handles`, and the instance lives on; a handle the guest itself makes past it traps); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
-| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `https-stream` (host 19.4) checks HTTPS and the exact granted hostname; `wasi:http` is refused at `Mod::read` |
+| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `wasi:http@0.3` `send`, linked with the host's checks: HTTPS, the exact granted hostnames, no redirect, and size bounds on the request and the response (`spec/design/A1.md`, the `wasi:http` hook row); `https-stream` (host 19.4) is marked for removal in A4 |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
 | Host-made folder (P16) | Projects, configuration, account files and other mods' roots from a granted mod | the host creates an empty root beneath its fixed private parent, outside these locations; it stores the root identity per installed identity, refuses links, hard links and escapes, and rechecks every operation (host 6.13). The app cannot submit a path. Agent protected reads also deny `folders/` (host 19.3). |
 | Followed keys (P16) | The participant's follow graph and installed publisher inventory from ungranted mods | per-mod `FollowedKeys` check on each call; app provides only `Dist::followed()` public key, optional base and compromised flag; no private identity material (host 6.11) |
@@ -264,11 +353,15 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 | Builder | The maker's device from mod source | offline build, locked dependencies from a reviewed allowlist, no build script or procedural macro in the mod; unit tests run as Wasm with no capabilities |
 | Verification | The participant from web hosts and other people | signatures, a hash chain, package hashes; fork detection |
 | Confirmation floor | The participant from agents and tools | each install, grant, signature and pick of a provider needs a confirmation in the app, with the participant-authorized unattended release workflow as the release-only signing exception (F-AGENT-4, F-PUB-10); only a participant-started new-home import may reuse a configuration as confirmation, after it verifies against the home's identity and exactly covers the pinned releases, approved grants and bindings; a continuing-home import asks again; the app arms the one-shot initial digest only from dist's verified configuration during `configuration_import` (F-CONF-3; host 12.1, app 9.4.1 and dist 4.1.1) |
-| Manager (step 10) | Mods and the participant from a managing mod | the `Manage` grant checked at each function and before each effect; reads, three reductions (disable, withdraw a grant, close a page) and opening a page only; every install, update, enable, grant and removal is a request that the app decides in the consent view, which names the manager, one open at a time; effects only when the manager's call succeeds; `Manage` and `IdentitySign` cannot coexist in one mod world; no signature, no consent answer, no identity (W35; host 6.10, app 17) |
+| Manager (step 10) | Mods and the participant from a managing mod | the `Manage` grant checked at each function and before each effect; reads, three reductions (disable, withdraw a grant, close a page) and opening a page only; every install, update, enable, grant and removal is a request that the app decides in the consent view, which names the manager, one open at a time; an effect happens when the manager's call makes it (C3); `Manage` and `IdentitySign` cannot coexist in one mod world; no signature, no consent answer, no identity (W35; host 6.10, app 17) |
 | Install (step 7) | The participant's machine from a tampered download | TLS to GitHub; the SHA-256 of the archive from the `SHA256SUMS` of the same release, checked before any file is written; the version checked against a pattern before it reaches a URL; removals only of paths that watane installs, whatever the receipt says; no root; the toolchain only after a typed yes; a release built with a read-only token and no cache (`install/TECHNICAL.md` 3.2, 5, 7, 8.5, 10) |
-| Agent layer (step 11) | The participant, their folders and accounts, and other mods, from agents and from the mods that run them | the properties of agentic-harness 14 that watane files hold: a mod cannot widen `claude` past its launch (one argument per value, fixed flags, the host owns stdin, `initialize` and `init` checked); a mod cannot run a denied skill by name (a message that starts with `/` is refused, `slash-command`); a failing check cannot let a tool run (`onFailure: block` confirmed); a check answers `none` or `deny`, never `allow`; writes cannot plant code that runs later (protected paths); other mods’ folder roots cannot be read (`<home>/folders/` denied to file tools); no mod sees a credential that the app or the host holds (tokens and keys stay with the app and the host; MCP tokens on fd 3; handle names, not handles; `claude`'s file tools denied the credential files and any `allow` answer outside the workspaces); a plan token goes only to OpenAI's agent endpoints and a judge key only to its judge (account binding, no redirects, `POST`, the origin of the provider's `[http]`); a mod in the middle gains no authority (consents per origin client, carried by identity and checked at apply, and no timer left carrying a removed mod; a mod can read the resolved origin client only during its own timer firing, and that read confers no authority (host 19.6); a subscriber is its own origin client; a toolset consent covers only the functions it named, less those of a removed mod or a new manager; the providers' `sessions` refuse any caller but the kernel); a session is private (one consumer, owner checks by `caller.identity`); a repeated call changes nothing (keys, numbered items); an ask shows the call that will run (the host builds each `ask`, `check` and `ask-resolved` item itself) (W38, W39; host 19, app 19) |
+| Agent layer (step 11) | The participant, their folders and accounts, and other mods, from agents and from the mods that run them | the properties of agentic-harness 14 that watane files hold: a mod cannot widen `claude` past its launch (one argument per value, fixed flags, the host owns stdin, `initialize` and `init` checked); a mod cannot run a denied skill by name (a message that starts with `/` is refused, `slash-command`); a failing check cannot let a tool run (`onFailure: block` confirmed); a check answers `none` or `deny`, never `allow`; writes cannot plant code that runs later (protected paths); other mods’ folder roots cannot be read (`<home>/folders/` denied to file tools); no mod sees a credential that the app or the host holds (tokens and keys stay with the app and the host; MCP tokens on fd 3; handle names, not handles; `claude`'s file tools denied the credential files and any `allow` answer outside the workspaces); a plan token goes only to OpenAI's agent endpoints and a judge key only to its judge (account binding, no redirects, `POST`, the origin of the provider's `[http]`); a mod in the middle gains no authority (consents per origin client, carried by identity and checked where an effect lands, and no timer left carrying a removed mod; a mod can read the resolved origin client only during its own timer firing, and that read confers no authority (host 19.6); a subscriber is its own origin client; a toolset consent covers only the functions it named, less those of a removed mod or a new manager; the providers' `sessions` refuse any caller but the kernel); a session is private (one consumer; the host records the owner of each session and toolset and checks it at each method); outside effects happen when a call makes them (C3), so a repeated call changes nothing only where the maker gives it a key or a numbered item; an ask shows the call that will run (the host builds each `ask`, `check` and `ask-resolved` item itself) (W38, W39; host 19, app 19) |
 | Vault and gateway (decided 2026-12-02, not built; section 9) | The participant's secrets from the mods that the participant did not grant them | the host keeps no secret for mods (F-VAULT-1); a mod reads a secret only through a granted call to a vault, or the grant `Env { prefix }`, which never yields a variable that the host uses and shows the matching names; a request scope reaches only the provider it was approved for, only for that caller, unchanged, and a changed scope is a new grant; a preview gets fixture variables only |
 | Node (step 8) | The participant from other machines | the caller's node key from the QUIC handshake; class from the device list only; limits in bytes before work; pull only; pairing confirmed in the app (`net/TECHNICAL.md` 6) |
+
+> 0.2.0: built in A3 (the instance, the budget, the trap rule) and A4 (`wasi:http@0.3`, host
+> resources, the effect rule); until then the code limits memory for each call, has no handle
+> budget, checks with `https-stream`, and applies a request after its chain commits.
 
 For the step 11 shell grant, the host sets
 `permissions.blockReadsOutsideWorkingDirectories: true`. Claude's sandbox
@@ -287,6 +380,14 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
+- Cancellation (S434 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task.
+  The host cancels the callee's work explicitly where it sees a call end (host 6.6), but a
+  callee that runs pure Wasm with no host import keeps its thread until it returns or its
+  instance ends, as a spinning call does (V5).
+- Pipe sum (C9, S434 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe
+  and page reader holds one item, or 64 KiB of a `stream<u8>`, and an item is bounded by the
+  memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
+  is device use, which V5 leaves to quitting watane and removing the mod.
 - S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log can fail the collector's whole call. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
 - P22: the protected environment registry lists names the host and app code read and Claude receives; a library's non-secret tuning variable is not listed. Names added after consent opens may be read under an approved prefix. A granted mod may retain or relay a returned value. A scope can contain lookalike characters or LF padding that makes it harder to inspect; the provider may disregard the scope. A different folder mod installed later under the same `local/<slug>` receives that caller identity's approved scope, as with the existing local-identity limit.
 - P22 scope relay: an intermediate caller may forward an unscoped request using its own approved Call scope; the provider sees the intermediate caller and that caller's scope.
@@ -450,7 +551,7 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 - F-INST-12, F-INST-13, F-INST-16: designed in S403 (`pkg` 4.2 and 7, `host` 4.2 and 4.3, `app` 6.2 and 9.4.1); S404 builds them.
 - F-INST-14: not designed yet (update settings and auditor statements); F-INST-15: startup check designed in `app` 9.5 and `dist` 4.1.1, built in S405.
 - F-CONF-1 to F-CONF-5: designed in S403 (`log` 4.4, `host` 12.1, `app` 9.4.1, `dist` 4.1.1; design rationale in `spec/design/S403.md`); S405 builds them. Local entries are reserved in version 1 and built later.
-- F-RUN-16: not designed yet; the async design document designs it. Placement decided by the human (2026-12-08): a library that each workflow mod links, keeping its journal in that mod's own state and resuming through its timers, with one shared interface that every durable workflow offers. A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
+- F-RUN-16: designed in `spec/design/S434.md` 4: the library `watane-durable` that each workflow mod links, keeping its journal in that mod's own state and resuming through its timers, and the shared interface `watane:workflow@0.1.0` that every durable workflow offers. Built in A6. A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
 - F-LOOK-1 and F-LOOK-4 for the app are designed (`app/TECHNICAL.md` 5.3.1 and 5.2). Not designed yet: the menu of stage I beyond its tokens, and mod windows.
 
 Steps 1 to 3 are designed in the documents of the subsystems: the builder
@@ -565,8 +666,17 @@ prototypes that taught the most.
 
 ## 11. Open
 
-- O-2 Which of watane's own mechanisms give way to the component model's async forms under TC-8:
-  host streams (host 19.2), durable requests and timers (host 19.6), the rule that a stream's
-  effects commit with the call, and system-one's start, poll and expiry. Options: per mechanism,
-  move, keep with its requirement named, or move into an optional library. Owner: the async design
-  document (to be written), with its Door C and H points for the human.
+None. O-2 is settled (below).
+
+- O-2, settled (the human accepted `spec/design/S434.md` on 2026-12-08, C1 to C11 and H1).
+  Which of watane's own mechanisms give way to the component model's async forms under TC-8:
+  host streams, their ids, owner checks on streams, batches, deferral and byte budgets, and the
+  chain rule of requests, **moved** into the component model (futures, streams, `async func`)
+  and into the mods' own code; the page adapter and the kernel's own numbering took the rest.
+  Three **stay** in watane, each with its requirement named under TC-8 (section 1): linking
+  across mods (pipes), fences, and durable wake-up (`timers`). Durable workflows go into an
+  optional **library**, `watane-durable`, with the shared interface `watane:workflow@0.1.0`,
+  not into the host (section 9, F-RUN-16). System-one's start, poll and expiry become one async
+  function and a durable run (S434 5). The accounts, the owner checks of sessions and toolsets,
+  and the `claude` launcher also stay. Each part is built in A3 to A6 and released in R
+  (`spec/design/S434.md` 6).

@@ -63,7 +63,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 - **F-RUN-1** The host accepts as a mod only a package with at least one part, and with at most one page and one logic part.
 - **F-RUN-2** The host isolates each logic part from the device, from the host and from other mods. A logic part has only the grants that the participant approved.
-- **F-RUN-3** The host limits the memory of each call and stops a call that exceeds the limit.
+- **F-RUN-3** The host limits the memory of each mod instance and stops a mod instance that exceeds the limit. The instance serves all calls of its mod until it ends. (`spec/design/S434.md` 2.1, C2; built in A3, until then the limit is for each call)
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
 - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
@@ -77,7 +77,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 - **F-RUN-14** With a followed-read grant, a mod reads public bytes by GET beneath a base given by an explicit follow call for a non-compromised channel. Withdrawal always stops new reads; unfollow clears the explicit mark and stops new reads. A preview uses fixtures. File names the mod asks for can carry its data to those locations; eligibility probes reveal to the mod whom the person follows, and requests reveal that interest to those hosts.
 - **F-RUN-15** Each followed-read connect refuses local addresses, including an explicitly followed base; paths cannot escape the base, redirects and credentials are refused, and response size and chain time are bounded. Remote bytes remain untrusted.
-- **F-RUN-16** A maker can make a workflow of a mod durable and chooses which groups of calls are its steps: after watane restarts, a durable workflow goes on after its last completed step, and work that the maker did not make durable is not recorded. A mod can start another mod's durable workflow under a call grant and wait for its result. (V1, V3)
+- **F-RUN-16** A maker can make a workflow of a mod durable and chooses which groups of calls are its steps: after watane restarts, a durable workflow goes on after its last completed step, and work that the maker did not make durable is not recorded. A mod can start another mod's durable workflow under a call grant and wait for its result. (V1, V3; designed in `spec/design/S434.md` 4; built in A6)
 
 ### 2.3 Install (step 2)
 
