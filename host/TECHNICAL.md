@@ -1012,14 +1012,17 @@ other's new calls and the pipe items of calls in flight, which wait until room f
 The allowance runs both ways. What a provider lowers into its caller, that is the result of
 a nested call and the items of a future or stream it returned, counts against the same
 per-pair and per-mod bounds. An immediate nested result counts while it is in flight;
-its charge ends once it is lowered into the caller, so sequential results do not accumulate
+its charge ends once the host has the result, so sequential results do not accumulate
 through the caller's task. Past the bounds the caller's nested-call import fails
 `limit`/`inbound` under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
 calls between mods only. A tool call into a mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
 `tool_calls` limit, 32 calls in flight per toolset token on `/mcp` and per `toolset`
 resource (10.3, Tool calls in flight), beside the 32 calls in flight per `/channel`
-connection (8.4). What a callee spends on each of its own tasks (its
+connection (8.4). The async store permits transient host-side `Val` copying
+with a hostcall budget of the largest of the inbound-pair, state-value and
+picked-folder operation byte limits times `size_of::<Val>()`, plus 1 MiB;
+those limits still decide refusal. What a callee spends on each of its own tasks (its
 result ends, waitables, buffers) is its own to bound with the component model's
 `backpressure` (6.6 step 2); `spec/design/S434.md` 2.1 makes memory shared by a mod's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
@@ -1348,6 +1351,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
    result is carried by a *pipe*; a nested-call parameter containing one is
    refused at admission because its end cannot move into the provider's store.
+   The link type check does not support resources yet; A4 adds that check before `session` or `toolset` crosses a link.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a
@@ -1440,9 +1444,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6). A later task whose own deliveries are complete
-    answers even if its page batch remains behind an earlier committed call
-    of the same mod that is still waiting. The page batches retain commit
-    order and publish when the earlier chain ends.
+    answers even if an earlier committed call of the same mod is still waiting.
+    Event batches retain commit order; a completed `changed`-only batch publishes
+    without waiting for an earlier unfinished `changed`-only batch.
 
 ### 6.7 Error classification
 
@@ -2186,8 +2190,9 @@ at `state.commit` (7), are delivered after that commit, each as a new task in th
 subscriber's instance, in commit order, with the hop and delivery counts above. A
 delivery into an instance that is busy in a sync export waits in its queue
 (6.6 step 2). A later call's reply does not wait for an earlier still-active
-call's page batch once the later call's own deliveries finish; the queued
-page batches publish in commit order when that earlier chain ends. A
+call's page batch once the later call's own deliveries finish. Event batches
+publish in commit order; a completed `changed`-only batch can pass an earlier
+unfinished `changed`-only batch. A
 subscription function and a collect function must be sync, and
 their types must carry no future, stream or resource: one value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)

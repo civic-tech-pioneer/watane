@@ -2,6 +2,16 @@
 
 Newest entries first; records explain changes, while FUNCTIONAL and TECHNICAL hold the contract.
 
+## 2026-12-09: review round 3 async host limits and publication
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7566635040):
+
+> Size the async store's hostcall fuel from the limits that bound the value, times `size_of::<Val>()`, plus slack. A publication with only `changed` does not wait behind an unfinished job. The link check does not support resources yet.
+
+- TECHNICAL 6.2 changed (decided): the dynamic-value hostcall budget permits a bounded transient host-side copy; an immediate nested result releases its charge when the host has the result.
+- TECHNICAL 6.6 and 9.2 changed (decided): completed `changed`-only batches pass earlier unfinished `changed`-only batches, while event batches retain commit order.
+- TECHNICAL 6.6 clarified (decided): linked resources await a resource-aware check in A4.
+
 ## 2026-12-09: review round 2 independent writing replies
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7561922346):
