@@ -579,19 +579,22 @@ impl Channel {
     }
     pub(crate) async fn next(&mut self) -> Value {
         loop {
-            let item = self
-                .socket
-                .next()
-                .await
-                .unwrap()
-                .unwrap()
-                .into_text()
-                .unwrap();
-            let value: Value = serde_json::from_str(&item).unwrap();
+            let value = self.next_any().await;
             if value["type"] != "changed" {
                 return value;
             }
         }
+    }
+    pub(crate) async fn next_any(&mut self) -> Value {
+        let item = self
+            .socket
+            .next()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_text()
+            .unwrap();
+        serde_json::from_str(&item).unwrap()
     }
     pub(crate) async fn send_raw(&mut self, text: &str) {
         self.socket.send(Message::Text(text.into())).await.unwrap();

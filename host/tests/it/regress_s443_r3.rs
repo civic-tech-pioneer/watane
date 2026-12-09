@@ -1,7 +1,8 @@
 //! S443 r3 user-sim regressions: a linked interface with a record type, a large nested argument.
 #[allow(clippy::unwrap_used, reason = "tests may panic")]
 
-use crate::streams::Env;
+use crate::streams::{Channel, Env, Served};
+use reqwest::Client;
 use serde_json::json;
 use std::time::Duration;
 use watane_host::{Caller, LocalName};
@@ -52,4 +53,50 @@ async fn regress_s443_nested_call_with_an_8_mib_byte_list_works() {
         json!({"n": 8 << 20})).await;
     assert_eq!(uploaded.map_err(|e| e.code), Ok(json!(8 << 20)), "the 8 MiB upload failed");
     assert_eq!(env.host.call_async(Caller::Page, page, "api.quick".into(), json!(null)).await.unwrap(), json!(42));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+// HOST-F-13, 6.6: a later completed write publishes `changed` even while an earlier
+// mid-call commit of this mod belongs to a still-waiting task.
+async fn regress_s443_later_changed_reaches_page_before_earlier_wait_ends() {
+    let env = Env::new(&["async-provider", "async-page"]);
+    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
+    let client = Client::builder()
+        .no_proxy()
+        .resolve("async-page.localhost", ([127, 0, 0, 1], served.port).into())
+        .build()
+        .unwrap();
+    let origin = format!("http://async-page.localhost:{}", served.port);
+    let w = Served {
+        _env: env,
+        served,
+        client,
+        origin,
+    };
+    let mut events = Channel::open(&w).await;
+    let page = LocalName::parse("async-page").unwrap();
+    let waiting = {
+        let host = std::sync::Arc::clone(w.host());
+        let page = page.clone();
+        tokio::spawn(async move {
+            host.call_async(Caller::Page, page, "api.commit-then-wait".into(), json!(null))
+                .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let armed = w
+        .host()
+        .call_async(Caller::Page, page, "api.arm-timer".into(), json!({"id": "r3"}))
+        .await;
+    assert_eq!(armed.unwrap(), json!(1));
+    let changed = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if events.next_any().await["type"] == "changed" {
+                break;
+            }
+        }
+    })
+    .await;
+    waiting.abort();
+    assert!(changed.is_ok(), "a completed later call's changed stayed behind the waiting call");
 }
