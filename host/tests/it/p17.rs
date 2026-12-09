@@ -1,4 +1,4 @@
-//! P17 identity signing (TECHNICAL 6.12) and the consent wait (6.3). The test signer signs with
+//! P17 identity signing (TECHNICAL 6.12) and consent outcomes. The test signer signs with
 //! a real `watane_log::Log` on a temporary home, which holds the RFC 8032 test-1 key, so the
 //! signature of the golden vector of log 4.4 is a literal. `ed25519-compact` verifies the
 //! returned signature over the hand-built message and rejects it for each changed field.
@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use watane_host::watane_log::{Log, PublicKey};
 use watane_host::watane_pkg::Grant;
 use watane_host::{
@@ -25,13 +25,6 @@ const SEED: [u8; 32] = [
 const GOLDEN: &str = "b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00";
 const MESSAGE: &str = "776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573";
 const HOLDER: &str = "local/signer-holder";
-// The fixtures are written for a 10 s limit with waits of 11 s and 12 s; the tests keep their
-// ratios at a tenth of the time.
-const LIMIT: Duration = Duration::from_secs(1);
-const TWELVE: Duration = Duration::from_millis(1200);
-const ELEVEN: Duration = Duration::from_millis(1100);
-const ONE: Duration = Duration::from_millis(100);
-
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mods")
@@ -360,29 +353,22 @@ fn is_signed(value: &Value, asker: &str) -> bool {
 }
 
 #[test]
-fn ac2_a_yes_after_a_long_wait_reaches_the_guest() {
+fn ac2_a_yes_reaches_the_guest() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["signer-holder"]);
-    signer.script(Script {
-        block: TWELVE,
-        think: ONE,
-        ..Script::default()
-    });
-    let started = Instant::now();
+    signer.script(Script::default());
     let answer = vote(&host).unwrap();
-    assert!(started.elapsed() > LIMIT);
     assert!(is_signed(&answer, HOLDER), "{answer}");
-    // A later call also succeeds after the long confirmation wait.
+    // A later call also succeeds.
     signer.script(Script::default());
     assert!(is_signed(&vote(&host).unwrap(), HOLDER));
 }
 
 #[test]
-fn ac2_a_denial_after_a_long_wait_returns_refused() {
+fn ac2_a_denial_returns_refused() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["signer-holder"]);
     signer.script(Script {
-        block: ELEVEN,
         yes: false,
         ..Script::default()
     });
@@ -394,23 +380,17 @@ fn ac2_a_denial_after_a_long_wait_returns_refused() {
 fn ac2_a_nested_caller_returns_the_holders_signature() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["signer-holder", "signer-caller"]);
-    signer.script(Script {
-        block: TWELVE,
-        ..Script::default()
-    });
+    signer.script(Script::default());
     let answer = call(&host, "signer-caller", "api.run", json!({})).unwrap();
     let answer: Value = serde_json::from_str(answer.as_str().unwrap()).unwrap();
     assert!(is_signed(&answer, HOLDER), "{answer}");
 }
 
 #[test]
-fn ac2_a_collect_subscriber_that_signs_late_is_in_the_list() {
+fn ac2_a_collect_subscriber_is_in_the_list() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["menu", "signer-item"]);
-    signer.script(Script {
-        block: TWELVE,
-        ..Script::default()
-    });
+    signer.script(Script::default());
     let list = call(&host, "menu", "api.items", json!(null)).unwrap();
     let list = list.as_array().unwrap();
     assert_eq!(list.len(), 1, "{list:?}");

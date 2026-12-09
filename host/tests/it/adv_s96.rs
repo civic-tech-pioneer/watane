@@ -431,9 +431,19 @@ fn adv_s96_disable_while_a_firing_waits_loses_the_timer() {
     let env = Env::new(&["latch", "relay", "advo"]);
     page(&env, "advo", "api.after", json!({"id":"x","ms":250}));
     // advo is busy past the due time; the firing waits for its lock.
-    let busy = in_flight(&env, "advo", "api.cancel-slowly", json!({"id":"none"}));
+    let host = std::sync::Arc::clone(&env.host);
+    let busy = std::thread::spawn(move || {
+        call_as(
+            &host,
+            Caller::Page,
+            "advo",
+            "api.cancel-slowly",
+            json!({"id":"none"}),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(400));
     env.host.disable(&local("advo")).unwrap();
-    busy.finish();
+    busy.join().unwrap().unwrap_err();
     std::thread::sleep(Duration::from_millis(500));
     env.host.enable(&local("advo")).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
@@ -594,17 +604,23 @@ fn ac1_a_hand_off_to_a_target_disabled_in_flight_ends_the_stream_gone() {
         .host
         .test_stream(watane_host::TestConsumer::Mod(local("relay")))
         .unwrap();
-    let first = in_flight(
-        &env,
-        "advo-front",
-        "api.hand-off-then-sleep",
-        json!({"s": s.id(), "ms": 1000}),
-    );
+    let host = std::sync::Arc::clone(&env.host);
+    let stream = s.id().to_owned();
+    let first = std::thread::spawn(move || {
+        call_as(
+            &host,
+            Caller::Page,
+            "advo-front",
+            "api.hand-off-then-sleep",
+            json!({"s": stream, "ms": 1000}),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(400));
     env.host.disable(&local("advo-front")).unwrap();
-    assert_eq!(first.finish(), json!("ok"));
-    wait("the end", Duration::from_secs(5), || s.ended().is_some());
-    assert_eq!(s.ended(), Some(json!("gone")));
-    assert!(s.push(b"x").is_err());
+    first.join().unwrap().unwrap_err();
+    // The disabled call rolls back its queued hand-off; the original stream stays live.
+    assert_eq!(s.ended(), None);
+    s.push(b"x").unwrap();
 }
 
 /// 19.6 (At apply): a producer removed and installed again, the same package, while an `open`

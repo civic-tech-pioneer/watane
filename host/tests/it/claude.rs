@@ -1333,15 +1333,10 @@ fn ac5_a_hand_off_whose_target_is_disabled_in_flight_ends_gone_and_starts_no_pro
             "api.run-then-sleep",
             json!({"launch": LAUNCH, "ms": 1000}),
         )
-        .unwrap()
     });
     std::thread::sleep(Duration::from_millis(400));
     rig.host().disable(&local("claude-front")).unwrap();
-    let s = chain.join().unwrap().as_str().unwrap().to_owned();
-    assert_eq!(s.len(), 32, "{s}");
-    wait("gone", Duration::from_secs(20), || {
-        rig.ended().contains(&format!("{s} gone"))
-    });
+    chain.join().unwrap().unwrap_err();
     std::thread::sleep(Duration::from_millis(500));
     assert!(rig.log().is_empty(), "a process started: {:?}", rig.log());
     assert_eq!(rig.scratch_folders(), 0);

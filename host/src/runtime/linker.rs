@@ -5,9 +5,10 @@ use super::Ctx;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker};
-use wasmtime::{Engine, Store};
+use wasmtime::{Engine, Store, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Mod;
 
@@ -24,6 +25,7 @@ pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/host-info@0.1.0",
     "watane:host/agent-access@0.1.0",
 ];
+const FOLLOWED_READ_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 impl WasiView for Ctx {
     fn ctx(&mut self) -> WasiCtxView<'_> {
         WasiCtxView {
@@ -268,7 +270,7 @@ pub(super) fn linker(
                                 Some(row) => crate::followed_read::get(
                                     row,
                                     path,
-                                    std::time::Instant::now() + std::time::Duration::from_secs(10),
+                                    std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
                                     #[cfg(feature = "test-net")]
                                     inv.chain
                                         .host
@@ -442,10 +444,29 @@ pub(super) fn linker(
                             Ok((name.to_owned(), super::json::encode(value)?))
                         })
                         .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                    ctx.data_mut().outbox.push(crate::bus::Emission {
+                    let args = serde_json::Value::Object(args);
+                    let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
+                        + event_interface.len()
+                        + event_function.len()
+                        + serde_json::to_vec(&args)
+                            .map_err(CallError::internal)?
+                            .len();
+                    let data = ctx.data_mut();
+                    let limits = &data.invocation.chain.host.limits;
+                    if data.outbox.len() >= limits.outbox_events
+                        || data.outbox_bytes.saturating_add(entry_bytes) > limits.outbox_bytes
+                    {
+                        return Err(CallError::limit(
+                            crate::Limit::CallBuffer,
+                            "call event outbox limit exceeded",
+                        )
+                        .into());
+                    }
+                    data.outbox_bytes += entry_bytes;
+                    data.outbox.push(crate::bus::Emission {
                         interface: event_interface.clone(),
                         function: event_function.clone(),
-                        args: args.into(),
+                        args,
                     });
                     Ok(())
                 })?;
@@ -620,6 +641,7 @@ pub(super) fn store(
     (who, identity): (super::call::Who, String),
     limits: &Limits,
     invocation: super::call::Invocation,
+    interrupt: Arc<AtomicBool>,
 ) -> Result<Store<Ctx>, CallError> {
     let stderr = wasmtime_wasi::p2::pipe::MemoryOutputPipe::new(64 << 10);
     let mut builder = WasiCtx::builder();
@@ -638,12 +660,21 @@ pub(super) fn store(
         identity,
         stderr,
         outbox: Vec::new(),
+        outbox_bytes: 0,
         manages: Vec::new(),
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
     };
     let mut store = Store::new(engine, ctx);
     store.limiter(|ctx| &mut ctx.limiter);
+    store.set_epoch_deadline(1);
+    store.epoch_deadline_callback(move |_| {
+        if interrupt.load(Ordering::Acquire) {
+            Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during call").into())
+        } else {
+            Ok(UpdateDeadline::Continue(1))
+        }
+    });
     Ok(store)
 }
 

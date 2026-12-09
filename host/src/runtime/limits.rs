@@ -11,6 +11,10 @@ pub struct Limits {
     pub value_bytes: usize,
     pub call_write_bytes: usize,
     pub quota_bytes: u64,
+    pub outbox_events: usize,
+    pub outbox_bytes: usize,
+    pub effect_entries: usize,
+    pub effect_bytes: usize,
 }
 impl Default for Limits {
     fn default() -> Self {
@@ -23,6 +27,10 @@ impl Default for Limits {
             value_bytes: 4 << 20,
             call_write_bytes: 16 << 20,
             quota_bytes: 256 << 20,
+            outbox_events: 256,
+            outbox_bytes: 16 << 20,
+            effect_entries: 1024,
+            effect_bytes: 64 << 20,
         }
     }
 }

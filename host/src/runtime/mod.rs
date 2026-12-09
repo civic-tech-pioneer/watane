@@ -23,6 +23,7 @@ pub(crate) struct Ctx {
     identity: String,
     stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
     outbox: Vec<crate::bus::Emission>,
+    outbox_bytes: usize,
     manages: Vec<crate::manage::Effect>,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
@@ -52,6 +53,7 @@ impl std::fmt::Debug for Compiled {
 pub(crate) fn engine() -> Result<Engine, HostError> {
     let mut config = Config::new();
     config
+        .epoch_interruption(true)
         .wasm_component_model(true)
         .wasm_component_model_async(false)
         // ResourceLimiter does not cover shared linear memories.
@@ -68,7 +70,14 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     let Some(path) = m.logic() else {
         return Ok(None);
     };
-    let component = Component::from_file(engine, path).map_err(|e| invalid(format!("{e:#}")))?;
+    let component = Component::from_file(engine, path).map_err(|e| {
+        let detail = format!("{e:#}");
+        if detail.contains("component model async feature") {
+            invalid(format!("component-model async is not supported: {detail}"))
+        } else {
+            invalid(detail)
+        }
+    })?;
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
@@ -317,12 +326,13 @@ mod tests {
         for source in [
             "(component (type (future u8)))",
             "(component (type (stream u8)))",
+            "(component (type $ft (func async)) (import \"f\" (func $f (type $ft))) (export \"f\" (func $f)))",
         ] {
             let error = wasmtime::component::Component::new(&engine, source)
                 .expect_err("async component must be refused");
             let message = format!("{error:#}");
             assert!(
-                message.contains("async") || message.contains("CM_ASYNC"),
+                message.contains("component model async feature"),
                 "{message}"
             );
         }
@@ -331,7 +341,7 @@ mod tests {
     #[test]
     fn call_waits_for_its_mod_lock_without_a_deadline() {
         use crate::{Caller, Host, Limits, LocalName};
-        use std::sync::{Arc, Mutex, mpsc};
+        use std::sync::{Arc, mpsc};
         use std::time::Duration;
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), crate::Mode::Preview, Limits::default()).unwrap();
@@ -344,12 +354,12 @@ mod tests {
             0,
         )
         .unwrap();
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(crate::CallLock::default());
         host.call_locks
             .lock()
             .unwrap()
             .insert("local/hog".into(), Arc::clone(&lock));
-        let guard = lock.lock().unwrap();
+        let guard = lock.hold();
         let (tx, rx) = mpsc::channel();
         let waiting = Arc::clone(&host);
         let thread = std::thread::Builder::new()

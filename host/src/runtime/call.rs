@@ -8,7 +8,7 @@ use crate::{CallCode, CallError, Caller, EventRecord, Host, Limit, LinkKind, Loc
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 #[cfg(test)]
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
@@ -29,6 +29,8 @@ pub(crate) struct Chain {
     /// The requests and stream effects of the chain in call order (19.6). An invoke that fails
     /// cuts the log back to where it was when the invoke began.
     pub(crate) log: Mutex<Vec<Effect>>,
+    log_bytes: AtomicUsize,
+    log_overflow: AtomicBool,
     /// The live `/events` connection that a page call named (8.2).
     pub(crate) connection: Option<String>,
     /// The top-level call is an `items` call: a `defer` answer rolls it back (19.2).
@@ -43,6 +45,43 @@ pub(crate) struct Chain {
     pub(crate) agent: Option<AgentRun>,
     /// Why the host did not start that tool.
     denied: Mutex<Option<Denied>>,
+}
+pub(crate) struct LogGuard<'a> {
+    chain: &'a Chain,
+    entries: MutexGuard<'a, Vec<Effect>>,
+}
+impl LogGuard<'_> {
+    pub(crate) fn push(&mut self, effect: Effect) {
+        // Debug form includes the owned strings, payloads and shared launch/request data.
+        // Charge at least the inline enum size as well as that representation.
+        let bytes = format!("{effect:?}")
+            .len()
+            .max(std::mem::size_of::<Effect>());
+        let limits = &self.chain.host.limits;
+        let used = self.chain.log_bytes.load(Ordering::Relaxed);
+        if self.entries.len() >= limits.effect_entries
+            || used.saturating_add(bytes) > limits.effect_bytes
+        {
+            self.chain.log_overflow.store(true, Ordering::Release);
+        } else {
+            self.chain.log_bytes.store(used + bytes, Ordering::Relaxed);
+            self.entries.push(effect);
+        }
+    }
+}
+impl std::ops::Deref for LogGuard<'_> {
+    type Target = Vec<Effect>;
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+impl Chain {
+    pub(crate) fn log_guard(&self) -> LogGuard<'_> {
+        LogGuard {
+            chain: self,
+            entries: self.log.lock().expect("chain log lock poisoned"),
+        }
+    }
 }
 #[derive(Clone)]
 pub(crate) struct Invocation {
@@ -285,6 +324,7 @@ fn take_and_apply(host: &Host, chain: &Chain, apply: bool) -> Vec<Effect> {
                 .lock()
                 .expect("lock poisoned: another thread panicked while holding it"),
         );
+        chain.log_bytes.store(0, Ordering::Relaxed);
         if apply {
             host.apply_effects(log);
             Vec::new()
@@ -320,6 +360,8 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
         log: Mutex::new(effects),
+        log_bytes: AtomicUsize::new(0),
+        log_overflow: AtomicBool::new(false),
         connection: None,
         defers: false,
         deferred: AtomicBool::new(false),
@@ -397,6 +439,8 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
         log: Mutex::new(Vec::new()),
+        log_bytes: AtomicUsize::new(0),
+        log_overflow: AtomicBool::new(false),
         connection,
         defers,
         deferred: AtomicBool::new(false),
@@ -748,11 +792,18 @@ impl Invocation {
             .len();
         let result = self.invoke_inner(caller, name, args, subscription, internal);
         if result.is_err() {
-            self.chain
+            let mut log = self
+                .chain
                 .log
                 .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .truncate(mark);
+                .expect("lock poisoned: another thread panicked while holding it");
+            log.truncate(mark);
+            self.chain.log_bytes.store(
+                log.iter()
+                    .map(|e| format!("{e:?}").len().max(std::mem::size_of::<Effect>()))
+                    .sum(),
+                Ordering::Relaxed,
+            );
         }
         result
     }
@@ -813,6 +864,7 @@ impl Invocation {
         if self.depth == 0 && matches!(caller, Who::Caller(Caller::Agent(_))) {
             host.agent_gate.pass();
         }
+        let interrupt = host.call_token(&m.identity);
         let lock = Arc::clone(
             host.call_locks
                 .lock()
@@ -820,9 +872,7 @@ impl Invocation {
                 .entry(m.identity.clone())
                 .or_default(),
         );
-        let _guard = lock
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
+        let _guard = lock.lock(&interrupt).map_err(unavailable)?;
         let (origin, origin_gen);
         {
             let current = host
@@ -938,7 +988,14 @@ impl Invocation {
                 origin_gen,
                 ..self.clone()
             },
+            Arc::clone(&interrupt),
         )?;
+        if interrupt.load(Ordering::Acquire) {
+            return Err(CallError::new(
+                CallCode::Trap,
+                "mod disabled or removed during call",
+            ));
+        }
         let stderr = store.data().stderr.clone();
         let result = (|| -> wasmtime::Result<Value> {
             let instance = compiled.pre.instantiate(&mut store)?;
@@ -954,6 +1011,16 @@ impl Invocation {
             let mut results =
                 vec![wasmtime::component::Val::Bool(false); function.ty.results().len()];
             func.call(&mut store, &params, &mut results)?;
+            if interrupt.load(Ordering::Acquire) {
+                return Err(
+                    CallError::new(CallCode::Trap, "mod disabled or removed during call").into(),
+                );
+            }
+            if chain.log_overflow.load(Ordering::Acquire) {
+                return Err(
+                    CallError::limit(Limit::CallBuffer, "call effect log limit exceeded").into(),
+                );
+            }
             Ok(match results.first() {
                 Some(value) => json::encode(value)?,
                 None => Value::Null,
@@ -1013,6 +1080,12 @@ impl Invocation {
             ops.extend(timer_ops(&catalog, &log));
             ops
         };
+        if interrupt.load(Ordering::Acquire) {
+            return Err(CallError::new(
+                CallCode::Trap,
+                "mod disabled or removed during call",
+            ));
+        }
         let changed = ctx.state.commit(&timers, has_timers)?;
         let mut effects = chain
             .effects
@@ -1271,6 +1344,8 @@ fn process(delivery: &Delivery) {
                 ready: AtomicBool::new(false),
                 job: Arc::clone(job),
                 log: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1342,6 +1417,8 @@ mod tests {
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
                 log: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1380,6 +1457,8 @@ mod tests {
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
                 log: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1477,14 +1556,12 @@ mod tests {
             .find(|g| matches!(g.grant, Grant::Subscribe { .. }))
             .unwrap()
             .grant;
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(crate::CallLock::default());
         host.call_locks
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .insert("local/recs".into(), Arc::clone(&lock));
-        let guard = lock
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
+        let guard = lock.hold();
         let emitter = Arc::clone(&host);
         let thread = std::thread::Builder::new()
             .stack_size(16 << 20)
@@ -1499,7 +1576,7 @@ mod tests {
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         // The map and this test own two references. The third is the
-        // subscriber invocation waiting in lock_until, after grant selection.
+        // subscriber invocation waiting at its call lock, after grant selection.
         while Arc::strong_count(&lock) < 3 {
             assert!(Instant::now() < deadline, "delivery did not start");
             std::thread::sleep(Duration::from_millis(1));
@@ -1518,6 +1595,55 @@ mod tests {
         assert_eq!(received, serde_json::json!([]));
     }
 
+    #[test]
+    fn adv_s433_stuck_subscriber_freezes_its_emitter_after_disable() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixture = |name| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+        };
+        host.install_folders(&[fixture("shelf"), fixture("recs")], 0)
+            .unwrap();
+        let lock = Arc::new(crate::CallLock::default());
+        host.call_locks
+            .lock()
+            .unwrap()
+            .insert("local/recs".into(), Arc::clone(&lock));
+        let held = lock.hold();
+        let add = |title: &'static str| {
+            let host = Arc::clone(&host);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .stack_size(16 << 20)
+                .spawn(move || {
+                    tx.send(host.call(
+                        &Caller::Page,
+                        &LocalName::parse("shelf").unwrap(),
+                        "items.add",
+                        serde_json::json!({"title":title}),
+                    ))
+                    .unwrap();
+                })
+                .unwrap();
+            rx
+        };
+        let first = add("X");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Arc::strong_count(&lock) < 3 {
+            assert!(Instant::now() < deadline, "delivery did not start");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        host.disable(&LocalName::parse("recs").unwrap()).unwrap();
+        first.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        add("Y")
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        drop(held);
+    }
+
     /// 19.6 (Timers): `Done.unavailable` says the call's own mod was disabled while it waited,
     /// not a nested call's: a firing keeps its row for the first only.
     #[test]
@@ -1530,14 +1656,12 @@ mod tests {
             .unwrap();
         // Each case: the mod whose lock is held while the call waits, then disabled.
         for (waits, own) in [("relay", false), ("advo-front", true)] {
-            let lock = Arc::new(Mutex::new(()));
+            let lock = Arc::new(crate::CallLock::default());
             host.call_locks
                 .lock()
                 .expect("lock poisoned: another thread panicked while holding it")
                 .insert(format!("local/{waits}"), Arc::clone(&lock));
-            let guard = lock
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it");
+            let guard = lock.hold();
             let caller = Arc::clone(&host);
             let thread = std::thread::Builder::new()
                 .stack_size(16 << 20)

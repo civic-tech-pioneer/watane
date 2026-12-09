@@ -273,6 +273,60 @@ async fn ac6_memory_limit_and_fresh_instance_host_f_7() {
 }
 
 #[tokio::test]
+async fn s433_event_outbox_count_and_bytes_are_bounded() {
+    for limits in [
+        Limits {
+            outbox_events: 0,
+            ..Limits::default()
+        },
+        Limits {
+            outbox_bytes: 1,
+            ..Limits::default()
+        },
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let host = install(home.path(), limits, &["shelf"]);
+        let error = call(&host, "shelf", "items.add", json!({"title":"X"}))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::CallBuffer));
+        assert_eq!(
+            call(&host, "shelf", "items.all", json!(null))
+                .await
+                .unwrap(),
+            json!([])
+        );
+    }
+}
+
+#[tokio::test]
+async fn s433_effect_log_count_and_bytes_are_bounded() {
+    for (limits, function, args) in [
+        (
+            Limits {
+                effect_entries: 1,
+                ..Limits::default()
+            },
+            "api.after-many",
+            json!({"n":2,"ms":1000}),
+        ),
+        (
+            Limits {
+                effect_bytes: 1,
+                ..Limits::default()
+            },
+            "api.after",
+            json!({"id":"x","ms":1000}),
+        ),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let host = install(home.path(), limits, &["advo"]);
+        let error = call(&host, "advo", function, args).await.unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::CallBuffer));
+    }
+}
+
+#[tokio::test]
 // HOST-F-6 (part): checks no directory, no environment variable, no socket and a new instance for each call; not that the call gets no argument.
 async fn ac7_no_device_access_and_fresh_instance_host_f_6() {
     let home = tempfile::tempdir().unwrap();
