@@ -103,6 +103,7 @@ impl Mod {
                 })
             || actual_export_functions
                 .values()
+                .chain(actual_import_functions.values())
                 .any(|functions| functions.values().any(|is_async| *is_async));
         if async_model {
             for (direction, expected, actual) in [

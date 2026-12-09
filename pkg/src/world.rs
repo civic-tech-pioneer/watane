@@ -755,6 +755,7 @@ pub(crate) fn read(
                         | "watane:host/picked-folder@0.2.0"
                         | "watane:host/timers@0.2.0"
                         | "watane:host/host-info@0.2.0" => true,
+                        "watane:host/refusal@0.2.0" => resolve.interfaces[*id].functions.is_empty(),
                         _ => false,
                     },
                     "wasi" => base_wasi(&text),
@@ -812,11 +813,14 @@ pub(crate) fn read(
         })
         || export_functions
             .values()
+            .chain(import_functions.values())
             .any(|functions| functions.values().any(|is_async| *is_async));
     let nested_calls = !world.calls.is_empty();
     if async_model && nested_calls {
         for call in &world.calls {
             if let Some(functions) = import_functions.get(&call.to_string()) {
+                // Mod::read's provider check verifies that its world exports it;
+                // the resolved interface identity is checked below.
                 for (function, is_async) in functions {
                     if !is_async {
                         violation(
@@ -847,6 +851,7 @@ pub(crate) fn read(
         }
     }
     let mut providers = BTreeMap::new();
+    let mut provider_export_ids = BTreeMap::new();
     for (id, package) in resolve.packages.iter() {
         if id == main || package.name.namespace != "mods" {
             continue;
@@ -865,6 +870,13 @@ pub(crate) fn read(
         };
         if let Some(w) = package.worlds.values().next() {
             let w = &resolve.worlds[*w];
+            for item in w.exports.values() {
+                if let WorldItem::Interface { id, .. } = item
+                    && let Some(name) = resolve.id_of(*id)
+                {
+                    provider_export_ids.insert(name, *id);
+                }
+            }
             for (set, items) in [
                 (&mut provider.exports, &w.exports),
                 (&mut provider.events, &w.imports),
@@ -883,6 +895,23 @@ pub(crate) fn read(
             }
         }
         providers.insert(slug, provider);
+    }
+    for item in wit_world.imports.values() {
+        if let WorldItem::Interface { id, .. } = item
+            && let Some(name) = resolve.id_of(*id)
+            && world.calls.iter().any(|call| call.to_string() == name)
+            && let Some(provider_id) = provider_export_ids.get(&name)
+            && id != provider_id
+        {
+            violation(
+                violations,
+                Rule::Provider,
+                "wit/world.wit",
+                format!(
+                    "provider export {name} resolves to a different interface than the caller import"
+                ),
+            );
+        }
     }
     Ok(Some(Contract {
         slug,

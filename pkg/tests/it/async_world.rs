@@ -4,7 +4,8 @@ use std::fs;
 use watane_pkg::{Mod, ModError, Rule};
 
 const HOST: &str = "package watane:host@0.2.0;
-interface state { type label = string; get: func(key: string) -> option<list<u8>>; commit: func() -> result<_, string>; }
+interface refusal { variant code { denied } }
+interface state { use refusal.{code}; type label = string; get: func(key: string) -> option<list<u8>>; commit: func() -> result<_, code>; }
 interface caller { cancelled: func() -> bool; on-cancel: async func(); }
 interface timer-sink { fired: async func(id: string); }
 interface agent-tools { resource toolset; }
@@ -12,6 +13,10 @@ interface claude-session { resource session; }
 ";
 
 fn read(main: &str, host: bool, provider: Option<&str>) -> Result<Mod, ModError> {
+    read_with_host(main, host.then_some(HOST), provider)
+}
+
+fn read_with_host(main: &str, host: Option<&str>, provider: Option<&str>) -> Result<Mod, ModError> {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("wit")).unwrap();
     fs::create_dir_all(dir.path().join("logic")).unwrap();
@@ -22,9 +27,9 @@ fn read(main: &str, host: bool, provider: Option<&str>) -> Result<Mod, ModError>
     .unwrap();
     fs::write(dir.path().join("logic/Cargo.toml"), "").unwrap();
     fs::write(dir.path().join("wit/world.wit"), main).unwrap();
-    if host {
+    if let Some(host) = host {
         fs::create_dir_all(dir.path().join("wit/deps/watane-host")).unwrap();
-        fs::write(dir.path().join("wit/deps/watane-host/host.wit"), HOST).unwrap();
+        fs::write(dir.path().join("wit/deps/watane-host/host.wit"), host).unwrap();
     }
     if let Some(provider) = provider {
         fs::create_dir_all(dir.path().join("wit/deps/provider")).unwrap();
@@ -54,6 +59,59 @@ export watane:host/timer-sink@0.2.0; export api; }";
     assert!(m.world().storage);
     assert_eq!(m.world().host_exports.len(), 1);
     assert!(m.grants().iter().any(|g| g.to_string() == "storage"));
+}
+
+#[test]
+fn s443_type_only_host_refusal_is_allowed_but_callable_refusal_is_not() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import watane:host/state@0.2.0; export api; }";
+    read(main, true, None).unwrap();
+
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import watane:host/refusal@0.2.0; export api; }";
+    let host = "package watane:host@0.2.0;
+interface refusal { ask: func(); }";
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("expected callable refusal import to be refused")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Import
+            && v.message == "remove the unsupported interface watane:host/refusal@0.2.0"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s443_async_nested_import_activates_model_without_host_or_wasi() {
+    let provider = "package mods:provider@0.1.0;
+interface api { send: async func() -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: func() -> u32; }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    refused(
+        main,
+        false,
+        Some(provider),
+        Rule::Export,
+        "mods:asyncmod/local@0.1.0.run: a nested-call caller in the async model must expose only async entry functions",
+    );
+
+    let provider = "package mods:provider@0.1.0;
+interface api { send: async func() -> u32; old: func() -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: async func() -> u32; }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    refused(
+        main,
+        false,
+        Some(provider),
+        Rule::Import,
+        "mods:provider/api@0.1.0.old: a nested call in the async model must import an async function targeting an async provider export",
+    );
 }
 
 #[test]
@@ -147,7 +205,7 @@ fn s443_link_pipe_payloads_are_limited_to_bytes() {
 interface api { send: async func() -> stream<list<u8>>; }
 world provider { export api; }";
     let main = "package mods:asyncmod@0.1.0;
-interface local { run: func(); }
+interface local { run: async func(); }
 world asyncmod { import mods:provider/api@0.1.0; export local; }";
     read(main, false, Some(provider)).unwrap();
 
@@ -155,7 +213,7 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
 interface api { send: async func() -> stream<string>; }
 world provider { export api; }";
     let main = "package mods:asyncmod@0.1.0;
-interface local { run: func(); }
+interface local { run: async func(); }
 world asyncmod { import mods:provider/api@0.1.0; export local; }";
     refused(
         main,
