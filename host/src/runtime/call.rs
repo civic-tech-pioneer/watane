@@ -1916,6 +1916,77 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    // HOST-F-6/HOST-F-7: one async task remains in this component instance
+    // while a sync call observes its guest global; a guest trap resets it.
+    #[tokio::test]
+    async fn s443_host_f_6_host_f_7_async_overlap_and_trap_restart() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let waiter = {
+            let host = Arc::clone(&host);
+            let local = local.clone();
+            tokio::spawn(async move {
+                host.call_async(Caller::Page, local, "api.wait".into(), Value::Null)
+                    .await
+            })
+        };
+        let overlap = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if host
+                    .call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.active-count".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap()
+                    == serde_json::json!(1)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(
+            overlap.is_ok(),
+            "a second call could not enter the waiting instance"
+        );
+        assert!(
+            !waiter.is_finished(),
+            "the async export did not remain pending"
+        );
+        let trap = tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call_async(Caller::Page, local.clone(), "api.trap".into(), Value::Null),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(trap.code, CallCode::Trap);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(5), waiter)
+                .await
+                .unwrap()
+                .unwrap()
+                .is_err()
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.active-count".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(0)
+        );
+    }
+
     #[tokio::test]
     async fn s443_host_6_7_inbound_refusal_keeps_page_instance() {
         let home = tempfile::tempdir().unwrap();
