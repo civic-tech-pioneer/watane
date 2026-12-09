@@ -8488,6 +8488,7 @@ dependencies = [
  "wasmtime-internal-jit-icache-coherence 48.0.11",
  "wasmtime-internal-unwinder 48.0.11",
  "wasmtime-internal-versioned-export-macros 48.0.11",
+ "wat",
  "windows-sys 0.61.2",
 ]
 
