@@ -275,6 +275,9 @@ pub(super) fn linker(
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(ctx.data()),)),
     )?;
     let ty = component.component_type();
+    // WIT `use refusal.{code}` materializes a type-only component import.
+    // It has no host-callable functions, but the linker still needs its name.
+    linker.instance("watane:host/refusal@0.2.0")?;
     let v2 = ty.imports(engine).any(|(name, _)| {
         (name.starts_with("wasi:") && name.ends_with("@0.3.0"))
             || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))

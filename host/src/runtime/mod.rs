@@ -194,6 +194,8 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             || p3_base
             || name == "watane:host/caller@0.1.0"
             || name == "watane:host/caller@0.2.0"
+            || (name == "watane:host/refusal@0.2.0"
+                && matches!(&item.ty, ComponentItem::ComponentInstance(instance) if instance.exports(engine).all(|(_, export)| !matches!(export.ty, ComponentItem::ComponentFunc(_)))))
             || (name == "watane:host/timers@0.2.0")
             || (name == "watane:host/host-info@0.2.0")
             || (name == "watane:host/manage@0.2.0" && m.world().manage)
