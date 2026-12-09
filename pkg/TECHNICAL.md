@@ -301,6 +301,8 @@ rule `wit`. Type items are allowed and ignored.
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
+> 0.2.0: imports of base WASI are the 0.3 interfaces that a `wasm32-wasip3` guest imports, with no grant, beside `0.2.x`: built in A3 (A3 records the exact list from a template build). `watane:host/*@0.2.0` is accepted from A3, `wasi:http@0.3` under `Http` grants from A4, and `watane:workflow@0.1.0` from A6.
+
 > 0.2.0: built in A3 and R (the version, below), A4 (the rows of `accounts`, `wasi:http@0.3` and the
 > removals) and A6 (the rows of `watane:workflow`); until then the code classifies the `@0.1.0`
 > rows above, refuses `wasi:http` and `watane:workflow`, and the host refuses a component that
@@ -347,7 +349,7 @@ hold at least one collect; it is a subset of `World::events`. A
 subscription to an outlet takes its collects with its events: the
 subscriber exports the whole interface, so it answers both. From 0.2.0 each outlet function and
 each subscribed function is sync, and its types carry no `future`, `stream` or resource (4.7,
-rule C10).
+Sync outlet and subscription functions).
 
 `provider` = `Provider { slug: <other slug>, publisher: deps.json value }`.
 `Mod::grants()` returns the grants sorted by `Ord` (5.1), without
@@ -419,13 +421,13 @@ function with no future, stream or resource`.
 > function, future and stream at load (A0, host 6.1).
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
-linked interface, or of an interface a page may call, has the payload `u8` (a stream), `list<u8>`
-(a future), or a type of `watane:host@0.2.0` or `watane:workflow@0.1.0`. Any other payload type
+linked interface, or of an interface a page may call, is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). Any other payload type
 is refused at `Mod::read`: rule `import` for an interface that the mod imports from another
 mod or its own outlet, rule `export` for an interface that it exports; the host reports it as
 `invalid_mod`. The message is `<interface>.<function>: a future or stream that crosses a link
 carries u8, list<u8> or a type of watane's own packages`. The rule applies at any depth of
-a record, tuple, `result`, `option` or list. A future or stream that stays inside the mod's own
+a record, tuple, `result`, `option` or list. A `toolset` is refused inside any payload that crosses a link (host 19.1).
+A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
 A resource that the mod itself defines, in a function of a linked interface or a page-callable
 function, is refused as today. A resource of `watane:host` is not.
@@ -583,6 +585,9 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
    (`wasi:{cli,clocks,filesystem,io,random,sockets}` at `0.2.x`, any
    interface). Any other import, a function import or a plain name: "logic.wasm
    imports `<name>`, which wit/world.wit does not declare".
+   > 0.2.0: from A3 the base WASI interfaces also include the 0.3 ones of 4.5; from A4
+   > `wasi:http@0.3` is an import of the mod's world under `Http` grants; from A6
+   > `watane:workflow@0.1.0` is one too.
 4. The set of export names equals the set of export names of the mod's
    world. Each difference is one violation.
 5. Every export comes from one instance (4.7, One instance).

@@ -483,6 +483,8 @@ the empty list, because a home with no subscriber answers so too. `deliver`
 of a collect function (a subscription export) returns the mod's own answer
 in `Outcome.value`.
 
+> 0.2.0: built in A5; until then the Harness refuses async (A0). The Harness awaits each future of a result and reads each stream to its end, and it offers a `wasi:http/client` fake whose body can arrive in parts or fail a read. dev 8.1 writes these results in its own forms.
+
 ## 3. Home
 
 ### 3.1 Layout
@@ -913,6 +915,8 @@ component against `mod.world()`. Allowed imports:
   `Grant::ClaudeCodeShell`; `watane:host/caller` includes `identity` and
   `connection` (the host-owned id for a call on its own page channel).
 
+> 0.2.0: from A3 the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above) and the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports (A3 records the exact list from a template build); from A4, `wasi:http@0.3` only if `world()` holds an `Http` grant; from A6, `watane:workflow@0.1.0` as a call.
+
 Allowed exports: the interfaces in `world().exports` (its calls),
 `world().subscriptions`, and the host-only `watane:host/stream-sink`,
 `stream-producer` and `timer-sink` (19.1). Anything else is `invalid_mod` with the name. A
@@ -930,14 +934,14 @@ including an async export, future or stream, is refused as `invalid_mod` at load
 
 > 0.2.0: built in A3; until then the code is the engine above and refuses async (A0).
 
-**0.2.0 engine** (R2; `spec/design/A1.md`). wasmtime `=51.0.1` with the features
+**0.2.0 engine** (`spec/design/A1.md`). wasmtime `=51.0.1` with the features
 `component-model-async` and `task-group-hook`. The engine turns component-model
 async on explicitly; epoch yields are not used (6.3). The guest target is
 `wasm32-wasip3`. `wasi:http@0.3` comes through wasmtime-wasi's `p3` feature,
 which its documentation calls experimental. The human chose to follow its
 advisories and to move to each release that fixes one (S434 7, H1 (a)). A
 component with async exports, futures and streams loads; pkg refuses a payload
-type that a link or a page cannot carry (R7, 6.6, pkg 4.7). Compiled code and
+type that a link or a page cannot carry (6.6 step 5, pkg 4.7). Compiled code and
 `InstancePre` stay as above.
 
 ### 6.2 Limits
@@ -945,7 +949,8 @@ type that a link or a page cannot carry (R7, 6.6, pkg 4.7). Compiled code and
 | Limit | Default | Scope | Error |
 |---|---|---|---|
 | `memory` | 64 MiB | each instance (linear memories together) | `limit`/`memory` |
-| `handles` | 10 000 | each mod instance (0.2.0, R4) | `limit`/`handles` |
+| `handles` | 10 000 | each mod instance (0.2.0) | `limit`/`handles` |
+| `inbound_tasks` | 1 000 | each (caller mod, callee mod) at once (0.2.0) | `limit`/`handles` |
 | `depth` | 8 | nested calls below a top-level call | `limit`/`depth` |
 | `key_bytes` | 1 024 | one state key | `limit`/`state_size` |
 | `value_bytes` | 4 MiB | one state value | `limit`/`state_size` |
@@ -958,7 +963,7 @@ type that a link or a page cannot carry (R7, 6.6, pkg 4.7). Compiled code and
 | `effect_entries` | 1 024 | queued effects of one call chain | `limit`/`call_buffer` |
 | `effect_bytes` | 64 MiB | queued effects of one call chain | `limit`/`call_buffer` |
 
-> 0.2.0: built in A3; until then the code has no `handles` limit, and each call has its own store and its own `memory` limit.
+> 0.2.0: built in A3; until then the code has no `handles` or `inbound_tasks` limit, and each call has its own store and its own `memory` limit.
 
 **0.2.0 limits** (S434 3; F-RUN-3 keeps its id). `memory` is 64 MiB for each
 mod instance, the one long-lived store of a mod (6.5), not for each call;
@@ -966,9 +971,13 @@ the calls of a mod share it. `handles` is set explicitly with
 `Store::set_max_component_handles(10_000)`: wasmtime 51's default is 100 000,
 and handle tables are not charged to the memory limit (`spec/design/A1.md`,
 handle-table row). A host import that would give the guest a handle past it
-(a future, a stream, a resource) fails the calling task with
-`limit`/`handles` and the instance lives on. A handle that the guest itself
-makes past it traps, and the trap rule applies (6.6, R5). `effect_entries` and
+(a future, a stream, a resource) is refused with `limit`/`handles`, as 6.7
+says (a WIT error value where the import has one, else the task is
+cancelled). A handle that the guest itself makes past it traps, and the trap
+rule applies (6.6 step 8). `inbound_tasks` bounds the nested calls that one
+mod has in flight into another: the next one fails in the caller with
+`limit`/`handles` and never counts against the callee, which keeps the rest of
+its handle budget for its own handles. `effect_entries` and
 `effect_bytes` go with the effect log in A4 (19.6, S434 1.2).
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
@@ -1002,7 +1011,7 @@ wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).
 
 > 0.2.0: built in A3; until then the code runs a call in a new store under its call lock, as above.
 
-**0.2.0 duration** (S434 2.1 and 2.2, I2; R3). There is still no fuel or
+**0.2.0 duration** (S434 2.1 and 2.2, I2). There is still no fuel or
 wall-time limit. One thread drives each running store under `run_concurrent`:
 no shared executor and no epoch yields (`spec/design/A1.md`, fairness row). So
 a spinning call in one mod does not stall the calls of another mod. Disable and
@@ -1104,9 +1113,11 @@ and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
 
 > 0.2.0: built in A3 (timers, state) and A4 (the agent surface, async `identity-sign.sign`); until then the code links `watane:host@0.1.0` as above and pkg accepts only that.
 
-**0.2.0 package** (R1, C1). The contract is `watane:host@0.2.0`, a clean
-break: from release R on pkg accepts only `0.2.0` (pkg 4.7); until R the code
-accepts `0.1.0` and refuses async (A0). The interfaces (S434 1.3; the WIT of the
+**0.2.0 package** (C1). The contract is `watane:host@0.2.0`, a clean
+break. A0's refusal of async holds until A3. From A3, builds of main accept
+components that import `watane:host@0.2.0`, async included, beside `0.1.0` (the
+preview builds of `spec/design/S434.md` 5.1). The release R accepts only
+`0.2.0` (spec 4; pkg 4.7). The interfaces (S434 1.3; the WIT of the
 agent ones is in 19.1):
 
 | Interface | In 0.2.0 |
@@ -1161,6 +1172,8 @@ blocked there still holds its instance. The grant checks, the catalog reads at
 every call and the Q24 rule do not change. The list of interfaces is the table
 above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
+> 0.2.0: built in A6. The provider of a `watane:workflow` import is the `provider` of its `Call` grant, never the interface's package. The grant check and the nested call (6.6) use it, and app's plan and consent show it (app 4).
+
 ### 6.5 Instance context
 
 Each call gets a new `Store<Ctx>`. `Ctx` holds:
@@ -1178,7 +1191,7 @@ Each call gets a new `Store<Ctx>`. `Ctx` holds:
 
 > 0.2.0: built in A3; until then the code makes the `Store<Ctx>` above for each call and keeps these fields in it.
 
-**0.2.0 context** (R3). A mod has one `Store<Ctx>`, long-lived: the `WasiCtx`,
+**0.2.0 context.** A mod has one `Store<Ctx>`, long-lived: the `WasiCtx`,
 the `ResourceTable` and the `ResourceLimiter` above live as long as the
 instance (6.2). The fields that belong to one call move out of `Ctx` into a
 context keyed by task group: caller, origin client (with its install
@@ -1257,7 +1270,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
 
 1. **A task for each call.** The mod has one long-lived instance, started at its
    first call or timer firing and ended at disable, update, removal or a trap; the
-   host may end an instance with no task and no handle (R3). Each top-level call,
+   host may end an instance with no task and no handle (6.5). Each top-level call,
    nested call, event delivery and timer firing starts a task in it
    (`start_call_concurrent`). The host records the task's group and its context
    (6.5) before the task runs. One thread drives the store (6.3).
@@ -1277,54 +1290,66 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
    arguments or results is carried by a *pipe*.
-5. **Pipes** (R7, C8). A pipe reads from the producer's end in one store and writes
+5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
-   install generations it depends on. It holds at most one item in flight; an
-   awaited write is the backpressure. A future or stream that crosses a link or
-   reaches a page carries `u8` (stream), `list<u8>` (future), or a type of
-   `watane:host@0.2.0` or `watane:workflow@0.1.0`, which the host compiles; wasmtime 51
+   install generations it depends on. It holds one item in flight, and for a
+   `stream<u8>` one read of at most 64 KiB; an awaited write is the
+   backpressure. A future or stream that crosses a link or reaches a page is
+   a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`), which the host compiles; wasmtime 51
    has no reader over `Val`, so any other payload type is refused by pkg as
    `invalid_mod` at `Mod::read` (pkg 4.7). Inside one mod's store any payload is fine.
    Host-defined resources (`session`, `toolset`) move between stores; a resource a mod
    defines never crosses and stays refused in a linked interface, as today (step 2 of
-   the top-level call above).
+   the top-level call above). A pipe applies 19.1 to every host resource in an item: a
+   `session` moves only from its owner, once, to the mod that called the call that made
+   the pipe; any other move, and any `toolset`, ends the pipe with `not-yours` and the
+   resource stays with its owner.
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
    host resource or a suspended host operation depends on changes, the host ends it
    under the catalog lock. A host operation that suspends (a start waiting for a
    consent, a process launch) registers itself before it suspends, with the origin
    client and the install generations it depends on, and is checked again where its
-   effect lands (19.6, At apply, kept for these points). A fence is a call end for
-   step 7. HOST-F-68 holds: no item reaches a consumer after its consent is withdrawn.
-7. **Cancellation** (R6, D-AF1). Dropping a caller's future does not stop the
+   effect lands (19.6, At apply, kept for these points). A pipe checks its fence in the
+   same critical section as each item write, so no item lands after a withdrawal. Each
+   host import and nested call checks, under the catalog lock, that the task's origin
+   client is installed and enabled with the generation in its context, else the task is
+   cancelled (step 7); a disable, update or removal of an origin client cancels every task
+   that carries it. A fence is a call end for step 7. HOST-F-68 holds: no item reaches a
+   consumer after its consent is withdrawn.
+7. **Cancellation** (D-AF1). Dropping a caller's future does not stop the
    callee's task (`spec/design/A1.md`, cancellation row). So where the host sees a
    caller's call end (a page connection or page handle closed; a caller's subtask
    cancelled, so the host's import future for a nested call or a host-resource
    method is dropped; or a fence), it cancels the callee's work explicitly:
    (a) it closes every future and stream end it holds for that call with `close`,
    never by drop; (b) it marks the callee task cancelled: each host import the task
-   waits in returns at once with the cancellation error of that interface
-   (`cancelled`, or the start's `gone`, 19.8), each later host import of the task
-   fails the same way, and host-owned work the task started is aborted (a `claude`
+   waits in returns at once with the cancellation error of that interface where it
+   has one (`cancelled`, or the start's `gone`, 19.8), each later host import of the
+   task fails the same way, an import with no such case follows 6.7, and host-owned work the task started is aborted (a `claude`
    turn by `interrupt`, a `wasi:http` request, a consent wait, a nested call
-   recursively; `JoinHandle::abort` for host tasks); (c) where wasmtime 51 offers the
-   component model's cancel of a guest task, the host uses it too (A3 checks). So
+   recursively; `JoinHandle::abort` for host tasks); (c) it uses the component model's cancel of the guest task (6.7, rule 2).
+   A1 did not show that cancel, nor a task that fails alone while its instance lives; A3
+   proves them, or applies 6.7, rule 3. So
    dropping a caller's call cancels the turn. *Known limit:* a callee that runs pure
    Wasm with no host import keeps its thread until it returns or its instance ends
    (6.3; V5, Trade-offs).
-8. **Trap** (R5). A trap poisons the mod's one instance (`cannot enter component
+8. **Trap.** A trap poisons the mod's one instance (`cannot enter component
    instance`). The host ends that store at once. Every task of the mod fails with
    `trap`: its callers, page handles and pipes see the failure or `Dropped`. Every
    uncommitted transaction is dropped, its pipes and page handles are closed, and its
-   suspended host operations are aborted. The next call or timer firing starts a new
+   suspended host operations are aborted. A refusal that 6.7 turns into a trap ends the
+   instance the same way. The next call or timer firing starts a new
    instance; durable runs come back through their timers (S434 4.2).
 9. **The page adapter** (S434 1.4). A page call is answered as soon as the function
    returns. Each future and stream inside the value, at any depth, becomes a page
    handle: `{"future": <id>}` or `{"stream": <id>}` in its place. A future sends one
    `future` message when it resolves; a stream sends one `stream` message per read,
    numbered by the adapter, and `stream-end`. The host reads again only after the
-   channel write completes, so a page that stops reading holds its producer. Only R7
-   payloads can be read; a function with another payload type, or a resource, is not
-   callable from a page. A tool call awaits each future in a result and refuses a
+   channel write completes, so a page that stops reading holds its producer. Only the
+   payloads of step 5 can be read; a function with another payload type, a resource, or
+   a future or stream parameter is not callable from a page. A page call whose result
+   holds a handle runs on `/channel`, bound to the connection by the transport, never by
+   a request field. A tool call awaits each future in a result and refuses a
    stream. A closed page connection closes every page handle (step 7).
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
@@ -1338,8 +1363,23 @@ failure of the host itself (redb, I/O) is `internal`.
 
 > 0.2.0: built in A3; until then the code has no `handles` limit, no `conflict` and no cancellation error.
 
-**0.2.0 additions.** `limit`/`handles` (6.2): a host import that would give a
-handle past the budget fails the calling task, and the instance lives on. A trap
+**0.2.0 additions.** A1 shows that a trap poisons the instance and that a host
+import that returns `Err` traps the guest. A1 does not show a guest-task cancel, nor
+a task that fails alone while its instance lives; A3 proves them or applies rule 3.
+A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
+
+1. The host fails one task without a trap only through a WIT error value, where the
+   import has an error case for it.
+2. Otherwise (`state`, `caller`, `timers`, a `mods:*` nested call, a stub `not_granted`,
+   `limit`/`depth`, `limit`/`state_size`, `limit`/`handles`, a cancellation) the import
+   stays pending and the host cancels the guest task by the component model's task
+   cancel. A3 proves that wasmtime 51 can do this.
+3. If A3 cannot: a cancellation never traps; the cancelled task's imports stay pending
+   until the instance ends, its handles closed (6.6 step 7(a)), so another mod's
+   cancellation never ends the callee's instance. The other refusals trap and end the
+   instance (6.6 step 8). A3 records this in 6.2, 6.7, spec 4 and 6 and HOST-F-7.
+
+`limit`/`handles` (6.2) is refused by these rules. A trap
 is classified as above, then 6.6 step 8 ends the store; the other tasks of the mod
 fail with `trap`. A task that the host cancelled (6.6 step 7) fails with the
 cancellation error of its interface (19.8). `conflict` is a `state-error`, not a
@@ -1371,6 +1411,8 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | variant | the case name for a case without payload, else `{"<case>": payload}` |
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
+
+> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -3598,7 +3640,7 @@ call is recorded in `Outcome.requests` as `RequestRecord { function, args }`
 in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
 
-**0.2.0 interfaces** (R1, S434 1.3). All are `watane:host/<name>@0.2.0`, in
+**0.2.0 interfaces** (6.4, S434 1.3). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
 come from its package. `spec/design/S434.md` 1.3 fixes the functions, records and
 resources; the cases of `progress`, `end`, `start-error`, `session-error`,
@@ -3618,7 +3660,7 @@ interface claude-types {                       // types only, no grant
                 version(version-need), consent-refused(string), failed(string) }
   variant start-error {
     bad-launch(bad-launch), destination, forbidden-header(string), too-large,
-    not-owner, not-direct, gone,                         // `gone`: the cancellation error (R6)
+    not-owner, not-direct, gone,                         // `gone`: the cancellation error (6.6 step 7)
     mismatch(string), no-binary, version(version-need), consent-refused(string), failed(string),
   }
   variant session-error { not-yours, slash-command, unknown-ask, not-allowed-here,
@@ -3640,7 +3682,7 @@ interface claude-code {                        // grant: ClaudeCode
   start: func(launch: string) -> result<starting, start-error>;
 }
 interface claude-code-shell { /* the same, grant: ClaudeCodeShell */ }
-interface accounts {                           // no grant; reaches only the account's endpoints
+interface accounts {                           // one Http grant per [http] host (pkg 4.5); the account's own rules (19.4) apply too
   use claude-types.{progress};
   use wasi:http/types@0.3.0.{request, response, error-code};
   variant error { destination, forbidden-header(string), too-large, no-app, no-account,
@@ -3677,7 +3719,9 @@ as in 0.1.0. The owner checks of today are kept for the host's own resources:
   calling instance belongs to the owner, else `not-yours`. It moves once, as the
   hand-off of 19.2 does today: from its owner to the caller of the current call, which
   must be a mod (`not-direct` otherwise). A provider returns its `session` to the
-  kernel this way.
+  kernel this way. `events` returns its pair at most once for a session; a second call
+  fails `not-yours` (it has no error case, so 6.7 applies). A session whose `events` was
+  taken does not move (`not-direct`).
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
   moves: a call whose arguments or results would carry it across a link fails
   `not-yours` (19.5).
@@ -4513,7 +4557,8 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   purpose: a returned case would let the tool go on and commit what it did before, while a
   failed call rolls all of it back. A handle, a stream or a timer therefore
   never carries borrowed authority past the call, and a withdrawn toolset consent leaves none
-  behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
+  behind (19.7).
+  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`; after that its host imports and nested calls are cancelled (6.6 step 7). In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`, each refused with its WIT error. The 0.1.0 list above stays until then. Work on streams and timers that the tool's mod already holds (`push`, `close`,
   `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
   such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
