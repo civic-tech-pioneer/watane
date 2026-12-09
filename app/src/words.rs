@@ -656,6 +656,33 @@ pub(crate) fn sign_denied(kind: &str, target: &str) -> String {
     format!("You denied {verb} {target}; nothing was signed.")
 }
 
+/// The message of a refused signing request: a denial, or its cause when the
+/// person was never able to answer.
+pub(crate) fn sign_refusal(
+    kind: &str,
+    target: &str,
+    unanswered: Option<crate::consent::Unanswered>,
+) -> String {
+    match unanswered {
+        Some(cause) => sign_unanswered(kind, target, cause),
+        None => sign_denied(kind, target),
+    }
+}
+
+/// A signing request that ended with no answer from the person: its cause, not a denial.
+pub(crate) fn sign_unanswered(
+    kind: &str,
+    target: &str,
+    cause: crate::consent::Unanswered,
+) -> String {
+    let denied = sign_denied(kind, target);
+    let action = denied
+        .strip_prefix("You denied ")
+        .and_then(|rest| rest.strip_suffix("; nothing was signed."))
+        .expect("sign_denied has this shape");
+    format!("Nothing was signed: {} ({action}).", cause.cause())
+}
+
 /// What a mod lacks to enter or replace a judge key, in order, joined with ` and ` (19.4);
 /// empty when it lacks nothing. The page builds the same list.
 pub fn judge_missing(grants: &[GrantState], declared: bool) -> String {
