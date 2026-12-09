@@ -1360,7 +1360,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    interfaces; an async host import, which A1 shows a task can await on 51.0.1). Each
    host import the task waits in returns at once with the cancellation error of that
    interface where it has one (`cancelled`, or the start's `gone`, 19.8), and each later
-   one fails the same way; an import with no such case stays pending (6.7, rule 2).
+   one fails the same way; an import with no such case stays pending (6.7, rule 2),
+   except `caller.cancelled()` and `caller.on-cancel()`: these two always answer, after a
+   refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
+   resolves; they never stay pending.
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
    `wasi:http` request, a consent wait, a nested call recursively, which signals the
    nested callee in turn; `JoinHandle::abort` for host tasks).
@@ -1417,7 +1420,9 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    that refusal's code (`not_granted`, `limit`/<name>): the host is the caller's side of every
    page call, tool call and nested call, so it answers that side without the task. It sets
    the task's cancellation signal and closes what it returned (6.6 step 7(a), (b)), and each
-   later host import of the task fails as 6.6 step 7(b) says. Each caller whose nested-call
+   later host import of the task fails as 6.6 step 7(b) says. The exception is the signal
+   itself: `caller.cancelled()` and `caller.on-cancel()` always answer (`true`, resolved),
+   never stay pending, so a refused or cancelled task can see the signal. Each caller whose nested-call
    import is refused for it reports the same code. Only a cancellation of 6.6 step 7 reports
    the cancellation error (19.8). The uncommitted writes of a refused or cancelled task are
    dropped, and a task whose call has ended commits nothing.

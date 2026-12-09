@@ -195,6 +195,8 @@ interface caller {            // "page", "agent:<handle>" or "mod:<local name>"
   who: func() -> string;
   identity: func() -> string; // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
   request-scope: func() -> option<string>; // P22: current approved Call only
+  cancelled: func() -> bool;  // 0.2.0, built in A3: the call's cancellation signal is set (host 6.6 step 7)
+  on-cancel: async func();    // 0.2.0, built in A3: resolves when it is set; always answers (host 6.7, rule 2)
 }
 interface env {              // P22: host 6.15
   get: func(name: string) -> option<string>;
@@ -313,7 +315,7 @@ the errors are in `host/TECHNICAL.md` 19.
   > 0.2.0: built in A3; until then a call runs to its end on its own thread.
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
-  itself still loads. The host cancels that one task and the instance goes on (host 6.7, rules 2 and 3).
+  itself still loads. The host fails the call for its caller and signals that task; the instance goes on (host 6.7, rules 2 and 3).
   > 0.2.0: built in A3; until then the code fails the call.
 - `watane:host/picked-folder` uses the W9 stub when ungranted. The host gives it checked operations on its bound root, never a WASI preopen or a page-supplied path.
 - `watane:host/followed-read` uses the W9 stub when ungranted. A granted call asks the app for current eligible key/base pairs and permits only bounded GET; no mod-supplied URL is used (host 6.14).
@@ -400,15 +402,18 @@ Not protected in the first version:
   and the host cannot stop one task of a mod; it only signals it and closes what it returned (host 6.6
   step 7). A mod that ignores the cancellation signal keeps its own task running until it returns or
   the person disables it; it holds only its own instance. A cancellation by another mod never traps the
-  callee (host 6.7, rule 3). A3 builds what this entry describes.
+  callee (host 6.7, rule 3). A refused nested call may leave pending tasks in several mod instances,
+  each until it returns or its mod is disabled. A3 builds what this entry describes.
 - Inbound allowance (host 6.2): a caller mod can fill its own allowance into a callee (100 tasks,
   1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
   can fill the callee's total (1 000 tasks, 5 000 handles, 32 MiB) and so block each other's new
   calls to it and the pipe items of calls in flight, which wait until room frees.
   The allowance bounds what callers lower into a callee and what a provider lowers into its caller. A provider that sets no `backpressure` (host 6.6
   step 2) can still exhaust its own budget under many callers, and then host 6.7 applies
-  (`spec/design/S434.md` 2.1). A pipe item larger than the pair allowance (16 MiB, 1 000 handles) could never fit; it is refused at
-  once with `limit`/`inbound` and its pipe closed, never left waiting (host 6.2). Tool calls are not charged
+  (`spec/design/S434.md` 2.1). A pipe item larger than the pair allowance (16 MiB, 1 000 handles) could never fit; the host drops
+  it at once and closes both ends of its pipe, never leaving it waiting: the producer's next write and the
+  consumer's read fail as on a closed pipe, and the host logs `limit`/`inbound` with the pipe's link;
+  neither mod receives a `limit` error value for it (host 6.2). Tool calls are not charged
   to this allowance; their own bound is 32 in flight per `/mcp` token or `toolset` (host 6.2, 10.3).
   A3 builds what this entry describes (A4 the tool-call bound).
 - Pipe sum (C9, `spec/design/S434.md` 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe
