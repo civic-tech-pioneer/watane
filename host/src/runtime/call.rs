@@ -1819,14 +1819,26 @@ impl Deliveries {
         chain.job.pending.fetch_sub(1, Ordering::Release);
         self.wake.notify_all();
         loop {
-            // A later commit cannot overtake an earlier page batch of this mod.
-            // Read-only calls with no effects do not wait for another job.
+            // Event batches keep commit order; changed-only batches can pass an
+            // unfinished changed-only batch. Read-only calls need not wait.
             for (local, emitter) in &mut pending.emitters {
-                while emitter.pages.front().is_some_and(|p| p.job.complete()) {
+                while let Some(index) = emitter
+                    .pages
+                    .front()
+                    .is_some_and(|p| p.job.complete())
+                    .then_some(0)
+                    .or_else(|| {
+                        emitter
+                            .pages
+                            .iter()
+                            .take_while(|p| p.messages.is_empty())
+                            .position(|p| p.job.complete())
+                    })
+                {
                     let publication = emitter
                         .pages
-                        .pop_front()
-                        .expect("the loop checked the front page");
+                        .remove(index)
+                        .expect("the loop found a completed page batch");
                     // Coalesce changed at the last commit of this mod in the
                     // original call's completed event chain (9.2 step 6).
                     let changed = !emitter
@@ -1856,8 +1868,8 @@ impl Deliveries {
                 return;
             }
             // This chain's deliveries are done, but an earlier call of the same mod
-            // still owns the queue head. Its unfinished page batch must not hold
-            // this call's reply; the earlier call will publish both batches in order.
+            // still owns the queue head. Its unfinished event batch must not hold
+            // this call's reply; a changed-only batch can publish out of order.
             if chain.job.complete() {
                 return;
             }
