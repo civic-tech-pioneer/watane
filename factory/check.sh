@@ -7,7 +7,8 @@
 # openbox ready (as app/scripts/linux-test.sh); with no display to be had (no `xvfb-run`) only
 # `--features driver --lib`, and the log says the window tests were skipped.
 # impl.sh runs it after every Sol run; a cloud foreman runs it after the implementer agent; a
-# validator reruns it after its own fixes. Log: factory/runs/<task>.check.log of the main checkout.
+# validator reruns it after its own fixes. Dev tasks first check and fixture-test the ignored
+# allowlist vendor tree, before compiling. Log: factory/runs/<task>.check.log of the main checkout.
 # Prints `CHECK PASS <commit>` or `CHECK FAIL <commit>: <steps>`; exits 1 on a failure.
 set -u
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
@@ -33,9 +34,11 @@ CLIPPY=(cargo clippy --all-targets -- -D warnings); FEAT=(); GUI=()
 if [ "$SUB" = dev ]; then
   step vendor-check python3 "$W/dev/scripts/check_vendor.py"
   if [ ${#FAILED[@]} -ne 0 ]; then
+    echo "dev/allowlist/vendor is stale; run dev/scripts/vendor.sh" >&2
     echo "CHECK FAIL $HEAD: ${FAILED[*]} (log $LOG)" | tee -a "$LOG"
     exit 1
   fi
+  step vendor-test python3 "$W/dev/scripts/test_check_vendor.py"
 fi
 case $SUB in
   app) CLIPPY=(cargo clippy --all-targets --features driver -- -D warnings); FEAT=(--features driver); GUI=(gui) ;;
