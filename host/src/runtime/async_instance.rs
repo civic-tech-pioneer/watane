@@ -160,7 +160,7 @@ enum Command {
         params: Vec<Val>,
         frame: CallFrame,
         commit: Commit,
-        reply: CallReply,
+        reply: tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>,
     },
     Stream {
         value: Val,
@@ -175,25 +175,6 @@ enum Command {
         reply: tokio::sync::oneshot::Sender<Result<(), CallError>>,
     },
     Stop,
-}
-
-struct CallReply {
-    sender: Option<tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>>,
-    refusal: Arc<super::Refusal>,
-}
-impl CallReply {
-    fn send(mut self, outcome: Result<AsyncReturn, CallError>) {
-        self.refusal.wake_blocking(|| {
-            if let Some(sender) = self.sender.take() {
-                let _ = sender.send(outcome);
-            }
-        });
-    }
-}
-impl Drop for CallReply {
-    fn drop(&mut self) {
-        self.refusal.wake_blocking(|| {});
-    }
 }
 
 /// The actor's sender is removed at disable, update, removal, or a failed actor.
@@ -224,11 +205,9 @@ impl AsyncInstances {
         frame: CallFrame,
         commit: Commit,
     ) -> Result<AsyncReturn, CallError> {
-        let refusal = Arc::clone(&frame.refusal);
-        let receiver = self.enqueue_call(
+        Self::answer_blocking(self.enqueue_call(
             engine, compiled, limits, identity, interrupt, function, params, frame, commit,
-        )?;
-        refusal.answer_blocking(receiver)
+        )?)
     }
 
     #[expect(
@@ -252,18 +231,22 @@ impl AsyncInstances {
         commit: Commit,
     ) -> Result<AsyncReturn, CallError> {
         let mut on_drop = CancelOnDrop(Some(Arc::clone(&frame.cancel)));
-        let refusal = Arc::clone(&frame.refusal);
-        let receiver = self.enqueue_call(
-            engine, compiled, limits, identity, interrupt, function, params, frame, commit,
-        )?;
-        let result = tokio::select! {
-            result = receiver => result.map_err(|_| Self::ended())?,
-            error = refusal.wait() => Err(error),
-        };
+        let result = self
+            .enqueue_call(
+                engine, compiled, limits, identity, interrupt, function, params, frame, commit,
+            )?
+            .await
+            .map_err(|_| Self::ended())?;
         // A returned async export may keep work in its task group. Its caller
         // got a result, so the cancellation signal must remain unset.
         drop(on_drop.0.take());
         result
+    }
+
+    fn answer_blocking(
+        receiver: tokio::sync::oneshot::Receiver<Result<AsyncReturn, CallError>>,
+    ) -> Result<AsyncReturn, CallError> {
+        receiver.blocking_recv().map_err(|_| Self::ended())?
     }
 
     fn ended() -> CallError {
@@ -293,12 +276,9 @@ impl AsyncInstances {
         let mut command = Command::Call {
             function,
             params,
-            reply: CallReply {
-                sender: Some(reply),
-                refusal: Arc::clone(&frame.refusal),
-            },
             frame,
             commit,
+            reply,
         };
         for _ in 0..2 {
             let mut actors = self.actors.lock().expect("async actor map lock poisoned");
@@ -513,34 +493,21 @@ fn drive(
                         accessor.spawn(async move |accessor| {
                             // A sync export owns the instance from start through its commit.
                             // Async exports can overlap it until their own commit point.
-                            let mut sync = if function.ty.async_() {
+                            let _sync = if function.ty.async_() {
                                 None
                             } else {
                                 Some(gate.lock().await)
                             };
-                            let refusal = Arc::clone(&frame.refusal);
-                            let mut work = Box::pin(call_one(
+                            let outcome = call_one(
                                 accessor, instance, function, params, frame, finished, commit,
-                            ));
-                            let outcome = if sync.is_some() {
-                                tokio::select! {
-                                    result = &mut work => result,
-                                    _ = refusal.wait() => {
-                                        // The refused sync import remains pending. Release
-                                        // the sync gate so another export can enter this store.
-                                        drop(sync.take());
-                                        work.await
-                                    }
-                                }
-                            } else {
-                                work.await
-                            };
+                            )
+                            .await;
                             let trapped = outcome
                                 .as_ref()
                                 .err()
                                 .is_some_and(|e| e.code == CallCode::Trap);
                             let trap_message = outcome.as_ref().err().map(|e| e.message.clone());
-                            reply.send(outcome);
+                            let _ = reply.send(outcome);
                             if trapped {
                                 return Err(wasmtime::Error::msg(
                                     trap_message.unwrap_or_else(|| "guest trapped".into()),
@@ -628,7 +595,10 @@ async fn call_one(
     accessor.with(|mut store| {
         store.data_mut().groups.insert(group, frame);
     });
-    let outcome = func.finish_call_concurrent(accessor, call).await;
+    let outcome = tokio::select! {
+        outcome = func.finish_call_concurrent(accessor, call) => outcome,
+        error = refusal.wait() => return Err(error),
+    };
     if let Some(error) = refusal.current() {
         return Err(error);
     }
