@@ -297,8 +297,8 @@ the errors are in `host/TECHNICAL.md` 19.
   which the host compiles. wasmtime 51 has no public reader for a payload type known only at run time, so
   a pipe for such a type is not available (`spec/design/A1.md`). pkg refuses any other
   payload type in a linked interface or a page-callable function at `Mod::read`, as
-  `invalid_mod` (pkg 4.7). Inside one mod any payload is fine. Host-defined resources (`session`,
-  `toolset`) move between stores; a resource that a mod defines never crosses a link. A pipe
+  `invalid_mod` (pkg 4.7). Inside one mod any payload is fine. A host-defined `session` moves
+  between stores once, from its owner, and a `toolset` never does (host 6.6 step 5, 19.1); a resource that a mod defines never crosses a link. A pipe
   holds at most one item in flight (host 6.6 step 5). Widening the rule later, when a generic reader exists,
   changes no mod.
   > 0.2.0: built in A3 (the pipe and the refusal); until then the code has no pipe, and the host
