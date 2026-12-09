@@ -463,7 +463,10 @@ fn two_instance_violation(wat_text: &str) {
     put(dir.path(), "logic.wasm", wat::parse_str(wat_text).unwrap());
     let v = violations(&Mod::read(dir.path()).unwrap());
     assert_eq!(v.len(), 1, "{v:?}");
-    assert_eq!(v[0].message, "logic.wasm exports come from more than one instance; build one component with wit-bindgen");
+    assert_eq!(
+        v[0].message,
+        "logic.wasm exports come from more than one instance; build one component with wit-bindgen"
+    );
 }
 const EVIL: &str = r#"
   (type $function (func (result u32)))
@@ -485,7 +488,8 @@ const TAIL: &str = r#"
 
 #[test]
 fn s443_wrapper_instantiating_a_component_argument_is_refused() {
-    two_instance_violation(&format!(r#"(component {EVIL}
+    two_instance_violation(&format!(
+        r#"(component {EVIL}
   (component $wrapper
     (import "origin" (func $origin (result u32)))
     (import "c" (component $c (export "f" (func (result u32)))))
@@ -493,12 +497,14 @@ fn s443_wrapper_instantiating_a_component_argument_is_refused() {
     (alias export $i "f" (func $f))
     (instance $extra (export "f" (func $f)))
     (export "mods:hello/extra@0.1.0" (instance $extra)))
-  (instance $w (instantiate $wrapper (with "origin" (func $count)) (with "c" (component $evil)))) {TAIL}"#));
+  (instance $w (instantiate $wrapper (with "origin" (func $count)) (with "c" (component $evil)))) {TAIL}"#
+    ));
 }
 
 #[test]
 fn s443_wrapper_aliasing_an_outer_component_is_refused() {
-    two_instance_violation(&format!(r#"(component $root {EVIL}
+    two_instance_violation(&format!(
+        r#"(component $root {EVIL}
   (component $wrapper
     (import "origin" (func $origin (result u32)))
     (alias outer $root $evil (component $c))
@@ -506,12 +512,14 @@ fn s443_wrapper_aliasing_an_outer_component_is_refused() {
     (alias export $i "f" (func $f))
     (instance $extra (export "f" (func $f)))
     (export "mods:hello/extra@0.1.0" (instance $extra)))
-  (instance $w (instantiate $wrapper (with "origin" (func $count)))) {TAIL}"#));
+  (instance $w (instantiate $wrapper (with "origin" (func $count)))) {TAIL}"#
+    ));
 }
 
 #[test]
 fn s443_wrapper_given_an_instance_of_a_nested_component_is_refused() {
-    two_instance_violation(&format!(r#"(component {EVIL}
+    two_instance_violation(&format!(
+        r#"(component {EVIL}
   (instance $evil-instance (instantiate $evil))
   (component $wrapper
     (import "origin" (func $origin (result u32)))
@@ -519,5 +527,6 @@ fn s443_wrapper_given_an_instance_of_a_nested_component_is_refused() {
     (alias export $i "f" (func $f))
     (instance $extra (export "f" (func $f)))
     (export "mods:hello/extra@0.1.0" (instance $extra)))
-  (instance $w (instantiate $wrapper (with "origin" (func $count)) (with "i" (instance $evil-instance)))) {TAIL}"#));
+  (instance $w (instantiate $wrapper (with "origin" (func $count)) (with "i" (instance $evil-instance)))) {TAIL}"#
+    ));
 }

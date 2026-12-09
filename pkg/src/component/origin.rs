@@ -29,18 +29,28 @@ fn source(sources: &[Sources], index: u32) -> Sources {
         .unwrap_or_else(|| one(Origin::Builtin))
 }
 
-/// A nested component with any core instantiation can hide a second guest
-/// instance. Walking all of its descendants is conservative for an unused
-/// nested definition, while an argument-only wit-bindgen wrapper remains
-/// provably transparent to the caller's core-origin check.
+/// A nested component with any core or component instantiation can hide a
+/// second guest instance. Walking all of its descendants is conservative for
+/// an unused nested definition, while an argument-only wit-bindgen wrapper
+/// remains provably transparent to the caller's core-origin check.
 fn owns_core_instance(bytes: &[u8]) -> Result<bool, wasmparser::BinaryReaderError> {
     for payload in Parser::new(0).parse_all(bytes) {
-        if let Payload::InstanceSection(section) = payload? {
-            for instance in section {
-                if matches!(instance?, Instance::Instantiate { .. }) {
-                    return Ok(true);
+        match payload? {
+            Payload::InstanceSection(section) => {
+                for instance in section {
+                    if matches!(instance?, Instance::Instantiate { .. }) {
+                        return Ok(true);
+                    }
                 }
             }
+            Payload::ComponentInstanceSection(section) => {
+                for instance in section {
+                    if matches!(instance?, ComponentInstance::Instantiate { .. }) {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
         }
     }
     Ok(false)
