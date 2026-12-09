@@ -982,10 +982,8 @@ impl Host {
             }
             Ok(())
         })?;
-        if !granted {
-            if let watane_pkg::Grant::Call { interface, .. } = grant {
-                self.fence_async_pipes(local, interface);
-            }
+        if !granted && let watane_pkg::Grant::Call { interface, .. } = grant {
+            self.fence_async_pipes(local, interface);
         }
         self.catalog_written();
         Ok(())

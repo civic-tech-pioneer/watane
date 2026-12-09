@@ -158,7 +158,7 @@ enum Command {
     Call {
         function: Function,
         params: Vec<Val>,
-        frame: CallFrame,
+        frame: Box<CallFrame>,
         commit: Commit,
         reply: tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>,
     },
@@ -276,7 +276,7 @@ impl AsyncInstances {
         let mut command = Command::Call {
             function,
             params,
-            frame,
+            frame: Box::new(frame),
             commit,
             reply,
         };
@@ -499,7 +499,7 @@ fn drive(
                                 Some(gate.lock().await)
                             };
                             let outcome = call_one(
-                                accessor, instance, function, params, frame, finished, commit,
+                                accessor, instance, function, params, *frame, finished, commit,
                             )
                             .await;
                             let trapped = outcome
