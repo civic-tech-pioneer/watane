@@ -1896,7 +1896,7 @@ fn publish(
             .expect("the mod itself is always packed")
             .clone();
         let pack_done = timing_started.elapsed();
-        let decline_fix = format!("The person declined in the app. Ask them, then run: {rerun}");
+        let decline_fix = format!("Ask the person to approve in the app, then run: {rerun}");
         let (answer, listed, published_first) = if own_key.is_some() {
             let timeout = std::time::Duration::from_secs(
                 wait.unwrap_or(DEFAULT_WAIT)
@@ -1926,7 +1926,7 @@ fn publish(
                 let problem = match code {
                     "refused" => Problem::new(
                         Code::HostDeclined,
-                        format!("The person declined publishing {slug} from their watane app"),
+                        format!("Publishing {slug} was refused: {message}"),
                     )
                     .fix(decline_fix),
                     "version_exists" => Problem::new(Code::PublishVersionExists, message)
@@ -1982,12 +1982,7 @@ fn publish(
             let timeout = publish_timeout(&providers, &releases, wait.unwrap_or(DEFAULT_WAIT));
             let answer = client
                 .publish_with_links(&package, timeout, &links)
-                .map_err(|mut e| {
-                    if e.code == Code::HostDeclined {
-                        let slug = deps::label(dir);
-                        e.message =
-                            format!("The person declined publishing {slug} from their watane app");
-                    }
+                .map_err(|e| {
                     outcome.next = retry_next(e.code).or_else(|| e.fix.clone());
                     vec![e]
                 })?;

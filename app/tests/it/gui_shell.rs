@@ -249,6 +249,22 @@ fn ac3_closing_consent_denies_and_destroys_it_app_f_12() {
     assert!(app.quit().success());
 }
 #[test]
+// APP-F-18 (part): checks that a consent view destroyed with no close request answers deny and says it was destroyed, where the person's close (ac3 above) is a plain deny; not quit or the timeout.
+fn ac3_destroyed_consent_is_unanswered_not_the_persons_deny_app_f_18() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    let ask = app.ask(install("Books"));
+    consent(&app);
+    app.destroy("consent");
+    assert_eq!(
+        ask.wait(TIMEOUT),
+        Some(json!({"answer":"deny","unanswered":"destroyed"}))
+    );
+    assert!(!app.windows().iter().any(|w| w["label"] == "consent"));
+    assert!(app.quit().success());
+}
+#[test]
 #[ignore = "front: takes the screen"]
 // APP-F-16 (part): checks on macOS only (a front test) that approve ignores a click 100 ms after the focus, answers at 900 ms and that deny holds the focus; not anything on Linux.
 fn ac4_approve_delay_and_deny_focus_app_f_16() {

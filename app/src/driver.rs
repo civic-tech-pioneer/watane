@@ -2,7 +2,7 @@
 //! window tests. Only with feature `driver`, never in a release build.
 
 use crate::AppState;
-use crate::consent::{Answer, Request};
+use crate::consent::{Outcome, Request};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
@@ -208,7 +208,7 @@ pub(crate) fn start(app: tauri::AppHandle) {
                     continue;
                 }
                 let broker = Arc::clone(&state.broker);
-                let mut ask = Box::pin(async move { broker.ask(request).await });
+                let mut ask = Box::pin(async move { broker.ask_outcome(request).await });
                 // Poll once before reading the next line to preserve stdin FIFO.
                 tauri::async_runtime::block_on(std::future::poll_fn(|cx| {
                     assert!(ask.as_mut().poll(cx).is_pending());
@@ -220,10 +220,18 @@ pub(crate) fn start(app: tauri::AppHandle) {
                     .expect("lock poisoned: another thread panicked while holding it") += 1;
                 let pending = Arc::clone(&pending);
                 tauri::async_runtime::spawn(async move {
-                    let answer: Answer = ask.await;
+                    let outcome = ask.await;
                     reply(
                         id,
-                        Ok(serde_json::to_value(answer).expect("a driver answer serializes")),
+                        Ok(match outcome {
+                            Outcome::Answered(answer) => {
+                                serde_json::to_value(answer).expect("a driver answer serializes")
+                            }
+                            // Still a deny to the asker; the cause says nobody answered.
+                            Outcome::Unanswered(cause) => {
+                                json!({"answer":"deny","unanswered":format!("{cause:?}").to_lowercase()})
+                            }
+                        }),
                     );
                     *pending
                         .0
@@ -417,6 +425,22 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
             w.close().map_err(|e| e.to_string())?;
             rx.recv_timeout(Duration::from_secs(30))
                 .map_err(|e| format!("{label} was not destroyed after close: {e}"))?;
+            Ok(json!(true))
+        }
+        "destroy" => {
+            let label = field(v, "label")?;
+            let w = app.get_webview_window(label).ok_or("window not found")?;
+            // Wait for this instance, since its label can immediately be reused
+            // by the next consent request.
+            let (tx, rx) = std::sync::mpsc::channel();
+            w.on_window_event(move |event| {
+                if matches!(event, tauri::WindowEvent::Destroyed) {
+                    let _ = tx.send(());
+                }
+            });
+            w.destroy().map_err(|e| e.to_string())?;
+            rx.recv_timeout(Duration::from_secs(30))
+                .map_err(|e| format!("{label} was not destroyed after destroy: {e}"))?;
             Ok(json!(true))
         }
         "log" => Ok(
