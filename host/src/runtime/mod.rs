@@ -78,7 +78,8 @@ impl Refusal {
             .0
             .lock()
             .expect("refusal waiter lock poisoned");
-        if self.signal.borrow().is_none() {
+        let first = self.signal.borrow().is_none();
+        if first {
             self.signal.send_replace(Some(error));
         }
         self.cancel.stop();
