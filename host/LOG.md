@@ -2,6 +2,13 @@
 
 Newest entries first; records explain changes, while FUNCTIONAL and TECHNICAL hold the contract.
 
+## 2026-12-09: review round 4 nested byte-list cut
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7569788659): a nested call releases its argument charge at task return; a lifted value past the hostcall fuel budget traps; a parked refusal can keep lifted arguments on the host until the person disables the mod.
+
+- HOST-F-6 and TECHNICAL 6.2 changed (decided): the fuel cutoff is an accepted trap limit, and 6.2 names the budget and held copies without calling them transient or bounded.
+- TECHNICAL 6.2 changed (decided): argument allowance ends at task return, including before later calls begin.
+
 ## 2026-12-09: review round 3 async host limits and publication
 
 Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7566635040):

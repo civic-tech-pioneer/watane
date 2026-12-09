@@ -995,7 +995,7 @@ pending and the task's call fails with that code, 6.7 rules 2 and 3). A handle t
 rule applies (6.6 step 8). `inbound` is the allowance of callers into a callee: at most 100 tasks, 1 000 handles
 and 16 MiB for each (caller mod, callee mod) pair, and 1 000 tasks, 5 000 handles and
 32 MiB for each callee from all callers together. A task's lowered argument bytes and
-handles count from lowering until that task ends. A zero-size list or tuple
+handles count from lowering until that task returns. A zero-size list or tuple
 element is charged at least one byte for Wasmtime's value-lifting work. A handle moved into the callee counts
 until it leaves the callee's handle table, dropped or moved on. A pipe item counts until the callee reads it. A pipe item past a
 limit waits (backpressure) and fails nothing, while room can free for it. An item that
@@ -1005,24 +1005,30 @@ refused at once, never left waiting: the pipe holds the whole item before it low
 the producer's next write and the consumer's read fail at once (`spec/design/A1.md`,
 returned-handle row), and logs `limit`/`inbound` with the pipe's link. A `stream<u8>`
 read is at most 64 KiB, so only a future's value or a stream item of another type can
-be that large. A new call past a limit fails in the caller
-with `limit`/`inbound` before anything is lowered, and the callee is untouched. The
+be that large. A new call past a limit fails with `limit`/`inbound` before the
+callee is entered if its argument lift reaches the inbound check. The
 limits hold under one caller or many: callers that fill a callee's totals block each
 other's new calls and the pipe items of calls in flight, which wait until room frees.
 The allowance runs both ways. What a provider lowers into its caller, that is the result of
 a nested call and the items of a future or stream it returned, counts against the same
 per-pair and per-mod bounds. An immediate nested result counts while it is in flight;
 its charge ends once the host has the result, so sequential results do not accumulate
-through the caller's task. Past the bounds the caller's nested-call import fails
-`limit`/`inbound` under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
+through the caller's task. When lifting reaches the inbound check, a result
+past the bounds fails the caller's nested-call import with `limit`/`inbound`
+under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
 calls between mods only. A tool call into a mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
 `tool_calls` limit, 32 calls in flight per toolset token on `/mcp` and per `toolset`
 resource (10.3, Tool calls in flight), beside the 32 calls in flight per `/channel`
-connection (8.4). The async store permits transient host-side `Val` copying
-with a hostcall budget of the largest of the inbound-pair, state-value and
-picked-folder operation byte limits times `size_of::<Val>()`, plus 1 MiB;
-those limits still decide refusal. What a callee spends on each of its own tasks (its
+connection (8.4). The async store's hostcall fuel budget is the largest of the
+inbound-pair, state-value and picked-folder operation byte limits times
+`size_of::<Val>()`, plus 1 MiB. A nested value whose lifted copy exceeds that
+budget traps the caller's instance before the inbound check instead of returning
+`limit`/`inbound` (about 16 MiB plus 21 KiB for a byte list at default limits,
+less for lists of small tuples). A refused nested call parks with its lifted
+argument copy on the host until its guest task ends; repeated parked calls can
+hold about 48 host bytes per refused list byte many times over until the person
+disables the mod. What a callee spends on each of its own tasks (its
 result ends, waitables, buffers) is its own to bound with the component model's
 `backpressure` (6.6 step 2); `spec/design/S434.md` 2.1 makes memory shared by a mod's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its

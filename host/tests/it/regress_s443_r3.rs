@@ -102,8 +102,14 @@ async fn regress_s443_sequential_nested_byte_lists_do_not_accumulate() {
     let env = Env::new(&["bytes-prov", "bytes-page"]);
     let page = LocalName::parse("bytes-page").unwrap();
     for _ in 0..2 {
-        let uploaded = env.host
-            .call_async(Caller::Page, page.clone(), "api.upload".into(), json!({"n": 9 << 20}))
+        let uploaded = env
+            .host
+            .call_async(
+                Caller::Page,
+                page.clone(),
+                "api.upload".into(),
+                json!({"n": 9 << 20}),
+            )
             .await;
         assert_eq!(uploaded.map_err(|e| e.code), Ok(json!(9 << 20)));
     }
@@ -114,10 +120,19 @@ async fn regress_s443_sequential_nested_byte_lists_do_not_accumulate() {
 async fn regress_s443_nested_17_mib_byte_list_exhausts_hostcall_fuel() {
     let env = Env::new(&["bytes-prov", "bytes-page"]);
     let page = LocalName::parse("bytes-page").unwrap();
-    let uploaded = env.host
-        .call_async(Caller::Page, page, "api.upload".into(), json!({"n": 17 << 20}))
+    let uploaded = env
+        .host
+        .call_async(
+            Caller::Page,
+            page,
+            "api.upload".into(),
+            json!({"n": 17 << 20}),
+        )
         .await;
-    assert_eq!(uploaded.map_err(|e| e.code), Err(watane_host::CallCode::Trap));
+    assert_eq!(
+        uploaded.map_err(|e| e.code),
+        Err(watane_host::CallCode::Trap)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
