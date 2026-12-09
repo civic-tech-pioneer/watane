@@ -1972,13 +1972,11 @@ mod tests {
         .unwrap()
         .unwrap_err();
         assert_eq!(trap.code, CallCode::Trap);
-        assert!(
-            tokio::time::timeout(Duration::from_secs(5), waiter)
-                .await
-                .unwrap()
-                .unwrap()
-                .is_err()
-        );
+        tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
         assert_eq!(
             host.call_async(Caller::Page, local, "api.active-count".into(), Value::Null)
                 .await
@@ -1987,11 +1985,79 @@ mod tests {
         );
     }
 
+    // HOST-F-8/HOST-F-31: state.commit exposes this task's first segment
+    // before its async export returns; a later uncommitted segment is lost on trap.
+    #[tokio::test]
+    async fn s443_host_f_8_host_f_31_state_commit_is_visible_before_async_return() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let pending = {
+            let host = Arc::clone(&host);
+            let local = local.clone();
+            tokio::spawn(async move {
+                host.call_async(
+                    Caller::Page,
+                    local,
+                    "api.commit-then-wait".into(),
+                    Value::Null,
+                )
+                .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let flags = host
+                    .call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.commit-flags".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap();
+                if flags == serde_json::json!(1) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("explicit commit was not visible while the writer waited");
+        assert!(!pending.is_finished());
+        assert_eq!(
+            host.call_async(Caller::Page, local.clone(), "api.trap".into(), Value::Null)
+                .await
+                .unwrap_err()
+                .code,
+            CallCode::Trap
+        );
+        tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.commit-flags".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(1)
+        );
+    }
+
     #[tokio::test]
     async fn s443_host_6_7_inbound_refusal_keeps_page_instance() {
         let home = tempfile::tempdir().unwrap();
-        let mut limits = Limits::default();
-        limits.inbound_pair_tasks = 0;
+        let limits = Limits {
+            inbound_pair_tasks: 0,
+            ..Limits::default()
+        };
         let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
         host.install_folders(
@@ -2026,8 +2092,10 @@ mod tests {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
         for cap in 0..=8 {
             let home = tempfile::tempdir().unwrap();
-            let mut limits = Limits::default();
-            limits.handles = cap;
+            let limits = Limits {
+                handles: cap,
+                ..Limits::default()
+            };
             let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
             let installed = host.install_folders(
                 &[fixtures.join("async-provider"), fixtures.join("async-page")],
@@ -2056,8 +2124,10 @@ mod tests {
     #[tokio::test]
     async fn adv_s443_inbound_returned_stream_handle_is_charged() {
         let home = tempfile::tempdir().unwrap();
-        let mut limits = Limits::default();
-        limits.inbound_pair_handles = 0;
+        let limits = Limits {
+            inbound_pair_handles: 0,
+            ..Limits::default()
+        };
         let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
         host.install_folders(
@@ -2090,8 +2160,10 @@ mod tests {
     #[tokio::test]
     async fn adv_s443_inbound_stream_item_is_charged() {
         let home = tempfile::tempdir().unwrap();
-        let mut limits = Limits::default();
-        limits.inbound_pair_bytes = 0;
+        let limits = Limits {
+            inbound_pair_bytes: 0,
+            ..Limits::default()
+        };
         let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
         host.install_folders(
@@ -2136,8 +2208,10 @@ mod tests {
     #[tokio::test]
     async fn adv_s443_host_refusal_signals_guest_without_trapping_instance() {
         let home = tempfile::tempdir().unwrap();
-        let mut limits = Limits::default();
-        limits.value_bytes = 1;
+        let limits = Limits {
+            value_bytes: 1,
+            ..Limits::default()
+        };
         let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
         host.install_folders(
@@ -2197,8 +2271,10 @@ mod tests {
     #[tokio::test]
     async fn adv_s443_nested_sync_call_refusal_does_not_trap() {
         let home = tempfile::tempdir().unwrap();
-        let mut limits = Limits::default();
-        limits.depth = 0;
+        let limits = Limits {
+            depth: 0,
+            ..Limits::default()
+        };
         let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
         host.install_folders(

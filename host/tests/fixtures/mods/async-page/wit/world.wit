@@ -7,6 +7,10 @@ interface api {
   wait: async func() -> u32;
   active-count: func() -> u32;
   trap: func() -> u32;
+  commit-then-wait: async func() -> u32;
+  commit-flags: func() -> u32;
+  arm-timer: async func(id: string) -> u32;
+  arm-then-trap: async func(id: string) -> u32;
   quick: func() -> u32;
   refuse-state: async func() -> u32;
   refusal-count: func() -> u32;
@@ -19,5 +23,7 @@ world async-page {
   import mods:async-provider/api@0.1.0;
   import watane:host/state@0.2.0;
   import watane:host/caller@0.2.0;
+  import watane:host/timers@0.2.0;
   export api;
+  export watane:host/timer-sink@0.2.0;
 }

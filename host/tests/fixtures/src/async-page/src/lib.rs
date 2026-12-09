@@ -40,6 +40,31 @@ impl exports::mods::async_page::api::Guest for Page {
         panic!("S443 deliberate guest trap")
     }
 
+    async fn commit_then_wait() -> u32 {
+        watane::host::state::put("early", &[1]);
+        watane::host::state::commit().expect("explicit state commit");
+        watane::host::state::put("late", &[2]);
+        watane::host::caller::on_cancel().await;
+        1
+    }
+
+    fn commit_flags() -> u32 {
+        u32::from(watane::host::state::get("early").is_some())
+            | (u32::from(watane::host::state::get("late").is_some()) << 1)
+    }
+
+    async fn arm_timer(id: String) -> u32 {
+        watane::host::state::put("armed", &[1]);
+        watane::host::timers::after(&id, 60_000).expect("timer after");
+        1
+    }
+
+    async fn arm_then_trap(id: String) -> u32 {
+        watane::host::state::put("rolled-back", &[1]);
+        watane::host::timers::after(&id, 60_000).expect("timer after");
+        panic!("S443 timer transaction rollback")
+    }
+
     fn quick() -> u32 {
         42
     }
@@ -72,6 +97,12 @@ impl exports::mods::async_page::api::Guest for Page {
 
     fn after_sync_refusal_count() -> u32 {
         AFTER_SYNC_REFUSAL.load(Ordering::Relaxed)
+    }
+}
+
+impl exports::watane::host::timer_sink::Guest for Page {
+    async fn fired(id: String) {
+        watane::host::state::put("fired", id.as_bytes());
     }
 }
 
