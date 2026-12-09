@@ -1520,6 +1520,49 @@ mod stage_c_tests {
         assert!(broker.current().is_none());
     }
 
+    // S442 r1 F1.1 (#484, APP-F-18): a configuration save or a mod signature whose consent view
+    // was destroyed refuses, and leaves its cause for the caller's message, as a statement does.
+    #[test]
+    fn f1_1_config_save_and_mod_sign_keep_the_unanswered_cause_app_f_18() {
+        let key = config_key();
+        let mod_sign = SignRequest::ModSign {
+            asker: "local/signer".into(),
+            name: "signer".into(),
+            origin: "local".into(),
+            origin_client: None,
+            purpose: "notes".into(),
+            length: 3,
+            digest: "cd".repeat(32),
+        };
+        for sign in [config_request(key), mod_sign] {
+            let broker = Broker::new();
+            let (tx, rx) = std::sync::mpsc::channel();
+            broker.set_listener(Box::new(move |id| {
+                let _ = tx.send(id);
+            }));
+            let parties = Arc::new(crate::words::Parties::new());
+            parties.config.save_ask(config_ask(&key));
+            let adapter = crate::confirm::DistConfirm {
+                broker: Arc::clone(&broker),
+                parties,
+                dist: std::sync::OnceLock::new(),
+            };
+            let worker = std::thread::spawn(move || {
+                let decision = adapter.confirm(&sign);
+                (decision, take_unanswered())
+            });
+            let id = rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            broker.end(&id, Unanswered::Destroyed).unwrap();
+            assert_eq!(
+                worker.join().unwrap(),
+                (Decision::Refuse, Some(Unanswered::Destroyed))
+            );
+        }
+    }
+
     #[test]
     fn ac1_dist_confirm_maps_each_statement_and_broker_answer() {
         let mut key = [0x66; 32];
