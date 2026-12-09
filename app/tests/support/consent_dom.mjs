@@ -44,6 +44,11 @@ async function load(request) {
 function expire() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } }
 const candidate = (choice, name) => ({choice, name, summary:'Book scores', version:'1.0.0',
   publisher:{name:'Frank',fingerprint:'frank-key'}, origin:'alice/books@1.0.0', installed:true, checked_at:0});
+// F-INST-13 (part): checks the one consent view names both mods, the provider
+// binding, and the grants, then sends one answer with both withheld choices;
+// not the host's atomic installation, which its catalog test checks.
+// F-INST-16 (part): checks a withheld required grant warns of both affected
+// mods, while withholding an optional grant adds no warning; not package parsing.
 if (process.argv[2] === 's404') {
   await load({kind:'install',mods:[
     {name:'Provider',version:'1.0.0',local:'provider',publisher:null,uses:[],binds:[],edges:[],grants:[

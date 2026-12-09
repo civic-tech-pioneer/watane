@@ -149,6 +149,16 @@ fn import(app: &App, path: &Path) {
 }
 
 #[test]
+// F-CONF-1 (part): checks the participant saves the installed published mods,
+// grants and bindings through one app consent and gets a signed file; not local mods.
+// F-CONF-2 (part): checks an exact signed import into a new home with the restored
+// identity installs its pins and grants without another question; not bad files.
+// F-CONF-3 (part): checks a continuing home asks for consent after a grant
+// difference, and refusal changes nothing; not invalid signatures.
+// F-CONF-4 (part): checks a new home installs the saved release rather than a
+// newer channel release; not a missing or withdrawn pin.
+// F-INST-15 (part): checks a refresh offers the newer followed release
+// without changing the saved file; not the automatic read at startup.
 // APP-F-89 (part): checks that saving shows one consent request with the identity, id, creation time, every entry with its grants and bindings and dist's digest, that Deny writes nothing and returns null, that Approve writes one private file whose bytes dist verifies, that the same file imported into the home that saved it, after a grant was withdrawn, opens whole-plan consent naming the difference and Deny changes nothing, that a new home holding the restored identity installs the exact pinned releases with only the signed grants and no install question and follows each pinned channel, and that the startup refresh then offers a newer release while the file stays byte-identical; not the other files' rejections.
 fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
     let carol = Carol::new();
@@ -363,6 +373,10 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
 
 #[test]
 #[ignore = "slow: three homes; only it proves that a foreign identity, a flipped signature and a reserved local entry get no reused consent, and that a withdrawn pin installs the rest only after consent"]
+// F-CONF-3 (part): checks a foreign signature and flipped file cannot reuse
+// consent, with named errors and normal whole-plan consent where it can decode.
+// F-CONF-5 (part): checks a reserved local entry is rejected by version 1;
+// not saving or importing local mods, which a later build must implement.
 // APP-F-89 (part): checks that a file signed by another identity, one with a flipped signature byte and one with a reserved local entry each give no reused consent: the first two show the named error and the whole plan in the consent window and install nothing on Deny, the third gives only the named error; and that a pin withdrawn on its channel is shown as a disabled difference with its cause while the rest installs after normal consent; not the replacement pick.
 fn s71_foreign_flipped_local_and_withdrawn_pins_get_no_reused_consent_ac5_ac6() {
     let carol = Carol::new();
