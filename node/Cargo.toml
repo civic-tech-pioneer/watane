@@ -1,6 +1,6 @@
 [package]
 name = "watane-node"
-version = "0.1.5-rc.3"
+version = "0.1.5-rc.4"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
