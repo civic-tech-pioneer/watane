@@ -518,8 +518,10 @@ impl Compiled {
             return Some(format!("provider export {export} is not an interface"));
         };
         for (name, item) in caller_interface.exports(engine) {
-            let ComponentItem::ComponentFunc(expected) = item.ty else {
-                return Some(format!("caller import {import}.{name} is not a function"));
+            let expected = match item.ty {
+                ComponentItem::ComponentFunc(expected) => expected,
+                ComponentItem::Type(_) => continue,
+                _ => return Some(format!("caller import {import}.{name} is not a function")),
             };
             let Some(ComponentItem::ComponentFunc(actual)) = provider_interface
                 .get_export(engine, name)
