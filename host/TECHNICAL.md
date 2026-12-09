@@ -950,7 +950,7 @@ type that a link or a page cannot carry (6.6 step 5, pkg 4.7). Compiled code and
 |---|---|---|---|
 | `memory` | 64 MiB | each instance (linear memories together) | `limit`/`memory` |
 | `handles` | 10 000 | each mod instance (0.2.0) | `limit`/`handles` |
-| `inbound_tasks` | 1 000 | each (caller mod, callee mod) at once (0.2.0) | `limit`/`handles` |
+| `inbound` | 1 000 tasks, 1 000 handles, 16 MiB | in flight from one caller mod into one callee mod; 5 000 handles and 32 MiB for each callee from all callers (0.2.0) | `limit`/`inbound` |
 | `depth` | 8 | nested calls below a top-level call | `limit`/`depth` |
 | `key_bytes` | 1 024 | one state key | `limit`/`state_size` |
 | `value_bytes` | 4 MiB | one state value | `limit`/`state_size` |
@@ -963,7 +963,7 @@ type that a link or a page cannot carry (6.6 step 5, pkg 4.7). Compiled code and
 | `effect_entries` | 1 024 | queued effects of one call chain | `limit`/`call_buffer` |
 | `effect_bytes` | 64 MiB | queued effects of one call chain | `limit`/`call_buffer` |
 
-> 0.2.0: built in A3; until then the code has no `handles` or `inbound_tasks` limit, and each call has its own store and its own `memory` limit.
+> 0.2.0: built in A3; until then the code has no `handles` or `inbound` limit, and each call has its own store and its own `memory` limit.
 
 **0.2.0 limits** (S434 3; F-RUN-3 keeps its id). `memory` is 64 MiB for each
 mod instance, the one long-lived store of a mod (6.5), not for each call;
@@ -973,11 +973,14 @@ and handle tables are not charged to the memory limit (`spec/design/A1.md`,
 handle-table row). A host import that would give the guest a handle past it
 (a future, a stream, a resource) is refused with `limit`/`handles`, as 6.7
 says (a WIT error value where the import has one; else the task is
-cancelled, which A3 proves, or 6.7 rule 3 applies). A handle that the guest itself makes past it traps, and the trap
-rule applies (6.6 step 8). `inbound_tasks` bounds the nested calls that one
-mod has in flight into another: the next one fails in the caller with
-`limit`/`handles` and never counts against the callee, which keeps the rest of
-its handle budget for its own handles. `effect_entries` and
+cancelled, 6.7 rule 2). A handle that the guest itself makes past it traps, and the trap
+rule applies (6.6 step 8). `inbound` is the allowance of one caller mod into one
+callee mod: at most 1 000 tasks, 1 000 handles and 16 MiB of argument and pipe-item
+bytes in flight. Each callee also takes at most 5 000 inbound handles and 32 MiB inbound
+bytes from all callers together. The host checks before it lowers anything into the
+callee. Past a limit the caller's call fails `limit`/`inbound` and the callee is
+untouched, so the rest of its 10 000 handles and its memory stay for its own work.
+A3 builds it. `effect_entries` and
 `effect_bytes` go with the effect log in A4 (19.6, S434 1.2).
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
@@ -1313,7 +1316,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    same critical section as each item write, so no item lands after a withdrawal. Each
    host import and nested call checks, under the catalog lock, that the task's origin
    client is installed and enabled with the generation in its context, else the task is
-   cancelled (step 7); a disable, update or removal of an origin client cancels every task
+   cancelled (step 7); A3 builds this generation check and the per-item fence check, and A4 builds the fences of host resources; a disable, update or removal of an origin client cancels every task
    that carries it. A fence is a call end for step 7. HOST-F-68 holds: no item reaches a
    consumer after its consent is withdrawn.
 7. **Cancellation** (D-AF1). Dropping a caller's future does not stop the
@@ -1329,7 +1332,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    turn by `interrupt`, a `wasi:http` request, a consent wait, a nested call
    recursively; `JoinHandle::abort` for host tasks); (c) it uses the component model's cancel of the guest task (6.7, rule 2).
    A1 did not show that cancel, nor a task that fails alone while its instance lives; A3
-   proves them, or applies 6.7, rule 3. So
+   proves them (6.7, rule 3). So
    dropping a caller's call cancels the turn. *Known limit:* a callee that runs pure
    Wasm with no host import keeps its thread until it returns or its instance ends
    (6.3; V5, Trade-offs).
@@ -1337,8 +1340,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    instance`). The host ends that store at once. Every task of the mod fails with
    `trap`: its callers, page handles and pipes see the failure or `Dropped`. Every
    uncommitted transaction is dropped, its pipes and page handles are closed, and its
-   suspended host operations are aborted. A refusal that 6.7 turns into a trap ends the
-   instance the same way. The next call or timer firing starts a new
+   suspended host operations are aborted. No host refusal and no cancellation traps (6.7). The next call or timer firing starts a new
    instance; durable runs come back through their timers (S434 4.2).
 9. **The page adapter** (S434 1.4). A page call is answered as soon as the function
    returns. Each future and stream inside the value, at any depth, becomes a page
@@ -1347,7 +1349,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    numbered by the adapter, and `stream-end`. The host reads again only after the
    channel write completes, so a page that stops reading holds its producer. Only the
    payloads of step 5 can be read; a function with another payload type, a resource, or
-   a future or stream parameter is not callable from a page. A page call whose result
+   a future or stream parameter is not callable from a page. The result of a page-callable
+   function holds no host resource at any depth, the payloads of its futures and streams
+   included (pkg 4.7). A page call whose result
    holds a handle runs on `/channel`, bound to the connection by the transport, never by
    a request field. A tool call awaits each future in a result and refuses a
    stream. A closed page connection closes every page handle (step 7).
@@ -1365,19 +1369,25 @@ failure of the host itself (redb, I/O) is `internal`.
 
 **0.2.0 additions.** A1 shows that a trap poisons the instance and that a host
 import that returns `Err` traps the guest. A1 does not show a guest-task cancel, nor
-a task that fails alone while its instance lives; A3 proves them or applies rule 3.
+a task that fails alone while its instance lives; A3 proves them (rule 3).
 A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
 
 1. The host fails one task without a trap only through a WIT error value, where the
    import has an error case for it.
 2. Otherwise (`state`, `caller`, `timers`, a `mods:*` nested call, a stub `not_granted`,
-   `limit`/`depth`, `limit`/`state_size`, `limit`/`handles`, a cancellation) the import
-   stays pending and the host cancels the guest task by the component model's task
-   cancel. A3 proves that wasmtime 51 can do this.
-3. If A3 cannot: a cancellation never traps; the cancelled task's imports stay pending
-   until the instance ends, its handles closed (6.6 step 7(a)), so another mod's
-   cancellation never ends the callee's instance. The other refusals trap and end the
-   instance (6.6 step 8). A3 records this in 6.2, 6.7, spec 4 and 6 and HOST-F-7.
+   `limit`/`depth`, `limit`/`state_size`, `limit`/`handles`, `limit`/`inbound`, a borrowed-authority
+   refusal (19.5), a cancellation) the import stays pending and the host cancels the guest task
+   by the component model's task cancel. A task cancelled for a refusal fails its call with that
+   refusal's code (`not_granted`, `limit`/<name>), and each caller whose nested-call import is
+   cancelled for it reports the same code. Only a cancellation of 6.6 step 7 reports the
+   cancellation error (19.8). The uncommitted writes of a refused or cancelled task are dropped.
+3. Rule 2 is A3's done-when for accepting async: A3 proves that wasmtime 51 can cancel one guest
+   task and keep the instance. If A3 cannot, A3 applies no trap fallback. It stops and asks the
+   product owner, with the cascade risk: a caller can drive a callee to `limit`/`depth`, and a
+   trapped provider fails every mod that waits on it. A cancellation by another mod never traps
+   the callee, whatever A3 finds. For cancellation only, the fallback stays pending: the
+   cancelled task's imports stay pending until the instance ends, its handles closed (6.6 step
+   7(a)). Spec 4 and 6, 6.2, 6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
 `limit`/`handles` (6.2) is refused by these rules. A trap
 is classified as above, then 6.6 step 8 ends the store; the other tasks of the mod
@@ -1412,7 +1422,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter.
+> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future and refuses a stream (`spec/design/S434.md` 1.4), and never carries a resource.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -3725,7 +3735,9 @@ as in 0.1.0. The owner checks of today are kept for the host's own resources:
   taken does not move (`not-direct`).
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
   moves: a call whose arguments or results would carry it across a link fails
-  `not-yours` (19.5).
+  `not-yours` (19.5), the second check after pkg 4.7.
+- When a direct result would carry a `session` or `toolset` that these rules forbid, the
+  callee's task is refused (6.7, rule 2), never the caller's import.
 
 Only host resources cross links. A resource a mod defines stays refused in a linked
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
@@ -4561,7 +4573,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
   `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
   such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
-  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`; after that its host imports and nested calls are cancelled (6.6 step 7). In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`, each refused with its WIT error (6.7). The 0.1.0 list above stays until then.
+  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`; after that its host imports and nested calls are cancelled (6.6 step 7). In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send, `timers.after` and every import after `task.return`, each refused under 6.7, rule 2: the task is cancelled, its call fails `not_granted`, and nothing it wrote commits, as in 0.1.0 (the tool's earlier writes roll back). The 0.1.0 list above stays until then.
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
   opening mod, its origin client the handle's); the tool runs later as its own top-level
   call with its own budget and the caller of the previous bullet; its result is the stream's

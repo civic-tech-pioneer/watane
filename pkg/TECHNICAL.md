@@ -426,11 +426,13 @@ is refused at `Mod::read`: rule `import` for an interface that the mod imports f
 mod or its own outlet, rule `export` for an interface that it exports; the host reports it as
 `invalid_mod`. The message is `<interface>.<function>: a future or stream that crosses a link
 carries u8, list<u8> or a type of watane's own packages`. The rule applies at any depth of
-a record, tuple, `result`, `option` or list. A `toolset` is refused inside any payload that crosses a link (host 19.1).
+a record, tuple, `result`, `option` or list. This narrows the allowance of watane's own types above: a `toolset` is refused in any argument, result, or future or stream payload of an interface that crosses a link, and in any page-callable function; rule `import` or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
 A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
 A resource that the mod itself defines, in a function of a linked interface or a page-callable
-function, is refused as today. A resource of `watane:host` is not.
+function, is refused as today. A resource of `watane:host` is not, except that the result of a
+page-callable function holds no host resource at any depth, future and stream payloads included:
+rule `export`, message `<interface>.<function>: a page-callable result holds no host resource`.
 > 0.2.0: built in A3, where async is turned on; until then the host refuses every future and
 > stream at load (A0, host 6.1).
 
