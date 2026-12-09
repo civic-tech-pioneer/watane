@@ -932,7 +932,7 @@ Components are compiled from `logic.wasm` at open and at install. No
 compiled artefact is written to disk. A component using component-model async,
 including an async export, future or stream, is refused as `invalid_mod` at load.
 
-> 0.2.0: built in A3; until then the code is the engine above and refuses async (A0).
+The 0.1.0 engine rule above is retained for its release. The 0.2.0 engine below is implemented in S443 (A3).
 
 **0.2.0 engine** (`spec/design/A1.md`). wasmtime `=51.0.1` with the features
 `component-model-async` and `task-group-hook`. The engine turns component-model
@@ -1036,7 +1036,7 @@ nested stores retain their existing size bounds but can occupy that memory for
 the same unbounded duration. The confirmation prompt retains its own 600 s
 wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).
 
-> 0.2.0: built in A3; until then the code runs a call in a new store under its call lock, as above.
+The 0.2.0 long-lived store and per-mod driver below are implemented in S443 (A3).
 
 **0.2.0 duration** (S434 2.1 and 2.2, I2). There is still no fuel or
 wall-time limit. One thread drives each running store under `run_concurrent`:
@@ -1216,7 +1216,7 @@ Each call gets a new `Store<Ctx>`. `Ctx` holds:
 - the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (depth, hop, registry
   snapshot, effects); the outbox; the granted HTTP hosts.
 
-> 0.2.0: built in A3; until then the code makes the `Store<Ctx>` above for each call and keeps these fields in it.
+The 0.2.0 per-task context below is implemented in S443 (A3).
 
 **0.2.0 context.** A mod has one `Store<Ctx>`, long-lived: the `WasiCtx`,
 the `ResourceTable` and the `ResourceLimiter` above live as long as the
@@ -1472,7 +1472,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -1757,7 +1757,7 @@ chain's commits (N4, 19.6).
 A put of the stored value is no change, so a page that re-reads on
 `changed` cannot loop through a read function that writes the same value.
 
-> 0.2.0: built in A3; until then the code commits one transaction for each invoke at its success, as above, with no `commit` and no `conflict`.
+The 0.2.0 per-task transaction and `state.commit` below are implemented in S443 (A3).
 
 **0.2.0 state** (S434 2.3; C2, C11). A transaction belongs to a task (6.5), not to
 an invoke: reads see its own writes, nothing is visible before commit, and a trap
