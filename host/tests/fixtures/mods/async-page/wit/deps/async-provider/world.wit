@@ -1,0 +1,12 @@
+package mods:async-provider@0.1.0;
+
+interface api {
+  bytes-two: async func() -> stream<list<u8>>;
+  bytes-hold: async func() -> stream<list<u8>>;
+  cancelled-count: func() -> u32;
+}
+
+world async-provider {
+  import watane:host/caller@0.2.0;
+  export api;
+}

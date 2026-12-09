@@ -1033,7 +1033,8 @@ impl Invocation {
             return Err(CallError::internal(DEFERRED));
         }
         let ctx = store.into_data();
-        let events = ctx
+        let frame = ctx.legacy.expect("a 0.1.0 call has its own frame");
+        let events = frame
             .outbox
             .into_iter()
             .map(|event| {
@@ -1044,7 +1045,7 @@ impl Invocation {
                 })
             })
             .collect::<Result<Vec<_>, CallError>>()?;
-        let manages = ctx.manages;
+        let manages = frame.manages;
         // The rows are built inside the write transaction (`State::commit`): the catalog is
         // read for a moment there. Removal changes the catalog before it opens the timer
         // rewrite transaction (19.6, Timers).
@@ -1086,7 +1087,7 @@ impl Invocation {
                 "mod disabled or removed during call",
             ));
         }
-        let changed = ctx.state.commit(&timers, has_timers)?;
+        let changed = frame.state.commit(&timers, has_timers)?;
         let mut effects = chain
             .effects
             .lock()

@@ -509,6 +509,7 @@ impl State {
             stats: Arc::clone(&self.stats),
             id: mod_id(identity),
             read: None,
+            reads: BTreeMap::new(),
             overlay: BTreeMap::new(),
             limits: limits.clone(),
             written: 0,
@@ -564,6 +565,9 @@ pub(crate) struct Transaction {
     stats: Arc<Stats>,
     id: String,
     read: Option<ReadTransaction>,
+    /// Values seen before a task wrote the same key. A concurrent commit must not
+    /// silently replace a value computed from an older read (TECHNICAL 7).
+    reads: BTreeMap<String, Option<Vec<u8>>>,
     overlay: BTreeMap<String, Option<Vec<u8>>>,
     limits: Limits,
     written: usize,
@@ -584,13 +588,19 @@ impl Transaction {
             .open_table(TableDefinition::<&str, &[u8]>::new(&name))
         {
             Ok(t) => t,
-            Err(TableError::TableDoesNotExist(_)) => return Ok(None),
+            Err(TableError::TableDoesNotExist(_)) => {
+                self.reads.entry(key.to_owned()).or_insert(None);
+                return Ok(None);
+            }
             Err(e) => return Err(CallError::internal(e)),
         };
         let found = table
             .get(key)
             .map_err(CallError::internal)?
             .map(|v| v.value().to_vec());
+        self.reads
+            .entry(key.to_owned())
+            .or_insert_with(|| found.clone());
         self.stats.bytes_read.fetch_add(
             (key.len() + found.as_ref().map_or(0, Vec::len)) as u64,
             Ordering::Relaxed,
@@ -639,6 +649,20 @@ impl Transaction {
             let mut table = txn
                 .open_table(TableDefinition::<&str, &[u8]>::new(&name))
                 .map_err(CallError::internal)?;
+            for (key, previous) in &self.reads {
+                if self.overlay.contains_key(key) {
+                    let current = table
+                        .get(key.as_str())
+                        .map_err(CallError::internal)?
+                        .map(|value| value.value().to_vec());
+                    if &current != previous {
+                        return Err(CallError::new(
+                            crate::CallCode::Conflict,
+                            format!("state key {key:?} changed after this call read it"),
+                        ));
+                    }
+                }
+            }
             let mut sizes = txn.open_table(SIZES).map_err(CallError::internal)?;
             let mut size = sizes
                 .get(self.id.as_str())
@@ -689,8 +713,42 @@ impl Transaction {
 #[cfg(test)]
 mod tests {
     use super::{State, TimerOp};
-    use crate::Limits;
+    use crate::{CallCode, Limits};
     use std::sync::atomic::Ordering::Relaxed;
+
+    // HOST-F-8: a task may retry after another task commits the value it read.
+    #[test]
+    fn concurrent_read_then_write_conflicts_but_blind_writes_stay_last_writer_wins() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        let limits = Limits::default();
+        let mut first = state.transaction("m", &limits).unwrap();
+        let mut second = state.transaction("m", &limits).unwrap();
+        assert_eq!(first.get("counter").unwrap(), None);
+        assert_eq!(second.get("counter").unwrap(), None);
+        first.put("counter".into(), b"1".to_vec()).unwrap();
+        second.put("counter".into(), b"1".to_vec()).unwrap();
+        assert!(first.commit(&Vec::new, false).unwrap());
+        assert_eq!(
+            second.commit(&Vec::new, false).unwrap_err().code,
+            CallCode::Conflict
+        );
+        let mut retry = state.transaction("m", &limits).unwrap();
+        assert_eq!(retry.get("counter").unwrap(), Some(b"1".to_vec()));
+        retry.put("counter".into(), b"2".to_vec()).unwrap();
+        assert!(retry.commit(&Vec::new, false).unwrap());
+        let mut blind = state.transaction("m", &limits).unwrap();
+        blind.put("counter".into(), b"3".to_vec()).unwrap();
+        assert!(blind.commit(&Vec::new, false).unwrap());
+        assert_eq!(
+            state
+                .transaction("m", &limits)
+                .unwrap()
+                .get("counter")
+                .unwrap(),
+            Some(b"3".to_vec())
+        );
+    }
 
     #[cfg(unix)]
     #[test]
