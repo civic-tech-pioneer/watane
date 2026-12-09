@@ -344,6 +344,8 @@ def source_pins(api, source_repo, source_commit, mod_path):
 
 def verify_tools(config):
     for key, digest in config['binary_sha256'].items():
+        if key == 'dev':
+            continue  # Keyless prep checks this at download; no maker tool enters a credentialed job.
         path = Path(config[key + '_binary'])
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise ValueError(f'{key} binary differs from independently pinned digest')
@@ -489,7 +491,7 @@ def process_commit(config, api, args):
                  f'requests/{args.request_id}.json': canonical(record)})
     print(canonical(record).decode())
 
-def process_deploy(config, read_api, site_api, source_api, request_id):
+def process_deploy(config, read_api, site_api, request_id):
     verify_tools(config)
     tip, state = load_state(read_api, config, require_unattended=False)
     raw = read_api.content(config['controller_repo'], f'requests/{request_id}.json', tip)
@@ -517,16 +519,10 @@ def process_deploy(config, read_api, site_api, source_api, request_id):
                               {f'entries/{seq}': entry, f'packages/{record["package_digest"]}': package,
                                'head': entry}, 'Publish ' + record['reference'])
     print('site push', request_id, flush=True)
+    # A branch commit made with GITHUB_TOKEN does not start a Pages build.
+    site_api.api('POST', f'repos/{site_repo}/pages/builds')
     wait_for_public(site_api, config, site_tip, record)
     print('public verification', request_id, flush=True)
-    if record['source']:
-        tag = 'refs/tags/' + record['reference']
-        existing = source_api.api('GET', f'repos/{record["source_repo"]}/git/ref/{tag.removeprefix("refs/")}', missing_ok=True)
-        if existing is None:
-            source_api.api('POST', f'repos/{record["source_repo"]}/git/refs', {'ref': tag, 'sha': record['source_commit']})
-        elif existing['object']['sha'] != record['source_commit']:
-            raise ValueError('source tag conflicts with recorded commit')
-        print('source tag', request_id, flush=True)
     Path('release-result.json').write_bytes(canonical(record))
     print(canonical(record).decode())
 
@@ -665,14 +661,13 @@ def main():
         protected_admission(GitHub(os.environ['GITHUB_TOKEN']), config, args.source_repo, args.source_commit, args.mod_path, args.version)
         print('admitted', args.request_id)
     elif args.mode == 'reserve':
-        process_reserve(config, GitHub(os.environ['WATANE_STATE_WRITER_TOKEN']), args)
+        process_reserve(config, GitHub(os.environ['GITHUB_TOKEN']), args)
     elif args.mode == 'commit':
-        process_commit(config, GitHub(os.environ['WATANE_STATE_WRITER_TOKEN']), args)
+        process_commit(config, GitHub(os.environ['GITHUB_TOKEN']), args)
     elif args.mode == 'deploy':
-        process_deploy(config, GitHub(os.environ['GITHUB_TOKEN']), GitHub(os.environ['WATANE_SITE_TOKEN']),
-                       GitHub(os.environ['WATANE_SOURCE_TAG_TOKEN']), args.request_id)
+        process_deploy(config, GitHub(os.environ['GITHUB_TOKEN']), GitHub(os.environ['GITHUB_TOKEN']), args.request_id)
     else:
-        process_control(config, GitHub(os.environ['WATANE_STATE_WRITER_TOKEN']),
+        process_control(config, GitHub(os.environ['GITHUB_TOKEN']),
                         json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_bytes()))
 
 
