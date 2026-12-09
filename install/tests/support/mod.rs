@@ -1133,7 +1133,15 @@ impl Checkout {
             &fs::read_to_string(checkout_script()).expect("install.sh"),
             0o644,
         );
-        for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
+        for n in [
+            "watane",
+            "watane-dev",
+            "watane-node",
+            "watane-fetch",
+            "watane-release-inspect",
+            "watane-release-sign",
+            "watane-release-control",
+        ] {
             w(
                 &format!("target/release/{n}"),
                 &format!("#!/bin/sh\necho \"{n} {version}\"\n"),

@@ -956,6 +956,9 @@ watane-0.1.0-aarch64-apple-darwin/
     watane-dev                    dev (release build)
     watane-node                   node (release build)
     watane-fetch                  dist (release build, required from S425)
+    watane-release-inspect        dist (release build, required from S444; release proof only)
+    watane-release-sign           dist (release build, required from S444; release proof only)
+    watane-release-control        dist (release build, required from S444; release proof only)
   share/
     watane-dev/vendor/            the output of dev/scripts/vendor.sh: one folder <crate>-<version> for each crate of dev/allowlist/Cargo.lock
     watane/
@@ -966,7 +969,7 @@ watane-0.1.0-aarch64-apple-darwin/
       Contents/_CodeSignature/    CodeDirectory, CodeRequirements, CodeResources, CodeSignature (when codesign is on PATH)
 ```
 
-The Linux archive has the same `VERSION`, `bin/`, and `share/` entries, but no `Applications/` directory or app bundle. `install.sh` remains macOS only. S425 adds `bin/watane-fetch` to both existing release archives. Archives before that addition and their receipts retain the three-program layout.
+The Linux archive has the same `VERSION`, `bin/`, and `share/` entries, but no `Applications/` directory or app bundle. `install.sh` remains macOS only. S425 adds `bin/watane-fetch` to both existing release archives. Archives before that addition and their receipts retain the three-program layout. From S444 both archives also carry `bin/watane-release-inspect`, `bin/watane-release-sign` and `bin/watane-release-control` (the release build of `dist/src/bin/`), so that the release proof can pin all its tool digests from one archive (`dist/release-proof/README.md`, "Release tools gate"). `install.sh` does not install them: they are not on a person's PATH, its `RELS` list and the receipt are unchanged, and `SHA256SUMS` stays one line per archive.
 
 For pinned maker CI, extract the existing archive for the target into a
 private staging directory and use its CLI files directly, with no app
@@ -983,10 +986,10 @@ the sibling layout that `vendor_dir` needs. The vendor folder is about
 Rust, linked only against system libraries.
 
 `package.sh <target> <version> <out-dir>` assembles it from
-`target/release/{watane,watane-dev,watane-node,watane-fetch}`, the bundle at
+`target/release/{watane,watane-dev,watane-node,watane-fetch}` and, from S444, the three release tools `watane-release-{inspect,sign,control}`, the bundle at
 `target/release/bundle/macos/watane.app`, `dev/scripts/vendor.sh` and
 `install/install.sh` (with `@RELEASE@` replaced), checks the layout
-(`VERSION`, each required executable including `watane-fetch` from S425, the vendor folder non-empty,
+(`VERSION`, each required executable including `watane-fetch` from S425 and the three release tools from S444, the vendor folder non-empty,
 `Info.plist`), runs `codesign --force --sign -` on the programs and
 `codesign --force --deep --sign -` on the app, then `codesign --verify
 --deep --strict` on each (ad hoc: Apple silicon will not run an unsigned
@@ -1153,7 +1156,7 @@ prerelease is stopped only by the tag ruleset.
    build is slower; that is its price.
 4. `MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p
    watane-host -p watane-dev -p watane-node`. From S425 include `-p watane-dist`
-   to build `watane-fetch` for 4.2.
+   to build `watane-fetch` and, from S444, the three release tools for 4.2.
 5. The app (7.3).
 6. `install/package.sh aarch64-apple-darwin <version> dist-out/`.
 7. **Smoke**: `sh install/tests/clean_mac.sh --from "$PWD/dist-out" --fresh-home`
@@ -1497,7 +1500,7 @@ Apple silicon.` (the same second line for every refusal of step 4's platform
 check, INST-S-20). The design leaves room: a target in
 4.1, a platform case in step 4, a second runner in 7.1. Stage 6 of the
 build plan is the CLI-only Linux archive (`watane`, `watane-dev`,
-`watane-node`, `watane-fetch` from S425, vendor), with no app, on
+`watane-node`, `watane-fetch` from S425, the three release tools from S444, vendor), with no app, on
 `ubuntu-latest`;
 Q14.
 
@@ -1647,7 +1650,7 @@ Tests run on Linux and macOS; signing is skipped when `codesign` is absent.
 `clean_mac::ac1_ac2_fresh_home_real_release` (macOS, `#[ignore]`) packages the
 release that the builds of 7.2 left in `target/release`. When anything that
 `package.sh` needs from there is missing, with the checks `package.sh` makes
-(`watane`, `watane-dev`, `watane-node` and `watane-fetch` as executable files;
+(`watane`, `watane-dev`, `watane-node`, `watane-fetch` and, from S444, the three release tools as executable files;
 `bundle/macos/watane.app` as a folder with `Contents/Info.plist`), it prints
 on stderr `skipped: no release build at <path>; run cargo build --release -p
 watane-host -p watane-dev -p watane-node -p watane-dist` (for a program) or `skipped: no

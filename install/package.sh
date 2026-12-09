@@ -29,8 +29,10 @@ app=$rel/bundle/macos/watane.app
 vendor_sh=$root/dev/scripts/vendor.sh
 script=$here/install.sh
 top=watane-$version-$target
+# the four programs of a person's install, then the release tools of the release proof (4.2)
+programs="watane watane-dev watane-node watane-fetch watane-release-inspect watane-release-sign watane-release-control"
 
-for p in watane watane-dev watane-node watane-fetch; do
+for p in $programs; do
   if [ ! -f "$rel/$p" ] || [ ! -x "$rel/$p" ]; then
     die "missing part: the program $rel/$p"
   fi
@@ -56,7 +58,7 @@ fi
 mkdir -p "$t/share/watane-dev"
 cp -R "$work/vendor" "$t/share/watane-dev/vendor"
 
-for p in watane watane-dev watane-node watane-fetch; do
+for p in $programs; do
   cp "$rel/$p" "$t/bin/$p"
   chmod 755 "$t/bin/$p"
 done
@@ -68,16 +70,16 @@ chmod 755 "$t/share/watane/install.sh"
 
 # ad hoc signatures: Apple silicon will not run an unsigned binary (no identity, 6)
 if [ "$macos" = true ] && command -v codesign >/dev/null 2>&1; then
-  for p in watane watane-dev watane-node watane-fetch; do
+  for p in $programs; do
     codesign --force --sign - "$t/bin/$p" || die "codesign failed on $p"
   done
   codesign --force --deep --sign - "$t/Applications/watane.app" || die "codesign failed on watane.app"
-  for p in "$t/bin/watane" "$t/bin/watane-dev" "$t/bin/watane-node" "$t/bin/watane-fetch" "$t/Applications/watane.app"; do
+  for p in "$t/bin/watane" "$t/bin/watane-dev" "$t/bin/watane-node" "$t/bin/watane-fetch" "$t/bin/watane-release-inspect" "$t/bin/watane-release-sign" "$t/bin/watane-release-control" "$t/Applications/watane.app"; do
     codesign --verify --deep --strict "$p" || die "signature check failed on $p"
   done
 fi
 if [ "$macos" = true ] && command -v otool >/dev/null 2>&1; then
-  for p in watane watane-dev watane-node watane-fetch; do
+  for p in $programs; do
     otool -L "$t/bin/$p" >/dev/null || die "otool failed on $p"
   done
 fi
