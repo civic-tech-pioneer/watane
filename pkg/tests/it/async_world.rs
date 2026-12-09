@@ -4,7 +4,7 @@ use std::fs;
 use watane_pkg::{Mod, ModError, Rule};
 
 const HOST: &str = "package watane:host@0.2.0;
-interface state { get: func(key: string) -> option<list<u8>>; commit: func() -> result<_, string>; }
+interface state { type label = string; get: func(key: string) -> option<list<u8>>; commit: func() -> result<_, string>; }
 interface caller { cancelled: func() -> bool; on-cancel: async func(); }
 interface timer-sink { fired: async func(id: string); }
 interface agent-tools { resource toolset; }
@@ -118,6 +118,14 @@ world asyncmod { export api; }";
         Rule::Export,
         "api.send: a future or stream that crosses a link carries u8, list<u8> or a type of watane's own packages",
     );
+}
+
+#[test]
+fn s443_host_owned_alias_is_an_allowed_future_payload() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api { use watane:host/state@0.2.0.{label}; get: async func() -> future<label>; }
+world asyncmod { export api; }";
+    read(main, true, None).unwrap();
 }
 
 #[test]
