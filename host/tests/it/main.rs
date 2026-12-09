@@ -38,6 +38,7 @@ mod regress_s443_page;
 mod runtime;
 mod s443_bad_refusal_admission;
 mod s443_nested_refusal_probe;
+mod s443_sync_provider_link;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;
