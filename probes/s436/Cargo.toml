@@ -1,0 +1,11 @@
+[package]
+name = "s436-probe"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+wasmtime = { version = "=48.0.11", default-features = false, features = ["component-model", "component-model-async", "cranelift", "runtime", "std"] }
+tokio = { version = "1", features = ["macros", "rt"] }
+wat = "1"
+
+[workspace]
