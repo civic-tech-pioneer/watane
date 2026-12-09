@@ -396,7 +396,7 @@ fn ac2_platform_pin_is_checked_before_any_helper_call() {
 }
 
 #[test]
-fn ac3_cold_cache_names_the_first_missing_provider() {
+fn ac3_cold_cache_names_the_first_missing_provider_f_build_5_dev_f_56() {
     let p = simple();
     let release = p.released[0].info.reference.to_string();
     for args in [
@@ -426,7 +426,7 @@ fn ac3_cold_cache_names_the_first_missing_provider() {
 }
 
 #[test]
-fn ac4_warm_cache_syncs_checks_and_tests_with_no_request() {
+fn ac4_warm_cache_syncs_checks_and_tests_with_no_request_f_build_5_dev_f_56() {
     let p = simple();
     p.warm(0);
     let before = p.count();
@@ -915,7 +915,7 @@ fn keep_wit(p: &Project, text: &str) -> String {
 }
 
 #[test]
-fn update_ac1_moves_the_platform_pin_and_nothing_else() {
+fn update_ac1_moves_the_platform_pin_and_nothing_else_f_build_5_dev_f_56() {
     let p = simple();
     old_pin(&p, "0.0.1", OLD_DIGEST);
     let (status, v) = update(&p, running());
