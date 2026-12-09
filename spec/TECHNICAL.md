@@ -405,7 +405,7 @@ Not protected in the first version:
   calls to it and the pipe items of calls in flight, which wait until room frees.
   The allowance bounds what callers lower into a callee and what a provider lowers into its caller. A provider that sets no `backpressure` (host 6.6
   step 2) can still exhaust its own budget under many callers, and then host 6.7 applies
-  (`spec/design/S434.md` 2.1).
+  (`spec/design/S434.md` 2.1). A3 builds what this entry describes (A4 for toolsets).
 - Pipe sum (C9, `spec/design/S434.md` 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
