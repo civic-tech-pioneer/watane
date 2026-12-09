@@ -35,36 +35,44 @@ async fn flags(host: &std::sync::Arc<Host>, local: &LocalName, expected: u32) {
     panic!(
         "cancellation was not visible in {:?}; last flags: {}",
         local,
-        call(host, local, "probe-flags").await.unwrap()
+        call(host, local, "probe-flags")
+            .await
+            .expect("probe setup or call")
     );
 }
 
 async fn probe(limits: Limits, expected: CallCode, provider_entered: bool) {
-    let home = tempfile::tempdir().unwrap();
-    let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+    let home = tempfile::tempdir().expect("probe setup or call");
+    let host = Host::open(home.path(), Mode::Preview, limits).expect("probe setup or call");
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
     host.install_folders(
         &[fixtures.join("async-provider"), fixtures.join("async-page")],
         0,
     )
-    .unwrap();
-    let page = LocalName::parse("async-page").unwrap();
-    let provider = LocalName::parse("async-provider").unwrap();
+    .expect("probe setup or call");
+    let page = LocalName::parse("async-page").expect("probe setup or call");
+    let provider = LocalName::parse("async-provider").expect("probe setup or call");
 
-    let error = call(&host, &page, "probe-nested").await.unwrap_err();
+    let error = call(&host, &page, "probe-nested")
+        .await
+        .expect_err("nested refusal");
     assert_eq!(
         error.code, expected,
         "refusal code changed across nested call: {error:?}"
     );
     flags(&host, &page, 1).await; // spawned on-cancel callback ran in the same instance
-    let page_flags = call(&host, &page, "probe-flags").await.unwrap();
+    let page_flags = call(&host, &page, "probe-flags")
+        .await
+        .expect("probe setup or call");
     assert_eq!(
         page_flags & 0b110,
         0,
         "caller resumed after refusal or committed its pending write"
     );
 
-    let provider_flags = call(&host, &provider, "probe-flags").await.unwrap();
+    let provider_flags = call(&host, &provider, "probe-flags")
+        .await
+        .expect("probe setup or call");
     assert_eq!(
         provider_flags & 1 != 0,
         provider_entered,
@@ -73,26 +81,48 @@ async fn probe(limits: Limits, expected: CallCode, provider_entered: bool) {
     if provider_entered {
         flags(&host, &provider, 0b11).await;
         assert_eq!(
-            call(&host, &provider, "probe-flags").await.unwrap() & 0b1_0000,
+            call(&host, &provider, "probe-flags")
+                .await
+                .expect("probe setup or call")
+                & 0b1_0000,
             0b1_0000,
             "provider did not reach its return after state.put"
         );
         assert_eq!(
-            call(&host, &provider, "probe-flags").await.unwrap() & 0b100,
+            call(&host, &provider, "probe-flags")
+                .await
+                .expect("probe setup or call")
+                & 0b100,
             0,
             "refused provider transaction committed"
         );
     }
 
     // Both instances must accept a later call and an explicit state.commit.
-    assert_eq!(call(&host, &page, "probe-recover").await.unwrap(), 75);
-    assert_eq!(call(&host, &provider, "probe-recover").await.unwrap(), 74);
     assert_eq!(
-        call(&host, &page, "probe-flags").await.unwrap() & 0b1000,
+        call(&host, &page, "probe-recover")
+            .await
+            .expect("probe setup or call"),
+        75
+    );
+    assert_eq!(
+        call(&host, &provider, "probe-recover")
+            .await
+            .expect("probe setup or call"),
+        74
+    );
+    assert_eq!(
+        call(&host, &page, "probe-flags")
+            .await
+            .expect("probe setup or call")
+            & 0b1000,
         0b1000
     );
     assert_eq!(
-        call(&host, &provider, "probe-flags").await.unwrap() & 0b1000,
+        call(&host, &provider, "probe-flags")
+            .await
+            .expect("probe setup or call")
+            & 0b1000,
         0b1000
     );
 }
