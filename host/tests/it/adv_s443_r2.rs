@@ -25,3 +25,18 @@ async fn adv_s443_r2_disable_ends_wasi_sleep() {
     let ended = tokio::time::timeout(Duration::from_secs(5), pending).await;
     assert!(ended.is_ok(), "the sleeping task outlived its mod's disable");
 }
+
+// 6.7 rule 3: a provider's result never ends its caller's instance.
+#[tokio::test]
+async fn adv_s443_r2_provider_type_differs_from_caller_copy() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    if host.install_folders(&[mods().join("adv-lie-sink"), mods().join("adv-src-big")], 0).is_err() {
+        return; // refused when the link is computed: the caller is safe
+    }
+    let src = LocalName::parse("adv-src-big").unwrap();
+    assert_eq!(call(&host, &src, "bump").await.unwrap(), 1);
+    assert_eq!(call(&host, &src, "bump").await.unwrap(), 2);
+    let _ = call(&host, &src, "pull-big").await;
+    assert_eq!(call(&host, &src, "bump").await.unwrap(), 3, "the provider's mistyped result ended the caller's instance");
+}
