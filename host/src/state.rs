@@ -732,7 +732,7 @@ mod tests {
 
     // HOST-F-8: a task may retry after another task commits the value it read.
     #[test]
-    fn concurrent_read_then_write_conflicts_but_blind_writes_stay_last_writer_wins() {
+    fn s443_host_f_8_host_f_31_host_f_64_concurrent_read_write_conflict() {
         let dir = tempfile::tempdir().unwrap();
         let state = State::open(dir.path()).unwrap();
         let limits = Limits::default();

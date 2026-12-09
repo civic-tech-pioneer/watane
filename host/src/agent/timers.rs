@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 pub(crate) const TIMER_SINK: &str = "watane:host/timer-sink@0.1.0";
+pub(crate) const ASYNC_TIMER_SINK: &str = "watane:host/timer-sink@0.2.0";
 
 /// The timers waiting for their due time, the firings queued per mod, and the firings that are
 /// queued or running (19.6: one firing per row due; a worker per mod with due timers).
@@ -163,10 +164,18 @@ impl Timers {
 }
 
 fn has_sink(catalog: &crate::catalog::Catalog, local: &crate::LocalName) -> bool {
-    catalog
-        .components
-        .get(local)
-        .is_some_and(|c| c.host_exports().iter().any(|e| e == TIMER_SINK))
+    sink_name(catalog, local).is_some()
+}
+fn sink_name(catalog: &crate::catalog::Catalog, local: &crate::LocalName) -> Option<&'static str> {
+    catalog.components.get(local).and_then(|c| {
+        if c.host_exports().iter().any(|e| e == ASYNC_TIMER_SINK) {
+            Some(ASYNC_TIMER_SINK)
+        } else if c.host_exports().iter().any(|e| e == TIMER_SINK) {
+            Some(TIMER_SINK)
+        } else {
+            None
+        }
+    })
 }
 
 /// The delete of a row whose mod has no `timer-sink`, decided in the write transaction: none
@@ -217,7 +226,7 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
         }
         (
             m.local.clone(),
-            has_sink(&catalog, &m.local),
+            sink_name(&catalog, &m.local),
             catalog.install_of(&m.local),
         )
     };
@@ -227,7 +236,7 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
             due,
         }])
     };
-    if !exports {
+    let Some(sink) = exports else {
         // The row goes only if the same install still has no `timer-sink`, checked in the
         // write transaction that deletes it (19.6).
         let _ = host.state.timer_write_with(&|| {
@@ -239,11 +248,11 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
         });
         eprintln!("watane: timer {id} of {local} dropped: no timer-sink");
         return;
-    }
+    };
     let mut start = Start::internal(
         Who::Host,
         local.clone(),
-        format!("{TIMER_SINK}.fired"),
+        format!("{sink}.fired"),
         Args::Json(json!({"id": id})),
         origin,
     );

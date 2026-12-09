@@ -3,7 +3,6 @@
 use super::{CallFrame, Compiled, Function, limits, linker};
 use crate::{CallCode, CallError, CallInterrupt};
 use std::collections::HashMap;
-use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
@@ -30,7 +29,6 @@ impl Drop for CancelOnDrop {
 /// A returned value is passed on only after its task's writes have committed.
 pub(super) struct AsyncReturn {
     pub values: Vec<Val>,
-    pub changed: bool,
 }
 
 /// A producer waits while this one-item pipe is full. Closing the receiver
@@ -50,7 +48,15 @@ impl ByteStream {
         store: impl wasmtime::AsContextMut<Data = super::Ctx>,
         cancel: Arc<CallInterrupt>,
     ) -> wasmtime::Result<StreamReader<Vec<u8>>> {
-        StreamReader::new(store, ByteProducer(self.receiver, cancel))
+        let signal = Arc::clone(&cancel);
+        StreamReader::new(
+            store,
+            ByteProducer(
+                self.receiver,
+                cancel,
+                Box::pin(async move { signal.cancelled().await }),
+            ),
+        )
     }
 }
 
@@ -58,10 +64,6 @@ pub(super) struct ByteFuture {
     pub receiver: tokio::sync::oneshot::Receiver<Vec<u8>>,
 }
 impl ByteFuture {
-    pub fn close(self) {
-        drop(self);
-    }
-
     pub fn into_reader(
         self,
         store: impl wasmtime::AsContextMut<Data = super::Ctx>,
@@ -74,7 +76,11 @@ impl ByteFuture {
     }
 }
 
-struct ByteProducer(tokio::sync::mpsc::Receiver<Vec<u8>>, Arc<CallInterrupt>);
+struct ByteProducer(
+    tokio::sync::mpsc::Receiver<Vec<u8>>,
+    Arc<CallInterrupt>,
+    Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+);
 impl Drop for ByteProducer {
     fn drop(&mut self) {
         self.1.stop();
@@ -91,7 +97,11 @@ impl StreamProducer<super::Ctx> for ByteProducer {
         mut destination: Destination<'_, Vec<u8>, Option<Vec<u8>>>,
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
-        match self.get_mut().0.poll_recv(cx) {
+        let this = self.get_mut();
+        if this.1.load() || this.2.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        match this.0.poll_recv(cx) {
             Poll::Ready(Some(item)) => {
                 destination.set_buffer(Some(item));
                 Poll::Ready(Ok(StreamResult::Completed))
@@ -162,6 +172,10 @@ impl AsyncInstances {
     #[expect(
         clippy::too_many_arguments,
         reason = "the first call starts a mod's actor"
+    )]
+    #[allow(
+        dead_code,
+        reason = "the nonblocking actor entry is used by later async host imports"
     )]
     pub(super) async fn invoke_async(
         &self,
@@ -538,7 +552,7 @@ async fn call_one(
     // The value remains in the actor until the commit succeeds. `task.return`
     // does not imply the guest's later subtasks have finished, so the frame
     // itself stays installed under the group for `state.commit` and cancellation.
-    let changed = accessor.with(|mut store| {
+    accessor.with(|mut store| {
         let frame = store
             .data_mut()
             .groups
@@ -546,10 +560,7 @@ async fn call_one(
             .expect("call frame exists until its commit");
         commit(frame)
     })?;
-    Ok(AsyncReturn {
-        values: results,
-        changed,
-    })
+    Ok(AsyncReturn { values: results })
 }
 
 fn attach_stream(

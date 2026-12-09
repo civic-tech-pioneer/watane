@@ -109,18 +109,24 @@ fn install(home: &Path, limits: Limits, names: &[&str]) -> Arc<Host> {
     host
 }
 #[tokio::test]
-async fn s443_real_p3_page_and_provider_load_and_sync_export_runs() {
+async fn s443_host_f_6_host_f_7_real_p3_instance_and_legacy_load() {
     let home = tempfile::tempdir().unwrap();
     let host = install(
         home.path(),
         Limits::default(),
-        &["async-provider", "async-page"],
+        &["async-provider", "async-page", "counter"],
     );
     assert_eq!(
         call(&host, "async-page", "api.quick", json!(null))
             .await
             .unwrap(),
         json!(42)
+    );
+    assert_eq!(
+        call(&host, "counter", "api.add", json!(null))
+            .await
+            .unwrap(),
+        json!(1)
     );
 }
 #[tokio::test]

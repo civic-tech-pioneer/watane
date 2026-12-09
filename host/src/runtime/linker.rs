@@ -122,12 +122,12 @@ pub(super) fn linker(
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((caller_scope(ctx.data()),)),
     )?;
     let ty = component.component_type();
-    for ENV in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
-        if let Some(import) = ty.get_import(engine, ENV) {
+    for env_import in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
+        if let Some(import) = ty.get_import(engine, env_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("env is not an interface".into()).into());
             };
-            let mut interface = linker.instance(ENV)?;
+            let mut interface = linker.instance(env_import)?;
             for (name, item) in instance.exports(engine) {
                 if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                     continue;
@@ -216,15 +216,15 @@ pub(super) fn linker(
         }
     }
     link_agent(&mut linker, engine, component)?;
-    for FOLLOWED_READ in [
+    for followed_read_import in [
         "watane:host/followed-read@0.1.0",
         "watane:host/followed-read@0.2.0",
     ] {
-        if let Some(import) = ty.get_import(engine, FOLLOWED_READ) {
+        if let Some(import) = ty.get_import(engine, followed_read_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("followed-read is not an interface".into()).into());
             };
-            let mut interface = linker.instance(FOLLOWED_READ)?;
+            let mut interface = linker.instance(followed_read_import)?;
             for (name, item) in instance.exports(engine) {
                 if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                     continue;
@@ -295,15 +295,15 @@ pub(super) fn linker(
             }
         }
     }
-    for FOLLOWED_KEYS in [
+    for followed_keys_import in [
         "watane:host/followed-keys@0.1.0",
         "watane:host/followed-keys@0.2.0",
     ] {
-        if let Some(import) = ty.get_import(engine, FOLLOWED_KEYS) {
+        if let Some(import) = ty.get_import(engine, followed_keys_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
                 return Err(HostError::Internal("followed-keys is not an interface".into()).into());
             };
-            let mut interface = linker.instance(FOLLOWED_KEYS)?;
+            let mut interface = linker.instance(followed_keys_import)?;
             for (name, item) in instance.exports(engine) {
                 if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                     continue;
@@ -509,11 +509,19 @@ pub(super) fn linker(
                                         }
                                     }
                                 }
-                                let inv = accessor
-                                    .with(|mut store| store.data_mut().frame().invocation.clone());
+                                let (inv, parent_cancel) = accessor.with(|mut store| {
+                                    let frame = store.data_mut().frame();
+                                    (frame.invocation.clone(), Arc::clone(&frame.cancel))
+                                });
                                 let host = Arc::clone(&inv.chain.host);
                                 let cancel = Arc::new(crate::CallInterrupt::new());
+                                parent_cancel.add_child(&cancel);
                                 let mut on_drop = CancelNested(Some(Arc::clone(&cancel)));
+                                host.register_async_pipe(
+                                    inv.local.clone(),
+                                    import.clone(),
+                                    &cancel,
+                                );
                                 let params = values.to_vec();
                                 let (identity, mut returned) =
                                     tokio::task::spawn_blocking(move || {
@@ -875,6 +883,7 @@ pub(super) fn store(
         .allow_udp(false)
         .allow_ip_name_lookup(false);
     let frame = super::CallFrame {
+        _inbound: None,
         state,
         caller: who.who(),
         who,
@@ -958,17 +967,17 @@ fn link_identity_sign(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    for IDENTITY_SIGN in [
+    for identity_sign_import in [
         "watane:host/identity-sign@0.1.0",
         "watane:host/identity-sign@0.2.0",
     ] {
-        let Some(import) = ty.get_import(engine, IDENTITY_SIGN) else {
+        let Some(import) = ty.get_import(engine, identity_sign_import) else {
             return Ok(());
         };
         let ComponentItem::ComponentInstance(instance) = import.ty else {
             return Err(HostError::Internal("identity-sign is not an interface".into()).into());
         };
-        let mut interface = linker.instance(IDENTITY_SIGN)?;
+        let mut interface = linker.instance(identity_sign_import)?;
         for (name, item) in instance.exports(engine) {
             if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                 continue;
@@ -1100,17 +1109,17 @@ fn link_picked_folder(
     engine: &Engine,
     ty: &wasmtime::component::types::Component,
 ) -> wasmtime::Result<()> {
-    for NAME in [
+    for folder_import in [
         "watane:host/picked-folder@0.1.0",
         "watane:host/picked-folder@0.2.0",
     ] {
-        let Some(import) = ty.get_import(engine, NAME) else {
+        let Some(import) = ty.get_import(engine, folder_import) else {
             return Ok(());
         };
         let ComponentItem::ComponentInstance(instance) = import.ty else {
             return Err(HostError::Internal("picked-folder is not an interface".into()).into());
         };
-        let mut interface = linker.instance(NAME)?;
+        let mut interface = linker.instance(folder_import)?;
         for (name, item) in instance.exports(engine) {
             if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
                 continue;
