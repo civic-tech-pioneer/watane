@@ -658,6 +658,7 @@ fn sign_action(kind: &str, target: &str) -> String {
         "include" => "including",
         "unlist" => "unlisting",
         "publish" => "publishing",
+        "configuration" => "saving",
         _ => unreachable!("known signing command"),
     };
     format!("{verb} {target}")

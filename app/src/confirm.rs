@@ -646,6 +646,7 @@ impl watane_host::IdentitySigner for AppIdentitySigner {
             .upgrade()
             .ok_or(watane_host::IdentitySignError::Unavailable)?;
         let asker = ask.asker.clone();
+        let named = asker.clone();
         let request = watane_dist::ModSignRequest {
             asker: ask.asker,
             name: ask.name,
@@ -654,9 +655,18 @@ impl watane_host::IdentitySigner for AppIdentitySigner {
             purpose: ask.purpose,
             bytes: ask.bytes,
         };
+        consent::note_unanswered(None);
         dist.sign_mod_bytes(request, &*still_granted)
             .map(|signature| watane_host::IdentitySignResult { asker, signature })
-            .map_err(sign_error)
+            .map_err(|error| {
+                // WIT `refused` has no cause field (host 6.12); the cause still reaches the log.
+                if let watane_dist::DistError::Refused = error
+                    && let Some(cause) = consent::take_unanswered()
+                {
+                    eprintln!("{named}: nothing was signed: {}", cause.cause());
+                }
+                sign_error(error)
+            })
     }
 }
 /// Dist 3 to host 6.12. The log's own checks, run again under its lock while the prompt was
@@ -961,18 +971,16 @@ impl watane_dist::Confirm for DistConfirm {
                 {
                     return watane_dist::Decision::Refuse;
                 }
-                return match self.broker.ask_blocking(consent::Request::ConfigSave {
-                    identity: ask.identity,
-                    created_ms: *created_ms,
-                    entries: ask.entries,
-                    id,
-                    digest: digest.clone(),
-                }) {
-                    consent::Answer::Approve { withheld } if withheld.is_empty() => {
-                        watane_dist::Decision::Approve
-                    }
-                    _ => watane_dist::Decision::Refuse,
-                };
+                return plain_yes(
+                    self.broker
+                        .ask_blocking_outcome(consent::Request::ConfigSave {
+                            identity: ask.identity,
+                            created_ms: *created_ms,
+                            entries: ask.entries,
+                            id,
+                            digest: digest.clone(),
+                        }),
+                );
             }
             watane_dist::SignRequest::Statement {
                 channel,
@@ -988,7 +996,7 @@ impl watane_dist::Confirm for DistConfirm {
                 length,
                 digest,
             } => {
-                return match self.broker.ask_blocking(consent::Request::ModSign {
+                return plain_yes(self.broker.ask_blocking_outcome(consent::Request::ModSign {
                     asker: asker.clone(),
                     name: name.clone(),
                     origin: origin.clone(),
@@ -996,12 +1004,7 @@ impl watane_dist::Confirm for DistConfirm {
                     purpose: purpose.clone(),
                     length: *length,
                     digest: digest.clone(),
-                }) {
-                    consent::Answer::Approve { withheld } if withheld.is_empty() => {
-                        watane_dist::Decision::Approve
-                    }
-                    _ => watane_dist::Decision::Refuse,
-                };
+                }));
             }
         };
         let mut profile_error = None;
@@ -1047,14 +1050,31 @@ impl watane_dist::Confirm for DistConfirm {
         // The refusal reaches the caller as a bare `Refuse`; a request nobody
         // answered leaves its cause for that caller's message (APP-F-18).
         let outcome = self.broker.ask_blocking_outcome(view);
-        consent::note_unanswered(match &outcome {
-            consent::Outcome::Unanswered(cause) => Some(*cause),
-            consent::Outcome::Answered(_) => None,
-        });
+        note_outcome(&outcome);
         match outcome.into_answer() {
             consent::Answer::Approve { .. } => watane_dist::Decision::Approve,
             consent::Answer::Deny | consent::Answer::Pick { .. } => watane_dist::Decision::Refuse,
         }
+    }
+}
+
+/// Leaves on this thread why a request was never answered, or clears it (APP-F-18).
+fn note_outcome(outcome: &consent::Outcome) {
+    consent::note_unanswered(match outcome {
+        consent::Outcome::Unanswered(cause) => Some(*cause),
+        consent::Outcome::Answered(_) => None,
+    });
+}
+
+/// A configuration save or a mod signature: only a plain yes approves; an unanswered
+/// request leaves its cause for the caller, as a statement's does.
+fn plain_yes(outcome: consent::Outcome) -> watane_dist::Decision {
+    note_outcome(&outcome);
+    match outcome.into_answer() {
+        consent::Answer::Approve { withheld } if withheld.is_empty() => {
+            watane_dist::Decision::Approve
+        }
+        _ => watane_dist::Decision::Refuse,
     }
 }
 
