@@ -1135,6 +1135,15 @@ impl Catalog {
             }
         }
         let missing = bind(&mut next, &worlds, &seen, harness, preview, true)?;
+        let mut available = self.components.clone();
+        for Prepared(_, installed, _, component) in &prepared {
+            if let Some(component) = component {
+                available.insert(installed.local.clone(), std::sync::Arc::clone(component));
+            } else {
+                available.remove(&installed.local);
+            }
+        }
+        check_async_provider_links(&next, &available)?;
         let order = provider_order(&next, &worlds)?;
         next.sort_by_key(|m| {
             order
@@ -1502,6 +1511,7 @@ impl Catalog {
             preview,
             false,
         )?;
+        check_async_provider_links(&self.mods, &self.components)?;
         provider_order(&self.mods, &worlds)?;
         Ok(())
     }
@@ -1653,6 +1663,42 @@ fn fits(
         } if p == provider => world.events.iter().any(|i| interface.satisfied_by(i)),
         _ => true,
     })
+}
+
+/// A caller's WIT copy cannot certify the installed provider's export ABI.
+/// Check the actual compiled provider before a selected Call link is committed.
+fn check_async_provider_links(
+    mods: &[InstalledMod],
+    components: &BTreeMap<LocalName, std::sync::Arc<crate::runtime::Compiled>>,
+) -> Result<(), HostError> {
+    for consumer in mods {
+        if !components
+            .get(&consumer.local)
+            .is_some_and(|component| component.async_model())
+        {
+            continue;
+        }
+        for link in &consumer.links {
+            if !matches!(&link.kind, LinkKind::Call) {
+                continue;
+            }
+            let (Some(provider_local), Some(provider_interface)) =
+                (&link.provider, &link.provider_interface)
+            else {
+                continue;
+            };
+            let Some(provider) = components.get(provider_local) else {
+                continue;
+            };
+            if let Some(function) = provider.sync_export_in(&provider_interface.to_string()) {
+                return Err(HostError::Refused(format!(
+                    "linked async caller {} has synchronous provider export {function} from {provider_local}",
+                    consumer.local
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn bind(

@@ -494,6 +494,15 @@ impl Compiled {
         self.async_model
     }
 
+    /// The installed provider's own component ABI, independent of the caller's
+    /// copy of its WIT (5.3, D006). Called when a Call link is selected.
+    pub(crate) fn sync_export_in(&self, interface: &str) -> Option<String> {
+        self.functions
+            .values()
+            .find(|f| f.interface == interface && !f.host_only && !f.ty.async_())
+            .map(|f| format!("{}.{}", f.interface, f.name))
+    }
+
     pub(crate) fn host_exports(&self) -> &[String] {
         &self.host_exports
     }

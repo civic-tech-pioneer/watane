@@ -8,6 +8,11 @@ fn s443_async_caller_refuses_a_link_to_an_installed_sync_provider() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+    let alone_home = tempfile::tempdir().unwrap();
+    let alone = Host::open(alone_home.path(), Mode::Preview, Limits::default()).unwrap();
+    alone
+        .install_folders(&[mods.join("async-provider-sync")], 0)
+        .expect("a standalone 0.1.0 sync provider remains valid");
     let result = host.install_folders(
         &[mods.join("async-provider-sync"), mods.join("async-page")],
         0,
