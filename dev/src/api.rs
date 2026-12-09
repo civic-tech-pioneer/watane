@@ -251,6 +251,9 @@ impl Client {
             )
             .fix(if path == "search" && status.as_u16() == 400 {
                 "Check --publisher (a 52-character key) and --interface (for example mods:reading-list/books or mods:reading-list/books@0.1.0)".into()
+            } else if code == Code::HostDeclined && path == "publish" {
+                // `refused` also covers a request nobody could answer: the message names which.
+                self.then("Ask the person to approve in the app")
             } else if code == Code::HostDeclined {
                 self.then("The person declined in the app. Ask them")
             } else {
@@ -1216,7 +1219,7 @@ mod tests {
                 Duration::ZERO,
                 Code::HostDeclined,
                 "declined",
-                "The person declined in the app. Ask them, then run: watane-dev cmd --json",
+                "Ask the person to approve in the app, then run: watane-dev cmd --json",
             ),
             (
                 409,

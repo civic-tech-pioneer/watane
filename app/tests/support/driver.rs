@@ -315,6 +315,11 @@ impl App {
             true
         );
     }
+    /// Destroy a window without a close request, as nobody asking to close it.
+    pub fn destroy(&self, label: &str) {
+        self.call(json!({"op":"destroy","label":label}));
+    }
+
     pub fn close(&self, label: &str) {
         self.call(json!({"op":"close","label":label}));
     }

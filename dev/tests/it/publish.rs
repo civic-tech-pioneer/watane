@@ -212,14 +212,11 @@ fn ac4_declined_names_publishing_and_asks_before_retry_dev_f_35() {
     let (code, value) = publish(&dir, home.path(), &[]);
     assert_eq!(code, 4, "{value}");
     assert_eq!(value["errors"][0]["code"], "host.declined");
-    assert_eq!(
-        value["errors"][0]["message"],
-        "The person declined publishing demo from their watane app"
-    );
+    assert_eq!(value["errors"][0]["message"], "declined");
     assert_eq!(
         value["errors"][0]["fix"],
         format!(
-            "The person declined in the app. Ask them, then run: watane-dev publish --json --dir {} --home {}",
+            "Ask the person to approve in the app, then run: watane-dev publish --json --dir {} --home {}",
             crate::support::shell_path(dir),
             crate::support::shell_path(home.path().canonicalize().unwrap())
         )
