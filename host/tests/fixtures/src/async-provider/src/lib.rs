@@ -32,7 +32,7 @@ impl exports::mods::async_provider::api::Guest for Provider {
         74
     }
 
-    fn probe_flags() -> u32 {
+    async fn probe_flags() -> u32 {
         u32::from(PROBE_ENTERED.load(Ordering::SeqCst) != 0)
             | (u32::from(PROBE_CANCELLED.load(Ordering::SeqCst) != 0) << 1)
             | (u32::from(watane::host::state::get("r").expect("state get").is_some()) << 2)
@@ -77,7 +77,7 @@ impl exports::mods::async_provider::api::Guest for Provider {
         reader
     }
 
-    fn cancelled_count() -> u32 {
+    async fn cancelled_count() -> u32 {
         CANCELLED.load(Ordering::Relaxed)
     }
 }
