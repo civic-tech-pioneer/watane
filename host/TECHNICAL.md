@@ -972,8 +972,8 @@ the calls of a mod share it. `handles` is set explicitly with
 and handle tables are not charged to the memory limit (`spec/design/A1.md`,
 handle-table row). A host import that would give the guest a handle past it
 (a future, a stream, a resource) is refused with `limit`/`handles`, as 6.7
-says (a WIT error value where the import has one, else the task is
-cancelled). A handle that the guest itself makes past it traps, and the trap
+says (a WIT error value where the import has one; else the task is
+cancelled, which A3 proves, or 6.7 rule 3 applies). A handle that the guest itself makes past it traps, and the trap
 rule applies (6.6 step 8). `inbound_tasks` bounds the nested calls that one
 mod has in flight into another: the next one fails in the caller with
 `limit`/`handles` and never counts against the callee, which keeps the rest of
@@ -1298,7 +1298,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`), which the host compiles; wasmtime 51
    has no reader over `Val`, so any other payload type is refused by pkg as
    `invalid_mod` at `Mod::read` (pkg 4.7). Inside one mod's store any payload is fine.
-   Host-defined resources (`session`, `toolset`) move between stores; a resource a mod
+   Of the host-defined resources, a `session` can move between stores and a `toolset` cannot; a resource a mod
    defines never crosses and stays refused in a linked interface, as today (step 2 of
    the top-level call above). A pipe applies 19.1 to every host resource in an item: a
    `session` moves only from its owner, once, to the mod that called the call that made
@@ -3669,7 +3669,7 @@ interface claude-types {                       // types only, no grant
 interface claude-session {                     // no grant; the owner is the calling instance
   use claude-types.{decision, session-error, end};
   resource session {
-    events: func() -> tuple<stream<list<u8>>, future<result<_, end>>>;
+    events: func() -> result<tuple<stream<list<u8>>, future<result<_, end>>>, session-error>;
     say: async func(content: string) -> result<_, session-error>;
     answer: async func(ask: string, d: decision) -> result<_, session-error>;
     interrupt: async func() -> result<_, session-error>;
@@ -3720,7 +3720,8 @@ as in 0.1.0. The owner checks of today are kept for the host's own resources:
   hand-off of 19.2 does today: from its owner to the caller of the current call, which
   must be a mod (`not-direct` otherwise). A provider returns its `session` to the
   kernel this way. `events` returns its pair at most once for a session; a second call
-  fails `not-yours` (it has no error case, so 6.7 applies). A session whose `events` was
+  fails `not-yours` as its WIT error value (6.7, rule 1); this is why `events` returns a
+  `result`, which `spec/design/S434.md` 1.3 does not show. A session whose `events` was
   taken does not move (`not-direct`).
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
   moves: a call whose arguments or results would carry it across a link fails
@@ -3780,7 +3781,7 @@ under the rules below. They are requests: they return a stream id at once; the
 outcomes (consent refused, no binary, version too old, a mismatch) arrive as
 `ended` (19.6). (agentic-harness TECHNICAL 4.)
 
-> 0.2.0: built in A4; until then the code returns a stream id as above. `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
+> 0.2.0: built in A4; until then the code returns a stream id as above. `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns, in its `result`, the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
 
 **The launch document.** JSON with `"version": 1`, parsed into a Rust type
 that refuses unknown fields. A value outside its grammar is `bad-launch
@@ -4557,10 +4558,10 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   purpose: a returned case would let the tool go on and commit what it did before, while a
   failed call rolls all of it back. A handle, a stream or a timer therefore
   never carries borrowed authority past the call, and a withdrawn toolset consent leaves none
-  behind (19.7).
-  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`; after that its host imports and nested calls are cancelled (6.6 step 7). In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`, each refused with its WIT error. The 0.1.0 list above stays until then. Work on streams and timers that the tool's mod already holds (`push`, `close`,
+  behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
   `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
   such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
+  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`; after that its host imports and nested calls are cancelled (6.6 step 7). In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`, each refused with its WIT error (6.7). The 0.1.0 list above stays until then.
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
   opening mod, its origin client the handle's); the tool runs later as its own top-level
   call with its own budget and the caller of the previous bullet; its result is the stream's
