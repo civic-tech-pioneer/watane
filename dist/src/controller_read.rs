@@ -214,9 +214,9 @@ mod tests {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.server_addr());
         let handle = std::thread::spawn(move || {
-            // Stops after the last request the case expects. The server is then leaked, not
-            // dropped: `tiny_http::Server::drop` shuts the listener and the connection pool
-            // down while the client may still be reading, which can reset its socket.
+            // Answers by path and stops after the last request the case expects. Each request
+            // and response is logged: #552/#524 failed with the client's `Connection reset by
+            // peer`, cause not found, and the log names the step it hit when it recurs.
             let branch = state_ref
                 .strip_prefix("refs/heads/")
                 .unwrap()
@@ -237,6 +237,7 @@ mod tests {
             loop {
                 let request = server.recv().unwrap();
                 let url = request.url().to_owned();
+                eprintln!("fake_api: received {url}");
                 assert!(
                     request
                         .headers()
@@ -278,11 +279,11 @@ mod tests {
                     panic!("unexpected request {url}");
                 };
                 request.respond(response).unwrap();
+                eprintln!("fake_api: answered {url}");
                 if url == *last {
                     break;
                 }
             }
-            std::mem::forget(server);
         });
         (url, handle)
     }
