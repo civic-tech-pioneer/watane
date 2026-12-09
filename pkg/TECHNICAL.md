@@ -426,7 +426,7 @@ is refused at `Mod::read`: rule `import` for an interface that the mod imports f
 mod or its own outlet, rule `export` for an interface that it exports; the host reports it as
 `invalid_mod`. The message is `<interface>.<function>: a future or stream that crosses a link
 carries u8, list<u8> or a type of watane's own packages`. The rule applies at any depth of
-a record, tuple, `result`, `option` or list. This narrows the allowance of watane's own types above: a `toolset` is refused in any argument, result, or future or stream payload of an interface that crosses a link, and in any page-callable function; rule `import` or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
+a record, tuple, variant, `result`, `option` or list. This narrows the allowance of watane's own types above: a `toolset` is refused, at any depth, in any argument, result, or future or stream payload of an interface that crosses a link, and in any page-callable function; rule `import` or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
 A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
 A resource that the mod itself defines, in a function of a linked interface or a page-callable
