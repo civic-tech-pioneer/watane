@@ -278,6 +278,21 @@ fn validate_mod_interface(
         if let Some(resource) = function.kind.resource() {
             scan_signature(resolve, Type::Id(resource), &mut shape, &mut Vec::new());
         }
+        if nested_result
+            && function.params.iter().any(|param| {
+                let mut parameter = SignatureShape::default();
+                scan_signature(resolve, param.ty, &mut parameter, &mut Vec::new());
+                parameter.async_value
+            })
+        {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: a nested-call parameter holds no future or stream"),
+            );
+            continue;
+        }
         if nested_result && let Some(result) = function.result {
             let mut result_shape = SignatureShape::default();
             scan_signature(resolve, result, &mut result_shape, &mut Vec::new());

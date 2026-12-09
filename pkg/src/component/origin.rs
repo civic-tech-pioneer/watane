@@ -64,7 +64,10 @@ pub(super) fn one_instance(
     let mut exported = Sources::new();
     for payload in Parser::new(0).parse_all(bytes) {
         let payload = payload?;
-        if let Payload::ComponentSection { unchecked_range, .. } = &payload {
+        if let Payload::ComponentSection {
+            unchecked_range, ..
+        } = &payload
+        {
             if depth == 0 {
                 components.push(
                     bytes
@@ -217,12 +220,8 @@ pub(super) fn one_instance(
                     match item.kind {
                         ComponentExternalKind::Instance => instances.push(origins),
                         ComponentExternalKind::Func => funcs.push(origins),
-                        ComponentExternalKind::Component => components.push(
-                            components
-                                .get(item.index as usize)
-                                .copied()
-                                .unwrap_or(true),
-                        ),
+                        ComponentExternalKind::Component => components
+                            .push(components.get(item.index as usize).copied().unwrap_or(true)),
                         _ => {}
                     }
                 }
