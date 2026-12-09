@@ -301,7 +301,7 @@ rule `wit`. Type items are allowed and ignored.
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
-From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.x` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. A4 adds `wasi:http@0.3` under `Http` grants and the agent interfaces; A6 adds `watane:workflow@0.1.0`.
+From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. A4 adds `wasi:http@0.3` under `Http` grants and the agent interfaces; A6 adds `watane:workflow@0.1.0`.
 
 > A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. A4 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until A4 and A6, `wasi:http` and `watane:workflow` are refused at `Mod::read`.
 
@@ -573,7 +573,7 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
 3. Each import of that world is an interface whose name is an import of
    the mod's world, or an interface of a base WASI package
    (`wasi:{cli,clocks,filesystem,io,random,sockets}` at `0.2.x`, any
-   interface; the exact `0.3.x` list of 4.5). Any other import, a function import or a plain name: "logic.wasm
+   interface; the exact `0.3.0` list of 4.5). Any other import, a function import or a plain name: "logic.wasm
    imports `<name>`, which wit/world.wit does not declare".
    > From A4, `wasi:http@0.3` is an import of the mod's world under `Http` grants; from A6, `watane:workflow@0.1.0` is one too.
 4. The set of export names equals the set of export names of the mod's

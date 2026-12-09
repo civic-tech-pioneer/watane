@@ -70,12 +70,12 @@ pub(crate) fn base_wasi(text: &str) -> bool {
     if name.namespace() != "wasi" || name.version().major != 0 {
         return false;
     }
-    match name.version().minor {
-        2 => matches!(
+    match (name.version().minor, name.version().patch) {
+        (2, _) => matches!(
             name.package(),
             "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets"
         ),
-        3 => matches!(
+        (3, 0) => matches!(
             (name.package(), name.interface()),
             (
                 "cli",
@@ -121,10 +121,11 @@ fn byte_pipe_payload(resolve: &Resolve, ty: Type, stream: bool, depth: usize) ->
     }
     match ty {
         Type::U8 if stream => true,
+        Type::Id(id) if host_type(resolve, id) => true,
         Type::Id(id) => match &resolve.types[id].kind {
             TypeDefKind::Type(inner) => byte_pipe_payload(resolve, *inner, stream, depth + 1),
             TypeDefKind::List(Type::U8) => true,
-            _ => host_type(resolve, id),
+            _ => false,
         },
         _ => false,
     }

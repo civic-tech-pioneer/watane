@@ -228,6 +228,7 @@ fn ac4_other_wasi_versions_and_packages_are_refused() {
         "wasi:random/random@1.0.0",
         "wasi:random/random@0.3.0",
         "wasi:cli/unlisted@0.3.0",
+        "wasi:cli/stdin@0.3.7",
         "wasi:cli/run@1.2.0",
         "wasi:keyvalue/store@0.2.0",
     ] {
