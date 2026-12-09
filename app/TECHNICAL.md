@@ -1079,6 +1079,8 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
 
 For `IdentitySign`, dist creates `SignRequest::ModSign` (dist 3); the app maps it to its own `Request::ModSign` through the existing Broker, separately on every `sign` call. The view is built in `ui/consent.js` from the request, every text through `textContent`. The title is `Sign bytes for <name>?`, `<name>` the installed local name (host 6.12). Exact body: `Asked by <name> (<origin>)` (`origin` is the publisher key or `local`), `Asker identity: <asker>` (`<publisher>/<slug>` or `local/<slug>`), `From agent tool <origin client>` only when an agent tool started the call, `Purpose: <purpose>`, `Bytes: <length>`, `BLAKE3: <lowercase hex digest>`, and `Anyone given this signature can show that you signed these bytes, even after you remove the grant.` The digest is computed by dist from the exact payload. The asker, name and origin come from host transport and catalog, never mod arguments. Deny is focused by default; Approve is disabled at load, on blur, and until the 800 ms focus gate of 6.3 passes. The 6.4 consent mark applies. W19 timeout and closing answer Deny. Only `Approve` with no withheld grants or choice, or `Deny`, is valid. No manager, page, agent, CLI or HTTP route answers. Requests queue individually. Dist calls the host-provided live-grant callback before the prompt and after yes, before signing; withdrawal during a prompt prevents signing, while the open prompt may remain until answered or timed out. The host 6.3 consent wait excludes that wait from the active call deadline. On a keyless home it returns `no-identity`; after restore with an unconfirmed own head it returns `own-head-unconfirmed`; a compromised own channel returns `compromised`. No real identity is available in preview. The public-key read requires the grant but no per-read prompt. `Status.identity.signed` includes the durable `mod-signed` marker (P17 or configuration); the join flow, the first-publish warning and restore checks treat it like an own head.
 
+> 0.2.0: built in A4; until then the code signs on the host's calling thread. `identity-sign.sign` is an `async` import (`spec/design/S434.md` 1.3): the guest's task waits for the person, and the instance serves other calls meanwhile. No guard holds the wait and no 10 s limit applies to it. The 600 s bound of this section stays.
+
 A `ConfigSave` request uses the same Broker queue, consent window, 6.4
 mark, focused Deny, 800 ms focus gate, 600 s timeout and main-window-only
 answer as `Sign`. The order is dist's: `configuration_save` builds the body and
@@ -1623,7 +1625,7 @@ pub(crate) struct DistConfirm { pub broker: Arc<Broker>, pub parties: Arc<Partie
   from `providers` (looked up in `entries`, else `host.get`). It awaits
   `broker.ask`, and maps each `{local, key}` to the `(LocalName, Grant)` of
   `Answer::Approve { withhold }`.
-- `DistConfirm` maps dist `SignRequest::ConfigSave` to `Request::ConfigSave` (6.3) and refuses it when no `configuration_save` is in progress. It maps `SignRequest::Statement` (dist 3) to `Request::Sign` with the details of section 6.2 and `signer` from its channel and fingerprint. It maps `SignRequest::ModSign` to the app-owned `Request::ModSign` of 6.2, field by field. It calls `broker.ask_blocking` for both, and maps only Approve and Deny to dist `Decision`. It never calls `set_name`, `publish` or `withdraw` (dist holds its own lock during the call). P17 `AppIdentitySigner` (over a `Weak<Dist>`) implements host 6.12 `IdentitySigner`, and `HostConfirm::identity_signer` returns it from its own `dist: OnceLock<Weak<Dist>>`, set when the node opens (before that it returns `None`, host `no-app`): `public_key` reads `Dist::identity`, and `sign` maps the host-owned ask field by field to dist 3 `ModSignRequest` and calls `Dist::sign_mod_bytes` on the host's calling thread with the live-grant callback. It returns the host-owned `IdentitySignResult` or maps dist 3.1 errors, and their log equivalents, by the table of host 6.12.
+- `DistConfirm` maps dist `SignRequest::ConfigSave` to `Request::ConfigSave` (6.3) and refuses it when no `configuration_save` is in progress. It maps `SignRequest::Statement` (dist 3) to `Request::Sign` with the details of section 6.2 and `signer` from its channel and fingerprint. It maps `SignRequest::ModSign` to the app-owned `Request::ModSign` of 6.2, field by field. It calls `broker.ask_blocking` for both, and maps only Approve and Deny to dist `Decision`. It never calls `set_name`, `publish` or `withdraw` (dist holds its own lock during the call). P17 `AppIdentitySigner` (over a `Weak<Dist>`) implements host 6.12 `IdentitySigner`, and `HostConfirm::identity_signer` returns it from its own `dist: OnceLock<Weak<Dist>>`, set when the node opens (before that it returns `None`, host `no-app`): `public_key` reads `Dist::identity`, and `sign` maps the host-owned ask field by field to dist 3 `ModSignRequest` and calls `Dist::sign_mod_bytes` on the host's calling thread with the live-grant callback. It returns the host-owned `IdentitySignResult` or maps dist 3.1 errors, and their log equivalents, by the table of host 6.12. In 0.2.0 (A4) `identity-sign.sign` is async (`spec/design/S434.md` 1.3) and the host runs this call off its store's thread, so the wait for the person holds no guard; the 600 s bound of 6.3.1 stays.
 
 ### 9.3 Follow
 
@@ -2457,7 +2459,7 @@ Step 11, from **host** (`../host/TECHNICAL.md` 12.1, 19.4, 19.7), all there:
 |---|---|
 | `Confirm::accounts(&self) -> Option<Arc<dyn AccountSource>>` (default `None`), on the `Confirm` the app gives to `Host::open`; the trait `AccountSource` (`openai_token`, `judge(provider)` giving `JudgeAccount { key, origin }`, `claude_binary`) | 19.1, 19.3, 19.4 |
 | `AccountError { NoAccount, Unavailable(String) }`: `NoAccount` is no sign-in, no key, no program (the host's `no-account`); `Unavailable` is an entry that cannot be used now, such as a token whose refresh failed on the network (the stream ends `failed("account unavailable: <m>")`), never read as "not signed in" (host 19.4) | 19.1 Refresh |
-| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the live streams that used the account, outcome `gone` (host 19.4) | 19.1 Sign out, 19.4 Removing, Uninstalling |
+| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the live streams that used the account, outcome `gone` (host 19.4; > 0.2.0: built in A4, it ends the pending `accounts.send` of the account, `spec/design/S434.md` 1.3) | 19.1 Sign out, 19.4 Removing, Uninstalling |
 | `Confirm::consent(&self, ConsentRequest) -> Pin<Box<dyn Future<Output = ConsentAnswer> + Send>>`, one method for the three consents, default `Refused`; the host may drop the future (host 12.1, 19.7) | 19.2 |
 | `ConsentRequest { origin, via, consent, profile: Option<String>, functions }` and `ConsentAnswer { Granted, Refused }` (host 19.7) | 19.2 |
 | `Consent { Workspace { via, folder }, Account { via, account }, Toolset { toolset, functions } }` with its `what` text `workspace:<via>:<folder>`, `account:<via>:openai`, `toolset:<name>` (Display and `parse`), which is `ConsentLine.key`; `InstalledMod.consents` | 19.2 |
@@ -2798,6 +2800,18 @@ reaches a token, a key or the `claude` path (APP-F-87).
 
 Requirements: APP-F-80 to APP-F-87, `FUNCTIONAL.md`, Agent layer (step 11).
 
+> 0.2.0: built in A4; until then the code does what this section says in
+> 0.1.0 words. Under `watane:host@0.2.0` (`spec/design/S434.md` 1.1, 1.3) the
+> host streams, `stream-sink`, `stream-producer`, `https-stream` and the
+> chain rule of host 19.6 are gone. A start returns at once with a `progress`
+> stream and a future of its result; the stream tells `consent-pending(what)`
+> at most once. An account-bound request, the ChatGPT plan and the judge key
+> alike, goes through `accounts.send`, and the host (host 19.7, 19.4)
+> checks the account before the request leaves. The app's part does not
+> change: it answers the consent future and implements `AccountSource`. The
+> passages below that name the retired forms keep their text, marked
+> `> 0.1.0, removed in A4 (S434 1.1)`, because the code still cites them.
+
 New files: `src/accounts.rs` (the account files, 0600 and atomic writes, the
 `AccountSource` implementation), `src/chatgpt.rs` (the sign-in, 19.1),
 `src/claude_bin.rs` (19.3), `ui/settings-agents.js` (the Settings group and the
@@ -2965,6 +2979,11 @@ A mod reads `<cause>` (it is in the stream's outcome), so it names only the kind
 fixed text such as `network error`, `timeout` or `issuer status 503`): never a token, a response
 body or a header of the token endpoint (S111 adversary, RISK).
 
+> 0.2.0: built in A4; until then the code ends the stream as this section says.
+> A refresh that fails ends the pending `accounts.send` of the `openai` account
+> with its error (`unavailable` or `no-account`); the future of that send
+> resolves with the error, and no stream remains (`spec/design/S434.md` 1.3).
+
 **Sign out** (`chatgpt_sign_out`): the app writes the file with `tokens: null`
 (and deletes `openai.json.tmp`), then tells the host that the account changed with
 `Host::account_changed(&Account::OpenAi)` (host 19.4), and the host ends every
@@ -3052,6 +3071,18 @@ Profile questions serialize as `{"kind":"profile_manager","code":..}`,
 `consent_get` adds `title` and `question` (the words above, written once in Rust)
 to the view of an `agent` request, and the page sets both with `textContent`.
 
+> 0.2.0: built in A4; until then the code does what the next paragraph says.
+> A start that needs a consent returns at once, as every start does
+> (`spec/design/S434.md` 1.3): its `progress` stream tells `consent-pending(what)`
+> once, and its future resolves with the start's result when the person
+> answers, or with `consent-refused(what)` after a `Deny`. `HostConfirm::consent`
+> is unchanged: it posts the request and answers the future the host holds. A
+> consent wait has no 10-second limit and no call deadline; the 600 s of the
+> consent view is the only bound (APP-F-18). HOST-F-68 holds: when the consent
+> is withdrawn, the host's fences (`spec/design/S434.md`, The model, item 2)
+> end the wait, drop the future the app holds, and no item reaches a consumer
+> after the withdrawal.
+
 **No call waits.** The host asks through `Confirm::consent` (host 12.1,
 19.7; one method for the three persistent consents and the ephemeral profile
 questions), and the call that needed it has already returned (host 7: a request is applied after
@@ -3063,7 +3094,8 @@ the same one-at-a-time queue (APP-F-17); a request with no answer in 600 s,
 a closed view or a quit is `Deny` (APP-F-18). A `Deny` is `ConsentAnswer::Refused` and keeps nothing, an `Approve` is
 `ConsentAnswer::Granted`, so the same ask after a `Deny` comes again next time (the requester sees `consent-refused {what}`).
 While a request waits, the host has told its requester `consent-pending
-{what}` once (host 19.7); the app does not tell it.
+{what}` once (host 19.7; in 0.2.0 on the `progress` stream of the start, at
+most once); the app does not tell it.
 
 **Persistent consents shown and withdrawn.** `ModView` gains `consents: [ConsentLine]`, where
 `ConsentLine { key, kind, text }`; `kind` is `workspace`, `account` or
@@ -3079,6 +3111,11 @@ as an answer; the row disappears and the next ask goes to the consent view.
 ends the streams and closes the handles that depend on it
 (agentic-harness 8). The consent view of 6 keeps no copy.
 
+> 0.2.0: built in A4; until then the code ends streams. The host's fences end
+> what depends on the consent: a start waiting for it, a `session` or
+> `toolset` resource, and a pipe (`spec/design/S434.md`, The model, item 2).
+> No item reaches a consumer after the withdrawal (HOST-F-68).
+
 **Plan line.** `PlanMod` gains `agents_via: Vec<String>`: the providers (as
 section 4 names them) that a mod's call links reach when that provider holds
 `Grant::ClaudeCode` or `Grant::ClaudeCodeShell`, set by the app from the
@@ -3092,6 +3129,9 @@ adds one line per provider, after the `uses` lines: `Uses Claude Code through
 both (no interface name or provider in them). The details switch withdraws and
 gives them back like any grant (`grant_withdraw`, `grant_give`); a withdrawal
 ends the mod's agent streams (host 19.3).
+
+> 0.2.0: built in A4; until then the code ends the mod's agent streams. A
+> withdrawal ends the mod's `session` resources and pending starts by fences.
 
 ### 19.3 The `claude` binary setting
 
@@ -3226,6 +3266,12 @@ N10).
   provider })` (host 19.4). The host ends the provider's live judge streams.
   The notice is sent also when no file existed. A replacement sends the same
   notice after publishing the new key.
+
+  > 0.2.0: built in A4; until then the code ends judge streams. The judge's
+  > request leaves through `accounts.send` with the account `judge` (until ST7b
+  > retires it, `spec/design/S434.md` 1.3, section 5); the notice ends the
+  > pending sends of that account by a fence, and the host adds the key only
+  > for the entered origin as today.
 - **Uninstalling.** `mod_remove` of a mod that has a key file deletes it before
   it calls `host.remove` (the order of APP-F-11), with the same notice; a
   later mod with the same identity starts with no key. Startup also cleans up
@@ -3333,7 +3379,8 @@ Scenarios of `tests/it/agent.rs`:
   withdrawing Claude Code, the page still shows the origin and `Remove key`.
   Removing the key then deletes the file and the section disappears.
 - **S63b Judge key for a declared judge** (APP-F-86; S241). A fixture mod
-  that imports `https-stream` but no Claude Code interface, with
+  that imports `https-stream` (> 0.1.0, removed in A4 (S434 1.1): in 0.2.0 it
+  sends with `accounts.send`) but no Claude Code interface, with
   `judge = true` and `[http] hosts = ["judge.test"]`, shows the `Judge key`
   section with empty fields. Two states without `Http` differ: with a kept
   key and `Http` withdrawn, the section stays, shows the origin and `Remove
@@ -3388,6 +3435,6 @@ Stage L is listed in section 12; its row is repeated here for reference:
 | A sign-in is the participant's own | `state`, `nonce`, PKCE; a `127.0.0.1` listener on `/auth/callback` that closes after one request; the issued client id is kept per install and a callback for another is refused; the grant of `chatgpt.tokens.use.direct` and the ID token are checked before any file is written | S54, S68, `chatgpt::tests` |
 | A refresh token is used once | one `Mutex` and a re-read of the file after taking it | S56 |
 | A judge key is for one provider and one origin | the file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled, and the host adds the key only to it (host 19.4) | S63, S64, `accounts::tests` |
-| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end the judge streams; start deletes strays | S65, S66 |
-| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` | S58 |
+| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end the judge streams (0.2.0, A4: the pending `accounts.send` of the account); start deletes strays | S65, S66 |
+| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (0.2.0, A4: the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | S58 |
 | Files are private | accounts 0700/0600, atomic writes, mode checked at read | `accounts::tests` |
