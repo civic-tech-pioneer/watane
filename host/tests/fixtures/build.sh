@@ -13,7 +13,7 @@ for name in s404-a s404-b s404-c s404-d counter echo hog shelf recs scope-shelf 
   fi
   [ -f "src/$name/Cargo.toml" ] || continue
   guest_target=wasm32-wasip2
-  case "$name" in async-provider|async-page|adv-sink|adv-src|adv-sink-big|adv-src-big|adv-src-twice|adv-nap) guest_target=wasm32-wasip3 ;; esac
+  case "$name" in async-provider|async-page|adv-sink|adv-src|adv-sink-big|adv-src-big|adv-src-twice) guest_target=wasm32-wasip3 ;; esac
   cargo build --target-dir "$target" --locked --release --target "$guest_target" --manifest-path "src/$name/Cargo.toml"
   cp "$target/$guest_target/release/$(printf "%s" "$name" | tr - _).wasm" "mods/$name/logic.wasm"
 done
