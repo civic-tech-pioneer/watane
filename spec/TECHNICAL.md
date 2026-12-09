@@ -196,7 +196,7 @@ interface caller {            // "page", "agent:<handle>" or "mod:<local name>"
   identity: func() -> string; // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
   request-scope: func() -> option<string>; // P22: current approved Call only
   cancelled: func() -> bool;  // 0.2.0, built in A3: the call's cancellation signal is set (host 6.6 step 7)
-  on-cancel: async func();    // 0.2.0, built in A3: resolves when it is set; always answers (host 6.7, rule 2)
+  on-cancel: async func();    // 0.2.0, built in A3: resolves when it is set; always answers (host 6.7)
 }
 interface env {              // P22: host 6.15
   get: func(name: string) -> option<string>;
@@ -403,6 +403,12 @@ Not protected in the first version:
   the person disables it; it holds only its own instance. A cancellation by another mod never traps the
   callee (host 6.7, rule 3). A refused nested call may leave pending tasks in several mod instances,
   each until it returns or its mod is disabled. A3 builds what this entry describes.
+- Host refusal with a WIT error (host 6.7, rule 1): a guest that receives the
+  error can run on despite its caller's call having failed and its cancellation
+  signal being set. It holds only its own instance, as a callee that ignores
+  cancellation does. The host fences its later imports and drops its
+  uncommitted transaction, so the task cannot commit or deliver a successful
+  result; the person can disable the mod to end its instance.
 - Inbound allowance (host 6.2): a caller mod can fill its own allowance into a callee (100 tasks,
   1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
   can fill the callee's total (1 000 tasks, 5 000 handles, 32 MiB) and so block each other's new

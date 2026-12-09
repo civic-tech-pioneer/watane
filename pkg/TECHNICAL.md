@@ -410,6 +410,20 @@ function of an outlet that breaks this is rule `import`; one of a subscription i
 The message is `<interface>.<function>: an event, a collect or a subscription is a sync
 function with no future, stream or resource`.
 
+**Nested calls in the async model (D006).** A world importing or exporting
+`watane:host@0.2.0`, using `wasi:*@0.3.0`, or carrying async exports may import another
+mod's call interface only when every function in that interface is async.
+The provider's exported WIT interface is the same resolved interface.
+Because WIT cannot prove which exported entry reaches an import, such a
+caller has only async functions, including host-only exports. `Mod::read`
+refuses a sync nested function under rule `import` with
+`<call>.<function>: a nested call in the async model must import an async function targeting an async provider export`.
+It refuses a sync caller entry under rule `export` with
+`<interface>.<function>: a nested-call caller in the async model must expose only async entry functions`.
+`check_component` checks the decoded import and export async ABI against the
+WIT, and also applies the rule when the component uses WASI 0.3. Existing
+0.1.0 synchronous nested calls remain accepted.
+
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
 linked interface, or of an interface a page may call, is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). Any other payload type
 is refused at `Mod::read`: rule `import` for an interface that the mod imports from another
@@ -579,6 +593,9 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
 4. The set of export names equals the set of export names of the mod's
    world. Each difference is one violation.
 5. Every export comes from one instance (4.7, One instance).
+6. For an async-model component, the decoded async import and export ABI
+   agrees with the declared WIT. A nested-call caller has no synchronous
+   callable export (4.7, Nested calls in the async model).
 
 ## 5. Grants, providers and the version rule
 
