@@ -2459,7 +2459,7 @@ Step 11, from **host** (`../host/TECHNICAL.md` 12.1, 19.4, 19.7), all there:
 |---|---|
 | `Confirm::accounts(&self) -> Option<Arc<dyn AccountSource>>` (default `None`), on the `Confirm` the app gives to `Host::open`; the trait `AccountSource` (`openai_token`, `judge(provider)` giving `JudgeAccount { key, origin }`, `claude_binary`) | 19.1, 19.3, 19.4 |
 | `AccountError { NoAccount, Unavailable(String) }`: `NoAccount` is no sign-in, no key, no program (the host's `no-account`); `Unavailable` is an entry that cannot be used now, such as a token whose refresh failed on the network (the stream ends `failed("account unavailable: <m>")`), never read as "not signed in" (host 19.4) | 19.1 Refresh |
-| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the live streams that used the account, outcome `gone` (host 19.4; > 0.2.0: built in A4, it ends the pending `accounts.send` of the account, `spec/design/S434.md` 1.3) | 19.1 Sign out, 19.4 Removing, Uninstalling |
+| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the live streams that used the account, outcome `gone` (host 19.4; 0.2.0, built in A4: it ends the pending `accounts.send` of the account, `spec/design/S434.md` 1.3) | 19.1 Sign out, 19.4 Removing, Uninstalling |
 | `Confirm::consent(&self, ConsentRequest) -> Pin<Box<dyn Future<Output = ConsentAnswer> + Send>>`, one method for the three consents, default `Refused`; the host may drop the future (host 12.1, 19.7) | 19.2 |
 | `ConsentRequest { origin, via, consent, profile: Option<String>, functions }` and `ConsentAnswer { Granted, Refused }` (host 19.7) | 19.2 |
 | `Consent { Workspace { via, folder }, Account { via, account }, Toolset { toolset, functions } }` with its `what` text `workspace:<via>:<folder>`, `account:<via>:openai`, `toolset:<name>` (Display and `parse`), which is `ConsentLine.key`; `InstalledMod.consents` | 19.2 |
@@ -2809,8 +2809,8 @@ Requirements: APP-F-80 to APP-F-87, `FUNCTIONAL.md`, Agent layer (step 11).
 > alike, goes through `accounts.send`, and the host (host 19.7, 19.4)
 > checks the account before the request leaves. The app's part does not
 > change: it answers the consent future and implements `AccountSource`. The
-> passages below that name the retired forms keep their text, marked
-> `> 0.1.0, removed in A4 (S434 1.1)`, because the code still cites them.
+> passages below keep their 0.1.0 text, because the code and its tests still
+> cite them; this note covers all of them, and the main ones carry their own.
 
 New files: `src/accounts.rs` (the account files, 0600 and atomic writes, the
 `AccountSource` implementation), `src/chatgpt.rs` (the sign-in, 19.1),
