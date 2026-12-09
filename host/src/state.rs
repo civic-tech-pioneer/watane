@@ -677,6 +677,10 @@ impl Transaction {
         )>,
     ) -> Result<bool, CallError> {
         if self.overlay.is_empty() && !has_timers {
+            if let Some((catalog, validate)) = fence {
+                let guard = catalog.lock().expect("catalog lock poisoned");
+                validate(&guard)?;
+            }
             return Ok(false);
         }
         let mut changed = false;

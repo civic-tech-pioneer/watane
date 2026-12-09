@@ -438,20 +438,15 @@ impl Compiled {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn component_model_async_is_refused_at_load() {
+    fn s443_host_f_6_component_model_async_is_enabled_at_load() {
         let engine = super::engine().unwrap();
         for source in [
             "(component (type (future u8)))",
             "(component (type (stream u8)))",
             "(component (type $ft (func async)) (import \"f\" (func $f (type $ft))) (export \"f\" (func $f)))",
         ] {
-            let error = wasmtime::component::Component::new(&engine, source)
-                .expect_err("async component must be refused");
-            let message = format!("{error:#}");
-            assert!(
-                message.contains("component model async feature"),
-                "{message}"
-            );
+            wasmtime::component::Component::new(&engine, source)
+                .expect("async component type must compile");
         }
     }
 

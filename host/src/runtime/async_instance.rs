@@ -75,16 +75,19 @@ impl ByteFuture {
         budget: limits::PipeBudget,
     ) -> wasmtime::Result<FutureReader<Vec<u8>>> {
         FutureReader::new(store, async move {
-            let _on_drop = CancelOnDrop(Some(cancel));
+            let _on_drop = CancelOnDrop(Some(Arc::clone(&cancel)));
             let value = self.receiver.await.map_err(wasmtime::Error::from)?;
-            let _item_charge = std::future::poll_fn(|cx| {
+            let allowance = std::future::poll_fn(|cx| {
                 match budget.poll_deliver(value.len(), cx.waker(), || {}) {
                     Ok(Some(charge)) => Poll::Ready(Ok(charge)),
                     Ok(None) => Poll::Pending,
                     Err(error) => Poll::Ready(Err(error)),
                 }
-            })
-            .await?;
+            });
+            let _item_charge = tokio::select! {
+                result = allowance => result?,
+                _ = cancel.cancelled() => return Err(wasmtime::Error::msg("future pipe cancelled")),
+            };
             Ok::<Vec<u8>, wasmtime::Error>(value)
         })
     }
@@ -399,6 +402,15 @@ impl AsyncInstances {
         let (reply, result) = tokio::sync::oneshot::channel();
         self.send_existing(identity, Command::Close { value, reply })?;
         result.blocking_recv().map_err(|_| Self::ended())?
+    }
+    pub(super) async fn close_value_async(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<(), CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::Close { value, reply })?;
+        result.await.map_err(|_| Self::ended())?
     }
 
     pub(crate) fn stop(&self, identity: &str) {
