@@ -491,9 +491,91 @@ pub(super) fn linker(
         };
         let mut interface = linker.instance(&import.to_string())?;
         for (name, item) in instance.exports(engine) {
-            if let ComponentItem::ComponentFunc(_) = item.ty {
+            if let ComponentItem::ComponentFunc(func) = item.ty {
                 let import = import.clone();
                 let name_owned = name.to_owned();
+                if func.async_() || func.results().any(|ty| super::json::has_async_result(&ty)) {
+                    interface.func_new_concurrent(
+                        name,
+                        move |accessor, _ty, values, results| {
+                            let import = import.clone();
+                            let name = name_owned.clone();
+                            Box::pin(async move {
+                                struct CancelNested(Option<Arc<crate::CallInterrupt>>);
+                                impl Drop for CancelNested {
+                                    fn drop(&mut self) {
+                                        if let Some(cancel) = self.0.take() {
+                                            cancel.stop();
+                                        }
+                                    }
+                                }
+                                let inv = accessor
+                                    .with(|mut store| store.data_mut().frame().invocation.clone());
+                                let host = Arc::clone(&inv.chain.host);
+                                let cancel = Arc::new(crate::CallInterrupt::new());
+                                let mut on_drop = CancelNested(Some(Arc::clone(&cancel)));
+                                let params = values.to_vec();
+                                let (identity, mut returned) =
+                                    tokio::task::spawn_blocking(move || {
+                                        inv.nested_values(&import, &name, params, cancel)
+                                    })
+                                    .await
+                                    .map_err(CallError::internal)??;
+                                let value = returned
+                                    .pop()
+                                    .unwrap_or(wasmtime::component::Val::Bool(false));
+                                let pipe_cancel =
+                                    Arc::clone(on_drop.0.as_ref().expect("active nested call"));
+                                let value = match value {
+                                    wasmtime::component::Val::Stream(any) => {
+                                        let pipe = host
+                                            .async_instances
+                                            .take_byte_stream_async(
+                                                &identity,
+                                                wasmtime::component::Val::Stream(any),
+                                            )
+                                            .await?;
+                                        accessor.with(|mut store| -> wasmtime::Result<_> {
+                                            let reader = pipe.into_reader(
+                                                &mut store,
+                                                Arc::clone(&pipe_cancel),
+                                            )?;
+                                            Ok(wasmtime::component::Val::Stream(
+                                                reader.try_into_stream_any(&mut store)?,
+                                            ))
+                                        })?
+                                    }
+                                    wasmtime::component::Val::Future(any) => {
+                                        let pipe = host
+                                            .async_instances
+                                            .take_byte_future_async(
+                                                &identity,
+                                                wasmtime::component::Val::Future(any),
+                                            )
+                                            .await?;
+                                        accessor.with(|mut store| -> wasmtime::Result<_> {
+                                            let reader = pipe.into_reader(
+                                                &mut store,
+                                                Arc::clone(&pipe_cancel),
+                                            )?;
+                                            Ok(wasmtime::component::Val::Future(
+                                                reader.try_into_future_any(&mut store)?,
+                                            ))
+                                        })?
+                                    }
+                                    other => other,
+                                };
+                                if let Some(slot) = results.first_mut() {
+                                    *slot = value;
+                                }
+                                // The callee returned. Its stream remains owned by the caller's store.
+                                on_drop.0.take();
+                                Ok(())
+                            })
+                        },
+                    )?;
+                    continue;
+                }
                 interface.func_new(name, move |ctx, ty, values, results| {
                     let args = ty
                         .params()

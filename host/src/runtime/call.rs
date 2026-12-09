@@ -121,6 +121,14 @@ pub(crate) enum Args {
     Json(Value),
     Vals(Vec<wasmtime::component::Val>),
 }
+enum InvokeValue {
+    Json(Value),
+    Async {
+        identity: String,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    },
+}
 /// A top-level call.
 pub(crate) struct Start {
     pub who: Who,
@@ -246,6 +254,117 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
             .map(|event| (inv.local.clone(), event, inv.hop)),
     );
     Ok(changed)
+}
+
+impl Host {
+    pub(crate) fn close_page_handles(&self, connection: &str) {
+        if let Some(handles) = self
+            .page_handles
+            .lock()
+            .expect("page handles lock poisoned")
+            .remove(connection)
+        {
+            for (_, signal) in handles {
+                signal.stop();
+            }
+        }
+    }
+
+    fn register_page_handle(&self, connection: &str, id: &str, cancel: Arc<crate::CallInterrupt>) {
+        self.page_handles
+            .lock()
+            .expect("page handles lock poisoned")
+            .entry(connection.to_owned())
+            .or_default()
+            .insert(id.to_owned(), cancel);
+    }
+
+    fn finish_page_handle(&self, connection: &str, id: &str) {
+        let mut pages = self
+            .page_handles
+            .lock()
+            .expect("page handles lock poisoned");
+        if let Some(handles) = pages.get_mut(connection) {
+            handles.remove(id);
+            if handles.is_empty() {
+                pages.remove(connection);
+            }
+        }
+    }
+
+    fn page_stream_result(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        let mut stream = self.async_instances.take_byte_stream(identity, value)?;
+        let id = crate::agent::streams::random_id();
+        self.register_page_handle(connection, &id, Arc::clone(&cancel));
+        let connection = connection.to_owned();
+        let weak = Arc::downgrade(self);
+        let handle_id = id.clone();
+        std::thread::Builder::new().name("watane-page-stream".into()).spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            if let Ok(runtime) = runtime {
+                runtime.block_on(async {
+                    let mut seq = 0_u64;
+                    loop {
+                        let chunk = tokio::select! {
+                            chunk = stream.receiver.recv() => chunk,
+                            _ = cancel.cancelled() => { stream.close(); None },
+                        };
+                        let Some(chunk) = chunk else { break; };
+                        let Some(host) = weak.upgrade() else { break; };
+                        let message = serde_json::json!({"type":"stream","stream":handle_id,"seq":seq,"value":chunk}).to_string();
+                        if !host.hub.push_async_message(&connection, message) { cancel.stop(); break; }
+                        seq += 1;
+                    }
+                    if let Some(host) = weak.upgrade() {
+                        let message = serde_json::json!({"type":"stream-end","stream":handle_id}).to_string();
+                        host.hub.push_async_message(&connection, message);
+                        host.finish_page_handle(&connection, &handle_id);
+                    }
+                });
+            }
+        }).map_err(CallError::internal)?;
+        Ok(serde_json::json!({"stream":id}))
+    }
+
+    fn page_future_result(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        let future = self.async_instances.take_byte_future(identity, value)?;
+        let id = crate::agent::streams::random_id();
+        self.register_page_handle(connection, &id, Arc::clone(&cancel));
+        let connection = connection.to_owned();
+        let weak = Arc::downgrade(self);
+        let handle_id = id.clone();
+        std::thread::Builder::new().name("watane-page-future".into()).spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            if let Ok(runtime) = runtime {
+                runtime.block_on(async {
+                    let value = tokio::select! {
+                        value = future.receiver => value.ok(),
+                        _ = cancel.cancelled() => None,
+                    };
+                    if let Some(host) = weak.upgrade() {
+                        if let Some(value) = value {
+                            let message = serde_json::json!({"type":"future","future":handle_id,"value":value}).to_string();
+                            host.hub.push_async_message(&connection, message);
+                        }
+                        host.finish_page_handle(&connection, &handle_id);
+                    }
+                });
+            }
+        }).map_err(CallError::internal)?;
+        Ok(serde_json::json!({"future":id}))
+    }
 }
 
 pub(crate) fn run(
@@ -684,6 +803,32 @@ impl Invocation {
                 })?;
             return Ok(value);
         }
+        let (nested, linked_interface) = self.nested_target(interface)?;
+        nested.invoke(
+            &Who::Caller(Caller::Mod(self.local.clone())),
+            &format!("{}.{function}", linked_interface.interface()),
+            Args::Json(args),
+            false,
+            false,
+        )
+    }
+
+    pub(super) fn nested_values(
+        &self,
+        interface: &InterfaceName,
+        function: &str,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
+        let (nested, linked_interface) = self.nested_target(interface)?;
+        nested.invoke_values(
+            &Who::Caller(Caller::Mod(self.local.clone())),
+            &format!("{}.{function}", linked_interface.interface()),
+            values,
+            cancel,
+        )
+    }
+    fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
         let current = self
             .chain
             .host
@@ -741,13 +886,7 @@ impl Invocation {
             origin_gen: self.origin_gen,
             via: Some(interface.clone()),
         };
-        nested.invoke(
-            &Who::Caller(Caller::Mod(self.local.clone())),
-            &format!("{}.{function}", linked_interface.interface()),
-            Args::Json(args),
-            false,
-            false,
-        )
+        Ok((nested, linked_interface.clone()))
     }
 
     /// A collect of the collector's own outlet (9.4): the joined answers.
@@ -846,7 +985,7 @@ impl Invocation {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
-        let result = self.invoke_inner(caller, name, args, subscription, internal);
+        let result = self.invoke_inner(caller, name, args, subscription, internal, None);
         if result.is_err() {
             let mut log = self
                 .chain
@@ -861,7 +1000,62 @@ impl Invocation {
                 Ordering::Relaxed,
             );
         }
-        result
+        match result? {
+            InvokeValue::Json(value) => Ok(value),
+            InvokeValue::Async {
+                identity,
+                mut values,
+                cancel,
+            } => match values.pop() {
+                None => Ok(Value::Null),
+                Some(wasmtime::component::Val::Stream(value)) => {
+                    let connection = self.chain.connection.as_deref().ok_or_else(|| {
+                        CallError::new(
+                            CallCode::NoFunction,
+                            "stream result requires a page channel",
+                        )
+                    })?;
+                    self.chain.host.page_stream_result(
+                        connection,
+                        &identity,
+                        wasmtime::component::Val::Stream(value),
+                        cancel,
+                    )
+                }
+                Some(wasmtime::component::Val::Future(value)) => {
+                    let connection = self.chain.connection.as_deref().ok_or_else(|| {
+                        CallError::new(
+                            CallCode::NoFunction,
+                            "future result requires a page channel",
+                        )
+                    })?;
+                    self.chain.host.page_future_result(
+                        connection,
+                        &identity,
+                        wasmtime::component::Val::Future(value),
+                        cancel,
+                    )
+                }
+                Some(value) => json::encode(&value),
+            },
+        }
+    }
+    fn invoke_values(
+        &self,
+        caller: &Who,
+        name: &str,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
+        match self.invoke_inner(caller, name, Args::Vals(values), false, false, Some(cancel))? {
+            InvokeValue::Async {
+                identity, values, ..
+            } => Ok((identity, values)),
+            InvokeValue::Json(_) => Err(CallError::new(
+                CallCode::NoFunction,
+                "nested async call requires an async provider",
+            )),
+        }
     }
     fn invoke_inner(
         &self,
@@ -870,7 +1064,8 @@ impl Invocation {
         args: Args,
         subscription: bool,
         internal: bool,
-    ) -> Result<Value, CallError> {
+        call_cancel: Option<Arc<crate::CallInterrupt>>,
+    ) -> Result<InvokeValue, CallError> {
         let chain = &self.chain;
         let host = &chain.host;
         if self.depth > host.limits.depth {
@@ -1044,6 +1239,7 @@ impl Invocation {
             ..self.clone()
         };
         if compiled.async_model {
+            let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
             let frame = super::CallFrame {
                 state: transaction,
                 caller: caller.who(),
@@ -1055,7 +1251,7 @@ impl Invocation {
                 timer_effects: Vec::new(),
                 invocation,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
-                cancel: Arc::clone(&interrupt),
+                cancel: Arc::clone(&frame_cancel),
             };
             let result = host.async_instances.invoke(
                 host.engine.as_ref().clone(),
@@ -1068,9 +1264,10 @@ impl Invocation {
                 frame,
                 commit_async_frame,
             )?;
-            return Ok(match result.values.first() {
-                Some(value) => json::encode(value)?,
-                None => Value::Null,
+            return Ok(InvokeValue::Async {
+                identity: m.identity.clone(),
+                values: result.values,
+                cancel: frame_cancel,
             });
         }
         let mut store = super::linker::store(
@@ -1193,7 +1390,7 @@ impl Invocation {
                 .into_iter()
                 .map(|e| (self.local.clone(), e, self.hop)),
         );
-        Ok(value)
+        Ok(InvokeValue::Json(value))
     }
 }
 

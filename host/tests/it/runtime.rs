@@ -109,6 +109,12 @@ fn install(home: &Path, limits: Limits, names: &[&str]) -> Arc<Host> {
     host
 }
 #[tokio::test]
+async fn s443_real_p3_page_and_provider_load_and_sync_export_runs() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(home.path(), Limits::default(), &["async-provider", "async-page"]);
+    assert_eq!(call(&host, "async-page", "api.quick", json!(null)).await.unwrap(), json!(7));
+}
+#[tokio::test]
 // HOST-F-8 (part): checks that a successful call commits and a trapped call leaves the state as it was; not that each mod keeps private state, which a sibling checks.
 async fn ac3_success_commits_and_trap_rolls_back_host_f_8() {
     let home = tempfile::tempdir().unwrap();

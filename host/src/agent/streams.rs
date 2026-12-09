@@ -169,6 +169,7 @@ pub(crate) struct Info {
 #[derive(Debug)]
 struct Conn {
     local: LocalName,
+    async_messages: VecDeque<String>,
     streams: Vec<String>,
     ends: VecDeque<(String, Value)>,
     written: Option<(String, usize)>,
@@ -593,6 +594,7 @@ impl Hub {
             id.clone(),
             Conn {
                 local: local.clone(),
+                async_messages: VecDeque::new(),
                 streams: vec![],
                 ends: VecDeque::new(),
                 written: None,
@@ -618,6 +620,19 @@ impl Hub {
         drop(inner);
         self.cv.notify_all();
     }
+    /// Queue a component-model async result for exactly this page connection.
+    pub(crate) fn push_async_message(&self, id: &str, message: String) -> bool {
+        let mut inner = self.lock();
+        let Some(conn) = inner.conns.get_mut(id) else {
+            return false;
+        };
+        if conn.ended {
+            return false;
+        }
+        conn.async_messages.push_back(message);
+        inner.wake(id);
+        true
+    }
     /// The next message of a connection: a batch of items, or the end of a stream.
     pub fn poll_conn(&self, id: &str, waker: &Waker) -> ConnPoll {
         let mut inner = self.lock();
@@ -626,6 +641,9 @@ impl Hub {
         };
         if conn.ended {
             return ConnPoll::Closed;
+        }
+        if let Some(message) = conn.async_messages.pop_front() {
+            return ConnPoll::Message(message);
         }
         // The previous batch's write completed: it is taken.
         if let Some((sid, n)) = conn.written.take() {
