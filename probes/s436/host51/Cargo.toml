@@ -1,0 +1,48 @@
+[package]
+name = "s436-host51"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "s436-host51"
+path = "main.rs"
+
+[dependencies]
+wasmtime = { version = "=51.0.1", default-features = false, features = ["component-model", "component-model-async", "cranelift", "runtime", "std", "task-group-hook"] }
+wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2", "p3"] }
+wasmtime-wasi-http = { version = "=51.0.1", default-features = false, features = ["p3"] }
+http = "1"
+http-body = "1"
+http-body-util = "0.1"
+bytes = "1"
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+
+[workspace]
+
+[features]
+default = ["v51"]
+v51 = []
+
+[[bin]]
+name = "s436-pipes51"
+path = "../pipe.rs"
+
+[[bin]]
+name = "s436-resource51"
+path = "../resource.rs"
+
+[[bin]]
+name = "s436-limit51"
+path = "../limit.rs"
+
+[[bin]]
+name = "s436-fairness51"
+path = "../fairness.rs"
+
+[[bin]]
+name = "s436-cancel51"
+path = "../cancel.rs"
+
+[[bin]]
+name = "s436-http51"
+path = "../http.rs"

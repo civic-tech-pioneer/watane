@@ -1,0 +1,35 @@
+package probe:s436;
+
+interface host {
+    resource token;
+    wait: async func(id: u32) -> u32;
+    wait-sync: func(id: u32) -> u32;
+    tag: func(id: u32);
+}
+
+interface api {
+    use host.{token};
+    forward-resource: func(value: token) -> token;
+    record packet { id: u32, labels: list<string>, choice: choice }
+    variant choice { yes(u32), no(string) }
+    make-future: async func(id: u32) -> future<packet>;
+    take-future: async func(value: future<packet>) -> packet;
+    make-stream: async func(id: u32) -> stream<packet>;
+    take-stream: async func(value: stream<packet>) -> list<packet>;
+    wait-and-return: async func(id: u32) -> u32;
+    start-background: async func(id: u32) -> u32;
+    sync-wait: func(id: u32) -> u32;
+    quick: func(id: u32) -> u32;
+    busy: func(steps: u64) -> u64;
+    trap: func();
+}
+
+interface timer-sink {
+    fired: async func(id: u32);
+}
+
+world probe {
+    import host;
+    export api;
+    export timer-sink;
+}
