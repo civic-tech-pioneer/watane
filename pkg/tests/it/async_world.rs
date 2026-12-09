@@ -253,7 +253,7 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
         false,
         Some(provider),
         Rule::Import,
-        "api.send: a future or stream that crosses a link carries u8 or list<u8>",
+        "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
     );
     let main = "package mods:asyncmod@0.1.0;
 interface api { send: async func() -> stream<string>; }
@@ -263,7 +263,7 @@ world asyncmod { export api; }";
         false,
         None,
         Rule::Export,
-        "api.send: a future or stream that crosses a link carries u8 or list<u8>",
+        "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
     );
 }
 
@@ -277,7 +277,7 @@ world asyncmod { export api; }";
         true,
         None,
         Rule::Export,
-        "api.get: a future or stream that crosses a link carries u8 or list<u8>",
+        "api.get: a future carries list<u8> and a stream carries u8 or list<u8>",
     );
 }
 
@@ -294,26 +294,38 @@ world asyncmod { export api; }";
     assert!(
         v.iter().any(|v| v.rule == Rule::Export
             && v.message
-                == "api.send: a future or stream that crosses a link carries u8 or list<u8>"),
+                == "api.send: a future carries list<u8> and a stream carries u8 or list<u8>"),
         "{v:?}"
     );
 }
 
 #[test]
 fn s443_f1_8_nested_wrapped_stream_is_refused_at_admission() {
-    let provider = "package mods:provider@0.1.0;
-interface api { opt: async func() -> option<stream<list<u8>>>; }
-world provider { export api; }";
     let main = "package mods:asyncmod@0.1.0;
 interface local { run: async func(); }
 world asyncmod { import mods:provider/api@0.1.0; export local; }";
-    refused(
-        main,
-        false,
-        Some(provider),
-        Rule::Import,
-        "api.opt: a nested-call result holds no wrapped future or stream",
-    );
+    for (definition, function, result) in [
+        ("", "opt", "option<stream<list<u8>>>"),
+        ("", "out", "result<stream<list<u8>>, string>"),
+        (
+            "record wrapped { item: stream<list<u8>> }",
+            "recorded",
+            "wrapped",
+        ),
+    ] {
+        let provider = format!(
+            "package mods:provider@0.1.0;
+interface api {{ {definition} {function}: async func() -> {result}; }}
+world provider {{ export api; }}"
+        );
+        refused(
+            main,
+            false,
+            Some(&provider),
+            Rule::Import,
+            &format!("api.{function}: a nested-call result holds no wrapped future or stream"),
+        );
+    }
 }
 
 #[test]

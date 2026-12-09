@@ -339,7 +339,7 @@ fn validate_mod_interface(
                 violations,
                 rule,
                 "wit/world.wit",
-                format!("{label}: a future or stream that crosses a link carries u8 or list<u8>"),
+                format!("{label}: a future carries list<u8> and a stream carries u8 or list<u8>"),
             );
         }
     }
