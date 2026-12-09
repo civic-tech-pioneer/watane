@@ -2,6 +2,7 @@
 //! so a change links one binary instead of one per file (factory/README.md, test kinds).
 
 mod adv_s96;
+mod adv_s443_nested;
 mod agent_load;
 #[cfg(unix)] // Its homes launch the fake Claude, a Unix script made executable by mode bits.
 mod agent_tools;
