@@ -986,15 +986,15 @@ other's new calls and the pipe items of calls in flight, which wait until room f
 The allowance runs both ways. What a provider lowers into its caller, that is the result of
 a nested call and the items of a future or stream it returned, counts against the same
 per-pair and per-mod bounds. Past them the caller's nested-call import fails
-`limit`/`inbound` under 6.7 rule 2, and nothing is lowered into the caller. The allowance
-counts nested calls between mods only. A tool call is a top-level call, not counted here;
-this document sets no limit of its own on the calls in flight of `/mcp` (the limit of 32
-calls in flight in 8.4 is the page channel's). What a callee spends on each of its own tasks (its
+`limit`/`inbound` under 6.7 rule 2, and nothing is lowered into the caller. A tool call
+into a mod (`toolset.call`, a `/mcp` `tools/call`) counts like a nested call: against the
+pair (the toolset's opening mod, the tool mod) and the tool mod's totals; past them the
+tool call fails `limit`/`inbound`. What a callee spends on each of its own tasks (its
 result ends, waitables, buffers) is its own to bound with the component model's
 `backpressure` (6.6 step 2); `spec/design/S434.md` 2.1 makes memory shared by a mod's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
 own budget under many callers, and then 6.7 applies.
-A3 builds it. `effect_entries` and
+A3 builds it (A4 for toolsets). `effect_entries` and
 `effect_bytes` go with the effect log in A4 (19.6, S434 1.2).
 
 Fixed, not in `Limits`: instances per store 64, tables 64, table elements
