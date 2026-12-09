@@ -121,6 +121,101 @@ pub(crate) fn slot_matches(
         && state.head.as_ref() == granted_head.as_ref()
 }
 
+/// Why `channel_handoff_configure` refuses the fetched state, or `None`.
+pub(crate) fn configure_refusal(
+    channel: &str,
+    writer: Option<&WriterState>,
+    previous: Option<&ControllerConfig>,
+    controller_repo: &str,
+    state_ref: &str,
+) -> Option<&'static str> {
+    if writer.is_some_and(|w| w.channel != channel) {
+        return Some("The controller state belongs to another channel.");
+    }
+    let revision = writer.map_or(0, |w| w.revision);
+    if previous.is_some_and(|p| {
+        p.controller_repo == controller_repo
+            && p.state_ref == state_ref
+            && revision < p.last_revision
+    }) {
+        return Some("Controller state is older than the last verified revision.");
+    }
+    None
+}
+
+fn state_refusal(config: &ControllerConfig, writer: &WriterState) -> Option<&'static str> {
+    (writer.version != 1
+        || writer.channel != config.channel
+        || writer.revision < config.last_revision)
+        .then_some("Controller state is stale or mismatched.")
+}
+
+fn holder_refusal(
+    config: &ControllerConfig,
+    writer: &WriterState,
+    no_slot: &'static str,
+) -> Option<&'static str> {
+    match &writer.mode {
+        WriterMode::App { holder, .. } if *holder == config.holder => None,
+        WriterMode::App { .. } => Some("App holder differs."),
+        _ => Some(no_slot),
+    }
+}
+
+/// Why `channel_handoff_take` refuses the controller state, or `None`.
+pub(crate) fn take_refusal(
+    config: &ControllerConfig,
+    writer: &WriterState,
+) -> Option<&'static str> {
+    state_refusal(config, writer)
+        .or_else(|| holder_refusal(config, writer, "Controller has not granted an app slot."))
+}
+
+/// Why `channel_handoff_return` refuses the controller state, or `None`.
+pub(crate) fn return_refusal(
+    config: &ControllerConfig,
+    writer: &WriterState,
+) -> Option<&'static str> {
+    state_refusal(config, writer)
+        .or_else(|| holder_refusal(config, writer, "Controller has no app slot."))
+}
+
+/// Why `channel_handoff_return` refuses a closed slot, or `None`.
+pub(crate) fn closed_slot_refusal(
+    config: &ControllerConfig,
+    slot: &AppSlot,
+) -> Option<&'static str> {
+    (slot.controller_repo != config.controller_repo
+        || slot.state_ref != config.state_ref
+        || slot.holder != config.holder)
+        .then_some("Closed slot differs from controller configuration.")
+}
+
+/// The local-config half of the slot decision: channel, repo, ref and holder.
+pub(crate) fn config_binds_slot(
+    config: &ControllerConfig,
+    channel: Option<&str>,
+    slot: &AppSlot,
+) -> bool {
+    Some(config.channel.as_str()) == channel
+        && config.controller_repo == slot.controller_repo
+        && config.state_ref == slot.state_ref
+        && config.holder == slot.holder
+}
+
+/// The whole slot decision, pure: the local config binds the slot and the
+/// protected state matches it under this app's own key.
+pub(crate) fn slot_ok(
+    config: &ControllerConfig,
+    channel: Option<&str>,
+    state: &WriterState,
+    own_key: &str,
+    slot: &AppSlot,
+) -> bool {
+    config_binds_slot(config, channel, slot)
+        && slot_matches(state, slot, &config.channel, own_key, config.last_revision)
+}
+
 pub(crate) fn install_verifier(dist: &Arc<Dist>, home: &Path) {
     let home = home.to_owned();
     let channel = dist.identity().map(|key| key.to_string());
@@ -132,11 +227,7 @@ pub(crate) fn install_verifier(dist: &Arc<Dist>, home: &Path) {
             .ok_or(DistError::WriterHandoff {
                 cause: "controller not configured",
             })?;
-        if Some(config.channel.as_str()) != channel.as_deref()
-            || config.controller_repo != slot.controller_repo
-            || config.state_ref != slot.state_ref
-            || config.holder != slot.holder
-        {
+        if !config_binds_slot(&config, channel.as_deref(), slot) {
             return Ok(false);
         }
         let (_, state) = watane_dist::read_controller_state(
@@ -157,13 +248,7 @@ pub(crate) fn install_verifier(dist: &Arc<Dist>, home: &Path) {
                 cause: "handoff key invalid",
             }
         })?;
-        if !slot_matches(
-            &state,
-            slot,
-            &config.channel,
-            &handoff_key,
-            config.last_revision,
-        ) {
+        if !slot_ok(&config, channel.as_deref(), &state, &handoff_key, slot) {
             return Ok(false);
         }
         if state.revision > config.last_revision {
@@ -224,5 +309,158 @@ mod tests {
         let mut changed = s.clone();
         changed.mode = WriterMode::Paused;
         assert!(!slot_matches(&changed, &slot, "publisher", &handoff, 4));
+    }
+
+    fn config() -> ControllerConfig {
+        ControllerConfig {
+            controller_repo: "owner/repo".into(),
+            state_ref: "refs/heads/state".into(),
+            holder: "my-app".into(),
+            channel: "publisher".into(),
+            read_token: "t".into(),
+            last_revision: 4,
+        }
+    }
+
+    // #506 AC1
+    #[test]
+    fn ac1_slot_ok_decides_each_mismatch() {
+        let (c, s, sl) = (config(), state(), slot());
+        let key = "07".repeat(32);
+        let ch = Some("publisher");
+        assert!(slot_ok(&c, ch, &s, &key, &sl));
+        assert!(!slot_ok(&c, Some("other"), &s, &key, &sl));
+        assert!(!slot_ok(&c, None, &s, &key, &sl));
+        let mut w = sl.clone();
+        w.controller_repo = "other/repo".into();
+        assert!(!slot_ok(&c, ch, &s, &key, &w));
+        let mut w = sl.clone();
+        w.state_ref = "refs/heads/other".into();
+        assert!(!slot_ok(&c, ch, &s, &key, &w));
+        let mut w = sl.clone();
+        w.holder = "other-app".into();
+        assert!(!slot_ok(&c, ch, &s, &key, &w));
+        assert!(!slot_ok(&c, ch, &s, &"08".repeat(32), &sl));
+    }
+
+    // #506 AC3
+    #[test]
+    fn ac3_configure_refusals() {
+        let (c, s) = (config(), state());
+        assert_eq!(
+            configure_refusal(
+                "publisher",
+                Some(&s),
+                None,
+                "owner/repo",
+                "refs/heads/state"
+            ),
+            None
+        );
+        assert_eq!(
+            configure_refusal("publisher", None, None, "owner/repo", "refs/heads/state"),
+            None
+        );
+        assert_eq!(
+            configure_refusal("other", Some(&s), None, "owner/repo", "refs/heads/state"),
+            Some("The controller state belongs to another channel.")
+        );
+        let mut newer = c.clone();
+        newer.last_revision = 5;
+        let older = "Controller state is older than the last verified revision.";
+        assert_eq!(
+            configure_refusal(
+                "publisher",
+                Some(&s),
+                Some(&newer),
+                "owner/repo",
+                "refs/heads/state"
+            ),
+            Some(older)
+        );
+        assert_eq!(
+            configure_refusal(
+                "publisher",
+                None,
+                Some(&newer),
+                "owner/repo",
+                "refs/heads/state"
+            ),
+            Some(older)
+        );
+        // another repo or ref is a different controller: no rollback claim
+        assert_eq!(
+            configure_refusal(
+                "publisher",
+                Some(&s),
+                Some(&newer),
+                "x/y",
+                "refs/heads/state"
+            ),
+            None
+        );
+        assert_eq!(
+            configure_refusal(
+                "publisher",
+                Some(&s),
+                Some(&newer),
+                "owner/repo",
+                "refs/heads/z"
+            ),
+            None
+        );
+    }
+
+    // #506 AC3
+    #[test]
+    fn ac3_take_and_return_refusals() {
+        let c = config();
+        let stale = "Controller state is stale or mismatched.";
+        for f in [take_refusal, return_refusal] {
+            assert_eq!(f(&c, &state()), None);
+            let mut s = state();
+            s.version = 2;
+            assert_eq!(f(&c, &s), Some(stale));
+            let mut s = state();
+            s.channel = "other".into();
+            assert_eq!(f(&c, &s), Some(stale));
+            let mut s = state();
+            s.revision = 3;
+            assert_eq!(f(&c, &s), Some(stale));
+            let mut s = state();
+            s.mode = WriterMode::App {
+                holder: "x".into(),
+                generation: 3,
+                granted_head: None,
+            };
+            assert_eq!(f(&c, &s), Some("App holder differs."));
+        }
+        let mut paused = state();
+        paused.mode = WriterMode::Paused;
+        assert_eq!(
+            take_refusal(&c, &paused),
+            Some("Controller has not granted an app slot.")
+        );
+        assert_eq!(
+            return_refusal(&c, &paused),
+            Some("Controller has no app slot.")
+        );
+    }
+
+    // #506 AC3
+    #[test]
+    fn ac3_closed_slot_refusal() {
+        let c = config();
+        assert_eq!(closed_slot_refusal(&c, &slot()), None);
+        let msg = Some("Closed slot differs from controller configuration.");
+        let mut s = slot();
+        s.controller_repo = "x/y".into();
+        assert_eq!(closed_slot_refusal(&c, &s), msg);
+        let mut s = slot();
+        s.state_ref = "refs/heads/z".into();
+        assert_eq!(closed_slot_refusal(&c, &s), msg);
+        let mut s = slot();
+        s.holder = "x".into();
+        assert_eq!(closed_slot_refusal(&c, &s), msg);
     }
 }

@@ -832,6 +832,10 @@ mod s428_handoff_tests {
                         std::thread::sleep(std::time::Duration::from_millis(5));
                         continue;
                     };
+                    // On Windows an accepted socket inherits the listener's
+                    // non-blocking mode, so a read before the request arrives
+                    // fails with WouldBlock (#534).
+                    stream.set_nonblocking(false).unwrap();
                     let mut request = [0u8; 2048];
                     let count = stream.read(&mut request).unwrap();
                     let line = String::from_utf8_lossy(&request[..count]);
@@ -943,24 +947,15 @@ pub(crate) async fn channel_handoff_configure(
             .identity()
             .ok_or_else(|| CmdError::new("bad_input", "No own identity."))?
             .to_string();
-        if writer
-            .as_ref()
-            .is_some_and(|writer| writer.channel != channel)
-        {
-            return Err(CmdError::new(
-                "bad_input",
-                "The controller state belongs to another channel.",
-            ));
-        }
-        if let Some(previous) = crate::controller_state::read_config(&home)?
-            && previous.controller_repo == controller_repo
-            && previous.state_ref == state_ref
-            && writer.as_ref().map_or(0, |w| w.revision) < previous.last_revision
-        {
-            return Err(CmdError::new(
-                "bad_input",
-                "Controller state is older than the last verified revision.",
-            ));
+        let previous = crate::controller_state::read_config(&home)?;
+        if let Some(why) = crate::controller_state::configure_refusal(
+            &channel,
+            writer.as_ref(),
+            previous.as_ref(),
+            &controller_repo,
+            &state_ref,
+        ) {
+            return Err(CmdError::new("bad_input", why));
         }
         let config = crate::controller_state::ControllerConfig {
             controller_repo,
@@ -1030,14 +1025,8 @@ pub(crate) async fn channel_handoff_take(
             &config.read_token,
         )
         .map_err(|e| CmdError::new("unavailable", e.to_string()))?;
-        if writer.version != 1
-            || writer.channel != config.channel
-            || writer.revision < config.last_revision
-        {
-            return Err(CmdError::new(
-                "bad_input",
-                "Controller state is stale or mismatched.",
-            ));
+        if let Some(why) = crate::controller_state::take_refusal(&config, &writer) {
+            return Err(CmdError::new("bad_input", why));
         }
         let watane_dist::WriterMode::App {
             holder,
@@ -1050,9 +1039,6 @@ pub(crate) async fn channel_handoff_take(
                 "Controller has not granted an app slot.",
             ));
         };
-        if holder != config.holder {
-            return Err(CmdError::new("bad_input", "App holder differs."));
-        }
         let granted_head = granted_head
             .map(|h| {
                 Ok::<_, CmdError>(watane_dist::ChannelHead {
@@ -1096,18 +1082,15 @@ pub(crate) async fn channel_handoff_return(
         } else {
             let (_, writer) = watane_dist::read_controller_state(&config.controller_repo, &config.state_ref, &config.read_token)
                 .map_err(|e| CmdError::new("unavailable", e.to_string()))?;
-            if writer.version != 1 || writer.channel != config.channel || writer.revision < config.last_revision {
-                return Err(CmdError::new("bad_input", "Controller state is stale or mismatched."));
+            if let Some(why) = crate::controller_state::return_refusal(&config, &writer) {
+                return Err(CmdError::new("bad_input", why));
             }
-            let watane_dist::WriterMode::App { holder, .. } = writer.mode else {
-                return Err(CmdError::new("bad_input", "Controller has no app slot."));
-            };
-            if holder != config.holder { return Err(CmdError::new("bad_input", "App holder differs.")); }
             dist.close_app_slot_with_export(&export)?;
             dist.closed_app_slot()?.ok_or_else(|| CmdError::new("dist", "App slot did not close."))?
         };
-        if closed.slot.controller_repo != config.controller_repo || closed.slot.state_ref != config.state_ref
-            || closed.slot.holder != config.holder { return Err(CmdError::new("bad_input", "Closed slot differs from controller configuration.")); }
+        if let Some(why) = crate::controller_state::closed_slot_refusal(&config, &closed.slot) {
+            return Err(CmdError::new("bad_input", why));
+        }
         let seed = crate::channel_handoff::load_or_create_seed(&home)?;
         let proof = crate::channel_handoff::Handoff::Return {
             controller: config.controller_repo, channel: config.channel, holder: config.holder,
@@ -1188,11 +1171,15 @@ pub(crate) async fn release_install(
         Err(error) => Err(error),
     }
 }
-fn sign_error(error: watane_dist::DistError, kind: &str, target: &str) -> CmdError {
+pub(crate) fn sign_error(error: watane_dist::DistError, kind: &str, target: &str) -> CmdError {
     match error {
-        watane_dist::DistError::Refused => {
-            CmdError::new("dist", crate::words::sign_denied(kind, target))
-        }
+        watane_dist::DistError::Refused => match crate::consent::take_unanswered() {
+            Some(cause) => CmdError::new(
+                "no_answer",
+                crate::words::sign_unanswered(kind, target, cause),
+            ),
+            None => CmdError::new("dist", crate::words::sign_denied(kind, target)),
+        },
         other => match kind {
             "withdraw" => withdraw_error(other),
             "list" | "include" | "unlist" => index_error(other),

@@ -175,6 +175,16 @@ fn optional(out: &mut Vec<u8>, value: Option<&str>) {
 mod tests {
     use super::*;
 
+    // #506 AC2: the literal is the Ed25519 public key of seed [7;32], computed
+    // outside this code (python `cryptography`, checked against the issue).
+    #[test]
+    fn ac2_public_key_hex_known_answer() {
+        assert_eq!(
+            public_key_hex(&[7; 32]).unwrap(),
+            "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+        );
+    }
+
     #[test]
     fn s428_enroll_wire_known_answer_matches_dist() {
         // Generated independently from the canonical control-domain wire format.

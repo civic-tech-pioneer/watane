@@ -1044,7 +1044,14 @@ impl watane_dist::Confirm for DistConfirm {
                 value: cause,
             });
         }
-        match self.broker.ask_blocking(view) {
+        // The refusal reaches the caller as a bare `Refuse`; a request nobody
+        // answered leaves its cause for that caller's message (APP-F-18).
+        let outcome = self.broker.ask_blocking_outcome(view);
+        consent::note_unanswered(match &outcome {
+            consent::Outcome::Unanswered(cause) => Some(*cause),
+            consent::Outcome::Answered(_) => None,
+        });
+        match outcome.into_answer() {
             consent::Answer::Approve { .. } => watane_dist::Decision::Approve,
             consent::Answer::Deny | consent::Answer::Pick { .. } => watane_dist::Decision::Refuse,
         }

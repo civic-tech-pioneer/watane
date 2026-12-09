@@ -249,6 +249,7 @@ fn publish_one(
     bytes: Vec<u8>,
     links: &[watane_dist::Link],
 ) -> Result<serde_json::Value, Failure> {
+    crate::consent::note_unanswered(None);
     let published = dist.publish(bytes.clone()).map(|p| {
         let providers = publish_providers(dist, &p.info.release, links);
         serde_json::json!({
@@ -262,7 +263,13 @@ fn publish_one(
         Ok(body) => return Ok(body),
         Err(e) => e,
     };
+    // A refusal nobody answered is not "the person declined": its own code.
+    let unanswered = match e {
+        DistError::Refused => crate::consent::take_unanswered(),
+        _ => None,
+    };
     let (status, code) = match &e {
+        DistError::Refused if unanswered.is_some() => (StatusCode::FORBIDDEN, "no_answer"),
         DistError::NoIdentity => (StatusCode::CONFLICT, "no_identity"),
         DistError::Refused => (StatusCode::FORBIDDEN, "refused"),
         DistError::VersionExists { .. } => (StatusCode::CONFLICT, "version_exists"),
@@ -271,14 +278,15 @@ fn publish_one(
         _ => (StatusCode::CONFLICT, "publish_refused"),
     };
     let message = match e {
-        DistError::Refused => match crate::core::publish_denied(bytes) {
+        DistError::Refused => match crate::core::publish_denied(bytes, unanswered) {
             Ok(message) => message,
-            Err(cause) => crate::words::sign_denied(
+            Err(cause) => crate::words::sign_refusal(
                 "publish",
                 &format!(
                     "the requested release (could not read its label: {})",
                     cause.message
                 ),
+                unanswered,
             ),
         },
         DistError::Package(watane_host::watane_pkg::PackageError::Mod(

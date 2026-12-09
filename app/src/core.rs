@@ -2551,7 +2551,10 @@ fn index_row(
 }
 // Dist does not attach the refused release to Refused. Decode it through pkg,
 // only on denial, to use the same slug and version validation as publication.
-pub(crate) fn publish_denied(bytes: Vec<u8>) -> Result<String, CmdError> {
+pub(crate) fn publish_denied(
+    bytes: Vec<u8>,
+    unanswered: Option<crate::consent::Unanswered>,
+) -> Result<String, CmdError> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|e| CmdError::new("io", e.to_string()))?;
     let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
@@ -2574,9 +2577,10 @@ pub(crate) fn publish_denied(bytes: Vec<u8>) -> Result<String, CmdError> {
     let m = package
         .unpack(&cleanup.0.join("mod"))
         .map_err(watane_dist::DistError::from)?;
-    Ok(words::sign_denied(
+    Ok(words::sign_refusal(
         "publish",
         &format!("{} {}", m.slug(), m.version()),
+        unanswered,
     ))
 }
 

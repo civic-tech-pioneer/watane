@@ -13,6 +13,67 @@ pub enum Answer {
     Pick { choice: String },
     Deny,
 }
+/// Why a request ended without the person's answer (APP-F-18).
+///
+/// All of them answer `Deny` to the asker; the cause is kept so a refusal
+/// never reads as "the person declined" when they were never asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unanswered {
+    /// The consent view was destroyed without the person closing it.
+    Destroyed,
+    /// The consent view could not be opened, or the app could not run.
+    NotShown,
+    /// The app quit.
+    Quit,
+    /// No answer for 600 seconds.
+    Timeout,
+}
+
+impl Unanswered {
+    /// The cause as a clause of a sentence.
+    pub fn cause(self) -> &'static str {
+        match self {
+            Self::Destroyed => "the consent window closed before an answer",
+            Self::NotShown => "the consent window could not be shown",
+            Self::Quit => "watane quit before an answer",
+            Self::Timeout => "no answer came within 10 minutes",
+        }
+    }
+}
+
+/// How a request ended: the person's answer (their own close of the view is a
+/// `Deny` answer), or one of the causes that left it unanswered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    Answered(Answer),
+    Unanswered(Unanswered),
+}
+
+impl Outcome {
+    /// What the asker sees: every unanswered cause is a `Deny`.
+    pub fn into_answer(self) -> Answer {
+        match self {
+            Self::Answered(answer) => answer,
+            Self::Unanswered(_) => Answer::Deny,
+        }
+    }
+}
+
+thread_local! {
+    static UNANSWERED: std::cell::Cell<Option<Unanswered>> = const { std::cell::Cell::new(None) };
+}
+
+/// Remember, on this thread, why the request just refused was never answered.
+/// The refusal travels through dist as a bare `Refuse`; the thread that asked
+/// is the one that turns it into a message, and reads this with `take_unanswered`.
+pub(crate) fn note_unanswered(cause: Option<Unanswered>) {
+    UNANSWERED.with(|cell| cell.set(cause));
+}
+
+pub(crate) fn take_unanswered() -> Option<Unanswered> {
+    UNANSWERED.with(|cell| cell.take())
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Withheld {
     pub local: String,
@@ -396,7 +457,7 @@ struct State {
 struct Entry {
     id: AskId,
     request: Request,
-    reply: tokio::sync::oneshot::Sender<Answer>,
+    reply: tokio::sync::oneshot::Sender<Outcome>,
 }
 
 impl State {
@@ -431,6 +492,11 @@ impl Broker {
 
     /// Queue on first poll. The deadline starts here, even behind another request.
     pub async fn ask(&self, request: Request) -> Answer {
+        self.ask_outcome(request).await.into_answer()
+    }
+
+    /// `ask`, saying whether the person answered or why nobody did.
+    pub async fn ask_outcome(&self, request: Request) -> Outcome {
         let mut random = [0; 16];
         getrandom::fill(&mut random).expect("cannot draw a consent request id");
         let id = AskId(random.iter().map(|byte| format!("{byte:02x}")).collect());
@@ -454,8 +520,8 @@ impl Broker {
         self.notify();
         let answer = tokio::select! {
             biased;
-            answer = receiver => answer.unwrap_or(Answer::Deny),
-            _ = tokio::time::sleep_until(deadline) => Answer::Deny,
+            outcome = receiver => outcome.unwrap_or(Outcome::Unanswered(Unanswered::Quit)),
+            _ = tokio::time::sleep_until(deadline) => Outcome::Unanswered(Unanswered::Timeout),
         };
         drop(pending);
         answer
@@ -463,11 +529,16 @@ impl Broker {
 
     /// For plain blocking threads only, never a Tokio worker or the UI thread.
     pub fn ask_blocking(&self, request: Request) -> Answer {
+        self.ask_blocking_outcome(request).into_answer()
+    }
+
+    /// `ask_blocking`, saying whether the person answered or why nobody did.
+    pub fn ask_blocking_outcome(&self, request: Request) -> Outcome {
         tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()
             .expect("cannot start consent runtime")
-            .block_on(self.ask(request))
+            .block_on(self.ask_outcome(request))
     }
 
     pub fn current(&self) -> Option<(AskId, Request)> {
@@ -543,7 +614,7 @@ impl Broker {
                 .queue
                 .pop_front()
                 .expect("the front entry was matched above");
-            let _ = entry.reply.send(answer);
+            let _ = entry.reply.send(Outcome::Answered(answer));
             state.head_changed()
         };
         self.notify();
@@ -562,7 +633,13 @@ impl Broker {
         self.answer(&id, answer).expect("the head takes the answer");
     }
 
+    /// The quit path: every request ends `Deny`, unanswered because watane quit.
     pub fn deny_all(&self) {
+        self.end_all(Unanswered::Quit);
+    }
+
+    /// End every request `Deny` for `cause`.
+    pub fn end_all(&self, cause: Unanswered) {
         {
             let mut state = self
                 .state
@@ -572,11 +649,33 @@ impl Broker {
                 return;
             }
             for entry in state.queue.drain(..) {
-                let _ = entry.reply.send(Answer::Deny);
+                let _ = entry.reply.send(Outcome::Unanswered(cause));
             }
             state.head_changed()
         };
         self.notify();
+    }
+
+    /// End the head request `id` `Deny` for `cause` (its view was destroyed
+    /// without the person's close); stale when it is no longer the head.
+    pub fn end(&self, id: &AskId, cause: Unanswered) -> Result<(), ConsentError> {
+        {
+            let mut state = self
+                .state
+                .lock()
+                .expect("lock poisoned: another thread panicked while holding it");
+            if state.queue.front().is_none_or(|e| &e.id != id) {
+                return Err(ConsentError::Stale);
+            }
+            let entry = state
+                .queue
+                .pop_front()
+                .expect("the front entry was matched above");
+            let _ = entry.reply.send(Outcome::Unanswered(cause));
+            state.head_changed()
+        };
+        self.notify();
+        Ok(())
     }
 
     /// Replace the listener. Subsequent head changes are delivered in order.
@@ -1750,5 +1849,142 @@ mod machines_pairing_tests {
         let other = open(other_home.path(), true);
         other.join(&used.unwrap(), false).unwrap_err();
         assert!(broker.current().is_none());
+    }
+}
+
+#[cfg(test)]
+mod unanswered_tests {
+    use super::*;
+    use std::pin::pin;
+    use std::task::Poll;
+    use watane_dist::{Confirm, Decision, SignRequest};
+
+    fn view() -> Request {
+        serde_json::from_value(
+            serde_json::json!({"kind":"join","node":"short","role":"full","text":"join"}),
+        )
+        .unwrap()
+    }
+
+    async fn queued(f: std::pin::Pin<&mut impl Future<Output = Outcome>>) {
+        let mut f = f;
+        std::future::poll_fn(|cx| {
+            assert!(f.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+    }
+
+    // APP-F-18 (part): checks that each way a request ends names its cause (own deny,
+    // destroyed view, quit, other end-all); not the 600 s timeout.
+    #[tokio::test]
+    async fn ac4_each_end_of_a_request_names_its_cause_app_f_18() {
+        let b = Broker::new();
+        let mut a = pin!(b.ask_outcome(view()));
+        queued(a.as_mut()).await;
+        let id = b.current().unwrap().0;
+        b.answer(&id, Answer::Deny).unwrap();
+        assert_eq!(a.await, Outcome::Answered(Answer::Deny));
+
+        let mut a = pin!(b.ask_outcome(view()));
+        queued(a.as_mut()).await;
+        let id = b.current().unwrap().0;
+        b.end(&id, Unanswered::Destroyed).unwrap();
+        assert_eq!(a.await, Outcome::Unanswered(Unanswered::Destroyed));
+        assert!(matches!(
+            b.end(&id, Unanswered::Destroyed),
+            Err(ConsentError::Stale)
+        ));
+
+        let mut a = pin!(b.ask_outcome(view()));
+        queued(a.as_mut()).await;
+        b.deny_all();
+        assert_eq!(a.await, Outcome::Unanswered(Unanswered::Quit));
+
+        let mut a = pin!(b.ask_outcome(view()));
+        queued(a.as_mut()).await;
+        b.end_all(Unanswered::NotShown);
+        assert_eq!(a.await, Outcome::Unanswered(Unanswered::NotShown));
+        // The asker who does not care still sees `Deny`.
+        assert_eq!(
+            Outcome::Unanswered(Unanswered::NotShown).into_answer(),
+            Answer::Deny
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    // APP-F-18 (part): checks that the 600 s timeout is reported as a timeout; not the other ends.
+    async fn ac4_timeout_is_reported_as_a_timeout_app_f_18() {
+        let b = Broker::new();
+        let mut a = pin!(b.ask_outcome(view()));
+        queued(a.as_mut()).await;
+        tokio::time::advance(std::time::Duration::from_secs(600)).await;
+        assert_eq!(a.await, Outcome::Unanswered(Unanswered::Timeout));
+    }
+
+    // APP-F-18 (part): checks that a sign request whose view was destroyed, never shown or
+    // cut off by a quit is refused with its cause and never as "denied"; not the window handler.
+    #[test]
+    fn ac4_unanswered_sign_request_is_not_reported_as_the_person_declining_app_f_18() {
+        let channel = watane_dist::PublicKey::from_bytes(&{
+            let mut key = [0x66; 32];
+            key[0] = 0x58;
+            key
+        })
+        .unwrap();
+        for (cause, clause) in [
+            (
+                Unanswered::Destroyed,
+                "the consent window closed before an answer",
+            ),
+            (
+                Unanswered::NotShown,
+                "the consent window could not be shown",
+            ),
+            (Unanswered::Quit, "watane quit before an answer"),
+            (Unanswered::Timeout, "no answer came within 10 minutes"),
+        ] {
+            let broker = Broker::new();
+            let (tx, rx) = std::sync::mpsc::channel();
+            broker.set_listener(Box::new(move |id| {
+                let _ = tx.send(id);
+            }));
+            let adapter = crate::confirm::DistConfirm {
+                dist: std::sync::OnceLock::new(),
+                broker: Arc::clone(&broker),
+                parties: Arc::new(crate::words::Parties::new()),
+            };
+            let request = SignRequest::Statement {
+                channel,
+                fingerprint: "fp".into(),
+                statement: watane_dist::Statement::Profile(watane_dist::Profile {
+                    name: "Alice".into(),
+                }),
+            };
+            // The thread that asks is the one that words the refusal.
+            let worker = std::thread::spawn(move || {
+                let decision = adapter.confirm(&request);
+                let error = crate::commands::sign_error(
+                    watane_dist::DistError::Refused,
+                    "profile",
+                    "Alice",
+                );
+                (decision, error)
+            });
+            let id = rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            match cause {
+                Unanswered::Destroyed => broker.end(&id, cause).unwrap(),
+                _ => broker.end_all(cause),
+            }
+            let (decision, error) = worker.join().unwrap();
+            assert_eq!(decision, Decision::Refuse);
+            assert_eq!(error.code, "no_answer");
+            assert!(error.message.contains(clause), "{}", error.message);
+            assert!(!error.message.contains("denied"), "{}", error.message);
+            assert!(!error.message.contains("declined"), "{}", error.message);
+        }
     }
 }
