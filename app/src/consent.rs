@@ -1981,7 +1981,7 @@ mod unanswered_tests {
             }
             let (decision, error) = worker.join().unwrap();
             assert_eq!(decision, Decision::Refuse);
-            assert_eq!(error.code, "no_answer");
+            assert_eq!(error.code, "dist");
             assert!(error.message.contains(clause), "{}", error.message);
             assert!(!error.message.contains("denied"), "{}", error.message);
             assert!(!error.message.contains("declined"), "{}", error.message);

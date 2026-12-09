@@ -1174,10 +1174,9 @@ pub(crate) async fn release_install(
 pub(crate) fn sign_error(error: watane_dist::DistError, kind: &str, target: &str) -> CmdError {
     match error {
         watane_dist::DistError::Refused => match crate::consent::take_unanswered() {
-            Some(cause) => CmdError::new(
-                "no_answer",
-                crate::words::sign_unanswered(kind, target, cause),
-            ),
+            Some(cause) => {
+                CmdError::new("dist", crate::words::sign_unanswered(kind, target, cause))
+            }
             None => CmdError::new("dist", crate::words::sign_denied(kind, target)),
         },
         other => match kind {

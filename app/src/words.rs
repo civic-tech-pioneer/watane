@@ -644,6 +644,13 @@ pub(crate) fn pin_cause(difference: &watane_dist::PinDifference) -> (String, Str
 
 /// The participant declined the exact signing action, rather than a dist failure.
 pub(crate) fn sign_denied(kind: &str, target: &str) -> String {
+    format!(
+        "You denied {}; nothing was signed.",
+        sign_action(kind, target)
+    )
+}
+
+fn sign_action(kind: &str, target: &str) -> String {
     let verb = match kind {
         "withdraw" => "withdrawing",
         "profile" => "setting your name to",
@@ -653,7 +660,7 @@ pub(crate) fn sign_denied(kind: &str, target: &str) -> String {
         "publish" => "publishing",
         _ => unreachable!("known signing command"),
     };
-    format!("You denied {verb} {target}; nothing was signed.")
+    format!("{verb} {target}")
 }
 
 /// The message of a refused signing request: a denial, or its cause when the
@@ -675,12 +682,11 @@ pub(crate) fn sign_unanswered(
     target: &str,
     cause: crate::consent::Unanswered,
 ) -> String {
-    let denied = sign_denied(kind, target);
-    let action = denied
-        .strip_prefix("You denied ")
-        .and_then(|rest| rest.strip_suffix("; nothing was signed."))
-        .expect("sign_denied has this shape");
-    format!("Nothing was signed: {} ({action}).", cause.cause())
+    format!(
+        "Nothing was signed: {} ({}).",
+        cause.cause(),
+        sign_action(kind, target)
+    )
 }
 
 /// What a mod lacks to enter or replace a judge key, in order, joined with ` and ` (19.4);
