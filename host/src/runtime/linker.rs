@@ -1365,6 +1365,15 @@ pub(super) fn async_store(
     );
     store.limiter(|ctx| &mut ctx.limiter);
     store.set_max_component_handles(limits.handles);
+    // Dynamic Val lists copy each byte as a Val before our inbound check runs.
+    store.set_hostcall_fuel(
+        limits
+            .inbound_pair_bytes
+            .max(limits.value_bytes)
+            .max(crate::picked_folder::MAX_OPERATION_BYTES)
+            .saturating_mul(std::mem::size_of::<Val>())
+            .saturating_add(1 << 20),
+    );
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(move |_| {
         if interrupt.load() {
