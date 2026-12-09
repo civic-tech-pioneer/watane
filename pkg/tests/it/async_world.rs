@@ -356,9 +356,12 @@ fn s443_f1_8_other_unsupported_pipe_payloads_are_refused() {
 interface api {{ {definition} send: async func() -> {result}; }}
 world asyncmod {{ export api; }}"
         );
-        assert!(
-            matches!(read(&main, false, None), Err(ModError::Invalid(_))),
-            "{result}"
+        refused(
+            &main,
+            false,
+            None,
+            Rule::Export,
+            "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
         );
     }
     let old = "package watane:host@0.1.0;
@@ -366,10 +369,15 @@ interface state { type blob = list<u8>; }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/state@0.1.0.{blob}; send: async func() -> stream<blob>; }
 world asyncmod { export api; }";
-    assert!(matches!(
-        read_with_host(main, Some(old), None),
-        Err(ModError::Invalid(_))
-    ));
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(old), None) else {
+        panic!("expected refusal")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "api.send: a future carries list<u8> and a stream carries u8 or list<u8>"),
+        "{v:?}"
+    );
 
     let provider = "package mods:provider@0.1.0;
 interface events { resource private; tick: func(x: private); }
@@ -377,10 +385,13 @@ world provider { import events; }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { run: func(); }
 world asyncmod { export api; export mods:provider/events@0.1.0; }";
-    assert!(matches!(
-        read(main, false, Some(provider)),
-        Err(ModError::Invalid(_))
-    ));
+    refused(
+        main,
+        false,
+        Some(provider),
+        Rule::Export,
+        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+    );
 }
 
 #[test]
