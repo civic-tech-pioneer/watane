@@ -79,14 +79,15 @@ gh pr create -R "$repo" --base main --head setup-proof --title 'Pin release proo
 
 Wait for that PR to merge before enrollment. The control ref is participant-only. The environment's custom branch policy admits `main` only, and the release workflow checks that the run SHA is the current protected `main` tip. The `watane-release` environment contains only the seed; the deploy and dispatch jobs have no environment secrets. The deploy job has `pages: write` to request a build after its job token advances `gh-pages`, because that push does not start a Pages build by itself.
 
-On the participant's Mac, make a **new disposable home** and open the app with that home. Use this same home for enrollment, withdrawals and the seed export; never use the normal `~/.watane` home for this proof.
+On the participant's Mac, **quit the normal Watane app first** so its port is free. Make a new disposable home and open the proof app with that home. Use this same home for enrollment, withdrawals and the seed export; never use the normal `~/.watane` home for this proof.
 
 ```sh
 PROOF_HOME="$HOME/watane-release-proof-home-S441"
-test ! -e "$PROOF_HOME"
-mkdir -m 700 "$PROOF_HOME"
+test ! -e "$PROOF_HOME" && mkdir -m 700 "$PROOF_HOME"
 open -n "$HOME/Applications/watane.app" --args --home "$PROOF_HOME"
 ```
+
+Enroll only in the window started this way. If the proof app does not open its page, stop and check that the normal app has quit before continuing.
 
 Once the app has created its identity in that home, the participant runs this one seed command in the same shell:
 
@@ -97,9 +98,16 @@ base64 < "$PROOF_HOME/log/identity.key" |
 
 ## Live proof after setup
 
-Enroll the channel from the app started with `--home "$PROOF_HOME"` at the configured state ref. Save that app's Settings handoff as `app-result.json`. Run `python3 prepare_control.py enroll --app-answer app-result.json --channel <key> --site <Pages-base> --actor-id "$actor_id" --output enroll-request.json`; copy that file to `request.json` and commit it on `watane-release-control` as the participant. For later requests, use a fresh output filename, copy it over `request.json`, and commit. Management verifies the app proof, actor ids, protected control commit and expected state revision before creating state.
+Enroll the channel from the app started with `--home "$PROOF_HOME"` at the configured state ref. Save that app's Settings handoff as `app-result.json`. On the participant's Mac, in a controller checkout, read the participant actor id with their own `gh` and prepare enrollment:
 
-After `Fixture checks / test` passes on protected `main`, run `gh workflow run dispatch-proof.yml -R "$repo" -f mod_path=provider --ref main`. The dispatch job uses its scoped `GITHUB_TOKEN`, waits for the release result and verifies the public link with a fresh `watane-fetch --require-live` cache. The controller reports reservation, signature, site push and public verification separately. Resume with `watane-dev release --resume <request-id>` after interruption; it uses the same durable reservation or committed record and cannot change the package digest. GitHub Actions concurrency serializes runs, while the durable state record refuses conflicting writes.
+```sh
+actor_id=$(gh api user --jq .id)
+python3 prepare_control.py enroll --app-answer app-result.json --channel <key> --site <Pages-base> --actor-id "$actor_id" --output enroll-request.json
+```
+
+Copy `enroll-request.json` to `request.json` and commit that file on `watane-release-control` as the participant. For later requests, use a fresh output filename, copy it over `request.json`, and commit only `request.json`. Management verifies the app proof, actor ids, protected control commit and expected state revision before creating state.
+
+After `Fixture checks / test` passes on protected `main`, run `gh workflow run dispatch-proof.yml -R "$repo" -f mod_path=provider --ref main`. The dispatch job uses its scoped `GITHUB_TOKEN`, waits for the release result and verifies the public link with a fresh `watane-fetch --require-live` cache. The controller reports reservation, signature, site push and public verification separately. If interrupted, find the request id in the controller run name (`release r-…`). In a controller checkout with `watane-dev` installed, run `watane-dev release --dir provider --resume <request-id>` (or `--dir consumer` for that fixture); it uses the same durable reservation or committed record and cannot change the package digest. GitHub Actions concurrency serializes runs, while the durable state record refuses conflicting writes.
 
 On the first live run, confirm that `reserve` advances protected `watane-release-state` with the job token and that deploy advances protected `gh-pages`. The S441 probe established only the unprotected case. If GitHub refuses either ordinary fast-forward update under its narrow protection, the deputy removes protection on the affected ref and records the accepted limit; the durable non-force compare-and-swap still refuses an honest stale writer. Run only the matching fallback line for a ref whose job-token update was refused:
 
@@ -108,7 +116,7 @@ gh api -X DELETE "repos/$repo/branches/watane-release-state/protection"
 gh api -X DELETE "repos/$repo/branches/gh-pages/protection"
 ```
 
-Use the provider's `release-result.json` with `python3 pin_consumer.py release-result.json` on a controller checkout. Review its WIT import, `deps.json` and `watane.lock` diff, commit to protected `main`, and wait for `Fixture checks / test` on that exact commit. Then dispatch `mod_path=consumer`. Reservation and signing require the exact provider package to be public and verified.
+Use the provider's `release-result.json` with `python3 pin_consumer.py release-result.json` on a controller checkout. The script reads the Watane version from the pinned archive name in `config.json`, so no local Linux `tools/` directory is needed on the Mac. Review its WIT import, `deps.json` and `watane.lock` diff, submit a PR to protected `main`, and wait for `Fixture checks / test` on the merged commit. Then dispatch `mod_path=consumer`. Reservation and signing require the exact provider package to be public and verified.
 
 To prove disablement, read `revision` from `state.json` at `watane-release-state` with `gh api "repos/$repo/contents/state.json?ref=watane-release-state" --jq .content | base64 -d | jq .revision`. Run `python3 prepare_control.py pause --revision <n> --output pause-request.json`, copy and commit it to the control ref; a new release must refuse. For withdrawal, take the app slot with `prepare_control.py take`, confirm the provider withdrawal in the app, publish its signed continuation, and return with the app proof and current revision. An online exact fetch of the withdrawn version must then refuse. All of these steps use only the disposable key.
 

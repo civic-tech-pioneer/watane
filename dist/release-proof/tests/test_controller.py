@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import tarfile
 import tempfile
 import unittest
@@ -137,6 +138,9 @@ class ControllerProof(unittest.TestCase):
         sections['deploy'] = workflow.split('\n  deploy:', 1)[1]
         self.assertNotIn('environment:', sections['prep'])
         self.assertIn('permissions: {contents: read}', sections['prep'])
+        self.assertIn('repository: ${{ inputs.source_repo }}', sections['prep'])
+        self.assertNotIn('ref: main', workflow)
+        self.assertEqual(workflow.count('ref: ${{ github.sha }}'), 3)
         self.assertNotIn('WATANE_STATE_WRITER_TOKEN', sections['prep'])
         self.assertNotIn('WATANE_RELEASE_IDENTITY_B64', sections['prep'])
         for job in ('sign', 'deploy'):
@@ -177,6 +181,23 @@ class ControllerProof(unittest.TestCase):
         workflow = (ROOT/'controller/.github/workflows/watane-release.yml').read_text()
         deploy = workflow.split('\n  deploy:', 1)[1]
         self.assertIn("if: ${{ !cancelled() && needs.sign.result == 'success' }}", deploy)
+
+    def test_regress_S441_pin_consumer_runs_without_local_tools(self):
+        with tempfile.TemporaryDirectory() as folder:
+            copy = pathlib.Path(folder)/'controller'
+            shutil.copytree(ROOT/'controller', copy, ignore=shutil.ignore_patterns('tools', '__pycache__'))
+            spec = importlib.util.spec_from_file_location('pin_consumer', copy/'pin_consumer.py')
+            pin = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(pin)
+            key = 'a'*52
+            pin.pin({'mod_path': 'provider',
+                     'source_repo': 'civic-tech-pioneer/watane-release-proof-controller',
+                     'reference': f'{key}/provider@0.1.0',
+                     'link': f'watane:{key}@https://civic-tech-pioneer.github.io/watane-release-proof-controller/#provider',
+                     'entry': 'e'*64, 'package_digest': 'p'*64})
+            lock = json.loads((copy/'consumer/watane.lock').read_text())
+            self.assertEqual(lock['watane']['version'], '0.1.5-rc.3')
+            self.assertFalse((copy/'tools').exists())
 
     def test_exact_source_lock_supplies_direct_provider_only(self):
         key = 'k'*52

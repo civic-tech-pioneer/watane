@@ -3,8 +3,8 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
-import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
@@ -22,7 +22,11 @@ def pin(result):
     if selected != 'provider' or not base.startswith(f'watane:{publisher}@https://'):
         raise ValueError('provider link differs')
     host_wit = ROOT/'provider/wit/deps/watane-host/host.wit'
-    tool_version = subprocess.check_output([ROOT/'tools/watane-dev', '--version'], text=True).strip().split()[-1]
+    archive_root = json.loads((ROOT/'config.json').read_text())['tool_archive']['root']
+    tool = re.fullmatch(r'watane-(\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?)-x86_64-unknown-linux-gnu', archive_root)
+    if tool is None:
+        raise ValueError('pinned Watane release archive root has no version')
+    tool_version = tool.group(1)
     lock = {'format': 1, 'watane': {'version': tool_version,
              'host_wit_sha256': hashlib.sha256(host_wit.read_bytes()).hexdigest()},
             'direct': [reference], 'providers': [{'release': reference, 'base': base,
