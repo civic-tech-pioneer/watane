@@ -783,6 +783,25 @@ mod tests {
             );
         }
     }
+    /// S442 acceptance: a record that names another source than the intent is final (resuming
+    /// downloads the same record again), so the agent must be told not to use it, not to resume.
+    #[cfg(unix)]
+    #[test]
+    fn regress_s442_a_mismatched_record_is_denied_not_sent_back_to_resume() {
+        let out = resume_with("source_repo", "o/other", Some(intent()));
+        assert!(!out.ok);
+        let error = &out.errors[0];
+        assert_eq!(error.code, Code::ReleaseDenied, "{error:?}");
+        assert!(
+            !error.fix.as_deref().unwrap_or("").contains("Resume"),
+            "{error:?}"
+        );
+        assert!(
+            !out.next.as_deref().unwrap_or("").contains("--resume"),
+            "{:?}",
+            out.next
+        );
+    }
     #[cfg(unix)]
     #[test]
     fn ac2_resume_without_a_stored_intent_still_reaches_verification() {
