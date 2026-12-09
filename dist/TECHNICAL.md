@@ -1008,10 +1008,10 @@ and `check_component`. The folder is removed when the `TempDir` drops.
 
 #### 5.2.1 Authorize and sign an unattended release (S425)
 
-S428 protected state record v1 is UTF-8 `serde_json::to_vec(WriterState)`
+S428 durable state record v1 is UTF-8 `serde_json::to_vec(WriterState)`
 in the declared field order, with no whitespace or unknown fields. Readers
 decode, re-encode and byte-compare it. The file is `state.json` at the
-protected state ref's exact Git commit tip. Its fields, in serialized order, are:
+state ref's exact Git commit tip. Its fields, in serialized order, are:
 `version: 1`, `controller_repo: "OWNER/REPO"`, `state_ref: "refs/heads/…"`,
 `control_ref: "refs/heads/…"` (different protected participant-only ref),
 `channel: <publisher key text>`, `site: <configured HTTPS channel base>`,
@@ -1048,20 +1048,30 @@ controller workflow. Handoff proofs bind the controller repository and
 channel but not the state and control ref names; only the participant can
 submit a proof through the protected control ref. If an artifact expires or
 a provider is withdrawn while a reservation waits, the pending entry remains
-unsignable until a repository administrator reconciles the protected state
+unsignable until a repository administrator reconciles the state
 branch; a future participant-only abandon transition could provide recovery.
 
 Realises: F-PUB-10, F-AGENT-4, DIST-F-5, DIST-F-10.
+
+The S441 live proof uses one disposable controller repository for its protected
+workflow and provider and consumer source. It creates no source tag. Its only
+secret is `WATANE_RELEASE_IDENTITY_B64`; jobs use the built-in `GITHUB_TOKEN`
+with explicit per-job permissions. The state and Pages refs are in that
+repository. The state ref stays unprotected so `contents: write` can advance
+it, while the non-force child-commit update refuses a competing writer.
+Protected `main` and the participant-only protected control ref remain the
+authority for signing and management. A dedicated dispatch GitHub App is
+deferred until agents have their own GitHub identity.
 
 The controller supplies a verified authoritative channel head, a durable
 reservation for the next entry, the immutable staged package and the
 participant-provisioned seed to the isolated release signer. A keyless
 preparation job has a read-only token, no repository write authority and
-no cache consumed by a signing or state-writing job. Only the writer
-credential held in the protected environment can mutate the protected
-state ref. The signing job and every job that holds or uses that credential,
-including reservation, commit, management and control, start fresh, restore
-no cache and run only tools pinned in protected controller configuration.
+no cache consumed by a signing or state-writing job. A job-scoped
+`GITHUB_TOKEN` with `contents: write` advances the state ref. The signing,
+reservation, commit, management and control jobs start fresh, restore no
+cache and run only tools downloaded from a Watane release and checked against
+SHA-256 digests pinned in protected controller configuration.
 The signing job verifies `watane-release-sign` against its pinned binary
 digest before execution.
 
@@ -1081,21 +1091,23 @@ wrong key, or any mismatch before log 4.4.1. Only the authorized reserved
 `release` uses this path in place of app confirmation. The isolated
 `watane-release-sign` binary uses log 4.4.1 for those bytes.
 
-S429 ships the disposable proof controller under `dist/release-proof/controller/`
-and the matching source repository under `dist/release-proof/source/`.
-Copy each tree to the correspondingly named proof repository. The protected
+S429 ships the disposable proof under `dist/release-proof/controller/`,
+including `provider/` and `consumer/` fixtures. Copy that tree to one proof
+repository. The protected
 controller's `config.json` fixes the repository and ref names, Pages destination,
 workflow id, app actor ids, required check names and GitHub app ids. Its
 `.github/watane-release-allowlist.json` is the signer's matching source policy.
 Both files are read from protected `main`, never from a dispatched checkout.
-The source's `watane.release.toml` selects the controller workflow; the
+The root `watane.release.toml` selects the controller workflow; the
 controller independently admits that selection. The controller's
 `release_controller.py` uses read-only admission, keyless preparation, then
 an isolated `watane-release` job with no cache or source execution. Only its
 signer step receives `WATANE_RELEASE_IDENTITY_B64`. A separate site job has
-no identity or state-writer credential. Its exact record is stored under
-`requests/<request-id>.json` on the protected state ref with the signed entry
-and package, so a deployment or tag retry reads committed bytes.
+no identity secret. Its exact record is stored under
+`requests/<request-id>.json` on the state ref with the signed entry
+and package, so a deployment retry reads committed bytes. The site job
+requests a Pages build after its job-token push, then verifies the built
+commit and public signed bytes.
 `watane-control-admit.yml` on the participant-only control ref has no
 credential. `watane-control-manage.yml` runs protected main code after that
 admission; it checks the exact control commit, its branch protection, both
@@ -1103,24 +1115,24 @@ GitHub actor ids and the current state revision. The isolated
 `watane-release-control` binary applies S428's enroll, pause, take and return
 transitions, including app handoff proofs. Its output and any signed export
 entries and verified packages advance the state ref without force. The
-dispatch GitHub App has Actions permission only and cannot push the control
-ref or enter this workflow. The app supplies public export files and a
+dispatch job's token has only job-scoped Actions permission and cannot push
+the control ref or enter this workflow. The app supplies public export files and a
 base64 handoff proof; `prepare_control.py` only converts these to request data.
 
 Accepted S429 boundary limits: a successful named check run from the
 configured GitHub App is not tied to one workflow or event; protected-tip
-ancestry and the exact source SHA supply that boundary. The dispatch App's
+ancestry and the exact source SHA supply that boundary. The dispatch job's
 Actions write permission permits cancelling runs, deleting artifacts and
 disabling workflows. Cancel plus re-dispatch under the same request id can
 decide which otherwise admissible intent is first reserved and reported to
 the maker. This may give the maker a false result for their intended release;
-it does not admit an unchecked source or give the App the signing seed. A
+it does not admit an unchecked source or give the job the signing seed. A
 dev-side intent check is upkeep. Keyless preparation uses only the controller's
-protected vendored tool inputs, not the source repository's vendor directory.
+protected, digest-checked Watane release inputs, not the source checkout's files.
 
 The controller journals the source revision, exact package and entry body,
 fixed time, sequence, prior entry id, request id and site destination in a
-single durable reservation on the protected state branch. Only a verified,
+single durable reservation on the state branch. Only a verified,
 fast-forward transition from the expected prior state can reserve or commit
 the entry. Resume uses that same reservation. A committed entry needs no
 new signature. Export through 5.3 and verify the site through 5.7.1.
@@ -1129,7 +1141,7 @@ advanced site head blocks signing pending reconciliation.
 
 Only the participant may enroll, pause, take or return the app slot. The
 protected participant-only control ref is the management input, with
-protected default-branch workflow code and the state-writer credential.
+protected default-branch workflow code and a `contents: write` job token.
 Authenticate the initiating participant and the actor of each retry before
 entering any state-writing job. Dispatch
 credentials cannot write the control ref or reach a management transition.

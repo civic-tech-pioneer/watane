@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 
 
 def pin(result):
-    if result['mod_path'] != 'provider' or result['source_repo'] != 'civic-tech-pioneer/watane-release-proof-source':
+    if result['mod_path'] != 'provider' or result['source_repo'] != 'civic-tech-pioneer/watane-release-proof-controller':
         raise ValueError('result is not the proof provider')
     reference = result['reference']
     publisher, tail = reference.split('/', 1)

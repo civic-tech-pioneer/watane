@@ -49,13 +49,15 @@ jobs:
       artifact_name: ${{ steps.name.outputs.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false, path: controller}
+        with: {persist-credentials: false, path: controller, ref: main}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ inputs.source_repo }}
-          ref: ${{ inputs.source_commit }}
           persist-credentials: false
           path: source
+          ref: ${{ inputs.source_commit }}
+      - name: Fetch digest-pinned release tools
+        working-directory: controller
+        run: python3 download_tools.py dev fetch inspect
       - run: rustup target add wasm32-wasip2
       - name: Prepare and test keylessly
         env:
@@ -84,20 +86,21 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
-  publish:
+  sign:
     if: ${{ !cancelled() && needs.admit.result == 'success' && (needs.prep.result == 'success' || inputs.resume) }}
     needs: [admit, prep]
     runs-on: ubuntu-latest
     environment: watane-release
-    permissions: {contents: read, actions: read, checks: read}
+    permissions: {contents: write, actions: read, checks: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
+        with: {persist-credentials: false, ref: main}
+      - name: Fetch digest-pinned release tools
+        run: python3 download_tools.py inspect sign fetch control
       - name: Reserve exact release
         id: reserve
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          WATANE_STATE_WRITER_TOKEN: ${{ secrets.WATANE_STATE_WRITER_TOKEN }}
           REQUEST_ID: ${{ inputs.request_id }}
           SOURCE_REPO: ${{ inputs.source_repo }}
           SOURCE_COMMIT: ${{ inputs.source_commit }}
@@ -139,22 +142,20 @@ jobs:
         if: ${{ steps.reserve.outputs.mode != 'committed' }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          WATANE_STATE_WRITER_TOKEN: ${{ secrets.WATANE_STATE_WRITER_TOKEN }}
           REQUEST_ID: ${{ inputs.request_id }}
         run: python3 release_controller.py commit --config config.json --request-id "$REQUEST_ID"
   deploy:
-    needs: publish
+    needs: sign
     runs-on: ubuntu-latest
-    environment: watane-release-site
-    permissions: {contents: read, actions: read}
+    permissions: {contents: write, actions: read, pages: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - name: Push signed files, verify public bytes and tag source
+        with: {persist-credentials: false, ref: main}
+      - name: Fetch digest-pinned release tool
+        run: python3 download_tools.py fetch inspect sign control
+      - name: Push signed files and verify public bytes
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          WATANE_SITE_TOKEN: ${{ secrets.WATANE_SITE_TOKEN }}
-          WATANE_SOURCE_TAG_TOKEN: ${{ secrets.WATANE_SOURCE_TAG_TOKEN }}
           REQUEST_ID: ${{ inputs.request_id }}
         run: python3 release_controller.py deploy --config config.json --request-id "$REQUEST_ID"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -3,26 +3,20 @@ on:
   workflow_dispatch:
     inputs:
       mod_path: {required: true, type: choice, options: [provider, consumer]}
-permissions: {contents: read}
+permissions: {}
 jobs:
   release:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    environment: watane-release-dispatch
+    permissions: {contents: read, actions: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
-      - uses: actions/create-github-app-token@fee1f7d63c2ff003460e3d139729b119787bc349 # v2
-        id: dispatch-token
-        with:
-          app-id: ${{ vars.WATANE_DISPATCH_APP_ID }}
-          private-key: ${{ secrets.WATANE_DISPATCH_APP_KEY }}
-          owner: civic-tech-pioneer
-          repositories: watane-release-proof-controller
-          permission-actions: write
+      - name: Fetch digest-pinned release tools
+        run: python3 download_tools.py dev fetch
       - name: Dispatch checked mod and await public result
         env:
-          GH_TOKEN: ${{ steps.dispatch-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           MOD_PATH: ${{ inputs.mod_path }}
         run: |
           set -euo pipefail

@@ -1,7 +1,10 @@
 import importlib.util
 import pathlib
 import hashlib
+import io
 import json
+import os
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -11,6 +14,41 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('release_controller', ROOT/'controller/release_controller.py')
 controller = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(controller)
+tools_spec = importlib.util.spec_from_file_location('download_tools', ROOT/'controller/download_tools.py')
+download_tools = importlib.util.module_from_spec(tools_spec)
+tools_spec.loader.exec_module(download_tools)
+
+
+class ReleasedToolsProof(unittest.TestCase):
+    def test_archive_and_each_binary_digest_checked_before_install(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            archive = root/'release.tar.gz'
+            with tarfile.open(archive, 'w:gz') as tar:
+                for name, data in [('bin/watane-dev', b'dev'),
+                                   ('share/watane-dev/vendor/crate/Cargo.toml', b'crate')]:
+                    member = tarfile.TarInfo('release/'+name)
+                    member.size = len(data)
+                    tar.addfile(member, io.BytesIO(data))
+            config = {'tool_archive': {'url': archive.as_uri(), 'root': 'release',
+                                       'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()},
+                      'binary_sha256': {'dev': hashlib.sha256(b'dev').hexdigest(),
+                                        'sign': '0'*64}}
+            old = os.getcwd(); os.chdir(root)
+            try:
+                download_tools.install(config, ['dev'])
+                self.assertEqual((root/'tools/watane-dev').read_bytes(), b'dev')
+                self.assertTrue((root/'tools/vendor/crate/Cargo.toml').exists())
+                config['binary_sha256']['dev'] = '0'*64
+                with self.assertRaisesRegex(ValueError, 'binary SHA-256 differs'):
+                    download_tools.install(config, ['dev'])
+                config['binary_sha256']['dev'] = hashlib.sha256(b'dev').hexdigest()
+                with self.assertRaises(KeyError):
+                    download_tools.install(config, ['sign'])
+                config['tool_archive']['sha256'] = '0'*64
+                with self.assertRaisesRegex(ValueError, 'archive SHA-256 differs'):
+                    download_tools.install(config, ['dev'])
+            finally: os.chdir(old)
 
 
 class ControllerProof(unittest.TestCase):
@@ -75,18 +113,26 @@ class ControllerProof(unittest.TestCase):
     def test_credentialed_workflow_has_no_cache_or_source_execution(self):
         workflow = (ROOT/'controller/.github/workflows/watane-release.yml').read_text()
         sections = {name: workflow.split('\n  '+name+':', 1)[1].split('\n  '+next_name+':', 1)[0]
-                    for name, next_name in [('admit','prep'), ('prep','publish'), ('publish','deploy')]}
+                    for name, next_name in [('admit','prep'), ('prep','sign'), ('sign','deploy')]}
         sections['deploy'] = workflow.split('\n  deploy:', 1)[1]
         self.assertNotIn('environment:', sections['prep'])
         self.assertNotIn('WATANE_STATE_WRITER_TOKEN', sections['prep'])
         self.assertNotIn('WATANE_RELEASE_IDENTITY_B64', sections['prep'])
-        for job in ('publish', 'deploy'):
+        for job in ('sign', 'deploy'):
             section = sections[job]
             self.assertNotIn('actions/cache', section)
             self.assertNotIn('source/', section)
         self.assertNotIn('actions/cache', workflow)
-        self.assertEqual(sections['publish'].count('WATANE_RELEASE_IDENTITY_B64:'), 1)
+        self.assertEqual(sections['sign'].count('WATANE_RELEASE_IDENTITY_B64:'), 1)
         self.assertNotIn('WATANE_RELEASE_IDENTITY_B64:', sections['deploy'])
+        self.assertIn('permissions: {contents: write, actions: read, checks: read}', sections['sign'])
+        self.assertIn('permissions: {contents: write, actions: read, pages: write}', sections['deploy'])
+        for token in ('WATANE_STATE_WRITER_TOKEN', 'WATANE_SITE_TOKEN',
+                      'WATANE_SOURCE_TAG_TOKEN', 'WATANE_DISPATCH_APP_KEY'):
+            self.assertNotIn(token, workflow)
+        dispatch = (ROOT/'controller/.github/workflows/dispatch-proof.yml').read_text()
+        self.assertIn('GH_TOKEN: ${{ github.token }}', dispatch)
+        self.assertNotIn('create-github-app-token', dispatch)
         # A prep recipe can save a marker tool under any cache key. The fresh
         # credentialed job checks the independent digest before invoking it.
         with tempfile.TemporaryDirectory() as folder:
@@ -311,7 +357,7 @@ class ParticipantInputProof(unittest.TestCase):
                     with self.assertRaises(SystemExit): prepare.main()
 
 class DeploymentResumeProof(unittest.TestCase):
-    def test_deploy_and_tag_retry_reuses_committed_bytes(self):
+    def test_deploy_retry_reuses_committed_bytes_without_tag(self):
         request = 'r-' + 'a'*24
         digest = 'b'*64
         record = {'request_id': request, 'seq': 1, 'source_repo': 'o/source',
@@ -330,7 +376,11 @@ class DeploymentResumeProof(unittest.TestCase):
             tip = 'old-tip'
             head = b'prior'
             commits = 0
+            builds = 0
             def ref_tip(self, repo, ref): return self.tip
+            def api(self, method, path):
+                assert (method, path) == ('POST', 'repos/o/site/pages/builds')
+                self.builds += 1
             def content(self, repo, path, tip, missing_ok=False):
                 if path == 'head': return self.head
                 if self.commits and path == 'entries/1': return b'entry'
@@ -341,13 +391,7 @@ class DeploymentResumeProof(unittest.TestCase):
                 self.tip = 'new-tip'
                 self.head = files['head']
                 return self.tip
-        class Source:
-            tags = 0
-            def api(self, method, path, body=None, missing_ok=False):
-                if method == 'GET': return None if self.tags == 0 else {'object': {'sha': 'c'*40}}
-                assert body == {'ref': 'refs/tags/key/mod@1.0.0', 'sha': 'c'*40}
-                self.tags += 1
-        site, source = Site(), Source()
+        site = Site()
         with tempfile.TemporaryDirectory() as folder:
             import os
             old = os.getcwd(); os.chdir(folder)
@@ -356,13 +400,13 @@ class DeploymentResumeProof(unittest.TestCase):
                      return_value=('state-tip', {'head': {'seq': 2}})), patch.object(controller, 'wait_for_public') as public:
                     site.head = b'attacker'
                     with self.assertRaisesRegex(ValueError, 'protected predecessor'):
-                        controller.process_deploy(cfg, Read(), site, source, request)
+                        controller.process_deploy(cfg, Read(), site, request)
                     self.assertEqual(site.commits, 0)
                     site.head = b'prior'
-                    controller.process_deploy(cfg, Read(), site, source, request)
-                    controller.process_deploy(cfg, Read(), site, source, request)
+                    controller.process_deploy(cfg, Read(), site, request)
+                    controller.process_deploy(cfg, Read(), site, request)
                     self.assertEqual(site.commits, 1)
-                    self.assertEqual(source.tags, 1)
+                    self.assertEqual(site.builds, 2)
                     self.assertEqual(public.call_count, 2)
             finally: os.chdir(old)
 

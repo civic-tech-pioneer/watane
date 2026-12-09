@@ -1,4 +1,4 @@
 [
-  {"source_repo":"civic-tech-pioneer/watane-release-proof-source","mod_path":"provider","protected_branch":"main","required_checks":[{"name":"test","app_id":0}],"dispatch_actor_ids":[0]},
-  {"source_repo":"civic-tech-pioneer/watane-release-proof-source","mod_path":"consumer","protected_branch":"main","required_checks":[{"name":"test","app_id":0}],"dispatch_actor_ids":[0]}
+  {"source_repo":"civic-tech-pioneer/watane-release-proof-controller","mod_path":"provider","protected_branch":"main","required_checks":[{"name":"test","app_id":0}],"dispatch_actor_ids":[0]},
+  {"source_repo":"civic-tech-pioneer/watane-release-proof-controller","mod_path":"consumer","protected_branch":"main","required_checks":[{"name":"test","app_id":0}],"dispatch_actor_ids":[0]}
 ]

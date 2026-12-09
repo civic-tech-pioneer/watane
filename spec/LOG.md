@@ -2,6 +2,18 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-09: cut the live release proof (watane#519)
+
+The human, asked to reduce the live proof's setup to one controller repository and one seed, answered:
+
+> Yes, cut it.
+
+They also said: “Yes, you can create repos and environments with my install as you have done many times before. Secrets I will set up.”
+
+- The disposable provider and consumer live inside the controller repository. There is no source tag in this proof.
+- `WATANE_RELEASE_IDENTITY_B64` is the only secret. Jobs use the built-in `GITHUB_TOKEN` with explicit permissions for state, site and dispatch work. The dispatch GitHub App returns only if agents later receive their own GitHub identity.
+- The seed remains confined to the signing step on protected `main`; the durable state record and pinned tool digests remain required.
+
 ## 2026-12-08: O-1 decided, memory limit only
 
 The human, in the sync session, after seeing how the fuel, time and memory limits work, what they cost and how far they reach into the code:

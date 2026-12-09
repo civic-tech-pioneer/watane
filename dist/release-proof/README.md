@@ -1,24 +1,81 @@
-# S429 disposable release proof
+# S441 disposable release proof
 
-Copy `controller/` to `civic-tech-pioneer/watane-release-proof-controller` and `source/` to `civic-tech-pioneer/watane-release-proof-source`. These are **proof data only**. Never configure a participant's real channel here. The human owns repository creation, environment restrictions and the disposable identity under [#519](https://github.com/civic-tech-pioneer/watane/issues/519). Agents never read or provision the seed.
+Copy only `controller/` to `civic-tech-pioneer/watane-release-proof-controller`. Its `provider/` and `consumer/` fixtures are the source; there is no second repository or source tag. This is proof data for a disposable identity, never a participant's real channel. The deputy creates the repository and restrictions with the participant's `gh`; only the participant sets the seed.
 
-## Setup after #519
+## State-ref probe (run before the trim)
 
-1. Make the source repository public, and protect `main` in both repositories. Require the source `Fixture checks / test` check run from the GitHub Actions app (app id `15368`) on the exact commit. Fill its actual check name and **app id** in both `controller/config.json` and `controller/.github/watane-release-allowlist.json`. A commit status is insufficient. Add the participant's GitHub actor id and the dispatch GitHub App's **bot user id** (not its app id) to the allowed actors for each source, and pin the participant id in `config.json`. Find the workflow ids with `gh api repos/civic-tech-pioneer/watane-release-proof-controller/actions/workflows/watane-release.yml --jq .id` and the matching `watane-control-admit.yml` call. Keep these files on protected `main`.
-2. Restrict the controller `watane-release` environment to branch `main` (not a tag named `main`). Put only the disposable `WATANE_RELEASE_IDENTITY_B64` there, using the participant's own Mac and the command in S425. Add a separate `WATANE_STATE_WRITER_TOKEN` to that environment. It needs controller state-ref write, controller Actions read (artifact and run), and source check-run read; its actor alone may advance `refs/heads/watane-release-state` under a branch ruleset. It must not be a dispatch token. Protect `refs/heads/watane-release-control` so only the participant can push it. The control admission workflow on that ref is keyless; management runs protected `main` code and checks both GitHub actor ids. Create both refs from protected `main` before use.
-3. Enable Pages for the controller's `gh-pages` branch at `config.json`'s `site_base`. Create the branch. Restrict the controller `watane-release-site` environment to branch `main`, and put separate `WATANE_SITE_TOKEN` and `WATANE_SOURCE_TAG_TOKEN` secrets there. The site token needs Pages builds read and may fast-forward `gh-pages`, but cannot change the protected state ref. The tag token may create a matching ReleaseRef tag in the source repo but cannot change protected source `main`. Add a controller tag ruleset that blocks `refs/tags/main`; GitHub reports that tag's name as `head_branch`. The controller compares source commits against the fetched protected branch tip SHA.
-4. From the reviewed watane build, copy `watane-dev` and `watane-fetch` to both repositories' `tools/`, and `watane-release-inspect`, `watane-release-sign`, and `watane-release-control` to the controller's `tools/`. Copy the matching `dev/allowlist/vendor/` directory to **both** repositories' `tools/vendor/`; create it with `dev/scripts/vendor.sh` from the same watane revision if needed. Keyless prep uses the controller's protected vendor copy, never the source copy. The workflows install the `wasm32-wasip2` Rust target and point `WATANE_DEV_VENDOR` at the matching directory. Pin the controller binaries' SHA-256 digests in `controller/config.json`; pin the signer digest independently of the artifact it will sign. The controller job starts fresh and checks all digests. Keep tool updates on protected `main`.
-5. Enroll the **disposable** app channel at the configured state ref. Save the app's Settings handoff JSON as `app-result.json`; it supplies the fenced export path and `publicKey`/`signature` proof. On the participant's machine, run `controller/prepare_control.py enroll --app-answer app-result.json --channel <key> --site <Pages-base> --actor-id <participant-id> --output enroll-request.json`; then run `cp enroll-request.json request.json` and commit `request.json` to the protected control ref as the participant. Each later control request needs a **new output filename**, such as `pause-request.json`, `take-request.json`, or `return-request.json`; copy that file over `request.json` before committing it. `prepare_control.py` refuses to overwrite an existing output file. The management workflow verifies the app proof and public prefix before creating `state.json` on the protected state ref. The site may have no `head` for a new genesis channel.
-6. Restrict the source `watane-release-dispatch` environment to branch `main`; put `WATANE_DISPATCH_APP_KEY` there and set `WATANE_DISPATCH_APP_ID`. Use a dedicated GitHub App installation with Actions write on the controller. That permission also allows run cancellation, artifact deletion and workflow disablement, so it is an availability capability. It has no state-ref, Pages, control-ref or source-branch write authority.
+[Watane Actions run 48246645184](https://github.com/civic-tech-pioneer/watane/actions/runs/48246645184) ran on `slice/S441` at `6116f884` with `permissions: {contents: write}`. A built-in `GITHUB_TOKEN` created a child commit and advanced that branch from `6116f884` to `ab416ffd` through the GitHub Git refs API with `force: false`. A second child of the old parent was rejected with HTTP 409 or 422; the workflow asserted that the winning tip remained `ab416ffd` and passed. The probe ref was unprotected, which is the setup chosen for `watane-release-state`. The controller's `GitHub.commit_files` makes the same non-force update after checking the exact tip. A second writer cannot replace an advanced tip. Protected `main`, the participant-only control ref, exact revisions and workflow checks still gate signing. Do **not** apply branch protection to the state ref: the job token cannot bypass that protection here.
 
-## Live proof, pending #519
+## Release tools gate
 
-After `Fixture checks / test` succeeds on the protected source `main`, run `Dispatch proof release` with `mod_path=provider`. It dispatches `watane-dev release`, waits for the controller run, downloads its immutable result and verifies the reported public link with a fresh `watane-fetch --require-live` cache. The controller reports reservation, signature, site push, public verification and source tag separately. `watane-dev release --resume <request-id>` uses the same protected reservation or committed record after an interruption; it cannot change the package digest. `watane-dev release` can also be run directly with the same app-scoped `GH_TOKEN`.
+The workflows call `download_tools.py` in fresh jobs. It downloads the Watane Linux archive from the URL pinned in `config.json`, verifies the archive SHA-256, then checks each selected binary against its own pinned SHA-256 before placing it in `tools/`. The vendor directory comes from that same verified archive. No tool copy is committed to this tree. The signer also independently checks its binary immediately before signing.
 
-The controller's one concurrency group serializes its state writer. A third pending request may cancel a queued run; the maker receives a resumable `release.incomplete` and uses its reported request id with `--resume`.
+The latest published archive, `v0.1.5-rc.3`, contains `watane-dev` and `watane-fetch` but omits `watane-release-inspect`, `watane-release-sign` and `watane-release-control`. The known archive and two binary digests are pinned; the three missing digests in `config.json` deliberately fail closed. Before the live proof, publish a reviewed Watane release archive that includes all five tools, then replace the archive URL, archive SHA-256 and **all five** binary SHA-256 values with digests measured from that release. Commit the new pins to protected controller `main`. Do not copy locally built tools into the proof repository or weaken the digest check.
 
-Use the provider's `release-result.json` with `source/pin_consumer.py` on a source checkout. Review its WIT import, `deps.json` and `watane.lock` diff, commit it to protected `main`, and wait for `Fixture checks / test` on that exact commit. Then run `Dispatch proof release` with `mod_path=consumer`. Its committed lock supplies the exact provider entry and package; reservation and signing independently require that provider to be public and verified. A changed provider or a missing foreign listing stops signing. The provider and consumer fixtures use one disposable channel, so an own-channel provider does not require a foreign listing.
+## Deputy setup with the participant's `gh`
 
-To prove disablement, read `revision` from `state.json` at the protected state ref (for example `gh api repos/civic-tech-pioneer/watane-release-proof-controller/contents/state.json?ref=watane-release-state --jq .content | base64 -d | jq .revision`). Run `controller/prepare_control.py pause --revision <n> --output pause-request.json`, copy it over `request.json`, and commit; a dispatch attempt must then refuse. To prove withdrawal, run `controller/prepare_control.py take --revision <current-n> --holder <holder> --generation <generation> --output take-request.json`, copy and commit it, confirm the provider withdrawal in the app, publish its signed continuation, and return the slot with the app's proof. Pass the current `--revision <n>` and `--after-seq <granted-head-seq>` for return with `--output return-request.json` so only the signed continuation is submitted; copy and commit it. The protected management workflow verifies participant actors and S428's proof and generation checks. Then an online exact fetch of the withdrawn version must refuse. Do all of this with the disposable key. These live steps remain **pending #519** until the repositories and credentials above exist.
+Run these commands after the S441 PR lands, from a Watane checkout. Use the participant's signed-in `gh`. The shell variables below are derived by commands; no seed is read by the deputy.
 
-The controller copies no cache into a job with environment credentials. Its prep job has `contents: read`, no state credential and no environment. The signer step alone receives the seed. The site job has neither seed nor state-writer token. `python3 -m unittest discover -s dist/release-proof/tests -v` exercises the offline policy and resume decisions; the GitHub workflow run above is the live acceptance proof.
+```sh
+repo=civic-tech-pioneer/watane-release-proof-controller
+proof_dir=$(mktemp -d)
+cp -R dist/release-proof/controller "$proof_dir/controller"
+cd "$proof_dir/controller"
+git init -b main
+git add .
+git commit -m 'Initialize disposable release proof'
+gh repo create "$repo" --public --source=. --remote=origin --push
+main_sha=$(gh api "repos/$repo/git/ref/heads/main" --jq .object.sha)
+gh api -X POST "repos/$repo/git/refs" -f ref=refs/heads/watane-release-state -f sha="$main_sha"
+gh api -X POST "repos/$repo/git/refs" -f ref=refs/heads/watane-release-control -f sha="$main_sha"
+git switch --orphan gh-pages
+git rm -rf .
+touch .nojekyll
+git add .nojekyll
+git commit -m 'Initialize empty proof site'
+git push origin gh-pages
+git switch main
+gh api -X POST "repos/$repo/pages" -f 'source[branch]=gh-pages' -f 'source[path]=/'
+gh api -X PUT "repos/$repo/environments/watane-release" -F 'deployment_branch_policy[protected_branches]=false' -F 'deployment_branch_policy[custom_branch_policies]=true'
+gh api -X POST "repos/$repo/environments/watane-release/deployment-branch-policies" -f name=main -f type=branch
+```
+
+Wait for `Fixture checks / test` on `main`. Fill `config.json`'s `workflow_id`, `control_admit_workflow_id`, `participant_actor_id`, required check name and app id, and allowed actor ids; keep `.github/watane-release-allowlist.json` identical to the two source policies. The Actions bot id is needed for the built-in-token dispatch. These commands supply the observed ids:
+
+```sh
+actor_id=$(gh api user --jq .id)
+actor_login=$(gh api user --jq .login)
+actions_id=$(gh api 'users/github-actions%5Bbot%5D' --jq .id)
+release_workflow_id=$(gh api "repos/$repo/actions/workflows/watane-release.yml" --jq .id)
+control_workflow_id=$(gh api "repos/$repo/actions/workflows/watane-control-admit.yml" --jq .id)
+gh api "repos/$repo/commits/main/check-runs" --jq '.check_runs[] | [.name,.app.id]'
+```
+
+Update and commit those protected configuration values and the five released tool digests on `main`. Require the actual fixture check name and app id shown by the last command, not a commit status. Then protect `main` and restrict control pushes to the participant login. The following JSON uses the normal `test` check from the GitHub Actions app (`15368`); replace those two values if the observed check differs.
+
+```sh
+gh api -X PUT "repos/$repo/branches/main/protection" --input - <<'JSON'
+{"required_status_checks":{"strict":true,"contexts":[],"checks":[{"context":"test","app_id":15368}]},"enforce_admins":true,"required_pull_request_reviews":null,"restrictions":null,"required_linear_history":true,"allow_force_pushes":false,"allow_deletions":false}
+JSON
+printf '{"required_status_checks":null,"enforce_admins":true,"required_pull_request_reviews":null,"restrictions":{"users":["%s"],"teams":[],"apps":[]},"allow_force_pushes":false,"allow_deletions":false}' "$actor_login" |
+  gh api -X PUT "repos/$repo/branches/watane-release-control/protection" --input -
+```
+
+Leave `watane-release-state` and `gh-pages` unprotected so job tokens with explicit `contents: write` can advance them. The control ref is participant-only. The environment's custom branch policy admits `main` only, and the release workflow checks that the run SHA is the current protected `main` tip. The `watane-release` environment contains only the seed; the deploy and dispatch jobs have no environment secrets. The deploy job has `pages: write` to request a build after its job token advances `gh-pages`, because that push does not start a Pages build by itself. The participant runs this one command on their own machine:
+
+```sh
+base64 < "$HOME/.watane/log/identity.key" |
+  gh secret set WATANE_RELEASE_IDENTITY_B64 --env watane-release --repo civic-tech-pioneer/watane-release-proof-controller
+```
+
+## Live proof after setup
+
+Enroll the disposable app channel at the configured state ref. Save the app Settings handoff as `app-result.json`. Run `python3 prepare_control.py enroll --app-answer app-result.json --channel <key> --site <Pages-base> --actor-id "$actor_id" --output enroll-request.json`; copy that file to `request.json` and commit it on `watane-release-control` as the participant. For later requests, use a fresh output filename, copy it over `request.json`, and commit. Management verifies the app proof, actor ids, protected control commit and expected state revision before creating state.
+
+After `Fixture checks / test` passes on protected `main`, run `gh workflow run dispatch-proof.yml -R "$repo" -f mod_path=provider --ref main`. The dispatch job uses its scoped `GITHUB_TOKEN`, waits for the release result and verifies the public link with a fresh `watane-fetch --require-live` cache. The controller reports reservation, signature, site push and public verification separately. Resume with `watane-dev release --resume <request-id>` after interruption; it uses the same durable reservation or committed record and cannot change the package digest. GitHub Actions concurrency serializes runs, while the durable state record refuses conflicting writes.
+
+Use the provider's `release-result.json` with `python3 pin_consumer.py release-result.json` on a controller checkout. Review its WIT import, `deps.json` and `watane.lock` diff, commit to protected `main`, and wait for `Fixture checks / test` on that exact commit. Then dispatch `mod_path=consumer`. Reservation and signing require the exact provider package to be public and verified.
+
+To prove disablement, read `revision` from `state.json` at `watane-release-state` with `gh api "repos/$repo/contents/state.json?ref=watane-release-state" --jq .content | base64 -d | jq .revision`. Run `python3 prepare_control.py pause --revision <n> --output pause-request.json`, copy and commit it to the control ref; a new release must refuse. For withdrawal, take the app slot with `prepare_control.py take`, confirm the provider withdrawal in the app, publish its signed continuation, and return with the app proof and current revision. An online exact fetch of the withdrawn version must then refuse. All of these steps use only the disposable key.
+
+`python3 -m unittest discover -s dist/release-proof/tests -v` checks offline policy and resume decisions. The live controller run is the final release proof.
