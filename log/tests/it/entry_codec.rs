@@ -3,6 +3,7 @@ use watane_log::{
     DecodeError as D, Entry, EntryId, Error, Head, KeyTextError, PublicKey, encode_reserved_release,
 };
 
+/// Requirements: LOG-F-28.
 #[test]
 fn s428_log_f_28_reserved_release_is_fixed_and_replayable() {
     let key = PublicKey::from_bytes(&oracle::PUBLIC).unwrap();
