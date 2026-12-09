@@ -20,35 +20,55 @@ tools_spec.loader.exec_module(download_tools)
 
 
 class ReleasedToolsProof(unittest.TestCase):
+    def archive_config(self, root, extra=None):
+        archive = root/'release.tar.gz'
+        members = [('bin/watane-dev', b'dev'),
+                   ('share/watane-dev/vendor/crate/Cargo.toml', b'crate')]
+        members += extra or []
+        with tarfile.open(archive, 'w:gz') as tar:
+            for name, data in members:
+                member = tarfile.TarInfo('release/'+name)
+                member.size = len(data)
+                tar.addfile(member, io.BytesIO(data))
+        return {'tool_archive': {'url': archive.as_uri(), 'root': 'release',
+                                 'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()},
+                'binary_sha256': {'dev': hashlib.sha256(b'dev').hexdigest(),
+                                  'sign': '0'*64}}
+
+    def in_fresh_job(self, root, config, wanted, error=None):
+        with tempfile.TemporaryDirectory(dir=root) as folder:
+            work = pathlib.Path(folder)
+            old = os.getcwd(); os.chdir(work)
+            try:
+                if error is None:
+                    download_tools.install(config, wanted)
+                    return work.joinpath('tools/watane-dev').read_bytes()
+                with self.assertRaisesRegex(error[0], error[1]):
+                    download_tools.install(config, wanted)
+                self.assertFalse(work.joinpath('tools').exists())
+            finally: os.chdir(old)
+
     def test_archive_and_each_binary_digest_checked_before_install(self):
         with tempfile.TemporaryDirectory() as folder:
             root = pathlib.Path(folder)
-            archive = root/'release.tar.gz'
-            with tarfile.open(archive, 'w:gz') as tar:
-                for name, data in [('bin/watane-dev', b'dev'),
-                                   ('share/watane-dev/vendor/crate/Cargo.toml', b'crate')]:
-                    member = tarfile.TarInfo('release/'+name)
-                    member.size = len(data)
-                    tar.addfile(member, io.BytesIO(data))
-            config = {'tool_archive': {'url': archive.as_uri(), 'root': 'release',
-                                       'sha256': hashlib.sha256(archive.read_bytes()).hexdigest()},
-                      'binary_sha256': {'dev': hashlib.sha256(b'dev').hexdigest(),
-                                        'sign': '0'*64}}
-            old = os.getcwd(); os.chdir(root)
-            try:
-                download_tools.install(config, ['dev'])
-                self.assertEqual((root/'tools/watane-dev').read_bytes(), b'dev')
-                self.assertTrue((root/'tools/vendor/crate/Cargo.toml').exists())
-                config['binary_sha256']['dev'] = '0'*64
-                with self.assertRaisesRegex(ValueError, 'binary SHA-256 differs'):
-                    download_tools.install(config, ['dev'])
-                config['binary_sha256']['dev'] = hashlib.sha256(b'dev').hexdigest()
-                with self.assertRaises(KeyError):
-                    download_tools.install(config, ['sign'])
-                config['tool_archive']['sha256'] = '0'*64
-                with self.assertRaisesRegex(ValueError, 'archive SHA-256 differs'):
-                    download_tools.install(config, ['dev'])
-            finally: os.chdir(old)
+            config = self.archive_config(root)
+            self.assertEqual(self.in_fresh_job(root, config, ['dev']), b'dev')
+            config['binary_sha256']['dev'] = '0'*64
+            self.in_fresh_job(root, config, ['dev'], (ValueError, 'binary SHA-256 differs'))
+            config['binary_sha256']['dev'] = hashlib.sha256(b'dev').hexdigest()
+            self.in_fresh_job(root, config, ['sign'], (KeyError, 'watane-release-sign'))
+            config['tool_archive']['sha256'] = '0'*64
+            self.in_fresh_job(root, config, ['dev'], (ValueError, 'archive SHA-256 differs'))
+            config['binary_sha256']['dev'] = 'SET_FROM_RELEASE'
+            self.in_fresh_job(root, config, ['dev'], (ValueError, 'pinned SHA-256'))
+
+    def test_absolute_vendor_member_refused_before_any_file_is_written(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            outside = root/'escaped'
+            config = self.archive_config(root, [('share/watane-dev/vendor/'+str(outside), b'escape')])
+            self.in_fresh_job(root, config, ['dev'], (ValueError, 'unsafe vendor member'))
+            self.assertFalse(outside.exists())
 
 
 class ControllerProof(unittest.TestCase):
@@ -116,6 +136,7 @@ class ControllerProof(unittest.TestCase):
                     for name, next_name in [('admit','prep'), ('prep','sign'), ('sign','deploy')]}
         sections['deploy'] = workflow.split('\n  deploy:', 1)[1]
         self.assertNotIn('environment:', sections['prep'])
+        self.assertIn('permissions: {contents: read}', sections['prep'])
         self.assertNotIn('WATANE_STATE_WRITER_TOKEN', sections['prep'])
         self.assertNotIn('WATANE_RELEASE_IDENTITY_B64', sections['prep'])
         for job in ('sign', 'deploy'):
@@ -132,7 +153,11 @@ class ControllerProof(unittest.TestCase):
             self.assertNotIn(token, workflow)
         dispatch = (ROOT/'controller/.github/workflows/dispatch-proof.yml').read_text()
         self.assertIn('GH_TOKEN: ${{ github.token }}', dispatch)
+        self.assertIn('permissions: {contents: read, actions: write}', dispatch)
+        self.assertNotIn('environment:', dispatch)
         self.assertNotIn('create-github-app-token', dispatch)
+        manage = (ROOT/'controller/.github/workflows/watane-control-manage.yml').read_text()
+        self.assertIn('permissions: {contents: write, actions: read}', manage)
         # A prep recipe can save a marker tool under any cache key. The fresh
         # credentialed job checks the independent digest before invoking it.
         with tempfile.TemporaryDirectory() as folder:
@@ -141,6 +166,17 @@ class ControllerProof(unittest.TestCase):
             config = {'sign_binary': str(marker), 'binary_sha256': {'sign': '0'*64}}
             with self.assertRaisesRegex(ValueError, 'sign binary differs'):
                 controller.verify_tools(config)
+
+    def test_regress_S441_seed_command_reads_disposable_identity(self):
+        readme = (ROOT/'README.md').read_text()
+        block = readme.split('gh secret set WATANE_RELEASE_IDENTITY_B64', 1)[0].rsplit('```sh', 1)[1]
+        self.assertNotIn('$HOME/.watane/', block)
+        self.assertIn('"$PROOF_HOME/log/identity.key"', block)
+
+    def test_regress_S441_deploy_runs_on_resume_when_prep_skipped(self):
+        workflow = (ROOT/'controller/.github/workflows/watane-release.yml').read_text()
+        deploy = workflow.split('\n  deploy:', 1)[1]
+        self.assertIn("if: ${{ !cancelled() && needs.sign.result == 'success' }}", deploy)
 
     def test_exact_source_lock_supplies_direct_provider_only(self):
         key = 'k'*52

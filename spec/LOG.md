@@ -2,7 +2,7 @@
 
 A record, newest first: never cite it as a rule.
 
-## 2026-12-09: cut the live release proof (watane#519)
+## 2026-12-09: cut the live release proof ([watane#519](https://github.com/civic-tech-pioneer/watane/issues/519#issuecomment-7542773147))
 
 The human, asked to reduce the live proof's setup to one controller repository and one seed, answered:
 

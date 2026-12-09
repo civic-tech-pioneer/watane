@@ -49,11 +49,15 @@ jobs:
       artifact_name: ${{ steps.name.outputs.name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false, path: controller, ref: main}
+        with:
+          persist-credentials: false
+          path: controller
+          ref: ${{ github.sha }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           path: source
+          repository: ${{ inputs.source_repo }}
           ref: ${{ inputs.source_commit }}
       - name: Fetch digest-pinned release tools
         working-directory: controller
@@ -94,7 +98,9 @@ jobs:
     permissions: {contents: write, actions: read, checks: read}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false, ref: main}
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
       - name: Fetch digest-pinned release tools
         run: python3 download_tools.py inspect sign fetch control
       - name: Reserve exact release
@@ -146,11 +152,14 @@ jobs:
         run: python3 release_controller.py commit --config config.json --request-id "$REQUEST_ID"
   deploy:
     needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
     runs-on: ubuntu-latest
     permissions: {contents: write, actions: read, pages: write}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false, ref: main}
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
       - name: Fetch digest-pinned release tool
         run: python3 download_tools.py fetch inspect sign control
       - name: Push signed files and verify public bytes
