@@ -12,7 +12,7 @@
 #            in them is replaced by the program's pid, so that streams can tell their lines apart
 #   exit     with this file the program exits with its content as status after the lines
 #   closein  with this file the program closes its stdin after the lines and waits for a file
-#            `go`, then exits (a write to it fails)
+#            `go`, then exits (a write to it fails); on Linux it logs `STDIN <pipe:[inode]>` first
 #   exitafter  with this file the program exits after it read as many stdin lines as its content
 #            says (`initialize` is the first)
 #   closeout with this file the program closes its stdout after the lines and stays alive for 6 s
@@ -146,6 +146,8 @@ if [ -f "$dir/closeout" ]; then
   exit 0
 fi
 if [ -f "$dir/closein" ]; then
+  # Linux only: which pipe stdin was, so a test can tell when no process still holds its read end.
+  [ -e /proc/$$/fd/0 ] && printf 'STDIN %s\n' "$(readlink /proc/$$/fd/0)" >> "$log"
   exec 0<&-
   printf 'CLOSEDIN\n' >> "$log"
   while [ ! -f "$dir/go" ]; do sleep 0.05; done

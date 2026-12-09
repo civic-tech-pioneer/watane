@@ -184,13 +184,25 @@ impl Home {
     fn host(&self) -> &Arc<Host> {
         self.host.as_ref().unwrap()
     }
-    /// Closes the host and waits until the state database is free.
+    /// Closes the host and waits until the state database and the home lock are free. A run
+    /// thread may still hold the host for a moment after the database is let go, and the host
+    /// frees the home lock only when the last of those holds ends: opening the home again
+    /// before that fails `Busy`.
     fn close(&mut self) {
         self.host = None;
         let path = self.dir.path().join("state/state.redb");
         wait("the state database", Duration::from_secs(10), || {
             redb::Database::open(&path).is_ok()
         });
+        let lock = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(self.dir.path().join("lock"))
+            .unwrap();
+        wait("the home lock", Duration::from_secs(10), || {
+            lock.try_lock().is_ok()
+        });
+        lock.unlock().unwrap();
     }
     fn call(&self, caller: Caller, target: &str, function: &str, args: Value) -> Value {
         call_as(self.host(), caller, target, function, args).unwrap()

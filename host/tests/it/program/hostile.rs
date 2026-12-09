@@ -171,15 +171,26 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
     stream
         .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    if let Err(error) = stream.write_all(request) {
-        assert!(
-            matches!(
-                error.kind(),
-                std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
-            ),
-            "{error}"
-        );
-    }
+    // Write on a second thread while this one is already reading. A host that
+    // answers and closes with request bytes unread resets the connection; on
+    // Windows a reset discards what the client has not yet read, so a reader
+    // that starts only after the write could lose the answer. A reader already
+    // blocked in `read` takes the answer the moment it arrives.
+    let mut writer = stream.try_clone().unwrap();
+    let request = request.to_vec();
+    let writing = std::thread::spawn(move || {
+        if let Err(error) = writer.write_all(&request) {
+            assert!(
+                matches!(
+                    error.kind(),
+                    std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::ConnectionReset
+                        | std::io::ErrorKind::ConnectionAborted
+                ),
+                "{error}"
+            );
+        }
+    });
     let mut bytes = Vec::new();
     if let Err(error) = stream.read_to_end(&mut bytes) {
         assert!(
@@ -190,6 +201,7 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
             "{error}"
         );
     }
+    writing.join().unwrap();
     if bytes.is_empty() {
         return None;
     }
