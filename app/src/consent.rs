@@ -18,7 +18,7 @@ pub enum Answer {
 /// All of them answer `Deny` to the asker; the cause is kept so a refusal
 /// never reads as "the person declined" when they were never asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Unanswered {
+pub(crate) enum Unanswered {
     /// The consent view was destroyed without the person closing it.
     Destroyed,
     /// The consent view could not be opened, or the app could not run.
@@ -31,7 +31,7 @@ pub enum Unanswered {
 
 impl Unanswered {
     /// The cause as a clause of a sentence.
-    pub fn cause(self) -> &'static str {
+    pub(crate) fn cause(self) -> &'static str {
         match self {
             Self::Destroyed => "the consent window closed before an answer",
             Self::NotShown => "the consent window could not be shown",
@@ -44,14 +44,14 @@ impl Unanswered {
 /// How a request ended: the person's answer (their own close of the view is a
 /// `Deny` answer), or one of the causes that left it unanswered.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Outcome {
+pub(crate) enum Outcome {
     Answered(Answer),
     Unanswered(Unanswered),
 }
 
 impl Outcome {
     /// What the asker sees: every unanswered cause is a `Deny`.
-    pub fn into_answer(self) -> Answer {
+    pub(crate) fn into_answer(self) -> Answer {
         match self {
             Self::Answered(answer) => answer,
             Self::Unanswered(_) => Answer::Deny,
@@ -496,7 +496,7 @@ impl Broker {
     }
 
     /// `ask`, saying whether the person answered or why nobody did.
-    pub async fn ask_outcome(&self, request: Request) -> Outcome {
+    pub(crate) async fn ask_outcome(&self, request: Request) -> Outcome {
         let mut random = [0; 16];
         getrandom::fill(&mut random).expect("cannot draw a consent request id");
         let id = AskId(random.iter().map(|byte| format!("{byte:02x}")).collect());
@@ -533,7 +533,7 @@ impl Broker {
     }
 
     /// `ask_blocking`, saying whether the person answered or why nobody did.
-    pub fn ask_blocking_outcome(&self, request: Request) -> Outcome {
+    pub(crate) fn ask_blocking_outcome(&self, request: Request) -> Outcome {
         tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()
@@ -639,7 +639,7 @@ impl Broker {
     }
 
     /// End every request `Deny` for `cause`.
-    pub fn end_all(&self, cause: Unanswered) {
+    pub(crate) fn end_all(&self, cause: Unanswered) {
         {
             let mut state = self
                 .state
@@ -658,7 +658,7 @@ impl Broker {
 
     /// End the head request `id` `Deny` for `cause` (its view was destroyed
     /// without the person's close); stale when it is no longer the head.
-    pub fn end(&self, id: &AskId, cause: Unanswered) -> Result<(), ConsentError> {
+    pub(crate) fn end(&self, id: &AskId, cause: Unanswered) -> Result<(), ConsentError> {
         {
             let mut state = self
                 .state
