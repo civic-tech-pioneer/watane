@@ -185,15 +185,31 @@ async fn regress_s443_a_waiting_committed_call_does_not_hold_the_next_write() {
         let host = std::sync::Arc::clone(&env.host);
         let page = page.clone();
         tokio::spawn(async move {
-            host.call_async(Caller::Page, page, "api.commit-then-wait".into(), json!(null)).await
+            host.call_async(
+                Caller::Page,
+                page,
+                "api.commit-then-wait".into(),
+                json!(null),
+            )
+            .await
         })
     };
     tokio::time::sleep(Duration::from_millis(300)).await;
     let armed = tokio::time::timeout(
         Duration::from_secs(5),
-        env.host.call_async(Caller::Page, page.clone(), "api.arm-timer".into(), json!({"id": "t1"})),
+        env.host.call_async(
+            Caller::Page,
+            page.clone(),
+            "api.arm-timer".into(),
+            json!({"id": "t1"}),
+        ),
     )
     .await;
     waiting.abort();
-    assert_eq!(armed.expect("api.arm-timer never answered while commit-then-wait waits").unwrap(), json!(1));
+    assert_eq!(
+        armed
+            .expect("api.arm-timer never answered while commit-then-wait waits")
+            .unwrap(),
+        json!(1)
+    );
 }
