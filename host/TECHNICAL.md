@@ -926,6 +926,12 @@ component against `mod.world()`. Allowed imports:
 
 > 0.2.0: from A3 the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above) and the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports (A3 records the exact list from a template build); from A4, `wasi:http@0.3` only if `world()` holds an `Http` grant; from A6, `watane:workflow@0.1.0` as a call.
 
+For each callable 0.2.0 host-owned import, host load checks that its compiled
+result has the canonical error shape and all `refusal.code` cases of 19.1.
+A local WIT copy that cannot encode a refusal is `invalid_mod` before a
+linker callback can run; pkg's component check also compares the decoded
+async ABI with the declared WIT (pkg 4.9).
+
 Allowed exports: the interfaces in `world().exports` (its calls),
 `world().subscriptions`, and the host-only `watane:host/stream-sink`,
 `stream-producer` and `timer-sink` (19.1). Anything else is `invalid_mod` with the name. A
