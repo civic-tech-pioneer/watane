@@ -171,26 +171,15 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
     stream
         .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    // Write on a second thread while this one is already reading. A host that
-    // answers and closes with request bytes unread resets the connection; on
-    // Windows a reset discards what the client has not yet read, so a reader
-    // that starts only after the write could lose the answer. A reader already
-    // blocked in `read` takes the answer the moment it arrives.
-    let mut writer = stream.try_clone().unwrap();
-    let request = request.to_vec();
-    let writing = std::thread::spawn(move || {
-        if let Err(error) = writer.write_all(&request) {
-            assert!(
-                matches!(
-                    error.kind(),
-                    std::io::ErrorKind::BrokenPipe
-                        | std::io::ErrorKind::ConnectionReset
-                        | std::io::ErrorKind::ConnectionAborted
-                ),
-                "{error}"
-            );
-        }
-    });
+    if let Err(error) = stream.write_all(request) {
+        assert!(
+            matches!(
+                error.kind(),
+                std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+            ),
+            "{error}"
+        );
+    }
     let mut bytes = Vec::new();
     if let Err(error) = stream.read_to_end(&mut bytes) {
         assert!(
@@ -201,7 +190,6 @@ fn raw(preview: &Preview, ip: &str, request: &[u8]) -> Option<Reply> {
             "{error}"
         );
     }
-    writing.join().unwrap();
     if bytes.is_empty() {
         return None;
     }
@@ -453,9 +441,14 @@ fn assert_pipelined_request_not_served(preview: &Preview, path: &str, extra: &st
         .unwrap();
     match stream.write_all(&bytes) {
         Ok(()) => {}
-        // A reset (EPIPE is how a later write reports one) means the host
-        // closed after its 413; it can serve nothing more on this connection.
-        Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::BrokenPipe) => {}
+        // A reset (EPIPE is how a later write reports one; Windows may say
+        // aborted) means the host closed after its 413; it can serve nothing
+        // more on this connection.
+        Err(e)
+            if matches!(
+                e.kind(),
+                ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+            ) => {}
         Err(e) => panic!("the pipelined request could not be written: {e}"),
     }
     let mut reply = Vec::new();
@@ -464,7 +457,15 @@ fn assert_pipelined_request_not_served(preview: &Preview, path: &str, extra: &st
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => reply.extend_from_slice(&buf[..n]),
-            Err(e) if e.kind() == ErrorKind::ConnectionReset => break,
+            // Windows reports the host's reset after its 413 as aborted (10053).
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                ) =>
+            {
+                break;
+            }
             Err(e) => panic!("the host did not close the connection: {e} after {reply:?}"),
         }
     }

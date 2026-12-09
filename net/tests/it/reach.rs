@@ -368,6 +368,13 @@ fn server_node(options: Options) -> Node {
 
 /// Another node on `addr`: what a machine's old address can be now.
 fn squatter(addr: std::net::SocketAddr) -> (tempfile::TempDir, watane_net::Net, Receiver<Event>) {
+    // The machine that left `addr` closes its endpoint within a bound and the
+    // rest ends on its runtime (`apply`), so the port can still be held for a
+    // moment: binding at once failed "Failed to bind sockets" on Windows (#548).
+    assert!(
+        wait_for(10, || std::net::UdpSocket::bind(addr).is_ok()),
+        "{addr} stays bound"
+    );
     let dir = tempfile::tempdir().unwrap();
     let net = open_on(
         &dir.path().join("net"),
