@@ -307,7 +307,7 @@ mod fake {
         // Keep the install's connection open until both status replies arrive.
         // A client timeout would make this test a race on a loaded runner.
         use std::io::Write;
-        let mut parked = std::net::TcpStream::connect(("localhost", port)).unwrap();
+        let mut parked = std::net::TcpStream::connect(("localhost", port as u16)).unwrap();
         let body = r#"{"folders":[]}"#;
         write!(
             parked,
