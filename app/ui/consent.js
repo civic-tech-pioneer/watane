@@ -1,5 +1,5 @@
 import { call } from './ipc.js';
-import { signTitle, checkedLabel, partyLabel, askerLabel, manageTitle } from './words.js';
+import { signTitle, checkedLabel, partyLabel, askerLabel, manageTitle, visibleScope } from './words.js';
 
 const approve = document.querySelector('#approve');
 const deny = document.querySelector('#deny');
@@ -43,12 +43,12 @@ function grantText(grant) {
 function grantDetails(parent, grant) {
   if (grant.request_scope != null) {
     text(parent, 'p', `${grant.approved_request_scope != null && grant.approved_request_scope !== grant.request_scope ? 'Proposed request scope' : 'Request scope shown to the provider'}. The provider may choose whether to honour it.`);
-    const scope = text(parent, 'pre', grant.request_scope);
+    const scope = text(parent, 'pre', visibleScope(grant.request_scope));
     scope.dir = 'ltr'; scope.className = 'request-scope';
   }
   if (grant.approved_request_scope != null && grant.approved_request_scope !== grant.request_scope) {
     text(parent, 'p', 'Previously approved request scope:');
-    const scope = text(parent, 'pre', grant.approved_request_scope);
+    const scope = text(parent, 'pre', visibleScope(grant.approved_request_scope));
     scope.dir = 'ltr'; scope.className = 'request-scope';
   }
   if (grant.kind === 'env') text(parent, 'p', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`);

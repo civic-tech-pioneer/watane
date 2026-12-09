@@ -57,6 +57,8 @@ fn consent_dom() {
     );
 }
 #[test]
+// APP-F-88 (part): one consent view names both mods, the provider binding and each grant;
+// withholding a required grant names affected mods, while an optional one adds no warning.
 fn s404_whole_plan_dom() {
     let result = std::process::Command::new("node")
         .args(["tests/support/consent_dom.mjs", "s404"])

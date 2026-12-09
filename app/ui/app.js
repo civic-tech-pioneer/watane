@@ -2,7 +2,7 @@ import { call } from './ipc.js';
 import { setupAgentSettings, agentSettingsView } from './settings-agents.js';
 import {setupMachines, machinesView} from './machines.js';
 import {connections, dependents, matchesLibrary, updateOffers, libraryOrder, badge, problem} from './manager.js';
-import { ownWithdrawal, offerLabel, offerNotice, channelCompromise, partyLabel, modCount, viaLabels, derivedAction, actionErrors, visibleIndexes, monogram, searchWords, ago, when, foundCount } from './words.js';
+import { ownWithdrawal, offerLabel, offerNotice, channelCompromise, partyLabel, modCount, viaLabels, derivedAction, actionErrors, visibleIndexes, monogram, searchWords, ago, when, foundCount, visibleScope } from './words.js';
 const launcher = document.querySelector('#launcher');
 const error = document.querySelector('#error');
 const $ = selector => document.querySelector(selector);
@@ -210,11 +210,11 @@ function scopeComparison(parent, grant, changed) {
   if (changed) {
     element('div', 'Approved request scope', parent, 'hint');
     if (grant.approved_request_scope == null) element('p', 'None approved.', parent, 'hint');
-    else { const approved = element('pre', grant.approved_request_scope, parent, 'request-scope'); approved.dir = 'ltr'; }
+    else { const approved = element('pre', visibleScope(grant.approved_request_scope), parent, 'request-scope'); approved.dir = 'ltr'; }
   }
   element('div', 'Proposed request scope', parent, 'hint');
   if (grant.request_scope == null) element('p', 'None requested.', parent, 'hint');
-  else { const proposed = element('pre', grant.request_scope, parent, 'request-scope'); proposed.dir = 'ltr'; }
+  else { const proposed = element('pre', visibleScope(grant.request_scope), parent, 'request-scope'); proposed.dir = 'ltr'; }
   element('p', 'The provider may choose whether to honour it.', parent, 'hint');
 }
 export function modsView(mods) {
@@ -274,7 +274,7 @@ export function modsView(mods) {
       makeSwitch(row, text, grant.granted, grant.granted ? 'withdraw' : 'give', () => action(grant.granted ? 'grant_withdraw' : 'grant_give', {local:mod.local,key:grant.key}));
       if (grant.request_scope != null) {
         element('div', `${grant.granted ? 'Approved request scope' : 'Request scope shown when you allow this Call'}. The provider may choose whether to honour it.`, grants, 'hint');
-        const scope = element('pre', grant.request_scope, grants, 'request-scope'); scope.dir = 'ltr';
+        const scope = element('pre', visibleScope(grant.request_scope), grants, 'request-scope'); scope.dir = 'ltr';
       }
       if (grant.kind === 'env') {
         element('div', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`, grants, 'hint');
