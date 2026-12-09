@@ -28,7 +28,7 @@ pub(crate) struct Ctx {
     pub(super) current_group: Arc<Mutex<Option<TaskGroupId>>>,
 }
 pub(super) struct CallFrame {
-    /// Keeps the caller/callee allowance until this task group truly ends.
+    /// Keeps the caller/callee argument allowance until the task returns.
     _inbound: Option<limits::InboundGuard>,
     state: crate::state::Transaction,
     caller: String,

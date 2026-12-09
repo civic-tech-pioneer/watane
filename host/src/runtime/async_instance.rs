@@ -701,6 +701,7 @@ async fn call_one(
             .groups
             .get_mut(&group)
             .expect("call frame exists until its commit");
+        frame._inbound = None;
         commit(frame)
     })?;
     Ok(AsyncReturn { values: results })
