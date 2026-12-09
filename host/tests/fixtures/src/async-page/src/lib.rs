@@ -8,6 +8,7 @@ use wit_bindgen::rt::async_support::{FutureReader, StreamReader};
 static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
 static AFTER_REFUSAL: AtomicU32 = AtomicU32::new(0);
 static AFTER_SYNC_REFUSAL: AtomicU32 = AtomicU32::new(0);
+static ACTIVE: AtomicU32 = AtomicU32::new(0);
 
 struct Page;
 
@@ -25,7 +26,18 @@ impl exports::mods::async_page::api::Guest for Page {
     }
 
     async fn wait() -> u32 {
+        ACTIVE.fetch_add(1, Ordering::Relaxed);
+        watane::host::caller::on_cancel().await;
+        ACTIVE.fetch_sub(1, Ordering::Relaxed);
         41
+    }
+
+    fn active_count() -> u32 {
+        ACTIVE.load(Ordering::Relaxed)
+    }
+
+    fn trap() -> u32 {
+        panic!("S443 deliberate guest trap")
     }
 
     fn quick() -> u32 {
