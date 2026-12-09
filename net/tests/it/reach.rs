@@ -144,7 +144,12 @@ fn s11_machines_on_different_networks_connect_through_the_servers_relay() {
     let mut stopped = options(Some(quick()));
     stopped.on = false;
     slot();
-    let net = watane_net::Net::open(&dir.path().join("net"), holdings.clone(), stopped).unwrap();
+    let net = watane_net::Net::open(
+        &dir.path().join("net"),
+        Arc::<MemHoldings>::clone(&holdings),
+        stopped,
+    )
+    .unwrap();
     assert_eq!(net.node_key(), key);
     let laptop = Node {
         dir,
