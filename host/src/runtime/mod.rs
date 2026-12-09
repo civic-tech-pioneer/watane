@@ -61,28 +61,15 @@ impl CallFrame {
 pub(super) struct Refusal {
     signal: tokio::sync::watch::Sender<Option<CallError>>,
     cancel: Arc<crate::CallInterrupt>,
-    blocking: (std::sync::Mutex<()>, std::sync::Condvar),
 }
 impl Refusal {
     pub(super) fn new(cancel: Arc<crate::CallInterrupt>) -> Arc<Self> {
         let (signal, _) = tokio::sync::watch::channel(None);
-        Arc::new(Self {
-            signal,
-            cancel,
-            blocking: (std::sync::Mutex::new(()), std::sync::Condvar::new()),
-        })
+        Arc::new(Self { signal, cancel })
     }
     pub(super) fn reject(&self, error: CallError) {
-        let _guard = self
-            .blocking
-            .0
-            .lock()
-            .expect("refusal waiter lock poisoned");
-        if self.signal.borrow().is_none() {
-            self.signal.send_replace(Some(error));
-        }
+        self.signal.send_replace(Some(error));
         self.cancel.stop();
-        self.blocking.1.notify_all();
     }
     pub(super) fn current(&self) -> Option<CallError> {
         self.signal.borrow().clone()
@@ -96,47 +83,6 @@ impl Refusal {
             if signal.changed().await.is_err() {
                 return CallError::internal("refusal channel closed");
             }
-        }
-    }
-    fn wake_blocking(&self, send: impl FnOnce()) {
-        let _guard = self
-            .blocking
-            .0
-            .lock()
-            .expect("refusal waiter lock poisoned");
-        send();
-        self.blocking.1.notify_all();
-    }
-    fn answer_blocking(
-        &self,
-        mut receiver: tokio::sync::oneshot::Receiver<
-            Result<async_instance::AsyncReturn, CallError>,
-        >,
-    ) -> Result<async_instance::AsyncReturn, CallError> {
-        let mut guard = self
-            .blocking
-            .0
-            .lock()
-            .expect("refusal waiter lock poisoned");
-        loop {
-            if let Some(error) = self.current() {
-                return Err(error);
-            }
-            match receiver.try_recv() {
-                Ok(result) => return result,
-                Err(tokio::sync::oneshot::error::TryRecvError::Closed) => {
-                    return Err(CallError::new(
-                        crate::CallCode::Trap,
-                        "the mod instance ended before its call returned",
-                    ));
-                }
-                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {}
-            }
-            guard = self
-                .blocking
-                .1
-                .wait(guard)
-                .expect("refusal waiter lock poisoned");
         }
     }
 }

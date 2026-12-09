@@ -37,6 +37,80 @@ async fn answer_or_park<T: Send>(
         }
     }
 }
+async fn answer_or_refuse<T: Send + Default>(
+    answer: Result<T, CallError>,
+    refusal: Arc<super::Refusal>,
+) -> wasmtime::Result<T> {
+    match answer {
+        Ok(value) => Ok(value),
+        Err(error) => {
+            refusal.reject(error);
+            Ok(T::default())
+        }
+    }
+}
+fn harmless_value(ty: &wasmtime::component::Type) -> wasmtime::Result<Val> {
+    use wasmtime::component::Type;
+    Ok(match ty {
+        Type::Bool => Val::Bool(false),
+        Type::S8 => Val::S8(0),
+        Type::U8 => Val::U8(0),
+        Type::S16 => Val::S16(0),
+        Type::U16 => Val::U16(0),
+        Type::S32 => Val::S32(0),
+        Type::U32 => Val::U32(0),
+        Type::S64 => Val::S64(0),
+        Type::U64 => Val::U64(0),
+        Type::Float32 => Val::Float32(0.0),
+        Type::Float64 => Val::Float64(0.0),
+        Type::Char => Val::Char('\0'),
+        Type::String => Val::String(String::new()),
+        Type::List(_) => Val::List(Vec::new()),
+        Type::Map(_) => Val::Map(Vec::new()),
+        Type::Option(_) => Val::Option(None),
+        Type::Flags(_) => Val::Flags(Vec::new()),
+        Type::Tuple(tuple) => Val::Tuple(
+            tuple
+                .types()
+                .map(|ty| harmless_value(&ty))
+                .collect::<wasmtime::Result<_>>()?,
+        ),
+        Type::Record(record) => Val::Record(
+            record
+                .fields()
+                .map(|field| Ok((field.name.to_owned(), harmless_value(&field.ty)?)))
+                .collect::<wasmtime::Result<_>>()?,
+        ),
+        Type::Enum(enumeration) => Val::Enum(
+            enumeration
+                .names()
+                .next()
+                .ok_or_else(|| wasmtime::Error::msg("empty enum"))?
+                .to_owned(),
+        ),
+        Type::Variant(variant) => {
+            let case = variant
+                .cases()
+                .next()
+                .ok_or_else(|| wasmtime::Error::msg("empty variant"))?;
+            Val::Variant(
+                case.name.to_owned(),
+                case.ty
+                    .map(|ty| harmless_value(&ty).map(Box::new))
+                    .transpose()?,
+            )
+        }
+        Type::Result(result) => Val::Result(Err(result
+            .err()
+            .map(|ty| harmless_value(&ty).map(Box::new))
+            .transpose()?)),
+        _ => {
+            return Err(wasmtime::Error::msg(
+                "no harmless result for refused import",
+            ));
+        }
+    })
+}
 fn host_call_error(error: &wasmtime::Error) -> Option<CallError> {
     error
         .chain()
@@ -61,20 +135,29 @@ fn link_host_fn(
     if v2 {
         interface.func_new_async(name, move |mut cx, ty, values, results| {
             let refusal = Arc::clone(&cx.data_mut().frame().refusal);
+            let result_types: Vec<_> = ty.results().collect();
             let active = cx.data().frame().ensure_active();
             let answer = match active {
                 Ok(()) => run(cx, ty, values, results),
                 Err(error) => Err(error.into()),
             };
-            Box::new(async move {
-                match answer {
-                    Ok(()) => Ok(()),
-                    Err(error) => match split_host_error(error) {
-                        Ok(cause) => answer_or_park(Err(cause), refusal).await,
-                        Err(error) => Err(error),
-                    },
-                }
-            })
+            let result = match answer {
+                Ok(()) => Ok(()),
+                Err(error) => match split_host_error(error) {
+                    Ok(cause) => {
+                        refusal.reject(cause);
+                        result_types
+                            .iter()
+                            .zip(results.iter_mut())
+                            .try_for_each(|(ty, slot)| {
+                                *slot = harmless_value(ty)?;
+                                Ok(())
+                            })
+                    }
+                    Err(error) => Err(error),
+                },
+            };
+            Box::new(async move { result })
         })
     } else {
         interface.func_new(name, run)
@@ -191,13 +274,6 @@ pub(super) fn linker(
     let v2 = ty.imports(engine).any(|(name, _)| {
         (name.starts_with("wasi:") && name.ends_with("@0.3.0"))
             || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
-    }) || m.world().exports.iter().chain(&m.world().host_exports).any(|name| {
-        ty.get_export(engine, &name.to_string()).is_some_and(|item| {
-            matches!(item.ty, ComponentItem::ComponentInstance(instance)
-                if instance.exports(engine).any(|(_, item)|
-                    matches!(item.ty, ComponentItem::ComponentFunc(func)
-                        if func.async_() || func.results().any(|ty| super::json::has_async_result(&ty)))))
-        })
     });
     for env_import in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
         if let Some(import) = ty.get_import(engine, env_import) {
@@ -800,7 +876,13 @@ pub(super) fn linker(
                             .await;
                             match answer {
                                 Ok(()) => Ok(()),
-                                Err(error) => answer_or_park(Err(error), refusal).await,
+                                Err(error) => {
+                                    refusal.reject(error);
+                                    for (ty, slot) in result_types.iter().zip(results.iter_mut()) {
+                                        *slot = harmless_value(ty)?;
+                                    }
+                                    Ok(())
+                                }
                             }
                         })
                     })?;
@@ -898,7 +980,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                         inv.chain.host.generation
                     },)
                 });
-                Box::new(answer_or_park(result, Arc::clone(&frame.refusal)))
+                Box::new(answer_or_refuse(result, Arc::clone(&frame.refusal)))
             },
         )?;
     let mut state = linker.instance("watane:host/state@0.2.0")?;
@@ -913,7 +995,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 .and_then(|_| cx.data().frame().invocation.storage())
                 .and_then(|_| cx.data_mut().frame_mut().state.get(&key))
                 .map(|value| (value,));
-            Box::new(answer_or_park(result, refusal))
+            Box::new(answer_or_refuse(result, refusal))
         },
     )?;
     state.func_wrap_async(
@@ -926,7 +1008,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 .ensure_active()
                 .and_then(|_| cx.data().frame().invocation.storage())
                 .and_then(|_| cx.data_mut().frame_mut().state.put(key, value));
-            Box::new(answer_or_park(result, refusal))
+            Box::new(answer_or_refuse(result, refusal))
         },
     )?;
     state.func_wrap_async(
@@ -941,7 +1023,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 .map(|_| {
                     cx.data_mut().frame_mut().state.delete(key);
                 });
-            Box::new(answer_or_park(result, refusal))
+            Box::new(answer_or_refuse(result, refusal))
         },
     )?;
     state.func_new_async("commit", |mut cx, ty, _, results| {
@@ -963,7 +1045,10 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         Box::new(async move {
             let value = match value {
                 Ok(value) => value,
-                Err(error) => return answer_or_park(Err(error), refusal).await,
+                Err(error) => {
+                    refusal.reject(error);
+                    serde_json::json!({"err":"conflict"})
+                }
             };
             for (result_ty, slot) in ty.results().zip(results) {
                 *slot = super::json::decode(&result_ty, &value, "$")?;
@@ -974,7 +1059,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     let mut caller = linker.instance("watane:host/caller@0.2.0")?;
     caller.func_wrap_async("who", |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
         let frame = cx.data().frame();
-        Box::new(answer_or_park(
+        Box::new(answer_or_refuse(
             frame.ensure_active().map(|_| (frame.caller.clone(),)),
             Arc::clone(&frame.refusal),
         ))
@@ -983,7 +1068,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         "identity",
         |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
             let frame = cx.data().frame();
-            Box::new(answer_or_park(
+            Box::new(answer_or_refuse(
                 frame.ensure_active().map(|_| (frame.identity.clone(),)),
                 Arc::clone(&frame.refusal),
             ))
@@ -1002,14 +1087,14 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                     },
                 )
             });
-            Box::new(answer_or_park(value, Arc::clone(&frame.refusal)))
+            Box::new(answer_or_refuse(value, Arc::clone(&frame.refusal)))
         },
     )?;
     caller.func_wrap_async(
         "request-scope",
         |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
             let frame = cx.data().frame();
-            Box::new(answer_or_park(
+            Box::new(answer_or_refuse(
                 frame.ensure_active().map(|_| (caller_scope(cx.data()),)),
                 Arc::clone(&frame.refusal),
             ))
