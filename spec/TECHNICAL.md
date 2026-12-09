@@ -26,8 +26,10 @@ subsystem is in its own `TECHNICAL.md`, and only there.
   is withdrawn (V5, withdrawal; HOST-F-68); and durable wake-up, the `timers` kept in host state
   with their origin client (F-RUN-16, the origin-client rule). They are specified in section 4
   and in `host/TECHNICAL.md` 6 and 19; `spec/design/S434.md` ("The model") gives the reasons.
-  Everything else of the old host streams and requests moved into a mod, into the library of
-  F-RUN-16, or was removed (O-2, section 11).
+  Everything else of the old host streams and requests moves into a mod, into the library of
+  F-RUN-16, or goes (O-2, section 11).
+  > 0.2.0: built in A3 (pipes, fences, the timer rule) and A4 (the removals); until then host 19.2
+  > and 19.6 run.
 
 ## 2. Subsystems
 
@@ -215,7 +217,7 @@ interface manage { ... }      // step 10 (W35): reads, reductions, requests; hos
 // removed: streams, https-stream, stream-sink, stream-producer.
 ```
 
-> 0.2.0: built in A3 (`state.commit`, `timer-sink.fired`, `identity-sign.sign`) and A4 (the
+> 0.2.0: built in A3 (`state.commit`, `timer-sink.fired`) and A4 (async `identity-sign.sign`, the
 > agent surface, `wasi:http@0.3`, the removals); until A3 the code serves only
 > `package watane:host@0.1.0` (`state` has no `commit`, `timers` has a sync `fired`, the streams
 > and `https-stream` below are the code's own) and the host refuses async at load (A0). From A3,
@@ -291,14 +293,13 @@ the errors are in `host/TECHNICAL.md` 19.
   that is async or carries one (pkg 4.7).
   > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
   > function at load (A0).
-- A future or stream that crosses a link or reaches a page (C8) carries `u8` (a stream), `list<u8>`
-  (a future), or a type of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`),
+- A future or stream that crosses a link or reaches a page (C8) is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`),
   which the host compiles. wasmtime 51 has no public reader for a payload type known only at run time, so
   a pipe for such a type is not available (`spec/design/A1.md`). pkg refuses any other
   payload type in a linked interface or a page-callable function at `Mod::read`, as
   `invalid_mod` (pkg 4.7). Inside one mod any payload is fine. Host-defined resources (`session`,
   `toolset`) move between stores; a resource that a mod defines never crosses a link. A pipe
-  holds at most one item in flight. Widening the rule later, when a generic reader exists,
+  holds at most one item in flight (host 6.6 step 5). Widening the rule later, when a generic reader exists,
   changes no mod.
   > 0.2.0: built in A3 (the pipe and the refusal); until then the code has no pipe, and the host
   > refuses every future and stream at load (A0).
@@ -308,7 +309,7 @@ the errors are in `host/TECHNICAL.md` 19.
   > 0.2.0: built in A3; until then a call runs to its end on its own thread.
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
-  itself still loads and runs its other calls.
+  itself still loads, and whether its instance goes on is host 6.7's rule.
 - `watane:host/picked-folder` uses the W9 stub when ungranted. The host gives it checked operations on its bound root, never a WASI preopen or a page-supplied path.
 - `watane:host/followed-read` uses the W9 stub when ungranted. A granted call asks the app for current eligible key/base pairs and permits only bounded GET; no mod-supplied URL is used (host 6.14).
 - `watane:host/env` uses the W9 stub when ungranted. A granted `get` or `names` uses only the approved prefix and the host-owned-name exclusions (host 6.15).
@@ -349,7 +350,7 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 
 | Boundary | Protects | How |
 |---|---|---|
-| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget fails the calling task with `limit`, `handles`, and the instance lives on; a handle the guest itself makes past it traps); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
+| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); at most 1 000 nested calls at once from one mod into another (host 6.2, `inbound_tasks`); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
 | Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `wasi:http@0.3` `send`, linked with the host's checks: HTTPS, the exact granted hostnames, no redirect, and size bounds on the request and the response (`spec/design/A1.md`, the `wasi:http` hook row); `https-stream` (host 19.4) is marked for removal in A4 |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
@@ -395,7 +396,7 @@ Not protected in the first version:
   callee that runs pure Wasm with no host import keeps its thread until it returns or its
   instance ends, as a spinning call does (V5).
 - Pipe sum (C9, `spec/design/S434.md` 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe
-  and page reader holds one item, or 64 KiB of a `stream<u8>`, and an item is bounded by the
+  and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
   is device use, which V5 leaves to quitting watane and removing the mod.
 - S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log can fail the collector's whole call. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
@@ -561,7 +562,7 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 - F-INST-12, F-INST-13, F-INST-16: designed in S403 (`pkg` 4.2 and 7, `host` 4.2 and 4.3, `app` 6.2 and 9.4.1); S404 builds them.
 - F-INST-14: not designed yet (update settings and auditor statements); F-INST-15: startup check designed in `app` 9.5 and `dist` 4.1.1, built in S405.
 - F-CONF-1 to F-CONF-5: designed in S403 (`log` 4.4, `host` 12.1, `app` 9.4.1, `dist` 4.1.1; design rationale in `spec/design/S403.md`); S405 builds them. Local entries are reserved in version 1 and built later.
-- F-RUN-16: designed in `spec/design/S434.md` 4: the library `watane-durable` that each workflow mod links, keeping its journal in that mod's own state and resuming through its timers, and the shared interface `watane:workflow@0.1.0` that every durable workflow offers. Built in A6. A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
+- F-RUN-16: designed in `spec/design/S434.md` 4: the library `watane-durable` that each workflow mod links, keeping its journal in that mod's own state and resuming through its timers, and the shared interface `watane:workflow@0.1.0` that every durable workflow offers. It is designed (S434 4); only its build waits (A6). A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
 - F-LOOK-1 and F-LOOK-4 for the app are designed (`app/TECHNICAL.md` 5.3.1 and 5.2). Not designed yet: the menu of stage I beyond its tokens, and mod windows.
 
 Steps 1 to 3 are designed in the documents of the subsystems: the builder
@@ -684,10 +685,11 @@ No question is open. O-2 is settled:
   component model (futures, streams, `async func`) and into the mods' own code, with the page
   adapter and the kernel's own numbering; the byte budgets and the chain rule of requests were
   **removed** (C3, C9).
-  Three **stay** in watane, each with its requirement named under TC-8 (section 1): linking
-  across mods (pipes), fences, and durable wake-up (`timers`). Durable workflows go into an
-  optional **library**, `watane-durable`, with the shared interface `watane:workflow@0.1.0`,
+  Three mechanisms **stay** in watane, each with its requirement named under TC-8 (section 1):
+  linking across mods (pipes), fences, and durable wake-up (`timers`). Durable workflows go into
+  an optional **library**, `watane-durable`, with the shared interface `watane:workflow@0.1.0`,
   not into the host (section 9, F-RUN-16). System-one's start, poll and expiry become one async
-  function and a durable run (`spec/design/S434.md` 5). The accounts, the owner checks of sessions and toolsets,
-  and the `claude` launcher also stay. Each part is built in A3 to A6 and released in R
+  function and a durable run (`spec/design/S434.md` 5). Three host parts also stay, and are not
+  among the three: the accounts, the owner checks of sessions and toolsets, and the `claude`
+  launcher. Each part is built in A3 to A6 and released in R
   (`spec/design/S434.md` 6).

@@ -1152,9 +1152,8 @@ flight and no cancel call where a handle already does that job: the holder of
 a handle is the only one who can use it, an unread stream holds its producer
 (backpressure), and dropping a handle ends it. The one limit is the payload
 rule of `spec/TECHNICAL.md` 4 (`spec/design/S434.md`, the model, item 1;
-`spec/design/A1.md`, the pipe row): a future or stream that crosses a link or reaches a page carries
-`u8` (a stream) or `list<u8>` (a future), or a type of watane's own
-packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). pkg refuses any
+`spec/design/A1.md`, the pipe row): a future or stream that crosses a link or reaches a page is
+a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). pkg refuses any
 other payload type in a linked interface or a page-callable function at
 `Mod::read`, as `invalid_mod` (pkg 4.7); inside one mod's store any payload
 is fine. A resource that the mod defines never crosses a link. The
@@ -1549,7 +1548,7 @@ Each is one JSON object. Unknown fields are errors.
 
 | Field | Meaning |
 |---|---|
-| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). 0.2.0 (A5): the key may also be `wasi:http/client` (the `send` of `wasi:http@0.3`, which a granted host or `accounts.send` reaches; D-AF4): fake `send` as `{"status": 200, "headers": [["content-type", "text/event-stream"]], "body": ["data: a\n\n", "data: b"], "then": {"err": "<error>"}}`. `body` is the response body in parts, one string or `{"hex": ...}` for each read of the mod, in order; `then` is optional and, when present, the read after the last part fails with that error (a failed read), where the body would otherwise end. A `send` with no fake fails with `no fake`. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
+| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). 0.2.0 (A5): the key may also be `wasi:http/client` (the `send` of `wasi:http@0.3`, to a granted host; D-AF4): fake `send` as `{"status": 200, "headers": [["content-type", "text/event-stream"]], "body": ["data: a\n\n", "data: b"], "then": {"err": "<error>"}}`. `body` is the response body in parts, one string or `{"hex": ...}` for each read of the mod, in order; `then` is optional and, when present, the read after the last part fails with that error (a failed read), where the body would otherwise end. A `send` with no fake fails with `no fake`. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
 | `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
@@ -1588,10 +1587,12 @@ every one of them has resolved or ended; a failure of one is the failure of
 the step, with the step's `fails` form. A fake that returns a future or
 stream is written the same way and is finite, so every handle of a test
 ends (a body that arrives in parts: `wasi:http/client`, 15.5 and 18.4).
-A mod's own payload type is fine here: the payload rule of 4.2 is for links
-and pages, and a contract step is a page. These forms are what dev needs
-from the Harness (14); host `TECHNICAL.md` 2.6 and 6.9 own the Harness and
-the JSON encoding, and their text wins.
+A contract step sees only the payloads that pkg 4.7 allows in a page-callable
+function. The `{"future": v}` and `{"stream": [...]}` forms here are the
+contract-test file's own, not the page wire (host `TECHNICAL.md` 6.9, which
+writes `{"future": <id>}`). These forms are what dev needs from the Harness
+(14); host `TECHNICAL.md` 2.6 owns the Harness and its fakes, 6.9 the JSON
+encoding, and their text wins.
 
 > 0.2.0: built in A5 (the form, with host `TECHNICAL.md` 2.6 for the Harness
 > that reads the handles); until then a step with an `async func`, a future
@@ -3318,8 +3319,9 @@ lines and bytes written in the test.
 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix) | the startup line's exact key set, both TLS origins and logs, a supplied script, one unknown-field refusal (exit 1, empty stdout, the stderr text; the nesting is `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`), and termination | child process |
 | `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token`, `scripted_host::ac2_case_19_*`, `scripted_host::ac3_*` | the first consent notice and later streams under a saved consent, account binding and stream outcomes | real host and scripted Responses origin |
 
-**0.2.0 fakes for futures and streams** (A4 builds them in the host Harness,
-host 2.6; A5 surfaces them in the contract file, 8.1). They replace the fakes
+**0.2.0 fakes for futures and streams** (A4 removes the fakes of the host-stream
+hub and of `https-stream`; A5 builds the new fakes in the host Harness, host 2.6,
+and surfaces them in the contract file, 8.1). They replace the fakes
 of the host-stream hub and of `https-stream` that the rows above and 18.3
 test through `scripted_host::*`:
 - a fake function may return a future or a stream, written
@@ -3336,10 +3338,10 @@ A5 proves them: a unit test of 8.2 (a step with an `async func`, a
 item fails it), and a contract test of a mod whose `wasi:http/client` fake
 has body `["ab", "cd"]` and `then`: two reads, then the fake's error.
 
-> 0.2.0: built in A4 (the Harness fakes) and A5 (the file and the tests
-> above); until then the fakes and the rows of this section for
-> `scripted_host::*` are the 0.1.0 ones and stay, with the hub, until A4
-> removes it.
+> 0.2.0: A4 removes the host-stream and `https-stream` fakes; A5 builds the
+> new futures, streams and `wasi:http` fakes (the Harness fakes, the file and
+> the tests above). Until A4 the fakes and the rows of this section for
+> `scripted_host::*` are the 0.1.0 ones and stay, with the hub.
 
 Other tests that need the host or app are in their own suites (host 19,
 app 19) and in agentic-harness TECHNICAL 17 B, D and E.
