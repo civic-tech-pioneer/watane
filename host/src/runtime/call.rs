@@ -1856,6 +1856,12 @@ impl Deliveries {
             if chain.job.published() {
                 return;
             }
+            // This chain's deliveries are done, but an earlier call of the same mod
+            // still owns the queue head. Its unfinished page batch must not hold
+            // this call's reply; the earlier call will publish both batches in order.
+            if chain.job.complete() {
+                return;
+            }
             let next = pending.emitters.values_mut().find_map(|emitter| {
                 if emitter.active
                     || !emitter.events.front().is_some_and(|e| {
