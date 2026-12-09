@@ -479,7 +479,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             }
         }
     }
-    let pre = linker::linker(engine, &component, m)
+    let pre = linker::linker(engine, &component, m, async_model)
         .and_then(|l| l.instantiate_pre(&component))
         .map_err(|e| invalid(format!("{e:#}")))?;
     Ok(Some(Arc::new(Compiled {

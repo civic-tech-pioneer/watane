@@ -190,16 +190,22 @@ pub(super) fn linker(
     engine: &Engine,
     component: &Component,
     m: &Mod,
+    async_model: bool,
 ) -> wasmtime::Result<Linker<Ctx>> {
     let mut linker = Linker::<Ctx>::new(engine);
-    wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    if async_model {
+        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    } else {
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    }
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     // The synchronous WASI poll implementation waits inside the host, where an
     // epoch interrupt cannot run. Shadow only its blocking operations so the
     // person's disable/remove action can wake that store without a clock.
-    linker.allow_shadowing(true);
-    let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
-    poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
+    if !async_model {
+        linker.allow_shadowing(true);
+        let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
+        poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
         let interrupt = Arc::clone(&cx.data().interrupt);
         let ready = wasmtime_wasi::runtime::in_tokio(async {
             tokio::select! {
@@ -209,7 +215,7 @@ pub(super) fn linker(
         })?;
         Ok((ready,))
     })?;
-    poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
+        poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
         let interrupt = Arc::clone(&cx.data().interrupt);
         wasmtime_wasi::runtime::in_tokio(async {
             tokio::select! {
@@ -219,7 +225,8 @@ pub(super) fn linker(
         })?;
         Ok(())
     })?;
-    linker.allow_shadowing(false);
+        linker.allow_shadowing(false);
+    }
     let mut state = linker.instance("watane:host/state@0.1.0")?;
     state.func_wrap(
         "get",
@@ -1264,6 +1271,16 @@ pub(super) fn async_store(
     );
     store.limiter(|ctx| &mut ctx.limiter);
     store.set_max_component_handles(limits.handles);
+    // Dynamic component values represent each byte as a Val. Allow the full
+    // advertised state value to reach our own value_bytes check without
+    // Wasmtime's per-hostcall copy allowance trapping first.
+    store.set_hostcall_fuel(
+        limits
+            .value_bytes
+            .saturating_mul(64)
+            .saturating_add(1 << 20)
+            .max(128 << 20),
+    );
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(move |_| {
         if interrupt.load() {
