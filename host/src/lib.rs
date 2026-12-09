@@ -1466,6 +1466,18 @@ impl TestStream {
 mod tests {
     use super::*;
 
+    #[test]
+    fn s443_finished_page_call_leaves_no_entry() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let a = host.begin_page_call("c");
+        let b = host.begin_page_call("c");
+        host.finish_page_call("c", &a);
+        assert_eq!(host.page_calls.lock().unwrap()["c"].len(), 1);
+        host.finish_page_call("c", &b);
+        assert!(!host.page_calls.lock().unwrap().contains_key("c"));
+    }
+
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/mods")
