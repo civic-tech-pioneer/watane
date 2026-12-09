@@ -68,7 +68,10 @@ impl Refusal {
         Arc::new(Self { signal, cancel })
     }
     pub(super) fn reject(&self, error: CallError) {
-        self.signal.send_replace(Some(error));
+        let first = self.signal.borrow().is_none();
+        if first {
+            self.signal.send_replace(Some(error));
+        }
         self.cancel.stop();
     }
     pub(super) fn current(&self) -> Option<CallError> {
@@ -348,6 +351,30 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         name.starts_with("wasi:") && name.ends_with("@0.3.0")
             || name.starts_with("watane:host/") && name.ends_with("@0.2.0")
     }) || functions.values().any(|f| f.ty.async_());
+    if async_model && !m.world().calls.is_empty() {
+        if let Some((name, _)) = functions.iter().find(|(_, function)| !function.ty.async_()) {
+            return Err(invalid(format!(
+                "0.2.0 nested-call importer has synchronous callable export {name}"
+            )));
+        }
+        for interface in &m.world().calls {
+            let Some(item) = ty.get_import(engine, &interface.to_string()) else {
+                return Err(invalid(format!("missing nested-call import {interface}")));
+            };
+            let ComponentItem::ComponentInstance(instance) = item.ty else {
+                return Err(invalid(format!(
+                    "nested-call import {interface} is not an interface"
+                )));
+            };
+            if instance.exports(engine).any(|(_, item)| {
+                matches!(item.ty, ComponentItem::ComponentFunc(ref function) if !function.async_())
+            }) {
+                return Err(invalid(format!(
+                    "0.2.0 nested-call import {interface} has a synchronous function"
+                )));
+            }
+        }
+    }
     let pre = linker::linker(engine, &component, m)
         .and_then(|l| l.instantiate_pre(&component))
         .map_err(|e| invalid(format!("{e:#}")))?;

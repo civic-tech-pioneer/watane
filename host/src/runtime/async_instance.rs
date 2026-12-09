@@ -597,9 +597,21 @@ async fn call_one(
     });
     let outcome = tokio::select! {
         outcome = func.finish_call_concurrent(accessor, call) => outcome,
-        error = refusal.wait() => return Err(error),
+        error = refusal.wait() => {
+            accessor.with(|mut store| {
+                if let Some(frame) = store.data_mut().groups.get_mut(&group) {
+                    super::call::abort_refused_frame(frame);
+                }
+            });
+            return Err(error);
+        },
     };
     if let Some(error) = refusal.current() {
+        accessor.with(|mut store| {
+            if let Some(frame) = store.data_mut().groups.get_mut(&group) {
+                super::call::abort_refused_frame(frame);
+            }
+        });
         return Err(error);
     }
     if let Err(error) = outcome {

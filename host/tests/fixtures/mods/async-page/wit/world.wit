@@ -5,21 +5,20 @@ interface api {
   hold: async func() -> stream<list<u8>>;
   future-hold: async func() -> future<list<u8>>;
   wait: async func() -> u32;
-  active-count: func() -> u32;
-  trap: func() -> u32;
+  active-count: async func() -> u32;
+  trap: async func() -> u32;
   commit-then-wait: async func() -> u32;
-  commit-flags: func() -> u32;
+  commit-flags: async func() -> u32;
   arm-timer: async func(id: string) -> u32;
   arm-then-trap: async func(id: string) -> u32;
-  quick: func() -> u32;
+  quick: async func() -> u32;
   refuse-state: async func() -> u32;
-  refusal-count: func() -> u32;
-  after-refusal-count: func() -> u32;
-  sync-refusal: func() -> u32;
-  after-sync-refusal-count: func() -> u32;
+  refusal-count: async func() -> u32;
+  after-refusal-count: async func() -> u32;
+  staged-count: async func() -> u32;
   probe-nested: async func() -> u32;
   probe-recover: async func() -> u32;
-  probe-flags: func() -> u32;
+  probe-flags: async func() -> u32;
 }
 
 world async-page {
