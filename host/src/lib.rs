@@ -16,6 +16,7 @@ mod bus;
 mod catalog;
 mod confirm;
 mod env;
+pub use env::EnvFixture;
 mod error;
 mod followed_read;
 pub use confirm::{
@@ -168,6 +169,7 @@ impl Host {
         names
     }
     pub(crate) fn env_value(&self, name: &str) -> Option<String> {
+        // The linker checks the live prefix and protected-name registry before calling this.
         if self.is_preview() {
             self.env_fixture
                 .lock()
@@ -192,7 +194,7 @@ impl Host {
         let bytes =
             std::fs::read(path).map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
         let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
-        let env::Fixture(values) = serde::Deserialize::deserialize(&mut deserializer)
+        let env::EnvFixture(values) = serde::Deserialize::deserialize(&mut deserializer)
             .map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
         deserializer
             .end()
