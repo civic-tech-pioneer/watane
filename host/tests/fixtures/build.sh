@@ -1,12 +1,14 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-for name in s404-a s404-b s404-c s404-d counter echo hog shelf recs scope-shelf scope-recs env-shelf beacon follow loop-a loop-b cyc-a cyc-b menu item-a item-b item-c item-bad item-back item-loud item-ear shelf-other manager latch relay relay-front agent advo advo-front claude claude-b claude-front claude-evt https keys followed-reader-holder followed-reader-bystand folder-holder folder-bystander signer-holder signer-bystander signer-caller signer-item tool toolc tool-plus tool-manage toolbox toolbox-front; do
+for name in s404-a s404-b s404-c s404-d counter echo hog shelf recs scope-shelf scope-recs env-shelf beacon follow loop-a loop-b cyc-a cyc-b menu item-a item-b item-c item-bad item-back item-loud item-ear shelf-other manager latch relay relay-front agent advo advo-front claude claude-b claude-front claude-evt https keys followed-reader-holder followed-reader-bystand folder-holder folder-bystander signer-holder signer-bystander signer-caller signer-item tool toolc tool-plus tool-manage toolbox toolbox-front async-provider async-page; do
   [ -f "src/$name/Cargo.toml" ] || continue
   # One target folder for all fixtures, so their shared dependencies build once: under the
   # shared target directory when set, else a git-ignored one here.
   target="${CARGO_TARGET_DIR:+$CARGO_TARGET_DIR/host-fixtures}"
   target="${target:-target}"
-  cargo build --target-dir "$target" --locked --release --target wasm32-wasip2 --manifest-path "src/$name/Cargo.toml"
-  cp "$target/wasm32-wasip2/release/$(printf "%s" "$name" | tr - _).wasm" "mods/$name/logic.wasm"
+  guest_target=wasm32-wasip2
+  case "$name" in async-*) guest_target=wasm32-wasip3 ;; esac
+  cargo build --target-dir "$target" --locked --release --target "$guest_target" --manifest-path "src/$name/Cargo.toml"
+  cp "$target/$guest_target/release/$(printf "%s" "$name" | tr - _).wasm" "mods/$name/logic.wasm"
 done

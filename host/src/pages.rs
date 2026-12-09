@@ -204,6 +204,7 @@ async fn run_channel(
             }
         }
     }
+    host.close_page_handles(&connection);
     host.close_access_connection(&connection);
 }
 

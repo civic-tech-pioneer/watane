@@ -96,7 +96,7 @@ Rules:
   wasmtime-wasi's `p3` module, which is experimental: watane follows wasmtime's advisories and
   moves to each release that fixes one (`spec/design/S434.md` 7, H1 answer (a);
   `spec/design/A1.md`).
-  > 0.2.0: built in A3; until then the pin is 48.0.11, with component-model async off.
+  The Wasmtime 51.0.1 pin and component-model async engine are implemented in S443 (A3).
 
 ## 3. The mod
 
@@ -196,7 +196,7 @@ interface caller {            // "page", "agent:<handle>" or "mod:<local name>"
   identity: func() -> string; // step 11: <publisher>/<slug>, local/<slug>, page or agent:<handle-name> (host 19.1)
   request-scope: func() -> option<string>; // P22: current approved Call only
   cancelled: func() -> bool;  // 0.2.0, built in A3: the call's cancellation signal is set (host 6.6 step 7)
-  on-cancel: async func();    // 0.2.0, built in A3: resolves when it is set; always answers (host 6.7, rule 2)
+  on-cancel: async func();    // 0.2.0, built in A3: resolves when it is set; always answers (host 6.7)
 }
 interface env {              // P22: host 6.15
   get: func(name: string) -> option<string>;
@@ -250,7 +250,7 @@ the errors are in `host/TECHNICAL.md` 19.
   mod that spins does not stall another mod. The host finds the root task of a host call through
   wasmtime's task-group hook, and keys the caller, the origin client and the transaction by it.
   Memory is limited for each mod instance (section 6, Sandbox).
-  > 0.2.0: built in A3; until then each call runs in a new instance and ends.
+  The long-lived 0.2.0 instance and task-group contexts are implemented in S443 (A3).
 - Each call keeps a transaction of its own, owned by its root task. The writes of a call commit
   when it returns its value: the host receives the value, commits, and only then passes the
   value on. If the commit fails with `conflict`, the caller gets that error instead of the
@@ -262,8 +262,7 @@ the errors are in `host/TECHNICAL.md` 19.
   `state-error::conflict` means that another call committed a key that this transaction read
   and then wrote. Nothing is written; the call can read again and retry. A blind write wins
   last.
-  > 0.2.0: built in A3; until then the writes of a call commit only when the call succeeds, and
-  > the timers of a nested call wait for the outer chain.
+  The per-task 0.2.0 transaction, conflict check and timer commit are implemented in S443 (A3).
 - A sync export holds the instance, also while it waits in an async import. The host also
   starts a call to a sync export only when no other sync call of the mod is between its start
   and its commit, so that a load, a nested call and a save stay in one call; while one is, the
@@ -404,6 +403,12 @@ Not protected in the first version:
   the person disables it; it holds only its own instance. A cancellation by another mod never traps the
   callee (host 6.7, rule 3). A refused nested call may leave pending tasks in several mod instances,
   each until it returns or its mod is disabled. A3 builds what this entry describes.
+- Host refusal with a WIT error (host 6.7, rule 1): a guest that receives the
+  error can run on despite its caller's call having failed and its cancellation
+  signal being set. It holds only its own instance, as a callee that ignores
+  cancellation does. The host fences its later imports and drops its
+  uncommitted transaction, so the task cannot commit or deliver a successful
+  result; the person can disable the mod to end its instance.
 - Inbound allowance (host 6.2): a caller mod can fill its own allowance into a callee (100 tasks,
   1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
   can fill the callee's total (1 000 tasks, 5 000 handles, 32 MiB) and so block each other's new

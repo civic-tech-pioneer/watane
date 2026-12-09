@@ -905,9 +905,18 @@ component against `mod.world()`. Allowed imports:
   `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
   `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
   `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
-- an interface in `world().events` whose functions each return nothing
-  (an event) or a `list` (a collect, step 9; pkg 4.5);
+- for 0.1.0, an interface in `world().events` whose functions each return
+  nothing (an event) or a `list` (a collect, step 9; pkg 4.5). An A3
+  async-model world with an own `mods:*` outlet import is refused at pkg
+  admission and host load: its sync void or list return cannot report a
+  `limit`/`call_buffer` refusal as a WIT error (6.7);
 - an interface in `world().calls`;
+- for 0.2.0, each function of a `mods:*` Call import is `async`, and the matching
+  provider export is `async`. A world with a `mods:*` Call import has no
+  synchronous callable export: component metadata cannot prove that a sync
+  export never reaches the import. Pkg refuses any other shape at `Mod::read`
+  or `check_component`, including a binary that disagrees with its WIT. The
+  host repeats the shape check at load (6.6, 6.7);
 - step 11 (19.1): `watane:host/streams`, `claude-types`, `claude-session`,
   `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
   the `mods:agent` package; `claude-code` only if
@@ -916,6 +925,12 @@ component against `mod.world()`. Allowed imports:
   `connection` (the host-owned id for a call on its own page channel).
 
 > 0.2.0: from A3 the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above) and the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports (A3 records the exact list from a template build); from A4, `wasi:http@0.3` only if `world()` holds an `Http` grant; from A6, `watane:workflow@0.1.0` as a call.
+
+For each callable 0.2.0 host-owned import, host load checks that its compiled
+result has the canonical error shape and all `refusal.code` cases of 19.1.
+A local WIT copy that cannot encode a refusal is `invalid_mod` before a
+linker callback can run; pkg's component check also compares the decoded
+async ABI with the declared WIT (pkg 4.9).
 
 Allowed exports: the interfaces in `world().exports` (its calls),
 `world().subscriptions`, and the host-only `watane:host/stream-sink`,
@@ -932,7 +947,7 @@ Components are compiled from `logic.wasm` at open and at install. No
 compiled artefact is written to disk. A component using component-model async,
 including an async export, future or stream, is refused as `invalid_mod` at load.
 
-> 0.2.0: built in A3; until then the code is the engine above and refuses async (A0).
+The 0.1.0 engine rule above is retained for its release. The 0.2.0 engine below is implemented in S443 (A3).
 
 **0.2.0 engine** (`spec/design/A1.md`). wasmtime `=51.0.1` with the features
 `component-model-async` and `task-group-hook`. The engine turns component-model
@@ -1036,7 +1051,7 @@ nested stores retain their existing size bounds but can occupy that memory for
 the same unbounded duration. The confirmation prompt retains its own 600 s
 wait, and followed-read keeps its independent 10 s network fetch timeout (6.14).
 
-> 0.2.0: built in A3; until then the code runs a call in a new store under its call lock, as above.
+The 0.2.0 long-lived store and per-mod driver below are implemented in S443 (A3).
 
 **0.2.0 duration** (S434 2.1 and 2.2, I2). There is still no fuel or
 wall-time limit. One thread drives each running store under `run_concurrent`:
@@ -1149,7 +1164,8 @@ agent ones is in 19.1):
 
 | Interface | In 0.2.0 |
 |---|---|
-| `state` | kept; gains `commit` and `state-error::conflict` (7) |
+| `refusal` | new type-only interface; its closed `code` names each `CallCode` and `limit` kind (6.7, 19.1) |
+| `state` | kept; gains `commit` and `state-error::conflict` (7); each function has a WIT error result (6.7) |
 | `caller`, `host-info`, `env`, `manage`, `picked-folder`, `followed-keys`, `followed-read` | kept |
 | `identity-sign` | kept; `sign` becomes `async` (it waits for the person) |
 | `timers`, export `timer-sink` | kept; timers commit with the writes of their invoke (19.6); `timer-sink.fired` becomes `async` |
@@ -1166,6 +1182,7 @@ The linker of a mod is built once per registry and kept as an
 |---|---|
 | base WASI | `wasmtime_wasi::p2::add_to_linker_sync`, with the empty context of 6.5 |
 | `wasi:http/*` | not linked; pkg refuses it at `Mod::read` |
+| `watane:host/refusal@0.2.0` | empty type-only linker instance; no callable function or grant (19.1) |
 | `watane:host/state` | the state transaction; each function first checks the `Storage` grant, else `not_granted` ("<local> has no grant for watane:host/state") |
 | `watane:host/caller` | the caller string, identity, and page channel connection (19.1) |
 | step 11 interfaces (19.1) | `streams`, `claude-session`, `agent-tools`, `timers`: `func_new` of 19.2, 19.3, 19.5, 19.6, no grant check; `agent-access` restricted to `mods:agent` by pkg and runtime, 19.7; `claude-code`, `claude-code-shell`: each function first checks its grant, else `not_granted` (the stub of W9); `https-stream`: 19.4; in a `Harness`, the fakes of 19.1 |
@@ -1175,9 +1192,15 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4) |
+| outlet | for 0.1.0, `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4). A3 async-model outlets are refused at admission/load (5.3) |
 | in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
 | call import | `func_new`: nested call (6.6) |
+
+For 0.2.0, the linker returns a real WIT error from every host-owned import
+that refuses, including a stub, rather than fabricating a success value. The
+`refusal.code` of 19.1 carries the same code the host reports to the task's
+caller. Only an admitted async `mods:*` nested call uses a pending import
+(6.7). `caller.cancelled()` and `caller.on-cancel()` always answer.
 | in a `Harness`, a call import | `func_new`: the fake |
 
 The link and the grant are not baked into the closure. The closure reads
@@ -1216,7 +1239,7 @@ Each call gets a new `Store<Ctx>`. `Ctx` holds:
 - the caller string; the active inbound call frame (caller identity, callee identity and interface, checked Call consent, approved scope or none); the chain context (depth, hop, registry
   snapshot, effects); the outbox; the granted HTTP hosts.
 
-> 0.2.0: built in A3; until then the code makes the `Store<Ctx>` above for each call and keeps these fields in it.
+The 0.2.0 per-task context below is implemented in S443 (A3).
 
 **0.2.0 context.** A mod has one `Store<Ctx>`, long-lived: the `WasiCtx`,
 the `ResourceTable` and the `ResourceLimiter` above live as long as the
@@ -1358,10 +1381,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    as caller and origin do, keyed by the task group (`spec/design/A1.md`, root-task row):
    `caller.cancelled()` turns `true`, and `caller.on-cancel()` resolves (19.1, 0.2.0
    interfaces; an async host import, which A1 shows a task can await on 51.0.1). Each
-   host import the task waits in returns at once with the cancellation error of that
-   interface where it has one (`cancelled`, or the start's `gone`, 19.8), and each later
-   one fails the same way; an import with no such case stays pending (6.7, rule 2),
-   except `caller.cancelled()` and `caller.on-cancel()`: these two always answer, after a
+   host-owned import the task waits in returns at once with its WIT cancellation
+   error (`cancelled`, or the start's `gone`, 19.8), and each later one fails the
+   same way. An admitted async nested `mods:*` call stays pending and its caller
+   receives the cancellation code out of band (6.7, rule 2), except
+   `caller.cancelled()` and `caller.on-cancel()`: these two always answer, after a
    refusal or a cancellation too, so `cancelled()` returns `true` and `on-cancel()`
    resolves; they never stay pending.
    Host-owned work the task started is aborted (a `claude` turn by `interrupt`, a
@@ -1393,6 +1417,12 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    holds a handle runs on `/channel`, bound to the connection by the transport, never by
    a request field. A tool call awaits each future in a result; a function whose
    result holds a stream is not tool-callable (6.9). A closed page connection closes every page handle (step 7).
+
+   On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
+   `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
+   `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
+   array of byte numbers. These messages go to the connection that made the call;
+   the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6).
@@ -1411,32 +1441,34 @@ import that returns `Err` traps the guest. A1 shows no guest-task cancel, and wa
 itself; it ends a call for its caller and signals the task (6.6 step 7).
 A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
 
-1. The host fails one task without a trap only through a WIT error value, where the
-   import has an error case for it.
-2. Otherwise (`state`, `caller`, `timers`, a `mods:*` nested call, a stub `not_granted`,
-   `limit`/`depth`, `limit`/`state_size`, `limit`/`handles`, `limit`/`inbound`,
-   `limit`/`tool_calls`, a borrowed-authority refusal (19.5), a cancellation) the import
-   stays pending, never resolved, and the host fails the task's call for its caller with
-   that refusal's code (`not_granted`, `limit`/<name>): the host is the caller's side of every
-   page call, tool call and nested call, so it answers that side without the task. It sets
-   the task's cancellation signal and closes what it returned (6.6 step 7(a), (b)), and each
-   later host import of the task fails as 6.6 step 7(b) says. The exception is the signal
-   itself: `caller.cancelled()` and `caller.on-cancel()` always answer (`true`, resolved),
-   never stay pending, so a refused or cancelled task can see the signal. Each caller whose nested-call
-   import is refused for it reports the same code. Only a cancellation of 6.6 step 7 reports
-   the cancellation error (19.8). The uncommitted writes of a refused or cancelled task are
-   dropped, and a task whose call has ended commits nothing.
-3. No refusal and no cancellation traps the task or drops its store, whatever another mod
-   does: a caller can drive a callee to `limit`/`depth`, and a trapped provider would fail
-   every mod that waits on it. A task left with a pending import holds only its own instance
-   until it returns or the person disables or removes the mod (spec 6, Not protected). A3's
-   done-when for accepting async is that the signal of 6.6 step 7(b) reaches a task that waits
-   in a host import or awaits `caller.on-cancel()` on 51.0.1, and that the other tasks of the
-   instance go on; if A3 cannot show it, A3 applies no trap fallback and stops and asks the
-   product owner. Spec 4 and 6, 6.2, 6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
+1. Each host-owned 0.2.0 import that can refuse has a WIT error for every
+   refusal and cancellation it can report (19.1): `state`, `timers`, `caller`
+   except its always-answer signal, and the grant stubs have them. The closed
+   `refusal.code` names `not-granted` and each `limit` kind, among the task's
+   other codes. Before returning that error to the guest, the host fails the
+   task's call for its caller with the same code, drops its uncommitted
+   transaction, sets its cancellation signal, closes every future and stream
+   end returned for the call (6.6 step 7(a)), and aborts its host work. Every
+   later import of that task is fenced and fails with the cancellation code;
+   `caller.cancelled()` and `caller.on-cancel()` instead always answer `true`
+   and resolve. A guest that handles the WIT error may keep running, but the
+   refused task can neither commit nor deliver a successful result.
+2. A nested `mods:*` call is admitted only as an async import to an async
+   export, with no synchronous caller entry path that can block on it (5.3).
+   On refusal before provider entry or on return of its result, its import
+   stays pending. The host fails the task's call for its caller with the exact
+   refusal code, applies the rollback, signal, close, abort and later-import
+   fence of rule 1, and propagates that code through each nested caller.
+   The pending task holds only its own instance (spec 6, Not protected).
+3. No refusal and no cancellation traps the task or drops its store, whatever
+   another mod does. The host still runs that mod for its other calls; the
+   same instance serves its other tasks and a later
+   call can commit. A caller can drive a callee to `limit`/`depth`, and a
+   trapped provider would fail every mod waiting on it. Spec 4 and 6, 6.2,
+   6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
 A trap is classified as above, then 6.6 step 8 ends the store; the other tasks of the
-mod fail with `trap`. A refused or cancelled task fails as rule 2 says. `conflict` is a `state-error`, not a
+mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `conflict` is a `state-error`, not a
 `CallError` (7).
 
 ### 6.8 Network grant
@@ -1466,7 +1498,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -1751,7 +1783,7 @@ chain's commits (N4, 19.6).
 A put of the stored value is no change, so a page that re-reads on
 `changed` cannot loop through a read function that writes the same value.
 
-> 0.2.0: built in A3; until then the code commits one transaction for each invoke at its success, as above, with no `commit` and no `conflict`.
+The 0.2.0 per-task transaction and `state.commit` below are implemented in S443 (A3).
 
 **0.2.0 state** (S434 2.3; C2, C11). A transaction belongs to a task (6.5), not to
 an invoke: reads see its own writes, nothing is visible before commit, and a trap
@@ -2273,7 +2305,7 @@ error `-32602` "unknown tool <name>". Past the calls-in-flight bound below, the
 flight per token, beside the 32 calls in flight per `/channel` connection (8.4); one more
 gets the `CallError` result above with code `limit`, name `tool_calls`, and runs nothing.
 In 0.2.0 a `toolset.call` past 32 in flight on one `toolset` resource is refused the same
-way, under 6.7 rule 2. Tool calls are not charged to the `inbound` allowance (6.2).
+way, under 6.7 rule 1 where a host-owned import is refused. Tool calls are not charged to the `inbound` allowance (6.2).
 
 > 0.2.0: built in A4; until then the code has no `tool_calls` limit.
 
@@ -3540,7 +3572,50 @@ mod ends every stream and closes every handle whose origin client it is
 All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
 6.4 (the package version stays `0.1.0`, as for `manage`).
 
-> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section (A4); the async `timer-sink.fired` and `state.commit` are A3.
+> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section (A4); the async `timer-sink.fired`, `state.commit` and explicit refusal errors are A3.
+
+The 0.2.0 WIT in `host/wit/v0.2.0/host.wit` adds a type-only `refusal`
+interface. Its closed code covers every current `CallCode` and each `Limit`
+name, so a host-owned import can return the same refusal the host sends to
+its task's caller (6.7):
+
+```wit
+interface refusal {
+  enum code {
+    bad-request, no-mod, no-function, disabled, not-granted, conflict,
+    cancelled, trap, internal,
+    limit-memory, limit-handles, limit-inbound, limit-depth,
+    limit-state-size, limit-state-quota, limit-call-buffer,
+  }
+}
+interface state {
+  use refusal.{code};
+  variant state-error { conflict, refused(code) }
+  get: func(key: string) -> result<option<list<u8>>, state-error>;
+  put: func(key: string, value: list<u8>) -> result<_, state-error>;
+  delete: func(key: string) -> result<_, state-error>;
+  commit: func() -> result<_, state-error>;
+}
+interface caller {
+  use refusal.{code};
+  who: func() -> result<string, code>;
+  identity: func() -> result<string, code>;
+  connection: func() -> result<option<string>, code>;
+  request-scope: func() -> result<option<string>, code>;
+  cancelled: func() -> bool;
+  on-cancel: async func();
+}
+```
+
+`timers.after` keeps its domain cases and adds `refused(code)`;
+`timers.cancel` and `firing-origin` return `result<_, code>` and
+`result<option<string>, code>`. `env` and `host-info` reads, and `manage.mods`
+and `manage.request`, return `result<T, code>`. Existing error variants of
+`followed-keys`, `followed-read`, `picked-folder` and `identity-sign` gain a
+case with `code`; `identity-sign` calls it `host-refused` to keep its existing
+`refused` case. `manage` wraps its existing `failure` in `manage-error` beside
+`refused(code)`. The full signatures stay in the 0.2.0 WIT; the 0.1.0 WIT is
+unchanged.
 
 ```wit
 interface streams {                                  // no grant
@@ -4635,7 +4710,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
   `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
   such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
-  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed imports and `state.commit` are refused under 6.7, rule 2: the import stays pending, its call fails `not_granted`, and nothing it wrote commits, as in 0.1.0 (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; 0.1.0's reason holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import and nested call is refused as a cancellation (6.6 step 7(b)). The 0.1.0 list above stays until then.
+  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed host-owned imports and `state.commit` return their 6.7 rule 1 WIT refusal error; the task's call fails `not_granted` and nothing it wrote commits (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; 0.1.0's reason holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import returns a cancellation error while a nested `mods:*` call stays pending under rule 2 (6.6 step 7(b)). The 0.1.0 list above stays until then.
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
   opening mod, its origin client the handle's); the tool runs later as its own top-level
   call with its own budget and the caller of the previous bullet; its result is the stream's

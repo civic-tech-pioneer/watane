@@ -6,6 +6,7 @@ mod support;
 
 mod add_provider;
 mod agent_layer_world;
+mod async_world;
 mod component;
 mod deps_json;
 mod env;

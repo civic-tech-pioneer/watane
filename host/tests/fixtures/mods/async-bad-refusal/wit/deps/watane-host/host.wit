@@ -1,0 +1,130 @@
+package watane:host@0.2.0;
+
+/// A closed refusal code, returned by host-owned imports as a real WIT error.
+/// The caller receives the matching CallError even if guest code continues.
+interface refusal {
+  enum code {
+    bad-request, no-mod, no-function, disabled, not-granted, conflict,
+    cancelled, trap, internal,
+    limit-memory, limit-handles, limit-inbound, limit-depth,
+    limit-state-size, limit-state-quota, limit-call-buffer,
+  }
+}
+
+interface state {
+  use refusal.{code};
+  get: func(key: string) -> result<option<list<u8>>, state-error>;
+  put: func(key: string, value: list<u8>) -> result<_, string>;
+  delete: func(key: string) -> result<_, state-error>;
+  variant state-error { conflict, refused(code) }
+  commit: func() -> result<_, state-error>;
+}
+
+interface caller {
+  use refusal.{code};
+  who: func() -> result<string, code>;
+  /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
+  /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
+  identity: func() -> result<string, code>;
+  connection: func() -> result<option<string>, code>;
+  /// Scope approved for this caller's current Call, if any.
+  request-scope: func() -> result<option<string>, code>;
+  cancelled: func() -> bool;
+  on-cancel: async func();
+}
+
+interface env {
+  use refusal.{code};
+  get: func(name: string) -> result<option<string>, code>;
+  names: func() -> result<list<string>, code>;
+}
+
+interface followed-keys {
+  use refusal.{code};
+  variant error { no-app, unavailable, refused(code) }
+  record followed-key { key: string, location: option<string>, compromised: bool }
+  %list: func() -> result<list<followed-key>, error>;
+}
+
+interface followed-read {
+  use refusal.{code};
+  variant error { no-app, unavailable, not-eligible, invalid-base, invalid-path, too-large, timeout, failed, refused(code) }
+  record response { status: u16, body: list<u8> }
+  get: func(key: string, path: string) -> result<response, error>;
+}
+
+interface identity-sign {
+  use refusal.{code};
+  variant error { no-app, no-identity, own-head-unconfirmed, compromised, refused, unavailable, invalid-request, host-refused(code) }
+  record signed { asker: string, signature: list<u8> }
+  own-public-key: func() -> result<string, error>;
+  sign: func(purpose: string, bytes: list<u8>) -> result<signed, error>;
+}
+
+interface picked-folder {
+  use refusal.{code};
+  variant error { bad-path, outside-root, not-found, not-regular, too-large, exists, not-empty, io, refused(code) }
+  %list: func(path: string) -> result<list<string>, error>;
+  read: func(path: string) -> result<list<u8>, error>;
+  write: func(path: string, bytes: list<u8>) -> result<_, error>;
+  remove: func(path: string) -> result<_, error>;
+  rename: func(%from: string, to: string) -> result<_, error>;
+}
+
+interface manage {
+  use refusal.{code};
+  /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
+  record provided { %interface: string, provider: string }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
+  record grant-state { grant: grant, granted: bool }
+  enum link-kind { call, subscribe }
+  /// `provider` is the local name of the linked mod; none while unbound.
+  record link { kind: link-kind, %interface: string, provider: option<string>, provider-interface: option<string> }
+  /// Identities: the consumer, the provider that deps.json names, the picked mod.
+  record bind { consumer: string, provider: string, to: string }
+  record mod-info {
+    local: string, identity: string, slug: string, name: string, summary: string,
+    version: string, publisher: option<string>, release: option<string>, origin: option<string>,
+    enabled: bool, has-page: bool, has-logic: bool,
+    grants: list<grant-state>, links: list<link>, binds: list<bind>, error: option<string>,
+  }
+  /// `code`: bad_request, no_mod, not_declared, request_open or refused.
+  record failure { code: string, message: string }
+  variant manage-error { failure(failure), refused(code) }
+  variant request-state { pending, approved, denied, failed(string) }
+
+  /// Every installed mod, by local name.
+  mods: func() -> result<list<mod-info>, code>;
+  /// Make things do less, at once.
+  disable: func(local: string) -> result<_, manage-error>;
+  withdraw: func(local: string, grant: grant) -> result<_, manage-error>;
+  close-page: func(local: string) -> result<_, manage-error>;
+  /// Open or focus the page of a mod (Q31). Gives no authority.
+  open-page: func(local: string) -> result<_, manage-error>;
+  /// Ask the participant. Each returns the id of the request.
+  request-install: func(release: string, link: option<string>) -> result<string, manage-error>;
+  request-update: func(local: string) -> result<string, manage-error>;
+  request-enable: func(local: string) -> result<string, manage-error>;
+  request-grant: func(local: string, grant: grant) -> result<string, manage-error>;
+  request-remove: func(local: string, delete-data: bool) -> result<string, manage-error>;
+  /// The state of a request of this mod; none for an unknown id.
+  request: func(id: string) -> result<option<request-state>, code>;
+}
+
+interface timers {                                   // no grant
+  use refusal.{code};
+  variant timer-error { too-many, bad-id, bad-delay, refused(code) }
+  after: func(id: string, delay-ms: u64) -> result<_, timer-error>;
+  cancel: func(id: string) -> result<_, code>;
+  /// The identity resolved as this firing's origin, only in the top-level timer-sink.fired call
+  /// of the timer's own mod; none in every other call, including calls nested under the firing.
+  /// A read only: it grants no authority.
+  firing-origin: func() -> result<option<string>, code>;
+}
+
+interface host-info {
+  use refusal.{code};
+  generation: func() -> result<u64, code>;
+}
+
+interface timer-sink { fired: async func(id: string); }

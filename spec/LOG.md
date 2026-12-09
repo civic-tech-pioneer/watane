@@ -2,6 +2,21 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-09: D006 refusal ABI for A3
+
+Deputy answer to the build team's BLOCKED S443 question, recorded in
+[PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7549308533):
+
+> Host-owned 0.2.0 imports carry explicit WIT errors.
+>
+> Nested `mods:*` calls: 0.2.0 admits them only as async imports to async exports.
+>
+> Accepted limit: a guest that receives the error runs on; it holds only its own instance.
+
+- The security model's Not protected entry records the guest run-on limit (decided, deputy ruling).
+- The section 4 `on-cancel` comment cites host 6.7 without assigning it to the nested-call rule.
+- The Wasmtime 51.0.1 nested-call probe passed before the ABI change: refusal before provider entry and at result return propagated exact codes and cancellation; both affected instances later committed another call.
+
 ## 2026-12-09: cut the live release proof ([watane#519](https://github.com/civic-tech-pioneer/watane/issues/519#issuecomment-7542773147))
 
 The human, asked to reduce the live proof's setup to one controller repository and one seed, answered:

@@ -121,6 +121,14 @@ pub(crate) enum Args {
     Json(Value),
     Vals(Vec<wasmtime::component::Val>),
 }
+enum InvokeValue {
+    Json(Value),
+    Async {
+        identity: String,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    },
+}
 /// A top-level call.
 pub(crate) struct Start {
     pub who: Who,
@@ -190,6 +198,331 @@ fn timer_ops(catalog: &crate::catalog::Catalog, log: &[Effect]) -> Vec<crate::st
                 && generation.is_some_and(|g| catalog.install_of(&m.local) == Some(g))
         })
     })
+}
+
+/// Commit one segment of an async task before its value or a `state.commit`
+/// answer becomes visible. The frame stays in the instance for work that the
+/// guest keeps running after an async export returns (TECHNICAL 6.6, 7).
+pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, CallError> {
+    frame.ensure_active()?;
+    let inv = &frame.invocation;
+    let chain = &inv.chain;
+    let host = &chain.host;
+    let events = std::mem::take(&mut frame.outbox)
+        .into_iter()
+        .map(|event| {
+            Ok(EventRecord {
+                interface: event.interface.parse().map_err(CallError::internal)?,
+                function: event.function,
+                args: event.args,
+            })
+        })
+        .collect::<Result<Vec<_>, CallError>>()?;
+    frame.outbox_bytes = 0;
+    let manages = std::mem::take(&mut frame.manages);
+    let effects = std::mem::take(&mut frame.timer_effects);
+    let has_timers = chain.fakes.is_none() && (chain.timer.is_some() || !effects.is_empty());
+    let timer_changes = |catalog: &crate::catalog::Catalog| {
+        if !has_timers {
+            return Vec::new();
+        }
+        let mut ops: Vec<_> = chain
+            .timer
+            .iter()
+            .map(|(key, due)| crate::state::TimerOp::DeleteIfDue {
+                key: key.clone(),
+                due: *due,
+            })
+            .collect();
+        ops.extend(timer_ops(catalog, &effects));
+        ops
+    };
+    let next = frame.state.renew();
+    let transaction = std::mem::replace(&mut frame.state, next);
+    let changed = transaction.commit_fenced(
+        &host.catalog,
+        &|catalog| {
+            inv.fence_catalog(catalog)?;
+            if frame.cancel.load() {
+                return Err(CallError::new(
+                    crate::CallCode::Cancelled,
+                    "call cancelled before commit",
+                ));
+            }
+            Ok(())
+        },
+        &timer_changes,
+        has_timers,
+    )?;
+    if has_timers {
+        host.timers.reload(host);
+    }
+    let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
+    queued.manages.extend(manages);
+    if chain.publish {
+        host.events.enqueue(inv, &events, changed);
+    }
+    queued.events.extend(
+        events
+            .into_iter()
+            .map(|event| (inv.local.clone(), event, inv.hop)),
+    );
+    Ok(changed)
+}
+
+/// A refused host import cannot leave its task's staged writes or effects
+/// available to guest work that ignores the cancellation signal (6.7).
+pub(super) fn abort_refused_frame(frame: &mut super::CallFrame) {
+    let next = frame.state.renew();
+    drop(std::mem::replace(&mut frame.state, next));
+    frame.outbox.clear();
+    frame.outbox_bytes = 0;
+    frame.manages.clear();
+    frame.timer_effects.clear();
+    frame.cancel.stop();
+}
+
+impl Host {
+    fn tool_value(
+        &self,
+        identity: &str,
+        value: wasmtime::component::Val,
+    ) -> Result<Value, CallError> {
+        use wasmtime::component::Val;
+        match value {
+            Val::Future(value) => {
+                let future = self
+                    .async_instances
+                    .take_byte_future(identity, Val::Future(value))?;
+                let bytes = future
+                    .receiver
+                    .blocking_recv()
+                    .map_err(CallError::internal)?;
+                Ok(serde_json::json!(bytes))
+            }
+            Val::Stream(_) => Err(CallError::new(
+                CallCode::NoFunction,
+                "stream result is not tool-callable",
+            )),
+            Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| self.tool_value(identity, value))
+                    .collect::<Result<_, _>>()?,
+            )),
+            Val::Record(values) => Ok(Value::Object(
+                values
+                    .into_iter()
+                    .map(|(key, value)| Ok((key, self.tool_value(identity, value)?)))
+                    .collect::<Result<_, CallError>>()?,
+            )),
+            Val::Option(None) => Ok(Value::Null),
+            Val::Option(Some(value)) => self.tool_value(identity, *value),
+            Val::Variant(name, None) => Ok(serde_json::json!(name)),
+            Val::Variant(name, Some(value)) => {
+                Ok(serde_json::json!({name:self.tool_value(identity, *value)?}))
+            }
+            Val::Result(result) => {
+                let (name, value) = match result {
+                    Ok(value) => ("ok", value),
+                    Err(value) => ("err", value),
+                };
+                let payload = match value {
+                    Some(value) => self.tool_value(identity, *value)?,
+                    None => Value::Null,
+                };
+                Ok(serde_json::json!({name:payload}))
+            }
+            value => json::encode(&value),
+        }
+    }
+
+    fn page_value(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        use wasmtime::component::Val;
+        match value {
+            Val::Stream(value) => {
+                self.page_stream_result(connection, identity, Val::Stream(value), cancel)
+            }
+            Val::Future(value) => {
+                self.page_future_result(connection, identity, Val::Future(value), cancel)
+            }
+            Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| self.page_value(connection, identity, value, Arc::clone(&cancel)))
+                    .collect::<Result<_, _>>()?,
+            )),
+            Val::Record(values) => Ok(Value::Object(
+                values
+                    .into_iter()
+                    .map(|(key, value)| {
+                        Ok((
+                            key,
+                            self.page_value(connection, identity, value, Arc::clone(&cancel))?,
+                        ))
+                    })
+                    .collect::<Result<_, CallError>>()?,
+            )),
+            Val::Option(None) => Ok(Value::Null),
+            Val::Option(Some(value)) => self.page_value(connection, identity, *value, cancel),
+            Val::Variant(name, None) => Ok(serde_json::json!(name)),
+            Val::Variant(name, Some(value)) => {
+                Ok(serde_json::json!({name:self.page_value(connection, identity, *value, cancel)?}))
+            }
+            Val::Result(result) => {
+                let (name, value) = match result {
+                    Ok(value) => ("ok", value),
+                    Err(value) => ("err", value),
+                };
+                let payload = match value {
+                    Some(value) => self.page_value(connection, identity, *value, cancel)?,
+                    None => Value::Null,
+                };
+                Ok(serde_json::json!({name:payload}))
+            }
+            value => json::encode(&value),
+        }
+    }
+
+    pub(crate) fn register_async_pipe(
+        &self,
+        consumer: LocalName,
+        interface: InterfaceName,
+        cancel: &Arc<crate::CallInterrupt>,
+    ) {
+        let mut pipes = self.async_pipes.lock().expect("async pipes lock poisoned");
+        pipes.retain(|(_, _, signal)| signal.strong_count() > 0);
+        pipes.push((consumer, interface, Arc::downgrade(cancel)));
+    }
+
+    pub(crate) fn fence_async_pipes(&self, consumer: &LocalName, interface: &InterfaceName) {
+        let mut pipes = self.async_pipes.lock().expect("async pipes lock poisoned");
+        pipes.retain(|(owner, link, signal)| {
+            if let Some(cancel) = signal.upgrade() {
+                if owner == consumer && link == interface {
+                    cancel.stop();
+                }
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    pub(crate) fn close_page_handles(&self, connection: &str) {
+        if let Some(handles) = self
+            .page_handles
+            .lock()
+            .expect("page handles lock poisoned")
+            .remove(connection)
+        {
+            for (_, signal) in handles {
+                signal.stop();
+            }
+        }
+    }
+
+    fn register_page_handle(&self, connection: &str, id: &str, cancel: Arc<crate::CallInterrupt>) {
+        self.page_handles
+            .lock()
+            .expect("page handles lock poisoned")
+            .entry(connection.to_owned())
+            .or_default()
+            .insert(id.to_owned(), cancel);
+    }
+
+    fn finish_page_handle(&self, connection: &str, id: &str) {
+        let mut pages = self
+            .page_handles
+            .lock()
+            .expect("page handles lock poisoned");
+        if let Some(handles) = pages.get_mut(connection) {
+            handles.remove(id);
+            if handles.is_empty() {
+                pages.remove(connection);
+            }
+        }
+    }
+
+    fn page_stream_result(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        let mut stream = self.async_instances.take_byte_stream(identity, value)?;
+        let id = crate::agent::streams::random_id();
+        self.register_page_handle(connection, &id, Arc::clone(&cancel));
+        let connection = connection.to_owned();
+        let weak = Arc::downgrade(self);
+        let handle_id = id.clone();
+        std::thread::Builder::new().name("watane-page-stream".into()).spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            if let Ok(runtime) = runtime {
+                runtime.block_on(async {
+                    let mut seq = 0_u64;
+                    loop {
+                        let chunk = tokio::select! {
+                            chunk = stream.receiver.recv() => chunk,
+                            _ = cancel.cancelled() => { stream.close(); None },
+                        };
+                        let Some(chunk) = chunk else { break; };
+                        let Some(host) = weak.upgrade() else { break; };
+                        let message = serde_json::json!({"type":"stream","stream":handle_id,"seq":seq,"value":chunk}).to_string();
+                        if !host.hub.push_async_message(&connection, message) { cancel.stop(); break; }
+                        seq += 1;
+                    }
+                    if let Some(host) = weak.upgrade() {
+                        let message = serde_json::json!({"type":"stream-end","stream":handle_id}).to_string();
+                        host.hub.push_async_message(&connection, message);
+                        host.finish_page_handle(&connection, &handle_id);
+                    }
+                });
+            }
+        }).map_err(CallError::internal)?;
+        Ok(serde_json::json!({"stream":id}))
+    }
+
+    fn page_future_result(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        let future = self.async_instances.take_byte_future(identity, value)?;
+        let id = crate::agent::streams::random_id();
+        self.register_page_handle(connection, &id, Arc::clone(&cancel));
+        let connection = connection.to_owned();
+        let weak = Arc::downgrade(self);
+        let handle_id = id.clone();
+        std::thread::Builder::new().name("watane-page-future".into()).spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            if let Ok(runtime) = runtime {
+                runtime.block_on(async {
+                    let value = tokio::select! {
+                        value = future.receiver => value.ok(),
+                        _ = cancel.cancelled() => None,
+                    };
+                    if let Some(host) = weak.upgrade() {
+                        if let Some(value) = value {
+                            let message = serde_json::json!({"type":"future","future":handle_id,"value":value}).to_string();
+                            host.hub.push_async_message(&connection, message);
+                        }
+                        host.finish_page_handle(&connection, &handle_id);
+                    }
+                });
+            }
+        }).map_err(CallError::internal)?;
+        Ok(serde_json::json!({"future":id}))
+    }
 }
 
 pub(crate) fn run(
@@ -526,6 +859,43 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
 }
 
 impl Invocation {
+    pub(super) fn fence_catalog(&self, catalog: &crate::catalog::Catalog) -> Result<(), CallError> {
+        // The per-task generation fence belongs to persistent 0.2.0 instances.
+        // Legacy host-only callbacks may finish after their mod is removed.
+        if !self
+            .chain
+            .snapshot
+            .components
+            .get(&self.local)
+            .is_some_and(|component| component.async_model)
+        {
+            return Ok(());
+        }
+        let callee_live = catalog.mods.iter().any(|m| {
+            m.local == self.local
+                && m.identity == self.identity
+                && m.enabled
+                && m.error.is_none()
+                && catalog.install_of(&m.local) == self.chain.snapshot.install_of(&m.local)
+        });
+        let origin_live = (self.depth == 0 && self.chain.timer.is_some())
+            || catalog.mods.iter().any(|m| {
+                m.identity == self.origin
+                    && m.enabled
+                    && m.error.is_none()
+                    && self
+                        .origin_gen
+                        .is_none_or(|generation| catalog.install_of(&m.local) == Some(generation))
+            });
+        if callee_live && origin_live {
+            Ok(())
+        } else {
+            Err(CallError::new(
+                CallCode::Cancelled,
+                "call origin or mod install changed",
+            ))
+        }
+    }
     /// The resolved origin is visible only in the timer owner's top-level firing (19.6).
     pub(crate) fn firing_origin(&self) -> Option<&str> {
         (self.depth == 0 && self.chain.timer.is_some()).then_some(self.origin.as_str())
@@ -543,6 +913,7 @@ impl Invocation {
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        self.fence_catalog(&catalog)?;
         if catalog.mods.iter().any(|m| {
             m.local == self.local
                 && m.grants
@@ -565,6 +936,7 @@ impl Invocation {
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        self.fence_catalog(&catalog)?;
         if catalog.mods.iter().any(|m| {
             m.local == self.local && m.grants.iter().any(|g| g.granted && &g.grant == grant)
         }) {
@@ -628,6 +1000,32 @@ impl Invocation {
                 })?;
             return Ok(value);
         }
+        let (nested, linked_interface) = self.nested_target(interface)?;
+        nested.invoke(
+            &Who::Caller(Caller::Mod(self.local.clone())),
+            &format!("{}.{function}", linked_interface.interface()),
+            Args::Json(args),
+            false,
+            false,
+        )
+    }
+
+    pub(super) fn nested_values(
+        &self,
+        interface: &InterfaceName,
+        function: &str,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
+        let (nested, linked_interface) = self.nested_target(interface)?;
+        nested.invoke_values(
+            &Who::Caller(Caller::Mod(self.local.clone())),
+            &format!("{}.{function}", linked_interface.interface()),
+            values,
+            cancel,
+        )
+    }
+    fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
         let current = self
             .chain
             .host
@@ -685,13 +1083,7 @@ impl Invocation {
             origin_gen: self.origin_gen,
             via: Some(interface.clone()),
         };
-        nested.invoke(
-            &Who::Caller(Caller::Mod(self.local.clone())),
-            &format!("{}.{function}", linked_interface.interface()),
-            Args::Json(args),
-            false,
-            false,
-        )
+        Ok((nested, linked_interface.clone()))
     }
 
     /// A collect of the collector's own outlet (9.4): the joined answers.
@@ -790,7 +1182,7 @@ impl Invocation {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
-        let result = self.invoke_inner(caller, name, args, subscription, internal);
+        let result = self.invoke_inner(caller, name, args, subscription, internal, None);
         if result.is_err() {
             let mut log = self
                 .chain
@@ -805,7 +1197,89 @@ impl Invocation {
                 Ordering::Relaxed,
             );
         }
-        result
+        match result? {
+            InvokeValue::Json(value) => Ok(value),
+            InvokeValue::Async {
+                identity,
+                mut values,
+                cancel,
+            } => match values.pop() {
+                None => Ok(Value::Null),
+                Some(wasmtime::component::Val::Stream(value)) => {
+                    let Some(connection) = self.chain.connection.as_deref() else {
+                        cancel.stop();
+                        self.chain
+                            .host
+                            .async_instances
+                            .close_value(&identity, wasmtime::component::Val::Stream(value))?;
+                        return Err(CallError::new(
+                            CallCode::NoFunction,
+                            "stream result requires a page channel",
+                        ));
+                    };
+                    self.chain.host.page_stream_result(
+                        connection,
+                        &identity,
+                        wasmtime::component::Val::Stream(value),
+                        cancel,
+                    )
+                }
+                Some(wasmtime::component::Val::Future(value)) => {
+                    if self.chain.connection.is_none()
+                        && matches!(caller, Who::Caller(Caller::Agent(_)))
+                    {
+                        return self
+                            .chain
+                            .host
+                            .tool_value(&identity, wasmtime::component::Val::Future(value));
+                    }
+                    let Some(connection) = self.chain.connection.as_deref() else {
+                        cancel.stop();
+                        self.chain
+                            .host
+                            .async_instances
+                            .close_value(&identity, wasmtime::component::Val::Future(value))?;
+                        return Err(CallError::new(
+                            CallCode::NoFunction,
+                            "future result requires a page channel",
+                        ));
+                    };
+                    self.chain.host.page_future_result(
+                        connection,
+                        &identity,
+                        wasmtime::component::Val::Future(value),
+                        cancel,
+                    )
+                }
+                Some(value) => match self.chain.connection.as_deref() {
+                    Some(connection) => self
+                        .chain
+                        .host
+                        .page_value(connection, &identity, value, cancel),
+                    None if matches!(caller, Who::Caller(Caller::Agent(_))) => {
+                        self.chain.host.tool_value(&identity, value)
+                    }
+                    None => json::encode(&value),
+                },
+            },
+        }
+    }
+    fn invoke_values(
+        &self,
+        caller: &Who,
+        name: &str,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
+        match self.invoke_inner(caller, name, Args::Vals(values), false, false, Some(cancel))? {
+            InvokeValue::Async {
+                identity, values, ..
+            } => Ok((identity, values)),
+            InvokeValue::Json(_) => Err(CallError::new(
+                CallCode::NoFunction,
+                "nested async call requires an async provider",
+            )),
+        }
     }
     fn invoke_inner(
         &self,
@@ -814,7 +1288,8 @@ impl Invocation {
         args: Args,
         subscription: bool,
         internal: bool,
-    ) -> Result<Value, CallError> {
+        call_cancel: Option<Arc<crate::CallInterrupt>>,
+    ) -> Result<InvokeValue, CallError> {
         let chain = &self.chain;
         let host = &chain.host;
         if self.depth > host.limits.depth {
@@ -856,6 +1331,24 @@ impl Invocation {
         } else {
             compiled.find(name, subscription)?
         };
+        if self.depth > 0 && matches!(&args, Args::Vals(_)) && !function.ty.async_() {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "linked 0.2.0 provider function is not async",
+            ));
+        }
+        if self.depth == 0
+            && !internal
+            && chain.connection.is_none()
+            && function.ty.results().any(|ty| json::has_async_result(&ty))
+            && (!matches!(caller, Who::Caller(Caller::Agent(_)))
+                || function.ty.results().any(|ty| json::has_stream_result(&ty)))
+        {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "async result is unavailable on this call surface",
+            ));
+        }
         let params = match args {
             Args::Json(args) => json::arguments(&function.ty, args)?,
             Args::Vals(values) => values,
@@ -872,7 +1365,11 @@ impl Invocation {
                 .entry(m.identity.clone())
                 .or_default(),
         );
-        let _guard = lock.lock(&interrupt).map_err(unavailable)?;
+        let _guard = if compiled.async_model {
+            None
+        } else {
+            Some(lock.lock(&interrupt).map_err(unavailable)?)
+        };
         let (origin, origin_gen);
         {
             let current = host
@@ -893,6 +1390,7 @@ impl Invocation {
                         "mod was removed or updated",
                     ))
                 })?;
+            self.fence_catalog(&current).map_err(unavailable)?;
             if !active.enabled {
                 return Err(unavailable(CallError::new(
                     CallCode::Disabled,
@@ -978,16 +1476,60 @@ impl Invocation {
             Who::Caller(Caller::Mod(l)) => identity_of(&chain.snapshot, l),
             Who::Host => "host".to_owned(),
         };
+        let invocation = Self {
+            origin: origin.clone(),
+            origin_gen,
+            ..self.clone()
+        };
+        if compiled.async_model {
+            let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
+            let inbound = match caller {
+                Who::Caller(Caller::Mod(local)) => Some(host.inbound.reserve(
+                    identity_of(&chain.snapshot, local),
+                    m.identity.clone(),
+                    &params,
+                    &host.limits,
+                )?),
+                _ => None,
+            };
+            let frame = super::CallFrame {
+                _inbound: inbound,
+                state: transaction,
+                caller: caller.who(),
+                who: caller.clone(),
+                identity,
+                outbox: Vec::new(),
+                outbox_bytes: 0,
+                manages: Vec::new(),
+                timer_effects: Vec::new(),
+                invocation,
+                folder_budget: crate::picked_folder::OperationBudget::default(),
+                cancel: Arc::clone(&frame_cancel),
+                refusal: super::Refusal::new(Arc::clone(&frame_cancel)),
+            };
+            let result = host.async_instances.invoke(
+                host.engine.as_ref().clone(),
+                Arc::clone(compiled),
+                host.limits.clone(),
+                m.identity.clone(),
+                Arc::clone(&interrupt),
+                function.clone(),
+                params,
+                frame,
+                commit_async_frame,
+            )?;
+            return Ok(InvokeValue::Async {
+                identity: m.identity.clone(),
+                values: result.values,
+                cancel: frame_cancel,
+            });
+        }
         let mut store = super::linker::store(
             &host.engine,
             transaction,
             (caller.clone(), identity),
             &host.limits,
-            Self {
-                origin,
-                origin_gen,
-                ..self.clone()
-            },
+            invocation,
             Arc::clone(&interrupt),
         )?;
         if interrupt.load() {
@@ -1033,7 +1575,8 @@ impl Invocation {
             return Err(CallError::internal(DEFERRED));
         }
         let ctx = store.into_data();
-        let events = ctx
+        let frame = ctx.legacy.expect("a 0.1.0 call has its own frame");
+        let events = frame
             .outbox
             .into_iter()
             .map(|event| {
@@ -1044,7 +1587,7 @@ impl Invocation {
                 })
             })
             .collect::<Result<Vec<_>, CallError>>()?;
-        let manages = ctx.manages;
+        let manages = frame.manages;
         // The rows are built inside the write transaction (`State::commit`): the catalog is
         // read for a moment there. Removal changes the catalog before it opens the timer
         // rewrite transaction (19.6, Timers).
@@ -1086,7 +1629,7 @@ impl Invocation {
                 "mod disabled or removed during call",
             ));
         }
-        let changed = ctx.state.commit(&timers, has_timers)?;
+        let changed = frame.state.commit(&timers, has_timers)?;
         let mut effects = chain
             .effects
             .lock()
@@ -1101,7 +1644,7 @@ impl Invocation {
                 .into_iter()
                 .map(|e| (self.local.clone(), e, self.hop)),
         );
-        Ok(value)
+        Ok(InvokeValue::Json(value))
     }
 }
 
@@ -1401,6 +1944,614 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
     use std::time::Duration;
+
+    // HOST-F-6/HOST-F-7: one async task remains in this component instance
+    // while a sync call observes its guest global; a guest trap resets it.
+    #[tokio::test]
+    async fn s443_host_f_6_host_f_7_async_overlap_and_trap_restart() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let waiter = {
+            let host = Arc::clone(&host);
+            let local = local.clone();
+            tokio::spawn(async move {
+                host.call_async(Caller::Page, local, "api.wait".into(), Value::Null)
+                    .await
+            })
+        };
+        let overlap = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if host
+                    .call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.active-count".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap()
+                    == serde_json::json!(1)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(
+            overlap.is_ok(),
+            "a second call could not enter the waiting instance"
+        );
+        assert!(
+            !waiter.is_finished(),
+            "the async export did not remain pending"
+        );
+        let trap = tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call_async(Caller::Page, local.clone(), "api.trap".into(), Value::Null),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(trap.code, CallCode::Trap);
+        tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.active-count".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(0)
+        );
+    }
+
+    // HOST-F-8/HOST-F-31: state.commit exposes this task's first segment
+    // before its async export returns; a later uncommitted segment is lost on trap.
+    #[tokio::test]
+    async fn s443_host_f_8_host_f_31_state_commit_is_visible_before_async_return() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let pending = {
+            let host = Arc::clone(&host);
+            let local = local.clone();
+            tokio::spawn(async move {
+                host.call_async(
+                    Caller::Page,
+                    local,
+                    "api.commit-then-wait".into(),
+                    Value::Null,
+                )
+                .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let flags = host
+                    .call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.commit-flags".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap();
+                if flags == serde_json::json!(1) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("explicit commit was not visible while the writer waited");
+        assert!(!pending.is_finished());
+        assert_eq!(
+            host.call_async(Caller::Page, local.clone(), "api.trap".into(), Value::Null)
+                .await
+                .unwrap_err()
+                .code,
+            CallCode::Trap
+        );
+        tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.commit-flags".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(1)
+        );
+    }
+
+    #[tokio::test]
+    async fn s443_host_6_7_inbound_refusal_keeps_page_instance() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            inbound_pair_tasks: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let error = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Inbound));
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "exploratory handle-cap probe for S443 adversarial test"]
+    async fn adv_s443_probe_handle_cap() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        for cap in 0..=8 {
+            let home = tempfile::tempdir().unwrap();
+            let limits = Limits {
+                handles: cap,
+                ..Limits::default()
+            };
+            let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+            let installed = host.install_folders(
+                &[fixtures.join("async-provider"), fixtures.join("async-page")],
+                0,
+            );
+            if installed.is_err() {
+                eprintln!("cap {cap}: install {installed:?}");
+                continue;
+            }
+            let local = LocalName::parse("async-page").unwrap();
+            let conn = host.hub.open_conn(&local);
+            let result = host
+                .call_connection(
+                    Caller::Page,
+                    local,
+                    "api.read".into(),
+                    Value::Null,
+                    Some(conn.id().into()),
+                )
+                .await;
+            eprintln!("cap {cap}: {result:?}");
+        }
+    }
+
+    // HOST-F-62 (part): reverse-direction inbound handle and byte charges.
+    #[tokio::test]
+    async fn adv_s443_inbound_returned_stream_handle_is_charged() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            inbound_pair_handles: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let error = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Inbound));
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    // HOST-F-62 (part): a stream item counts against the inbound byte allowance.
+    #[tokio::test]
+    async fn adv_s443_inbound_stream_item_is_charged() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            inbound_pair_bytes: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["stream"].as_str().unwrap();
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["stream"] == stream && message["type"] == "stream" {
+                        panic!("stream item crossed a zero-byte inbound allowance: {message}");
+                    }
+                    if message["stream"] == stream && message["type"] == "stream-end" {
+                        return;
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => break,
+            }
+        }
+        panic!("stream was not fenced by the inbound byte allowance");
+    }
+
+    // Host TECHNICAL 6.7: refusal ends one call, signals the guest and keeps the instance.
+    #[tokio::test]
+    async fn adv_s443_host_refusal_signals_guest_without_trapping_instance() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            value_bytes: 1,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let error = host
+            .call_async(
+                Caller::Page,
+                local.clone(),
+                "api.refuse-state".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::StateSize));
+        for _ in 0..200 {
+            let count = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.refusal-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            let after = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.after-refusal-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if count == serde_json::json!(1) && after == serde_json::json!(15) {
+                assert_eq!(
+                    host.call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.staged-count".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap(),
+                    serde_json::json!(0),
+                    "the refused task's earlier staged write was committed",
+                );
+                assert_eq!(
+                    host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                        .await
+                        .unwrap(),
+                    serde_json::json!(42)
+                );
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("refused task did not receive exact WIT error, fenced commit, and cancellation");
+    }
+
+    // D006: nested Call imports are async-only. Refusal before provider entry
+    // fails the caller with the exact code, fences its transaction and leaves
+    // the same page instance callable.
+    #[tokio::test]
+    async fn adv_s443_nested_async_call_refusal_fences_and_recovers() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            depth: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let error = host
+            .call_async(
+                Caller::Page,
+                local.clone(),
+                "api.probe-nested".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Depth), "{error:?}");
+        let mut flags = 0;
+        for _ in 0..200 {
+            flags = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.probe-flags".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                .as_u64()
+                .unwrap();
+            if flags & 1 != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            flags, 1,
+            "caller must observe cancellation without continuing or committing its pending write",
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    // HOST-F-62 (part), host 6.6 step 9: closing a pending page future
+    // signals the linked provider and leaves its instance available.
+    #[tokio::test]
+    async fn adv_s443_page_future_close_signals_linked_provider() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.future-hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(answer["future"].is_string(), "{answer}");
+        host.close_page_handles(&id);
+        drop(conn);
+        let provider = LocalName::parse("async-provider").unwrap();
+        for _ in 0..200 {
+            let count = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if count == serde_json::json!(1) {
+                assert_eq!(
+                    host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                        .await
+                        .unwrap(),
+                    serde_json::json!(42)
+                );
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("provider did not observe closure of the page future");
+    }
+
+    #[tokio::test]
+    async fn s443_host_f_62_real_page_provider_stream_and_cancel() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["stream"].as_str().unwrap().to_owned();
+        let mut chunks = Vec::new();
+        let mut ended = false;
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["stream"] != stream {
+                        continue;
+                    }
+                    match message["type"].as_str() {
+                        Some("stream") => chunks.push(
+                            message["value"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .map(|n| n.as_u64().unwrap() as u8)
+                                .collect::<Vec<_>>(),
+                        ),
+                        Some("stream-end") => {
+                            ended = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => panic!("page connection closed"),
+            }
+        }
+        assert_eq!(chunks, [b"first".to_vec(), b"second".to_vec()]);
+        assert!(ended);
+
+        let hold = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(hold["stream"].is_string());
+        host.close_page_handles(&id);
+        for _ in 0..200 {
+            if host
+                .call_async(
+                    Caller::Page,
+                    LocalName::parse("async-provider").unwrap(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!(1)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("async-provider").unwrap(),
+                "api.cancelled-count".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(1)
+        );
+
+        let hold = host
+            .call_connection(
+                Caller::Page,
+                LocalName::parse("async-page").unwrap(),
+                "api.hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(hold["stream"].is_string());
+        let grant = host
+            .get(&LocalName::parse("async-page").unwrap())
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|state| matches!(state.grant, Grant::Call { .. }))
+            .unwrap()
+            .grant;
+        host.revoke(&LocalName::parse("async-page").unwrap(), &grant)
+            .unwrap();
+        for _ in 0..200 {
+            if host
+                .call_async(
+                    Caller::Page,
+                    LocalName::parse("async-provider").unwrap(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!(2)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("withdrawal did not signal the provider");
+    }
 
     #[test]
     fn a_nested_invocation_of_the_timer_owner_cannot_read_the_firing_origin() {

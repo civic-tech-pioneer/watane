@@ -162,6 +162,8 @@ pub enum CallCode {
     NoFunction,
     Disabled,
     NotGranted,
+    Conflict,
+    Cancelled,
     Trap,
     Limit(Limit),
     Internal,
@@ -170,6 +172,8 @@ pub enum CallCode {
 #[serde(rename_all = "snake_case")]
 pub enum Limit {
     Memory,
+    Handles,
+    Inbound,
     Depth,
     StateSize,
     StateQuota,
@@ -192,8 +196,8 @@ impl CallError {
         match self.code {
             CallCode::BadRequest => 400,
             CallCode::NoMod | CallCode::NoFunction => 404,
-            CallCode::Disabled => 409,
-            CallCode::NotGranted | CallCode::Trap | CallCode::Limit(_) => 422,
+            CallCode::Disabled | CallCode::Conflict => 409,
+            CallCode::NotGranted | CallCode::Cancelled | CallCode::Trap | CallCode::Limit(_) => 422,
             CallCode::Internal => 500,
         }
     }
@@ -207,6 +211,8 @@ impl serde::Serialize for CallError {
             CallCode::NoFunction => "no_function",
             CallCode::Disabled => "disabled",
             CallCode::NotGranted => "not_granted",
+            CallCode::Conflict => "conflict",
+            CallCode::Cancelled => "cancelled",
             CallCode::Trap => "trap",
             CallCode::Limit(_) => "limit",
             CallCode::Internal => "internal",

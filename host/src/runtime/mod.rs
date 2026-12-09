@@ -1,15 +1,16 @@
 //! The runtime (TECHNICAL 6): the engine, and compiling a mod with the host's
 //! own import check (TECHNICAL 5.3), which runs even when pkg already checked.
 
+pub(crate) mod async_instance;
 pub(crate) mod call;
 pub(crate) mod json;
 pub(crate) mod limits;
 mod linker;
 use crate::{CallCode, CallError, HostError};
-use std::collections::BTreeMap;
-use std::sync::Arc;
-use wasmtime::component::types::{ComponentFunc, ComponentItem};
-use wasmtime::component::{Component, InstancePre};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
+use wasmtime::component::types::{ComponentFunc, ComponentItem, Type};
+use wasmtime::component::{Component, InstancePre, TaskGroupId};
 use wasmtime::{Config, Engine};
 use watane_pkg::Mod;
 
@@ -17,17 +18,96 @@ pub(crate) struct Ctx {
     wasi: wasmtime_wasi::WasiCtx,
     table: wasmtime::component::ResourceTable,
     limiter: limits::Limiter,
+    stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
+    interrupt: Arc<crate::CallInterrupt>,
+    /// Old 0.1.0 calls still have a private store and one frame.
+    legacy: Option<CallFrame>,
+    /// Async calls share the store, but not their authority or transaction.
+    pub(super) groups: HashMap<TaskGroupId, CallFrame>,
+    /// Set by Wasmtime's hook at each task-group entry, before a host import.
+    pub(super) current_group: Arc<Mutex<Option<TaskGroupId>>>,
+}
+pub(super) struct CallFrame {
+    /// Keeps the caller/callee allowance until this task group truly ends.
+    _inbound: Option<limits::InboundGuard>,
     state: crate::state::Transaction,
     caller: String,
     who: call::Who,
     identity: String,
-    stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
     outbox: Vec<crate::bus::Emission>,
     outbox_bytes: usize,
     manages: Vec<crate::manage::Effect>,
+    timer_effects: Vec<crate::agent::Effect>,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
-    interrupt: Arc<crate::CallInterrupt>,
+    pub(super) cancel: Arc<crate::CallInterrupt>,
+    pub(super) refusal: Arc<Refusal>,
+}
+impl CallFrame {
+    pub(super) fn ensure_active(&self) -> Result<(), CallError> {
+        if self.cancel.load() {
+            return Err(CallError::new(CallCode::Cancelled, "call was cancelled"));
+        }
+        let catalog = self
+            .invocation
+            .chain
+            .host
+            .catalog
+            .lock()
+            .expect("catalog lock poisoned");
+        self.invocation.fence_catalog(&catalog)
+    }
+}
+pub(super) struct Refusal {
+    signal: tokio::sync::watch::Sender<Option<CallError>>,
+    cancel: Arc<crate::CallInterrupt>,
+}
+impl Refusal {
+    pub(super) fn new(cancel: Arc<crate::CallInterrupt>) -> Arc<Self> {
+        let (signal, _) = tokio::sync::watch::channel(None);
+        Arc::new(Self { signal, cancel })
+    }
+    pub(super) fn reject(&self, error: CallError) {
+        self.signal.send_modify(|current| {
+            if current.is_none() {
+                *current = Some(error);
+            }
+        });
+        self.cancel.stop();
+    }
+    pub(super) fn current(&self) -> Option<CallError> {
+        self.signal.borrow().clone()
+    }
+    pub(super) async fn wait(&self) -> CallError {
+        let mut signal = self.signal.subscribe();
+        loop {
+            if let Some(error) = signal.borrow().clone() {
+                return error;
+            }
+            if signal.changed().await.is_err() {
+                return CallError::internal("refusal channel closed");
+            }
+        }
+    }
+}
+impl Ctx {
+    pub(super) fn frame(&self) -> &CallFrame {
+        let current = *self.current_group.lock().expect("task group lock poisoned");
+        match current {
+            Some(id) => self.groups.get(&id).expect("missing task-group call frame"),
+            None => self.legacy.as_ref().expect("no active call frame"),
+        }
+    }
+    pub(super) fn frame_mut(&mut self) -> &mut CallFrame {
+        let current = *self.current_group.lock().expect("task group lock poisoned");
+        match current {
+            Some(id) => self
+                .groups
+                .get_mut(&id)
+                .expect("missing task-group call frame"),
+            None => self.legacy.as_mut().expect("no active call frame"),
+        }
+    }
 }
 #[derive(Clone, Debug)]
 struct Function {
@@ -43,6 +123,9 @@ pub(crate) struct Compiled {
     pre: InstancePre<Ctx>,
     functions: BTreeMap<String, Function>,
     host_exports: Vec<String>,
+    /// A3 guests run in one concurrent instance; p2/0.1.0 guests keep their
+    /// per-call store until the clean-break release.
+    async_model: bool,
 }
 impl std::fmt::Debug for Compiled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -56,11 +139,105 @@ pub(crate) fn engine() -> Result<Engine, HostError> {
     config
         .epoch_interruption(true)
         .wasm_component_model(true)
-        .wasm_component_model_async(false)
+        .wasm_component_model_async(true)
+        .concurrency_support(true)
         // ResourceLimiter does not cover shared linear memories.
         .wasm_threads(false)
         .max_wasm_stack(1 << 20);
     Engine::new(&config).map_err(|e| HostError::Internal(e.to_string()))
+}
+const REFUSAL_CASES: [&str; 16] = [
+    "bad-request",
+    "no-mod",
+    "no-function",
+    "disabled",
+    "not-granted",
+    "conflict",
+    "cancelled",
+    "trap",
+    "internal",
+    "limit-memory",
+    "limit-handles",
+    "limit-inbound",
+    "limit-depth",
+    "limit-state-size",
+    "limit-state-quota",
+    "limit-call-buffer",
+];
+
+fn has_refusal_code(ty: &Type) -> bool {
+    matches!(ty, Type::Enum(cases) if cases.names().eq(REFUSAL_CASES))
+}
+
+/// Dynamic linker callbacks accept the component's declared result type.
+/// Reject a local 0.2.0 WIT copy that cannot encode every host refusal before
+/// any call reaches a callback. The 0.1.0 ABI is unaffected.
+fn check_refusal_shapes(engine: &Engine, component: &Component) -> Result<(), String> {
+    for (interface_name, import) in component.component_type().imports(engine) {
+        if !interface_name.starts_with("watane:host/")
+            || !interface_name.ends_with("@0.2.0")
+            || interface_name == "watane:host/refusal@0.2.0"
+        {
+            continue;
+        }
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(format!("{interface_name} is not an interface"));
+        };
+        for (function_name, export) in instance.exports(engine) {
+            let ComponentItem::ComponentFunc(function) = export.ty else {
+                continue;
+            };
+            if interface_name == "watane:host/caller@0.2.0"
+                && matches!(function_name, "cancelled" | "on-cancel")
+            {
+                continue;
+            }
+            let mut results = function.results();
+            let Some(Type::Result(result)) = results.next() else {
+                return Err(format!(
+                    "{interface_name}.{function_name} lacks a refusal result"
+                ));
+            };
+            if results.next().is_some() {
+                return Err(format!(
+                    "{interface_name}.{function_name} has extra results"
+                ));
+            }
+            let Some(error_ty) = result.err() else {
+                return Err(format!(
+                    "{interface_name}.{function_name} lacks a refusal error"
+                ));
+            };
+            let direct = matches!(
+                (interface_name, function_name),
+                ("watane:host/caller@0.2.0", _)
+                    | ("watane:host/env@0.2.0", _)
+                    | ("watane:host/host-info@0.2.0", _)
+                    | ("watane:host/timers@0.2.0", "cancel" | "firing-origin")
+                    | ("watane:host/manage@0.2.0", "mods" | "request")
+            );
+            let case_name = if interface_name == "watane:host/identity-sign@0.2.0" {
+                "host-refused"
+            } else {
+                "refused"
+            };
+            let matches = if direct {
+                has_refusal_code(&error_ty)
+            } else if let Type::Variant(variant) = error_ty {
+                variant.cases().any(|case| {
+                    case.name == case_name && case.ty.as_ref().is_some_and(has_refusal_code)
+                })
+            } else {
+                false
+            };
+            if !matches {
+                return Err(format!(
+                    "{interface_name}.{function_name} has a noncanonical refusal error"
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>, HostError> {
     let invalid = |reason: String| HostError::InvalidMod {
@@ -71,14 +248,8 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     let Some(path) = m.logic() else {
         return Ok(None);
     };
-    let component = Component::from_file(engine, path).map_err(|e| {
-        let detail = format!("{e:#}");
-        if detail.contains("component model async feature") {
-            invalid(format!("component-model async is not supported: {detail}"))
-        } else {
-            invalid(detail)
-        }
-    })?;
+    let component = Component::from_file(engine, path).map_err(|e| invalid(format!("{e:#}")))?;
+    check_refusal_shapes(engine, &component).map_err(invalid)?;
     let ty = component.component_type();
     // Independently check the compiled names at the host's security boundary.
     for (name, item) in ty.imports(engine) {
@@ -94,20 +265,56 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     && n.version().major == 0
                     && n.version().minor == 2
             });
+        // The wasm32-wasip3 fixture built with wit-bindgen/async-spawn imports
+        // these fourteen base interfaces. Keep this explicit at the host's
+        // independent security boundary (pkg TECHNICAL 4.5).
+        let p3_base = matches!(
+            name,
+            "wasi:cli/environment@0.3.0"
+                | "wasi:cli/exit@0.3.0"
+                | "wasi:cli/stderr@0.3.0"
+                | "wasi:cli/stdin@0.3.0"
+                | "wasi:cli/stdout@0.3.0"
+                | "wasi:cli/terminal-input@0.3.0"
+                | "wasi:cli/terminal-output@0.3.0"
+                | "wasi:cli/terminal-stderr@0.3.0"
+                | "wasi:cli/terminal-stdin@0.3.0"
+                | "wasi:cli/terminal-stdout@0.3.0"
+                | "wasi:cli/types@0.3.0"
+                | "wasi:clocks/monotonic-clock@0.3.0"
+                | "wasi:clocks/system-clock@0.3.0"
+                | "wasi:clocks/types@0.3.0"
+        );
         let allowed = base
+            || p3_base
             || name == "watane:host/caller@0.1.0"
-            || (name == "watane:host/followed-keys@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
-            || (name == "watane:host/followed-read@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::FollowedRead))
-            || (name == "watane:host/env@0.1.0"
+            || name == "watane:host/caller@0.2.0"
+            || (name == "watane:host/refusal@0.2.0"
+                && matches!(&item.ty, ComponentItem::ComponentInstance(instance) if instance.exports(engine).all(|(_, export)| !matches!(export.ty, ComponentItem::ComponentFunc(_)))))
+            || (name == "watane:host/timers@0.2.0")
+            || (name == "watane:host/host-info@0.2.0")
+            || (name == "watane:host/manage@0.2.0" && m.world().manage)
+            || (name == "watane:host/state@0.2.0" && m.world().storage)
+            || (matches!(
+                name,
+                "watane:host/followed-keys@0.1.0" | "watane:host/followed-keys@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::FollowedKeys))
+            || (matches!(
+                name,
+                "watane:host/followed-read@0.1.0" | "watane:host/followed-read@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::FollowedRead))
+            || (matches!(name, "watane:host/env@0.1.0" | "watane:host/env@0.2.0")
                 && m.grants()
                     .iter()
                     .any(|g| matches!(g, watane_pkg::Grant::Env { .. })))
-            || (name == "watane:host/picked-folder@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::PickedFolder))
-            || (name == "watane:host/identity-sign@0.1.0"
-                && m.grants().contains(&watane_pkg::Grant::IdentitySign))
+            || (matches!(
+                name,
+                "watane:host/picked-folder@0.1.0" | "watane:host/picked-folder@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::PickedFolder))
+            || (matches!(
+                name,
+                "watane:host/identity-sign@0.1.0" | "watane:host/identity-sign@0.2.0"
+            ) && m.grants().contains(&watane_pkg::Grant::IdentitySign))
             || (linker::AGENT_IMPORTS.contains(&name)
                 && (name != "watane:host/agent-access@0.1.0" || m.slug().as_str() == "agent")
                 && (name != "watane:host/claude-code@0.1.0"
@@ -185,7 +392,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         for (name, item) in instance.exports(engine) {
             if let ComponentItem::ComponentFunc(ty) = item.ty
                 && ty.params().all(|(_, t)| json::callable(&t))
-                && ty.results().all(|t| json::callable(&t))
+                && ty.results().all(|t| json::page_result(&t))
             {
                 functions.insert(
                     if m.world().subscriptions.contains(interface) {
@@ -237,6 +444,39 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         .iter()
         .map(ToString::to_string)
         .collect();
+    let async_model = ty.imports(engine).any(|(name, _)| {
+        name.starts_with("wasi:") && name.ends_with("@0.3.0")
+            || name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+    }) || functions.values().any(|f| f.ty.async_());
+    if async_model && !m.world().events.is_empty() {
+        return Err(invalid(
+            "0.2.0 async mod-owned event or collect outlets have no refusal result".into(),
+        ));
+    }
+    if async_model && !m.world().calls.is_empty() {
+        if let Some((name, _)) = functions.iter().find(|(_, function)| !function.ty.async_()) {
+            return Err(invalid(format!(
+                "0.2.0 nested-call importer has synchronous callable export {name}"
+            )));
+        }
+        for interface in &m.world().calls {
+            let Some(item) = ty.get_import(engine, &interface.to_string()) else {
+                return Err(invalid(format!("missing nested-call import {interface}")));
+            };
+            let ComponentItem::ComponentInstance(instance) = item.ty else {
+                return Err(invalid(format!(
+                    "nested-call import {interface} is not an interface"
+                )));
+            };
+            if instance.exports(engine).any(|(_, item)| {
+                matches!(item.ty, ComponentItem::ComponentFunc(ref function) if !function.async_())
+            }) {
+                return Err(invalid(format!(
+                    "0.2.0 nested-call import {interface} has a synchronous function"
+                )));
+            }
+        }
+    }
     let pre = linker::linker(engine, &component, m)
         .and_then(|l| l.instantiate_pre(&component))
         .map_err(|e| invalid(format!("{e:#}")))?;
@@ -244,9 +484,14 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         pre,
         functions,
         host_exports,
+        async_model,
     })))
 }
 impl Compiled {
+    pub(crate) fn async_model(&self) -> bool {
+        self.async_model
+    }
+
     pub(crate) fn host_exports(&self) -> &[String] {
         &self.host_exports
     }
@@ -300,7 +545,11 @@ impl Compiled {
     pub(crate) fn functions(&self) -> Vec<crate::FunctionInfo> {
         self.functions
             .values()
-            .filter(|f| !f.subscription && !f.host_only)
+            .filter(|f| {
+                !f.subscription
+                    && !f.host_only
+                    && f.ty.results().all(|t| !json::has_stream_result(&t))
+            })
             .map(|f| crate::FunctionInfo {
                 interface: f.interface.parse().expect("pkg checked interface"),
                 name: f.name.clone(),
@@ -322,21 +571,75 @@ impl Compiled {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn component_model_async_is_refused_at_load() {
+    fn s443_host_f_7_first_refusal_code_survives_later_concurrent_failures() {
+        use std::sync::{Arc, Barrier};
+        let refusal = super::Refusal::new(Arc::new(crate::CallInterrupt::new()));
+        refusal.reject(crate::CallError::limit(
+            crate::Limit::StateSize,
+            "first refusal",
+        ));
+        let barrier = Arc::new(Barrier::new(17));
+        std::thread::scope(|scope| {
+            for _ in 0..16 {
+                let refusal = Arc::clone(&refusal);
+                let barrier = Arc::clone(&barrier);
+                scope.spawn(move || {
+                    barrier.wait();
+                    refusal.reject(crate::CallError::new(
+                        crate::CallCode::Cancelled,
+                        "later refusal",
+                    ));
+                });
+            }
+            barrier.wait();
+        });
+        assert_eq!(
+            refusal.current().expect("first refusal retained").code,
+            crate::CallCode::Limit(crate::Limit::StateSize),
+        );
+    }
+
+    #[test]
+    fn s443_host_f_6_component_model_async_is_enabled_at_load() {
         let engine = super::engine().unwrap();
         for source in [
             "(component (type (future u8)))",
             "(component (type (stream u8)))",
-            "(component (type $ft (func async)) (import \"f\" (func $f (type $ft))) (export \"f\" (func $f)))",
         ] {
-            let error = wasmtime::component::Component::new(&engine, source)
-                .expect_err("async component must be refused");
-            let message = format!("{error:#}");
-            assert!(
-                message.contains("component model async feature"),
-                "{message}"
-            );
+            wasmtime::component::Component::new(&engine, source)
+                .expect("async component type must compile");
         }
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mods/async-page/logic.wasm");
+        wasmtime::component::Component::new(&engine, std::fs::read(fixture).unwrap())
+            .expect("real async-export fixture must compile");
+    }
+
+    #[test]
+    fn s443_host_f_62_async_page_function_metadata_renders_future_without_panic() {
+        use wasmtime::component::types::ComponentItem;
+        let engine = super::engine().unwrap();
+        let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/mods/async-page/logic.wasm");
+        let component =
+            wasmtime::component::Component::new(&engine, std::fs::read(fixture).unwrap()).unwrap();
+        let component_type = component.component_type();
+        let item = component_type
+            .get_export(&engine, "mods:async-page/api@0.1.0")
+            .unwrap();
+        let ComponentItem::ComponentInstance(instance) = item.ty else {
+            panic!("page export is an instance")
+        };
+        let future = instance
+            .exports(&engine)
+            .find(|(name, _)| *name == "future-hold")
+            .unwrap()
+            .1;
+        let ComponentItem::ComponentFunc(func) = future.ty else {
+            panic!("future-hold is a function")
+        };
+        let result = func.results().next().unwrap();
+        assert_eq!(super::json::type_text(&result), "future<list<u8>>");
     }
 
     #[test]

@@ -1,0 +1,826 @@
+//! One long-lived component instance and task-group context per mod (TECHNICAL 6.5, 6.6).
+
+use super::{CallFrame, Compiled, Function, limits, linker};
+use crate::{CallCode, CallError, CallInterrupt};
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use wasmtime::Engine;
+use wasmtime::component::{
+    Destination, FutureConsumer, FutureProducer, FutureReader, Instance, Source, StreamConsumer,
+    StreamProducer, StreamReader, StreamResult, TaskGroupHook, TaskGroupId, Val,
+};
+
+/// Commit policy lives with the call algorithm (including timer effects).
+pub(super) type Commit = fn(&mut CallFrame) -> Result<bool, CallError>;
+
+/// A dropped nested-call future is observable here even though Wasmtime does
+/// not cancel its guest task when the host future is dropped.
+struct CancelOnDrop(Option<Arc<CallInterrupt>>);
+impl Drop for CancelOnDrop {
+    fn drop(&mut self) {
+        if let Some(signal) = self.0.take() {
+            signal.stop();
+        }
+    }
+}
+
+/// A returned value is passed on only after its task's writes have committed.
+pub(super) struct AsyncReturn {
+    pub values: Vec<Val>,
+}
+
+/// A producer waits while this one-item pipe is full. Closing the receiver
+/// makes its next write return Dropped inside Wasmtime.
+pub(super) struct ByteStream {
+    pub receiver: tokio::sync::mpsc::Receiver<Vec<u8>>,
+}
+impl ByteStream {
+    pub fn close(&mut self) {
+        self.receiver.close();
+    }
+
+    /// The other mod owns this new reader in its own store. The bounded
+    /// receiver keeps backpressure all the way back to the original producer.
+    pub fn into_reader(
+        self,
+        store: impl wasmtime::AsContextMut<Data = super::Ctx>,
+        cancel: Arc<CallInterrupt>,
+        budget: limits::PipeBudget,
+    ) -> wasmtime::Result<StreamReader<Vec<u8>>> {
+        let signal = Arc::clone(&cancel);
+        StreamReader::new(
+            store,
+            ByteProducer {
+                receiver: self.receiver,
+                cancel,
+                cancelled: Box::pin(async move { signal.cancelled().await }),
+                budget,
+                item_charge: None,
+                pending_item: None,
+            },
+        )
+    }
+}
+
+pub(super) struct ByteFuture {
+    pub receiver: tokio::sync::oneshot::Receiver<Vec<u8>>,
+}
+impl ByteFuture {
+    pub fn into_reader(
+        self,
+        store: impl wasmtime::AsContextMut<Data = super::Ctx>,
+        cancel: Arc<CallInterrupt>,
+        budget: limits::PipeBudget,
+    ) -> wasmtime::Result<FutureReader<Vec<u8>>> {
+        let signal = Arc::clone(&cancel);
+        FutureReader::new(
+            store,
+            ByteFutureProducer {
+                receiver: self.receiver,
+                cancel,
+                cancelled: Box::pin(async move { signal.cancelled().await }),
+                budget,
+                pending_item: None,
+            },
+        )
+    }
+}
+
+/// A future pipe reports cancellation through Wasmtime's `finish` poll.
+/// Returning an error from a `FutureReader::new` future poisons the entire
+/// instance, while returning a fabricated byte value would acknowledge a
+/// closed page handle. Keep the producer pending until the reader closes.
+struct ByteFutureProducer {
+    receiver: tokio::sync::oneshot::Receiver<Vec<u8>>,
+    cancel: Arc<CallInterrupt>,
+    cancelled: Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    budget: limits::PipeBudget,
+    pending_item: Option<Vec<u8>>,
+}
+impl Drop for ByteFutureProducer {
+    fn drop(&mut self) {
+        self.cancel.stop();
+    }
+}
+impl FutureProducer<super::Ctx> for ByteFutureProducer {
+    type Item = Vec<u8>;
+
+    fn poll_produce(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: wasmtime::StoreContextMut<'_, super::Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        let this = self.get_mut();
+        if finish {
+            return Poll::Ready(Ok(None));
+        }
+        if this.cancel.load() || this.cancelled.as_mut().poll(cx).is_ready() {
+            return Poll::Pending;
+        }
+        let value = if let Some(value) = this.pending_item.take() {
+            value
+        } else {
+            match Pin::new(&mut this.receiver).poll(cx) {
+                Poll::Ready(Ok(value)) => value,
+                Poll::Ready(Err(_)) => {
+                    this.cancel.stop();
+                    return Poll::Pending;
+                }
+                Poll::Pending => return Poll::Pending,
+            }
+        };
+        match this.budget.poll_deliver(value.len(), cx.waker(), || {}) {
+            Ok(Some(_charge)) => Poll::Ready(Ok(Some(value))),
+            Ok(None) => {
+                this.pending_item = Some(value);
+                Poll::Pending
+            }
+            Err(_) => {
+                this.cancel.stop();
+                Poll::Pending
+            }
+        }
+    }
+}
+
+struct ByteProducer {
+    receiver: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    cancel: Arc<CallInterrupt>,
+    cancelled: Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    budget: limits::PipeBudget,
+    item_charge: Option<limits::InboundGuard>,
+    pending_item: Option<Vec<u8>>,
+}
+impl Drop for ByteProducer {
+    fn drop(&mut self) {
+        self.cancel.stop();
+    }
+}
+impl StreamProducer<super::Ctx> for ByteProducer {
+    type Item = Vec<u8>;
+    type Buffer = Option<Vec<u8>>;
+
+    fn poll_produce(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: wasmtime::StoreContextMut<'_, super::Ctx>,
+        mut destination: Destination<'_, Vec<u8>, Option<Vec<u8>>>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        let this = self.get_mut();
+        if this.cancel.load() || this.cancelled.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        this.item_charge.take();
+        let next = if let Some(item) = this.pending_item.take() {
+            Poll::Ready(Some(item))
+        } else {
+            this.receiver.poll_recv(cx)
+        };
+        match next {
+            Poll::Ready(Some(item)) => {
+                let bytes = item.len();
+                let mut item = Some(item);
+                match this
+                    .budget
+                    .poll_deliver(bytes, cx.waker(), || destination.set_buffer(item.take()))
+                {
+                    Ok(Some(charge)) => this.item_charge = Some(charge),
+                    Ok(None) => {
+                        this.pending_item = item;
+                        return Poll::Pending;
+                    }
+                    Err(_) => {
+                        this.cancel.stop();
+                        return Poll::Ready(Ok(StreamResult::Cancelled));
+                    }
+                }
+                Poll::Ready(Ok(StreamResult::Completed))
+            }
+            Poll::Ready(None) => Poll::Ready(Ok(StreamResult::Dropped)),
+            Poll::Pending if finish => Poll::Ready(Ok(StreamResult::Cancelled)),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+enum Command {
+    Call {
+        function: Function,
+        params: Vec<Val>,
+        frame: Box<CallFrame>,
+        commit: Commit,
+        reply: tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>,
+    },
+    Stream {
+        value: Val,
+        reply: tokio::sync::oneshot::Sender<Result<ByteStream, CallError>>,
+    },
+    Future {
+        value: Val,
+        reply: tokio::sync::oneshot::Sender<Result<ByteFuture, CallError>>,
+    },
+    Close {
+        value: Val,
+        reply: tokio::sync::oneshot::Sender<Result<(), CallError>>,
+    },
+    Stop,
+}
+
+/// The actor's sender is removed at disable, update, removal, or a failed actor.
+/// Only one actor is created per installed identity at a time.
+#[derive(Debug, Default)]
+pub(crate) struct AsyncInstances {
+    actors: Mutex<HashMap<String, tokio::sync::mpsc::UnboundedSender<Command>>>,
+}
+
+impl AsyncInstances {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the first call starts a mod's actor"
+    )]
+    pub(super) fn invoke(
+        &self,
+        engine: Engine,
+        compiled: Arc<Compiled>,
+        limits: limits::Limits,
+        identity: String,
+        interrupt: Arc<CallInterrupt>,
+        function: Function,
+        params: Vec<Val>,
+        frame: CallFrame,
+        commit: Commit,
+    ) -> Result<AsyncReturn, CallError> {
+        Self::answer_blocking(self.enqueue_call(
+            engine, compiled, limits, identity, interrupt, function, params, frame, commit,
+        )?)
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the first call starts a mod's actor"
+    )]
+    #[allow(
+        dead_code,
+        reason = "the nonblocking actor entry is used by later async host imports"
+    )]
+    pub(super) async fn invoke_async(
+        &self,
+        engine: Engine,
+        compiled: Arc<Compiled>,
+        limits: limits::Limits,
+        identity: String,
+        interrupt: Arc<CallInterrupt>,
+        function: Function,
+        params: Vec<Val>,
+        frame: CallFrame,
+        commit: Commit,
+    ) -> Result<AsyncReturn, CallError> {
+        let mut on_drop = CancelOnDrop(Some(Arc::clone(&frame.cancel)));
+        let result = self
+            .enqueue_call(
+                engine, compiled, limits, identity, interrupt, function, params, frame, commit,
+            )?
+            .await
+            .map_err(|_| Self::ended())?;
+        // A returned async export may keep work in its task group. Its caller
+        // got a result, so the cancellation signal must remain unset.
+        drop(on_drop.0.take());
+        result
+    }
+
+    fn answer_blocking(
+        receiver: tokio::sync::oneshot::Receiver<Result<AsyncReturn, CallError>>,
+    ) -> Result<AsyncReturn, CallError> {
+        receiver.blocking_recv().map_err(|_| Self::ended())?
+    }
+
+    fn ended() -> CallError {
+        CallError::new(
+            CallCode::Trap,
+            "the mod instance ended before its call returned",
+        )
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the first call starts a mod's actor"
+    )]
+    fn enqueue_call(
+        &self,
+        engine: Engine,
+        compiled: Arc<Compiled>,
+        limits: limits::Limits,
+        identity: String,
+        interrupt: Arc<CallInterrupt>,
+        function: Function,
+        params: Vec<Val>,
+        frame: CallFrame,
+        commit: Commit,
+    ) -> Result<tokio::sync::oneshot::Receiver<Result<AsyncReturn, CallError>>, CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        let mut command = Command::Call {
+            function,
+            params,
+            frame: Box::new(frame),
+            commit,
+            reply,
+        };
+        for _ in 0..2 {
+            let mut actors = self.actors.lock().expect("async actor map lock poisoned");
+            let sender = match actors.entry(identity.clone()) {
+                std::collections::hash_map::Entry::Occupied(entry) => entry.get().clone(),
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+                    let actor_engine = engine.clone();
+                    let actor_compiled = Arc::clone(&compiled);
+                    let actor_limits = limits.clone();
+                    let actor_interrupt = Arc::clone(&interrupt);
+                    std::thread::Builder::new()
+                        .name("watane-async-mod".into())
+                        .stack_size(16 << 20)
+                        .spawn(move || {
+                            drive(
+                                actor_engine,
+                                actor_compiled,
+                                actor_limits,
+                                actor_interrupt,
+                                receiver,
+                            )
+                        })
+                        .map_err(CallError::internal)?;
+                    entry.insert(sender.clone());
+                    sender
+                }
+            };
+            match sender.send(command) {
+                Ok(()) => {
+                    drop(actors);
+                    return Ok(result);
+                }
+                Err(error) => {
+                    // A poisoned actor can end just before a call arrives.
+                    actors.remove(&identity);
+                    command = error.0;
+                }
+            }
+        }
+        Err(CallError::new(
+            CallCode::Trap,
+            "the mod instance could not accept a new call",
+        ))
+    }
+
+    fn send_existing(&self, identity: &str, command: Command) -> Result<(), CallError> {
+        let sender = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .get(identity)
+            .cloned()
+            .ok_or_else(Self::ended)?;
+        sender.send(command).map_err(|_| Self::ended())
+    }
+
+    fn enqueue_stream(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<tokio::sync::oneshot::Receiver<Result<ByteStream, CallError>>, CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::Stream { value, reply })?;
+        Ok(result)
+    }
+
+    pub(super) fn take_byte_stream(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<ByteStream, CallError> {
+        self.enqueue_stream(identity, value)?
+            .blocking_recv()
+            .map_err(|_| Self::ended())?
+    }
+
+    pub(super) async fn take_byte_stream_async(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<ByteStream, CallError> {
+        self.enqueue_stream(identity, value)?
+            .await
+            .map_err(|_| Self::ended())?
+    }
+
+    fn enqueue_future(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<tokio::sync::oneshot::Receiver<Result<ByteFuture, CallError>>, CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::Future { value, reply })?;
+        Ok(result)
+    }
+
+    pub(super) fn take_byte_future(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<ByteFuture, CallError> {
+        self.enqueue_future(identity, value)?
+            .blocking_recv()
+            .map_err(|_| Self::ended())?
+    }
+
+    pub(super) async fn take_byte_future_async(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<ByteFuture, CallError> {
+        self.enqueue_future(identity, value)?
+            .await
+            .map_err(|_| Self::ended())?
+    }
+
+    /// Close an unpiped result handle. Once attached to a pipe, close the
+    /// ByteStream receiver instead; Wasmtime has transferred the read end.
+    pub(super) fn close_value(&self, identity: &str, value: Val) -> Result<(), CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::Close { value, reply })?;
+        result.blocking_recv().map_err(|_| Self::ended())?
+    }
+    pub(super) async fn close_value_async(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<(), CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::Close { value, reply })?;
+        result.await.map_err(|_| Self::ended())?
+    }
+
+    pub(crate) fn stop(&self, identity: &str) {
+        if let Some(actor) = self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .remove(identity)
+        {
+            let _ = actor.send(Command::Stop);
+        }
+    }
+}
+
+struct Hook {
+    current: Arc<Mutex<Option<TaskGroupId>>>,
+    finished: Arc<Mutex<Vec<TaskGroupId>>>,
+}
+impl TaskGroupHook for Hook {
+    fn handle_start(&mut self, _: TaskGroupId) -> wasmtime::Result<()> {
+        Ok(())
+    }
+    fn handle_enter(&mut self, id: TaskGroupId) -> wasmtime::Result<()> {
+        *self.current.lock().expect("task group lock poisoned") = Some(id);
+        Ok(())
+    }
+    fn handle_exit(&mut self, _: TaskGroupId) -> wasmtime::Result<()> {
+        *self.current.lock().expect("task group lock poisoned") = None;
+        Ok(())
+    }
+    fn handle_finish(&mut self, id: TaskGroupId) -> wasmtime::Result<()> {
+        self.finished
+            .lock()
+            .expect("task group lock poisoned")
+            .push(id);
+        Ok(())
+    }
+}
+
+fn drive(
+    engine: Engine,
+    compiled: Arc<Compiled>,
+    limits: limits::Limits,
+    interrupt: Arc<CallInterrupt>,
+    mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+) {
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    // A guest trap poisons its store. Drop it and every unfinished call, then
+    // instantiate a fresh one for the next command in this same actor.
+    while !interrupt.load() && !commands.is_closed() {
+        let mut store = linker::async_store(&engine, &limits, Arc::clone(&interrupt));
+        let finished = Arc::new(Mutex::new(Vec::new()));
+        store.task_group_hook(Hook {
+            current: Arc::clone(&store.data().current_group),
+            finished: Arc::clone(&finished),
+        });
+        let instance = match runtime.block_on(compiled.pre.instantiate_async(&mut store)) {
+            Ok(instance) => instance,
+            Err(_) => return,
+        };
+        let result = runtime.block_on(store.run_concurrent(async |accessor| {
+            let sync_gate = Arc::new(tokio::sync::Mutex::new(()));
+            while let Some(command) = commands.recv().await {
+                match command {
+                    Command::Stop => break,
+                    Command::Call {
+                        function,
+                        params,
+                        frame,
+                        commit,
+                        reply,
+                    } => {
+                        let gate = Arc::clone(&sync_gate);
+                        let finished = Arc::clone(&finished);
+                        accessor.spawn(async move |accessor| {
+                            // A sync export owns the instance from start through its commit.
+                            // Async exports can overlap it until their own commit point.
+                            let _sync = if function.ty.async_() {
+                                None
+                            } else {
+                                Some(gate.lock().await)
+                            };
+                            let outcome = call_one(
+                                accessor, instance, function, params, *frame, finished, commit,
+                            )
+                            .await;
+                            let trapped = outcome
+                                .as_ref()
+                                .err()
+                                .is_some_and(|e| e.code == CallCode::Trap);
+                            let trap_message = outcome.as_ref().err().map(|e| e.message.clone());
+                            let _ = reply.send(outcome);
+                            if trapped {
+                                return Err(wasmtime::Error::msg(
+                                    trap_message.unwrap_or_else(|| "guest trapped".into()),
+                                ));
+                            }
+                            Ok(())
+                        })?;
+                    }
+                    Command::Stream { value, reply } => {
+                        let outcome = accessor.with(|mut store| {
+                            let result = attach_stream(&mut store, value);
+                            result
+                                .map_err(|error| limits::classify(error, &store.data_mut().stderr))
+                        });
+                        let _ = reply.send(outcome);
+                    }
+                    Command::Future { value, reply } => {
+                        let outcome = accessor.with(|mut store| {
+                            let result = attach_future(&mut store, value);
+                            result
+                                .map_err(|error| limits::classify(error, &store.data_mut().stderr))
+                        });
+                        let _ = reply.send(outcome);
+                    }
+                    Command::Close { value, reply } => {
+                        let outcome = accessor.with(|mut store| {
+                            let result = match value {
+                                Val::Stream(mut stream) => stream.close(&mut store),
+                                Val::Future(mut future) => future.close(&mut store),
+                                _ => Err(wasmtime::Error::msg("not a future or stream")),
+                            };
+                            result
+                                .map_err(|error| limits::classify(error, &store.data_mut().stderr))
+                        });
+                        let _ = reply.send(outcome);
+                    }
+                }
+            }
+            Ok::<_, wasmtime::Error>(())
+        }));
+        match result {
+            Ok(Ok(())) => return, // Stop or sender closed.
+            Ok(Err(_)) | Err(_) => {
+                // Poisoned store: any in-flight call's reply sender is dropped with
+                // its task. Its receiver observes `trap`; the next command restarts.
+            }
+        }
+    }
+}
+
+async fn call_one(
+    accessor: &wasmtime::component::Accessor<super::Ctx>,
+    instance: Instance,
+    function: Function,
+    params: Vec<Val>,
+    frame: CallFrame,
+    finished: Arc<Mutex<Vec<TaskGroupId>>>,
+    commit: Commit,
+) -> Result<AsyncReturn, CallError> {
+    let mut results = vec![Val::Bool(false); function.ty.results().len()];
+    let func = accessor.with(|mut store| -> Result<_, CallError> {
+        // A finished task's frame is kept until the next call begins: its guest
+        // subtasks may outlive task.return and still need that same context.
+        for id in finished.lock().expect("task group lock poisoned").drain(..) {
+            store.data_mut().groups.remove(&id);
+        }
+        let (_, interface) = instance
+            .get_export(&mut store, None, &function.interface)
+            .ok_or_else(|| CallError::internal("compiled interface disappeared"))?;
+        let (_, export) = instance
+            .get_export(&mut store, Some(&interface), &function.name)
+            .ok_or_else(|| CallError::internal("compiled function disappeared"))?;
+        instance
+            .get_func(&mut store, export)
+            .ok_or_else(|| CallError::internal("compiled export is not a function"))
+    })?;
+    let call = accessor
+        .with(|mut store| func.start_call_concurrent(&mut store, &params, &mut results))
+        .map_err(|e| {
+            let stderr = accessor.with(|mut store| store.data_mut().stderr.clone());
+            limits::classify(e, &stderr)
+        })?;
+    let group = call.group();
+    let refusal = Arc::clone(&frame.refusal);
+    accessor.with(|mut store| {
+        store.data_mut().groups.insert(group, frame);
+    });
+    let outcome = tokio::select! {
+        outcome = func.finish_call_concurrent(accessor, call) => outcome,
+        error = refusal.wait() => {
+            accessor.with(|mut store| {
+                if let Some(frame) = store.data_mut().groups.get_mut(&group) {
+                    super::call::abort_refused_frame(frame);
+                }
+            });
+            return Err(error);
+        },
+    };
+    if let Some(error) = refusal.current() {
+        accessor.with(|mut store| {
+            if let Some(frame) = store.data_mut().groups.get_mut(&group) {
+                super::call::abort_refused_frame(frame);
+            }
+        });
+        return Err(error);
+    }
+    if let Err(error) = outcome {
+        let stderr = accessor.with(|mut store| store.data_mut().stderr.clone());
+        return Err(limits::classify(error, &stderr));
+    }
+    // The value remains in the actor until the commit succeeds. `task.return`
+    // does not imply the guest's later subtasks have finished, so the frame
+    // itself stays installed under the group for `state.commit` and cancellation.
+    accessor.with(|mut store| {
+        let frame = store
+            .data_mut()
+            .groups
+            .get_mut(&group)
+            .expect("call frame exists until its commit");
+        commit(frame)
+    })?;
+    Ok(AsyncReturn { values: results })
+}
+
+fn attach_stream(
+    store: &mut wasmtime::component::Access<'_, super::Ctx>,
+    value: Val,
+) -> wasmtime::Result<ByteStream> {
+    let Val::Stream(any) = value else {
+        return Err(wasmtime::Error::msg("result is not a stream"));
+    };
+    let (sender, receiver) = tokio::sync::mpsc::channel(1);
+    if let Ok(reader) = any.clone().try_into_stream_reader::<Vec<u8>>() {
+        reader.pipe(store, ByteSink::<Vec<u8>>::new(sender))?;
+    } else {
+        let reader = any.try_into_stream_reader::<u8>()?;
+        reader.pipe(store, ByteSink::<u8>::new(sender))?;
+    }
+    Ok(ByteStream { receiver })
+}
+
+fn attach_future(
+    store: &mut wasmtime::component::Access<'_, super::Ctx>,
+    value: Val,
+) -> wasmtime::Result<ByteFuture> {
+    let Val::Future(any) = value else {
+        return Err(wasmtime::Error::msg("result is not a future"));
+    };
+    let reader = any.try_into_future_reader::<Vec<u8>>()?;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    reader.pipe(store, ByteFutureSink(Some(sender)))?;
+    Ok(ByteFuture { receiver })
+}
+
+struct ByteFutureSink(Option<tokio::sync::oneshot::Sender<Vec<u8>>>);
+impl FutureConsumer<super::Ctx> for ByteFutureSink {
+    type Item = Vec<u8>;
+
+    fn poll_consume(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        mut store: wasmtime::StoreContextMut<'_, super::Ctx>,
+        mut source: Source<'_, Vec<u8>>,
+        _: bool,
+    ) -> Poll<wasmtime::Result<()>> {
+        // FutureReader::pipe consumes the reader, so the public `close` API is
+        // no longer available. Leave the source unread after page closure:
+        // Wasmtime's future-to-stream adapter then returns Cancelled to the
+        // producer instead of acknowledging a value nobody can receive.
+        let this = self.get_mut();
+        if this.0.as_ref().is_none_or(|sender| sender.is_closed()) {
+            this.0.take();
+            return Poll::Ready(Ok(()));
+        }
+        let mut item = None;
+        source.read(&mut store, &mut item)?;
+        if let (Some(value), Some(sender)) = (item, this.0.take()) {
+            let _ = sender.send(value);
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+
+trait ByteItems: wasmtime::component::Lift + Send + Sync + Unpin + 'static {
+    const CAPACITY: usize;
+    fn into_bytes(items: Vec<Self>) -> Vec<u8>;
+}
+impl ByteItems for Vec<u8> {
+    const CAPACITY: usize = 1;
+    fn into_bytes(items: Vec<Self>) -> Vec<u8> {
+        items.into_iter().next().expect("one list item was read")
+    }
+}
+impl ByteItems for u8 {
+    const CAPACITY: usize = 64 << 10;
+    fn into_bytes(items: Vec<Self>) -> Vec<u8> {
+        items
+    }
+}
+
+type Reservation = Pin<
+    Box<
+        dyn Future<
+                Output = Result<
+                    tokio::sync::mpsc::OwnedPermit<Vec<u8>>,
+                    tokio::sync::mpsc::error::SendError<()>,
+                >,
+            > + Send,
+    >,
+>;
+
+struct ByteSink<T> {
+    sender: tokio::sync::mpsc::Sender<Vec<u8>>,
+    reservation: Option<Reservation>,
+    _item: std::marker::PhantomData<T>,
+}
+impl<T> ByteSink<T> {
+    fn new(sender: tokio::sync::mpsc::Sender<Vec<u8>>) -> Self {
+        Self {
+            sender,
+            reservation: None,
+            _item: std::marker::PhantomData,
+        }
+    }
+}
+
+impl<T: ByteItems> StreamConsumer<super::Ctx> for ByteSink<T> {
+    type Item = T;
+
+    fn poll_consume(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        mut store: wasmtime::StoreContextMut<'_, super::Ctx>,
+        mut source: Source<'_, T>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        let this = self.get_mut();
+        if this.sender.is_closed() {
+            return Poll::Ready(Ok(StreamResult::Dropped));
+        }
+        if finish {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        let reserve = this
+            .reservation
+            .get_or_insert_with(|| Box::pin(this.sender.clone().reserve_owned()));
+        let permit = match reserve.as_mut().poll(cx) {
+            Poll::Ready(Ok(permit)) => permit,
+            Poll::Ready(Err(_)) => return Poll::Ready(Ok(StreamResult::Dropped)),
+            Poll::Pending => return Poll::Pending,
+        };
+        this.reservation = None;
+        let mut items = Vec::with_capacity(T::CAPACITY);
+        source.read(&mut store, &mut items)?;
+        if items.is_empty() {
+            // The producer has no item in this poll. Capacity is available for
+            // its next write; dropping the permit frees the reservation.
+            return Poll::Ready(Ok(StreamResult::Completed));
+        }
+        permit.send(T::into_bytes(items));
+        Poll::Ready(Ok(StreamResult::Completed))
+    }
+}

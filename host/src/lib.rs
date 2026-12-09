@@ -92,6 +92,21 @@ pub struct Host {
     limits: Limits,
     state: state::State,
     call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
+    /// One component-model async actor and store per enabled 0.2.0 mod.
+    async_instances: runtime::async_instance::AsyncInstances,
+    inbound: Arc<runtime::limits::InboundMeter>,
+    /// Connection-owned component-model results. A channel close cancels them.
+    page_handles: Mutex<
+        std::collections::HashMap<String, std::collections::HashMap<String, Arc<CallInterrupt>>>,
+    >,
+    /// Active byte pipes keyed by the consumer's Call link for withdrawal fences.
+    async_pipes: Mutex<
+        Vec<(
+            LocalName,
+            watane_pkg::InterfaceName,
+            std::sync::Weak<CallInterrupt>,
+        )>,
+    >,
     /// One interruption flag per installed identity. A disable leaves the old flag set;
     /// re-enable starts with a new flag so an old call cannot resume.
     call_interrupts: Mutex<std::collections::BTreeMap<String, Arc<CallInterrupt>>>,
@@ -150,6 +165,7 @@ pub struct Host {
 struct CallInterrupt {
     stopped: AtomicBool,
     signal: tokio::sync::watch::Sender<bool>,
+    children: Mutex<Vec<std::sync::Weak<CallInterrupt>>>,
 }
 impl CallInterrupt {
     fn new() -> Self {
@@ -157,14 +173,37 @@ impl CallInterrupt {
         Self {
             stopped: AtomicBool::new(false),
             signal,
+            children: Mutex::new(Vec::new()),
         }
     }
     fn load(&self) -> bool {
         self.stopped.load(Ordering::Acquire)
     }
     fn stop(&self) {
-        self.stopped.store(true, Ordering::Release);
+        if self.stopped.swap(true, Ordering::AcqRel) {
+            return;
+        }
         self.signal.send_replace(true);
+        let children: Vec<_> = self
+            .children
+            .lock()
+            .expect("call children lock poisoned")
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect();
+        for child in children {
+            child.stop();
+        }
+    }
+    fn add_child(&self, child: &Arc<CallInterrupt>) {
+        let mut children = self.children.lock().expect("call children lock poisoned");
+        if self.load() {
+            drop(children);
+            child.stop();
+        } else {
+            children.retain(|child| child.strong_count() > 0);
+            children.push(Arc::downgrade(child));
+        }
     }
     async fn cancelled(&self) {
         let mut signal = self.signal.subscribe();
@@ -376,6 +415,9 @@ impl Host {
             manage_serial: std::sync::atomic::AtomicUsize::new(0),
             fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
+            page_handles: Mutex::new(std::collections::HashMap::new()),
+            async_pipes: Mutex::new(Vec::new()),
+            inbound: Arc::default(),
             access: Mutex::new(std::collections::HashMap::new()),
             fake_access: Mutex::new(std::collections::HashMap::new()),
             timers: agent::timers::Timers::new(),
@@ -398,6 +440,7 @@ impl Host {
             bus: bus::PageBus::new(1024),
             state,
             call_locks: Mutex::new(std::collections::BTreeMap::new()),
+            async_instances: runtime::async_instance::AsyncInstances::new(),
             call_interrupts: Mutex::new(std::collections::BTreeMap::new()),
             chains: Mutex::new(Vec::new()),
             removes: Mutex::new(()),
@@ -745,10 +788,37 @@ impl Host {
         } else {
             vec![]
         };
-        let updated: Vec<String> = updates
-            .iter()
-            .filter_map(|l| self.get(l).map(|m| m.identity))
-            .collect();
+        let updated: Vec<(String, bool)> = {
+            let catalog = self.catalog.lock().expect("catalog lock poisoned");
+            updates
+                .iter()
+                .filter_map(|local| {
+                    let identity = catalog
+                        .mods
+                        .iter()
+                        .find(|m| &m.local == local)?
+                        .identity
+                        .clone();
+                    let async_model = catalog
+                        .components
+                        .get(local)
+                        .is_some_and(|component| component.async_model());
+                    Some((identity, async_model))
+                })
+                .collect()
+        };
+        // A persistent actor must never serve the next install with compiled code
+        // from the previous one, even when the mod identity stays the same.
+        let mut reset_updates = Vec::new();
+        for (identity, async_model) in &updated {
+            if *async_model {
+                self.interrupt_calls(identity);
+                reset_updates.push(ResetCallInterrupt {
+                    host: self,
+                    identity: identity.clone(),
+                });
+            }
+        }
         let installed = self
             .catalog
             .lock()
@@ -762,7 +832,7 @@ impl Host {
                     .insert(identity, Arc::new(CallInterrupt::new()));
             }
         }
-        for identity in updated {
+        for (identity, _) in updated {
             // An update of either side ends its streams (19.2, Ends).
             self.hub.end_mod(&identity);
         }
@@ -888,6 +958,7 @@ impl Host {
     }
     fn interrupt_calls(&self, identity: &str) {
         self.call_token(identity).stop();
+        self.async_instances.stop(identity);
         let lock = self
             .call_locks
             .lock()
@@ -928,6 +999,9 @@ impl Host {
             }
             Ok(())
         })?;
+        if !granted && let watane_pkg::Grant::Call { interface, .. } = grant {
+            self.fence_async_pipes(local, interface);
+        }
         self.catalog_written();
         Ok(())
     }

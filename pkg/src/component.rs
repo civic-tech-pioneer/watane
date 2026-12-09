@@ -2,10 +2,12 @@
 //! its world, after checking its size.
 
 use crate::folder::{invalid, read_file};
-use crate::{InterfaceName, Mod, ModError, Rule, Violation};
-use std::collections::BTreeSet;
+use crate::{Mod, ModError, Rule, Violation};
+use std::collections::{BTreeMap, BTreeSet};
 use wit_parser::decoding::{DecodedWasm, decode};
 use wit_parser::{Resolve, WorldItem, WorldKey};
+
+mod origin;
 
 const MAX_COMPONENT_BYTES: u64 = 67_108_864;
 const FILE: &str = "logic.wasm";
@@ -20,17 +22,35 @@ fn name(resolve: &Resolve, key: &WorldKey) -> String {
 }
 
 fn base_wasi(name: &str) -> bool {
-    let Ok(interface) = name.parse::<InterfaceName>() else {
-        return false;
+    crate::world::base_wasi(name)
+}
+
+fn actual_functions(
+    resolve: &Resolve,
+    world: wit_parser::WorldId,
+    import: bool,
+) -> BTreeMap<String, BTreeMap<String, bool>> {
+    let items = if import {
+        &resolve.worlds[world].imports
+    } else {
+        &resolve.worlds[world].exports
     };
-    let version = interface.version();
-    interface.namespace() == "wasi"
-        && matches!(
-            interface.package(),
-            "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets"
-        )
-        && version.major == 0
-        && version.minor == 2
+    items
+        .iter()
+        .filter_map(|(key, item)| {
+            let WorldItem::Interface { id, .. } = item else {
+                return None;
+            };
+            Some((
+                name(resolve, key),
+                resolve.interfaces[*id]
+                    .functions
+                    .iter()
+                    .map(|(name, f)| (name.clone(), f.kind.is_async()))
+                    .collect(),
+            ))
+        })
+        .collect()
 }
 
 impl Mod {
@@ -67,9 +87,115 @@ impl Mod {
                 "logic.wasm is not a WebAssembly component",
             ));
         };
+        let actual_import_functions = actual_functions(&resolve, world, true);
+        let actual_export_functions = actual_functions(&resolve, world, false);
         let declared = self.component_imports()?;
         let world = &resolve.worlds[world];
         let mut violations = Vec::new();
+        let contract = self.component_contract();
+        let async_model = contract.async_model
+            || actual_import_functions
+                .keys()
+                .chain(actual_export_functions.keys())
+                .any(|name| {
+                    name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+                        || name.starts_with("wasi:") && name.ends_with("@0.3.0")
+                })
+            || actual_export_functions
+                .values()
+                .chain(actual_import_functions.values())
+                .any(|functions| functions.values().any(|is_async| *is_async));
+        if async_model {
+            for outlet in &contract.world.events {
+                violations.push(Violation {
+                    rule: Rule::Component,
+                    file: FILE.into(),
+                    message: format!(
+                        "logic.wasm uses the async model with outlet `{outlet}`, which cannot return a refusal"
+                    ),
+                });
+            }
+            for (direction, expected, actual) in [
+                (
+                    "import",
+                    &contract.import_functions,
+                    &actual_import_functions,
+                ),
+                (
+                    "export",
+                    &contract.export_functions,
+                    &actual_export_functions,
+                ),
+            ] {
+                for (interface, actual_functions) in actual {
+                    let Some(expected_functions) = expected.get(interface) else {
+                        continue;
+                    };
+                    for (function, actual_async) in actual_functions {
+                        match expected_functions.get(function) {
+                            Some(expected_async) if actual_async == expected_async => {}
+                            Some(_) => violations.push(Violation {
+                                rule: Rule::Component,
+                                file: FILE.into(),
+                                message: format!(
+                                    "logic.wasm {direction} `{interface}.{function}` has a different async ABI from wit/world.wit"
+                                ),
+                            }),
+                            None => violations.push(Violation {
+                                rule: Rule::Component,
+                                file: FILE.into(),
+                                message: format!(
+                                    "logic.wasm {direction}s `{interface}.{function}`, which wit/world.wit does not declare"
+                                ),
+                            }),
+                        }
+                    }
+                    if direction == "export" {
+                        for function in expected_functions.keys() {
+                            if !actual_functions.contains_key(function) {
+                                violations.push(Violation {
+                                    rule: Rule::Component,
+                                    file: FILE.into(),
+                                    message: format!(
+                                        "logic.wasm does not export `{interface}.{function}`, which wit/world.wit declares"
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            if contract.nested_calls {
+                for call in &contract.world.calls {
+                    if let Some(functions) = actual_import_functions.get(&call.to_string()) {
+                        for (function, is_async) in functions {
+                            if !is_async {
+                                violations.push(Violation {
+                                    rule: Rule::Component,
+                                    file: FILE.into(),
+                                    message: format!(
+                                        "logic.wasm nested call `{call}.{function}` must be async"
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+                for (interface, functions) in &actual_export_functions {
+                    for (function, is_async) in functions {
+                        if !is_async {
+                            violations.push(Violation {
+                                rule: Rule::Component,
+                                file: FILE.into(),
+                                message: format!(
+                                    "logic.wasm nested-call caller entry `{interface}.{function}` must be async"
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
         for (key, item) in &world.imports {
             let name = name(&resolve, key);
             if !matches!(
@@ -90,6 +216,18 @@ impl Mod {
             .exports
             .keys()
             .map(|key| name(&resolve, key))
+            .collect();
+        let callable: BTreeSet<_> = world
+            .exports
+            .iter()
+            .filter_map(|(key, item)| match item {
+                WorldItem::Interface { id, .. }
+                    if !resolve.interfaces[*id].functions.is_empty() =>
+                {
+                    Some(name(&resolve, key))
+                }
+                _ => None,
+            })
             .collect();
         let expected: BTreeSet<_> = self
             .world()
@@ -115,6 +253,13 @@ impl Mod {
                 message: format!(
                     "logic.wasm exports `{name}`, which wit/world.wit does not declare"
                 ),
+            });
+        }
+        if violations.is_empty() && !origin::one_instance(&bytes, &callable).unwrap_or(false) {
+            violations.push(Violation {
+                rule: Rule::Component,
+                file: FILE.into(),
+                message: "logic.wasm exports come from more than one instance; build one component with wit-bindgen".into(),
             });
         }
         if violations.is_empty() {
