@@ -57,6 +57,62 @@ export watane:host/timer-sink@0.2.0; export api; }";
 }
 
 #[test]
+fn s443_nested_async_call_requires_async_provider_function() {
+    let provider = "package mods:provider@0.1.0;
+interface api { send: func() -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: async func() -> u32; }
+world asyncmod { import watane:host/caller@0.2.0;
+import mods:provider/api@0.1.0; export local; }";
+    refused(
+        main,
+        true,
+        Some(provider),
+        Rule::Import,
+        "mods:provider/api@0.1.0.send: a nested call in the async model must import an async function targeting an async provider export",
+    );
+}
+
+#[test]
+fn s443_nested_async_call_rejects_sync_caller_entry() {
+    let provider = "package mods:provider@0.1.0;
+interface api { send: async func() -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: func() -> u32; }
+world asyncmod { import watane:host/caller@0.2.0;
+import mods:provider/api@0.1.0; export local; }";
+    refused(
+        main,
+        true,
+        Some(provider),
+        Rule::Export,
+        "mods:asyncmod/local@0.1.0.run: a nested-call caller in the async model must expose only async entry functions",
+    );
+}
+
+#[test]
+fn s443_nested_async_call_accepts_all_async_entries_and_legacy_sync_calls() {
+    let provider = "package mods:provider@0.1.0;
+interface api { send: async func() -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: async func() -> u32; }
+world asyncmod { import watane:host/caller@0.2.0;
+import mods:provider/api@0.1.0; export local; }";
+    read(main, true, Some(provider)).unwrap();
+
+    let provider = "package mods:provider@0.1.0;
+interface api { send: func() -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: func() -> u32; }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    read(main, false, Some(provider)).unwrap();
+}
+
+#[test]
 fn s443_sync_outlets_and_subscriptions_refuse_async_types() {
     let main = "package mods:asyncmod@0.1.0;
 interface events { tick: async func(); }

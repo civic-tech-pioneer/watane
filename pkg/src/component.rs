@@ -3,7 +3,7 @@
 
 use crate::folder::{invalid, read_file};
 use crate::{Mod, ModError, Rule, Violation};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use wit_parser::decoding::{DecodedWasm, decode};
 use wit_parser::{Resolve, WorldItem, WorldKey};
 
@@ -23,6 +23,34 @@ fn name(resolve: &Resolve, key: &WorldKey) -> String {
 
 fn base_wasi(name: &str) -> bool {
     crate::world::base_wasi(name)
+}
+
+fn actual_functions(
+    resolve: &Resolve,
+    world: wit_parser::WorldId,
+    import: bool,
+) -> BTreeMap<String, BTreeMap<String, bool>> {
+    let items = if import {
+        &resolve.worlds[world].imports
+    } else {
+        &resolve.worlds[world].exports
+    };
+    items
+        .iter()
+        .filter_map(|(key, item)| {
+            let WorldItem::Interface { id, .. } = item else {
+                return None;
+            };
+            Some((
+                name(resolve, key),
+                resolve.interfaces[*id]
+                    .functions
+                    .iter()
+                    .map(|(name, f)| (name.clone(), f.kind.is_async()))
+                    .collect(),
+            ))
+        })
+        .collect()
 }
 
 impl Mod {
@@ -59,9 +87,105 @@ impl Mod {
                 "logic.wasm is not a WebAssembly component",
             ));
         };
+        let actual_import_functions = actual_functions(&resolve, world, true);
+        let actual_export_functions = actual_functions(&resolve, world, false);
         let declared = self.component_imports()?;
         let world = &resolve.worlds[world];
         let mut violations = Vec::new();
+        let contract = self.component_contract();
+        let async_model = contract.async_model
+            || actual_import_functions
+                .keys()
+                .chain(actual_export_functions.keys())
+                .any(|name| {
+                    name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+                        || name.starts_with("wasi:") && name.ends_with("@0.3.0")
+                })
+            || actual_export_functions
+                .values()
+                .any(|functions| functions.values().any(|is_async| *is_async));
+        if async_model {
+            for (direction, expected, actual) in [
+                (
+                    "import",
+                    &contract.import_functions,
+                    &actual_import_functions,
+                ),
+                (
+                    "export",
+                    &contract.export_functions,
+                    &actual_export_functions,
+                ),
+            ] {
+                for (interface, actual_functions) in actual {
+                    let Some(expected_functions) = expected.get(interface) else {
+                        continue;
+                    };
+                    for (function, actual_async) in actual_functions {
+                        match expected_functions.get(function) {
+                            Some(expected_async) if actual_async == expected_async => {}
+                            Some(_) => violations.push(Violation {
+                                rule: Rule::Component,
+                                file: FILE.into(),
+                                message: format!(
+                                    "logic.wasm {direction} `{interface}.{function}` has a different async ABI from wit/world.wit"
+                                ),
+                            }),
+                            None => violations.push(Violation {
+                                rule: Rule::Component,
+                                file: FILE.into(),
+                                message: format!(
+                                    "logic.wasm {direction}s `{interface}.{function}`, which wit/world.wit does not declare"
+                                ),
+                            }),
+                        }
+                    }
+                    if direction == "export" {
+                        for function in expected_functions.keys() {
+                            if !actual_functions.contains_key(function) {
+                                violations.push(Violation {
+                                    rule: Rule::Component,
+                                    file: FILE.into(),
+                                    message: format!(
+                                        "logic.wasm does not export `{interface}.{function}`, which wit/world.wit declares"
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
+            if contract.nested_calls {
+                for call in &contract.world.calls {
+                    if let Some(functions) = actual_import_functions.get(&call.to_string()) {
+                        for (function, is_async) in functions {
+                            if !is_async {
+                                violations.push(Violation {
+                                    rule: Rule::Component,
+                                    file: FILE.into(),
+                                    message: format!(
+                                        "logic.wasm nested call `{call}.{function}` must be async"
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                }
+                for (interface, functions) in &actual_export_functions {
+                    for (function, is_async) in functions {
+                        if !is_async {
+                            violations.push(Violation {
+                                rule: Rule::Component,
+                                file: FILE.into(),
+                                message: format!(
+                                    "logic.wasm nested-call caller entry `{interface}.{function}` must be async"
+                                ),
+                            });
+                        }
+                    }
+                }
+            }
+        }
         for (key, item) in &world.imports {
             let name = name(&resolve, key);
             if !matches!(
