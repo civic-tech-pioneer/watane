@@ -1,0 +1,2 @@
+name = "async-bad-refusal"
+summary = "S443 adversarial locally altered host state error type."
