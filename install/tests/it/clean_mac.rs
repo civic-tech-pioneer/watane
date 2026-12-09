@@ -174,7 +174,15 @@ fn missing_release_build(root: &Path) -> Option<String> {
             path.display()
         ))
     };
-    for name in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
+    for name in [
+        "watane",
+        "watane-dev",
+        "watane-node",
+        "watane-fetch",
+        "watane-release-inspect",
+        "watane-release-sign",
+        "watane-release-control",
+    ] {
         let path = release.join(name);
         if !is_executable_file(&path) {
             return skip(
@@ -240,6 +248,18 @@ fn ac3_missing_release_build_is_named_and_a_full_one_is_not() {
     );
     program("watane-fetch");
     make_executable("watane-fetch");
+    for name in [
+        "watane-release-inspect",
+        "watane-release-sign",
+        "watane-release-control",
+    ] {
+        assert_eq!(
+            missing_release_build(temp.path()),
+            line(release.join(name), build)
+        );
+        program(name);
+        make_executable(name);
+    }
     let app = release.join("bundle/macos/watane.app");
     assert_eq!(missing_release_build(temp.path()), line(app.clone(), tauri));
     fs::create_dir_all(app.join("Contents")).expect("bundle");

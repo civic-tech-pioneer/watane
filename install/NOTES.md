@@ -819,3 +819,4 @@ S89-fix4: a failure before any swap (verify_archive, extract_archive) runs befor
 it says only `Nothing was changed.`; "still works" stays for a failed swap after undo. `rollback` reads the
 journal only as a regular file, not a link. The fresh-install undo failure now says a rerun "removes them and
 installs watane". Left over: the post-undo "still works" line (INST-F-18).
+S444-1: the archive carries watane-release-inspect, -sign and -control in bin/ for the release proof; install.sh does not install them (RELS unchanged).
