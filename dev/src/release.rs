@@ -1,7 +1,7 @@
 //! Maker-side request transport. The protected controller independently admits
 //! every field: a source checkout cannot grant itself publication authority.
 use crate::outcome::{Code, Outcome, Problem};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::process::{Command, Output};
@@ -48,6 +48,60 @@ struct Target {
     controller_repo: String,
     workflow: String,
     ref_name: String,
+}
+
+/// What dev dispatched: the controller's public record must name exactly these
+/// (dist TECHNICAL 5.2.1, accepted risk A2.1).
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+struct Intent {
+    source_repo: String,
+    source_commit: String,
+    mod_path: String,
+    version: String,
+}
+impl Intent {
+    fn check(&self, record: &Value) -> Result<(), Problem> {
+        for (field, want) in [
+            ("source_repo", &self.source_repo),
+            ("source_commit", &self.source_commit),
+            ("mod_path", &self.mod_path),
+            ("version", &self.version),
+        ] {
+            if record[field].as_str() != Some(want) {
+                return Err(Problem::new(
+                    Code::ReleaseDenied,
+                    format!(
+                        "the release record names {field} {} but this machine asked for {want}",
+                        record[field]
+                    ),
+                )
+                .fix("Do not use this release; check the controller run against the request"));
+            }
+        }
+        Ok(())
+    }
+    /// `<cache>/release-intents/<request id>.json`: kept so `--resume` compares too.
+    fn file(id: &str) -> Result<std::path::PathBuf, Problem> {
+        let folder = crate::env::Env::from_process()?
+            .cache
+            .join("release-intents");
+        std::fs::create_dir_all(&folder).map_err(Problem::internal)?;
+        Ok(folder.join(format!("{id}.json")))
+    }
+    fn store(&self, id: &str) -> Result<(), Problem> {
+        let bytes = serde_json::to_vec(self).map_err(Problem::internal)?;
+        crate::pins::write_atomic(&Self::file(id)?, &bytes)
+    }
+    fn load(id: &str) -> Result<Option<Self>, Problem> {
+        match std::fs::read(Self::file(id)?) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map(Some)
+                .map_err(Problem::internal),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(Problem::internal(e)),
+        }
+    }
 }
 
 fn component(s: &str) -> bool {
@@ -195,7 +249,12 @@ fn find_runs(
         .collect())
 }
 
-fn public_result(controller: &str, id: &str, run: &Value) -> Result<Value, Problem> {
+fn public_result(
+    controller: &str,
+    id: &str,
+    run: &Value,
+    intent: Option<&Intent>,
+) -> Result<Value, Problem> {
     if run["status"] != "completed" {
         return Err(Problem::new(
             Code::ReleaseDenied,
@@ -238,6 +297,12 @@ fn public_result(controller: &str, id: &str, run: &Value) -> Result<Value, Probl
             Code::ReleaseDenied,
             "result request id differs",
         ));
+    }
+    match intent {
+        Some(intent) => intent.check(&record)?,
+        None => eprintln!(
+            "release request {id}: no stored intent on this machine; the record was not compared with a request"
+        ),
     }
     let fetch = std::env::current_exe()
         .map_err(Problem::internal)?
@@ -356,14 +421,25 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
                 .ok_or_else(|| {
                     target_error("source", "committed world has no valid package version")
                 })?;
-            Some((source, commit, mod_path, version))
+            Some(Intent {
+                source_repo: source,
+                source_commit: commit,
+                mod_path,
+                version,
+            })
         };
         let id = resume_id.unwrap_or_else(|| {
-            let (source, commit, mod_path, version) =
-                intent.as_ref().expect("new request has intent");
-            request_id(source, commit, mod_path, version)
+            let i = intent.as_ref().expect("new request has intent");
+            request_id(&i.source_repo, &i.source_commit, &i.mod_path, &i.version)
         });
         request = Some(id.clone());
+        let intent = match intent {
+            Some(new) => {
+                new.store(&id)?;
+                Some(new)
+            }
+            None => Intent::load(&id)?,
+        };
         let before = find_runs(
             &target.controller_repo,
             &target.workflow,
@@ -378,7 +454,7 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
         {
             stage = Some("dispatched");
             run_url = previous["url"].as_str().map(str::to_owned);
-            let record = public_result(&target.controller_repo, &id, previous)?;
+            let record = public_result(&target.controller_repo, &id, previous, intent.as_ref())?;
             return Ok(release_result(&id, previous["url"].clone(), &record));
         }
         let previous_ids: std::collections::HashSet<u64> = before
@@ -395,12 +471,12 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
                 format!("inputs[request_id]={id}"),
                 format!("inputs[resume]={}", resume.is_some()),
             ];
-            if let Some((source, commit, mod_path, version)) = &intent {
+            if let (Some(i), None) = (&intent, resume) {
                 fields.extend([
-                    format!("inputs[source_repo]={source}"),
-                    format!("inputs[source_commit]={commit}"),
-                    format!("inputs[mod_path]={mod_path}"),
-                    format!("inputs[version]={version}"),
+                    format!("inputs[source_repo]={}", i.source_repo),
+                    format!("inputs[source_commit]={}", i.source_commit),
+                    format!("inputs[mod_path]={}", i.mod_path),
+                    format!("inputs[version]={}", i.version),
                 ]);
             }
             let mut args = vec!["api", "-X", "POST", endpoint.as_str()];
@@ -465,7 +541,7 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
         .into_iter()
         .find(|r| r["databaseId"].as_u64() == Some(run_id))
         .ok_or_else(|| Problem::new(Code::ReleaseIncomplete, "completed run is not listed"))?;
-        let record = public_result(&target.controller_repo, &id, &finished)?;
+        let record = public_result(&target.controller_repo, &id, &finished, intent.as_ref())?;
         Ok(release_result(&id, json!(run_url), &record))
     })();
     match result {
@@ -614,6 +690,171 @@ mod tests {
                         .contains("--resume r-0123456789abcdef01234567")
                 );
             },
+        );
+    }
+    /// A request id of its own per call: the scratch folder of a run is named by process and id.
+    fn fresh_id() -> String {
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        format!("r-{n:024x}")
+    }
+    fn intent() -> Intent {
+        Intent {
+            source_repo: "o/source".into(),
+            source_commit: "a".repeat(40),
+            mod_path: "provider".into(),
+            version: "1.2.3".into(),
+        }
+    }
+    fn record(id: &str, field: &str, other: &str) -> Value {
+        let mut record = json!({"request_id":id,"source_repo":"o/source",
+            "source_commit":"a".repeat(40),"mod_path":"provider","version":"1.2.3",
+            "reference":"key/mod@1.2.3","package_digest":"d","link":"l","entry":"e"});
+        if !field.is_empty() {
+            record[field] = json!(other);
+        }
+        record
+    }
+    /// Resumes a fresh request id against a controller whose finished run publishes `record`;
+    /// `stored` is the intent kept on this machine, if any.
+    #[cfg(unix)]
+    #[allow(clippy::unwrap_used, reason = "a test helper may panic")]
+    fn resume_with(field: &str, other: &str, stored: Option<Intent>) -> Outcome {
+        let id = fresh_id();
+        let record = record(&id, field, other);
+        let temp = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let root = temp.path().to_string_lossy().to_string();
+        std::fs::write(temp.path().join("watane.release.toml"),
+            "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n").unwrap();
+        let listed = id.clone();
+        let runner = Box::new(move |program: &str, args: &[String]| {
+            let body = if program == "git" {
+                root.clone()
+            } else if args.iter().any(|a| a.contains("/actions/workflows/")) {
+                "{\"id\":7}".into()
+            } else if args.get(1).is_some_and(|a| a == "list") {
+                format!(
+                    "[{{\"databaseId\":1,\"displayTitle\":\"release {listed}\",\"url\":\"u\",\"status\":\"completed\",\"conclusion\":\"success\",\"headBranch\":\"main\",\"event\":\"workflow_dispatch\",\"workflowDatabaseId\":7}}]"
+                )
+            } else {
+                if args.get(1).is_some_and(|a| a == "download") {
+                    let at = args.iter().position(|a| a == "-D").unwrap();
+                    std::fs::write(
+                        Path::new(&args[at + 1]).join("release-result.json"),
+                        record.to_string(),
+                    )
+                    .unwrap();
+                }
+                String::new()
+            };
+            Ok(answer(&body))
+        });
+        crate::env::with_vars(
+            &[("WATANE_DEV_CACHE", Some(cache.path().as_os_str()))],
+            || {
+                if let Some(stored) = stored {
+                    stored.store(&id).unwrap();
+                }
+                with_runner(runner, || release_poll(temp.path(), Some(&id), 1))
+            },
+        )
+    }
+    #[cfg(unix)]
+    #[test]
+    fn ac1_a_record_naming_another_field_than_the_intent_reports_no_release() {
+        for (field, other) in [
+            ("source_repo", "o/other"),
+            ("source_commit", &"b".repeat(40)),
+            ("mod_path", "elsewhere"),
+            ("version", "9.9.9"),
+        ] {
+            let out = resume_with(field, other, Some(intent()));
+            assert!(!out.ok, "{field}");
+            let message = &out.errors[0].message;
+            assert!(
+                message.contains(field) && message.contains(other),
+                "{message}"
+            );
+            let result = out.result.unwrap();
+            assert!(
+                result["release"].is_null() && result["package"].is_null(),
+                "{field}"
+            );
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn ac2_resume_without_a_stored_intent_still_reaches_verification() {
+        // Even a record naming other fields is not refused here: the intent is unknown, so the
+        // run goes on to the public verification (which the unit test has no `watane-fetch` for).
+        let out = resume_with("version", "9.9.9", None);
+        let message = &out.errors[0].message;
+        assert!(!message.contains("this machine asked for"), "{message}");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn ac2_a_matching_stored_intent_passes_the_comparison() {
+        let out = resume_with("", "", Some(intent()));
+        let message = &out.errors[0].message;
+        assert!(!message.contains("this machine asked for"), "{message}");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn ac2_a_dispatch_stores_its_intent_under_the_cache_by_request_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::create_dir_all(root.join("wit")).unwrap();
+        std::fs::write(root.join("watane.release.toml"),
+            "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let runner = Box::new(move |program: &str, args: &[String]| {
+            let body = if program == "git" && args.contains(&"--show-toplevel".to_owned()) {
+                root_text.clone()
+            } else if program == "git" && args.contains(&"get-url".to_owned()) {
+                "https://github.com/o/source.git".into()
+            } else if program == "git" && args.contains(&"status".to_owned()) {
+                String::new()
+            } else if program == "git" && args.contains(&"show".to_owned()) {
+                "package mods:provider@1.2.3;".into()
+            } else if program == "git" {
+                "a".repeat(40)
+            } else if args.iter().any(|s| s.contains("/actions/workflows/"))
+                && !args.contains(&"POST".to_owned())
+            {
+                "{\"id\":7}".into()
+            } else if args.first().is_some_and(|s| s == "run") {
+                "[]".into()
+            } else {
+                String::new()
+            };
+            Ok(answer(&body))
+        });
+        let out = crate::env::with_vars(
+            &[("WATANE_DEV_CACHE", Some(cache.path().as_os_str()))],
+            || with_runner(runner, || release_poll(temp.path(), None, 1)),
+        );
+        let id = out.result.unwrap()["request_id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let stored: Value = serde_json::from_slice(
+            &std::fs::read(
+                cache
+                    .path()
+                    .canonicalize()
+                    .unwrap()
+                    .join("release-intents")
+                    .join(format!("{id}.json")),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            stored,
+            json!({"source_repo":"o/source","source_commit":"a".repeat(40),
+                "mod_path":".","version":"1.2.3"})
         );
     }
     #[cfg(unix)]

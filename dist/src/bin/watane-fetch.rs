@@ -4,6 +4,22 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use watane_dist::{Dist, DistError, EntryId, ExactFreshness, Link, Options, PackageId, ReleaseRef};
 
+/// The options of the real helper; `opt_in` is whether `WATANE_FETCH_TEST_LOOPBACK` is set.
+/// A shipped build always uses the defaults, which refuse a loopback or private base. The
+/// cargo feature `test-loopback`, which no release build enables, adds the one opt-in, for a
+/// test that serves a fixture release from `127.0.0.1`.
+#[cfg(not(feature = "test-loopback"))]
+fn options(_opt_in: bool) -> Options {
+    Options::default()
+}
+#[cfg(feature = "test-loopback")]
+fn options(opt_in: bool) -> Options {
+    Options {
+        listed_local: opt_in,
+        ..Options::default()
+    }
+}
+
 fn argument(args: &mut impl Iterator<Item = String>, name: &str) -> Result<String, String> {
     args.next().ok_or_else(|| format!("missing {name}"))
 }
@@ -85,7 +101,11 @@ fn run() -> Result<(), (u8, String)> {
     if offline && require_live {
         return Err((2, "--offline and --require-live conflict".into()));
     }
-    let dist = Dist::open_keyless(&cache, Options::default()).map_err(failure)?;
+    let dist = Dist::open_keyless(
+        &cache,
+        options(env::var_os("WATANE_FETCH_TEST_LOOPBACK").is_some()),
+    )
+    .map_err(failure)?;
     let result = if require_live {
         dist.fetch_exact_live(&reference, &link, entry, &package)
     } else {
@@ -126,5 +146,15 @@ fn main() -> ExitCode {
             eprintln!("watane-fetch: {message}");
             ExitCode::from(code)
         }
+    }
+}
+
+#[cfg(all(test, not(feature = "test-loopback")))]
+mod tests {
+    use super::*;
+    /// A build without the feature has no opt-in: asking for it changes nothing.
+    #[test]
+    fn a_build_without_the_feature_refuses_loopback_whatever_is_asked() {
+        assert!(!options(true).listed_local);
     }
 }

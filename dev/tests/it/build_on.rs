@@ -31,11 +31,28 @@ fn start(home: &Path) -> Host {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&line).unwrap()["mode"],
-        "home"
-    );
-    Host(child)
+    let ready = serde_json::from_str::<Value>(&line).unwrap();
+    assert_eq!(ready["mode"], "home");
+    let host = Host(child);
+    serve_one_status(ready["port"].as_u64().unwrap() as u16);
+    host
+}
+/// The fake host prints its ready line before its loop has answered anything. On a loaded
+/// Windows runner the first answer of a cold process took longer than the 2 s that dev gives
+/// `status`, so the first command saw `env.host_not_running` (#540, #549). Take that first
+/// answer here, so the command under test meets a host that has already served a request.
+fn serve_one_status(port: u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("localhost", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 fn key() -> String {
     "y".repeat(52)

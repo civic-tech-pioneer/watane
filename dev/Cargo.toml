@@ -39,7 +39,7 @@ find-msvc-tools = "0.1.15"
 
 [dev-dependencies]
 tempfile = "3"
-watane-dist = { path = "../dist" }   # pins.rs tests: publish signed fixtures and warm a release-inputs cache; a dev-dependency only
+watane-dist = { path = "../dist", features = ["test-loopback"] }   # pins.rs tests: publish signed fixtures and warm a release-inputs cache; a dev-dependency only
 # the https client of the tests of 18.3; the system roots of DEV-S-61
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-manual-roots"] }
 rustls-native-certs = "0.8"
