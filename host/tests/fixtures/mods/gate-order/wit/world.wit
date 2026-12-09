@@ -1,0 +1,13 @@
+package mods:gate-order@0.1.0;
+
+interface api {
+  async-commit: async func() -> u32;
+  started: func() -> bool;
+  sync-write: func() -> u32;
+  value: func() -> u32;
+}
+
+world gate-order {
+  import watane:host/state@0.2.0;
+  export api;
+}

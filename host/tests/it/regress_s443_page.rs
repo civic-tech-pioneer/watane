@@ -5,7 +5,7 @@ use crate::streams::{Channel, Env, Served};
 use reqwest::Client;
 use serde_json::json;
 use std::time::{Duration, Instant};
-use watane_host::{Caller, LocalName};
+use watane_host::{Caller, Host, Limits, LocalName, Mode};
 
 async fn serve_async_page() -> Served {
     let env = Env::new(&["async-provider", "async-page"]);
@@ -81,4 +81,73 @@ async fn s443_host_f_62_closing_a_channel_closes_its_live_provider_stream() {
     })
     .await
     .expect("closing /channel did not cancel its provider stream");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s443_host_f_31_sync_export_commit_wins_over_overlapping_async_commit() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let fixture =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/gate-order");
+    host.install_folders(&[fixture], 0).unwrap();
+    let local = LocalName::parse("gate-order").unwrap();
+    let pending = {
+        let host = std::sync::Arc::clone(&host);
+        let local = local.clone();
+        tokio::spawn(async move {
+            host.call_async(Caller::Page, local, "api.async-commit".into(), json!(null))
+                .await
+        })
+    };
+
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let started = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.started".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap();
+            if started == json!(true) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("async call did not start");
+
+    assert_eq!(
+        tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.sync-write".into(),
+                json!(null),
+            ),
+        )
+        .await
+        .expect("sync export did not finish")
+        .unwrap(),
+        json!(2)
+    );
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .expect("async commit did not finish")
+            .unwrap()
+            .unwrap(),
+        json!(1),
+        "the async state.commit must receive conflict after the sync export commits"
+    );
+    assert_eq!(
+        host.call_async(Caller::Page, local, "api.value".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(2)
+    );
 }
