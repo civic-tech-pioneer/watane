@@ -40,6 +40,7 @@ pub(super) fn linker(
 ) -> wasmtime::Result<Linker<Ctx>> {
     let mut linker = Linker::<Ctx>::new(engine);
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    wasmtime_wasi::p3::add_to_linker(&mut linker)?;
     // The synchronous WASI poll implementation waits inside the host, where an
     // epoch interrupt cannot run. Shadow only its blocking operations so the
     // person's disable/remove action can wake that store without a clock.
@@ -70,44 +71,46 @@ pub(super) fn linker(
     state.func_wrap(
         "get",
         |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            ctx.data().invocation.storage()?;
-            Ok((ctx.data_mut().state.get(&key)?,))
+            ctx.data().frame().invocation.storage()?;
+            Ok((ctx.data_mut().frame_mut().state.get(&key)?,))
         },
     )?;
     state.func_wrap(
         "put",
         |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key, value): (String, Vec<u8>)| {
-            ctx.data().invocation.storage()?;
-            ctx.data_mut().state.put(key, value)?;
+            ctx.data().frame().invocation.storage()?;
+            ctx.data_mut().frame_mut().state.put(key, value)?;
             Ok(())
         },
     )?;
     state.func_wrap(
         "delete",
         |mut ctx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            ctx.data().invocation.storage()?;
-            ctx.data_mut().state.delete(key);
+            ctx.data().frame().invocation.storage()?;
+            ctx.data_mut().frame_mut().state.delete(key);
             Ok(())
         },
     )?;
     linker
         .instance("watane:host/caller@0.1.0")?
         .func_wrap("who", |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            Ok((ctx.data().caller.clone(),))
+            Ok((ctx.data().frame().caller.clone(),))
         })?;
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
         "identity",
-        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((ctx.data().identity.clone(),)),
+        |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+            Ok((ctx.data().frame().identity.clone(),))
+        },
     )?;
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
         "connection",
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
             Ok((
                 if matches!(
-                    ctx.data().who,
+                    ctx.data().frame().who,
                     super::call::Who::Caller(crate::Caller::Page)
                 ) {
-                    ctx.data().invocation.chain.connection.clone()
+                    ctx.data().frame().invocation.chain.connection.clone()
                 } else {
                     None
                 },
@@ -117,8 +120,8 @@ pub(super) fn linker(
     linker.instance("watane:host/caller@0.1.0")?.func_wrap(
         "request-scope",
         |ctx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            let inv = &ctx.data().invocation;
-            let scope = match (&ctx.data().who, &inv.via) {
+            let inv = &ctx.data().frame().invocation;
+            let scope = match (&ctx.data().frame().who, &inv.via) {
                 (super::call::Who::Caller(crate::Caller::Mod(local)), Some(interface)) => {
                     let catalog = inv
                         .chain
@@ -170,7 +173,7 @@ pub(super) fn linker(
             let name = name.to_owned();
             let function = name.clone();
             interface.func_new(&name, move |ctx, ty, values, results| {
-                let inv = ctx.data().invocation.clone();
+                let inv = ctx.data().frame().invocation.clone();
                 let catalog = inv
                     .chain
                     .host
@@ -259,7 +262,7 @@ pub(super) fn linker(
                 continue;
             }
             interface.func_new(name, move |ctx, ty, values, results| {
-                let inv = ctx.data().invocation.clone();
+                let inv = ctx.data().frame().invocation.clone();
                 inv.granted(&watane_pkg::Grant::FollowedRead, "followed-read")?;
                 let args: Vec<_> = values
                     .iter()
@@ -334,7 +337,7 @@ pub(super) fn linker(
                 continue;
             }
             interface.func_new(name, move |ctx, ty, _values, results| {
-                let inv = ctx.data().invocation.clone();
+                let inv = ctx.data().frame().invocation.clone();
                 inv.granted(&watane_pkg::Grant::FollowedKeys, "followed-keys")?;
                 let value = if let Some(fakes) = &inv.chain.fakes {
                     fakes
@@ -393,9 +396,12 @@ pub(super) fn linker(
                     .zip(values)
                     .map(|((name, _), value)| Ok((name.to_owned(), super::json::encode(value)?)))
                     .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                let invocation = ctx.data().invocation.clone();
-                let value =
-                    invocation.manage(&mut ctx.data_mut().manages, &function, args.into())?;
+                let invocation = ctx.data().frame().invocation.clone();
+                let value = invocation.manage(
+                    &mut ctx.data_mut().frame_mut().manages,
+                    &function,
+                    args.into(),
+                )?;
                 for (ty, result) in ty.results().zip(results) {
                     *result = super::json::decode(&ty, &value, "$").map_err(|error| {
                         CallError::new(
@@ -441,7 +447,7 @@ pub(super) fn linker(
                                 Ok((name.to_owned(), super::json::encode(value)?))
                             })
                             .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                        let invocation = ctx.data().invocation.clone();
+                        let invocation = ctx.data().frame().invocation.clone();
                         let value = invocation.collect(
                             &collect_interface,
                             &collect_function,
@@ -477,9 +483,10 @@ pub(super) fn linker(
                             .map_err(CallError::internal)?
                             .len();
                     let data = ctx.data_mut();
-                    let limits = &data.invocation.chain.host.limits;
-                    if data.outbox.len() >= limits.outbox_events
-                        || data.outbox_bytes.saturating_add(entry_bytes) > limits.outbox_bytes
+                    let limits = &data.frame().invocation.chain.host.limits;
+                    if data.frame().outbox.len() >= limits.outbox_events
+                        || data.frame().outbox_bytes.saturating_add(entry_bytes)
+                            > limits.outbox_bytes
                     {
                         return Err(CallError::limit(
                             crate::Limit::CallBuffer,
@@ -487,8 +494,8 @@ pub(super) fn linker(
                         )
                         .into());
                     }
-                    data.outbox_bytes += entry_bytes;
-                    data.outbox.push(crate::bus::Emission {
+                    data.frame_mut().outbox_bytes += entry_bytes;
+                    data.frame_mut().outbox.push(crate::bus::Emission {
                         interface: event_interface.clone(),
                         function: event_function.clone(),
                         args,
@@ -518,7 +525,7 @@ pub(super) fn linker(
                             Ok((name.to_owned(), super::json::encode(value)?))
                         })
                         .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                    let invocation = ctx.data().invocation.clone();
+                    let invocation = ctx.data().frame().invocation.clone();
                     let value = invocation.nested(&import, &name_owned, args.into())?;
                     let function_name = format!(
                         "{}:{}/{}.{name_owned}",
@@ -587,7 +594,7 @@ fn link_agent(
             interface.func_wrap(
                 "push",
                 |ctx: wasmtime::StoreContextMut<'_, Ctx>, (id, body): (String, Vec<u8>)| {
-                    let invocation = ctx.data().invocation.clone();
+                    let invocation = ctx.data().frame().invocation.clone();
                     Ok((match crate::agent::push(&invocation, &id, body) {
                         Ok(()) => Ok(()),
                         Err(crate::agent::streams::StreamError::NotYours) => {
@@ -612,11 +619,11 @@ fn link_agent(
             }
             let (short, function_name) = (short.clone(), function.to_owned());
             interface.func_new(function, move |ctx, ty, values, results| {
-                let invocation = ctx.data().invocation.clone();
+                let invocation = ctx.data().frame().invocation.clone();
                 let value = match short.as_str() {
                     "streams" | "timers" | "claude-session" | "agent-tools" | "https-stream"
                     | "agent-access" => {
-                        let who = ctx.data().who.clone();
+                        let who = ctx.data().frame().who.clone();
                         crate::agent::call(&invocation, &who, &short, &function_name, values)?
                     }
                     "host-info" => {
@@ -635,7 +642,7 @@ fn link_agent(
                             watane_pkg::Grant::ClaudeCodeShell
                         };
                         invocation.granted(&grant, &short)?;
-                        let who = ctx.data().who.clone();
+                        let who = ctx.data().frame().who.clone();
                         crate::agent::call(&invocation, &who, &short, &function_name, values)?
                     }
                     other => {
@@ -675,23 +682,30 @@ pub(super) fn store(
         .allow_tcp(false)
         .allow_udp(false)
         .allow_ip_name_lookup(false);
-    let ctx = Ctx {
-        wasi: builder.build(),
-        table: wasmtime::component::ResourceTable::new(),
-        limiter: Limiter::new(limits.memory),
+    let frame = super::CallFrame {
         state,
         caller: who.who(),
         who,
         identity,
-        stderr,
         outbox: Vec::new(),
         outbox_bytes: 0,
         manages: Vec::new(),
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
+        cancel: Arc::clone(&interrupt),
+    };
+    let ctx = Ctx {
+        wasi: builder.build(),
+        table: wasmtime::component::ResourceTable::new(),
+        limiter: Limiter::new(limits.memory),
+        stderr,
         interrupt: Arc::clone(&interrupt),
+        legacy: Some(frame),
+        groups: std::collections::HashMap::new(),
+        current_group: Arc::new(std::sync::Mutex::new(None)),
     };
     let mut store = Store::new(engine, ctx);
+    store.set_max_component_handles(limits.handles);
     store.limiter(|ctx| &mut ctx.limiter);
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(move |_| {
@@ -702,6 +716,46 @@ pub(super) fn store(
         }
     });
     Ok(store)
+}
+
+/// A 0.2.0 mod keeps this store for its instance lifetime. Each task group gets
+/// a `CallFrame` before its export starts, so no per-call authority lives here.
+pub(super) fn async_store(
+    engine: &Engine,
+    limits: &Limits,
+    interrupt: Arc<crate::CallInterrupt>,
+) -> Store<Ctx> {
+    let stderr = wasmtime_wasi::p2::pipe::MemoryOutputPipe::new(64 << 10);
+    let mut builder = WasiCtx::builder();
+    builder
+        .stderr(stderr.clone())
+        .allow_tcp(false)
+        .allow_udp(false)
+        .allow_ip_name_lookup(false);
+    let mut store = Store::new(
+        engine,
+        Ctx {
+            wasi: builder.build(),
+            table: wasmtime::component::ResourceTable::new(),
+            limiter: Limiter::new(limits.memory),
+            stderr,
+            interrupt: Arc::clone(&interrupt),
+            legacy: None,
+            groups: std::collections::HashMap::new(),
+            current_group: Arc::new(std::sync::Mutex::new(None)),
+        },
+    );
+    store.limiter(|ctx| &mut ctx.limiter);
+    store.set_max_component_handles(limits.handles);
+    store.set_epoch_deadline(1);
+    store.epoch_deadline_callback(move |_| {
+        if interrupt.load() {
+            Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during call").into())
+        } else {
+            Ok(UpdateDeadline::Continue(1))
+        }
+    });
+    store
 }
 
 /// `watane:host/identity-sign` (TECHNICAL 6.12): the grant is checked before anything else;
@@ -725,7 +779,7 @@ fn link_identity_sign(
         }
         let function = name.to_owned();
         interface.func_new(name, move |ctx, ty, values, results| {
-            let inv = ctx.data().invocation.clone();
+            let inv = ctx.data().frame().invocation.clone();
             inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
             let args = ty
                 .params()
@@ -864,7 +918,7 @@ fn link_picked_folder(
         let function = name.to_owned();
         interface.func_new(name, move |mut ctx, ty, values, results| {
             use serde_json::{Value, json};
-            let inv = ctx.data().invocation.clone();
+            let inv = ctx.data().frame().invocation.clone();
             inv.granted(&watane_pkg::Grant::PickedFolder, "picked-folder")?;
             let args = ty
                 .params()
@@ -894,7 +948,7 @@ fn link_picked_folder(
                 let store = crate::picked_folder::FolderStore::new(inv.chain.host.home())
                     .map_err(|e| HostError::Internal(format!("folder parent: {e:?}")))?;
                 let root = store.root(&binding);
-                let budget_ok = ctx.data_mut().folder_budget.charge().is_ok();
+                let budget_ok = ctx.data_mut().frame_mut().folder_budget.charge().is_ok();
                 let string = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default();
                 let result = if budget_ok {
                     root.and_then(|root| match function.as_str() {

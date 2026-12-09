@@ -1,0 +1,109 @@
+package watane:host@0.2.0;
+
+interface state {
+  get: func(key: string) -> option<list<u8>>;
+  put: func(key: string, value: list<u8>);
+  delete: func(key: string);
+  enum state-error { conflict }
+  commit: func() -> result<_, state-error>;
+}
+
+interface caller {
+  who: func() -> string;
+  /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
+  /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
+  identity: func() -> string;
+  connection: func() -> option<string>;
+  /// Scope approved for this caller's current Call, if any.
+  request-scope: func() -> option<string>;
+  cancelled: func() -> bool;
+  on-cancel: async func();
+}
+
+interface env {
+  get: func(name: string) -> option<string>;
+  names: func() -> list<string>;
+}
+
+interface followed-keys {
+  enum error { no-app, unavailable }
+  record followed-key { key: string, location: option<string>, compromised: bool }
+  %list: func() -> result<list<followed-key>, error>;
+}
+
+interface followed-read {
+  enum error { no-app, unavailable, not-eligible, invalid-base, invalid-path, too-large, timeout, failed }
+  record response { status: u16, body: list<u8> }
+  get: func(key: string, path: string) -> result<response, error>;
+}
+
+interface identity-sign {
+  enum error { no-app, no-identity, own-head-unconfirmed, compromised, refused, unavailable, invalid-request }
+  record signed { asker: string, signature: list<u8> }
+  own-public-key: func() -> result<string, error>;
+  sign: func(purpose: string, bytes: list<u8>) -> result<signed, error>;
+}
+
+interface picked-folder {
+  enum error { bad-path, outside-root, not-found, not-regular, too-large, exists, not-empty, io }
+  %list: func(path: string) -> result<list<string>, error>;
+  read: func(path: string) -> result<list<u8>, error>;
+  write: func(path: string, bytes: list<u8>) -> result<_, error>;
+  remove: func(path: string) -> result<_, error>;
+  rename: func(%from: string, to: string) -> result<_, error>;
+}
+
+interface manage {
+  /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
+  record provided { %interface: string, provider: string }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
+  record grant-state { grant: grant, granted: bool }
+  enum link-kind { call, subscribe }
+  /// `provider` is the local name of the linked mod; none while unbound.
+  record link { kind: link-kind, %interface: string, provider: option<string>, provider-interface: option<string> }
+  /// Identities: the consumer, the provider that deps.json names, the picked mod.
+  record bind { consumer: string, provider: string, to: string }
+  record mod-info {
+    local: string, identity: string, slug: string, name: string, summary: string,
+    version: string, publisher: option<string>, release: option<string>, origin: option<string>,
+    enabled: bool, has-page: bool, has-logic: bool,
+    grants: list<grant-state>, links: list<link>, binds: list<bind>, error: option<string>,
+  }
+  /// `code`: bad_request, no_mod, not_declared, request_open or refused.
+  record failure { code: string, message: string }
+  variant request-state { pending, approved, denied, failed(string) }
+
+  /// Every installed mod, by local name.
+  mods: func() -> list<mod-info>;
+  /// Make things do less, at once.
+  disable: func(local: string) -> result<_, failure>;
+  withdraw: func(local: string, grant: grant) -> result<_, failure>;
+  close-page: func(local: string) -> result<_, failure>;
+  /// Open or focus the page of a mod (Q31). Gives no authority.
+  open-page: func(local: string) -> result<_, failure>;
+  /// Ask the participant. Each returns the id of the request.
+  request-install: func(release: string, link: option<string>) -> result<string, failure>;
+  request-update: func(local: string) -> result<string, failure>;
+  request-enable: func(local: string) -> result<string, failure>;
+  request-grant: func(local: string, grant: grant) -> result<string, failure>;
+  request-remove: func(local: string, delete-data: bool) -> result<string, failure>;
+  /// The state of a request of this mod; none for an unknown id.
+  request: func(id: string) -> option<request-state>;
+}
+
+interface timers {                                   // no grant
+  enum timer-error { too-many, bad-id, bad-delay }
+  after: func(id: string, delay-ms: u64) -> result<_, timer-error>;
+  cancel: func(id: string);
+  /// The identity resolved as this firing's origin, only in the top-level timer-sink.fired call
+  /// of the timer's own mod; none in every other call, including calls nested under the firing.
+  /// A read only: it grants no authority.
+  firing-origin: func() -> option<string>;
+}
+
+interface host-info {
+  generation: func() -> u64;
+}
+
+interface timer-sink { fired: async func(id: string); }
+

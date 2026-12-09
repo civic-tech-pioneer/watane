@@ -25,8 +25,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 getrandom = "0.3"
-wasmtime = "=48.0.11"
-wasmtime-wasi = "=48.0.11"
+wasmtime = { version = "=51.0.1", features = ["component-model-async", "task-group-hook"] }
+wasmtime-wasi = { version = "=51.0.1", features = ["p3"] }
 redb = "4.5"
 blake3 = "1.8"
 minicbor = { version = "2.3", default-features = false, features = ["alloc"] }

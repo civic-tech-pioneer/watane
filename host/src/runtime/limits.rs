@@ -4,6 +4,14 @@
 #[derive(Clone, Debug)]
 pub struct Limits {
     pub memory: usize,
+    /// Wasmtime's component handle table is not charged to linear memory.
+    pub handles: usize,
+    pub inbound_pair_tasks: usize,
+    pub inbound_pair_handles: usize,
+    pub inbound_pair_bytes: usize,
+    pub inbound_total_tasks: usize,
+    pub inbound_total_handles: usize,
+    pub inbound_total_bytes: usize,
     pub depth: u32,
     pub hops: u8,
     pub deliveries: usize,
@@ -20,6 +28,13 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             memory: 64 << 20,
+            handles: 10_000,
+            inbound_pair_tasks: 100,
+            inbound_pair_handles: 1_000,
+            inbound_pair_bytes: 16 << 20,
+            inbound_total_tasks: 1_000,
+            inbound_total_handles: 5_000,
+            inbound_total_bytes: 32 << 20,
             depth: 8,
             hops: 8,
             deliveries: 256,

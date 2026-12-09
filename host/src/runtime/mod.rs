@@ -6,10 +6,10 @@ pub(crate) mod json;
 pub(crate) mod limits;
 mod linker;
 use crate::{CallCode, CallError, HostError};
-use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex};
 use wasmtime::component::types::{ComponentFunc, ComponentItem};
-use wasmtime::component::{Component, InstancePre};
+use wasmtime::component::{Component, InstancePre, TaskGroupId};
 use wasmtime::{Config, Engine};
 use watane_pkg::Mod;
 
@@ -17,17 +17,45 @@ pub(crate) struct Ctx {
     wasi: wasmtime_wasi::WasiCtx,
     table: wasmtime::component::ResourceTable,
     limiter: limits::Limiter,
+    stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
+    interrupt: Arc<crate::CallInterrupt>,
+    /// Old 0.1.0 calls still have a private store and one frame.
+    legacy: Option<CallFrame>,
+    /// Async calls share the store, but not their authority or transaction.
+    pub(super) groups: HashMap<TaskGroupId, CallFrame>,
+    /// Set by Wasmtime's hook at each task-group entry, before a host import.
+    pub(super) current_group: Arc<Mutex<Option<TaskGroupId>>>,
+}
+pub(super) struct CallFrame {
     state: crate::state::Transaction,
     caller: String,
     who: call::Who,
     identity: String,
-    stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
     outbox: Vec<crate::bus::Emission>,
     outbox_bytes: usize,
     manages: Vec<crate::manage::Effect>,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
-    interrupt: Arc<crate::CallInterrupt>,
+    pub(super) cancel: Arc<crate::CallInterrupt>,
+}
+impl Ctx {
+    pub(super) fn frame(&self) -> &CallFrame {
+        let current = *self.current_group.lock().expect("task group lock poisoned");
+        match current {
+            Some(id) => self.groups.get(&id).expect("missing task-group call frame"),
+            None => self.legacy.as_ref().expect("no active call frame"),
+        }
+    }
+    pub(super) fn frame_mut(&mut self) -> &mut CallFrame {
+        let current = *self.current_group.lock().expect("task group lock poisoned");
+        match current {
+            Some(id) => self
+                .groups
+                .get_mut(&id)
+                .expect("missing task-group call frame"),
+            None => self.legacy.as_mut().expect("no active call frame"),
+        }
+    }
 }
 #[derive(Clone, Debug)]
 struct Function {
@@ -56,7 +84,8 @@ pub(crate) fn engine() -> Result<Engine, HostError> {
     config
         .epoch_interruption(true)
         .wasm_component_model(true)
-        .wasm_component_model_async(false)
+        .wasm_component_model_async(true)
+        .concurrency_support(true)
         // ResourceLimiter does not cover shared linear memories.
         .wasm_threads(false)
         .max_wasm_stack(1 << 20);
