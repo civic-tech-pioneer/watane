@@ -407,8 +407,36 @@ fn dispatch(app: &tauri::AppHandle, v: &Value) -> Result<Value, String> {
                 }
             });
             w.eval(field(v, "js")?).map_err(|e| e.to_string())?;
-            rx.recv_timeout(Duration::from_secs(30))
-                .map_err(|e| format!("{label} was not destroyed after the answer: {e}"))?;
+            if let Err(e) = rx.recv_timeout(Duration::from_secs(30)) {
+                // A stuck UI thread can also block a window getter. Bound the
+                // whole snapshot so the original Destroyed timeout survives.
+                let (diagnostic_tx, diagnostic_rx) = std::sync::mpsc::channel();
+                let handle = app.clone();
+                let window = w.clone();
+                let label_owned = label.to_owned();
+                std::thread::spawn(move || {
+                    let state = handle.state::<AppState>();
+                    let registered = handle.get_webview_window(&label_owned).is_some();
+                    let current_ask = state.broker.current().map(|(id, _)| id);
+                    let tracked_id = state.consent_id.try_lock().ok().map(|id| id.clone());
+                    let loaded = state
+                        .driver
+                        .pages
+                        .try_lock()
+                        .ok()
+                        .map(|pages| pages.contains(&label_owned));
+                    let visible = window.is_visible().ok();
+                    let _ = diagnostic_tx.send(format!(
+                        "registered={registered}; visible={visible:?}; current_ask={current_ask:?}; consent_id={tracked_id:?}; page_loaded={loaded:?}"
+                    ));
+                });
+                let diagnostic = diagnostic_rx
+                    .recv_timeout(Duration::from_secs(1))
+                    .unwrap_or_else(|_| "state snapshot unavailable (UI busy)".into());
+                return Err(format!(
+                    "{label} was not destroyed after the answer: {e}; {diagnostic}"
+                ));
+            }
             Ok(json!(true))
         }
         "close" => {
