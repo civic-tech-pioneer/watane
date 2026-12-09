@@ -396,6 +396,8 @@ fn ac2_platform_pin_is_checked_before_any_helper_call() {
 }
 
 #[test]
+// DEV-F-56 (part): checks that offline sync, check, test and serve name an absent pinned provider and the sync fix without a request; not helper verification or updates.
+// F-BUILD-5 (part): checks that test reports the missing published provider from a cold cache offline; not preparation, verification or updates.
 fn ac3_cold_cache_names_the_first_missing_provider_f_build_5_dev_f_56() {
     let p = simple();
     let release = p.released[0].info.reference.to_string();
@@ -426,6 +428,8 @@ fn ac3_cold_cache_names_the_first_missing_provider_f_build_5_dev_f_56() {
 }
 
 #[test]
+// DEV-F-56 (part): checks that sync, check and test use a verified pinned provider and host WIT offline without a request; not cold-cache errors or updates.
+// F-BUILD-5 (part): checks that test uses the pinned provider from the verified cache offline; not online preparation or updates.
 fn ac4_warm_cache_syncs_checks_and_tests_with_no_request_f_build_5_dev_f_56() {
     let p = simple();
     p.warm(0);
@@ -547,6 +551,8 @@ fn ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin() {
 /// because dev passes the process's own environment to the helper.
 #[cfg(unix)]
 #[test]
+// DEV-F-56 (part): checks that an explicit online sync delegates the provider read to the real keyless dist helper and fills the verified cache; not offline use or updates.
+// F-BUILD-5 (part): checks that maker tools prepare a published provider without the app through the real helper; not builds, tests or updates.
 fn ac3_516_online_sync_runs_through_the_real_helper_and_fills_the_cache() {
     let p = simple();
     let (wrapper, _) = script(
@@ -676,6 +682,8 @@ fn ac7_helper_results_map_to_codes_and_the_helper_is_always_called() {
 
 #[cfg(unix)]
 #[test]
+// DEV-F-56 (part): checks that dependency verification refuses helper-reported bytes whose package ID differs from the lock; not online preparation or updates.
+// F-BUILD-5 (part): checks that the maker tool rechecks the verified release bytes against the pinned package ID; not offline builds or updates.
 fn ac7_package_bytes_are_rechecked_against_the_locked_id() {
     let mut p = simple();
     p.warm(0);
@@ -915,6 +923,8 @@ fn keep_wit(p: &Project, text: &str) -> String {
 }
 
 #[test]
+// DEV-F-56 (part): checks that an explicit Watane update changes only the distribution pin and reports its old and new values without a request; not provider updates or offline builds.
+// F-BUILD-5 (part): checks that an explicit update changes and reports the pinned Watane version and WIT digest; not provider pin updates.
 fn update_ac1_moves_the_platform_pin_and_nothing_else_f_build_5_dev_f_56() {
     let p = simple();
     old_pin(&p, "0.0.1", OLD_DIGEST);
