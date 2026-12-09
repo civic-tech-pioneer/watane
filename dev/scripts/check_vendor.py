@@ -3,24 +3,41 @@
 
 import json
 from pathlib import Path
+import re
 import sys
-import tomllib
 
-allowlist = Path(__file__).resolve().parents[1] / "allowlist"
+def locked_packages(lock):
+    """Read the four simple quoted fields used by registry package lock entries."""
+    fields = {}
+    for line in lock.splitlines():
+        if line.strip() == "[[package]]":
+            if fields.get("source", "").startswith("registry+"):
+                yield fields
+            fields = {}
+            continue
+        match = re.fullmatch(r'\s*(name|version|source|checksum)\s*=\s*("[^"\\]*")\s*', line)
+        if match:
+            fields[match.group(1)] = json.loads(match.group(2))
+    if fields.get("source", "").startswith("registry+"):
+        yield fields
+
+
+allowlist = Path(sys.argv[1]) if len(sys.argv) == 2 else Path(__file__).resolve().parents[1] / "allowlist"
 vendor = allowlist / "vendor"
-locked = tomllib.loads((allowlist / "Cargo.lock").read_text())
 expected = {
     f"{package['name']}-{package['version']}": package['checksum']
-    for package in locked['package']
-    if package.get('source', '').startswith('registry+')
+    for package in locked_packages((allowlist / "Cargo.lock").read_text())
 }
-actual = {path.name for path in vendor.iterdir() if path.is_dir()} if vendor.is_dir() else set()
+actual = {path.name for path in vendor.iterdir()} if vendor.is_dir() else set()
 problems = []
 for name in sorted(expected.keys() - actual):
     problems.append(f"missing {name}")
 for name in sorted(actual - expected.keys()):
     problems.append(f"stale or unexpected {name}")
 for name in sorted(expected.keys() & actual):
+    if not (vendor / name).is_dir():
+        problems.append(f"{name}: expected a directory")
+        continue
     try:
         checksum = json.loads((vendor / name / '.cargo-checksum.json').read_text())['package']
     except (OSError, ValueError, KeyError) as error:

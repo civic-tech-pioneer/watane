@@ -357,21 +357,22 @@ mod tests {
     }
 
     #[test]
-    fn response_json_rejects_body_over_one_mib() {
-        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
-        let url = format!("http://{}", server.server_addr());
-        let handle = std::thread::spawn(move || {
-            server
-                .recv()
-                .unwrap()
-                .respond(tiny_http::Response::from_string(" ".repeat(1_048_577)))
-                .unwrap();
-        });
-        let response = ureq::get(&url).call().unwrap();
-        assert!(matches!(
-            response_json::<serde_json::Value>(response),
-            Err(ControllerReadError::BadResponse)
-        ));
-        handle.join().unwrap();
+    fn response_json_accepts_limit_and_rejects_valid_json_over_one_mib() {
+        for (size, accepted) in [(1_048_576, true), (1_048_577, false)] {
+            let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let url = format!("http://{}", server.server_addr());
+            let body = format!("\"{}\"", "a".repeat(size - 2));
+            let handle = std::thread::spawn(move || {
+                server
+                    .recv()
+                    .unwrap()
+                    .respond(tiny_http::Response::from_string(body))
+                    .unwrap();
+            });
+            let response = ureq::get(&url).call().unwrap();
+            let result = response_json::<serde_json::Value>(response);
+            assert_eq!(result.is_ok(), accepted, "body size {size}: {result:?}");
+            handle.join().unwrap();
+        }
     }
 }

@@ -1212,9 +1212,11 @@ The allowlist is the closed set of crates that a logic part may use.
 - `scripts/vendor.sh [<out>]` writes the vendor directory to `<out>`, relative
   to the caller's folder when relative, or to `dev/allowlist/vendor` with
   no argument. It copies the allowlist manifest, lock and empty library to
-  a temporary workspace, writes nothing else in the checkout, and tries
-  `cargo vendor --offline --locked --versioned-dirs` there first, falling
-  back to normal registry access only if needed. The packager installs it
+  a temporary workspace, stages a fresh vendor tree beside `<out>`, and
+  replaces `<out>` after a successful vendor run. A killed run may leave an
+  ignored `.vendor-*` staging folder. It tries `cargo vendor --offline
+  --locked --versioned-dirs` first, falling back to normal registry access
+  only if needed. The packager installs it
   as `<prefix>/share/watane-dev/vendor`.
 - dev selects `WATANE_DEV_VENDOR` when set (even if absent); otherwise the
   first existing folder of `<folder of executable>/../share/watane-dev/vendor`,

@@ -1,3 +1,4 @@
 /target
 /allowlist/vendor
+/allowlist/.vendor-*
 /allowlist/target
