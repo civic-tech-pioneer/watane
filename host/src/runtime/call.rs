@@ -560,7 +560,35 @@ pub(crate) fn run_connection(
     subscription: bool,
     connection: Option<String>,
 ) -> Result<Outcome, CallError> {
-    let done = run_start(
+    run_connection_cancel(
+        host,
+        caller,
+        local,
+        function,
+        args,
+        publish,
+        subscription,
+        connection,
+        None,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the page call carries its own cancellation signal"
+)]
+pub(crate) fn run_connection_cancel(
+    host: &Host,
+    caller: &Caller,
+    local: &LocalName,
+    function: &str,
+    args: Value,
+    publish: bool,
+    subscription: bool,
+    connection: Option<String>,
+    cancel: Option<Arc<crate::CallInterrupt>>,
+) -> Result<Outcome, CallError> {
+    let done = run_start_cancel(
         host,
         Start {
             who: Who::Caller(caller.clone()),
@@ -578,6 +606,7 @@ pub(crate) fn run_connection(
             timer: None,
             agent: None,
         },
+        cancel,
     );
     done.result.map(|value| {
         let mut outcome = done.outcome.expect("a succeeded call has an outcome");
@@ -708,6 +737,10 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
 }
 
 pub(crate) fn run_start(host: &Host, start: Start) -> Done {
+    run_start_cancel(host, start, None)
+}
+
+fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInterrupt>>) -> Done {
     let failed = |error: CallError| Done {
         result: Err(error),
         deferred: false,
@@ -794,7 +827,8 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         origin_gen,
         via: None,
     };
-    let result = invocation.invoke(&who, &function, args, subscription, internal);
+    let result =
+        invocation.invoke_with_cancel(&who, &function, args, subscription, internal, cancel);
     let effects = std::mem::take(
         &mut *chain
             .effects
@@ -1176,13 +1210,31 @@ impl Invocation {
         subscription: bool,
         internal: bool,
     ) -> Result<Value, CallError> {
+        self.invoke_with_cancel(caller, name, args, subscription, internal, None)
+    }
+
+    fn invoke_with_cancel(
+        &self,
+        caller: &Who,
+        name: &str,
+        args: Args,
+        subscription: bool,
+        internal: bool,
+        call_cancel: Option<Arc<crate::CallInterrupt>>,
+    ) -> Result<Value, CallError> {
         let mark = self
             .chain
             .log
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
-        let result = self.invoke_inner(caller, name, args, subscription, internal, None);
+        if call_cancel.as_ref().is_some_and(|cancel| cancel.load()) {
+            return Err(CallError::new(
+                CallCode::Cancelled,
+                "page connection closed",
+            ));
+        }
+        let result = self.invoke_inner(caller, name, args, subscription, internal, call_cancel);
         if result.is_err() {
             let mut log = self
                 .chain

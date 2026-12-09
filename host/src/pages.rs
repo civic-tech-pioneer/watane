@@ -184,9 +184,13 @@ async fn run_channel(
                 let local = local.clone();
                 let connection = connection.clone();
                 let tx = tx.clone();
+                // Register before spawning: a channel close in the next select turn must also
+                // cancel a call whose worker has not started yet (6.6 step 7).
+                let cancel = host.begin_page_call(&connection);
                 tokio::spawn(async move {
                     let _permit = permit;
-                    let result = host.call_connection(Caller::Page, local, call.function, call.args, Some(connection)).await;
+                    let result = host.call_connection_cancel(Caller::Page, local, call.function, call.args, Some(connection.clone()), Some(Arc::clone(&cancel))).await;
+                    host.finish_page_call(&connection, &cancel);
                     let message = match result {
                         Ok(value) => json!({"id":call.id,"value":value}),
                         Err(error) => json!({"id":call.id,"error":error}),
@@ -204,6 +208,7 @@ async fn run_channel(
             }
         }
     }
+    host.close_page_calls(&connection);
     host.close_page_handles(&connection);
     host.close_access_connection(&connection);
 }

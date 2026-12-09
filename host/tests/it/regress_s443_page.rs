@@ -5,6 +5,7 @@ use crate::streams::{Channel, Env, Served};
 use reqwest::Client;
 use serde_json::json;
 use std::time::{Duration, Instant};
+use watane_host::{Caller, LocalName};
 
 async fn serve_async_page() -> Served {
     let env = Env::new(&["async-provider", "async-page"]);
@@ -15,7 +16,12 @@ async fn serve_async_page() -> Served {
         .build()
         .unwrap();
     let origin = format!("http://async-page.localhost:{}", served.port);
-    Served { _env: env, served, client, origin }
+    Served {
+        _env: env,
+        served,
+        client,
+        origin,
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -43,4 +49,36 @@ async fn regress_s443_closed_page_connection_signals_its_in_flight_call() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s443_host_f_62_closing_a_channel_closes_its_live_provider_stream() {
+    let w = serve_async_page().await;
+    let mut page = Channel::open(&w).await;
+    let reply = page.call("api.hold", json!(null)).await;
+    assert!(reply["value"]["stream"].is_string(), "{reply}");
+    drop(page);
+
+    let provider = LocalName::parse("async-provider").unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let count = w
+                ._env
+                .host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.cancelled-count".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap();
+            if count == json!(1) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("closing /channel did not cancel its provider stream");
 }

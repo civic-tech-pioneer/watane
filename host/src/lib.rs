@@ -99,6 +99,9 @@ pub struct Host {
     page_handles: Mutex<
         std::collections::HashMap<String, std::collections::HashMap<String, Arc<CallInterrupt>>>,
     >,
+    /// Calls launched by a page channel before they return a page handle. Closing the channel
+    /// signals these tasks as well as the handles they may later return (6.6 step 7).
+    page_calls: Mutex<std::collections::HashMap<String, Vec<Arc<CallInterrupt>>>>,
     /// Active byte pipes keyed by the consumer's Call link for withdrawal fences.
     async_pipes: Mutex<
         Vec<(
@@ -416,6 +419,7 @@ impl Host {
             fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
             page_handles: Mutex::new(std::collections::HashMap::new()),
+            page_calls: Mutex::new(std::collections::HashMap::new()),
             async_pipes: Mutex::new(Vec::new()),
             inbound: Arc::default(),
             access: Mutex::new(std::collections::HashMap::new()),
@@ -522,14 +526,33 @@ impl Host {
         args: serde_json::Value,
         connection: Option<String>,
     ) -> Result<serde_json::Value, CallError> {
+        self.call_connection_cancel(caller, local, function, args, connection, None)
+            .await
+    }
+
+    pub(crate) async fn call_connection_cancel(
+        self: &Arc<Self>,
+        caller: Caller,
+        local: LocalName,
+        function: String,
+        args: serde_json::Value,
+        connection: Option<String>,
+        cancel: Option<Arc<CallInterrupt>>,
+    ) -> Result<serde_json::Value, CallError> {
+        if cancel.as_ref().is_some_and(|cancel| cancel.load()) {
+            return Err(CallError::new(
+                CallCode::Cancelled,
+                "page connection closed",
+            ));
+        }
         let host = Arc::clone(self);
         let (tx, rx) = tokio::sync::oneshot::channel();
         std::thread::Builder::new()
             .name("watane-call".into())
             .stack_size(16 << 20)
             .spawn(move || {
-                let result = runtime::call::run_connection(
-                    &host, &caller, &local, &function, args, true, false, connection,
+                let result = runtime::call::run_connection_cancel(
+                    &host, &caller, &local, &function, args, true, false, connection, cancel,
                 )
                 .map(|outcome| outcome.value);
                 drop(host);
@@ -537,6 +560,40 @@ impl Host {
             })
             .map_err(CallError::internal)?;
         rx.await.map_err(CallError::internal)?
+    }
+
+    pub(crate) fn begin_page_call(&self, connection: &str) -> Arc<CallInterrupt> {
+        let cancel = Arc::new(CallInterrupt::new());
+        self.page_calls
+            .lock()
+            .expect("page calls lock poisoned")
+            .entry(connection.to_owned())
+            .or_default()
+            .push(Arc::clone(&cancel));
+        cancel
+    }
+
+    pub(crate) fn finish_page_call(&self, connection: &str, cancel: &Arc<CallInterrupt>) {
+        let mut calls = self.page_calls.lock().expect("page calls lock poisoned");
+        if let Some(active) = calls.get_mut(connection) {
+            active.retain(|entry| !Arc::ptr_eq(entry, cancel));
+            if active.is_empty() {
+                calls.remove(connection);
+            }
+        }
+    }
+
+    pub(crate) fn close_page_calls(&self, connection: &str) {
+        let calls = self
+            .page_calls
+            .lock()
+            .expect("page calls lock poisoned")
+            .remove(connection);
+        if let Some(calls) = calls {
+            for cancel in calls {
+                cancel.stop();
+            }
+        }
     }
 
     /// A preview only (else `bad_request`): the program that every `claude-code` and
