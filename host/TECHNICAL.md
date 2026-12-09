@@ -1359,8 +1359,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    function holds no host resource at any depth, the payloads of its futures and streams
    included (pkg 4.7). A page call whose result
    holds a handle runs on `/channel`, bound to the connection by the transport, never by
-   a request field. A tool call awaits each future in a result and refuses a
-   stream. A closed page connection closes every page handle (step 7).
+   a request field. A tool call awaits each future in a result; a function whose
+   result holds a stream is not tool-callable (6.9). A closed page connection closes every page handle (step 7).
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6).
@@ -1384,8 +1384,9 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    `limit`/`depth`, `limit`/`state_size`, `limit`/`handles`, `limit`/`inbound`, a borrowed-authority
    refusal (19.5), a cancellation) the import stays pending and the host cancels the guest task
    by the component model's task cancel. A task cancelled for a refusal fails its call with that
-   refusal's code (`not_granted`, `limit`/<name>), and fails each later host import as 6.6 step 7(b) says, and each caller whose nested-call import is
-   cancelled for it reports the same code. Only a cancellation of 6.6 step 7 reports the
+   refusal's code (`not_granted`, `limit`/<name>), and each later host import of the task fails
+   as 6.6 step 7(b) says. Each caller whose nested-call import is cancelled for it reports the
+   same code. Only a cancellation of 6.6 step 7 reports the
    cancellation error (19.8). The uncommitted writes of a refused or cancelled task are dropped.
 3. Rule 2 is A3's done-when for accepting async: A3 proves that wasmtime 51 can cancel one guest
    task and keep the instance. If A3 cannot, A3 applies no trap fallback. It stops and asks the
@@ -1395,10 +1396,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    cancelled task's imports stay pending until the instance ends, its handles closed (6.6 step
    7(a)). Spec 4 and 6, 6.2, 6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
-A trap
-is classified as above, then 6.6 step 8 ends the store; the other tasks of the mod
-fail with `trap`. A task that the host cancelled (6.6 step 7) fails with the
-cancellation error of its interface (19.8). `conflict` is a `state-error`, not a
+A trap is classified as above, then 6.6 step 8 ends the store; the other tasks of the
+mod fail with `trap`. A refused or cancelled task fails as rule 2 says. `conflict` is a `state-error`, not a
 `CallError` (7).
 
 ### 6.8 Network grant
@@ -1428,7 +1427,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future and refuses a stream (`spec/design/S434.md` 1.4), and never carries a resource. A function whose result holds a stream at any depth is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
