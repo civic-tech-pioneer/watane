@@ -1905,6 +1905,165 @@ mod tests {
         );
     }
 
+    #[ignore = "exploratory handle-cap probe for S443 adversarial test"]
+    async fn adv_s443_probe_handle_cap() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        for cap in 0..=8 {
+            let home = tempfile::tempdir().unwrap();
+            let mut limits = Limits::default();
+            limits.handles = cap;
+            let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+            let installed = host.install_folders(
+                &[fixtures.join("async-provider"), fixtures.join("async-page")],
+                0,
+            );
+            if installed.is_err() {
+                eprintln!("cap {cap}: install {installed:?}");
+                continue;
+            }
+            let local = LocalName::parse("async-page").unwrap();
+            let conn = host.hub.open_conn(&local);
+            let result = host
+                .call_connection(
+                    Caller::Page,
+                    local,
+                    "api.read".into(),
+                    Value::Null,
+                    Some(conn.id().into()),
+                )
+                .await;
+            eprintln!("cap {cap}: {result:?}");
+        }
+    }
+
+    // HOST-F-62 (part): reverse-direction inbound handle and byte charges.
+    #[tokio::test]
+    async fn adv_s443_inbound_returned_stream_handle_is_charged() {
+        let home = tempfile::tempdir().unwrap();
+        let mut limits = Limits::default();
+        limits.inbound_pair_handles = 0;
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let error = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Inbound));
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    // HOST-F-62 (part): a stream item counts against the inbound byte allowance.
+    #[tokio::test]
+    async fn adv_s443_inbound_stream_item_is_charged() {
+        let home = tempfile::tempdir().unwrap();
+        let mut limits = Limits::default();
+        limits.inbound_pair_bytes = 0;
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["stream"].as_str().unwrap();
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["stream"] == stream && message["type"] == "stream" {
+                        panic!("stream item crossed a zero-byte inbound allowance: {message}");
+                    }
+                    if message["stream"] == stream && message["type"] == "stream-end" {
+                        return;
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => break,
+            }
+        }
+        panic!("stream was not fenced by the inbound byte allowance");
+    }
+
+    // Host TECHNICAL 6.7: refusal ends one call, signals the guest and keeps the instance.
+    #[tokio::test]
+    async fn adv_s443_host_refusal_signals_guest_without_trapping_instance() {
+        let home = tempfile::tempdir().unwrap();
+        let mut limits = Limits::default();
+        limits.value_bytes = 1;
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let error = host
+            .call_async(
+                Caller::Page,
+                local.clone(),
+                "api.refuse-state".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::StateSize));
+        for _ in 0..200 {
+            let count = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.refusal-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if count == serde_json::json!(1) {
+                assert_eq!(
+                    host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                        .await
+                        .unwrap(),
+                    serde_json::json!(42)
+                );
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("refused task did not observe caller.on-cancel()");
+    }
+
     #[tokio::test]
     async fn s443_host_f_62_real_page_provider_stream_and_cancel() {
         let home = tempfile::tempdir().unwrap();
