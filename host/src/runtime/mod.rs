@@ -30,6 +30,8 @@ pub(crate) struct Ctx {
 pub(super) struct CallFrame {
     /// Keeps the caller/callee allowance until this task group truly ends.
     _inbound: Option<limits::InboundGuard>,
+    /// Immediate nested results remain charged until the caller task ends.
+    result_inbound: Vec<limits::InboundGuard>,
     state: crate::state::Transaction,
     caller: String,
     who: call::Who,

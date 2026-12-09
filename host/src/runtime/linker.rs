@@ -739,6 +739,7 @@ pub(super) fn linker(
                                         })
                                         .await
                                         .map_err(CallError::internal)??;
+                                    let has_result = !returned.is_empty();
                                     let value = returned
                                         .pop()
                                         .unwrap_or(wasmtime::component::Val::Bool(false));
@@ -833,7 +834,27 @@ pub(super) fn linker(
                                                 ))
                                             })?
                                         }
-                                        other => other,
+                                        other => {
+                                            // The callee's return value is about to be lowered
+                                            // into this caller's store. Keep its allowance until
+                                            // the caller task ends, as for call arguments.
+                                            if has_result {
+                                                let guard = host.inbound.reserve_value(
+                                                    consumer_identity,
+                                                    identity,
+                                                    &other,
+                                                    &host.limits,
+                                                )?;
+                                                accessor.with(|mut store| {
+                                                    store
+                                                        .data_mut()
+                                                        .frame_mut()
+                                                        .result_inbound
+                                                        .push(guard);
+                                                });
+                                            }
+                                            other
+                                        }
                                     };
                                     if let Some(slot) = results.first_mut() {
                                         *slot = value;
@@ -1176,6 +1197,7 @@ pub(super) fn store(
         .allow_ip_name_lookup(false);
     let frame = super::CallFrame {
         _inbound: None,
+        result_inbound: Vec::new(),
         state,
         caller: who.who(),
         who,

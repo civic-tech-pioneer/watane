@@ -1546,6 +1546,7 @@ impl Invocation {
             };
             let frame = super::CallFrame {
                 _inbound: inbound,
+                result_inbound: Vec::new(),
                 state: transaction,
                 caller: caller.who(),
                 who: caller.clone(),
