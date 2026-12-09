@@ -257,6 +257,138 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
 }
 
 impl Host {
+    fn tool_value(
+        &self,
+        identity: &str,
+        value: wasmtime::component::Val,
+    ) -> Result<Value, CallError> {
+        use wasmtime::component::Val;
+        match value {
+            Val::Future(value) => {
+                let future = self
+                    .async_instances
+                    .take_byte_future(identity, Val::Future(value))?;
+                let bytes = future
+                    .receiver
+                    .blocking_recv()
+                    .map_err(CallError::internal)?;
+                Ok(serde_json::json!(bytes))
+            }
+            Val::Stream(_) => Err(CallError::new(
+                CallCode::NoFunction,
+                "stream result is not tool-callable",
+            )),
+            Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| self.tool_value(identity, value))
+                    .collect::<Result<_, _>>()?,
+            )),
+            Val::Record(values) => Ok(Value::Object(
+                values
+                    .into_iter()
+                    .map(|(key, value)| Ok((key, self.tool_value(identity, value)?)))
+                    .collect::<Result<_, CallError>>()?,
+            )),
+            Val::Option(None) => Ok(Value::Null),
+            Val::Option(Some(value)) => self.tool_value(identity, *value),
+            Val::Variant(name, None) => Ok(serde_json::json!(name)),
+            Val::Variant(name, Some(value)) => {
+                Ok(serde_json::json!({name:self.tool_value(identity, *value)?}))
+            }
+            Val::Result(result) => {
+                let (name, value) = match result {
+                    Ok(value) => ("ok", value),
+                    Err(value) => ("err", value),
+                };
+                let payload = match value {
+                    Some(value) => self.tool_value(identity, *value)?,
+                    None => Value::Null,
+                };
+                Ok(serde_json::json!({name:payload}))
+            }
+            value => json::encode(&value),
+        }
+    }
+
+    fn page_value(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        use wasmtime::component::Val;
+        match value {
+            Val::Stream(value) => {
+                self.page_stream_result(connection, identity, Val::Stream(value), cancel)
+            }
+            Val::Future(value) => {
+                self.page_future_result(connection, identity, Val::Future(value), cancel)
+            }
+            Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| self.page_value(connection, identity, value, Arc::clone(&cancel)))
+                    .collect::<Result<_, _>>()?,
+            )),
+            Val::Record(values) => Ok(Value::Object(
+                values
+                    .into_iter()
+                    .map(|(key, value)| {
+                        Ok((
+                            key,
+                            self.page_value(connection, identity, value, Arc::clone(&cancel))?,
+                        ))
+                    })
+                    .collect::<Result<_, CallError>>()?,
+            )),
+            Val::Option(None) => Ok(Value::Null),
+            Val::Option(Some(value)) => self.page_value(connection, identity, *value, cancel),
+            Val::Variant(name, None) => Ok(serde_json::json!(name)),
+            Val::Variant(name, Some(value)) => {
+                Ok(serde_json::json!({name:self.page_value(connection, identity, *value, cancel)?}))
+            }
+            Val::Result(result) => {
+                let (name, value) = match result {
+                    Ok(value) => ("ok", value),
+                    Err(value) => ("err", value),
+                };
+                let payload = match value {
+                    Some(value) => self.page_value(connection, identity, *value, cancel)?,
+                    None => Value::Null,
+                };
+                Ok(serde_json::json!({name:payload}))
+            }
+            value => json::encode(&value),
+        }
+    }
+
+    pub(crate) fn register_async_pipe(
+        &self,
+        consumer: LocalName,
+        interface: InterfaceName,
+        cancel: &Arc<crate::CallInterrupt>,
+    ) {
+        let mut pipes = self.async_pipes.lock().expect("async pipes lock poisoned");
+        pipes.retain(|(_, _, signal)| signal.strong_count() > 0);
+        pipes.push((consumer, interface, Arc::downgrade(cancel)));
+    }
+
+    pub(crate) fn fence_async_pipes(&self, consumer: &LocalName, interface: &InterfaceName) {
+        let mut pipes = self.async_pipes.lock().expect("async pipes lock poisoned");
+        pipes.retain(|(owner, link, signal)| {
+            if let Some(cancel) = signal.upgrade() {
+                if owner == consumer && link == interface {
+                    cancel.stop();
+                }
+                true
+            } else {
+                false
+            }
+        });
+    }
+
     pub(crate) fn close_page_handles(&self, connection: &str) {
         if let Some(handles) = self
             .page_handles
@@ -1009,12 +1141,17 @@ impl Invocation {
             } => match values.pop() {
                 None => Ok(Value::Null),
                 Some(wasmtime::component::Val::Stream(value)) => {
-                    let connection = self.chain.connection.as_deref().ok_or_else(|| {
-                        CallError::new(
+                    let Some(connection) = self.chain.connection.as_deref() else {
+                        cancel.stop();
+                        self.chain
+                            .host
+                            .async_instances
+                            .close_value(&identity, wasmtime::component::Val::Stream(value))?;
+                        return Err(CallError::new(
                             CallCode::NoFunction,
                             "stream result requires a page channel",
-                        )
-                    })?;
+                        ));
+                    };
                     self.chain.host.page_stream_result(
                         connection,
                         &identity,
@@ -1023,12 +1160,25 @@ impl Invocation {
                     )
                 }
                 Some(wasmtime::component::Val::Future(value)) => {
-                    let connection = self.chain.connection.as_deref().ok_or_else(|| {
-                        CallError::new(
+                    if self.chain.connection.is_none()
+                        && matches!(caller, Who::Caller(Caller::Agent(_)))
+                    {
+                        return self
+                            .chain
+                            .host
+                            .tool_value(&identity, wasmtime::component::Val::Future(value));
+                    }
+                    let Some(connection) = self.chain.connection.as_deref() else {
+                        cancel.stop();
+                        self.chain
+                            .host
+                            .async_instances
+                            .close_value(&identity, wasmtime::component::Val::Future(value))?;
+                        return Err(CallError::new(
                             CallCode::NoFunction,
                             "future result requires a page channel",
-                        )
-                    })?;
+                        ));
+                    };
                     self.chain.host.page_future_result(
                         connection,
                         &identity,
@@ -1036,7 +1186,16 @@ impl Invocation {
                         cancel,
                     )
                 }
-                Some(value) => json::encode(&value),
+                Some(value) => match self.chain.connection.as_deref() {
+                    Some(connection) => self
+                        .chain
+                        .host
+                        .page_value(connection, &identity, value, cancel),
+                    None if matches!(caller, Who::Caller(Caller::Agent(_))) => {
+                        self.chain.host.tool_value(&identity, value)
+                    }
+                    None => json::encode(&value),
+                },
             },
         }
     }
@@ -1107,6 +1266,18 @@ impl Invocation {
         } else {
             compiled.find(name, subscription)?
         };
+        if self.depth == 0
+            && !internal
+            && chain.connection.is_none()
+            && function.ty.results().any(|ty| json::has_async_result(&ty))
+            && (!matches!(caller, Who::Caller(Caller::Agent(_)))
+                || function.ty.results().any(|ty| json::has_stream_result(&ty)))
+        {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "async result is unavailable on this call surface",
+            ));
+        }
         let params = match args {
             Args::Json(args) => json::arguments(&function.ty, args)?,
             Args::Vals(values) => values,
@@ -1240,7 +1411,17 @@ impl Invocation {
         };
         if compiled.async_model {
             let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
+            let inbound = match caller {
+                Who::Caller(Caller::Mod(local)) => Some(host.inbound.reserve(
+                    identity_of(&chain.snapshot, local),
+                    m.identity.clone(),
+                    &params,
+                    &host.limits,
+                )?),
+                _ => None,
+            };
             let frame = super::CallFrame {
+                _inbound: inbound,
                 state: transaction,
                 caller: caller.who(),
                 who: caller.clone(),
@@ -1692,7 +1873,40 @@ mod tests {
     use std::time::Duration;
 
     #[tokio::test]
-    async fn s443_real_page_provider_stream_and_cancel() {
+    async fn s443_host_6_7_inbound_refusal_keeps_page_instance() {
+        let home = tempfile::tempdir().unwrap();
+        let mut limits = Limits::default();
+        limits.inbound_pair_tasks = 0;
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let error = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Inbound));
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    #[tokio::test]
+    async fn s443_host_f_62_real_page_provider_stream_and_cancel() {
         let home = tempfile::tempdir().unwrap();
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
@@ -1773,11 +1987,60 @@ mod tests {
                 .unwrap()
                 == serde_json::json!(1)
             {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("async-provider").unwrap(),
+                "api.cancelled-count".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(1)
+        );
+
+        let hold = host
+            .call_connection(
+                Caller::Page,
+                LocalName::parse("async-page").unwrap(),
+                "api.hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(hold["stream"].is_string());
+        let grant = host
+            .get(&LocalName::parse("async-page").unwrap())
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|state| matches!(state.grant, Grant::Call { .. }))
+            .unwrap()
+            .grant;
+        host.revoke(&LocalName::parse("async-page").unwrap(), &grant)
+            .unwrap();
+        for _ in 0..200 {
+            if host
+                .call_async(
+                    Caller::Page,
+                    LocalName::parse("async-provider").unwrap(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!(2)
+            {
                 return;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        panic!("provider did not observe cancellation");
+        panic!("withdrawal did not signal the provider");
     }
 
     #[test]

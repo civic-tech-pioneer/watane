@@ -1393,6 +1393,12 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    holds a handle runs on `/channel`, bound to the connection by the transport, never by
    a request field. A tool call awaits each future in a result; a function whose
    result holds a stream is not tool-callable (6.9). A closed page connection closes every page handle (step 7).
+
+   On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
+   `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
+   `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
+   array of byte numbers. These messages go to the connection that made the call;
+   the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6).

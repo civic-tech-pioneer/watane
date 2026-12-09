@@ -35,11 +35,54 @@ pub(super) fn page_result(ty: &Type) -> bool {
     match ty {
         Type::Future(future) => future.ty().is_some_and(|ty| callable(&ty)),
         Type::Stream(stream) => stream.ty().is_some_and(|ty| callable(&ty)),
+        Type::Option(inner) => !matches!(inner.ty(), Type::Option(_)) && page_result(&inner.ty()),
+        Type::List(inner) => page_result(&inner.ty()),
+        Type::Tuple(tuple) => tuple.types().all(|ty| page_result(&ty)),
+        Type::Record(record) => record.fields().all(|field| page_result(&field.ty)),
+        Type::Variant(variant) => variant
+            .cases()
+            .all(|case| case.ty.is_none_or(|ty| page_result(&ty))),
+        Type::Result(result) => {
+            result.ok().is_none_or(|ty| page_result(&ty))
+                && result.err().is_none_or(|ty| page_result(&ty))
+        }
         _ => callable(ty),
     }
 }
 pub(super) fn has_async_result(ty: &Type) -> bool {
-    matches!(ty, Type::Future(_) | Type::Stream(_))
+    match ty {
+        Type::Future(_) | Type::Stream(_) => true,
+        Type::Option(inner) => has_async_result(&inner.ty()),
+        Type::List(inner) => has_async_result(&inner.ty()),
+        Type::Tuple(tuple) => tuple.types().any(|ty| has_async_result(&ty)),
+        Type::Record(record) => record.fields().any(|field| has_async_result(&field.ty)),
+        Type::Variant(variant) => variant
+            .cases()
+            .any(|case| case.ty.is_some_and(|ty| has_async_result(&ty))),
+        Type::Result(result) => {
+            result.ok().is_some_and(|ty| has_async_result(&ty))
+                || result.err().is_some_and(|ty| has_async_result(&ty))
+        }
+        _ => false,
+    }
+}
+pub(super) fn has_stream_result(ty: &Type) -> bool {
+    match ty {
+        Type::Stream(_) => true,
+        Type::Future(future) => future.ty().is_some_and(|ty| has_stream_result(&ty)),
+        Type::Option(inner) => has_stream_result(&inner.ty()),
+        Type::List(inner) => has_stream_result(&inner.ty()),
+        Type::Tuple(tuple) => tuple.types().any(|ty| has_stream_result(&ty)),
+        Type::Record(record) => record.fields().any(|field| has_stream_result(&field.ty)),
+        Type::Variant(variant) => variant
+            .cases()
+            .any(|case| case.ty.is_some_and(|ty| has_stream_result(&ty))),
+        Type::Result(result) => {
+            result.ok().is_some_and(|ty| has_stream_result(&ty))
+                || result.err().is_some_and(|ty| has_stream_result(&ty))
+        }
+        _ => false,
+    }
 }
 pub(super) fn arguments(func: &ComponentFunc, args: Value) -> Result<Vec<Val>, CallError> {
     let params: Vec<_> = func.params().collect();

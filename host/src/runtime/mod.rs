@@ -28,6 +28,8 @@ pub(crate) struct Ctx {
     pub(super) current_group: Arc<Mutex<Option<TaskGroupId>>>,
 }
 pub(super) struct CallFrame {
+    /// Keeps the caller/callee allowance until this task group truly ends.
+    _inbound: Option<limits::InboundGuard>,
     state: crate::state::Transaction,
     caller: String,
     who: call::Who,
@@ -367,7 +369,9 @@ impl Compiled {
         self.functions
             .values()
             .filter(|f| {
-                !f.subscription && !f.host_only && f.ty.results().all(|t| json::callable(&t))
+                !f.subscription
+                    && !f.host_only
+                    && f.ty.results().all(|t| !json::has_stream_result(&t))
             })
             .map(|f| crate::FunctionInfo {
                 interface: f.interface.parse().expect("pkg checked interface"),
