@@ -214,10 +214,9 @@ mod tests {
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let url = format!("http://{}", server.server_addr());
         let handle = std::thread::spawn(move || {
-            // Routes by path, not by arrival order, and closes every connection after its
-            // response (`Connection: close`), so the client never reuses a pooled connection
-            // and the server never depends on how many requests or connections it sees.
-            // It stops after the last request the case expects, not after a request count.
+            // Stops after the last request the case expects. The server is then leaked, not
+            // dropped: `tiny_http::Server::drop` shuts the listener and the connection pool
+            // down while the client may still be reading, which can reset its socket.
             let branch = state_ref
                 .strip_prefix("refs/heads/")
                 .unwrap()
@@ -233,7 +232,6 @@ mod tests {
             } else {
                 contents_path
             };
-            let close = || tiny_http::Header::from_bytes("Connection", "close").unwrap();
             let json =
                 || tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap();
             loop {
@@ -253,24 +251,21 @@ mod tests {
                             tiny_http::Header::from_bytes("Location", "https://evil.example/")
                                 .unwrap(),
                         )
-                        .with_header(close())
                         .boxed()
                 } else if url == branch_path {
                     tiny_http::Response::from_string(
                         serde_json::json!({"protected": protected}).to_string(),
                     )
                     .with_header(json())
-                    .with_header(close())
                     .boxed()
                 } else if url == ref_path {
                     tiny_http::Response::from_string(
                         serde_json::json!({"object":{"type":"commit","sha":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}).to_string(),
                     )
                     .with_header(json())
-                    .with_header(close())
                     .boxed()
                 } else if url == contents_path && absent {
-                    tiny_http::Response::empty(404).with_header(close()).boxed()
+                    tiny_http::Response::empty(404).boxed()
                 } else if url == contents_path {
                     let encoded = base64::engine::general_purpose::STANDARD
                         .encode(serde_json::to_vec(&state).unwrap());
@@ -278,7 +273,6 @@ mod tests {
                         serde_json::json!({"encoding":"base64","content":encoded}).to_string(),
                     )
                     .with_header(json())
-                    .with_header(close())
                     .boxed()
                 } else {
                     panic!("unexpected request {url}");
@@ -288,6 +282,7 @@ mod tests {
                     break;
                 }
             }
+            std::mem::forget(server);
         });
         (url, handle)
     }
