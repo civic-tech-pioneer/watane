@@ -329,6 +329,7 @@ pub fn unit_tests(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<UnitRep
     config
         .epoch_interruption(true)
         .wasm_component_model(true)
+        .wasm_component_model_async(true)
         .wasm_threads(false);
     let engine = Engine::new(&config).map_err(|e| vec![Problem::internal(e)])?;
     let mut report = UnitReport::default();

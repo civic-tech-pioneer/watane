@@ -1275,7 +1275,8 @@ fn test_with(dir: &Path, args: &str) -> Outcome {
         let mut errors = Vec::new();
         if dir.join("logic/Cargo.toml").is_file() {
             let env = Env::from_process().map_err(|e| vec![e])?;
-            let toolchain = toolchain::find(&env).map_err(|e| vec![e])?;
+            let toolchain =
+                toolchain::find_for(&env, builder::guest_target(&dir)).map_err(|e| vec![e])?;
             let vendor = allowlist::vendor_dir().map_err(|e| vec![e])?;
             let allow = Allowlist::embedded();
             let ctx = BuildCtx {

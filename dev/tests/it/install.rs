@@ -443,6 +443,30 @@ mod fake {
         let b = root.path().canonicalize().unwrap().join("b");
         watane_dev::template::new_mod(&a, "a").unwrap();
         watane_dev::template::new_mod(&b, "b").unwrap();
+        for dir in [&a, &b] {
+            let world = dir.join("wit/world.wit");
+            let text = fs::read_to_string(&world).unwrap();
+            fs::write(
+                world,
+                text.replace("state@0.2.0", "state@0.1.0")
+                    .replace("add: async func", "add: func"),
+            )
+            .unwrap();
+            fs::write(
+                dir.join("wit/deps/watane-host/host.wit"),
+                watane_host::HOST_WIT,
+            )
+            .unwrap();
+            let logic = dir.join("logic/src/lib.rs");
+            let text = fs::read_to_string(&logic).unwrap();
+            fs::write(
+                logic,
+                text.replace("async fn add()", "fn add()")
+                    .replace(".expect(\"state get\")", "")
+                    .replace(".expect(\"state put\")", ""),
+            )
+            .unwrap();
+        }
         watane_dev::deps::add_local(&b, &a).unwrap();
         let world = fs::read_to_string(b.join("wit/world.wit")).unwrap();
         fs::write(

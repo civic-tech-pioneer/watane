@@ -45,7 +45,7 @@ fn ac1_dev_s25_add_copies_wit_and_reports_lines_dev_f_31() {
     assert_eq!(code, 0, "{v}");
     assert_eq!(
         v["result"],
-        json!({"slug":"a","version":"0.1.0","path":"../a","wit_dir":"wit/deps/a","imports":["import mods:a/api@0.1.0;"],"subscriptions":["export mods:a/changes@0.1.0;"]})
+        json!({"slug":"a","version":"0.1.0","path":"../a","wit_dir":"wit/deps/a","imports":["import mods:a/api@0.1.0;"],"subscriptions":[]})
     );
     assert_eq!(
         v["next"],

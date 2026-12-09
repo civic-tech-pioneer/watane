@@ -88,6 +88,33 @@ fn page(dir: &Path, slug: &str, source: bool) -> watane_pkg::Package {
     }
     watane_pkg::pack(dir, source).unwrap()
 }
+
+/// These release-provider checks exercise the existing 0.1.0 workflow.
+fn legacy_template(dir: &Path, slug: &str) {
+    watane_dev::template::new_mod(dir, slug).unwrap();
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        world,
+        text.replace("state@0.2.0", "state@0.1.0")
+            .replace("add: async func", "add: func"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("wit/deps/watane-host/host.wit"),
+        watane_host::HOST_WIT,
+    )
+    .unwrap();
+    let logic = dir.join("logic/src/lib.rs");
+    let text = fs::read_to_string(&logic).unwrap();
+    fs::write(
+        logic,
+        text.replace("async fn add()", "fn add()")
+            .replace(".expect(\"state get\")", "")
+            .replace(".expect(\"state put\")", ""),
+    )
+    .unwrap();
+}
 struct Fixture {
     _guard: std::sync::MutexGuard<'static, ()>,
     root: tempfile::TempDir,
@@ -188,7 +215,7 @@ fn ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38() {
             .replace("{{title}}", "Ratings")
             .replace(
                 "{{crates}}",
-                "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.157\n- wit-bindgen 0.63.0"
+                "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- wit-bindgen 0.63.0"
             )
         );
     }
@@ -283,7 +310,7 @@ fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() 
     f.config("ratings", &p);
     let _h = start(&f.home);
     let dir = f.root.path().join("stats");
-    watane_dev::template::new_mod(&dir, "stats").unwrap();
+    legacy_template(&dir, "stats");
     for target in [link("ratings"), release("ratings")] {
         let (code, v) = f.run(&["add", "--release", &target, "--dir", dir.to_str().unwrap()]);
         assert_eq!(code, 0, "{v}");
@@ -528,7 +555,7 @@ fn consumer(f: &Fixture) -> PathBuf {
     f.config("ratings", &package);
     let _host = start(&f.home);
     let dir = f.root.path().join("stats");
-    watane_dev::template::new_mod(&dir, "stats").unwrap();
+    legacy_template(&dir, "stats");
     let (code, v) = f.run(&[
         "add",
         "--release",
@@ -677,7 +704,7 @@ fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
     fs::write(f.home.join("fake.json"),json!({"fetch":{link("stats"):{"release":release("stats"),"package":outer},release("ratings"):{"release":release("ratings"),"package":inner}}}).to_string()).unwrap();
     let _h = start(&f.home);
     let dir = f.root.path().join("dashboard");
-    watane_dev::template::new_mod(&dir, "dashboard").unwrap();
+    legacy_template(&dir, "dashboard");
     let (code, v) = f.run(&[
         "add",
         "--release",

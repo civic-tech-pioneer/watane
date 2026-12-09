@@ -379,10 +379,16 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
         }
     }
     let host_wit = dir.join("wit/deps/watane-host/host.wit");
-    if fs::read(&host_wit).ok().as_deref() != Some(watane_host::HOST_WIT.as_bytes()) {
+    let world = read_regular(&dir.join("wit/world.wit")).unwrap_or_default();
+    let expected_wit = if world.contains("watane:host/state@0.2.0") {
+        include_str!("../../host/wit/v0.2.0/host.wit")
+    } else {
+        watane_host::HOST_WIT
+    };
+    if fs::read(&host_wit).ok().as_deref() != Some(expected_wit.as_bytes()) {
         fs::create_dir_all(host_wit.parent().expect("the host WIT path has a parent"))
             .map_err(|e| vec![Problem::internal(e)])?;
-        fs::write(host_wit, watane_host::HOST_WIT).map_err(|e| vec![Problem::internal(e)])?;
+        fs::write(host_wit, expected_wit).map_err(|e| vec![Problem::internal(e)])?;
     }
     // dev's own scan (links, logic files) and pkg's rules both run: the maker sees every finding.
     let scanned = files(dir).map_err(|e| vec![e])?;
@@ -1390,6 +1396,14 @@ mod tests {
         let b = t.path().join("b");
         crate::template::new_mod(&a, "a").unwrap();
         crate::template::new_mod(&b, "b").unwrap();
+        for dir in [&a, &b] {
+            let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
+            fs::write(
+                dir.join("wit/world.wit"),
+                world.replace("  get: func() -> u32;\n", ""),
+            )
+            .unwrap();
+        }
         crate::deps::add_local(&b, &a).unwrap();
         let world = fs::read_to_string(b.join("wit/world.wit")).unwrap();
         fs::write(
@@ -1462,7 +1476,7 @@ mod tests {
                 "mod.dependency",
                 5,
                 "dependency `rand` is not in the allowlist",
-                "Use only: ed25519-compact 2.6.1, serde 1.0.229, serde_json 1.0.157, wit-bindgen 0.63.0",
+                "Use only: ed25519-compact 2.6.1, futures 0.3.31, serde 1.0.229, serde_json 1.0.157, wit-bindgen 0.63.0",
             ),
             (
                 "[build-dependencies]\n",
@@ -1510,7 +1524,7 @@ mod tests {
         check(temp.as_path()).unwrap();
         assert_eq!(
             fs::read_to_string(temp.as_path().join("wit/deps/watane-host/host.wit")).unwrap(),
-            watane_host::HOST_WIT
+            include_str!("../../host/wit/v0.2.0/host.wit")
         );
     }
 

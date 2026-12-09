@@ -262,11 +262,11 @@ mod tests {
         let allow = Allowlist::embedded();
         assert_eq!(
             allow.crates(),
-            "ed25519-compact 2.6.1, serde 1.0.229, serde_json 1.0.157, wit-bindgen 0.63.0"
+            "ed25519-compact 2.6.1, futures 0.3.31, serde 1.0.229, serde_json 1.0.157, wit-bindgen 0.63.0"
         );
         assert_eq!(
             allow.crate_lines(),
-            "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.157\n- wit-bindgen 0.63.0"
+            "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- wit-bindgen 0.63.0"
         );
         assert!(
             allow

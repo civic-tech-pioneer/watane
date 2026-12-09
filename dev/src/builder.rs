@@ -28,6 +28,15 @@ pub struct Built {
     pub lock_updated: bool,
     pub seconds: f64,
 }
+pub(crate) fn guest_target(dir: &Path) -> &'static str {
+    if fs::read_to_string(dir.join("wit/world.wit"))
+        .is_ok_and(|world| world.contains("watane:host/state@0.2.0"))
+    {
+        "wasm32-wasip3"
+    } else {
+        "wasm32-wasip2"
+    }
+}
 fn quoted(path: &Path) -> String {
     toml::Value::String(path.to_string_lossy().into_owned()).to_string()
 }
@@ -128,6 +137,7 @@ pub fn cargo(ctx: &BuildCtx<'_>, copy: &Path, args: &[&str]) -> Command {
         "source.crates-io.replace-with=\"watane-allowlist\"".into(),
         format!("source.watane-allowlist.directory={}", quoted(ctx.vendor)),
         format!("target.wasm32-wasip2.rustflags={flags}"),
+        format!("target.wasm32-wasip3.rustflags={flags}"),
         "profile.release.debug=false".into(),
         "profile.release.codegen-units=1".into(),
     ] {
@@ -314,7 +324,11 @@ pub(crate) fn compile(
     } else {
         "release"
     };
-    let profile_dir = ctx.env.cache.join("target/wasm32-wasip2").join(profile);
+    let target = args
+        .windows(2)
+        .find(|pair| pair[0] == "--target")
+        .map_or("wasm32-wasip2", |pair| pair[1]);
+    let profile_dir = ctx.env.cache.join("target").join(target).join(profile);
     // rustc's dep-info of the mod crate: in `deps/` up to Cargo 1.99, in
     // `build/<package>/<hash>/out/` from Cargo 1.100's build-dir layout (6.4).
     let dep_files = || -> Result<Vec<PathBuf>, Vec<Problem>> {
@@ -491,7 +505,7 @@ pub fn build(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<Built, Vec<P
                 "--locked",
                 "--release",
                 "--target",
-                "wasm32-wasip2",
+                guest_target(dir),
                 "--message-format",
                 "json",
             ],

@@ -34,7 +34,10 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../template/ui/fonts/SpaceMono-OFL.txt"),
     ),
     ("ui/index.html", include_str!("../template/ui/index.html")),
-    ("wit/deps/watane-host/host.wit", watane_host::HOST_WIT),
+    (
+        "wit/deps/watane-host/host.wit",
+        include_str!("../../host/wit/v0.2.0/host.wit"),
+    ),
     ("wit/world.wit", include_str!("../template/wit/world.wit")),
 ];
 /// The house style's fonts, copied byte for byte (TECHNICAL 4.2).

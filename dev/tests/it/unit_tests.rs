@@ -93,7 +93,7 @@ fn ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_8_dev_f_18() {
     // every contract step of a passing mod; not the report of failures.
     let cache = support::cache();
     assert_eq!(cache, support::cache());
-    let artifact = units(&cache.join("target/wasm32-wasip2/release"), "serde_core")
+    let artifact = units(&cache.join("target/wasm32-wasip3/release"), "serde_core")
         .into_iter()
         .flat_map(|dir| fs::read_dir(dir).unwrap())
         .map(|e| e.unwrap().path())
@@ -330,7 +330,7 @@ fn ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23() {
 #[test]
 fn ac6_template_contract_and_agent_guide() {
     let f = Fixture::new();
-    let expected = "{\n  \"steps\": [\n    {\"call\": \"api.get\", \"returns\": 0},\n    {\"call\": \"api.add\", \"returns\": 1,\n     \"emits\": [{\"event\": \"changes.counted\", \"args\": {\"count\": 1}}]},\n    {\"call\": \"api.add\", \"returns\": 2},\n    {\"call\": \"api.get\", \"returns\": 2}\n  ]\n}\n";
+    let expected = "{\n  \"steps\": [\n    {\"call\": \"api.get\", \"returns\": 0},\n    {\"call\": \"api.add\", \"returns\": 1},\n    {\"call\": \"api.add\", \"returns\": 2},\n    {\"call\": \"api.get\", \"returns\": 2}\n  ]\n}\n";
     assert_eq!(
         fs::read_to_string(f.dir.join("tests/counter.json")).unwrap(),
         expected
@@ -479,7 +479,11 @@ fn ac3_fixed_mod_discards_stale_release_and_unit_dependencies() {
         let stale = f
             .temp
             .path()
-            .join("cache/target/wasm32-wasip2")
+            .join(if test_only {
+                "cache/target/wasm32-wasip2"
+            } else {
+                "cache/target/wasm32-wasip3"
+            })
             .join(profile);
         let stale = units(&stale, "counter")[0].join("counter-stale.d");
         fs::write(&stale, format!("old.wasm: {}\n", outside.display())).unwrap();

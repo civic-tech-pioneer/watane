@@ -10,8 +10,8 @@ of 2026-11-10; section 14 lists every item.
 ## 1. Crate and layout
 
 One crate at the root of this folder: package `watane-dev`, lib
-`watane_dev`, binary `watane-dev`. Rust edition 2024, Rust 1.95 or newer
-(the `rust-version` of `wasmtime-wasi` 48).
+`watane_dev`, binary `watane-dev`. Rust edition 2024, Rust 1.100 or newer
+(the 0.2.0 async guest target and Wasmtime 51).
 
 ```text
 dev/
@@ -84,8 +84,8 @@ toml = "1"
 semver = "1"
 blake3 = "1.8"
 ureq = { version = "3", default-features = false, features = ["json"] }
-wasmtime = { version = "=48.0.11", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
-wasmtime-wasi = { version = "=48.0.11", default-features = false, features = ["p2"] }
+wasmtime = { version = "=51.0.1", default-features = false, features = ["component-model", "component-model-async", "cranelift", "runtime", "std", "threads", "wat"] }
+wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
 base64 = { version = "0.22", optional = true }
@@ -141,12 +141,13 @@ fakes (18.1). Default builds include it so integration tests need no feature fla
 Version notes:
 - S2 adds `toml` and `semver` to the S1 manifest. S4-2 adds direct `wasmtime`
   dependencies to run unit tests as Wasm.
-- `wasmtime` and `wasmtime-wasi` are the versions of `watane-host` (48,
-  the long-term-support line). The APIs used in section 7
+- `wasmtime` and `wasmtime-wasi` are the versions of `watane-host` (51).
+  The APIs used in section 7
   (`component::Linker::define_unknown_imports_as_traps`,
   `wasmtime_wasi::p2::add_to_linker_sync`, `p2::pipe::MemoryOutputPipe`,
   `WasiCtx::builder`, `Store::epoch_deadline_trap`, `StoreLimitsBuilder`)
-  exist in 48.0.11.
+  exist in 51.0.1; the unit runner enables component-model async so it can
+  load tests generated from a 0.2.0 async world.
 - `ureq` without default features has no TLS. dev's own client speaks only
   to loopback over plain HTTP and needs none; the https tests of the fakes
   (15.5) use a TLS client in `[dev-dependencies]`, and `scripted-responses`
@@ -982,7 +983,9 @@ mod tests {
 parts change; nothing else does.
 
 `wit/world.wit` imports `watane:host/state@0.2.0` and exports `api` with one
-async function. The package line, `get`, `changes` and the unit tests stay:
+async function. The package line, `get` and the unit tests stay. The old
+`changes` event outlet is omitted: S443's async world validation refuses
+event and collect outlets because they cannot return a refusal:
 ```wit
 interface api {
   /// Adds one to the count and returns the new count. It is async to
@@ -994,19 +997,31 @@ interface api {
 
 world {{slug}} {
   import watane:host/state@0.2.0;
-  import changes;
   export api;
 }
 ```
 `logic/Cargo.toml.tmpl` has `wit-bindgen = { version = "0.63", features =
 ["async-spawn"] }` (6.2) and `serde_json = "1"`. In `logic/src/lib.rs` the
-`Guest` trait has `async fn add() -> u32`, which reads, increments, writes
-and calls `changes::counted` as the sync body does today, and `fn get() ->
+`Guest` trait has `async fn add() -> u32`, which reads, increments and writes
+as the sync body does today, and `fn get() ->
 u32` stays sync. A call's writes commit when it returns; work after the
 return commits only with `state.commit` (`spec/design/S434.md` 1.3, 2.3).
-`tests/counter.json` has the same steps: a `call` of an async export needs
-nothing more in the file (8.1). The template's own unit tests stay the pure
+`tests/counter.json` has the same calls and return assertions, without the
+old event assertion: a `call` of an async export needs nothing more in the
+file (8.1). The template's own unit tests stay the pure
 functions `decode` and `next`, which run on `wasm32-wasip2` (6.1).
+
+`template/tests/counter.json`:
+```json
+{
+  "steps": [
+    {"call": "api.get", "returns": 0},
+    {"call": "api.add", "returns": 1},
+    {"call": "api.add", "returns": 2},
+    {"call": "api.get", "returns": 2}
+  ]
+}
+```
 
 The template's `AGENTS.md` gains, within its 150 lines: in section 3, that
 an answer that comes later is an `async func`, a `future<T>` or a

@@ -452,7 +452,14 @@ mod tests {
     fn ac3_local_order_and_missing_folders() {
         let t = tempfile::tempdir().unwrap();
         for slug in ["a", "b", "c"] {
-            crate::template::new_mod(&t.path().join(slug), slug).unwrap();
+            let dir = t.path().join(slug);
+            crate::template::new_mod(&dir, slug).unwrap();
+            let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
+            fs::write(
+                dir.join("wit/world.wit"),
+                world.replace("  get: func() -> u32;\n", ""),
+            )
+            .unwrap();
         }
         let a = t.path().join("a");
         let b = t.path().join("b");
@@ -465,6 +472,12 @@ mod tests {
         )
         .unwrap();
         add_local(&c, &b).unwrap();
+        let world = fs::read_to_string(c.join("wit/world.wit")).unwrap();
+        fs::write(
+            c.join("wit/world.wit"),
+            world.replace("world c {", "world c {\n    import mods:b/api@0.1.0;"),
+        )
+        .unwrap();
         assert_eq!(
             local_order(&c).unwrap(),
             vec![

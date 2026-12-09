@@ -2,21 +2,19 @@
 wit_bindgen::generate!({ path: "../wit", world: "{{slug}}", generate_all });
 
 use exports::mods::{{crate}}::api::Guest;
-use mods::{{crate}}::changes;
 use watane::host::state;
 
 struct Mod;
 
 impl Guest for Mod {
-    fn add() -> u32 {
-        let count = next(decode(state::get("count").as_deref()));
-        state::put("count", &encode(count));
-        changes::counted(count);
+    async fn add() -> u32 {
+        let count = next(decode(state::get("count").expect("state get").as_deref()));
+        state::put("count", &encode(count)).expect("state put");
         count
     }
 
     fn get() -> u32 {
-        decode(state::get("count").as_deref())
+        decode(state::get("count").expect("state get").as_deref())
     }
 }
 
