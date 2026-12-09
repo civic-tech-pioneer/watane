@@ -442,6 +442,9 @@ tuple, variant, `result`, `option` or list. A future or stream in a nested-call
 result is admitted only as its top-level result, since the host cannot re-pipe a
 wrapped result; rule `import` or `export` by direction, message
 `<interface>.<function>: a nested-call result holds no wrapped future or stream`.
+A nested-call parameter holds no future or stream at any depth, because the
+host cannot move the parameter's end into the provider's store; rule `import`,
+message `<interface>.<function>: a nested-call parameter holds no future or stream`.
 A `toolset` is refused,
 at any depth, in any argument, result, or future or stream payload of an
 interface that crosses a link, and in any page-callable function; rule `import`
