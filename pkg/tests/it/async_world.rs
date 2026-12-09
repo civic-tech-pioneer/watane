@@ -329,6 +329,23 @@ world provider {{ export api; }}"
 }
 
 #[test]
+fn s443_f1_8_nested_stream_parameter_is_refused_at_admission() {
+    let provider = "package mods:provider@0.1.0;
+interface api { take: async func(input: stream<list<u8>>) -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: async func(); }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    refused(
+        main,
+        false,
+        Some(provider),
+        Rule::Import,
+        "api.take: a nested-call parameter holds no future or stream",
+    );
+}
+
+#[test]
 fn s443_f1_8_other_unsupported_pipe_payloads_are_refused() {
     for (definition, result) in [
         ("", "future<u8>"),
