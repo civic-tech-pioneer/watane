@@ -1,0 +1,11 @@
+package mods:async-bad-refusal@0.1.0;
+
+interface api {
+  refuse-state: async func() -> u32;
+  quick: async func() -> u32;
+}
+
+world async-bad-refusal {
+  import watane:host/state@0.2.0;
+  export api;
+}
