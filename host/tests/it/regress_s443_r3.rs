@@ -1,5 +1,5 @@
 //! S443 r3 user-sim regressions: a linked interface with a record type, a large nested argument.
-#[allow(clippy::unwrap_used, reason = "tests may panic")]
+#![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use crate::streams::{Channel, Env, Served};
 use reqwest::Client;
@@ -16,8 +16,16 @@ async fn regress_s443_linked_interface_with_a_record_type_installs_and_works() {
     env.host
         .install_folders(&[mods.join("rec-prov"), mods.join("rec-page")], 0)
         .expect("a linked interface with a record type was refused");
-    let info = env.host.call_async(Caller::Page, LocalName::parse("rec-page").unwrap(),
-        "api.describe".into(), json!({"n": 7})).await.unwrap();
+    let info = env
+        .host
+        .call_async(
+            Caller::Page,
+            LocalName::parse("rec-page").unwrap(),
+            "api.describe".into(),
+            json!({"n": 7}),
+        )
+        .await
+        .unwrap();
     assert_eq!(info, json!(7));
 }
 
@@ -31,17 +39,32 @@ async fn regress_s443_nested_call_with_a_3_mb_byte_list_works() {
         let host = std::sync::Arc::clone(&env.host);
         let page = page.clone();
         tokio::spawn(async move {
-            host.call_async(Caller::Page, page, "api.wait".into(), json!(null)).await
+            host.call_async(Caller::Page, page, "api.wait".into(), json!(null))
+                .await
         })
     };
     tokio::time::sleep(Duration::from_millis(300)).await;
-    let uploaded = env.host.call_async(Caller::Page, page.clone(), "api.upload".into(),
-        json!({"n": 3_000_000})).await;
+    let uploaded = env
+        .host
+        .call_async(
+            Caller::Page,
+            page.clone(),
+            "api.upload".into(),
+            json!({"n": 3_000_000}),
+        )
+        .await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     let other_ended = waiting.is_finished();
     waiting.abort();
-    assert_eq!(uploaded.map_err(|e| e.code), Ok(json!(3_000_000)), "the 3 MB upload failed");
-    assert!(!other_ended, "the mod's other waiting call ended with the upload");
+    assert_eq!(
+        uploaded.map_err(|e| e.code),
+        Ok(json!(3_000_000)),
+        "the 3 MB upload failed"
+    );
+    assert!(
+        !other_ended,
+        "the mod's other waiting call ended with the upload"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -49,10 +72,27 @@ async fn regress_s443_nested_call_with_a_3_mb_byte_list_works() {
 async fn regress_s443_nested_call_with_an_8_mib_byte_list_works() {
     let env = Env::new(&["bytes-prov", "bytes-page"]);
     let page = LocalName::parse("bytes-page").unwrap();
-    let uploaded = env.host.call_async(Caller::Page, page.clone(), "api.upload".into(),
-        json!({"n": 8 << 20})).await;
-    assert_eq!(uploaded.map_err(|e| e.code), Ok(json!(8 << 20)), "the 8 MiB upload failed");
-    assert_eq!(env.host.call_async(Caller::Page, page, "api.quick".into(), json!(null)).await.unwrap(), json!(42));
+    let uploaded = env
+        .host
+        .call_async(
+            Caller::Page,
+            page.clone(),
+            "api.upload".into(),
+            json!({"n": 8 << 20}),
+        )
+        .await;
+    assert_eq!(
+        uploaded.map_err(|e| e.code),
+        Ok(json!(8 << 20)),
+        "the 8 MiB upload failed"
+    );
+    assert_eq!(
+        env.host
+            .call_async(Caller::Page, page, "api.quick".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(42)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -79,14 +119,24 @@ async fn regress_s443_later_changed_reaches_page_before_earlier_wait_ends() {
         let host = std::sync::Arc::clone(w.host());
         let page = page.clone();
         tokio::spawn(async move {
-            host.call_async(Caller::Page, page, "api.commit-then-wait".into(), json!(null))
-                .await
+            host.call_async(
+                Caller::Page,
+                page,
+                "api.commit-then-wait".into(),
+                json!(null),
+            )
+            .await
         })
     };
     tokio::time::sleep(Duration::from_millis(300)).await;
     let armed = w
         .host()
-        .call_async(Caller::Page, page, "api.arm-timer".into(), json!({"id": "r3"}))
+        .call_async(
+            Caller::Page,
+            page,
+            "api.arm-timer".into(),
+            json!({"id": "r3"}),
+        )
         .await;
     assert_eq!(armed.unwrap(), json!(1));
     let changed = tokio::time::timeout(Duration::from_secs(2), async {
@@ -98,5 +148,8 @@ async fn regress_s443_later_changed_reaches_page_before_earlier_wait_ends() {
     })
     .await;
     waiting.abort();
-    assert!(changed.is_ok(), "a completed later call's changed stayed behind the waiting call");
+    assert!(
+        changed.is_ok(),
+        "a completed later call's changed stayed behind the waiting call"
+    );
 }

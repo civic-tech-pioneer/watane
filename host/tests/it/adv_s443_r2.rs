@@ -56,13 +56,14 @@ async fn adv_s443_r2_disable_ends_wasi_sleep() {
 async fn adv_s443_r2_provider_type_differs_from_caller_copy() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-    if host
-        .install_folders(
-            &[mods().join("adv-lie-sink"), mods().join("adv-src-big")],
-            0,
-        )
-        .is_err()
-    {
+    if let Err(error) = host.install_folders(
+        &[mods().join("adv-lie-sink"), mods().join("adv-src-big")],
+        0,
+    ) {
+        assert!(
+            error.to_string().contains("provider export type mismatch"),
+            "{error}"
+        );
         return; // refused when the link is computed: the caller is safe
     }
     let src = LocalName::parse("adv-src-big").unwrap();
