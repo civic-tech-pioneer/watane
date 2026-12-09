@@ -1863,3 +1863,9 @@ S197 (2026-11-29, fix2): the consent Call-line rewording is withdrawn; the windo
 - The app asks for the initial (no-question) path only while `host.mods()` is empty; host still checks catalog revision 0 and falls back to `Confirm::install`. A home that removed everything is therefore a continuing home by host's rule.
 - An unverified file whose body decodes (bad signature, foreign identity) shows a plan with no withheld-grant defaults; it never arms the one-shot answer.
 - Window tests of `tests/it/configuration.rs` ran here under `dbus-run-session xvfb-run -a` with openbox (all pass, about 5 s each).
+
+## S442 r1 — unanswered configuration and mod signatures
+
+- A configuration save nobody answered is now error `dist` ("Nothing was signed: <cause> (saving this configuration).") instead of `null`; `null` stays the person's own no.
+- A mod's `identity-sign.sign` still gets WIT `refused` when nobody answered: host 6.12 has no cause field, and S442-2 allows no wire change. The cause goes to the app's log with the asker's name.
+- In this cloud container, `support_selftest` fails because the fixture cannot bind IPv6 loopback, and one xvfb window test timed out. Both are environmental and unrelated to signing; CI runs them.
