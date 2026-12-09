@@ -43,14 +43,6 @@ Sketched 2026-12-09 ~08:45 UTC by Deputy Paper. Main line. Initiative part: asyn
 - Constraints: 0.1.0 mods keep loading and running until R; no new work on host streams, `https-stream`, durable requests or polling timers (the hold). The adversary runs: the Sandbox boundary changes (one instance serves many callers; a callee can ignore cancellation; inbound allowance). Each outcome is a test named with its ids; outcome 2 on the real app and two real test mods, not a fake.
 - Size: large (about 3,000 lines with tests); the foreman splits it over parallel tasks; a plan past 20 tasks comes back as a split proposal.
 
-### S444 watane: the release archive ships the three release-proof tools
-Sketched 2026-12-09 ~09:55 UTC by Deputy Paper. Side lane, gate-clearing: S441's live proof downloads `watane-release-inspect`, `watane-release-sign` and `watane-release-control` from a pinned watane release archive, but `install/package.sh` packs only `watane`, `watane-dev`, `watane-node` and `watane-fetch` (S441 README, "Release tools gate"). Builder Claude, reviewer Codex.
-1. The Linux release archive (and the macOS one, if the same list builds it) contains the three tools beside the others, each built from `dist/src/bin/`, and the archive's checksums cover them; a test of the packaging checks the list.
-2. The install script installs or skips them as `install/TECHNICAL.md` says (decide by the spec: a person's install needs none of them; if the spec is silent, keep them out of the person's PATH and say so in the PR).
-- Touches: `install/package.sh`, `install/` tests and documents, the release workflow only if its artifact list names the binaries. Not `dist/release-proof/` (its pins change after the rc, through the controller's own PR).
-- Constraints: no change to the tools themselves. After it merges the deputy cuts the next `-rc` and pins its five digests in the controller (S441 README).
-- Size: small; exempt as gate-clearing (the S429 live proof waits on it).
-
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
