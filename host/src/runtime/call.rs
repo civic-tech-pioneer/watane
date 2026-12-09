@@ -2120,6 +2120,51 @@ mod tests {
         panic!("refused task did not observe caller.on-cancel()");
     }
 
+    // Host TECHNICAL 6.7: a nested sync Call refused for depth leaves the
+    // pending guest import unanswered and keeps the same page instance alive.
+    #[tokio::test]
+    async fn adv_s443_nested_sync_call_refusal_does_not_trap() {
+        let home = tempfile::tempdir().unwrap();
+        let mut limits = Limits::default();
+        limits.depth = 0;
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let error = host
+            .call_async(
+                Caller::Page,
+                local.clone(),
+                "api.sync-refusal".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Depth), "{error:?}");
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.after-sync-refusal-count".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(0),
+            "the refused nested sync import returned to guest code",
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
     // HOST-F-62 (part), host 6.6 step 9: closing a pending page future
     // signals the linked provider and leaves its instance available.
     #[tokio::test]

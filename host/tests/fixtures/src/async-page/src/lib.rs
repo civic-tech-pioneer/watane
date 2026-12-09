@@ -7,6 +7,7 @@ use wit_bindgen::rt::async_support::{FutureReader, StreamReader};
 
 static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
 static AFTER_REFUSAL: AtomicU32 = AtomicU32::new(0);
+static AFTER_SYNC_REFUSAL: AtomicU32 = AtomicU32::new(0);
 
 struct Page;
 
@@ -49,6 +50,16 @@ impl exports::mods::async_page::api::Guest for Page {
 
     fn after_refusal_count() -> u32 {
         AFTER_REFUSAL.load(Ordering::Relaxed)
+    }
+
+    fn sync_refusal() -> u32 {
+        let value = mods::async_provider::api::cancelled_count();
+        AFTER_SYNC_REFUSAL.fetch_add(1, Ordering::Relaxed);
+        value
+    }
+
+    fn after_sync_refusal_count() -> u32 {
+        AFTER_SYNC_REFUSAL.load(Ordering::Relaxed)
     }
 }
 
