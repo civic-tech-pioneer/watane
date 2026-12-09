@@ -359,6 +359,10 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
     })))
 }
 impl Compiled {
+    pub(crate) fn async_model(&self) -> bool {
+        self.async_model
+    }
+
     pub(crate) fn host_exports(&self) -> &[String] {
         &self.host_exports
     }
