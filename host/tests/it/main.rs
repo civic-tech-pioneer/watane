@@ -33,8 +33,9 @@ mod program;
 mod r7;
 mod requests;
 mod runtime;
-mod s443_nested_refusal_probe;
 mod scope;
+mod s443_bad_refusal_admission;
+mod s443_nested_refusal_probe;
 #[cfg(unix)]
 mod scripted_preview;
 mod streams;
