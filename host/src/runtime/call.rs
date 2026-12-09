@@ -1691,6 +1691,95 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    #[tokio::test]
+    async fn s443_real_page_provider_stream_and_cancel() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["stream"].as_str().unwrap().to_owned();
+        let mut chunks = Vec::new();
+        let mut ended = false;
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["stream"] != stream {
+                        continue;
+                    }
+                    match message["type"].as_str() {
+                        Some("stream") => chunks.push(
+                            message["value"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .map(|n| n.as_u64().unwrap() as u8)
+                                .collect::<Vec<_>>(),
+                        ),
+                        Some("stream-end") => {
+                            ended = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => panic!("page connection closed"),
+            }
+        }
+        assert_eq!(chunks, [b"first".to_vec(), b"second".to_vec()]);
+        assert!(ended);
+
+        let hold = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(hold["stream"].is_string());
+        host.close_page_handles(&id);
+        for _ in 0..200 {
+            if host
+                .call_async(
+                    Caller::Page,
+                    LocalName::parse("async-provider").unwrap(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!(1)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("provider did not observe cancellation");
+    }
+
     #[test]
     fn a_nested_invocation_of_the_timer_owner_cannot_read_the_firing_origin() {
         let dir = tempfile::tempdir().unwrap();
