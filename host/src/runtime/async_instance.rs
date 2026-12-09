@@ -48,8 +48,9 @@ impl ByteStream {
     pub fn into_reader(
         self,
         store: impl wasmtime::AsContextMut<Data = super::Ctx>,
+        cancel: Arc<CallInterrupt>,
     ) -> wasmtime::Result<StreamReader<Vec<u8>>> {
-        StreamReader::new(store, ByteProducer(self.receiver))
+        StreamReader::new(store, ByteProducer(self.receiver, cancel))
     }
 }
 
@@ -64,14 +65,21 @@ impl ByteFuture {
     pub fn into_reader(
         self,
         store: impl wasmtime::AsContextMut<Data = super::Ctx>,
+        cancel: Arc<CallInterrupt>,
     ) -> wasmtime::Result<FutureReader<Vec<u8>>> {
         FutureReader::new(store, async move {
+            let _on_drop = CancelOnDrop(Some(cancel));
             self.receiver.await.map_err(wasmtime::Error::from)
         })
     }
 }
 
-struct ByteProducer(tokio::sync::mpsc::Receiver<Vec<u8>>);
+struct ByteProducer(tokio::sync::mpsc::Receiver<Vec<u8>>, Arc<CallInterrupt>);
+impl Drop for ByteProducer {
+    fn drop(&mut self) {
+        self.1.stop();
+    }
+}
 impl StreamProducer<super::Ctx> for ByteProducer {
     type Item = Vec<u8>;
     type Buffer = Option<Vec<u8>>;

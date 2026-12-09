@@ -29,6 +29,18 @@ pub(super) fn callable(ty: &Type) -> bool {
         _ => true,
     }
 }
+/// A page may receive a future or stream whose payload is still plain JSON.
+/// Guest resources and nested async handles stay outside the page protocol.
+pub(super) fn page_result(ty: &Type) -> bool {
+    match ty {
+        Type::Future(future) => future.ty().is_some_and(|ty| callable(&ty)),
+        Type::Stream(stream) => stream.ty().is_some_and(|ty| callable(&ty)),
+        _ => callable(ty),
+    }
+}
+pub(super) fn has_async_result(ty: &Type) -> bool {
+    matches!(ty, Type::Future(_) | Type::Stream(_))
+}
 pub(super) fn arguments(func: &ComponentFunc, args: Value) -> Result<Vec<Val>, CallError> {
     let params: Vec<_> = func.params().collect();
     match args {

@@ -94,6 +94,10 @@ pub struct Host {
     call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
     /// One component-model async actor and store per enabled 0.2.0 mod.
     async_instances: runtime::async_instance::AsyncInstances,
+    /// Connection-owned component-model results. A channel close cancels them.
+    page_handles: Mutex<
+        std::collections::HashMap<String, std::collections::HashMap<String, Arc<CallInterrupt>>>,
+    >,
     /// One interruption flag per installed identity. A disable leaves the old flag set;
     /// re-enable starts with a new flag so an old call cannot resume.
     call_interrupts: Mutex<std::collections::BTreeMap<String, Arc<CallInterrupt>>>,
@@ -378,6 +382,7 @@ impl Host {
             manage_serial: std::sync::atomic::AtomicUsize::new(0),
             fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
+            page_handles: Mutex::new(std::collections::HashMap::new()),
             access: Mutex::new(std::collections::HashMap::new()),
             fake_access: Mutex::new(std::collections::HashMap::new()),
             timers: agent::timers::Timers::new(),

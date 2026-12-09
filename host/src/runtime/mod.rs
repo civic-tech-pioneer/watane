@@ -246,7 +246,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         for (name, item) in instance.exports(engine) {
             if let ComponentItem::ComponentFunc(ty) = item.ty
                 && ty.params().all(|(_, t)| json::callable(&t))
-                && ty.results().all(|t| json::callable(&t))
+                && ty.results().all(|t| json::page_result(&t))
             {
                 functions.insert(
                     if m.world().subscriptions.contains(interface) {
@@ -366,7 +366,9 @@ impl Compiled {
     pub(crate) fn functions(&self) -> Vec<crate::FunctionInfo> {
         self.functions
             .values()
-            .filter(|f| !f.subscription && !f.host_only)
+            .filter(|f| {
+                !f.subscription && !f.host_only && f.ty.results().all(|t| json::callable(&t))
+            })
             .map(|f| crate::FunctionInfo {
                 interface: f.interface.parse().expect("pkg checked interface"),
                 name: f.name.clone(),
