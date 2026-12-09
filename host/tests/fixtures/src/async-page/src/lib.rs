@@ -1,7 +1,11 @@
 //! A page mod that relays a linked provider's async byte stream (TECHNICAL 6.6).
 wit_bindgen::generate!({ path: "../../mods/async-page/wit", world: "async-page", generate_all });
 
+use std::sync::atomic::{AtomicU32, Ordering};
 use wit_bindgen::rt::async_support::StreamReader;
+use wit_bindgen::rt::async_support::spawn_local;
+
+static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
 
 struct Page;
 
@@ -20,6 +24,21 @@ impl exports::mods::async_page::api::Guest for Page {
 
     fn quick() -> u32 {
         42
+    }
+
+    async fn refuse_state() -> u32 {
+        drop(spawn_local(async {
+            watane::host::caller::on_cancel().await;
+            if watane::host::caller::cancelled() {
+                REFUSAL_COUNT.fetch_add(1, Ordering::Relaxed);
+            }
+        }));
+        watane::host::state::put("too-large", &[1, 2]);
+        1
+    }
+
+    fn refusal_count() -> u32 {
+        REFUSAL_COUNT.load(Ordering::Relaxed)
     }
 }
 
