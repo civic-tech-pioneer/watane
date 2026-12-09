@@ -827,6 +827,17 @@ mod tests {
             "{error:?}"
         );
         assert!(
+            error
+                .fix
+                .as_deref()
+                .is_some_and(|f| f.starts_with("Do not use this release")),
+            "{error:?}"
+        );
+        assert!(
+            error.message.contains("source_repo") && error.message.contains("o/other"),
+            "{error:?}"
+        );
+        assert!(
             !out.next.as_deref().unwrap_or("").contains("--resume"),
             "{:?}",
             out.next
