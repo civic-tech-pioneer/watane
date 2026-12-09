@@ -2094,6 +2094,59 @@ mod tests {
         panic!("refused task did not observe caller.on-cancel()");
     }
 
+    // HOST-F-62 (part), host 6.6 step 9: closing a pending page future
+    // signals the linked provider and leaves its instance available.
+    #[tokio::test]
+    async fn adv_s443_page_future_close_signals_linked_provider() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.future-hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(answer["future"].is_string(), "{answer}");
+        host.close_page_handles(&id);
+        drop(conn);
+        let provider = LocalName::parse("async-provider").unwrap();
+        for _ in 0..200 {
+            let count = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if count == serde_json::json!(1) {
+                assert_eq!(
+                    host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                        .await
+                        .unwrap(),
+                    serde_json::json!(42)
+                );
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("provider did not observe closure of the page future");
+    }
+
     #[tokio::test]
     async fn s443_host_f_62_real_page_provider_stream_and_cancel() {
         let home = tempfile::tempdir().unwrap();

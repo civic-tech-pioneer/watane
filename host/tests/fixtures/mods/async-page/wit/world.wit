@@ -3,6 +3,7 @@ package mods:async-page@0.1.0;
 interface api {
   read: async func() -> stream<list<u8>>;
   hold: async func() -> stream<list<u8>>;
+  future-hold: async func() -> future<list<u8>>;
   wait: async func() -> u32;
   quick: func() -> u32;
   refuse-state: async func() -> u32;

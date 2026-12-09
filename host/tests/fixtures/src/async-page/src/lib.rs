@@ -2,8 +2,8 @@
 wit_bindgen::generate!({ path: "../../mods/async-page/wit", world: "async-page", generate_all });
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use wit_bindgen::rt::async_support::StreamReader;
 use wit_bindgen::rt::async_support::spawn_local;
+use wit_bindgen::rt::async_support::{FutureReader, StreamReader};
 
 static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
 
@@ -16,6 +16,10 @@ impl exports::mods::async_page::api::Guest for Page {
 
     async fn hold() -> StreamReader<Vec<u8>> {
         mods::async_provider::api::bytes_hold().await
+    }
+
+    async fn future_hold() -> FutureReader<Vec<u8>> {
+        mods::async_provider::api::future_hold().await
     }
 
     async fn wait() -> u32 {

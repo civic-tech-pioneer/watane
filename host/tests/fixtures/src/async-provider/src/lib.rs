@@ -2,7 +2,7 @@
 wit_bindgen::generate!({ path: "../../mods/async-provider/wit", world: "async-provider", generate_all });
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use wit_bindgen::rt::async_support::{StreamReader, spawn_local};
+use wit_bindgen::rt::async_support::{FutureReader, StreamReader, spawn_local};
 
 static CANCELLED: AtomicU32 = AtomicU32::new(0);
 
@@ -30,6 +30,18 @@ impl exports::mods::async_provider::api::Guest for Provider {
             if watane::host::caller::cancelled() {
                 CANCELLED.fetch_add(1, Ordering::Relaxed);
             }
+        }));
+        reader
+    }
+
+    async fn future_hold() -> FutureReader<Vec<u8>> {
+        let (writer, reader) = wit_future::new(Vec::new);
+        drop(spawn_local(async move {
+            watane::host::caller::on_cancel().await;
+            if watane::host::caller::cancelled() {
+                CANCELLED.fetch_add(1, Ordering::Relaxed);
+            }
+            let _ = writer.write(b"after-cancel".to_vec()).await;
         }));
         reader
     }
