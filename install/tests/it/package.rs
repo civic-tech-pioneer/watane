@@ -121,15 +121,13 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
     let baked = fs::read_to_string(tree.join("share/watane/install.sh")).expect("script");
     assert_eq!(baked, baked_script(V));
     assert!(!baked.contains("@RELEASE@"));
-    let mode = fs::metadata(tree.join("share/watane/install.sh"))
-        .expect("md")
-        .permissions()
-        .mode();
+    // modes from the archive's headers: extraction applies the caller's umask
+    let mode = member_mode(&archive, &format!("{t}/share/watane/install.sh"));
     assert_eq!(mode & 0o111, 0o111, "install.sh is executable");
     for n in ALL_PROGRAMS {
         let shipped = tree.join("bin").join(n);
-        let mode = fs::metadata(&shipped).expect("md").permissions().mode();
-        assert_eq!(mode & 0o777, 0o755, "{n} is mode 755");
+        let mode = member_mode(&archive, &format!("{t}/bin/{n}"));
+        assert_eq!(mode, 0o755, "{n} is mode 755");
         if !signed {
             let input = fs::read(co.path(&format!("target/release/{n}"))).expect("input");
             assert_eq!(
@@ -220,6 +218,14 @@ fn ac2_a_missing_part_is_refused_and_named() {
         assert_ne!(out.code, 0, "{what}: {out:?}");
         assert!(out.stderr.contains("missing part"), "{what}: {out:?}");
         assert!(out.stderr.contains(named), "{what}: {out:?}");
+        if named.starts_with("target/release/") {
+            // AC2: the exact diagnostic, as for every program
+            let want = format!(
+                "package.sh: missing part: the program {}",
+                co.path(named).display()
+            );
+            assert!(out.stderr.lines().any(|l| l == want), "{what}: {out:?}");
+        }
         assert!(
             !out_dir.path().join("o").exists(),
             "{what}: nothing was written"
@@ -458,7 +464,7 @@ fn ac1_linux_archive_contains_cli_without_app() {
     assert_eq!(listing(&archive), expected);
     let extracted = tempfile::tempdir().expect("extracted");
     extract(&archive, extracted.path());
-    let tree = extracted.path().join(top);
+    let tree = extracted.path().join(&top);
     assert_eq!(
         fs::read_to_string(tree.join("VERSION")).expect("top version"),
         format!("{V}\n")
@@ -469,8 +475,9 @@ fn ac1_linux_archive_contains_cli_without_app() {
     );
     for name in ALL_PROGRAMS {
         let shipped = tree.join("bin").join(name);
-        let mode = fs::metadata(&shipped).expect("binary").permissions().mode();
-        assert_eq!(mode & 0o777, 0o755, "{name} is mode 755");
+        // from the archive's header: extraction applies the caller's umask
+        let mode = member_mode(&archive, &format!("{top}/bin/{name}"));
+        assert_eq!(mode, 0o755, "{name} is mode 755");
         let input = fs::read(co.path(&format!("target/release/{name}"))).expect("input");
         assert_eq!(
             fs::read(&shipped).expect("shipped"),
