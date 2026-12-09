@@ -13,7 +13,9 @@ fn altered_state_put_error_type_is_rejected_at_admission() {
     let result = host.install_folders(&[fixture], 0);
     let error = result.expect_err("incompatible 0.2.0 state.put error type was admitted");
     assert!(
-        error.to_string().contains("watane:host/state@0.2.0.put has a noncanonical refusal error"),
+        error
+            .to_string()
+            .contains("watane:host/state@0.2.0.put has a noncanonical refusal error"),
         "unexpected admission error: {error}"
     );
 }
