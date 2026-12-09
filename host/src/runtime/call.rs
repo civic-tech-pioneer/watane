@@ -270,6 +270,18 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     Ok(changed)
 }
 
+/// A refused host import cannot leave its task's staged writes or effects
+/// available to guest work that ignores the cancellation signal (6.7).
+pub(super) fn abort_refused_frame(frame: &mut super::CallFrame) {
+    let next = frame.state.renew();
+    drop(std::mem::replace(&mut frame.state, next));
+    frame.outbox.clear();
+    frame.outbox_bytes = 0;
+    frame.manages.clear();
+    frame.timer_effects.clear();
+    frame.cancel.stop();
+}
+
 impl Host {
     fn tool_value(
         &self,
@@ -1319,6 +1331,12 @@ impl Invocation {
         } else {
             compiled.find(name, subscription)?
         };
+        if self.depth > 0 && matches!(&args, Args::Vals(_)) && !function.ty.async_() {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "linked 0.2.0 provider function is not async",
+            ));
+        }
         if self.depth == 0
             && !internal
             && chain.connection.is_none()
@@ -2261,8 +2279,20 @@ mod tests {
                     )
                     .await
                     .unwrap(),
+                    serde_json::json!(3),
+                    "guest must receive exact WIT refusal and later commit must be fenced",
+                );
+                assert_eq!(
+                    host.call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.staged-count".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap(),
                     serde_json::json!(0),
-                    "the refused state.put import returned to guest code",
+                    "the refused task's earlier staged write was committed",
                 );
                 assert_eq!(
                     host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
@@ -2277,10 +2307,11 @@ mod tests {
         panic!("refused task did not observe caller.on-cancel()");
     }
 
-    // Host TECHNICAL 6.7: a nested sync Call refused for depth leaves the
-    // pending guest import unanswered and keeps the same page instance alive.
+    // D006: nested Call imports are async-only. Refusal before provider entry
+    // fails the caller with the exact code, fences its transaction and leaves
+    // the same page instance callable.
     #[tokio::test]
-    async fn adv_s443_nested_sync_call_refusal_does_not_trap() {
+    async fn adv_s443_nested_async_call_refusal_fences_and_recovers() {
         let home = tempfile::tempdir().unwrap();
         let limits = Limits {
             depth: 0,
@@ -2298,7 +2329,7 @@ mod tests {
             .call_async(
                 Caller::Page,
                 local.clone(),
-                "api.sync-refusal".into(),
+                "api.probe-nested".into(),
                 Value::Null,
             )
             .await
@@ -2308,13 +2339,13 @@ mod tests {
             host.call_async(
                 Caller::Page,
                 local.clone(),
-                "api.after-sync-refusal-count".into(),
+                "api.probe-flags".into(),
                 Value::Null,
             )
             .await
             .unwrap(),
-            serde_json::json!(0),
-            "the refused nested sync import returned to guest code",
+            serde_json::json!(1),
+            "caller must observe cancellation without continuing past the nested import",
         );
         assert_eq!(
             host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)

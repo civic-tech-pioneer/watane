@@ -7,7 +7,7 @@ use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
 use wasmtime::component::types::{ComponentFunc, ComponentItem};
 use wasmtime::component::{Component, Linker, LinkerInstance, Val};
-use wasmtime::{Engine, Store, StoreContextMut, UpdateDeadline};
+use wasmtime::{AsContextMut, Engine, Store, StoreContextMut, UpdateDeadline};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Mod;
 
@@ -37,79 +37,82 @@ async fn answer_or_park<T: Send>(
         }
     }
 }
-async fn answer_or_refuse<T: Send + Default>(
-    answer: Result<T, CallError>,
-    refusal: Arc<super::Refusal>,
-) -> wasmtime::Result<T> {
-    match answer {
-        Ok(value) => Ok(value),
-        Err(error) => {
-            refusal.reject(error);
-            Ok(T::default())
-        }
+fn refusal_case(code: crate::CallCode) -> &'static str {
+    use crate::{CallCode, Limit};
+    match code {
+        CallCode::BadRequest => "bad-request",
+        CallCode::NoMod => "no-mod",
+        CallCode::NoFunction => "no-function",
+        CallCode::Disabled => "disabled",
+        CallCode::NotGranted => "not-granted",
+        CallCode::Conflict => "conflict",
+        CallCode::Cancelled => "cancelled",
+        CallCode::Trap => "trap",
+        CallCode::Internal => "internal",
+        CallCode::Limit(Limit::Memory) => "limit-memory",
+        CallCode::Limit(Limit::Handles) => "limit-handles",
+        CallCode::Limit(Limit::Inbound) => "limit-inbound",
+        CallCode::Limit(Limit::Depth) => "limit-depth",
+        CallCode::Limit(Limit::StateSize) => "limit-state-size",
+        CallCode::Limit(Limit::StateQuota) => "limit-state-quota",
+        CallCode::Limit(Limit::CallBuffer) => "limit-call-buffer",
     }
 }
-fn harmless_value(ty: &wasmtime::component::Type) -> wasmtime::Result<Val> {
+fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime::Result<Val> {
     use wasmtime::component::Type;
-    Ok(match ty {
-        Type::Bool => Val::Bool(false),
-        Type::S8 => Val::S8(0),
-        Type::U8 => Val::U8(0),
-        Type::S16 => Val::S16(0),
-        Type::U16 => Val::U16(0),
-        Type::S32 => Val::S32(0),
-        Type::U32 => Val::U32(0),
-        Type::S64 => Val::S64(0),
-        Type::U64 => Val::U64(0),
-        Type::Float32 => Val::Float32(0.0),
-        Type::Float64 => Val::Float64(0.0),
-        Type::Char => Val::Char('\0'),
-        Type::String => Val::String(String::new()),
-        Type::List(_) => Val::List(Vec::new()),
-        Type::Map(_) => Val::Map(Vec::new()),
-        Type::Option(_) => Val::Option(None),
-        Type::Flags(_) => Val::Flags(Vec::new()),
-        Type::Tuple(tuple) => Val::Tuple(
-            tuple
-                .types()
-                .map(|ty| harmless_value(&ty))
-                .collect::<wasmtime::Result<_>>()?,
-        ),
-        Type::Record(record) => Val::Record(
-            record
-                .fields()
-                .map(|field| Ok((field.name.to_owned(), harmless_value(&field.ty)?)))
-                .collect::<wasmtime::Result<_>>()?,
-        ),
-        Type::Enum(enumeration) => Val::Enum(
-            enumeration
-                .names()
-                .next()
-                .ok_or_else(|| wasmtime::Error::msg("empty enum"))?
-                .to_owned(),
-        ),
+    let Type::Result(result) = ty else {
+        return Err(wasmtime::Error::msg("refusing import without WIT result"));
+    };
+    let Some(error_ty) = result.err() else {
+        return Err(wasmtime::Error::msg("refusing import without WIT error"));
+    };
+    let code = refusal_case(error.code);
+    let value = match error_ty {
+        Type::Enum(_) => serde_json::json!({"err": code}),
         Type::Variant(variant) => {
-            let case = variant
+            let case = if variant
                 .cases()
-                .next()
-                .ok_or_else(|| wasmtime::Error::msg("empty variant"))?;
-            Val::Variant(
-                case.name.to_owned(),
-                case.ty
-                    .map(|ty| harmless_value(&ty).map(Box::new))
-                    .transpose()?,
-            )
+                .any(|case| case.name == "refused" && case.ty.is_some())
+            {
+                "refused"
+            } else {
+                "host-refused"
+            };
+            let payload = serde_json::Value::Object(serde_json::Map::from_iter([(
+                case.to_owned(),
+                serde_json::json!(code),
+            )]));
+            serde_json::json!({"err": payload})
         }
-        Type::Result(result) => Val::Result(Err(result
-            .err()
-            .map(|ty| harmless_value(&ty).map(Box::new))
-            .transpose()?)),
         _ => {
             return Err(wasmtime::Error::msg(
-                "no harmless result for refused import",
+                "refusal has unsupported WIT error type",
             ));
         }
-    })
+    };
+    super::json::decode(ty, &value, "$").map_err(wasmtime::Error::from)
+}
+fn decode_host_value(
+    ty: &wasmtime::component::Type,
+    value: &serde_json::Value,
+    plain_v2: bool,
+) -> wasmtime::Result<Val> {
+    let encoded = if plain_v2 {
+        serde_json::json!({"ok": value})
+    } else {
+        value.clone()
+    };
+    super::json::decode(ty, &encoded, "$").map_err(wasmtime::Error::from)
+}
+fn write_json_result(
+    ty: &ComponentFunc,
+    results: &mut [Val],
+    value: &serde_json::Value,
+) -> wasmtime::Result<()> {
+    for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+        *slot = super::json::decode(&result_ty, value, "$")?;
+    }
+    Ok(())
 }
 fn host_call_error(error: &wasmtime::Error) -> Option<CallError> {
     error
@@ -138,19 +141,20 @@ fn link_host_fn(
             let result_types: Vec<_> = ty.results().collect();
             let active = cx.data().frame().ensure_active();
             let answer = match active {
-                Ok(()) => run(cx, ty, values, results),
+                Ok(()) => run(cx.as_context_mut(), ty, values, results),
                 Err(error) => Err(error.into()),
             };
             let result = match answer {
                 Ok(()) => Ok(()),
                 Err(error) => match split_host_error(error) {
                     Ok(cause) => {
-                        refusal.reject(cause);
+                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
+                        refusal.reject(cause.clone());
                         result_types
                             .iter()
                             .zip(results.iter_mut())
                             .try_for_each(|(ty, slot)| {
-                                *slot = harmless_value(ty)?;
+                                *slot = refused_result(ty, &cause)?;
                                 Ok(())
                             })
                     }
@@ -365,7 +369,11 @@ pub(super) fn linker(
                             _ => return Err(CallError::internal("unknown env function").into()),
                         };
                         for (result_ty, result) in ty.results().zip(results) {
-                            *result = super::json::decode(&result_ty, &value, "$")?;
+                            *result = decode_host_value(
+                                &result_ty,
+                                &value,
+                                env_import.ends_with("@0.2.0"),
+                            )?;
                         }
                         Ok(())
                     },
@@ -557,7 +565,20 @@ pub(super) fn linker(
                             args.into(),
                         )?;
                         for (ty, result) in ty.results().zip(results) {
-                            *result = super::json::decode(&ty, &value, "$").map_err(|error| {
+                            let encoded = if manage_name.ends_with("@0.2.0") {
+                                match value.get("err") {
+                                    Some(error) if function != "mods" && function != "request" => {
+                                        serde_json::json!({"err": {"failure": error}})
+                                    }
+                                    _ if function == "mods" || function == "request" => {
+                                        serde_json::json!({"ok": value})
+                                    }
+                                    _ => value.clone(),
+                                }
+                            } else {
+                                value.clone()
+                            };
+                            *result = super::json::decode(&ty, &encoded, "$").map_err(|error| {
                                 CallError::new(
                                     crate::CallCode::Trap,
                                     format!("watane:host/manage.{function}: {error}"),
@@ -832,61 +853,9 @@ pub(super) fn linker(
                     continue;
                 }
                 if v2 {
-                    let async_import = import.clone();
-                    let async_name = name_owned.clone();
-                    interface.func_new_async(name, move |ctx, ty, values, results| {
-                        let refusal = Arc::clone(&ctx.data().frame().refusal);
-                        let active = ctx.data().frame().ensure_active();
-                        let invocation = ctx.data().frame().invocation.clone();
-                        let import = async_import.clone();
-                        let name = async_name.clone();
-                        let params = ty
-                            .params()
-                            .zip(values)
-                            .map(|((key, _), value)| {
-                                Ok((key.to_owned(), super::json::encode(value)?))
-                            })
-                            .collect::<Result<serde_json::Map<_, _>, CallError>>();
-                        let result_types: Vec<_> = ty.results().collect();
-                        Box::new(async move {
-                            let answer: Result<(), CallError> = async {
-                                active?;
-                                let args = params?;
-                                let value = tokio::task::spawn_blocking(move || {
-                                    invocation.nested(&import, &name, args.into())
-                                })
-                                .await
-                                .map_err(CallError::internal)??;
-                                if result_types.is_empty() && !value.is_null() {
-                                    return Err(CallError::new(
-                                        crate::CallCode::Trap,
-                                        "nested call returned a value to a void import",
-                                    ));
-                                }
-                                for (result_ty, slot) in result_types.iter().zip(results.iter_mut())
-                                {
-                                    *slot = super::json::decode(result_ty, &value, "$").map_err(
-                                        |error| {
-                                            CallError::new(crate::CallCode::Trap, error.to_string())
-                                        },
-                                    )?;
-                                }
-                                Ok(())
-                            }
-                            .await;
-                            match answer {
-                                Ok(()) => Ok(()),
-                                Err(error) => {
-                                    refusal.reject(error);
-                                    for (ty, slot) in result_types.iter().zip(results.iter_mut()) {
-                                        *slot = harmless_value(ty)?;
-                                    }
-                                    Ok(())
-                                }
-                            }
-                        })
-                    })?;
-                    continue;
+                    return Err(wasmtime::Error::msg(format!(
+                        "0.2.0 nested call {name} must be an async import"
+                    )));
                 }
                 link_host_fn(&mut interface, name, v2, move |ctx, ty, values, results| {
                     let args = ty
@@ -966,140 +935,80 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
 }
 
 fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
-    linker
-        .instance("watane:host/host-info@0.2.0")?
-        .func_wrap_async(
-            "generation",
-            |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-                let frame = cx.data().frame();
-                let inv = &frame.invocation;
-                let result = frame.ensure_active().map(|_| {
-                    (if inv.chain.fakes.is_some() {
-                        1
-                    } else {
-                        inv.chain.host.generation
-                    },)
-                });
-                Box::new(answer_or_refuse(result, Arc::clone(&frame.refusal)))
-            },
-        )?;
+    let mut info = linker.instance("watane:host/host-info@0.2.0")?;
+    link_host_fn(&mut info, "generation", true, |cx, ty, _, results| {
+        let inv = &cx.data().frame().invocation;
+        let generation = if inv.chain.fakes.is_some() {
+            1
+        } else {
+            inv.chain.host.generation
+        };
+        write_json_result(&ty, results, &serde_json::json!({"ok": generation}))
+    })?;
     let mut state = linker.instance("watane:host/state@0.2.0")?;
-    state.func_wrap_async(
-        "get",
-        |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            let refusal = Arc::clone(&cx.data().frame().refusal);
-            let result = cx
-                .data()
-                .frame()
-                .ensure_active()
-                .and_then(|_| cx.data().frame().invocation.storage())
-                .and_then(|_| cx.data_mut().frame_mut().state.get(&key))
-                .map(|value| (value,));
-            Box::new(answer_or_refuse(result, refusal))
-        },
-    )?;
-    state.func_wrap_async(
-        "put",
-        |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key, value): (String, Vec<u8>)| {
-            let refusal = Arc::clone(&cx.data().frame().refusal);
-            let result = cx
-                .data()
-                .frame()
-                .ensure_active()
-                .and_then(|_| cx.data().frame().invocation.storage())
-                .and_then(|_| cx.data_mut().frame_mut().state.put(key, value));
-            Box::new(answer_or_refuse(result, refusal))
-        },
-    )?;
-    state.func_wrap_async(
-        "delete",
-        |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (key,): (String,)| {
-            let refusal = Arc::clone(&cx.data().frame().refusal);
-            let result = cx
-                .data()
-                .frame()
-                .ensure_active()
-                .and_then(|_| cx.data().frame().invocation.storage())
-                .map(|_| {
-                    cx.data_mut().frame_mut().state.delete(key);
-                });
-            Box::new(answer_or_refuse(result, refusal))
-        },
-    )?;
-    state.func_new_async("commit", |mut cx, ty, _, results| {
-        let refusal = Arc::clone(&cx.data().frame().refusal);
-        let value = cx
-            .data()
-            .frame()
-            .ensure_active()
-            .and_then(|_| cx.data().frame().invocation.storage())
-            .and_then(|_| super::call::commit_async_frame(cx.data_mut().frame_mut()))
-            .map(|_| serde_json::json!({"ok": null}))
-            .or_else(|error| {
-                if error.code == crate::CallCode::Conflict {
-                    Ok(serde_json::json!({"err":"conflict"}))
-                } else {
-                    Err(error)
-                }
-            });
-        Box::new(async move {
-            let value = match value {
-                Ok(value) => value,
-                Err(error) => {
-                    refusal.reject(error);
-                    serde_json::json!({"err":"conflict"})
-                }
-            };
-            for (result_ty, slot) in ty.results().zip(results) {
-                *slot = super::json::decode(&result_ty, &value, "$")?;
+    link_host_fn(&mut state, "get", true, |mut cx, ty, values, results| {
+        let [Val::String(key)] = values else {
+            return Err(wasmtime::Error::msg("state.get argument"));
+        };
+        cx.data().frame().invocation.storage()?;
+        let value = cx.data_mut().frame_mut().state.get(key)?;
+        write_json_result(&ty, results, &serde_json::json!({"ok": value}))
+    })?;
+    link_host_fn(&mut state, "put", true, |mut cx, ty, values, results| {
+        let [Val::String(key), Val::List(items)] = values else {
+            return Err(wasmtime::Error::msg("state.put arguments"));
+        };
+        let bytes = items
+            .iter()
+            .map(|item| match item {
+                Val::U8(byte) => Ok(*byte),
+                _ => Err(wasmtime::Error::msg("state.put byte")),
+            })
+            .collect::<wasmtime::Result<Vec<_>>>()?;
+        cx.data().frame().invocation.storage()?;
+        cx.data_mut().frame_mut().state.put(key.clone(), bytes)?;
+        write_json_result(&ty, results, &serde_json::json!({"ok": null}))
+    })?;
+    link_host_fn(&mut state, "delete", true, |mut cx, ty, values, results| {
+        let [Val::String(key)] = values else {
+            return Err(wasmtime::Error::msg("state.delete argument"));
+        };
+        cx.data().frame().invocation.storage()?;
+        cx.data_mut().frame_mut().state.delete(key.clone());
+        write_json_result(&ty, results, &serde_json::json!({"ok": null}))
+    })?;
+    link_host_fn(&mut state, "commit", true, |mut cx, ty, _, results| {
+        cx.data().frame().invocation.storage()?;
+        let value = match super::call::commit_async_frame(cx.data_mut().frame_mut()) {
+            Ok(_) => serde_json::json!({"ok": null}),
+            Err(error) if error.code == crate::CallCode::Conflict => {
+                serde_json::json!({"err": "conflict"})
             }
-            Ok(())
-        })
+            Err(error) => return Err(error.into()),
+        };
+        write_json_result(&ty, results, &value)
     })?;
     let mut caller = linker.instance("watane:host/caller@0.2.0")?;
-    caller.func_wrap_async("who", |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-        let frame = cx.data().frame();
-        Box::new(answer_or_refuse(
-            frame.ensure_active().map(|_| (frame.caller.clone(),)),
-            Arc::clone(&frame.refusal),
-        ))
-    })?;
-    caller.func_wrap_async(
-        "identity",
-        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
+    for function in ["who", "identity", "connection", "request-scope"] {
+        link_host_fn(&mut caller, function, true, move |cx, ty, _, results| {
             let frame = cx.data().frame();
-            Box::new(answer_or_refuse(
-                frame.ensure_active().map(|_| (frame.identity.clone(),)),
-                Arc::clone(&frame.refusal),
-            ))
-        },
-    )?;
-    caller.func_wrap_async(
-        "connection",
-        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            let frame = cx.data().frame();
-            let value = frame.ensure_active().map(|_| {
-                (
-                    if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
-                        frame.invocation.chain.connection.clone()
-                    } else {
-                        None
-                    },
-                )
-            });
-            Box::new(answer_or_refuse(value, Arc::clone(&frame.refusal)))
-        },
-    )?;
-    caller.func_wrap_async(
-        "request-scope",
-        |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| {
-            let frame = cx.data().frame();
-            Box::new(answer_or_refuse(
-                frame.ensure_active().map(|_| (caller_scope(cx.data()),)),
-                Arc::clone(&frame.refusal),
-            ))
-        },
-    )?;
+            let value = match function {
+                "who" => serde_json::json!(frame.caller),
+                "identity" => serde_json::json!(frame.identity),
+                "connection" => serde_json::json!(if matches!(
+                    frame.who,
+                    super::call::Who::Caller(crate::Caller::Page)
+                ) {
+                    frame.invocation.chain.connection.clone()
+                } else {
+                    None
+                }),
+                "request-scope" => serde_json::json!(caller_scope(cx.data())),
+                _ => unreachable!(),
+            };
+            write_json_result(&ty, results, &serde_json::json!({"ok": value}))
+        })?;
+    }
     caller.func_wrap(
         "cancelled",
         |cx: wasmtime::StoreContextMut<'_, Ctx>, (): ()| Ok((cx.data().frame().cancel.load(),)),
@@ -1127,7 +1036,7 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                     &mut frame.timer_effects,
                 )?;
                 for (result_ty, slot) in ty.results().zip(results) {
-                    *slot = super::json::decode(&result_ty, &value, "$")?;
+                    *slot = decode_host_value(&result_ty, &value, function != "after")?;
                 }
                 Ok(())
             },

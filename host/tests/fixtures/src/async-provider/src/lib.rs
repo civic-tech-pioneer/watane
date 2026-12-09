@@ -21,13 +21,13 @@ impl exports::mods::async_provider::api::Guest for Provider {
             }
         }));
         // The export succeeds; its host-owned automatic commit must refuse.
-        watane::host::state::put("r", &[1, 2]);
+        let _refused = watane::host::state::put("r", &[1, 2]);
         PROBE_RETURNED.fetch_add(1, Ordering::SeqCst);
         73
     }
 
     async fn probe_recover() -> u32 {
-        watane::host::state::put("ok", &[]);
+        watane::host::state::put("ok", &[]).expect("provider recovery put");
         watane::host::state::commit().expect("provider recovery commit");
         74
     }
@@ -35,8 +35,8 @@ impl exports::mods::async_provider::api::Guest for Provider {
     fn probe_flags() -> u32 {
         u32::from(PROBE_ENTERED.load(Ordering::SeqCst) != 0)
             | (u32::from(PROBE_CANCELLED.load(Ordering::SeqCst) != 0) << 1)
-            | (u32::from(watane::host::state::get("r").is_some()) << 2)
-            | (u32::from(watane::host::state::get("ok").is_some()) << 3)
+            | (u32::from(watane::host::state::get("r").expect("state get").is_some()) << 2)
+            | (u32::from(watane::host::state::get("ok").expect("state get").is_some()) << 3)
             | (u32::from(PROBE_RETURNED.load(Ordering::SeqCst) != 0) << 4)
     }
 
