@@ -52,10 +52,8 @@ impl Default for Limits {
 
 use crate::{CallError, Limit};
 use std::collections::HashMap;
-use std::sync::{
-    Arc, Mutex,
-    atomic::{AtomicU64, Ordering},
-};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::task::Waker;
 use wasmtime::ResourceLimiter;
 use wasmtime::component::Val;
@@ -445,10 +443,6 @@ pub(crate) fn classify(
 #[cfg(test)]
 mod s443_tests {
     use super::*;
-    struct Noop;
-    impl std::task::Wake for Noop {
-        fn wake(self: Arc<Self>) {}
-    }
 
     // HOST-F-6/HOST-F-7: a feasible pipe item waits for released bytes;
     // an item larger than the absolute allowance is refused at once.
@@ -463,10 +457,10 @@ mod s443_tests {
         let first = meter
             .reserve_payload("caller".into(), "callee".into(), 4, 0, &limits)
             .unwrap();
-        let waker = Waker::from(Arc::new(Noop));
+        let waker = Waker::noop();
         assert!(
             meter
-                .try_payload("caller".into(), "callee".into(), 2, &limits, &waker, 1)
+                .try_payload("caller".into(), "callee".into(), 2, &limits, waker, 1)
                 .unwrap()
                 .is_none()
         );
@@ -474,13 +468,13 @@ mod s443_tests {
         drop(first);
         assert!(
             meter
-                .try_payload("caller".into(), "callee".into(), 2, &limits, &waker, 1)
+                .try_payload("caller".into(), "callee".into(), 2, &limits, waker, 1)
                 .unwrap()
                 .is_some()
         );
         assert!(matches!(
             meter
-                .try_payload("caller".into(), "callee".into(), 5, &limits, &waker, 1)
+                .try_payload("caller".into(), "callee".into(), 5, &limits, waker, 1)
                 .unwrap_err()
                 .code,
             crate::CallCode::Limit(Limit::Inbound)
