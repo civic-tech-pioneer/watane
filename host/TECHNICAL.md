@@ -1102,7 +1102,7 @@ and pkg accepts only `watane:host@0.1.0` (pkg 4.7). A mod that imports
 `manage` on a host without it is refused at its plan by pkg (rule
 `import`), so it never half-runs.
 
-> 0.2.0: built in A3 (timers, state) and A4 (the agent surface); until then the code links `watane:host@0.1.0` as above and pkg accepts only that.
+> 0.2.0: built in A3 (timers, state) and A4 (the agent surface, async `identity-sign.sign`); until then the code links `watane:host@0.1.0` as above and pkg accepts only that.
 
 **0.2.0 package** (R1, C1). The contract is `watane:host@0.2.0`, a clean
 break: from release R on pkg accepts only `0.2.0` (pkg 4.7); until R the code
@@ -1286,7 +1286,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    has no reader over `Val`, so any other payload type is refused by pkg as
    `invalid_mod` at `Mod::read` (pkg 4.7). Inside one mod's store any payload is fine.
    Host-defined resources (`session`, `toolset`) move between stores; a resource a mod
-   defines never crosses and stays refused in a linked interface, as today (step 2).
+   defines never crosses and stays refused in a linked interface, as today (step 2 of
+   the top-level call above).
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
    host resource or a suspended host operation depends on changes, the host ends it
    under the catalog lock. A host operation that suspends (a start waiting for a
@@ -1345,6 +1346,8 @@ cancellation error of its interface (19.8). `conflict` is a `state-error`, not a
 `CallError` (7).
 
 ### 6.8 Network grant
+
+> 0.2.0: built in A4; until then the code does what this section says. `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4, and `https-stream` goes.
 
 `wasi:http` is not built or linked; pkg refuses its import at `Mod::read` with rule `import`. The implemented network path is `watane:host/https-stream` (19.4), which checks the live `Http` host grant and HTTPS destination. It does not reach the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
 
@@ -1547,6 +1550,8 @@ pub trait IdentitySigner: Send + Sync + 'static {
 }
 // Confirm::identity_signer() -> Option<Arc<dyn IdentitySigner>>.
 ```
+
+> 0.2.0: built in A4; until then the code calls the signer on the calling thread, as below. `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The trait, the errors and the checks stay.
 
 App 9.2 implements this trait in process; the host calls it on the calling thread of the chain, and the callback is `Send + Sync` so the app may also move it to a blocking thread. `None` source maps to WIT `no-app`; preview maps to `no-identity`. The app maps dist 3.1 errors to the host-owned error; the host maps that error to WIT:
 
@@ -3428,7 +3433,7 @@ mod ends every stream and closes every handle whose origin client it is
 All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
 6.4 (the package version stays `0.1.0`, as for `manage`).
 
-> 0.2.0: the WIT of the agent interfaces is at the end of this section (A4); `timer-sink.fired` and `identity-sign.sign` async and `state.commit` are A3.
+> 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section (A4); the async `timer-sink.fired` and `state.commit` are A3.
 
 ```wit
 interface streams {                                  // no grant
@@ -3595,9 +3600,12 @@ in call order; a failed call records none. A `Fakes` entry under
 
 **0.2.0 interfaces** (R1, S434 1.3). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
-come from its package.
+come from its package. `spec/design/S434.md` 1.3 fixes the functions, records and
+resources; the cases of `progress`, `end`, `start-error`, `session-error`,
+`accounts.error`, `tools-error` and `access-error` are derived here from 0.1.0's
+and are A4's to confirm.
 
-> 0.2.0: built in A4, except `timer-sink` and `identity-sign` (A3); until then the code has the WIT above.
+> 0.2.0: built in A4, except `state` and `timer-sink` (A3); until then the code has the WIT above.
 
 ```wit
 interface claude-types {                       // types only, no grant
@@ -3609,7 +3617,7 @@ interface claude-types {                       // types only, no grant
   variant end { closed, cancelled, gone, mismatch(string), no-binary,
                 version(version-need), consent-refused(string), failed(string) }
   variant start-error {
-    bad-launch(bad-launch), destination, forbidden-header(string), too-large, full,
+    bad-launch(bad-launch), destination, forbidden-header(string), too-large,
     not-owner, not-direct, gone,                         // `gone`: the cancellation error (R6)
     mismatch(string), no-binary, version(version-need), consent-refused(string), failed(string),
   }
@@ -3659,7 +3667,7 @@ interface agent-access {                       // only mods:agent (pkg 4.5)
 interface state { /* get, put, delete as 6.4 */  enum state-error { conflict }
                   commit: func() -> result<_, state-error>; }               // A3, 7
 interface timer-sink { fired: async func(id: string); }                    // A3
-// identity-sign.sign (6.12) becomes `async func`; A3
+// identity-sign.sign (6.12) becomes `async func`; A4
 ```
 
 `timers` (19.6), `host-info`, `caller` and the `claude-types` types not shown are
@@ -3677,9 +3685,7 @@ as in 0.1.0. The owner checks of today are kept for the host's own resources:
 Only host resources cross links. A resource a mod defines stays refused in a linked
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
 while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a
-forbidden header) are the immediate `result` of the start, as today. The
-Harness fakes (2.6) follow: `starting`, `opening` and `sending` resolve at once,
-unless a `Fakes` entry says otherwise.
+forbidden header) are the immediate `result` of the start, as today.
 
 ### 19.2 Streams (H1)
 
@@ -4757,7 +4763,7 @@ grants. Profile answers are ephemeral and the kernel records their effect.
 | Toolset | `agent-tools.open` with a toolset new for the origin client, or whose current functions are not all in the stored list (19.5) | (origin client, toolset), with the functions named |
 | Profile manager, access, change | `agent-access.ask` from the calling mod's own page channel (19.1) | Nothing in the host; a granted `manage` stream is a live lease |
 
-> 0.2.0: built in A4; until then the code tells `consent-pending {what}` as the first item of the stream. `consent-pending(what)` is sent once, on the `progress` stream of the start, of `accounts.send` or of `agent-tools.open` (19.1), while a consent waits (HOST-F-68). A consent withdrawn ends the dependent work through the fences (6.6 step 6) and closes the dependent resources. The account consent is asked by `accounts.send` with `account: "openai"`.
+> 0.2.0: built in A4; until then the code tells `consent-pending {what}` as the first item of the stream. `consent-pending(what)` is sent once, on the `progress` stream of the start, of `accounts.send` or of `agent-tools.open` (19.1), while a consent waits (HOST-F-68). After a `Deny` the future resolves with `consent-refused(what)`. A consent withdrawn ends the dependent work through the fences (6.6 step 6) and closes the dependent resources. The account consent is asked by `accounts.send` with `account: "openai"`.
 
 `agent-access.ask` accepts `manage`, `allow(client, profile, reach)`,
 `store(profile, text)` and `remove(profile)`. `client` is `page` for the
@@ -4882,7 +4888,7 @@ Every error carries a message that names the cause.
 | `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
 | `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the stream is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
 
-> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error. `agent-tools` gains `not-yours`: a `toolset` that a call would carry across a link (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
+> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours`: a `toolset` that a call would carry across a link (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
 
 `bad-delay` is the host's own: agentic-harness TECHNICAL 12 names no code for
 a delay past 30 days (7 sets the limit), so the host refuses it at the call
