@@ -9232,6 +9232,8 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml 1.2.1+spec-1.1.0",
+ "wasmparser 0.254.2",
+ "wat",
  "wit-component 0.254.2",
  "wit-parser 0.254.2",
  "workspace-hack",

@@ -301,12 +301,9 @@ rule `wit`. Type items are allowed and ignored.
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
-> 0.2.0: imports of base WASI are the 0.3 interfaces that a `wasm32-wasip3` guest imports, with no grant, beside `0.2.x`: built in A3 (A3 records the exact list from a template build). `watane:host/*@0.2.0` is accepted from A3, `wasi:http@0.3` under `Http` grants from A4, and `watane:workflow@0.1.0` from A6.
+From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.x` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. A4 adds `wasi:http@0.3` under `Http` grants and the agent interfaces; A6 adds `watane:workflow@0.1.0`.
 
-> 0.2.0: built in A3 and R (the version, below), A4 (the rows of `accounts`, `wasi:http@0.3` and the
-> removals) and A6 (the rows of `watane:workflow`); until then the code classifies the `@0.1.0`
-> rows above, refuses `wasi:http` and `watane:workflow`, and the host refuses a component that
-> uses async at load, as `invalid_mod` (A0, host 6.1).
+> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. A4 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until A4 and A6, `wasi:http` and `watane:workflow` are refused at `Mod::read`.
 
 In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and
 `agent-tools` that the host owns; they give no grant, because the host records the owner of each
@@ -399,17 +396,12 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 message `watane:host@0.1.0 is not accepted; build against watane:host@0.2.0`. A mod that names
 any other version is rule `wit`, message `watane:host@<v> is not accepted; the version is
 0.2.0`.
-> 0.2.0: built in A3 (0.2.0 accepted beside 0.1.0 in builds of main, the preview builds the
-> mods move against, `spec/design/S434.md` 5.1) and R (only 0.2.0, C1); until A3 the code
-> accepts only `watane:host@0.1.0`, and the host refuses a component that uses component-model
-> async (an async export, a future or a stream) as `invalid_mod` at load (A0, host 6.1, #513).
+From A3, `0.2.0` is accepted beside `0.1.0` in builds of main (`spec/design/S434.md` 5.1). R accepts only `0.2.0` (C1).
 
 **One instance (`spec/design/S434.md` 2.2).** The host starts one instance for each mod, so
 `check_component` (4.9) refuses a component whose exports come from more than one instance, rule
 `component`, message `logic.wasm exports come from more than one instance; build one component
-with wit-bindgen`. This is the target: A1 did not show how pkg tells such a component
-(`spec/design/A1.md`); A3, which turns async on, proves it and builds the check.
-> 0.2.0: built in A3; until then `check_component` compares the export names only.
+with wit-bindgen`. `check_component` traces each callable export through component instances and canonical lifts to its originating core instance. Wit-bindgen's interface wrapper instances inherit the origin of the core functions passed to them. An opaque nested instance cannot prove one origin and is refused.
 
 **Sync outlet and subscription functions (C10).** A function of an outlet (an event or a
 collect, 4.5), and a function of an interface that the mod exports as a subscription, must be
@@ -417,8 +409,6 @@ sync, and its parameter and result types must contain no `future`, `stream` or r
 function of an outlet that breaks this is rule `import`; one of a subscription is rule `export`.
 The message is `<interface>.<function>: an event, a collect or a subscription is a sync
 function with no future, stream or resource`.
-> 0.2.0: built in A3, where async is turned on; until then the host refuses every async
-> function, future and stream at load (A0, host 6.1).
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
 linked interface, or of an interface a page may call, is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). Any other payload type
@@ -433,8 +423,6 @@ A resource that the mod itself defines, in a function of a linked interface or a
 function, is refused as today. A resource of `watane:host` is not, except that the result of a
 page-callable function holds no host resource at any depth, future and stream payloads included:
 rule `export`, message `<interface>.<function>: a page-callable result holds no host resource`.
-> 0.2.0: built in A3, where async is turned on; until then the host refuses every future and
-> stream at load (A0, host 6.1).
 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly
@@ -585,15 +573,12 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
 3. Each import of that world is an interface whose name is an import of
    the mod's world, or an interface of a base WASI package
    (`wasi:{cli,clocks,filesystem,io,random,sockets}` at `0.2.x`, any
-   interface). Any other import, a function import or a plain name: "logic.wasm
+   interface; the exact `0.3.x` list of 4.5). Any other import, a function import or a plain name: "logic.wasm
    imports `<name>`, which wit/world.wit does not declare".
-   > 0.2.0: from A3 the base WASI interfaces also include the 0.3 ones of 4.5; from A4
-   > `wasi:http@0.3` is an import of the mod's world under `Http` grants; from A6
-   > `watane:workflow@0.1.0` is one too.
+   > From A4, `wasi:http@0.3` is an import of the mod's world under `Http` grants; from A6, `watane:workflow@0.1.0` is one too.
 4. The set of export names equals the set of export names of the mod's
    world. Each difference is one violation.
 5. Every export comes from one instance (4.7, One instance).
-   > 0.2.0: built in A3; until then this step is absent.
 
 ## 5. Grants, providers and the version rule
 
