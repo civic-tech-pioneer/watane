@@ -1,0 +1,8 @@
+package mods:async-limits@0.1.0;
+interface api {
+  grow: async func(mib: u32) -> u32;
+  say: async func() -> u32;
+  put-n: async func(n: u32) -> u32;
+  quick: async func() -> u32;
+}
+world async-limits { import watane:host/state@0.2.0; export api; }

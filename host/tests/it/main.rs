@@ -33,6 +33,7 @@ mod preview_enable;
 mod program;
 mod r7;
 mod requests;
+mod regress_s443;
 mod runtime;
 mod s443_bad_refusal_admission;
 mod s443_nested_refusal_probe;
