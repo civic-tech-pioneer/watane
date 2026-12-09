@@ -978,10 +978,18 @@ rule applies (6.6 step 8). `inbound` is the allowance of callers into a callee: 
 and 16 MiB for each (caller mod, callee mod) pair, and 1 000 tasks, 5 000 handles and
 32 MiB for each callee from all callers together. A task's lowered argument bytes and
 handles count from lowering until that task ends. A handle moved into the callee counts
-until the callee drops it. A pipe item counts until the callee reads it. A pipe item past a
+until it leaves the callee's handle table, dropped or moved on. A pipe item counts until the callee reads it. A pipe item past a
 limit waits (backpressure) and fails nothing. A new call past a limit fails in the caller
 with `limit`/`inbound` before anything is lowered, and the callee is untouched. The
-allowance bounds what callers lower. What a callee spends on each of its own tasks (its
+limits hold under one caller or many: callers that fill a callee's totals block each
+other's new calls and the pipe items of calls in flight, which wait until room frees.
+The allowance runs both ways. What a provider lowers into its caller, that is the result of
+a nested call and the items of a future or stream it returned, counts against the same
+per-pair and per-mod bounds. Past them the caller's nested-call import fails
+`limit`/`inbound` under 6.7 rule 2, and nothing is lowered into the caller. The allowance
+counts nested calls between mods only. A tool call is a top-level call, not counted here;
+this document sets no limit of its own on the calls in flight of `/mcp` (the limit of 32
+calls in flight in 8.4 is the page channel's). What a callee spends on each of its own tasks (its
 result ends, waitables, buffers) is its own to bound with the component model's
 `backpressure` (6.6 step 2); `spec/design/S434.md` 2.1 makes memory shared by a mod's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
@@ -1427,7 +1435,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+> 0.2.0: built in A3 (6.6 step 9, the page adapter). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -1724,7 +1732,8 @@ the value on only after the commit (6.6 step 3). Two changes:
   long time calls it first, so its progress survives a restart. After an async export
   returns, its later writes commit only at an explicit `state.commit`; what is left
   uncommitted when the task or its instance ends is dropped. A task on borrowed
-  authority is refused this import (19.5, Borrowed authority).
+  authority is refused this import before `task.return` and cancelled after it (19.5,
+  Borrowed authority).
 - **`state-error::conflict`.** A commit fails `conflict` if a key that the
   transaction read and then wrote was committed by another task since the read.
   Nothing of that commit is written; its writes and reads are dropped, as after a
@@ -4580,7 +4589,7 @@ The toolsets are those of 10.1; `open` with no toolset, or one that
   behind (19.7). Work on streams and timers that the tool's mod already holds (`push`, `close`,
   `cancel`, `claude-session`, `timers.cancel`) and synchronous calls are unchanged. Outside
   such a chain, `open`, streams and timers are as above and in 19.2 and 19.6.
-  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed imports and `state.commit` are refused under 6.7, rule 2: the task is cancelled, its call fails `not_granted`, and nothing it wrote commits, as in 0.1.0 (the tool's earlier writes roll back; 0.1.0's reason holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import and nested call is cancelled (6.6 step 7). The 0.1.0 list above stays until then.
+  > 0.2.0: built in A4. A task on borrowed authority ends that authority at `task.return`. In such a chain the refusal list is `claude-code.start`, `claude-code-shell.start`, `accounts.send`, `agent-tools.open`, `toolset.call`, `agent-access.ask`, `wasi:http` send and `timers.after`. Before `task.return`, the listed imports and `state.commit` are refused under 6.7, rule 2: the task is cancelled, its call fails `not_granted`, and nothing it wrote commits, as in 0.1.0 (the tool's own earlier writes roll back; a nested callee's writes committed at its return stand; 0.1.0's reason holds because `state.commit` is refused). After `task.return`, its writes committed at the return and its value stands; each later host import and nested call is cancelled (6.6 step 7). The 0.1.0 list above stays until then.
 - **Job.** `call(handle, key, tool, args)` returns a stream at once (its consumer is the
   opening mod, its origin client the handle's); the tool runs later as its own top-level
   call with its own budget and the caller of the previous bullet; its result is the stream's

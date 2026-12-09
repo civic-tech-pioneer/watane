@@ -353,7 +353,7 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 
 | Boundary | Protects | How |
 |---|---|---|
-| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); an inbound allowance for each pair of mods, at most 100 tasks, 1 000 handles and 16 MiB in flight from one caller into one callee, and 1 000 tasks, 5 000 handles and 32 MiB for each callee from all callers, checked before anything is lowered, past which a new call fails in the caller with `limit`, `inbound` (host 6.2); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
+| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); an inbound allowance for each pair of mods, at most 100 tasks, 1 000 handles and 16 MiB in flight from one caller into one callee, and 1 000 tasks, 5 000 handles and 32 MiB for each callee from all callers, checked before anything is lowered (the allowance runs both ways: what a provider lowers into its caller counts against the same pair and mod bounds), past which a new call fails in the caller with `limit`, `inbound` (host 6.2; A3 builds it); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
 | Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `wasi:http@0.3` `send`, linked with the host's checks: HTTPS, the exact granted hostnames, no redirect, and size bounds on the request and the response (`spec/design/A1.md`, the `wasi:http` hook row); `https-stream` (host 19.4) is marked for removal in A4 |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
@@ -398,11 +398,12 @@ Not protected in the first version:
   The host cancels the callee's work explicitly where it sees a call end (host 6.6), but a
   callee that runs pure Wasm with no host import keeps its thread until it returns or its
   instance ends, as a spinning call does (V5). A cancellation by another mod never traps the
-  callee (host 6.7, rule 3).
+  callee (host 6.7, rule 3). A3 builds what this entry describes.
 - Inbound allowance (host 6.2): a caller mod can fill its own allowance into a callee (100 tasks,
   1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
-  can fill the callee's total (1 000 tasks, 5 000 handles, 32 MiB) and so block each other's calls to it.
-  The allowance bounds only what callers lower. A provider that sets no `backpressure` (host 6.6
+  can fill the callee's total (1 000 tasks, 5 000 handles, 32 MiB) and so block each other's new
+  calls to it and the pipe items of calls in flight, which wait until room frees.
+  The allowance bounds what callers lower into a callee and what a provider lowers into its caller. A provider that sets no `backpressure` (host 6.6
   step 2) can still exhaust its own budget under many callers, and then host 6.7 applies
   (`spec/design/S434.md` 2.1).
 - Pipe sum (C9, `spec/design/S434.md` 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe

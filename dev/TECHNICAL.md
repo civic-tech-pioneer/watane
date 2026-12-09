@@ -1566,7 +1566,7 @@ Values use the JSON encoding of host `TECHNICAL.md` 6.9.
 
 **Async functions, futures and streams (0.2.0).** The file format gets no new
 step field. It gets three forms of value, which `returns` and the values of
-`fakes` may hold at any depth (a record, tuple, `result`, `option`
+`fakes` may hold at any depth (a record, tuple, `variant`, `result`, `option`
 or list), as the page adapter finds them (`spec/design/S434.md` 1.4):
 - `call` of an `async func` is a step like any other. The step ends when the
   export returns, and `returns` is its value. A task that the mod spawned
