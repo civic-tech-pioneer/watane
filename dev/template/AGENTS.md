@@ -39,8 +39,9 @@ WIT names use kebab-case; a keyword used as a name needs `%`.
 Implement `exports::mods::{{crate}}::<iface>::Guest` and use `export!(Mod)`.
 WIT kebab-case becomes Rust snake_case. Types live in their interface's
 module. Read the host interface comments in wit/deps/watane-host/host.wit.
-A panic fails the call and undoes its writes. There are no files,
-environment variables or sockets. Each call gets a fresh instance;
+A panic fails the call and undoes its writes. There are no files or sockets.
+A mod with an `[env]` grant can read only its granted environment variables through `watane:host/env`.
+Use `watane-dev serve --env-fixture <file>` with a JSON object of names to string values to preview them; with no fixture, the preview has no variables. Each call gets a fresh instance;
 store persistent values through watane::host::state.
 
 ## Crates

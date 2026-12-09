@@ -70,7 +70,7 @@ pub(crate) fn serve_with_fixtures(
     _: &crate::env::Env,
     _: &str,
     _: Option<ScriptInput>,
-    _: (Option<PathBuf>, Option<PathBuf>),
+    _: (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
     _: [Option<String>; 3],
     _: &mut Vec<Problem>,
 ) -> Result<serde_json::Value, Vec<Problem>> {
