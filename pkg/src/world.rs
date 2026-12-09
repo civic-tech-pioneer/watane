@@ -30,6 +30,10 @@ pub(crate) struct Contract {
     pub world: World,
     pub has_imports: bool,
     pub imports: BTreeSet<String>,
+    pub import_functions: BTreeMap<String, BTreeMap<String, bool>>,
+    pub export_functions: BTreeMap<String, BTreeMap<String, bool>>,
+    pub async_model: bool,
+    pub nested_calls: bool,
     pub providers: BTreeMap<Slug, ProviderWorld>,
     pub own_package_copy: bool,
 }
@@ -46,6 +50,34 @@ fn violation(v: &mut Vec<Violation>, rule: Rule, file: &str, message: impl Into<
         file: file.into(),
         message: message.into(),
     });
+}
+
+fn functions(
+    resolve: &Resolve,
+    world: wit_parser::WorldId,
+    import: bool,
+) -> BTreeMap<String, BTreeMap<String, bool>> {
+    let items = if import {
+        &resolve.worlds[world].imports
+    } else {
+        &resolve.worlds[world].exports
+    };
+    items
+        .iter()
+        .filter_map(|(key, item)| {
+            let WorldItem::Interface { id, .. } = item else {
+                return None;
+            };
+            Some((
+                resolve.name_world_key(key),
+                resolve.interfaces[*id]
+                    .functions
+                    .iter()
+                    .map(|(name, f)| (name.clone(), f.kind.is_async()))
+                    .collect(),
+            ))
+        })
+        .collect()
 }
 
 fn is_list(resolve: &Resolve, t: &Type) -> bool {
@@ -769,6 +801,51 @@ pub(crate) fn read(
             );
         }
     }
+    let import_functions = functions(&resolve, world_id, true);
+    let export_functions = functions(&resolve, world_id, false);
+    let async_model = import_functions
+        .keys()
+        .chain(export_functions.keys())
+        .any(|name| {
+            name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+                || name.starts_with("wasi:") && name.ends_with("@0.3.0")
+        })
+        || export_functions
+            .values()
+            .any(|functions| functions.values().any(|is_async| *is_async));
+    let nested_calls = !world.calls.is_empty();
+    if async_model && nested_calls {
+        for call in &world.calls {
+            if let Some(functions) = import_functions.get(&call.to_string()) {
+                for (function, is_async) in functions {
+                    if !is_async {
+                        violation(
+                            violations,
+                            Rule::Import,
+                            "wit/world.wit",
+                            format!(
+                                "{call}.{function}: a nested call in the async model must import an async function targeting an async provider export"
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        for (interface, functions) in &export_functions {
+            for (function, is_async) in functions {
+                if !is_async {
+                    violation(
+                        violations,
+                        Rule::Export,
+                        "wit/world.wit",
+                        format!(
+                            "{interface}.{function}: a nested-call caller in the async model must expose only async entry functions"
+                        ),
+                    );
+                }
+            }
+        }
+    }
     let mut providers = BTreeMap::new();
     for (id, package) in resolve.packages.iter() {
         if id == main || package.name.namespace != "mods" {
@@ -817,6 +894,10 @@ pub(crate) fn read(
             .keys()
             .map(|key| resolve.name_world_key(key))
             .collect(),
+        import_functions,
+        export_functions,
+        async_model,
+        nested_calls,
         providers,
         own_package_copy,
     }))

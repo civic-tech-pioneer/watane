@@ -94,6 +94,69 @@ fn ac2_declared_host_and_own_imports_pass() {
 }
 
 #[test]
+fn s443_async_world_rejects_sync_component_export_abi() {
+    let dir = folder("export api;");
+    put(dir.path(), "logic.wasm", component("export api;", &[]));
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:hello@0.1.0;
+interface api { count: async func() -> u32; }
+world hello { export api; }",
+    );
+    let m = Mod::read(dir.path()).unwrap();
+    let v = violations(&m);
+    assert!(
+        v.iter().any(|v| v.message == "logic.wasm export `mods:hello/api@0.1.0.count` has a different async ABI from wit/world.wit"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s443_nested_call_rejects_sync_component_import_abi() {
+    let dir = folder("export api;");
+    let sync_provider = "package mods:provider@0.1.0;
+interface api { send: func() -> u32; }
+world provider { export api; }";
+    put(
+        dir.path(),
+        "logic.wasm",
+        component(
+            "import mods:provider/api@0.1.0; export api;",
+            &[sync_provider],
+        ),
+    );
+    put(
+        dir.path(),
+        "wit/deps/provider/world.wit",
+        "package mods:provider@0.1.0;
+interface api { send: async func() -> u32; }
+world provider { export api; }",
+    );
+    put(dir.path(), "deps.json", "{\"mods:provider\":null}");
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:hello@0.1.0;
+interface api { count: async func() -> u32; }
+world hello { import mods:provider/api@0.1.0; export api; }",
+    );
+    let m = Mod::read(dir.path()).unwrap();
+    let v = violations(&m);
+    assert!(
+        v.iter().any(|v| v.message == "logic.wasm import `mods:provider/api@0.1.0.send` has a different async ABI from wit/world.wit"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s443_real_async_provider_component_matches_wit() {
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/async-provider");
+    Mod::read(&path).unwrap().check_component().unwrap();
+}
+
+#[test]
 fn ac3_size_and_file_type_are_checked_before_decode() {
     let dir = folder("export api;");
     let path = dir.path().join("logic.wasm");

@@ -690,6 +690,9 @@ impl Mod {
     pub fn world(&self) -> &World {
         &self.contract.world
     }
+    pub(crate) fn component_contract(&self) -> &world::Contract {
+        &self.contract
+    }
     pub fn page(&self) -> Option<PathBuf> {
         self.page.then(|| self.dir.join("ui"))
     }
