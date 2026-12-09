@@ -60,6 +60,9 @@ struct Intent {
     mod_path: String,
     version: String,
 }
+/// The fix of an intent mismatch: the record is final, resuming downloads the same one.
+const NOT_THIS_RELEASE: &str =
+    "Do not use this release; check the controller run against the request";
 impl Intent {
     fn check(&self, record: &Value) -> Result<(), Problem> {
         for (field, want) in [
@@ -76,7 +79,7 @@ impl Intent {
                         record[field]
                     ),
                 )
-                .fix("Do not use this release; check the controller run against the request"));
+                .fix(NOT_THIS_RELEASE));
             }
         }
         Ok(())
@@ -254,6 +257,7 @@ fn public_result(
     id: &str,
     run: &Value,
     intent: Option<&Intent>,
+    warnings: &mut Vec<Problem>,
 ) -> Result<Value, Problem> {
     if run["status"] != "completed" {
         return Err(Problem::new(
@@ -300,9 +304,13 @@ fn public_result(
     }
     match intent {
         Some(intent) => intent.check(&record)?,
-        None => eprintln!(
-            "release request {id}: no stored intent on this machine; the record was not compared with a request"
-        ),
+        None => {
+            let note = format!(
+                "release request {id}: no stored intent on this machine; the record was not compared with a request"
+            );
+            eprintln!("{note}");
+            warnings.push(Problem::new(Code::ReleaseIncomplete, note));
+        }
     }
     let fetch = std::env::current_exe()
         .map_err(Problem::internal)?
@@ -354,6 +362,7 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
     let mut request = None::<String>;
     let mut run_url = None::<String>;
     let mut stage = None::<&str>;
+    let mut notes = Vec::new();
     let result = (|| -> Result<Value, Problem> {
         let root = git(dir, &["rev-parse", "--show-toplevel"])?;
         let root = Path::new(&root);
@@ -454,7 +463,13 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
         {
             stage = Some("dispatched");
             run_url = previous["url"].as_str().map(str::to_owned);
-            let record = public_result(&target.controller_repo, &id, previous, intent.as_ref())?;
+            let record = public_result(
+                &target.controller_repo,
+                &id,
+                previous,
+                intent.as_ref(),
+                &mut notes,
+            )?;
             return Ok(release_result(&id, previous["url"].clone(), &record));
         }
         let previous_ids: std::collections::HashSet<u64> = before
@@ -541,16 +556,27 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
         .into_iter()
         .find(|r| r["databaseId"].as_u64() == Some(run_id))
         .ok_or_else(|| Problem::new(Code::ReleaseIncomplete, "completed run is not listed"))?;
-        let record = public_result(&target.controller_repo, &id, &finished, intent.as_ref())?;
+        let record = public_result(
+            &target.controller_repo,
+            &id,
+            &finished,
+            intent.as_ref(),
+            &mut notes,
+        )?;
         Ok(release_result(&id, json!(run_url), &record))
     })();
+    out.warnings = notes;
     match result {
         Ok(value) => {
             out.result = Some(value);
             out
         }
         Err(problem) => {
-            if let (Some(id), Some(last_stage)) = (request, stage) {
+            let stopped = request.zip(stage);
+            if let Some((id, last_stage)) = stopped
+                .as_ref()
+                .filter(|_| problem.fix.as_deref() != Some(NOT_THIS_RELEASE))
+            {
                 let environment = matches!(problem.code, Code::EnvGhAuth | Code::EnvGhMissing);
                 let cause = problem.message;
                 out.result = Some(json!({"request_id":id,"run_url":run_url,"release":null,
@@ -575,6 +601,10 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
                     .fix("Resume the same protected request"),
                 ])
             } else {
+                if let Some((id, last_stage)) = stopped {
+                    out.result = Some(json!({"request_id":id,"run_url":run_url,"release":null,
+                        "package":null,"link":null,"stage":last_stage}));
+                }
                 out.fail(vec![problem])
             }
         }
@@ -810,6 +840,20 @@ mod tests {
         let out = resume_with("version", "9.9.9", None);
         let message = &out.errors[0].message;
         assert!(!message.contains("this machine asked for"), "{message}");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn ac2_resume_without_a_stored_intent_warns_in_the_json() {
+        let out = resume_with("version", "9.9.9", None);
+        assert!(
+            out.warnings.iter().any(|w| w
+                .message
+                .contains("the record was not compared with a request")),
+            "{:?}",
+            out.warnings
+        );
+        let with = resume_with("", "", Some(intent()));
+        assert!(with.warnings.is_empty(), "{:?}", with.warnings);
     }
     #[cfg(unix)]
     #[test]
