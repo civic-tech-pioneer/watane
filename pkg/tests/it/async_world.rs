@@ -253,7 +253,7 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
         false,
         Some(provider),
         Rule::Import,
-        "api.send: a future or stream that crosses a link carries u8, list<u8> or a type of watane's own packages",
+        "api.send: a future or stream that crosses a link carries u8 or list<u8>",
     );
     let main = "package mods:asyncmod@0.1.0;
 interface api { send: async func() -> stream<string>; }
@@ -263,16 +263,22 @@ world asyncmod { export api; }";
         false,
         None,
         Rule::Export,
-        "api.send: a future or stream that crosses a link carries u8, list<u8> or a type of watane's own packages",
+        "api.send: a future or stream that crosses a link carries u8 or list<u8>",
     );
 }
 
 #[test]
-fn s443_host_owned_alias_is_an_allowed_future_payload() {
+fn s443_host_owned_alias_is_not_a_pipe_payload() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/state@0.2.0.{label}; get: async func() -> future<label>; }
 world asyncmod { export api; }";
-    read(main, true, None).unwrap();
+    refused(
+        main,
+        true,
+        None,
+        Rule::Export,
+        "api.get: a future or stream that crosses a link carries u8 or list<u8>",
+    );
 }
 
 #[test]
@@ -282,7 +288,15 @@ interface refusal { type blob = list<string>; variant code { denied } }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/refusal@0.2.0.{blob}; send: async func() -> stream<blob>; }
 world asyncmod { export api; }";
-    assert!(matches!(read_with_host(main, Some(host), None), Err(ModError::Invalid(_))));
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("forged host pipe alias was admitted")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "api.send: a future or stream that crosses a link carries u8 or list<u8>"),
+        "{v:?}"
+    );
 }
 
 #[test]
@@ -293,7 +307,13 @@ world provider { export api; }";
     let main = "package mods:asyncmod@0.1.0;
 interface local { run: async func(); }
 world asyncmod { import mods:provider/api@0.1.0; export local; }";
-    assert!(matches!(read(main, false, Some(provider)), Err(ModError::Invalid(_))));
+    refused(
+        main,
+        false,
+        Some(provider),
+        Rule::Import,
+        "api.opt: a nested-call result holds no wrapped future or stream",
+    );
 }
 
 #[test]
@@ -302,17 +322,25 @@ fn s443_f1_8_other_unsupported_pipe_payloads_are_refused() {
         ("", "future<u8>"),
         ("record item { name: string }", "stream<item>"),
     ] {
-        let main = format!("package mods:asyncmod@0.1.0;
+        let main = format!(
+            "package mods:asyncmod@0.1.0;
 interface api {{ {definition} send: async func() -> {result}; }}
-world asyncmod {{ export api; }}");
-        assert!(matches!(read(&main, false, None), Err(ModError::Invalid(_))), "{result}");
+world asyncmod {{ export api; }}"
+        );
+        assert!(
+            matches!(read(&main, false, None), Err(ModError::Invalid(_))),
+            "{result}"
+        );
     }
     let old = "package watane:host@0.1.0;
 interface state { type blob = list<u8>; }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/state@0.1.0.{blob}; send: async func() -> stream<blob>; }
 world asyncmod { export api; }";
-    assert!(matches!(read_with_host(main, Some(old), None), Err(ModError::Invalid(_))));
+    assert!(matches!(
+        read_with_host(main, Some(old), None),
+        Err(ModError::Invalid(_))
+    ));
 
     let provider = "package mods:provider@0.1.0;
 interface events { resource private; tick: func(x: private); }
@@ -320,7 +348,10 @@ world provider { import events; }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { run: func(); }
 world asyncmod { export api; export mods:provider/events@0.1.0; }";
-    assert!(matches!(read(main, false, Some(provider)), Err(ModError::Invalid(_))));
+    assert!(matches!(
+        read(main, false, Some(provider)),
+        Err(ModError::Invalid(_))
+    ));
 }
 
 #[test]
