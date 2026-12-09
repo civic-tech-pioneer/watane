@@ -303,11 +303,13 @@ the errors are in `host/TECHNICAL.md` 19.
   changes no mod.
   > 0.2.0: built in A3 (the pipe and the refusal); until then the code has no pipe, and the host
   > refuses every future and stream at load (A0).
-- A caller's call that ends cancels the callee's work: the host closes the futures and streams it
-  holds for that call, and marks the callee task cancelled (host 6.6). A callee that runs pure
-  Wasm with no host import keeps its thread until it returns or its instance ends.
-  If A3 cannot cancel one guest task and keep the instance, it asks the product owner; a
-  cancellation by another mod never traps the callee (host 6.7, rule 3).
+- Cancellation is cooperative: the host cannot stop one guest task (wasmtime 51.0.1 stops a task
+  only by dropping the whole store; `spec/design/A1.md`, cancellation row). When a caller's call
+  ends, the host closes every future and stream it returned to that caller, so the callee's next
+  read or write fails, and sets the call's cancellation signal (`caller.cancelled()`,
+  `caller.on-cancel()`; host 6.6 step 7). A callee that honours the signal ends its turn; one that
+  ignores it runs until it returns, holding only its own instance (section 6, Not protected). A
+  cancellation by another mod never traps the callee or drops its store (host 6.7, rule 3).
   > 0.2.0: built in A3; until then a call runs to its end on its own thread.
 - An import with no grant is linked to a stub. A call to it fails the
   whole call with the code `not_granted`, which the page shows. The mod
@@ -394,10 +396,10 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
-- Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task.
-  The host cancels the callee's work explicitly where it sees a call end (host 6.6), but a
-  callee that runs pure Wasm with no host import keeps its thread until it returns or its
-  instance ends, as a spinning call does (V5). A cancellation by another mod never traps the
+- Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task,
+  and the host cannot stop one task of a mod; it only signals it and closes what it returned (host 6.6
+  step 7). A mod that ignores the cancellation signal keeps its own task running until it returns or
+  the person disables it; it holds only its own instance. A cancellation by another mod never traps the
   callee (host 6.7, rule 3). A3 builds what this entry describes.
 - Inbound allowance (host 6.2): a caller mod can fill its own allowance into a callee (100 tasks,
   1 000 handles, 16 MiB) and make its own calls to that callee fail `limit`, `inbound`. Many callers
@@ -405,7 +407,10 @@ Not protected in the first version:
   calls to it and the pipe items of calls in flight, which wait until room frees.
   The allowance bounds what callers lower into a callee and what a provider lowers into its caller. A provider that sets no `backpressure` (host 6.6
   step 2) can still exhaust its own budget under many callers, and then host 6.7 applies
-  (`spec/design/S434.md` 2.1). A3 builds what this entry describes (A4 for toolsets).
+  (`spec/design/S434.md` 2.1). A pipe item larger than the pair allowance (16 MiB, 1 000 handles) could never fit; it is refused at
+  once with `limit`/`inbound` and its pipe closed, never left waiting (host 6.2). Tool calls are not charged
+  to this allowance; their own bound is 32 in flight per `/mcp` token or `toolset` (host 6.2, 10.3).
+  A3 builds what this entry describes (A4 the tool-call bound).
 - Pipe sum (C9, `spec/design/S434.md` 1.1): the byte budgets of host streams are gone and no cap replaces them. Each pipe
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
