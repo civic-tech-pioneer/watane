@@ -24,3 +24,17 @@ fn s443_async_caller_refuses_a_link_to_an_installed_sync_provider() {
         "{error:?}"
     );
 }
+
+#[test]
+fn s443_version_compatible_sync_provider_is_refused_for_async_caller() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+    let result = host.install_folders(
+        &[mods.join("async-provider-sync-next"), mods.join("async-page")],
+        0,
+    );
+    let error = result.expect_err("a compatible newer sync provider export was admitted");
+    assert_eq!(error.code(), "refused", "{error:?}");
+    assert!(error.to_string().contains("synchronous provider export"), "{error:?}");
+}
