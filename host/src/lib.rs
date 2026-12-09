@@ -539,12 +539,6 @@ impl Host {
         connection: Option<String>,
         cancel: Option<Arc<CallInterrupt>>,
     ) -> Result<serde_json::Value, CallError> {
-        if cancel.as_ref().is_some_and(|cancel| cancel.load()) {
-            return Err(CallError::new(
-                CallCode::Cancelled,
-                "page connection closed",
-            ));
-        }
         let host = Arc::clone(self);
         let (tx, rx) = tokio::sync::oneshot::channel();
         std::thread::Builder::new()
