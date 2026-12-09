@@ -852,7 +852,9 @@ bind field (section 11), so `/api/install` can never pass one.
    named provider binds if it is installed. A later install of `to` brings
    no bind back: only a new pick does. `remove` never fails on a link: a
    consumer whose provider now has no candidate or two or more (possible in
-   a preview, W27) keeps that link unbound.
+   a preview, W27) keeps that link unbound. If the selected provider's actual
+   export is incompatible with an async caller's import, the link is also left
+   unbound.
 
 `PlanEntry.binds` and `InstalledMod.binds` list the binds in force, so the
 consent view shows each one (app 6.2). An entry with the installed package
@@ -916,8 +918,9 @@ component against `mod.world()`. Allowed imports:
   synchronous callable export: component metadata cannot prove that a sync
   export never reaches the import. Pkg refuses any other shape at `Mod::read`
   or `check_component`, including a binary that disagrees with its WIT. The
-  host repeats the caller shape check at load and checks the installed
-  provider's actual exported function when the link is computed (6.6, 6.7);
+  host repeats the caller shape check at load and compares each imported
+  function's async flag, parameter types and result types with the installed
+  provider's actual export when the link is computed (6.6, 6.7);
 - step 11 (19.1): `watane:host/streams`, `claude-types`, `claude-session`,
   `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
   the `mods:agent` package; `claude-code` only if

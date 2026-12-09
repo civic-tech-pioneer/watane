@@ -1143,7 +1143,7 @@ impl Catalog {
                 available.remove(&installed.local);
             }
         }
-        check_async_provider_links(&next, &available)?;
+        check_async_provider_links(&mut next, &available, false)?;
         let order = provider_order(&next, &worlds)?;
         next.sort_by_key(|m| {
             order
@@ -1511,7 +1511,7 @@ impl Catalog {
             preview,
             false,
         )?;
-        check_async_provider_links(&self.mods, &self.components)?;
+        check_async_provider_links(&mut self.mods, &self.components, true)?;
         provider_order(&self.mods, &worlds)?;
         Ok(())
     }
@@ -1668,17 +1668,18 @@ fn fits(
 /// A caller's WIT copy cannot certify the installed provider's export ABI.
 /// Check the actual compiled provider before a selected Call link is committed.
 fn check_async_provider_links(
-    mods: &[InstalledMod],
+    mods: &mut [InstalledMod],
     components: &BTreeMap<LocalName, std::sync::Arc<crate::runtime::Compiled>>,
+    unbind_incompatible: bool,
 ) -> Result<(), HostError> {
     for consumer in mods {
-        if !components
+        let Some(caller) = components
             .get(&consumer.local)
-            .is_some_and(|component| component.async_model())
-        {
+            .filter(|component| component.async_model())
+        else {
             continue;
-        }
-        for link in &consumer.links {
+        };
+        for link in &mut consumer.links {
             if !matches!(&link.kind, LinkKind::Call) {
                 continue;
             }
@@ -1690,9 +1691,19 @@ fn check_async_provider_links(
             let Some(provider) = components.get(provider_local) else {
                 continue;
             };
-            if let Some(function) = provider.sync_export_in(&provider_interface.to_string()) {
+            let error = caller.incompatible_call_export(
+                &link.interface.to_string(),
+                provider,
+                &provider_interface.to_string(),
+            );
+            if let Some(error) = error {
+                if unbind_incompatible {
+                    link.provider = None;
+                    link.provider_interface = None;
+                    continue;
+                }
                 return Err(HostError::Refused(format!(
-                    "linked async caller {} has synchronous provider export {function} from {provider_local}",
+                    "linked async caller {} has {error} from {provider_local}",
                     consumer.local
                 )));
             }

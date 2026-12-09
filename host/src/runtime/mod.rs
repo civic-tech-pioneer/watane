@@ -492,13 +492,55 @@ impl Compiled {
         self.async_model
     }
 
-    /// The installed provider's own component ABI, independent of the caller's
-    /// copy of its WIT (5.3, D006). Called when a Call link is selected.
-    pub(crate) fn sync_export_in(&self, interface: &str) -> Option<String> {
-        self.functions
-            .values()
-            .find(|f| f.interface == interface && !f.host_only && !f.ty.async_())
-            .map(|f| format!("{}.{}", f.interface, f.name))
+    /// Compare the compiled caller import with the selected provider export (5.3).
+    /// Their WIT files may disagree even when their interface versions match.
+    pub(crate) fn incompatible_call_export(
+        &self,
+        import: &str,
+        provider: &Self,
+        export: &str,
+    ) -> Option<String> {
+        let caller_component = self.pre.component();
+        let provider_component = provider.pre.component();
+        let engine = caller_component.engine();
+        let Some(ComponentItem::ComponentInstance(caller_interface)) = caller_component
+            .component_type()
+            .get_import(engine, import)
+            .map(|item| item.ty)
+        else {
+            return Some(format!("caller import {import} is not an interface"));
+        };
+        let Some(ComponentItem::ComponentInstance(provider_interface)) = provider_component
+            .component_type()
+            .get_export(engine, export)
+            .map(|item| item.ty)
+        else {
+            return Some(format!("provider export {export} is not an interface"));
+        };
+        for (name, item) in caller_interface.exports(engine) {
+            let ComponentItem::ComponentFunc(expected) = item.ty else {
+                return Some(format!("caller import {import}.{name} is not a function"));
+            };
+            let Some(ComponentItem::ComponentFunc(actual)) = provider_interface
+                .get_export(engine, name)
+                .map(|item| item.ty)
+            else {
+                return Some(format!("missing provider export {export}.{name}"));
+            };
+            if !actual.async_() {
+                return Some(format!("synchronous provider export {export}.{name}"));
+            }
+            if expected.async_() != actual.async_()
+                || !expected
+                    .params()
+                    .map(|(_, ty)| ty)
+                    .eq(actual.params().map(|(_, ty)| ty))
+                || !expected.results().eq(actual.results())
+            {
+                return Some(format!("provider export type mismatch at {export}.{name}"));
+            }
+        }
+        None
     }
 
     pub(crate) fn host_exports(&self) -> &[String] {
