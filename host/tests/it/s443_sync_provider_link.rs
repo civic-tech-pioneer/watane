@@ -9,11 +9,13 @@ fn s443_async_caller_refuses_a_link_to_an_installed_sync_provider() {
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     let mods = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
     let result = host.install_folders(
-        &[
-            mods.join("async-provider-sync"),
-            mods.join("async-page"),
-        ],
+        &[mods.join("async-provider-sync"), mods.join("async-page")],
         0,
     );
-    assert!(result.is_err(), "linked sync provider export was admitted");
+    let error = result.expect_err("linked sync provider export was admitted");
+    assert_eq!(error.code(), "refused", "{error:?}");
+    assert!(
+        error.to_string().contains("synchronous provider export"),
+        "{error:?}"
+    );
 }

@@ -2,11 +2,16 @@
 set -eu
 cd "$(dirname "$0")"
 for name in s404-a s404-b s404-c s404-d counter echo hog shelf recs scope-shelf scope-recs env-shelf beacon follow loop-a loop-b cyc-a cyc-b menu item-a item-b item-c item-bad item-back item-loud item-ear shelf-other manager latch relay relay-front agent advo advo-front claude claude-b claude-front claude-evt https keys followed-reader-holder followed-reader-bystand folder-holder folder-bystander signer-holder signer-bystander signer-caller signer-item tool toolc tool-plus tool-manage toolbox toolbox-front async-provider async-page async-bad-refusal async-limits adv-sink adv-src adv-sink-big adv-src-big gate-order async-provider-sync; do
-  [ -f "src/$name/Cargo.toml" ] || continue
   # One target folder for all fixtures, so their shared dependencies build once: under the
   # shared target directory when set, else a git-ignored one here.
   target="${CARGO_TARGET_DIR:+$CARGO_TARGET_DIR/host-fixtures}"
   target="${target:-target}"
+  if [ "$name" = async-provider-sync ]; then
+    cargo run --target-dir "$target" --locked --release --manifest-path src/wat-builder/Cargo.toml -- \
+      src/async-provider-sync/component.wat mods/async-provider-sync/logic.wasm
+    continue
+  fi
+  [ -f "src/$name/Cargo.toml" ] || continue
   guest_target=wasm32-wasip2
   case "$name" in async-provider|async-page|adv-sink|adv-src|adv-sink-big|adv-src-big) guest_target=wasm32-wasip3 ;; esac
   cargo build --target-dir "$target" --locked --release --target "$guest_target" --manifest-path "src/$name/Cargo.toml"
