@@ -43,6 +43,21 @@ pub(super) struct CallFrame {
     pub(super) cancel: Arc<crate::CallInterrupt>,
     pub(super) refusal: Arc<Refusal>,
 }
+impl CallFrame {
+    pub(super) fn ensure_active(&self) -> Result<(), CallError> {
+        if self.cancel.load() {
+            return Err(CallError::new(CallCode::Cancelled, "call was cancelled"));
+        }
+        let catalog = self
+            .invocation
+            .chain
+            .host
+            .catalog
+            .lock()
+            .expect("catalog lock poisoned");
+        self.invocation.fence_catalog(&catalog)
+    }
+}
 pub(super) struct Refusal {
     signal: tokio::sync::watch::Sender<Option<CallError>>,
     cancel: Arc<crate::CallInterrupt>,
@@ -55,6 +70,9 @@ impl Refusal {
     pub(super) fn reject(&self, error: CallError) {
         self.signal.send_replace(Some(error));
         self.cancel.stop();
+    }
+    pub(super) fn current(&self) -> Option<CallError> {
+        self.signal.borrow().clone()
     }
     pub(super) async fn wait(&self) -> CallError {
         let mut signal = self.signal.subscribe();

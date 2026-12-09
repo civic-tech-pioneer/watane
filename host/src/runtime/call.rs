@@ -204,6 +204,7 @@ fn timer_ops(catalog: &crate::catalog::Catalog, log: &[Effect]) -> Vec<crate::st
 /// answer becomes visible. The frame stays in the instance for work that the
 /// guest keeps running after an async export returns (TECHNICAL 6.6, 7).
 pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, CallError> {
+    frame.ensure_active()?;
     let inv = &frame.invocation;
     let chain = &inv.chain;
     let host = &chain.host;

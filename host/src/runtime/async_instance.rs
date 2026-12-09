@@ -47,15 +47,18 @@ impl ByteStream {
         self,
         store: impl wasmtime::AsContextMut<Data = super::Ctx>,
         cancel: Arc<CallInterrupt>,
+        budget: limits::PipeBudget,
     ) -> wasmtime::Result<StreamReader<Vec<u8>>> {
         let signal = Arc::clone(&cancel);
         StreamReader::new(
             store,
-            ByteProducer(
-                self.receiver,
+            ByteProducer {
+                receiver: self.receiver,
                 cancel,
-                Box::pin(async move { signal.cancelled().await }),
-            ),
+                cancelled: Box::pin(async move { signal.cancelled().await }),
+                budget,
+                item_charge: None,
+            },
         )
     }
 }
@@ -68,22 +71,27 @@ impl ByteFuture {
         self,
         store: impl wasmtime::AsContextMut<Data = super::Ctx>,
         cancel: Arc<CallInterrupt>,
+        budget: limits::PipeBudget,
     ) -> wasmtime::Result<FutureReader<Vec<u8>>> {
         FutureReader::new(store, async move {
             let _on_drop = CancelOnDrop(Some(cancel));
-            self.receiver.await.map_err(wasmtime::Error::from)
+            let value = self.receiver.await.map_err(wasmtime::Error::from)?;
+            let _item_charge = budget.item(value.len())?;
+            Ok::<Vec<u8>, wasmtime::Error>(value)
         })
     }
 }
 
-struct ByteProducer(
-    tokio::sync::mpsc::Receiver<Vec<u8>>,
-    Arc<CallInterrupt>,
-    Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
-);
+struct ByteProducer {
+    receiver: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    cancel: Arc<CallInterrupt>,
+    cancelled: Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    budget: limits::PipeBudget,
+    item_charge: Option<limits::InboundGuard>,
+}
 impl Drop for ByteProducer {
     fn drop(&mut self) {
-        self.1.stop();
+        self.cancel.stop();
     }
 }
 impl StreamProducer<super::Ctx> for ByteProducer {
@@ -98,11 +106,19 @@ impl StreamProducer<super::Ctx> for ByteProducer {
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
         let this = self.get_mut();
-        if this.1.load() || this.2.as_mut().poll(cx).is_ready() {
+        if this.cancel.load() || this.cancelled.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Ok(StreamResult::Cancelled));
         }
-        match this.0.poll_recv(cx) {
+        this.item_charge.take();
+        match this.receiver.poll_recv(cx) {
             Poll::Ready(Some(item)) => {
+                match this.budget.item(item.len()) {
+                    Ok(charge) => this.item_charge = Some(charge),
+                    Err(_) => {
+                        this.cancel.stop();
+                        return Poll::Ready(Ok(StreamResult::Cancelled));
+                    }
+                }
                 destination.set_buffer(Some(item));
                 Poll::Ready(Ok(StreamResult::Completed))
             }
@@ -549,6 +565,9 @@ async fn call_one(
         outcome = func.finish_call_concurrent(accessor, call) => outcome,
         error = refusal.wait() => return Err(error),
     };
+    if let Some(error) = refusal.current() {
+        return Err(error);
+    }
     if let Err(error) = outcome {
         let stderr = accessor.with(|mut store| store.data_mut().stderr.clone());
         return Err(limits::classify(error, &stderr));
