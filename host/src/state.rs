@@ -572,6 +572,11 @@ pub(crate) struct Transaction {
     limits: Limits,
     written: usize,
 }
+type CatalogFence<'a> = (
+    &'a Mutex<crate::catalog::Catalog>,
+    &'a dyn Fn(&crate::catalog::Catalog) -> Result<(), CallError>,
+);
+
 impl Transaction {
     /// Begin the next segment of a task after `state.commit`; its snapshot starts
     /// on the next read, after the previous segment's commit (TECHNICAL 7).
@@ -671,10 +676,7 @@ impl Transaction {
         self,
         timers: &dyn Fn(Option<&crate::catalog::Catalog>) -> Vec<TimerOp>,
         has_timers: bool,
-        fence: Option<(
-            &std::sync::Mutex<crate::catalog::Catalog>,
-            &dyn Fn(&crate::catalog::Catalog) -> Result<(), CallError>,
-        )>,
+        fence: Option<CatalogFence<'_>>,
     ) -> Result<bool, CallError> {
         if self.overlay.is_empty() && !has_timers {
             if let Some((catalog, validate)) = fence {
