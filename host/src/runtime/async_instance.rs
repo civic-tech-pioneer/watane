@@ -541,10 +541,14 @@ async fn call_one(
             limits::classify(e, &stderr)
         })?;
     let group = call.group();
+    let refusal = Arc::clone(&frame.refusal);
     accessor.with(|mut store| {
         store.data_mut().groups.insert(group, frame);
     });
-    let outcome = func.finish_call_concurrent(accessor, call).await;
+    let outcome = tokio::select! {
+        outcome = func.finish_call_concurrent(accessor, call) => outcome,
+        error = refusal.wait() => return Err(error),
+    };
     if let Err(error) = outcome {
         let stderr = accessor.with(|mut store| store.data_mut().stderr.clone());
         return Err(limits::classify(error, &stderr));

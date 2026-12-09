@@ -41,6 +41,32 @@ pub(super) struct CallFrame {
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
     pub(super) cancel: Arc<crate::CallInterrupt>,
+    pub(super) refusal: Arc<Refusal>,
+}
+pub(super) struct Refusal {
+    signal: tokio::sync::watch::Sender<Option<CallError>>,
+    cancel: Arc<crate::CallInterrupt>,
+}
+impl Refusal {
+    pub(super) fn new(cancel: Arc<crate::CallInterrupt>) -> Arc<Self> {
+        let (signal, _) = tokio::sync::watch::channel(None);
+        Arc::new(Self { signal, cancel })
+    }
+    pub(super) fn reject(&self, error: CallError) {
+        self.signal.send_replace(Some(error));
+        self.cancel.stop();
+    }
+    pub(super) async fn wait(&self) -> CallError {
+        let mut signal = self.signal.subscribe();
+        loop {
+            if let Some(error) = signal.borrow().clone() {
+                return error;
+            }
+            if signal.changed().await.is_err() {
+                return CallError::internal("refusal channel closed");
+            }
+        }
+    }
 }
 impl Ctx {
     pub(super) fn frame(&self) -> &CallFrame {
