@@ -30,6 +30,13 @@ step() {  # step <name> <command...>: runs it, logs it, records a failure
 # names of the tests in a file whose ignore reason starts with $2 (slow, front, ...)
 names() { awk -v r="#[ignore = \"$2:" 'index($0,r){f=1;next} f&&/fn [a-z0-9_]+/{match($0,/fn [a-z0-9_]+/);print substr($0,RSTART+3,RLENGTH-3);f=0}' "$1"; }
 CLIPPY=(cargo clippy --all-targets -- -D warnings); FEAT=(); GUI=()
+if [ "$SUB" = dev ]; then
+  step vendor-check python3 "$W/dev/scripts/check_vendor.py"
+  if [ ${#FAILED[@]} -ne 0 ]; then
+    echo "CHECK FAIL $HEAD: ${FAILED[*]} (log $LOG)" | tee -a "$LOG"
+    exit 1
+  fi
+fi
 case $SUB in
   app) CLIPPY=(cargo clippy --all-targets --features driver -- -D warnings); FEAT=(--features driver); GUI=(gui) ;;
   dev) CLIPPY=(cargo clippy --all-targets --all-features -- -D warnings)
