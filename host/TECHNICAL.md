@@ -3488,6 +3488,18 @@ Raised by S95's adversary step (none blocks A1):
   19.3, and probe V30 checks NFKC lookalikes; (b) keep `say` a plain
   string forever. Recommended: (a). Blocks A2.
 
+S448 fake-backed probe record (2026-12-10): the host checks the session's
+chosen workspace and owns its scratch/run folder setup (Q40; the fake launch
+and scratch ownership tests), resolves a file tool's requested path through
+symlinks before allowing an ask (Q41; `claude::paths` tests), and rejects a
+`say` line whose first significant character is `/` (Q43; `claude::control`
+and fake session tests). These host-owned checks passed. They do not establish
+whether real Claude can list another session's scratch or run folder, how its
+deny rules and searches treat symlinks, or whether it normalises a lookalike
+slash before interpreting a
+command. Q40, Q41 and Q43 remain open for their real-Claude probes; no host
+check is relaxed on the strength of the fake results.
+
 Decided by S95's user-sim step (a foreman writing A1's briefs from these
 documents alone found each unwritten; each is inside the host and cheap to
 undo, and none changes a WIT signature):

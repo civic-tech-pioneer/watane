@@ -178,8 +178,20 @@ pub(crate) fn ask(
     let deadline = hub.now() + WAIT;
     runtime.block_on(async {
         loop {
+            // A stopped request has no use for a ready approval. Check before
+            // polling the future and again after it resolves: both can become
+            // ready in the same scheduler turn.
+            if stopped() {
+                return Asked::Stopped;
+            }
+            if hub.now() >= deadline {
+                return Asked::Refused;
+            }
             tokio::select! {
                 answer = &mut future => {
+                    if stopped() {
+                        return Asked::Stopped;
+                    }
                     return match answer {
                         ConsentAnswer::Granted => Asked::Granted,
                         ConsentAnswer::Refused => Asked::Refused,
@@ -284,13 +296,27 @@ impl Host {
         &self,
         identity: &str,
         generation: Option<u64>,
+        consent: Consent,
+        since: Option<u64>,
+    ) -> Result<(), ()> {
+        self.store_consent_while(identity, generation, consent, since, || Some(()))
+    }
+
+    /// Store while holding the request's liveness guard. The guard serializes
+    /// a stop with the catalog save: a stop that wins first leaves no grant.
+    pub(crate) fn store_consent_while<L>(
+        &self,
+        identity: &str,
+        generation: Option<u64>,
         mut consent: Consent,
         since: Option<u64>,
+        live: impl FnOnce() -> Option<L>,
     ) -> Result<(), ()> {
         let mut catalog = self
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        let liveness = live().ok_or(())?;
         if let (Some(mark), Consent::Toolset { functions, .. }) = (since, &mut consent) {
             *functions = catalog.without_dropped(mark, functions);
         }
@@ -319,6 +345,7 @@ impl Host {
         }
         next.save(self.home()).map_err(|_| ())?;
         *catalog = next;
+        drop(liveness);
         drop(catalog);
         self.catalog_written();
         Ok(())

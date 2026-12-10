@@ -40,6 +40,12 @@ impl exports::mods::s448_provider::api::Guest for Provider {
         let _starting = watane::host::claude_code::start(&launch).expect("start accepted");
         panic!("S448 deliberate failure after start");
     }
+    async fn fail_after_pending(launch: String) -> u32 {
+        let starting = watane::host::claude_code::start(&launch).expect("start accepted");
+        let mut progress = starting.progress;
+        assert!(progress.next().await.is_some(), "consent must be pending");
+        panic!("S448 deliberate failure while workspace consent is pending");
+    }
     async fn watch(launch: String) -> String {
         let starting = match watane::host::claude_code::start(&launch) {
             Ok(starting) => starting,

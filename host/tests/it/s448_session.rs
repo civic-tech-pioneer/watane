@@ -497,6 +497,67 @@ async fn s448_toolset_denial_leaves_no_grant_and_asks_again() {
 }
 
 #[tokio::test]
+async fn s448_stopped_toolset_open_discards_late_approval() {
+    let home = tempfile::tempdir().unwrap();
+    let app = Arc::new(AnswerToolsets {
+        answers: Mutex::new(vec![ConsentAnswer::Granted, ConsentAnswer::Granted]),
+        asked: AtomicUsize::new(0),
+    });
+    let confirm: Arc<dyn Confirm> = Arc::<AnswerToolsets>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let failed = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.fail-after-open".into(),
+            json!(null),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(failed.is_err(), "failed task returned a value");
+    assert_eq!(app.asked.load(Ordering::SeqCst), 1);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        host.get(&local("s448-toolbox"))
+            .unwrap()
+            .consents
+            .is_empty()
+    );
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe".into(),
+            json!(null),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(result.as_str().unwrap().contains("Ada"), "{result:?}");
+    assert_eq!(app.asked.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
 async fn s448_workspace_denial_asks_again_then_grants_session() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
@@ -569,6 +630,91 @@ async fn s448_workspace_denial_asks_again_then_grants_session() {
     assert!(
         granted.as_str().unwrap().contains("initialized"),
         "{granted:?}"
+    );
+    assert_eq!(app.asked.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn s448_stopped_claude_start_discards_late_approval() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let app = Arc::new(WorkspaceApp {
+        program,
+        answers: Mutex::new(vec![ConsentAnswer::Granted, ConsentAnswer::Granted]),
+        asked: AtomicUsize::new(0),
+    });
+    let confirm: Arc<dyn Confirm> = Arc::<WorkspaceApp>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-provider", "s448-client"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let launch = json!({"launch": json!({"version":1,"workspace":workspace.path().canonicalize().unwrap().to_string_lossy()}).to_string()});
+    let failed = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-provider"),
+            "api.fail-after-pending".into(),
+            launch.clone(),
+        ),
+    )
+    .await
+    .unwrap();
+    assert!(failed.is_err(), "failed task returned a value");
+    assert_eq!(app.asked.load(Ordering::SeqCst), 1);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(
+        host.get(&local("s448-provider"))
+            .unwrap()
+            .consents
+            .is_empty()
+    );
+    assert!(
+        !fake.path().join("claude.log").exists(),
+        "stopped start launched Claude"
+    );
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.consent".into(),
+            launch,
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        result.as_str().unwrap().contains("initialized"),
+        "{result:?}"
     );
     assert_eq!(app.asked.load(Ordering::SeqCst), 2);
 }

@@ -5,6 +5,7 @@ interface api {
   begin-consent: async func(launch: string) -> result<session, string>;
   hidden: async func() -> u32;
   fail-after-start: async func(launch: string) -> u32;
+  fail-after-pending: async func(launch: string) -> u32;
   watch: async func(launch: string) -> string;
 }
 world s448-provider {

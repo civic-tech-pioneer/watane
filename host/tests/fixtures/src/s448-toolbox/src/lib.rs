@@ -48,5 +48,11 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         let _ = toolset.call("slow".into(), "tool_api_slow".into(), r#"{"ms":500}"#.into()).await;
         format!("{:?}", toolset.describe())
     }
+    async fn fail_after_open() -> u32 {
+        let opening = watane::host::agent_tools::open(&["t".into()]).expect("open accepted");
+        let mut progress = opening.progress;
+        assert!(progress.next().await.is_some(), "consent must be pending");
+        panic!("S448 deliberate failure while toolset consent is pending");
+    }
 }
 export!(Toolbox);

@@ -871,6 +871,11 @@ impl Question {
             Asked::Stopped => self.end(&host, |host, id| host.advance_handle(id)),
             Asked::Refused => self.end(&host, |host, id| host.refuse_handle(id, &what)),
             Asked::Granted => {
+                let waiters = self.waiters();
+                if waiters.is_empty() {
+                    self.end(&host, |host, id| host.advance_handle(id));
+                    return;
+                }
                 // A mod of the list removed or made a manager while the question waited: the
                 // participant did not see its names as they are now. The store leaves them out
                 // under the catalog's lock, so no drop slips between a check and the write; they
@@ -880,10 +885,22 @@ impl Question {
                     functions,
                 };
                 if host
-                    .store_consent(origin, origin_gen, stored, Some(mark))
+                    .store_consent_while(origin, origin_gen, stored, Some(mark), || {
+                        let guard = self.handles.lock();
+                        waiters
+                            .iter()
+                            .any(|id| guard.contains_key(id))
+                            .then_some(guard)
+                    })
                     .is_err()
                 {
-                    self.end(&host, |host, id| host.close_handle(id));
+                    if waiters.iter().any(|id| self.handles.live(id)) {
+                        self.end(&host, |host, id| host.close_handle(id));
+                    } else {
+                        // A new waiter may have joined after the stopped
+                        // question. Give it a fresh question of its own.
+                        self.end(&host, |host, id| host.advance_handle(id));
+                    }
                 } else if host.drop_mark() != mark {
                     self.end(&host, |host, id| host.advance(id, Some(toolset)));
                 } else {
