@@ -207,6 +207,25 @@ fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Compon
         _ => a == b,
     }
 }
+
+fn linked_resource_declaration_matches(
+    expected: &ComponentItem,
+    actual: &ComponentItem,
+    caller: &Component,
+    provider: &Component,
+) -> bool {
+    match (expected, actual) {
+        (ComponentItem::Resource(a), ComponentItem::Resource(b)) => {
+            linked_type_matches(&Type::Own(*a), &Type::Own(*b), caller, provider)
+        }
+        (ComponentItem::Type(a), ComponentItem::Type(b))
+            if matches!(a, Type::Own(_) | Type::Borrow(_)) =>
+        {
+            linked_type_matches(a, b, caller, provider)
+        }
+        _ => false,
+    }
+}
 impl std::fmt::Debug for Compiled {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Compiled")
@@ -580,71 +599,112 @@ impl Compiled {
         provider: &Self,
         export: &str,
     ) -> Option<String> {
-        let caller_component = self.pre.component();
-        let provider_component = provider.pre.component();
-        let engine = caller_component.engine();
-        let Some(ComponentItem::ComponentInstance(caller_interface)) = caller_component
-            .component_type()
-            .get_import(engine, import)
-            .map(|item| item.ty)
-        else {
-            return Some(format!("caller import {import} is not an interface"));
-        };
-        let Some(ComponentItem::ComponentInstance(provider_interface)) = provider_component
-            .component_type()
-            .get_export(engine, export)
-            .map(|item| item.ty)
-        else {
-            return Some(format!("provider export {export} is not an interface"));
-        };
-        for (name, item) in caller_interface.exports(engine) {
-            let expected = match item.ty {
-                ComponentItem::ComponentFunc(expected) => expected,
-                ComponentItem::Type(_) => continue,
-                _ => return Some(format!("caller import {import}.{name} is not a function")),
-            };
-            let Some(ComponentItem::ComponentFunc(actual)) = provider_interface
-                .get_export(engine, name)
-                .map(|item| item.ty)
-            else {
-                return Some(format!("missing provider export {export}.{name}"));
-            };
-            if !actual.async_() {
-                return Some(format!("synchronous provider export {export}.{name}"));
-            }
-            if expected.async_() != actual.async_()
-                || !expected
-                    .params()
-                    .map(|(_, ty)| ty)
-                    .zip(actual.params().map(|(_, ty)| ty))
-                    .all(|(expected, actual)| {
-                        linked_type_matches(
-                            &expected,
-                            &actual,
-                            caller_component,
-                            provider_component,
-                        )
-                    })
-                || expected.params().len() != actual.params().len()
-                || expected.results().len() != actual.results().len()
-                || !expected
-                    .results()
-                    .zip(actual.results())
-                    .all(|(expected, actual)| {
-                        linked_type_matches(
-                            &expected,
-                            &actual,
-                            caller_component,
-                            provider_component,
-                        )
-                    })
-            {
-                return Some(format!("provider export type mismatch at {export}.{name}"));
-            }
-        }
-        None
+        incompatible_call_export_components(
+            self.pre.component(),
+            import,
+            provider.pre.component(),
+            export,
+        )
     }
+}
 
+fn incompatible_call_export_components(
+    caller_component: &Component,
+    import: &str,
+    provider_component: &Component,
+    export: &str,
+) -> Option<String> {
+    let engine = caller_component.engine();
+    let Some(ComponentItem::ComponentInstance(caller_interface)) = caller_component
+        .component_type()
+        .get_import(engine, import)
+        .map(|item| item.ty)
+    else {
+        return Some(format!("caller import {import} is not an interface"));
+    };
+    let Some(ComponentItem::ComponentInstance(provider_interface)) = provider_component
+        .component_type()
+        .get_export(engine, export)
+        .map(|item| item.ty)
+    else {
+        return Some(format!("provider export {export} is not an interface"));
+    };
+    for (name, item) in caller_interface.exports(engine) {
+        let expected = match item.ty {
+            ComponentItem::ComponentFunc(expected) => expected,
+            ComponentItem::Type(expected) => {
+                // A named resource alias is a type declaration, not a
+                // function. Compare it as well as uses in signatures.
+                if matches!(expected, Type::Own(_) | Type::Borrow(_)) {
+                    let Some(actual) = provider_interface
+                        .get_export(engine, name)
+                        .map(|item| item.ty)
+                    else {
+                        return Some(format!("provider export type mismatch at {export}.{name}"));
+                    };
+                    if !linked_resource_declaration_matches(
+                        &ComponentItem::Type(expected),
+                        &actual,
+                        caller_component,
+                        provider_component,
+                    ) {
+                        return Some(format!("provider export type mismatch at {export}.{name}"));
+                    }
+                }
+                continue;
+            }
+            ComponentItem::Resource(expected) => {
+                let Some(actual) = provider_interface
+                    .get_export(engine, name)
+                    .map(|item| item.ty)
+                else {
+                    return Some(format!("provider export type mismatch at {export}.{name}"));
+                };
+                if !linked_resource_declaration_matches(
+                    &ComponentItem::Resource(expected),
+                    &actual,
+                    caller_component,
+                    provider_component,
+                ) {
+                    return Some(format!("provider export type mismatch at {export}.{name}"));
+                }
+                continue;
+            }
+            _ => return Some(format!("caller import {import}.{name} is not a function")),
+        };
+        let Some(ComponentItem::ComponentFunc(actual)) = provider_interface
+            .get_export(engine, name)
+            .map(|item| item.ty)
+        else {
+            return Some(format!("missing provider export {export}.{name}"));
+        };
+        if !actual.async_() {
+            return Some(format!("synchronous provider export {export}.{name}"));
+        }
+        if expected.async_() != actual.async_()
+            || !expected
+                .params()
+                .map(|(_, ty)| ty)
+                .zip(actual.params().map(|(_, ty)| ty))
+                .all(|(expected, actual)| {
+                    linked_type_matches(&expected, &actual, caller_component, provider_component)
+                })
+            || expected.params().len() != actual.params().len()
+            || expected.results().len() != actual.results().len()
+            || !expected
+                .results()
+                .zip(actual.results())
+                .all(|(expected, actual)| {
+                    linked_type_matches(&expected, &actual, caller_component, provider_component)
+                })
+        {
+            return Some(format!("provider export type mismatch at {export}.{name}"));
+        }
+    }
+    None
+}
+
+impl Compiled {
     pub(crate) fn host_exports(&self) -> &[String] {
         &self.host_exports
     }
@@ -745,12 +805,45 @@ mod tests {
         "#;
         let a = wasmtime::component::Component::new(&engine, source).unwrap();
         let b = wasmtime::component::Component::new(&engine, source).unwrap();
+        let provider_source = r#"
+            (component
+                (import "watane:host/claude-session@0.2.0"
+                    (instance $session-host
+                        (export "session" (type $session (sub resource)))))
+                (import "watane:host/agent-tools@0.2.0"
+                    (instance $tool-host
+                        (export "toolset" (type $toolset (sub resource)))))
+                (alias export $session-host "session" (type $session))
+                (alias export $tool-host "toolset" (type $toolset))
+                (core module $module
+                    (memory (export "memory") 1)
+                    (func (export "pass") (param i32 i32))
+                    (func (export "realloc") (param i32 i32 i32 i32) (result i32) i32.const 0))
+                (core instance $core (instantiate $module))
+                (alias core export $core "memory" (core memory $memory))
+                (alias core export $core "pass" (core func $pass))
+                (alias core export $core "realloc" (core func $realloc))
+                (type $f (func (param "handles" (list (own $session)))))
+                (func $lifted (type $f)
+                    (canon lift (core func $pass) (memory $memory) (realloc $realloc)))
+                (instance $api
+                    (export "session" (type $session))
+                    (export "pass" (func $lifted)))
+                (export "mods:resource/api@0.1.0" (instance $api))
+            )
+        "#;
+        let provider = wasmtime::component::Component::new(&engine, provider_source).unwrap();
         let different = wasmtime::component::Component::new(
             &engine,
             source.replace("(eq $session)))", "(eq $toolset)))"),
         )
         .unwrap();
-        let param = |component: &wasmtime::component::Component| {
+        let guest_defined = wasmtime::component::Component::new(
+            &engine,
+            source.replace("(eq $session)))", "(sub resource)))"),
+        )
+        .unwrap();
+        let interface = |component: &wasmtime::component::Component| {
             let ComponentItem::ComponentInstance(api) = component
                 .component_type()
                 .get_import(&engine, "mods:resource/api@0.1.0")
@@ -759,6 +852,10 @@ mod tests {
             else {
                 panic!("linked API is an instance")
             };
+            api
+        };
+        let param = |component: &wasmtime::component::Component| {
+            let api = interface(component);
             let ComponentItem::ComponentFunc(func) = api.get_export(&engine, "pass").unwrap().ty
             else {
                 panic!("pass is a function")
@@ -775,6 +872,47 @@ mod tests {
             &a,
             &different
         ));
+        let declaration = |component: &wasmtime::component::Component| {
+            interface(component)
+                .get_export(&engine, "session")
+                .unwrap()
+                .ty
+        };
+        let expected = declaration(&a);
+        assert!(super::linked_resource_declaration_matches(
+            &expected,
+            &declaration(&b),
+            &a,
+            &b
+        ));
+        assert!(!super::linked_resource_declaration_matches(
+            &expected,
+            &declaration(&different),
+            &a,
+            &different
+        ));
+        assert!(!super::linked_resource_declaration_matches(
+            &expected,
+            &declaration(&guest_defined),
+            &a,
+            &guest_defined
+        ));
+        let link = "mods:resource/api@0.1.0";
+        assert_eq!(
+            super::incompatible_call_export_components(&a, link, &provider, link),
+            Some(format!("synchronous provider export {link}.pass")),
+            "matching resource declarations must reach the function check"
+        );
+        assert_eq!(
+            super::incompatible_call_export_components(&different, link, &provider, link),
+            Some(format!("provider export type mismatch at {link}.session")),
+            "a differing resource must fail while the link is computed"
+        );
+        assert_eq!(
+            super::incompatible_call_export_components(&guest_defined, link, &provider, link),
+            Some(format!("provider export type mismatch at {link}.session")),
+            "a guest-defined resource cannot cross a link"
+        );
     }
 
     #[test]
