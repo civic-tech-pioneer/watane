@@ -1,5 +1,18 @@
 
 
+### S446 watane: watane-dev makes, tests and previews 0.2.0 mods (async-first A5)
+Sketched 2026-12-09 ~14:05 UTC by Deputy Rock. Main line, beside S443. Initiative part: async-first / A5 (its ledger line in "Initiative parts: async-first" below, verbatim). Builds on A3 as it stands on `slice/S443` (PR #580, CI green at 163a850e, in review): the 0.2.0 WIT and host core are there; S446 builds against them, adds its files next to them, edits none of S443's files beyond a wiring line, and merges `main` once S443 merges, adapting to what its review changed. Builder Codex, reviewer Claude. spec-lint 7a4ed767 pass (warnings only).
+1. `watane-dev new <slug>` makes a mod whose world imports `watane:host@0.2.0` with one `async func` among its calls; its unit and contract tests pass as made, and it builds for `wasm32-wasip3` (DEV-F-6).
+2. The build allowlist holds `wit-bindgen` with `async-spawn` and its `futures`; a crate outside it is refused as today (DEV-F-12; `watane-durable` is A6's).
+3. A toolchain without `wasm32-wasip3` stops a 0.2.0 build before it starts and prints the command that adds the target, installing nothing (DEV-F-13, DEV-S-9).
+4. A contract test step calls an `async func`, awaits its future and reads a returned stream to its end; a fake returns a future, a stream, or a `wasi:http` body that arrives in parts and may end with a failed read; a call with no fake still fails (DEV-F-21).
+5. `watane-dev serve` previews a 0.2.0 mod on the A3 host beside a 0.1.0 mod, and reports each page address (DEV-F-25 for what A3 carries; the toolset and agent parts wait for A4).
+- Touches: `dev/` (template, allowlist, harness and fakes, contract tests, preview), `dev/` documents only to remove an "A5" marker once built. Not `host/`, `pkg/` or `app/` beyond a wiring line (S443 holds them). Interfaces: none new; it consumes `watane:host@0.2.0` as S443 defines it.
+- Constraints: 0.1.0 mods keep making, testing and serving as today until R; the hold stands. Each outcome is a test named with its ids; outcomes 1 and 5 on the real `watane-dev` and the real host built from the branch.
+- Size: about 1,500 lines with tests.
+
+Digest: watane-dev makes, tests and previews 0.2.0 mods: async template for wasm32-wasip3, unit runner on the async API, Harness fakes for futures and `stream<u8>`/byte bodies, local 0.1 preview sidecars; r1 6/6, r2 2/6 (stalled, narrow r3), r3 0/4 approve; merged 2026-12-10 09b99536 (#593). AR3.1 accepted (a WASI host wait escapes the unit deadline; fix in #607). Leftovers #607; #587 stays open for the wasi:http fake (S449).
+
 ### S244: upkeep: S242 follow-ups, the macOS egress self-test time, the macOS sandbox TLS cut
 
 Sketched 2026-12-01 13:30 UTC by Deputy Rock. Builder claude (rotation: S242 and S243 were codex), reviewer codex. Upkeep lane; exempt from size. Its outcomes are each issue's check. spec-check: not run (upkeep; its one spec edit is the wording #309 gives).
