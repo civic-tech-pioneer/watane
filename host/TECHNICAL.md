@@ -249,6 +249,7 @@ pub enum HostError {
     // `local/<slug>` for none); MissingProviders reads "<fp>/<slug> at <version> needed by <mod>".
     // The JSON `missing` array keeps the full provider.
     Refused(String),                                       // "refused"
+    NoFunction(String),                                    // "no_function" (incompatible async link)
     StalePlan,                                             // "stale_plan"
     PlanConflict { consumer: LocalName, reason: String },         // "plan_conflict"
     StageFailure { local: LocalName, reason: String },           // "stage_failure"
@@ -284,7 +285,7 @@ for code `limit`. JSON form of a `HostError`:
 |---|---|
 | `bad_request`, `bad_name`, `not_declared`, `bad_toolset_entry` | 400 |
 | `refused` | 403 |
-| `no_mod`, `no_toolset` | 404 |
+| `no_mod`, `no_toolset`, `no_function` | 404 |
 | `busy`, `mode_mismatch`, `missing_providers`, `cycle`, `ambiguous_provider`, `plan_conflict`, `stale_plan` | 409 |
 | `invalid_mod`, `verify` | 422 |
 | `bad_home`, `port_in_use`, `already_serving`, `stage_failure`, `internal` | 500 |
@@ -924,7 +925,10 @@ component against `mod.world()`. Allowed imports:
   or `check_component`, including a binary that disagrees with its WIT. The
   host repeats the caller shape check at load and compares each imported
   function's async flag, parameter types and result types with the installed
-  provider's actual export when the link is computed (6.6, 6.7);
+  provider's actual export when the link is computed. A mismatched export,
+  including a different named host resource, fails link computation with
+  `no_function` (404); an unbound link remains `not_granted` at call time
+  (6.6, 6.7);
 - step 11 (19.1): `watane:host/streams`, `claude-types`, `claude-session`,
   `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
   the `mods:agent` package; `claude-code` only if
@@ -1361,7 +1365,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
    result is carried by a *pipe*; a nested-call parameter containing one is
    refused at admission because its end cannot move into the provider's store.
-   The link type check does not support resources yet; A4 adds that check before `session` or `toolset` crosses a link.
+   The link type check compares host resources by their defining host interface and resource
+   name, including resources nested in records, variants and lists. A differing resource
+   type is `no_function` at link time. A guest-defined resource still cannot cross a link.
+   A4 adds the move and ownership checks before `session` or `toolset` crosses a link.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a

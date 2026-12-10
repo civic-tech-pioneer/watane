@@ -51,28 +51,21 @@ async fn adv_s443_r2_disable_ends_wasi_sleep() {
     );
 }
 
-// 6.7 rule 3: a provider's result never ends its caller's instance.
+// HOST-F-6, 5.3: an incompatible provider export fails at link computation.
 #[tokio::test]
 async fn adv_s443_r2_provider_type_differs_from_caller_copy() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-    if let Err(error) = host.install_folders(
-        &[mods().join("adv-lie-sink"), mods().join("adv-src-big")],
-        0,
-    ) {
-        assert!(
-            error.to_string().contains("provider export type mismatch"),
-            "{error}"
-        );
-        return; // refused when the link is computed: the caller is safe
-    }
-    let src = LocalName::parse("adv-src-big").unwrap();
-    assert_eq!(call(&host, &src, "bump").await.unwrap(), 1);
-    assert_eq!(call(&host, &src, "bump").await.unwrap(), 2);
-    let _ = call(&host, &src, "pull-big").await;
-    assert_eq!(
-        call(&host, &src, "bump").await.unwrap(),
-        3,
-        "the provider's mistyped result ended the caller's instance"
+    let error = host
+        .install_folders(
+            &[mods().join("adv-lie-sink"), mods().join("adv-src-big")],
+            0,
+        )
+        .expect_err("incompatible provider must fail link computation");
+    assert_eq!(error.code(), "no_function");
+    assert_eq!(error.status(), 404);
+    assert!(
+        error.to_string().contains("provider export type mismatch"),
+        "{error}"
     );
 }

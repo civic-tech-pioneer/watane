@@ -18,7 +18,8 @@ fn s443_async_caller_refuses_a_link_to_an_installed_sync_provider() {
         0,
     );
     let error = result.expect_err("linked sync provider export was admitted");
-    assert_eq!(error.code(), "refused", "{error:?}");
+    assert_eq!(error.code(), "no_function", "{error:?}");
+    assert_eq!(error.status(), 404);
     assert!(
         error.to_string().contains("synchronous provider export"),
         "{error:?}"
@@ -38,7 +39,8 @@ fn s443_version_compatible_sync_provider_is_refused_for_async_caller() {
         0,
     );
     let error = result.expect_err("a compatible newer sync provider export was admitted");
-    assert_eq!(error.code(), "refused", "{error:?}");
+    assert_eq!(error.code(), "no_function", "{error:?}");
+    assert_eq!(error.status(), 404);
     assert!(
         error.to_string().contains("synchronous provider export"),
         "{error:?}"
