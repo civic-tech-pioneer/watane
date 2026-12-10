@@ -1357,7 +1357,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
    result is carried by a *pipe*; a nested-call parameter containing one is
    refused at admission because its end cannot move into the provider's store.
-   The link type check does not support resources yet; A4 adds that check before `session` or `toolset` crosses a link.
+   The link type check compares host resources by their defining host interface and resource
+   name, including resources nested in records, variants and lists. A differing resource
+   type is `no_function` at link time. A guest-defined resource still cannot cross a link.
+   A4 adds the move and ownership checks before `session` or `toolset` crosses a link.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a
