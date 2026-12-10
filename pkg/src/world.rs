@@ -260,7 +260,6 @@ fn validate_mod_interface(
     id: wit_parser::InterfaceId,
     rule: Rule,
     sync_only: bool,
-    page_result: bool,
     nested_result: bool,
     violations: &mut Vec<Violation>,
 ) {
@@ -335,19 +334,6 @@ fn validate_mod_interface(
                 rule,
                 "wit/world.wit",
                 format!("{label}: a mod-defined resource never crosses a link"),
-            );
-        } else if page_result
-            && function.result.is_some_and(|ty| {
-                let mut result = SignatureShape::default();
-                scan_signature(resolve, ty, &mut result, &mut Vec::new());
-                result.host_resource
-            })
-        {
-            violation(
-                violations,
-                rule,
-                "wit/world.wit",
-                format!("{label}: a page-callable result holds no host resource"),
             );
         } else if shape.bad_pipe_payload {
             violation(
@@ -705,7 +691,6 @@ pub(crate) fn read(
                     *id,
                     if import { Rule::Import } else { Rule::Export },
                     sync_only,
-                    !import && pkg == slug.as_str(),
                     import && pkg != slug.as_str(),
                     violations,
                 );

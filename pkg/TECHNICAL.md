@@ -454,9 +454,10 @@ or `export` by direction. The message is `<interface>.<function>: a toolset neve
 A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
 A resource that the mod itself defines, in a function of a linked interface or a page-callable
-function, is refused as today. A resource of `watane:host` is not, except that the result of a
-page-callable function holds no host resource at any depth, future and stream payloads included:
-rule `export`, message `<interface>.<function>: a page-callable result holds no host resource`.
+function, is refused as today. A resource of `watane:host` is admitted in an own export, including
+its result: the same export may be called through a link by another mod. The host excludes any
+function whose arguments or result hold a resource from the page and tool callable lists
+(host 6.9). At run time it checks the resource owner and hand-off rule (host 19.1).
 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly

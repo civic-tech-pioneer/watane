@@ -399,7 +399,7 @@ world asyncmod { export api; export mods:provider/events@0.1.0; }";
 }
 
 #[test]
-fn s443_page_results_hold_no_host_resource() {
+fn s448_toolset_result_is_refused_but_linkable_session_is_admitted() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/agent-tools@0.2.0.{toolset}; give: func() -> option<toolset>; }
 world asyncmod { export api; }";
@@ -414,13 +414,8 @@ world asyncmod { export api; }";
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/claude-session@0.2.0.{session}; give: func() -> session; }
 world asyncmod { export api; }";
-    refused(
-        main,
-        true,
-        None,
-        Rule::Export,
-        "api.give: a page-callable result holds no host resource",
-    );
+    let provider = read(main, true, None).unwrap();
+    assert_eq!(provider.world().exports.len(), 1);
 }
 
 #[test]
@@ -482,13 +477,7 @@ fn s448_session_alias_is_treated_as_a_host_resource() {
 interface api { use watane:host/claude-session@0.2.0.{session};
 give: async func() -> session; }
 world asyncmod { import watane:host/claude-session@0.2.0; export api; }";
-    refused(
-        main,
-        true,
-        None,
-        Rule::Export,
-        "api.give: a page-callable result holds no host resource",
-    );
+    assert_eq!(read(main, true, None).unwrap().world().exports.len(), 1);
 
     let provider = "package mods:provider@0.1.0;
 interface api { use watane:host/claude-session@0.2.0.{session};
