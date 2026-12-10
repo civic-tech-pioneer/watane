@@ -1702,7 +1702,12 @@ fn link_agent_v2(
                                                 host.v2_toolsets.remove(bridge.rep);
                                                 return;
                                             }
-                                            Readiness::Gone => {}
+                                            Readiness::Gone => {
+                                                let _ =
+                                                    future_tx.send(Err(v2::ToolsError::Cancelled));
+                                                host.v2_toolsets.remove(bridge.rep);
+                                                return;
+                                            }
                                         }
                                         std::thread::sleep(std::time::Duration::from_millis(10));
                                     }
