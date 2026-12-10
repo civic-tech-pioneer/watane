@@ -1702,7 +1702,7 @@ fn check_async_provider_links(
                     link.provider_interface = None;
                     continue;
                 }
-                return Err(HostError::Refused(format!(
+                return Err(HostError::NoFunction(format!(
                     "linked async caller {} has {error} from {provider_local}",
                     consumer.local
                 )));
