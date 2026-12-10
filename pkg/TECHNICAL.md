@@ -304,9 +304,9 @@ rule `wit`. Type items are allowed and ignored.
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
-From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. A4 adds `wasi:http@0.3` under `Http` grants and the agent interfaces; A6 adds `watane:workflow@0.1.0`.
+From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. S448 adds the 0.2.0 Claude, agent-tools and agent-access rows; S449 adds `wasi:http@0.3` under `Http` grants and `accounts`. A6 adds `watane:workflow@0.1.0`.
 
-> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. A4 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until A4 and A6, `wasi:http` and `watane:workflow` are refused at `Mod::read`.
+> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. S449 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until S449 and A6, `wasi:http` and `watane:workflow` are refused at `Mod::read`.
 
 In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and
 `agent-tools` that the host owns; they give no grant, because the host records the owner of each
@@ -390,7 +390,7 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `import` | `wit/world.wit` | an import that 4.5 refuses |
 | `export` | `wit/world.wit` | an export that 4.5 refuses |
 | `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses, except a `null` publisher member with no copied provider WIT in an async mod with no linked calls (4.8); a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
-| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts` (or, until A4, `watane:host/https-stream`) imported with no `[http] hosts`, or hosts listed without such an import |
+| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts` (or, until S449, `watane:host/https-stream`) imported with no `[http] hosts`, or hosts listed without such an import |
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
 

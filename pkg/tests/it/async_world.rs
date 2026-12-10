@@ -10,6 +10,10 @@ interface caller { cancelled: func() -> bool; on-cancel: async func(); }
 interface timer-sink { fired: async func(id: string); }
 interface agent-tools { resource toolset; }
 interface claude-session { resource session; }
+interface claude-types { type id = u32; }
+interface claude-code { start: async func() -> u32; }
+interface claude-code-shell { start: async func() -> u32; }
+interface agent-access { ask: async func() -> stream<list<u8>>; }
 ";
 
 fn read(main: &str, host: bool, provider: Option<&str>) -> Result<Mod, ModError> {
@@ -417,6 +421,71 @@ world asyncmod { export api; }";
         Rule::Export,
         "api.give: a page-callable result holds no host resource",
     );
+}
+
+#[test]
+fn s448_agent_imports_derive_only_the_two_claude_grants() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import watane:host/claude-types@0.2.0;
+import watane:host/claude-session@0.2.0;
+import watane:host/agent-tools@0.2.0;
+import watane:host/claude-code@0.2.0;
+import watane:host/claude-code-shell@0.2.0;
+export api; }";
+    let mod_ = read(main, true, None).unwrap();
+    assert_eq!(
+        mod_.grants(),
+        vec![
+            watane_pkg::Grant::ClaudeCode,
+            watane_pkg::Grant::ClaudeCodeShell,
+        ]
+    );
+}
+
+#[test]
+fn s448_agent_access_is_only_for_mods_agent() {
+    let other = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import watane:host/agent-access@0.2.0; export api; }";
+    refused(
+        other,
+        true,
+        None,
+        Rule::Import,
+        "remove the unsupported interface watane:host/agent-access@0.2.0",
+    );
+
+    let agent = "package mods:agent@0.1.0;
+interface api { run: async func(); }
+world agent { import watane:host/agent-access@0.2.0; export api; }";
+    assert!(read(agent, true, None).unwrap().grants().is_empty());
+}
+
+#[test]
+fn s448_session_alias_is_treated_as_a_host_resource() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api { use watane:host/claude-session@0.2.0.{session};
+give: async func() -> session; }
+world asyncmod { import watane:host/claude-session@0.2.0; export api; }";
+    refused(
+        main,
+        true,
+        None,
+        Rule::Export,
+        "api.give: a page-callable result holds no host resource",
+    );
+
+    let provider = "package mods:provider@0.1.0;
+interface api { use watane:host/claude-session@0.2.0.{session};
+give: async func() -> session; }
+world provider { export api; }";
+    let consumer = "package mods:asyncmod@0.1.0;
+interface local { use watane:host/claude-session@0.2.0.{session};
+accept: async func(s: session); }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    let mod_ = read(consumer, true, Some(provider)).unwrap();
+    assert_eq!(mod_.world().calls.len(), 1);
 }
 
 #[test]

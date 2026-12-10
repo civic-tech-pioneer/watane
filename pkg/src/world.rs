@@ -781,7 +781,9 @@ pub(crate) fn read(
                             identity_sign = Some(text.clone());
                             true
                         }
-                        "watane:host/agent-access@0.1.0" => slug.as_str() == "agent",
+                        "watane:host/agent-access@0.1.0" | "watane:host/agent-access@0.2.0" => {
+                            slug.as_str() == "agent"
+                        }
                         "watane:host/caller@0.1.0"
                         | "watane:host/claude-code@0.1.0"
                         | "watane:host/claude-code-shell@0.1.0"
@@ -796,6 +798,11 @@ pub(crate) fn read(
                         | "watane:host/timers@0.1.0"
                         | "watane:host/host-info@0.1.0" => true,
                         "watane:host/caller@0.2.0"
+                        | "watane:host/claude-types@0.2.0"
+                        | "watane:host/claude-code@0.2.0"
+                        | "watane:host/claude-code-shell@0.2.0"
+                        | "watane:host/claude-session@0.2.0"
+                        | "watane:host/agent-tools@0.2.0"
                         | "watane:host/followed-keys@0.2.0"
                         | "watane:host/followed-read@0.2.0"
                         | "watane:host/env@0.2.0"
