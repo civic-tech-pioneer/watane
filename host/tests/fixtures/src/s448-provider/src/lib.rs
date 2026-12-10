@@ -66,6 +66,18 @@ impl exports::mods::s448_provider::api::Guest for Provider {
         while events.next().await.is_some() {}
         format!("{:?}", ended.await)
     }
+    async fn drop_future(launch: String) -> String {
+        match watane::host::claude_code::start(&launch) {
+            Ok(starting) => { drop(starting); "dropped".into() }
+            Err(error) => format!("{error:?}"),
+        }
+    }
+    async fn drop_session(launch: String) -> String {
+        match Self::begin(launch).await {
+            Ok(session) => { drop(session); "dropped".into() }
+            Err(error) => error,
+        }
+    }
 }
 
 export!(Provider);

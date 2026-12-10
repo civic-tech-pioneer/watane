@@ -7,6 +7,8 @@ interface api {
   fail-after-start: async func(launch: string) -> u32;
   fail-after-pending: async func(launch: string) -> u32;
   watch: async func(launch: string) -> string;
+  drop-future: async func(launch: string) -> string;
+  drop-session: async func(launch: string) -> string;
 }
 world s448-provider {
   import watane:host/claude-code@0.2.0;

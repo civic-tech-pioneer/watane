@@ -96,11 +96,11 @@ async fn adv_s448_session_parameter_is_refused_at_link() {
 // the origin client's four processes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn adv_s448_dropped_session_future_stops_claude() {
-    let (_home, fake, host) = rig(&["adv448p"]);
+    let (_home, fake, host) = rig(&["s448-provider"]);
     for _ in 0..4 {
         let dropped = call(
             &host,
-            "adv448p",
+            "s448-provider",
             "api.drop-future",
             json!({"launch": LAUNCH}),
         )
@@ -110,7 +110,7 @@ async fn adv_s448_dropped_session_future_stops_claude() {
     }
     let next = call(
         &host,
-        "adv448p",
+        "s448-provider",
         "api.drop-session",
         json!({"launch": LAUNCH}),
     )
