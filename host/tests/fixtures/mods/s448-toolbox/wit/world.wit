@@ -2,6 +2,7 @@ package mods:s448-toolbox@0.1.0;
 interface api {
   probe: async func() -> string;
   probe-limit: async func() -> u32;
+  probe-progress: async func() -> string;
   probe-withdraw: async func() -> string;
 }
 world s448-toolbox {

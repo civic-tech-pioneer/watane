@@ -20,6 +20,16 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         let called = toolset.call("k".into(), "tool_api_hello".into(), r#"{"name":"Ada"}"#.into()).await;
         format!("progress:{first:?}; count:{count}; call:{called:?}")
     }
+    async fn probe_progress() -> String {
+        let opening = watane::host::agent_tools::open(&["t".into(), "u".into()]).expect("open");
+        let mut progress = opening.progress;
+        opening.toolset.await.expect("ready toolset");
+        let mut seen = Vec::new();
+        while let Some(item) = progress.next().await {
+            seen.push(format!("{item:?}"));
+        }
+        seen.join("|")
+    }
     async fn probe_limit() -> u32 {
         let opening = watane::host::agent_tools::open(&["t".into()]).expect("open");
         let toolset = opening.toolset.await.expect("ready toolset");

@@ -394,6 +394,46 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
 }
 
 #[tokio::test]
+async fn s448_two_pending_toolsets_each_report_progress() {
+    let home = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(GrantToolset);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(app) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    for name in ["t", "u"] {
+        host.set_toolset(&ToolsetName::parse(name).unwrap(), vec!["tool:api".into()])
+            .unwrap();
+    }
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe-progress".into(),
+            json!(null),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let text = result.as_str().unwrap();
+    assert_eq!(text.matches("toolset:t").count(), 1, "{text}");
+    assert_eq!(text.matches("toolset:u").count(), 1, "{text}");
+}
+
+#[tokio::test]
 async fn s448_toolset_denial_leaves_no_grant_and_asks_again() {
     let home = tempfile::tempdir().unwrap();
     let app = Arc::new(AnswerToolsets {
