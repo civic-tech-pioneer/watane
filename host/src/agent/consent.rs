@@ -329,6 +329,41 @@ impl Host {
 mod tests {
     use super::*;
 
+    struct ImmediateGrant;
+    impl crate::Confirm for ImmediateGrant {
+        fn install(
+            &self,
+            _: crate::InstallRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::Answer> + Send>> {
+            Box::pin(async { crate::Answer::Deny })
+        }
+        fn consent(
+            &self,
+            _: ConsentRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+            Box::pin(async { ConsentAnswer::Granted })
+        }
+    }
+
+    #[test]
+    fn adv_s448_stopped_consent_must_not_accept_a_ready_grant() {
+        let mode = Mode::Home {
+            app: Some(std::sync::Arc::new(ImmediateGrant)),
+        };
+        let hub = Hub::new();
+        let request = ConsentRequest {
+            origin: LocalName::parse("client").unwrap(),
+            via: LocalName::parse("provider").unwrap(),
+            consent: Consent::Toolset {
+                toolset: "t".into(),
+                functions: vec!["p_api_call".into()],
+            },
+            profile: None,
+            functions: vec!["p_api_call".into()],
+        };
+        assert_eq!(ask(&mode, &hub, || true, request), Asked::Stopped);
+    }
+
     /// AC1 (19.7): the JSON of each consent, by literal.
     #[test]
     fn ac1_consent_json_is_exact_and_reads_back() {
