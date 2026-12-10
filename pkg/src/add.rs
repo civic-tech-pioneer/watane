@@ -233,7 +233,7 @@ pub fn add_provider(
     // WIT must not enter the consumer's resolver: wit-bindgen cannot generate
     // one guest with both versions of watane:host in its dependency graph.
     let sidecar = Mod::read(dir).is_ok_and(|consumer| {
-        consumer.logic().is_some()
+        !provider.component_contract().async_model
             && consumer.component_contract().async_model
             && !consumer.component_contract().nested_calls
     });

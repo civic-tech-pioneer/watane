@@ -461,7 +461,7 @@ rule `export`, message `<interface>.<function>: a page-callable result holds no 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly
 `deps.json lists mods:<slug> but wit/world.wit imports none of its interfaces`.
-An already built async 0.2.0 mod with no linked calls may list a local preview sidecar in
+An async 0.2.0 mod with no linked calls may list a local 0.1.0 preview sidecar in
 `deps.json` without copying its WIT into the consumer. This keeps a 0.1.0
 provider beside the async mod without asking wit-bindgen to resolve both
 versions of `watane:host` in one guest. It creates no linked call.
@@ -507,7 +507,7 @@ be reported. Other I/O errors stay `ModError::Io`.
 ### 4.8 `add_provider` (step 2)
 
 `add_provider(dir, provider, publisher)` makes `provider` usable by the mod
-in `dir`. When the consumer passes `Mod::read` as an already built async 0.2.0 mod with no
+in `dir`. When the consumer passes `Mod::read` as an async 0.2.0 mod with no
 linked calls, the provider is a preview sidecar: only step 4 runs. Otherwise
 the function does not require the consumer to pass `Mod::read`, and the WIT
 copy steps below run as before.
