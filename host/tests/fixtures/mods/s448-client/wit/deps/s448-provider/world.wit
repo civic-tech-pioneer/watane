@@ -1,0 +1,6 @@
+package mods:s448-provider@0.1.0;
+interface api {
+  use watane:host/claude-session@0.2.0.{session};
+  begin: async func(launch: string) -> result<session, string>;
+  hidden: async func() -> u32;
+}

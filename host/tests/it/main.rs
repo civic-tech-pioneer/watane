@@ -42,6 +42,8 @@ mod runtime;
 mod s443_bad_refusal_admission;
 mod s443_nested_refusal_probe;
 mod s443_sync_provider_link;
+#[cfg(unix)]
+mod s448_session;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

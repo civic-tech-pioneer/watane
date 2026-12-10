@@ -53,6 +53,21 @@ pub(crate) struct LogGuard<'a> {
     entries: MutexGuard<'a, Vec<Effect>>,
 }
 impl LogGuard<'_> {
+    pub(crate) fn bind_v2_session(
+        &mut self,
+        id: &str,
+        bridge: Arc<crate::agent::v2::SessionBridge>,
+    ) -> bool {
+        let found = self.entries.iter_mut().rev().find(|effect| {
+            matches!(effect, Effect::ClaudeStart { id: started, v2: true, .. } if started == id)
+        });
+        if let Some(Effect::ClaudeStart { bridge: slot, .. }) = found {
+            *slot = Some(bridge);
+            true
+        } else {
+            false
+        }
+    }
     pub(crate) fn push(&mut self, effect: Effect) {
         // Debug form includes the owned strings, payloads and shared launch/request data.
         // Charge at least the inline enum size as well as that representation.

@@ -25,6 +25,14 @@ pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/host-info@0.1.0",
     "watane:host/agent-access@0.1.0",
 ];
+pub(super) const AGENT_IMPORTS_V2: [&str; 6] = [
+    "watane:host/claude-types@0.2.0",
+    "watane:host/claude-session@0.2.0",
+    "watane:host/claude-code@0.2.0",
+    "watane:host/claude-code-shell@0.2.0",
+    "watane:host/agent-tools@0.2.0",
+    "watane:host/agent-access@0.2.0",
+];
 const FOLLOWED_READ_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 async fn answer_or_park<T: Send>(
     answer: Result<T, CallError>,
@@ -416,6 +424,7 @@ pub(super) fn linker(
         }
     }
     link_agent(&mut linker, engine, component)?;
+    link_agent_v2(&mut linker, engine, component)?;
     for followed_read_import in [
         "watane:host/followed-read@0.1.0",
         "watane:host/followed-read@0.2.0",
@@ -908,6 +917,37 @@ pub(super) fn linker(
                                                 ))
                                             })?
                                         }
+                                        wasmtime::component::Val::Result(Ok(Some(inner)))
+                                            if matches!(&*inner, wasmtime::component::Val::Resource(_)) =>
+                                        {
+                                            use wasmtime::component::{Resource, ResourceAny};
+                                            let rep = host
+                                                .async_instances
+                                                .take_session_rep_async(&identity, *inner)
+                                                .await?;
+                                            let bridge = host.v2_sessions.get(rep).ok_or_else(|| {
+                                                CallError::new(crate::CallCode::NotGranted, "session ended before hand-off")
+                                            })?;
+                                            if bridge.handed_off.swap(true, std::sync::atomic::Ordering::AcqRel)
+                                                || bridge.events_taken.load(std::sync::atomic::Ordering::Acquire)
+                                                || bridge.owner.lock().expect("session owner lock").identity != identity
+                                            {
+                                                return Err(CallError::new(crate::CallCode::NotGranted, "session cannot be handed off").into());
+                                            }
+                                            *bridge.owner.lock().expect("session owner lock") = crate::agent::ModRef {
+                                                local: consumer_local.clone(),
+                                                identity: consumer_identity.clone(),
+                                            };
+                                            accessor.with(|mut store| -> wasmtime::Result<_> {
+                                                let resource = ResourceAny::try_from_resource(
+                                                    Resource::<crate::agent::v2::SessionMarker>::new_own(rep),
+                                                    &mut store,
+                                                )?;
+                                                Ok(wasmtime::component::Val::Result(Ok(Some(Box::new(
+                                                    wasmtime::component::Val::Resource(resource),
+                                                )))))
+                                            })?
+                                        }
                                         other => {
                                             // Hold the charge while passing this result to the
                                             // caller's lowering path. Sequential results must
@@ -1321,6 +1361,136 @@ fn link_agent(
                 }
                 Ok(())
             })?;
+        }
+    }
+    Ok(())
+}
+
+/// The first 0.2.0 agent resource: a Claude session keeps its host-side state
+/// across the instance's calls, and its source is read as component handles.
+fn link_agent_v2(
+    linker: &mut Linker<Ctx>,
+    engine: &Engine,
+    component: &Component,
+) -> wasmtime::Result<()> {
+    use crate::agent::v2::{self, SessionMarker};
+    use wasmtime::component::{FutureReader, ResourceType, StreamReader};
+
+    let ty = component.component_type();
+    for interface_name in AGENT_IMPORTS_V2 {
+        let Some(import) = ty.get_import(engine, interface_name) else {
+            continue;
+        };
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(HostError::Internal(format!("{interface_name} is not an interface")).into());
+        };
+        let short = interface_name
+            .trim_start_matches("watane:host/")
+            .trim_end_matches("@0.2.0");
+        let mut interface = linker.instance(interface_name)?;
+        if matches!(short, "claude-session" | "claude-code" | "claude-code-shell")
+            && instance.get_export(engine, "session").is_some()
+        {
+            interface.resource("session", ResourceType::host::<SessionMarker>(), |ctx, rep| {
+                let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                if let Some(bridge) = host.v2_sessions.remove(rep) {
+                    host.hub.finish(&bridge.id, serde_json::json!("gone"));
+                }
+                Ok(())
+            })?;
+        }
+        for (function, item) in instance.exports(engine) {
+            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                continue;
+            }
+            match short {
+                "claude-code" | "claude-code-shell" if function == "start" => {
+                    let shell = short == "claude-code-shell";
+                    link_host_fn(&mut interface, function, true, move |mut ctx, ty, values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        let grant = if shell {
+                            watane_pkg::Grant::ClaudeCodeShell
+                        } else {
+                            watane_pkg::Grant::ClaudeCode
+                        };
+                        inv.granted(&grant, if shell { "claude-code-shell" } else { "claude-code" })?;
+                        let kind = if shell {
+                            crate::agent::claude::launch::Kind::Shell
+                        } else {
+                            crate::agent::claude::launch::Kind::Code
+                        };
+                        let answer = crate::agent::claude::start_v2(&inv, kind, values)?;
+                        let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str) else {
+                            return write_json_result(&ty, results, &answer);
+                        };
+                        let id = id.to_owned();
+                        let rep = inv.chain.host.v2_sessions.next();
+                        let (bridge, progress_rx, session_rx) = v2::SessionBridge::new(
+                            rep,
+                            id.clone(),
+                            inv.me(),
+                            inv.origin.clone(),
+                        );
+                        crate::agent::claude::bind_v2(&inv, &id, bridge)?;
+                        let progress = StreamReader::new(&mut ctx, v2::ChannelStream(progress_rx))?
+                            .try_into_stream_any(&mut ctx)?;
+                        let session = FutureReader::new(&mut ctx, v2::SessionFuture(session_rx))?
+                            .try_into_future_any(&mut ctx)?;
+                        results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                            ("progress".into(), Val::Stream(progress)),
+                            ("session".into(), Val::Future(session)),
+                        ])))));
+                        Ok(())
+                    })?;
+                }
+                "claude-session" => {
+                    let function = function.to_owned();
+                    link_host_fn(&mut interface, &function.clone(), true, move |mut ctx, ty, values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        let Some(Val::Resource(resource)) = values.first() else {
+                            return Err(CallError::internal("session method lacks a resource").into());
+                        };
+                        let rep = resource.try_into_resource::<SessionMarker>(&mut ctx)?.rep();
+                        let Some(bridge) = inv.chain.host.v2_sessions.get(rep) else {
+                            return write_json_result(&ty, results, &serde_json::json!({"err":"not-yours"}));
+                        };
+                        if *bridge.owner.lock().expect("session owner lock") != inv.me()
+                            || bridge.origin != inv.origin
+                        {
+                            return write_json_result(&ty, results, &serde_json::json!({"err":"not-yours"}));
+                        }
+                        if function == "[method]session.events" {
+                            let Some((events_rx, end_rx)) = bridge.take_events() else {
+                                return write_json_result(&ty, results, &serde_json::json!({"err":"not-yours"}));
+                            };
+                            let events = StreamReader::new(&mut ctx, v2::ChannelStream(events_rx))?
+                                .try_into_stream_any(&mut ctx)?;
+                            let end = FutureReader::new(&mut ctx, v2::EndFuture(end_rx))?
+                                .try_into_future_any(&mut ctx)?;
+                            results[0] = Val::Result(Ok(Some(Box::new(Val::Tuple(vec![
+                                Val::Stream(events), Val::Future(end),
+                            ])))));
+                            return Ok(());
+                        }
+                        let method = function.trim_start_matches("[method]session.");
+                        let mut args = vec![Val::String(bridge.id.clone())];
+                        args.extend_from_slice(&values[1..]);
+                        let answer = crate::agent::claude::session_call(&inv, method, &args)?;
+                        let answer = if answer.get("err") == Some(&serde_json::json!("unknown-stream")) {
+                            serde_json::json!({"err":"not-yours"})
+                        } else {
+                            answer
+                        };
+                        write_json_result(&ty, results, &answer)
+                    })?;
+                }
+                _ => {
+                    let label = format!("{interface_name}.{function}");
+                    link_host_fn(&mut interface, function, true, move |_, _, _, _| {
+                        Err(CallError::internal(format!("{label} is not available")).into())
+                    })?;
+                }
+            }
         }
     }
     Ok(())

@@ -434,6 +434,12 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
                 && (name != "watane:host/claude-code-shell@0.1.0"
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
+            || (linker::AGENT_IMPORTS_V2.contains(&name)
+                && (name != "watane:host/agent-access@0.2.0" || m.slug().as_str() == "agent")
+                && (name != "watane:host/claude-code@0.2.0"
+                    || m.grants().contains(&watane_pkg::Grant::ClaudeCode))
+                && (name != "watane:host/claude-code-shell@0.2.0"
+                    || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
             || (name == "watane:host/state@0.1.0" && m.world().storage)
             || (name == crate::manage::MANAGE && m.world().manage)
             || m.world()

@@ -1,0 +1,2 @@
+name = "s448-client"
+summary = "A client of a linked 0.2.0 Claude session."

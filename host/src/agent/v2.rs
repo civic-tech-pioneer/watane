@@ -1,0 +1,321 @@
+//! Host-owned 0.2.0 Claude session handles and their component readers (TECHNICAL 19.1, 19.3).
+
+use super::ModRef;
+use crate::Host;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
+use wasmtime::StoreContextMut;
+use wasmtime::component::{
+    Destination, FutureProducer, Resource, StreamProducer, StreamResult,
+};
+
+pub(crate) struct SessionMarker;
+
+#[derive(Clone, Copy, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[component(enum)]
+#[repr(u8)]
+pub(crate) enum RefusalCode {
+    #[component(name = "bad-request")] BadRequest,
+    #[component(name = "no-mod")] NoMod,
+    #[component(name = "no-function")] NoFunction,
+    Disabled,
+    #[component(name = "not-granted")] NotGranted,
+    Conflict,
+    Cancelled,
+    Trap,
+    Internal,
+    #[component(name = "limit-memory")] LimitMemory,
+    #[component(name = "limit-handles")] LimitHandles,
+    #[component(name = "limit-inbound")] LimitInbound,
+    #[component(name = "limit-depth")] LimitDepth,
+    #[component(name = "limit-state-size")] LimitStateSize,
+    #[component(name = "limit-state-quota")] LimitStateQuota,
+    #[component(name = "limit-call-buffer")] LimitCallBuffer,
+}
+
+#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[component(record)]
+pub(crate) struct BadLaunch {
+    pub field: String,
+    pub reason: String,
+}
+#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[component(record)]
+pub(crate) struct VersionNeed {
+    pub found: String,
+    pub need: String,
+}
+#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[component(variant)]
+pub(crate) enum StartError {
+    #[component(name = "bad-launch")]
+    BadLaunch(BadLaunch),
+    Destination,
+    #[component(name = "forbidden-header")]
+    ForbiddenHeader(String),
+    #[component(name = "too-large")]
+    TooLarge,
+    #[component(name = "not-owner")]
+    NotOwner,
+    #[component(name = "not-direct")]
+    NotDirect,
+    Gone,
+    Mismatch(String),
+    #[component(name = "no-binary")]
+    NoBinary,
+    Version(VersionNeed),
+    #[component(name = "consent-refused")]
+    ConsentRefused(String),
+    Failed(String),
+    Refused(RefusalCode),
+}
+#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[component(variant)]
+pub(crate) enum Progress {
+    #[component(name = "consent-pending")]
+    ConsentPending(String),
+}
+#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[component(variant)]
+pub(crate) enum End {
+    Closed,
+    Cancelled,
+    Gone,
+    Mismatch(String),
+    #[component(name = "no-binary")]
+    NoBinary,
+    Version(VersionNeed),
+    #[component(name = "consent-refused")]
+    ConsentRefused(String),
+    Failed(String),
+}
+
+fn end(outcome: &Value) -> End {
+    match outcome {
+        Value::String(value) if value == "closed" => End::Closed,
+        Value::String(value) if value == "cancelled" => End::Cancelled,
+        Value::String(value) if value == "gone" => End::Gone,
+        Value::String(value) if value == "no-binary" => End::NoBinary,
+        Value::Object(map) => {
+            if let Some(value) = map.get("consent-refused").and_then(Value::as_str) {
+                End::ConsentRefused(value.to_owned())
+            } else if let Some(value) = map.get("mismatch").and_then(Value::as_str) {
+                End::Mismatch(value.to_owned())
+            } else if let Some(value) = map.get("version") {
+                End::Version(VersionNeed {
+                    found: value["found"].as_str().unwrap_or_default().to_owned(),
+                    need: value["need"].as_str().unwrap_or_default().to_owned(),
+                })
+            } else {
+                End::Failed(map.get("failed").and_then(Value::as_str).unwrap_or("Claude ended").to_owned())
+            }
+        }
+        _ => End::Failed("Claude ended".into()),
+    }
+}
+fn start_error(outcome: End) -> StartError {
+    match outcome {
+        End::Closed | End::Cancelled | End::Gone => StartError::Gone,
+        End::Mismatch(value) => StartError::Mismatch(value),
+        End::NoBinary => StartError::NoBinary,
+        End::Version(value) => StartError::Version(value),
+        End::ConsentRefused(value) => StartError::ConsentRefused(value),
+        End::Failed(value) => StartError::Failed(value),
+    }
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Sessions {
+    next: AtomicU32,
+    live: Mutex<HashMap<u32, Arc<SessionBridge>>>,
+}
+impl Sessions {
+    pub(crate) fn next(&self) -> u32 {
+        self.next.fetch_add(1, Ordering::Relaxed) + 1
+    }
+    pub(crate) fn insert(&self, bridge: Arc<SessionBridge>) {
+        self.live.lock().expect("v2 sessions lock").insert(bridge.rep, bridge);
+    }
+    pub(crate) fn get(&self, rep: u32) -> Option<Arc<SessionBridge>> {
+        self.live.lock().expect("v2 sessions lock").get(&rep).cloned()
+    }
+    pub(crate) fn remove(&self, rep: u32) -> Option<Arc<SessionBridge>> {
+        self.live.lock().expect("v2 sessions lock").remove(&rep)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct SessionBridge {
+    pub(crate) rep: u32,
+    pub(crate) id: String,
+    pub(crate) owner: Mutex<ModRef>,
+    pub(crate) origin: String,
+    pub(crate) handed_off: AtomicBool,
+    pub(crate) events_taken: AtomicBool,
+    progress: tokio::sync::mpsc::Sender<Progress>,
+    session: Mutex<Option<tokio::sync::oneshot::Sender<Result<u32, StartError>>>>,
+    events: tokio::sync::mpsc::Sender<Vec<u8>>,
+    events_rx: Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>,
+    ended: Mutex<Option<tokio::sync::oneshot::Sender<Result<(), End>>>>,
+    ended_rx: Mutex<Option<tokio::sync::oneshot::Receiver<Result<(), End>>>>,
+}
+impl SessionBridge {
+    pub(crate) fn new(
+        rep: u32,
+        id: String,
+        owner: ModRef,
+        origin: String,
+    ) -> (
+        Arc<Self>,
+        tokio::sync::mpsc::Receiver<Progress>,
+        tokio::sync::oneshot::Receiver<Result<u32, StartError>>,
+    ) {
+        let (progress, progress_rx) = tokio::sync::mpsc::channel(1);
+        let (session, session_rx) = tokio::sync::oneshot::channel();
+        let (events, events_rx) = tokio::sync::mpsc::channel(1);
+        let (ended, ended_rx) = tokio::sync::oneshot::channel();
+        (
+            Arc::new(Self {
+                rep,
+                id,
+                owner: Mutex::new(owner),
+                origin,
+                handed_off: AtomicBool::new(false),
+                events_taken: AtomicBool::new(false),
+                progress,
+                session: Mutex::new(Some(session)),
+                events,
+                events_rx: Mutex::new(Some(events_rx)),
+                ended: Mutex::new(Some(ended)),
+                ended_rx: Mutex::new(Some(ended_rx)),
+            }),
+            progress_rx,
+            session_rx,
+        )
+    }
+    pub(crate) fn take_events(&self) -> Option<(
+        tokio::sync::mpsc::Receiver<Vec<u8>>,
+        tokio::sync::oneshot::Receiver<Result<(), End>>,
+    )> {
+        if self.events_taken.swap(true, Ordering::AcqRel) {
+            return None;
+        }
+        Some((
+            self.events_rx.lock().expect("v2 events lock").take()?,
+            self.ended_rx.lock().expect("v2 end lock").take()?,
+        ))
+    }
+    /// The hub opens before this driver starts. One item in each channel is
+    /// enough to preserve backpressure through the hub to the Claude process.
+    pub(crate) fn drive(self: Arc<Self>, host: Arc<Host>) {
+        let id = self.id.clone();
+        let _ = std::thread::Builder::new()
+            .name("watane-session-v2".into())
+            .spawn(move || {
+                let mut ready = false;
+                while let Some(next) = host.hub.next_v2(&id) {
+                    match next {
+                        Ok(bytes) => {
+                            let pending = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| {
+                                (v["type"] == "consent-pending").then(|| v["what"].as_str().unwrap_or_default().to_owned())
+                            });
+                            if let Some(what) = pending {
+                                let _ = self.progress.try_send(Progress::ConsentPending(what));
+                                continue;
+                            }
+                            if !ready {
+                                ready = true;
+                                if let Some(sender) = self.session.lock().expect("v2 session lock").take() {
+                                    let _ = sender.send(Ok(self.rep));
+                                }
+                            }
+                            if self.events.blocking_send(bytes).is_err() {
+                                host.hub.finish(&id, serde_json::json!("gone"));
+                                break;
+                            }
+                        }
+                        Err(outcome) => {
+                            let ended = end(&outcome);
+                            if !ready {
+                                if let Some(sender) = self.session.lock().expect("v2 session lock").take() {
+                                    let _ = sender.send(Err(start_error(ended.clone())));
+                                }
+                            }
+                            if let Some(sender) = self.ended.lock().expect("v2 end lock").take() {
+                                let value = if matches!(ended, End::Closed) { Ok(()) } else { Err(ended) };
+                                let _ = sender.send(value);
+                            }
+                            break;
+                        }
+                    }
+                }
+            });
+    }
+}
+
+pub(crate) struct ChannelStream<T>(pub tokio::sync::mpsc::Receiver<T>);
+impl<T> StreamProducer<crate::runtime::Ctx> for ChannelStream<T>
+where
+    T: wasmtime::component::Lower + wasmtime::component::Lift + Send + Sync + 'static,
+{
+    type Item = T;
+    type Buffer = Option<T>;
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: StoreContextMut<'_, crate::runtime::Ctx>,
+        mut destination: Destination<'_, T, Option<T>>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        if finish { return Poll::Ready(Ok(StreamResult::Cancelled)); }
+        match self.0.poll_recv(cx) {
+            Poll::Ready(Some(value)) => {
+                destination.set_buffer(Some(value));
+                Poll::Ready(Ok(StreamResult::Completed))
+            }
+            Poll::Ready(None) => Poll::Ready(Ok(StreamResult::Dropped)),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+pub(crate) struct SessionFuture(pub tokio::sync::oneshot::Receiver<Result<u32, StartError>>);
+impl FutureProducer<crate::runtime::Ctx> for SessionFuture {
+    type Item = Result<Resource<SessionMarker>, StartError>;
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: StoreContextMut<'_, crate::runtime::Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        if finish { return Poll::Ready(Ok(None)); }
+        match Pin::new(&mut self.0).poll(cx) {
+            Poll::Ready(Ok(Ok(rep))) => Poll::Ready(Ok(Some(Ok(Resource::new_own(rep))))),
+            Poll::Ready(Ok(Err(error))) => Poll::Ready(Ok(Some(Err(error)))),
+            Poll::Ready(Err(_)) => Poll::Ready(Ok(Some(Err(StartError::Gone)))),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+pub(crate) struct EndFuture(pub tokio::sync::oneshot::Receiver<Result<(), End>>);
+impl FutureProducer<crate::runtime::Ctx> for EndFuture {
+    type Item = Result<(), End>;
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: StoreContextMut<'_, crate::runtime::Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        if finish { return Poll::Ready(Ok(None)); }
+        match Pin::new(&mut self.0).poll(cx) {
+            Poll::Ready(Ok(value)) => Poll::Ready(Ok(Some(value))),
+            Poll::Ready(Err(_)) => Poll::Ready(Ok(Some(Err(End::Gone)))),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}

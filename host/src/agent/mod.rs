@@ -10,6 +10,7 @@ pub(crate) mod https_stream;
 pub(crate) mod streams;
 pub(crate) mod timers;
 pub(crate) mod tools;
+pub(crate) mod v2;
 
 use crate::runtime::call::{Chain, Invocation, LogGuard, Who};
 use crate::runtime::json;
@@ -101,6 +102,7 @@ pub(crate) enum Effect {
         shell: bool,
         /// The component resource reads this source instead of stream-sink.
         v2: bool,
+        bridge: Option<Arc<v2::SessionBridge>>,
     },
     /// `https-stream.start` (19.4).
     HttpsStart {
@@ -254,7 +256,7 @@ struct View {
 }
 
 impl Invocation {
-    fn me(&self) -> ModRef {
+    pub(crate) fn me(&self) -> ModRef {
         ModRef {
             local: self.local.clone(),
             identity: self.identity.clone(),
@@ -1146,6 +1148,7 @@ impl Host {
                     launch,
                     shell,
                     v2,
+                    bridge,
                 } => {
                     // The stream opens under the catalog lock, so that a `remove` of the
                     // origin either comes first (not valid) or ends the stream (19.6, At apply).
@@ -1172,7 +1175,7 @@ impl Host {
                     };
                     runs.extend(
                         self.claude_start(
-                            id, consumer, origin, origin_gen, launch, shell, v2, valid,
+                            id, consumer, origin, origin_gen, launch, shell, v2, bridge, valid,
                         ),
                     );
                     drop(catalog);

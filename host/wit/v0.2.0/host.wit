@@ -130,6 +130,7 @@ interface host-info {
 interface timer-sink { fired: async func(id: string); }
 
 interface claude-types {
+  use refusal.{code};
   record bad-launch { field: string, reason: string }
   record version-need { found: string, need: string }
   variant decision { allow(option<string>), deny(string), none }
@@ -138,9 +139,9 @@ interface claude-types {
                 version(version-need), consent-refused(string), failed(string) }
   variant start-error { bad-launch(bad-launch), destination, forbidden-header(string),
                         too-large, not-owner, not-direct, gone, mismatch(string),
-                        no-binary, version(version-need), consent-refused(string), failed(string) }
+                        no-binary, version(version-need), consent-refused(string), failed(string), refused(code) }
   variant session-error { not-yours, slash-command, unknown-ask, not-allowed-here,
-                          not-owner, not-direct, cancelled }
+                          not-owner, not-direct, cancelled, refused(code) }
 }
 
 interface claude-session {
@@ -169,9 +170,10 @@ interface claude-code-shell {
 }
 
 interface agent-tools {
+  use refusal.{code};
   use claude-types.{progress};
   record tool { name: string, description: string, input-schema: string, parallel: bool, idempotent: bool }
-  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled }
+  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled, refused(code) }
   resource toolset {
     describe: func() -> result<list<tool>, tools-error>;
     call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
@@ -181,7 +183,8 @@ interface agent-tools {
 }
 
 interface agent-access {
-  enum access-error { not-page, no-mod, too-large, too-many, cancelled }
+  use refusal.{code};
+  variant access-error { not-page, no-mod, too-large, too-many, cancelled, refused(code) }
   variant question { manage, allow(tuple<string, string, string>),
                      store(tuple<string, string>), remove(string) }
   ask: async func(q: question) -> result<stream<list<u8>>, access-error>;

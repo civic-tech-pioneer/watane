@@ -223,6 +223,10 @@ enum Command {
         value: Val,
         reply: tokio::sync::oneshot::Sender<Result<ByteFuture, CallError>>,
     },
+    SessionRep {
+        value: Val,
+        reply: tokio::sync::oneshot::Sender<Result<u32, CallError>>,
+    },
     Close {
         value: Val,
         reply: tokio::sync::oneshot::Sender<Result<(), CallError>>,
@@ -451,6 +455,16 @@ impl AsyncInstances {
             .map_err(|_| Self::ended())?
     }
 
+    pub(super) async fn take_session_rep_async(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<u32, CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::SessionRep { value, reply })?;
+        result.await.map_err(|_| Self::ended())?
+    }
+
     /// Close an unpiped result handle. Once attached to a pipe, close the
     /// ByteStream receiver instead; Wasmtime has transferred the read end.
     pub(super) fn close_value(&self, identity: &str, value: Val) -> Result<(), CallError> {
@@ -602,6 +616,18 @@ fn drive(
                             let result = attach_future(&mut store, value);
                             result
                                 .map_err(|error| limits::classify(error, &store.data_mut().stderr))
+                        });
+                        let _ = reply.send(outcome);
+                    }
+                    Command::SessionRep { value, reply } => {
+                        let outcome = accessor.with(|mut store| {
+                            let Val::Resource(resource) = value else {
+                                return Err(CallError::internal("nested result is not a resource"));
+                            };
+                            resource
+                                .try_into_resource::<crate::agent::v2::SessionMarker>(&mut store)
+                                .map(|resource| resource.rep())
+                                .map_err(CallError::internal)
                         });
                         let _ = reply.send(outcome);
                     }

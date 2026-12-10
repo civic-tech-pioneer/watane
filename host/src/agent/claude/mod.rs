@@ -363,6 +363,16 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
 pub(crate) fn start_v2(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value, CallError> {
     start_for(inv, kind, args, true)
 }
+pub(crate) fn bind_v2(
+    inv: &Invocation,
+    id: &str,
+    bridge: Arc<super::v2::SessionBridge>,
+) -> Result<(), CallError> {
+    if !inv.log().bind_v2_session(id, bridge) {
+        return Err(CallError::internal("the 0.2.0 Claude start was not staged"));
+    }
+    Ok(())
+}
 fn start_for(inv: &Invocation, kind: Kind, args: &[Val], v2: bool) -> Result<Value, CallError> {
     if let Some(refusal) = platform_refusal() {
         return Ok(refusal);
@@ -476,6 +486,7 @@ fn start_for(inv: &Invocation, kind: Kind, args: &[Val], v2: bool) -> Result<Val
         launch: Arc::new(launch),
         shell: kind == Kind::Shell,
         v2,
+        bridge: None,
     });
     Ok(json!({"ok": id}))
 }
@@ -500,7 +511,10 @@ pub(crate) fn session_call(
     } else {
         host.sessions.get(&id).is_some()
     };
-    if view.consumer != Consumer::Mod(me.clone()) || !session {
+    if (view.consumer != Consumer::Mod(me.clone())
+        && view.consumer != Consumer::V2(me.clone()))
+        || !session
+    {
         return err("not-yours");
     }
     let what = match function {
@@ -552,6 +566,7 @@ impl Host {
         launch: Arc<Launch>,
         shell: bool,
         v2: bool,
+        bridge: Option<Arc<super::v2::SessionBridge>>,
         valid: bool,
     ) -> Option<run::Job> {
         let session = Arc::new(
@@ -576,6 +591,12 @@ impl Host {
                 (origin, origin_gen),
                 Box::new(move || hook.stop()),
             );
+        }
+        if let Some(bridge) = bridge {
+            self.v2_sessions.insert(Arc::clone(&bridge));
+            if let Some(host) = self.weak.upgrade() {
+                bridge.drive(host);
+            }
         }
         if !valid {
             self.hub.end_gone(&[id]);
@@ -685,6 +706,7 @@ mod tests {
             launch: std::sync::Arc::new(launch),
             shell: true,
             v2: false,
+            bridge: None,
         };
         assert!(started_session_in_chain(&[effect], "started"));
     }
