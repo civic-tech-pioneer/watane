@@ -429,7 +429,7 @@ pub(crate) fn direct_call(
         return err("not-granted");
     };
     let Ok(input) = serde_json::from_str::<Value>(args) else {
-        return err("not-granted");
+        return json!({"err": {"refused": "bad-request"}});
     };
     let run = AgentRun {
         handle: name,
@@ -442,7 +442,26 @@ pub(crate) fn direct_call(
         Err(AgentFailure::Denied(Denied::UnknownTool)) => err("unknown-tool"),
         Err(AgentFailure::Denied(Denied::Gone)) => err("not-yours"),
         Err(AgentFailure::Call(error)) => {
-            json!({"err": {"refused": "internal"}, "message": error.message})
+            let code = match error.code {
+                crate::CallCode::BadRequest => "bad-request",
+                crate::CallCode::NoMod => "no-mod",
+                crate::CallCode::NoFunction => "no-function",
+                crate::CallCode::Disabled => "disabled",
+                crate::CallCode::NotGranted => "not-granted",
+                crate::CallCode::Conflict => "conflict",
+                crate::CallCode::Cancelled => "cancelled",
+                crate::CallCode::Trap => "trap",
+                crate::CallCode::Internal => "internal",
+                crate::CallCode::Limit(crate::Limit::Memory) => "limit-memory",
+                crate::CallCode::Limit(crate::Limit::Handles) => "limit-handles",
+                crate::CallCode::Limit(crate::Limit::Inbound) => "limit-inbound",
+                crate::CallCode::Limit(crate::Limit::Depth) => "limit-depth",
+                crate::CallCode::Limit(crate::Limit::StateSize) => "limit-state-size",
+                crate::CallCode::Limit(crate::Limit::StateQuota) => "limit-state-quota",
+                crate::CallCode::Limit(crate::Limit::CallBuffer) => "limit-call-buffer",
+                crate::CallCode::Limit(crate::Limit::ToolCalls) => "limit-tool-calls",
+            };
+            json!({"err": {"refused": code}, "message": error.message})
         }
     }
 }
@@ -836,14 +855,14 @@ impl Question {
         };
         let first = self.waiters().into_iter().next().and_then(|id| {
             let live = self.handles.lock();
-            live.get(&id).map(|e| (e.owner.clone(), e.origin_gen))
+            live.get(&id).map(|e| (id, e.owner.clone(), e.origin_gen))
         });
         let Some(origin_local) = host.local_of(origin) else {
             self.end(&host, |host, id| host.close_handle(id));
             return;
         };
         // No live waiter: a handle that joined since goes on with a question of its own.
-        let Some((owner, origin_gen)) = first else {
+        let Some((first_id, owner, origin_gen)) = first else {
             self.end(&host, |host, id| host.advance_handle(id));
             return;
         };
@@ -866,6 +885,13 @@ impl Question {
         let Some(host) = self.weak.upgrade() else {
             return;
         };
+        // A later open may have joined this key after the request that
+        // prompted the person was dropped. Its presence must not turn the
+        // stopped request's late approval into consent for a new handle.
+        if !self.handles.live(&first_id) {
+            self.end(&host, |host, id| host.advance_handle(id));
+            return;
+        }
         match asked {
             // Every waiter had gone; one that joined since must not be lost.
             Asked::Stopped => self.end(&host, |host, id| host.advance_handle(id)),
@@ -887,10 +913,9 @@ impl Question {
                 if host
                     .store_consent_while(origin, origin_gen, stored, Some(mark), || {
                         let guard = self.handles.lock();
-                        waiters
-                            .iter()
-                            .any(|id| guard.contains_key(id))
-                            .then_some(guard)
+                        (guard.contains_key(&first_id)
+                            && waiters.iter().any(|id| guard.contains_key(id)))
+                        .then_some(guard)
                     })
                     .is_err()
                 {

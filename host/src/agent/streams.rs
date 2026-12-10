@@ -1132,8 +1132,20 @@ impl Hub {
     /// also after a deferral, and then gets `ended` (19.2, Deferred batch).
     pub fn finish(&self, id: &str, outcome: Value) {
         let mut inner = self.lock();
-        if inner.streams.get(id).is_some_and(|s| s.closing.is_none()) {
-            inner.end(id, outcome, true);
+        if let Some(stream) = inner.streams.get(id) {
+            // A gone v2 consumer has no reader left to drain queued items or
+            // collect ended_v2. Closing it at once also drops that terminal
+            // marker; its component future observes Gone on sender drop.
+            let unread_v2 =
+                matches!(stream.consumer, Consumer::V2(_)) && outcome == serde_json::json!("gone");
+            if stream.closing.is_none() {
+                inner.end(id, outcome, !unread_v2);
+            } else if unread_v2 {
+                inner.remove(id);
+            }
+            if unread_v2 {
+                inner.ended_v2.remove(id);
+            }
         }
         drop(inner);
         self.cv.notify_all();
@@ -1694,6 +1706,24 @@ mod tests {
         hub.host_push(&withdrawn, b"secret").unwrap();
         hub.end_mod(&owner.identity);
         assert_eq!(hub.next_v2(&withdrawn), Some(Err(json!("gone"))));
+    }
+
+    #[test]
+    fn s448_r1_gone_v2_reader_leaves_no_terminal_marker() {
+        let hub = Hub::new();
+        let owner = modref("relay");
+        let id = random_id();
+        hub.open_host_v2(
+            id.clone(),
+            owner.clone(),
+            (owner.identity.clone(), None),
+            Box::new(|| {}),
+        );
+        hub.host_push(&id, b"unread").unwrap();
+        hub.finish(&id, json!("gone"));
+        let inner = hub.lock();
+        assert!(!inner.streams.contains_key(&id));
+        assert!(!inner.ended_v2.contains_key(&id));
     }
 
     use super::*;

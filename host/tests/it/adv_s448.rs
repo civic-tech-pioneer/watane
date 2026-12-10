@@ -1,0 +1,202 @@
+//! S448 adversary: 0.2.0 session and toolset resources across links, futures and consent.
+#![allow(clippy::unwrap_used, reason = "tests may panic")]
+use crate::streams::{fixture, local};
+use serde_json::{Value, json};
+use std::os::unix::fs::PermissionsExt;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+use watane_host::{
+    Answer, CallError, Caller, Confirm, ConsentAnswer, ConsentRequest, Host, InstallRequest,
+    Limits, Mode, Requester, Source, ToolsetName,
+};
+
+const LAUNCH: &str = r#"{"version":1,"workspace":"scratch"}"#;
+
+fn rig(mods: &[&str]) -> (tempfile::TempDir, tempfile::TempDir, Arc<Host>) {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    let folders: Vec<_> = mods.iter().map(|m| fixture(m)).collect();
+    host.install_folders(&folders, 0).unwrap();
+    (home, fake, host)
+}
+async fn call(host: &Arc<Host>, m: &str, f: &str, args: Value) -> Result<Value, CallError> {
+    tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(Caller::Page, local(m), f.into(), args),
+    )
+    .await
+    .expect("call timed out")
+}
+fn pids(fake: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(fake.join("claude.log"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| l.strip_prefix("PID ").map(str::to_owned))
+        .collect()
+}
+fn alive(pid: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+}
+
+// Spec 6 Sandbox, host 6.7 rule 3 and 19.1: a provider that returns a session
+// wrapped in an option or list must not end its caller's instance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_session_in_option_or_list_is_refused_at_link() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let error = host
+        .install_folders(&[fixture("adv448p"), fixture("adv448c")], 0)
+        .expect_err("wrapped host resource link was admitted");
+    assert!(
+        error
+            .to_string()
+            .contains("host resource may cross a link only as a provider result<session,E>"),
+        "{error:?}"
+    );
+}
+
+// Spec 6 Sandbox, host 6.7 rule 3 and 19.1: a caller that passes a session (owned
+// or borrowed) as a parameter must not end the provider's instance.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_session_parameter_is_refused_at_link() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let error = host
+        .install_folders(&[fixture("adv448p"), fixture("adv448c")], 0)
+        .expect_err("host resource parameter link was admitted");
+    assert!(
+        error
+            .to_string()
+            .contains("host resource may cross a link only as a provider result<session,E>"),
+        "{error:?}"
+    );
+}
+
+// Host 19.1, 19.3 and 6.6: a start whose progress stream and session future are
+// dropped unread must not leave a `claude` that nobody can close, nor use up
+// the origin client's four processes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_dropped_session_future_stops_claude() {
+    let (_home, fake, host) = rig(&["adv448p"]);
+    for _ in 0..4 {
+        let dropped = call(
+            &host,
+            "adv448p",
+            "api.drop-future",
+            json!({"launch": LAUNCH}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(dropped, json!("dropped"));
+    }
+    let next = call(
+        &host,
+        "adv448p",
+        "api.drop-session",
+        json!({"launch": LAUNCH}),
+    )
+    .await
+    .unwrap();
+    let running = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let running: Vec<_> = pids(fake.path()).into_iter().filter(|p| alive(p)).collect();
+            if running.is_empty() {
+                break running;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("unowned Claude processes still run");
+    assert!(
+        running.is_empty(),
+        "unowned claude processes still run: {running:?}"
+    );
+    assert_eq!(
+        next,
+        json!("dropped"),
+        "the origin client cannot start claude any more"
+    );
+}
+
+struct Deny(AtomicUsize);
+impl Confirm for Deny {
+    fn install(
+        &self,
+        request: InstallRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
+    }
+    fn consent(
+        &self,
+        _: ConsentRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { ConsentAnswer::Refused })
+    }
+}
+
+// HOST-F-68, host 19.5 Limits and 19.7: a denied 0.2.0 open leaves nothing, so a
+// later open is asked again; 32 denials must not use up the 32 live handles.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_denied_toolset_opens_ask_again() {
+    let home = tempfile::tempdir().unwrap();
+    let app = Arc::new(Deny(AtomicUsize::new(0)));
+    let confirm: Arc<dyn Confirm> = Arc::<Deny>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|n| Source::Folder(fixture(n)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let mut last = json!(null);
+    for _ in 0..33 {
+        last = call(&host, "s448-toolbox", "api.probe", json!(null))
+            .await
+            .unwrap();
+    }
+    assert!(
+        last.as_str().unwrap().contains("ConsentRefused"),
+        "{last:?}"
+    );
+    assert_eq!(
+        app.0.load(Ordering::SeqCst),
+        33,
+        "the 33rd open was not asked"
+    );
+}

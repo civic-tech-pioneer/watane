@@ -1718,7 +1718,7 @@ pub trait IdentitySigner: Send + Sync + 'static {
 // Confirm::identity_signer() -> Option<Arc<dyn IdentitySigner>>.
 ```
 
-> 0.2.0: built in A4; until then the code calls the signer on the calling thread, as below. `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The trait, the errors and the checks stay.
+> 0.2.0: built in A4. `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The 0.1.0 path below still calls the signer on its calling thread. The trait, the errors and the checks stay.
 
 App 9.2 implements this trait in process; the host calls it on the calling thread of the chain, and the callback is `Send + Sync` so the app may also move it to a blocking thread. `None` source maps to WIT `no-app`; preview maps to `no-identity`. The app maps dist 3.1 errors to the host-owned error; the host maps that error to WIT:
 
@@ -3420,7 +3420,12 @@ Raised by S95's adversary step (none blocks A1):
   (spec §6). Recommended: (b), which keeps a deny rule simple. It is decided
   with the first A2 slice's scratch design (19.3, Folders). Cost to undo:
   the paths of 3.1 and 19.3, and the open-time cleanup of 3.1 step 3. Blocks
-  A2's scratch slice.
+  A2's scratch slice. S448 review r1 supersedes that recommendation and
+  accepts the privacy limit: scratch and
+  run folders are created 0700, but Claude may still list or read another
+  session's folder when its process runs as the same OS user. The Read deny
+  list does not include `<home>/scratch` or `<home>/runs`; no isolation between
+  such processes is claimed.
 - **Q41** Symlinks and the protected paths (19.3, Protected reads; source
   row: agentic-harness TECHNICAL 4.3). A cloned repository, or `ln -s` under
   the shell grant, can plant `F/k -> ~/.ssh/id_rsa` inside a workspace;
@@ -3486,7 +3491,13 @@ Raised by S95's adversary step (none blocks A1):
   `claude` applies NFKC before its `/` check is not probed. Options: (a)
   the rule applies to the first non-empty text block after the trim of
   19.3, and probe V30 checks NFKC lookalikes; (b) keep `say` a plain
-  string forever. Recommended: (a). Blocks A2.
+  string forever. Recommended: (a). Blocks A2. S448 review r1 chooses a
+  fail-closed check: after the whitespace/invisible prefix is skipped, a
+  `say` is refused if the first character's NFKC form starts with `/`.
+  ASCII `/` and fullwidth `／` (also after U+200B) are refused; division
+  slash `∕` and fraction slash `⁄` are accepted by this check because
+  their NFKC forms do not begin with `/`. Real Claude's interpretation of
+  those accepted characters has not been probed.
 
 S448 fake-backed probe record (2026-12-10): the host checks the session's
 chosen workspace and owns its scratch/run folder setup (Q40; the fake launch
@@ -3496,9 +3507,8 @@ symlinks before allowing an ask (Q41; `claude::paths` tests), and rejects a
 and fake session tests). These host-owned checks passed. They do not establish
 whether real Claude can list another session's scratch or run folder, how its
 deny rules and searches treat symlinks, or whether it normalises a lookalike
-slash before interpreting a
-command. Q40, Q41 and Q43 remain open for their real-Claude probes; no host
-check is relaxed on the strength of the fake results.
+slash before interpreting a command. Q41 and the real-Claude behavior remain
+unprobed; the host's Q43 refusal does not depend on Claude's normalization.
 
 Decided by S95's user-sim step (a foreman writing A1's briefs from these
 documents alone found each unwritten; each is inside the host and cheap to
@@ -3846,6 +3856,7 @@ and are A4's to confirm.
 
 ```wit
 interface claude-types {                       // types only, no grant
+  use refusal.{code};
   record bad-launch { field: string, reason: string }
   record version-need { found: string, need: string }
   variant decision { allow(option<string>), deny(string), none }
@@ -3856,10 +3867,10 @@ interface claude-types {                       // types only, no grant
   variant start-error {
     bad-launch(bad-launch), destination, forbidden-header(string), too-large,
     not-owner, not-direct, gone,                         // `gone`: the cancellation error (6.6 step 7)
-    mismatch(string), no-binary, version(version-need), consent-refused(string), failed(string),
+    mismatch(string), no-binary, version(version-need), consent-refused(string), failed(string), refused(code),
   }
   variant session-error { not-yours, slash-command, unknown-ask, not-allowed-here,
-                          not-owner, not-direct, cancelled }
+                          not-owner, not-direct, cancelled, refused(code) }
 }
 interface claude-session {                     // no grant; the owner is the calling instance
   use claude-types.{decision, session-error, end};
@@ -3886,9 +3897,10 @@ interface accounts {                           // one Http grant per [http] host
   send: func(account: string, request: request) -> result<sending, error>;
 }
 interface agent-tools {                        // no grant; a toolset needs consent (19.7)
+  use refusal.{code};
   use claude-types.{progress};
   record tool { name: string, description: string, input-schema: string, parallel: bool, idempotent: bool }
-  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled }
+  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled, refused(code) }
   resource toolset {
     describe: func() -> result<list<tool>, tools-error>;
     call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
@@ -3897,18 +3909,20 @@ interface agent-tools {                        // no grant; a toolset needs cons
   open: func(toolsets: list<string>) -> result<opening, tools-error>;
 }
 interface agent-access {                       // only mods:agent (pkg 4.5)
-  enum access-error { not-page, no-mod, too-large, too-many, cancelled }
+  use refusal.{code};
+  variant access-error { not-page, no-mod, too-large, too-many, cancelled, refused(code) }
   variant question { manage, allow(tuple<string, string, string>), store(tuple<string, string>), remove(string) }
   ask: async func(q: question) -> result<stream<list<u8>>, access-error>;   // the `manage` lease lasts as long as the stream
 }
-interface state { /* get, put, delete as 6.4 */  enum state-error { conflict }
+interface state { /* get, put, delete as 6.4 */  use refusal.{code};
+                  variant state-error { conflict, refused(code) }
                   commit: func() -> result<_, state-error>; }               // A3, 7
 interface timer-sink { fired: async func(id: string); }                    // A3
 interface caller { /* who, identity, connection, request-scope as 0.1.0 */   // A3, 6.6 step 7
   cancelled: func() -> bool;               // a pure read: the current call's signal is set
   on-cancel: async func();                 // resolves when it is set; never fails
 }
-// identity-sign.sign (6.12) becomes `async func`; A4
+// identity-sign.sign (6.12) is `async func`; A4
 ```
 
 `timers` (19.6), `host-info`, the rest of `caller` and the `claude-types` types not
@@ -3924,6 +3938,9 @@ its turn. The owner checks of today are kept for the host's own resources:
   fails `not-yours` as its WIT error value (6.7, rule 1); this is why `events` returns a
   `result`, which `spec/design/S434.md` 1.3 does not show. A session whose `events` was
   taken does not move (`not-direct`).
+  A second or otherwise refused hand-off may occur after the callee has
+  returned and committed its own writes. The hand-off refusal does not roll
+  those callee writes back (S448 review r1, accepted risk 1).
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
   moves: a call whose arguments or results would carry it across a link fails
   `not-yours` (19.5), the second check after pkg 4.7.
@@ -3935,6 +3952,11 @@ Only host resources cross links. A resource a mod defines stays refused in a lin
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
 while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a
 forbidden header) are the immediate `result` of the start, as today.
+The host and pkg refuse a linked function with a host resource at any shape
+other than a provider's top-level `result<session,E>` with an owned `session`
+in Ok and no host resource in E. They refuse wrapped results and all resource
+parameters before the function runs. A dropped pending `session` future or
+starting progress stream closes its session and Claude process.
 
 ### 19.2 Streams (H1)
 
@@ -4310,7 +4332,7 @@ not keep a credential from a mod on their own. Three rules do:
 
 | Operation | Written | Rule |
 |---|---|---|
-| `say` | a `user` message with the content | refused `slash-command` when the first text block starts with `/` after white space; white space here is every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (S64) |
+| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (S64) |
 | `compact` | a `user` message `/compact` | – |
 | `answer` to an ask | `control_response` `{behavior: allow, updatedInput}` or `{behavior: deny, message}` | `none` refused `not-allowed-here`; `allow(none)` sends the original input; a changed input only for `AskUserQuestion` and `ExitPlanMode`, else refused `not-allowed-here` |
 | `answer` to a check | `{}` for `none`; `{hookSpecificOutput: {hookEventName: PreToolUse, permissionDecision: deny, permissionDecisionReason}}` for `deny` | `allow` refused `not-allowed-here` |
@@ -4711,7 +4733,7 @@ development-only scripted OpenAI are in 19.9.
 
 ### 19.5 Agent tools (H4)
 
-> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a call that would carry it across a link fails `not-yours`. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next is refused as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
+> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a call that would carry it across a link fails `not-yours`. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
 
 (agentic-harness TECHNICAL 6.) `agent-tools.open` and `call` are requests
 (19.6); `describe` is a read and `close` acts at once (it only takes away).

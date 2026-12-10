@@ -613,7 +613,10 @@ pub(crate) async fn respond(host: &Arc<Host>, request: Request<Body>) -> Respons
         }
         "tools/call" => {
             let Some(_slot) = TokenCallSlot::take(&binding) else {
-                return rpc_response(rpc_error(id, -32000, "limit/tool_calls"));
+                return rpc_response(json!({"jsonrpc":"2.0","id":id,"result":{
+                    "content":[{"type":"text","text":"limit/tool_calls: 32 tool calls are already in flight"}],
+                    "isError":true
+                }}));
             };
             let Some(name) = params["name"].as_str() else {
                 return rpc_response(rpc_error(id, -32602, "tool name is required"));
@@ -690,6 +693,44 @@ mod tests {
         assert!(TokenCallSlot::take(&binding).is_none());
         slots.pop();
         assert!(TokenCallSlot::take(&binding).is_some());
+    }
+
+    #[tokio::test]
+    async fn s448_mcp_limit_is_a_tool_result() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), crate::Mode::Preview, crate::Limits::default()).unwrap();
+        let token = "s448-limit-token";
+        host.tools.lock().unwrap().tokens.insert(
+            *blake3::hash(token.as_bytes()).as_bytes(),
+            Binding {
+                toolset: ToolsetName::parse("t").unwrap(),
+                handle: Handle::parse("agent").unwrap(),
+                in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(32)),
+            },
+        );
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri("/mcp/t")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{}}"#,
+            ))
+            .unwrap();
+        let response = respond(&host, request).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let value: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(value["result"]["isError"], true);
+        assert!(
+            value["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .starts_with("limit/tool_calls")
+        );
+        assert!(value.get("error").is_none());
     }
 
     /// 19.5: a doc line made only of `@parallel` and `@idempotent` sets them; prose that names

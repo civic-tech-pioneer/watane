@@ -54,5 +54,13 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         assert!(progress.next().await.is_some(), "consent must be pending");
         panic!("S448 deliberate failure while toolset consent is pending");
     }
+    async fn drop_pending() -> String {
+        let opening = watane::host::agent_tools::open(&["t".into()]).expect("open accepted");
+        let mut progress = opening.progress;
+        assert!(progress.next().await.is_some(), "consent must be pending");
+        drop(opening.toolset);
+        drop(progress);
+        "dropped".into()
+    }
 }
 export!(Toolbox);

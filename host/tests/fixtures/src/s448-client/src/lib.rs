@@ -84,7 +84,11 @@ impl exports::mods::s448_client::api::Guest for Client {
         let (mut events, _) = session.events().expect("events");
         let _ = events.next().await;
         session.say("hello".into()).await.expect("say");
-        while events.next().await.is_some() {}
+        watane::host::caller::on_cancel().await;
+        assert!(watane::host::caller::cancelled());
+        // The channel cancellation closes events; a stale task must not be
+        // allowed to send another line to the fake Claude process.
+        let _ = session.say("POST-CANCEL".into()).await;
         "ended".into()
     }
 }

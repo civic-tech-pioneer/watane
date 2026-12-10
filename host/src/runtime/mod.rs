@@ -172,6 +172,93 @@ fn host_resource_name(
     None
 }
 
+/// A host resource can cross a mod link only as the owned Ok value of a
+/// provider's top-level `result<session, E>` (6.6, 19.1). Check the type at
+/// admission, before Wasmtime attempts to lower a store-local handle.
+fn contains_host_resource(ty: &Type, component: &Component) -> bool {
+    match ty {
+        Type::Own(resource) | Type::Borrow(resource) => {
+            host_resource_name(component, *resource).is_some()
+        }
+        Type::List(list) => contains_host_resource(&list.ty(), component),
+        Type::Map(map) => {
+            contains_host_resource(&map.key(), component)
+                || contains_host_resource(&map.value(), component)
+        }
+        Type::Record(record) => record
+            .fields()
+            .any(|field| contains_host_resource(&field.ty, component)),
+        Type::Tuple(tuple) => tuple
+            .types()
+            .any(|field| contains_host_resource(&field, component)),
+        Type::Variant(variant) => variant.cases().any(|case| {
+            case.ty
+                .is_some_and(|field| contains_host_resource(&field, component))
+        }),
+        Type::Option(option) => contains_host_resource(&option.ty(), component),
+        Type::Result(result) => {
+            result
+                .ok()
+                .is_some_and(|field| contains_host_resource(&field, component))
+                || result
+                    .err()
+                    .is_some_and(|field| contains_host_resource(&field, component))
+        }
+        Type::Future(future) => future
+            .ty()
+            .is_some_and(|field| contains_host_resource(&field, component)),
+        Type::Stream(stream) => stream
+            .ty()
+            .is_some_and(|field| contains_host_resource(&field, component)),
+        Type::FixedLengthList(list) => contains_host_resource(&list.ty(), component),
+        _ => false,
+    }
+}
+
+fn linked_session_result(ty: &Type, component: &Component) -> bool {
+    let Type::Result(result) = ty else {
+        return false;
+    };
+    let Some(Type::Own(resource)) = result.ok() else {
+        return false;
+    };
+    host_resource_name(component, resource).as_deref()
+        == Some("watane:host/claude-session@0.2.0.session")
+        && !result
+            .err()
+            .is_some_and(|error| contains_host_resource(&error, component))
+}
+
+fn linked_resource_shape_is_valid(
+    expected: &ComponentFunc,
+    actual: &ComponentFunc,
+    caller: &Component,
+    provider: &Component,
+) -> bool {
+    if expected
+        .params()
+        .any(|(_, ty)| contains_host_resource(&ty, caller))
+        || actual
+            .params()
+            .any(|(_, ty)| contains_host_resource(&ty, provider))
+    {
+        return false;
+    }
+    let expected_results: Vec<_> = expected.results().collect();
+    let actual_results: Vec<_> = actual.results().collect();
+    let has_resource = expected_results
+        .iter()
+        .any(|ty| contains_host_resource(ty, caller))
+        || actual_results
+            .iter()
+            .any(|ty| contains_host_resource(ty, provider));
+    !has_resource
+        || (expected_results.len() == 1
+            && actual_results.len() == 1
+            && linked_session_result(&expected_results[0], caller)
+            && linked_session_result(&actual_results[0], provider))
+}
+
 fn linked_type_matches(a: &Type, b: &Type, caller: &Component, provider: &Component) -> bool {
     let same_resource = |a, b| {
         let left = host_resource_name(caller, a);
@@ -699,6 +786,12 @@ fn incompatible_call_export_components(
         if !actual.async_() {
             return Some(format!("synchronous provider export {export}.{name}"));
         }
+        if !linked_resource_shape_is_valid(&expected, &actual, caller_component, provider_component)
+        {
+            return Some(format!(
+                "{export}.{name}: host resource may cross a link only as a provider result<session,E>"
+            ));
+        }
         if expected.async_() != actual.async_()
             || !expected
                 .params()
@@ -803,6 +896,27 @@ impl Compiled {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn s448_r1_link_refuses_wrapped_sessions_and_session_parameters() {
+        let engine = super::engine().unwrap();
+        let fixture = |name: &str| {
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+                .join("logic.wasm");
+            wasmtime::component::Component::new(&engine, std::fs::read(path).unwrap()).unwrap()
+        };
+        let provider = fixture("adv448p");
+        let consumer = fixture("adv448c");
+        let link = "mods:adv448p/api@0.1.0";
+        let refusal =
+            super::incompatible_call_export_components(&consumer, link, &provider, link).unwrap();
+        assert!(
+            refusal.contains("host resource may cross a link only as a provider result<session,E>"),
+            "{refusal}"
+        );
+    }
+
     // HOST-F-79 (part): the agent-access import has the async stream ABI.
     // HOST-F-80 (part): identity-sign.sign is async; behavior is checked separately.
     #[test]

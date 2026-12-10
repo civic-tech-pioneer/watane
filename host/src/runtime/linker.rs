@@ -949,6 +949,9 @@ pub(super) fn linker(
                                                     .identity
                                                     != identity
                                             {
+                                                host.v2_sessions.remove(rep);
+                                                host.hub
+                                                    .finish(&bridge.id, serde_json::json!("gone"));
                                                 return Err(CallError::new(
                                                     crate::CallCode::NotGranted,
                                                     "session cannot be handed off",
@@ -960,6 +963,9 @@ pub(super) fn linker(
                                                 identity: consumer_identity.clone(),
                                             };
                                             if !host.hub.hand_off_v2(&bridge.id, target.clone()) {
+                                                host.v2_sessions.remove(rep);
+                                                host.hub
+                                                    .finish(&bridge.id, serde_json::json!("gone"));
                                                 return Err(CallError::new(
                                                     crate::CallCode::NotGranted,
                                                     "session source cannot be handed off",
@@ -1514,12 +1520,26 @@ fn link_agent_v2(
                                 rep,
                                 id: id.clone(),
                             });
-                            let progress =
-                                StreamReader::new(&mut ctx, v2::ProgressStream(progress_rx))?
-                                    .try_into_stream_any(&mut ctx)?;
-                            let session =
-                                FutureReader::new(&mut ctx, v2::SessionFuture(session_rx))?
-                                    .try_into_future_any(&mut ctx)?;
+                            let progress = StreamReader::new(
+                                &mut ctx,
+                                v2::ProgressStream {
+                                    rx: progress_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    id: id.clone(),
+                                    session_rep: Some(rep),
+                                },
+                            )?
+                            .try_into_stream_any(&mut ctx)?;
+                            let session = FutureReader::new(
+                                &mut ctx,
+                                v2::SessionFuture {
+                                    rx: session_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    rep,
+                                    delivered: false,
+                                },
+                            )?
+                            .try_into_future_any(&mut ctx)?;
                             results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
                                 ("progress".into(), Val::Stream(progress)),
                                 ("session".into(), Val::Future(session)),
@@ -1537,7 +1557,9 @@ fn link_agent_v2(
                                 let function = function.clone();
                                 Box::pin(async move {
                                     accessor.with(|mut store| -> wasmtime::Result<()> {
-                                        let inv = store.data_mut().frame().invocation.clone();
+                                        let frame = store.data_mut().frame();
+                                        frame.ensure_active()?;
+                                        let inv = frame.invocation.clone();
                                         let Some(Val::Resource(resource)) = values.first() else {
                                             return Err(CallError::internal(
                                                 "session method lacks a resource",
@@ -1678,15 +1700,17 @@ fn link_agent_v2(
                             let (future_tx, future_rx) = tokio::sync::oneshot::channel();
                             let host = Arc::clone(&inv.chain.host);
                             let origin = inv.origin.clone();
+                            let watch_id = id.clone();
+                            let rep = bridge.rep;
                             std::thread::Builder::new()
                                 .name("watane-toolset-v2".into())
                                 .spawn(move || {
                                     use crate::agent::tools::Readiness;
                                     let mut reported = std::collections::HashSet::new();
                                     for _ in 0..60_000 {
-                                        match host.handle_readiness(&id, &origin) {
+                                        match host.handle_readiness(&watch_id, &origin) {
                                             Readiness::Ready(_) => {
-                                                let _ = future_tx.send(Ok(bridge.rep));
+                                                let _ = future_tx.send(Ok(rep));
                                                 return;
                                             }
                                             Readiness::Pending(what) => {
@@ -1699,28 +1723,45 @@ fn link_agent_v2(
                                                 let _ = future_tx.send(Err(
                                                     v2::ToolsError::ConsentRefused(what),
                                                 ));
-                                                host.v2_toolsets.remove(bridge.rep);
+                                                host.v2_toolsets.remove(rep);
+                                                host.close_handle(&watch_id);
                                                 return;
                                             }
                                             Readiness::Gone => {
                                                 let _ =
                                                     future_tx.send(Err(v2::ToolsError::Cancelled));
-                                                host.v2_toolsets.remove(bridge.rep);
+                                                host.v2_toolsets.remove(rep);
+                                                host.close_handle(&watch_id);
                                                 return;
                                             }
                                         }
                                         std::thread::sleep(std::time::Duration::from_millis(10));
                                     }
                                     let _ = future_tx.send(Err(v2::ToolsError::Cancelled));
-                                    host.v2_toolsets.remove(bridge.rep);
+                                    host.v2_toolsets.remove(rep);
+                                    host.close_handle(&watch_id);
                                 })
                                 .map_err(CallError::internal)?;
-                            let progress =
-                                StreamReader::new(&mut ctx, v2::ProgressStream(progress_rx))?
-                                    .try_into_stream_any(&mut ctx)?;
-                            let toolset =
-                                FutureReader::new(&mut ctx, v2::ToolsetFuture(future_rx))?
-                                    .try_into_future_any(&mut ctx)?;
+                            let progress = StreamReader::new(
+                                &mut ctx,
+                                v2::ProgressStream {
+                                    rx: progress_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    id: id.clone(),
+                                    session_rep: None,
+                                },
+                            )?
+                            .try_into_stream_any(&mut ctx)?;
+                            let toolset = FutureReader::new(
+                                &mut ctx,
+                                v2::ToolsetFuture {
+                                    rx: future_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    rep: bridge.rep,
+                                    delivered: false,
+                                },
+                            )?
+                            .try_into_future_any(&mut ctx)?;
                             results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
                                 ("progress".into(), Val::Stream(progress)),
                                 ("toolset".into(), Val::Future(toolset)),
@@ -1738,6 +1779,7 @@ fn link_agent_v2(
                                 Box::pin(async move {
                                     let lookup = accessor.with(|mut store| -> wasmtime::Result<_> {
                                         let frame = store.data_mut().frame();
+                                        frame.ensure_active()?;
                                         if frame.invocation.chain.agent.is_some() {
                                             frame.refusal.reject(CallError::new(crate::CallCode::NotGranted, "toolset.call outlives a call on borrowed authority"));
                                             return Ok(Err(serde_json::json!({"err":"not-granted"})));
@@ -1771,8 +1813,13 @@ fn link_agent_v2(
                                         bridge
                                             .calls
                                             .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
-                                        serde_json::json!({"err":{"refused":"limit-tool-calls"}})
+                                        return accessor.with(|mut store| {
+                                            let error = CallError::new(crate::CallCode::Limit(crate::Limit::ToolCalls), "toolset.call exceeds the 32-call limit");
+                                            store.data_mut().frame().refusal.reject(error.clone());
+                                            Err(error.into())
+                                        });
                                     } else {
+                                        let slot = v2::ToolsetCallSlot(Arc::clone(&bridge));
                                         let work = tokio::task::spawn_blocking(move || {
                                             let result = crate::agent::tools::direct_call(
                                                 &host,
@@ -1782,9 +1829,7 @@ fn link_agent_v2(
                                                 &tool,
                                                 &args,
                                             );
-                                            bridge
-                                                .calls
-                                                .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                                            drop(slot);
                                             result
                                         });
                                         work.await.map_err(CallError::internal)?
@@ -1847,6 +1892,7 @@ fn link_agent_v2(
                             Box::pin(async move {
                                 accessor.with(|mut store| -> wasmtime::Result<()> {
                                     let frame = store.data_mut().frame();
+                                    frame.ensure_active()?;
                                     let inv = frame.invocation.clone();
                                     if inv.chain.agent.is_some() {
                                         frame.refusal.reject(CallError::new(crate::CallCode::NotGranted, "agent-access.ask outlives a call on borrowed authority"));

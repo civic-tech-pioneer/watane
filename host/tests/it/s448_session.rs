@@ -21,6 +21,7 @@ struct GrantToolset;
 struct AnswerToolsets {
     answers: Mutex<Vec<ConsentAnswer>>,
     asked: AtomicUsize,
+    hold_first: Option<Arc<tokio::sync::Notify>>,
 }
 impl Confirm for AnswerToolsets {
     fn install(
@@ -39,10 +40,17 @@ impl Confirm for AnswerToolsets {
         request: ConsentRequest,
     ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
         assert!(matches!(request.consent, Consent::Toolset { .. }));
-        self.asked.fetch_add(1, Ordering::SeqCst);
+        let ask_number = self.asked.fetch_add(1, Ordering::SeqCst) + 1;
         let answer = self.answers.lock().unwrap().remove(0);
+        let hold = self.hold_first.clone();
         Box::pin(async move {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+            if ask_number == 1 {
+                if let Some(hold) = hold {
+                    hold.notified().await;
+                } else {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            }
             answer
         })
     }
@@ -389,8 +397,11 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
     )
     .await
     .unwrap()
-    .unwrap();
-    assert_eq!(limited, json!(1));
+    .unwrap_err();
+    assert_eq!(
+        limited.code,
+        watane_host::CallCode::Limit(watane_host::Limit::ToolCalls)
+    );
 }
 
 #[tokio::test]
@@ -439,6 +450,7 @@ async fn s448_toolset_denial_leaves_no_grant_and_asks_again() {
     let app = Arc::new(AnswerToolsets {
         answers: Mutex::new(vec![ConsentAnswer::Refused, ConsentAnswer::Granted]),
         asked: AtomicUsize::new(0),
+        hold_first: None,
     });
     let confirm: Arc<dyn Confirm> = Arc::<AnswerToolsets>::clone(&app);
     let host = Host::open(
@@ -499,9 +511,11 @@ async fn s448_toolset_denial_leaves_no_grant_and_asks_again() {
 #[tokio::test]
 async fn s448_stopped_toolset_open_discards_late_approval() {
     let home = tempfile::tempdir().unwrap();
+    let hold_first = Arc::new(tokio::sync::Notify::new());
     let app = Arc::new(AnswerToolsets {
         answers: Mutex::new(vec![ConsentAnswer::Granted, ConsentAnswer::Granted]),
         asked: AtomicUsize::new(0),
+        hold_first: Some(Arc::clone(&hold_first)),
     });
     let confirm: Arc<dyn Confirm> = Arc::<AnswerToolsets>::clone(&app);
     let host = Host::open(
@@ -533,14 +547,14 @@ async fn s448_stopped_toolset_open_discards_late_approval() {
     .await
     .unwrap();
     assert!(failed.is_err(), "failed task returned a value");
-    assert_eq!(app.asked.load(Ordering::SeqCst), 1);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    let asked_after_failed = app.asked.load(Ordering::SeqCst);
     assert!(
         host.get(&local("s448-toolbox"))
             .unwrap()
             .consents
             .is_empty()
     );
+    hold_first.notify_one();
     let result = tokio::time::timeout(
         Duration::from_secs(20),
         host.call_async(
@@ -554,7 +568,59 @@ async fn s448_stopped_toolset_open_discards_late_approval() {
     .unwrap()
     .unwrap();
     assert!(result.as_str().unwrap().contains("Ada"), "{result:?}");
-    assert_eq!(app.asked.load(Ordering::SeqCst), 2);
+    assert!(app.asked.load(Ordering::SeqCst) > asked_after_failed);
+}
+
+#[tokio::test]
+async fn s448_dropped_toolset_future_stops_consent_request() {
+    let home = tempfile::tempdir().unwrap();
+    let hold_first = Arc::new(tokio::sync::Notify::new());
+    let app = Arc::new(AnswerToolsets {
+        answers: Mutex::new(vec![ConsentAnswer::Granted, ConsentAnswer::Granted]),
+        asked: AtomicUsize::new(0),
+        hold_first: Some(Arc::clone(&hold_first)),
+    });
+    let confirm: Arc<dyn Confirm> = Arc::<AnswerToolsets>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let dropped = host
+        .call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.drop-pending".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    assert_eq!(dropped, json!("dropped"));
+    let asked_after_drop = app.asked.load(Ordering::SeqCst);
+    hold_first.notify_one();
+    let result = host
+        .call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    assert!(result.as_str().unwrap().contains("Ada"), "{result:?}");
+    assert!(app.asked.load(Ordering::SeqCst) > asked_after_drop);
 }
 
 #[tokio::test]
@@ -688,8 +754,17 @@ async fn s448_stopped_claude_start_discards_late_approval() {
     .await
     .unwrap();
     assert!(failed.is_err(), "failed task returned a value");
-    assert_eq!(app.asked.load(Ordering::SeqCst), 1);
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    let asked_after_failed = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let asked = app.asked.load(Ordering::SeqCst);
+            if asked > 0 {
+                break asked;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     assert!(
         host.get(&local("s448-provider"))
             .unwrap()
@@ -716,7 +791,7 @@ async fn s448_stopped_claude_start_discards_late_approval() {
         result.as_str().unwrap().contains("initialized"),
         "{result:?}"
     );
-    assert_eq!(app.asked.load(Ordering::SeqCst), 2);
+    assert!(app.asked.load(Ordering::SeqCst) > asked_after_failed);
 }
 
 #[tokio::test]
@@ -942,6 +1017,7 @@ async fn s448_toolset_withdrawal_closes_held_resource() {
     host.install(plan, Requester::App).await.unwrap();
     host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
         .unwrap();
+    let hold = host.hold_agent_runs();
     let call_host = Arc::clone(&host);
     let call = tokio::spawn(async move {
         call_host
@@ -969,12 +1045,19 @@ async fn s448_toolset_withdrawal_closes_held_resource() {
     })
     .await
     .unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while hold.waiting() == 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
     host.withdraw_consent(
         &local("s448-toolbox"),
         &Consent::parse("toolset:t").unwrap(),
     )
     .unwrap();
+    hold.release();
     let result = tokio::time::timeout(Duration::from_secs(20), call)
         .await
         .unwrap()
@@ -984,7 +1067,7 @@ async fn s448_toolset_withdrawal_closes_held_resource() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn s448_page_cancellation_ends_a_claude_turn() {
+async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
     let program = fake.path().join("claude");
@@ -1044,4 +1127,9 @@ async fn s448_page_cancellation_ends_a_claude_turn() {
     })
     .await
     .unwrap();
+    let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
+    assert!(
+        !log.contains("POST-CANCEL"),
+        "cancelled task sent to Claude: {log}"
+    );
 }

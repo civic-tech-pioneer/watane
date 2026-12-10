@@ -5,6 +5,7 @@ interface api {
   probe-progress: async func() -> string;
   probe-withdraw: async func() -> string;
   fail-after-open: async func() -> u32;
+  drop-pending: async func() -> string;
 }
 world s448-toolbox {
   import watane:host/agent-tools@0.2.0;

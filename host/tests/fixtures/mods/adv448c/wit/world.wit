@@ -1,0 +1,13 @@
+package mods:adv448c@0.1.0;
+interface api {
+  bump: async func() -> u32;
+  call-opt: async func(launch: string) -> string;
+  call-lst: async func(launch: string) -> string;
+  give: async func(launch: string) -> string;
+  lend: async func(launch: string) -> string;
+}
+world adv448c {
+  import mods:adv448p/api@0.1.0;
+  import watane:host/claude-session@0.2.0;
+  export api;
+}

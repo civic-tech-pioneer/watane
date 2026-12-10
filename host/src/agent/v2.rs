@@ -195,6 +195,12 @@ pub(crate) struct ToolsetBridge {
     pub(crate) origin: String,
     pub(crate) calls: AtomicU32,
 }
+pub(crate) struct ToolsetCallSlot(pub(crate) Arc<ToolsetBridge>);
+impl Drop for ToolsetCallSlot {
+    fn drop(&mut self) {
+        self.0.calls.fetch_sub(1, Ordering::AcqRel);
+    }
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct Toolsets {
@@ -229,7 +235,21 @@ impl Toolsets {
     }
 }
 
-pub(crate) struct ToolsetFuture(pub tokio::sync::oneshot::Receiver<Result<u32, ToolsError>>);
+pub(crate) struct ToolsetFuture {
+    pub(crate) rx: tokio::sync::oneshot::Receiver<Result<u32, ToolsError>>,
+    pub(crate) host: Arc<Host>,
+    pub(crate) rep: u32,
+    pub(crate) delivered: bool,
+}
+impl Drop for ToolsetFuture {
+    fn drop(&mut self) {
+        if !self.delivered
+            && let Some(bridge) = self.host.v2_toolsets.remove(self.rep)
+        {
+            self.host.close_handle(&bridge.id);
+        }
+    }
+}
 impl FutureProducer<crate::runtime::Ctx> for ToolsetFuture {
     type Item = Result<Resource<ToolsetMarker>, ToolsError>;
     fn poll_produce(
@@ -241,8 +261,11 @@ impl FutureProducer<crate::runtime::Ctx> for ToolsetFuture {
         if finish {
             return Poll::Ready(Ok(None));
         }
-        match Pin::new(&mut self.0).poll(cx) {
-            Poll::Ready(Ok(Ok(rep))) => Poll::Ready(Ok(Some(Ok(Resource::new_own(rep))))),
+        match Pin::new(&mut self.rx).poll(cx) {
+            Poll::Ready(Ok(Ok(rep))) => {
+                self.delivered = true;
+                Poll::Ready(Ok(Some(Ok(Resource::new_own(rep)))))
+            }
             Poll::Ready(Ok(Err(error))) => Poll::Ready(Ok(Some(Err(error)))),
             Poll::Ready(Err(_)) => Poll::Ready(Ok(Some(Err(ToolsError::Cancelled)))),
             Poll::Pending => Poll::Pending,
@@ -496,7 +519,24 @@ where
 
 /// Consent progress is finite per start/open and must not block a guest that
 /// awaits the resource future before it reads the progress stream.
-pub(crate) struct ProgressStream(pub tokio::sync::mpsc::UnboundedReceiver<Progress>);
+pub(crate) struct ProgressStream {
+    pub(crate) rx: tokio::sync::mpsc::UnboundedReceiver<Progress>,
+    pub(crate) host: Arc<Host>,
+    pub(crate) id: String,
+    pub(crate) session_rep: Option<u32>,
+}
+impl Drop for ProgressStream {
+    fn drop(&mut self) {
+        if !self.rx.is_closed() {
+            if let Some(rep) = self.session_rep {
+                self.host.v2_sessions.remove(rep);
+                self.host.hub.finish(&self.id, serde_json::json!("gone"));
+            } else {
+                self.host.close_handle(&self.id);
+            }
+        }
+    }
+}
 impl StreamProducer<crate::runtime::Ctx> for ProgressStream {
     type Item = Progress;
     type Buffer = Option<Progress>;
@@ -510,7 +550,7 @@ impl StreamProducer<crate::runtime::Ctx> for ProgressStream {
         if finish {
             return Poll::Ready(Ok(StreamResult::Cancelled));
         }
-        match self.0.poll_recv(cx) {
+        match self.rx.poll_recv(cx) {
             Poll::Ready(Some(value)) => {
                 destination.set_buffer(Some(value));
                 Poll::Ready(Ok(StreamResult::Completed))
@@ -556,7 +596,21 @@ impl StreamProducer<crate::runtime::Ctx> for AccessStream {
     }
 }
 
-pub(crate) struct SessionFuture(pub tokio::sync::oneshot::Receiver<Result<u32, StartError>>);
+pub(crate) struct SessionFuture {
+    pub(crate) rx: tokio::sync::oneshot::Receiver<Result<u32, StartError>>,
+    pub(crate) host: Arc<Host>,
+    pub(crate) rep: u32,
+    pub(crate) delivered: bool,
+}
+impl Drop for SessionFuture {
+    fn drop(&mut self) {
+        if !self.delivered
+            && let Some(bridge) = self.host.v2_sessions.remove(self.rep)
+        {
+            self.host.hub.finish(&bridge.id, serde_json::json!("gone"));
+        }
+    }
+}
 impl FutureProducer<crate::runtime::Ctx> for SessionFuture {
     type Item = Result<Resource<SessionMarker>, StartError>;
     fn poll_produce(
@@ -568,8 +622,11 @@ impl FutureProducer<crate::runtime::Ctx> for SessionFuture {
         if finish {
             return Poll::Ready(Ok(None));
         }
-        match Pin::new(&mut self.0).poll(cx) {
-            Poll::Ready(Ok(Ok(rep))) => Poll::Ready(Ok(Some(Ok(Resource::new_own(rep))))),
+        match Pin::new(&mut self.rx).poll(cx) {
+            Poll::Ready(Ok(Ok(rep))) => {
+                self.delivered = true;
+                Poll::Ready(Ok(Some(Ok(Resource::new_own(rep)))))
+            }
             Poll::Ready(Ok(Err(error))) => Poll::Ready(Ok(Some(Err(error)))),
             Poll::Ready(Err(_)) => Poll::Ready(Ok(Some(Err(StartError::Gone)))),
             Poll::Pending => Poll::Pending,
