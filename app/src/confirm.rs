@@ -1552,6 +1552,56 @@ mod tests {
         );
         assert!(confirm.broker.current().is_none());
     }
+    // APP-F-82 (part): a denied toolset question returns refusal and a later request
+    // opens a fresh question; the host owns persistence and resource closure.
+    #[tokio::test]
+    async fn s448_toolset_denial_can_be_asked_again_app_f_82() {
+        let (_home, host) = preview();
+        fixtures(&host).await;
+        let confirm = HostConfirm {
+            broker: consent::Broker::new(),
+            parties: Arc::new(Parties::new()),
+            host: OnceLock::from(Arc::downgrade(&host)),
+            core: OnceLock::new(),
+            dist: OnceLock::new(),
+            main: OnceLock::new(),
+            notices: Arc::new(ManagerNotices::default()),
+            accounts: Arc::new(crate::accounts::Accounts::new(_home.path())),
+        };
+        let request = || watane_host::ConsentRequest {
+            origin: LocalName::parse("recommendations").unwrap(),
+            via: LocalName::parse("reading-list").unwrap(),
+            consent: watane_host::Consent::Toolset {
+                toolset: "reader".into(),
+                functions: vec!["notes_api_read".into()],
+            },
+            profile: None,
+            functions: vec!["notes_api_read".into()],
+        };
+        for _ in 0..2 {
+            let future = tokio::spawn(confirm.consent(request()));
+            let (_, view) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    if let Some(view) = confirm.broker.current() {
+                        break view;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            let consent::Request::Agent { what, origin } = view else {
+                panic!("not an agent request");
+            };
+            assert_eq!(
+                words::agent_consent(&what, &origin).1,
+                "Let Recommendations (local)'s agents call: notes_api_read?"
+            );
+            confirm.broker.answer_head(false);
+            assert_eq!(future.await.unwrap(), watane_host::ConsentAnswer::Refused);
+            assert!(confirm.broker.current().is_none());
+        }
+    }
     #[tokio::test]
     async fn s172_profile_questions_name_the_installed_client() {
         let (_home, host) = preview();
