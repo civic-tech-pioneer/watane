@@ -2,6 +2,22 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-09: parked nested refusal device-use limit
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7569788659): a parked refused nested call holds its lifted arguments on the host until its task ends, many times over, until the person disables the mod.
+
+- TECHNICAL section 6 Not protected changed (decided): this host memory use is an accepted device-use limit.
+
+## 2026-12-09: review round 1 accepted async limits
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):
+
+> A stream end is closed; a future end stays pending. The sync gate does not hold async commits. An inbound allowance can remain held by a callee that ignores cancellation. Pipe payloads are `u8` or `list<u8>` until A4.
+
+- TECHNICAL 4 and 6 changed (decided): a cross-store future or stream has a byte payload; a wrapped nested result is refused at admission. Cancellation leaves a returned future pending while closing streams. A callee that ignores cancellation may keep inbound allowance occupied. The review's zero-size-element cost was fixed by charging at least one byte per element.
+- TECHNICAL 4 also refuses nested-call parameters carrying a future or stream (inferred from F1.1's cross-store boundary): their ends cannot move into the provider's store.
+- Removed stale pre-A3 status markers in TECHNICAL 1 and 4 and corrected the 0.2.0 stub citation to host 6.7 rules 1 and 3.
+
 ## 2026-12-09: D006 refusal ABI for A3
 
 Deputy answer to the build team's BLOCKED S443 question, recorded in

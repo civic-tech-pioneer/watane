@@ -131,6 +131,8 @@ fn s15_a_channel_row_shows_when_it_was_read_and_why_it_could_not_be_app_f_37() {
 
 #[test]
 // APP-F-36 (part): checks that a followed channel is read at the start with no command, that a refresh on request reads it again, and that the source holds a 600 s timer that refreshes; not that the timer fires every 10 minutes.
+// F-INST-15 (part): checks a followed channel is read when the app starts
+// without a refresh command; not that a newer release is offered after import.
 fn s16_followed_channels_are_read_at_start_and_on_request_app_f_36() {
     let publisher_home = tempfile::tempdir().unwrap();
     let publisher = dist(publisher_home.path());

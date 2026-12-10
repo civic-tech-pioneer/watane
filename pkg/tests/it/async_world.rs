@@ -253,7 +253,7 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
         false,
         Some(provider),
         Rule::Import,
-        "api.send: a future or stream that crosses a link carries u8, list<u8> or a type of watane's own packages",
+        "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
     );
     let main = "package mods:asyncmod@0.1.0;
 interface api { send: async func() -> stream<string>; }
@@ -263,16 +263,135 @@ world asyncmod { export api; }";
         false,
         None,
         Rule::Export,
-        "api.send: a future or stream that crosses a link carries u8, list<u8> or a type of watane's own packages",
+        "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
     );
 }
 
 #[test]
-fn s443_host_owned_alias_is_an_allowed_future_payload() {
+fn s443_host_owned_alias_is_not_a_pipe_payload() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/state@0.2.0.{label}; get: async func() -> future<label>; }
 world asyncmod { export api; }";
-    read(main, true, None).unwrap();
+    refused(
+        main,
+        true,
+        None,
+        Rule::Export,
+        "api.get: a future carries list<u8> and a stream carries u8 or list<u8>",
+    );
+}
+
+#[test]
+fn s443_f1_8_forged_host_alias_cannot_be_a_pipe_payload() {
+    let host = "package watane:host@0.2.0;
+interface refusal { type blob = list<string>; variant code { denied } }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { use watane:host/refusal@0.2.0.{blob}; send: async func() -> stream<blob>; }
+world asyncmod { export api; }";
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(host), None) else {
+        panic!("forged host pipe alias was admitted")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "api.send: a future carries list<u8> and a stream carries u8 or list<u8>"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s443_f1_8_nested_wrapped_stream_is_refused_at_admission() {
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: async func(); }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    for (definition, function, result) in [
+        ("", "opt", "option<stream<list<u8>>>"),
+        ("", "out", "result<stream<list<u8>>, string>"),
+        (
+            "record wrapped { item: stream<list<u8>> }",
+            "recorded",
+            "wrapped",
+        ),
+    ] {
+        let provider = format!(
+            "package mods:provider@0.1.0;
+interface api {{ {definition} {function}: async func() -> {result}; }}
+world provider {{ export api; }}"
+        );
+        refused(
+            main,
+            false,
+            Some(&provider),
+            Rule::Import,
+            &format!("api.{function}: a nested-call result holds no wrapped future or stream"),
+        );
+    }
+}
+
+#[test]
+fn s443_f1_8_nested_stream_parameter_is_refused_at_admission() {
+    let provider = "package mods:provider@0.1.0;
+interface api { take: async func(input: stream<list<u8>>) -> u32; }
+world provider { export api; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface local { run: async func(); }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    refused(
+        main,
+        false,
+        Some(provider),
+        Rule::Import,
+        "api.take: a nested-call parameter holds no future or stream",
+    );
+}
+
+#[test]
+fn s443_f1_8_other_unsupported_pipe_payloads_are_refused() {
+    for (definition, result) in [
+        ("", "future<u8>"),
+        ("record item { name: string }", "stream<item>"),
+    ] {
+        let main = format!(
+            "package mods:asyncmod@0.1.0;
+interface api {{ {definition} send: async func() -> {result}; }}
+world asyncmod {{ export api; }}"
+        );
+        refused(
+            &main,
+            false,
+            None,
+            Rule::Export,
+            "api.send: a future carries list<u8> and a stream carries u8 or list<u8>",
+        );
+    }
+    let old = "package watane:host@0.1.0;
+interface state { type blob = list<u8>; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { use watane:host/state@0.1.0.{blob}; send: async func() -> stream<blob>; }
+world asyncmod { export api; }";
+    let Err(ModError::Invalid(v)) = read_with_host(main, Some(old), None) else {
+        panic!("expected refusal")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "api.send: a future carries list<u8> and a stream carries u8 or list<u8>"),
+        "{v:?}"
+    );
+
+    let provider = "package mods:provider@0.1.0;
+interface events { resource private; tick: func(x: private); }
+world provider { import events; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: func(); }
+world asyncmod { export api; export mods:provider/events@0.1.0; }";
+    refused(
+        main,
+        false,
+        Some(provider),
+        Rule::Export,
+        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+    );
 }
 
 #[test]

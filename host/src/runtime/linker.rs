@@ -190,16 +190,45 @@ pub(super) fn linker(
     engine: &Engine,
     component: &Component,
     m: &Mod,
+    async_model: bool,
 ) -> wasmtime::Result<Linker<Ctx>> {
     let mut linker = Linker::<Ctx>::new(engine);
-    wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    if async_model {
+        wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
+    } else {
+        wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    }
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
-    // The synchronous WASI poll implementation waits inside the host, where an
-    // epoch interrupt cannot run. Shadow only its blocking operations so the
-    // person's disable/remove action can wake that store without a clock.
-    linker.allow_shadowing(true);
-    let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
-    poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
+    // A WASI poll can wait inside the host, where an epoch interrupt cannot
+    // run. Shadow its blocking operations so disable/remove wakes the store.
+    if async_model {
+        linker.allow_shadowing(true);
+        let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
+        poll.func_wrap_async("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
+            Box::new(async move {
+                let interrupt = Arc::clone(&cx.data().interrupt);
+                let ready = tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::Host::poll(&mut cx.data_mut().table, pollables) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }?;
+                Ok((ready,))
+            })
+        })?;
+        poll.func_wrap_async("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
+            Box::new(async move {
+                let interrupt = Arc::clone(&cx.data().interrupt);
+                tokio::select! {
+                    result = wasmtime_wasi::p2::bindings::io::poll::HostPollable::block(&mut cx.data_mut().table, pollable) => result,
+                    _ = interrupt.cancelled() => Err(CallError::new(crate::CallCode::Trap, "mod disabled or removed during WASI poll").into()),
+                }?;
+                Ok(())
+            })
+        })?;
+        linker.allow_shadowing(false);
+    } else {
+        linker.allow_shadowing(true);
+        let mut poll = linker.instance("wasi:io/poll@0.2.12")?;
+        poll.func_wrap("poll", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollables,): (Vec<wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>>,)| {
         let interrupt = Arc::clone(&cx.data().interrupt);
         let ready = wasmtime_wasi::runtime::in_tokio(async {
             tokio::select! {
@@ -209,7 +238,7 @@ pub(super) fn linker(
         })?;
         Ok((ready,))
     })?;
-    poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
+        poll.func_wrap("[method]pollable.block", |mut cx: wasmtime::StoreContextMut<'_, Ctx>, (pollable,): (wasmtime::component::Resource<wasmtime_wasi::p2::DynPollable>,)| {
         let interrupt = Arc::clone(&cx.data().interrupt);
         wasmtime_wasi::runtime::in_tokio(async {
             tokio::select! {
@@ -219,7 +248,8 @@ pub(super) fn linker(
         })?;
         Ok(())
     })?;
-    linker.allow_shadowing(false);
+        linker.allow_shadowing(false);
+    }
     let mut state = linker.instance("watane:host/state@0.1.0")?;
     state.func_wrap(
         "get",
@@ -739,11 +769,13 @@ pub(super) fn linker(
                                         })
                                         .await
                                         .map_err(CallError::internal)??;
+                                    let has_result = !returned.is_empty();
                                     let value = returned
                                         .pop()
                                         .unwrap_or(wasmtime::component::Val::Bool(false));
                                     let pipe_cancel =
                                         Arc::clone(on_drop.0.as_ref().expect("active nested call"));
+                                    let mut result_inbound = None;
                                     let value = match value {
                                         wasmtime::component::Val::Stream(any) => {
                                             let budget = super::limits::PipeBudget::new(
@@ -833,11 +865,25 @@ pub(super) fn linker(
                                                 ))
                                             })?
                                         }
-                                        other => other,
+                                        other => {
+                                            // Hold the charge while passing this result to the
+                                            // caller's lowering path. Sequential results must
+                                            // not consume a task-lifetime allowance.
+                                            if has_result {
+                                                result_inbound = Some(host.inbound.reserve_value(
+                                                    consumer_identity,
+                                                    identity,
+                                                    &other,
+                                                    &host.limits,
+                                                )?);
+                                            }
+                                            other
+                                        }
                                     };
                                     if let Some(slot) = results.first_mut() {
                                         *slot = value;
                                     }
+                                    drop(result_inbound);
                                     // The callee returned. Its stream remains owned by the caller's store.
                                     on_drop.0.take();
                                     Ok(())
@@ -937,6 +983,80 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
     }
 }
 
+/// Typed state errors keep byte-list imports off Wasmtime's per-element `Val` path.
+#[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(enum)]
+#[repr(u8)]
+enum StateRefusalCode {
+    #[component(name = "bad-request")]
+    BadRequest,
+    #[component(name = "no-mod")]
+    NoMod,
+    #[component(name = "no-function")]
+    NoFunction,
+    #[component(name = "disabled")]
+    Disabled,
+    #[component(name = "not-granted")]
+    NotGranted,
+    #[component(name = "conflict")]
+    Conflict,
+    #[component(name = "cancelled")]
+    Cancelled,
+    #[component(name = "trap")]
+    Trap,
+    #[component(name = "internal")]
+    Internal,
+    #[component(name = "limit-memory")]
+    LimitMemory,
+    #[component(name = "limit-handles")]
+    LimitHandles,
+    #[component(name = "limit-inbound")]
+    LimitInbound,
+    #[component(name = "limit-depth")]
+    LimitDepth,
+    #[component(name = "limit-state-size")]
+    LimitStateSize,
+    #[component(name = "limit-state-quota")]
+    LimitStateQuota,
+    #[component(name = "limit-call-buffer")]
+    LimitCallBuffer,
+}
+impl From<crate::CallCode> for StateRefusalCode {
+    fn from(code: crate::CallCode) -> Self {
+        use crate::{CallCode, Limit};
+        match code {
+            CallCode::BadRequest => Self::BadRequest,
+            CallCode::NoMod => Self::NoMod,
+            CallCode::NoFunction => Self::NoFunction,
+            CallCode::Disabled => Self::Disabled,
+            CallCode::NotGranted => Self::NotGranted,
+            CallCode::Conflict => Self::Conflict,
+            CallCode::Cancelled => Self::Cancelled,
+            CallCode::Trap => Self::Trap,
+            CallCode::Internal => Self::Internal,
+            CallCode::Limit(Limit::Memory) => Self::LimitMemory,
+            CallCode::Limit(Limit::Handles) => Self::LimitHandles,
+            CallCode::Limit(Limit::Inbound) => Self::LimitInbound,
+            CallCode::Limit(Limit::Depth) => Self::LimitDepth,
+            CallCode::Limit(Limit::StateSize) => Self::LimitStateSize,
+            CallCode::Limit(Limit::StateQuota) => Self::LimitStateQuota,
+            CallCode::Limit(Limit::CallBuffer) => Self::LimitCallBuffer,
+        }
+    }
+}
+#[derive(Clone, Copy, wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(variant)]
+enum StatePutError {
+    #[component(name = "conflict")]
+    #[allow(
+        dead_code,
+        reason = "WIT exposes conflict, but this handler only returns refusals"
+    )]
+    Conflict,
+    #[component(name = "refused")]
+    Refused(StateRefusalCode),
+}
+
 fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     let mut info = linker.instance("watane:host/host-info@0.2.0")?;
     link_host_fn(&mut info, "generation", true, |cx, ty, _, results| {
@@ -957,21 +1077,24 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         let value = cx.data_mut().frame_mut().state.get(key)?;
         write_json_result(&ty, results, &serde_json::json!({"ok": value}))
     })?;
-    link_host_fn(&mut state, "put", true, |mut cx, ty, values, results| {
-        let [Val::String(key), Val::List(items)] = values else {
-            return Err(wasmtime::Error::msg("state.put arguments"));
-        };
-        let bytes = items
-            .iter()
-            .map(|item| match item {
-                Val::U8(byte) => Ok(*byte),
-                _ => Err(wasmtime::Error::msg("state.put byte")),
-            })
-            .collect::<wasmtime::Result<Vec<_>>>()?;
-        cx.data().frame().invocation.storage()?;
-        cx.data_mut().frame_mut().state.put(key.clone(), bytes)?;
-        write_json_result(&ty, results, &serde_json::json!({"ok": null}))
-    })?;
+    state.func_wrap(
+        "put",
+        |mut cx: StoreContextMut<'_, Ctx>, (key, bytes): (String, Vec<u8>)| {
+            let answer = (|| -> Result<(), CallError> {
+                cx.data().frame().ensure_active()?;
+                cx.data().frame().invocation.storage()?;
+                cx.data_mut().frame_mut().state.put(key, bytes)
+            })();
+            Ok((match answer {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    super::call::abort_refused_frame(cx.data_mut().frame_mut());
+                    cx.data().frame().refusal.reject(error.clone());
+                    Err(StatePutError::Refused(error.code.into()))
+                }
+            },))
+        },
+    )?;
     link_host_fn(&mut state, "delete", true, |mut cx, ty, values, results| {
         let [Val::String(key)] = values else {
             return Err(wasmtime::Error::msg("state.delete argument"));
@@ -1242,6 +1365,15 @@ pub(super) fn async_store(
     );
     store.limiter(|ctx| &mut ctx.limiter);
     store.set_max_component_handles(limits.handles);
+    // Dynamic Val lists copy each byte as a Val before our inbound check runs.
+    store.set_hostcall_fuel(
+        limits
+            .inbound_pair_bytes
+            .max(limits.value_bytes)
+            .max(crate::picked_folder::MAX_OPERATION_BYTES)
+            .saturating_mul(std::mem::size_of::<Val>())
+            .saturating_add(1 << 20),
+    );
     store.set_epoch_deadline(1);
     store.epoch_deadline_callback(move |_| {
         if interrupt.load() {

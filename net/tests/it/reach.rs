@@ -137,11 +137,21 @@ fn s11_machines_on_different_networks_connect_through_the_servers_relay() {
     // all three go away and come back on new ports: what each stored of the
     // others is stale, and nothing tells them the new ones
     let homes = (closed(laptop), closed(second), closed(server));
-    let laptop = reopened(homes.0, options(Some(quick())));
+    // Keep the laptop off until its event receiver is subscribed. Opening it
+    // on starts the keeper immediately, which may report the failed redial
+    // before `events()` can subscribe (especially while the other two reopen).
+    let laptop = reopened(
+        homes.0,
+        Options {
+            on: false,
+            ..options(Some(quick()))
+        },
+    );
     let second = reopened(homes.1, options(Some(quick())));
     let server = reopened(homes.2, server_options());
     let server_net = server.net.clone();
     let (laptop_events, second_events) = (laptop.net.events(), second.net.events());
+    laptop.net.set_options(options(Some(quick()))).unwrap();
 
     // the server runs a relay for her machines
     let relay = server_net.relay_url().expect("the relay runs while on");

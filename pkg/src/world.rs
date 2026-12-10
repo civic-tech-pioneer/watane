@@ -153,12 +153,31 @@ fn byte_pipe_payload(resolve: &Resolve, ty: Type, stream: bool, depth: usize) ->
     }
     match ty {
         Type::U8 if stream => true,
-        Type::Id(id) if host_type(resolve, id) => true,
         Type::Id(id) => match &resolve.types[id].kind {
+            // A mod's copy of watane:host is not an authority for pipe formats.
+            // Until A4, the host carries only the two literal byte shapes.
+            _ if matches!(resolve.types[id].owner, TypeOwner::Interface(interface)
+                if resolve.id_of(interface).is_some_and(|name|
+                    name.starts_with("watane:host/") || name.starts_with("watane:workflow/"))) =>
+            {
+                false
+            }
             TypeDefKind::Type(inner) => byte_pipe_payload(resolve, *inner, stream, depth + 1),
             TypeDefKind::List(Type::U8) => true,
             _ => false,
         },
+        _ => false,
+    }
+}
+
+fn top_level_pipe(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Future(_) | TypeDefKind::Stream(_) => true,
+        TypeDefKind::Type(inner) => top_level_pipe(resolve, *inner, depth + 1),
         _ => false,
     }
 }
@@ -242,6 +261,7 @@ fn validate_mod_interface(
     rule: Rule,
     sync_only: bool,
     page_result: bool,
+    nested_result: bool,
     violations: &mut Vec<Violation>,
 ) {
     let interface = &resolve.interfaces[id];
@@ -257,6 +277,34 @@ fn validate_mod_interface(
         }
         if let Some(resource) = function.kind.resource() {
             scan_signature(resolve, Type::Id(resource), &mut shape, &mut Vec::new());
+        }
+        if nested_result
+            && function.params.iter().any(|param| {
+                let mut parameter = SignatureShape::default();
+                scan_signature(resolve, param.ty, &mut parameter, &mut Vec::new());
+                parameter.async_value
+            })
+        {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: a nested-call parameter holds no future or stream"),
+            );
+            continue;
+        }
+        if nested_result && let Some(result) = function.result {
+            let mut result_shape = SignatureShape::default();
+            scan_signature(resolve, result, &mut result_shape, &mut Vec::new());
+            if result_shape.async_value && !top_level_pipe(resolve, result, 0) {
+                violation(
+                    violations,
+                    rule,
+                    "wit/world.wit",
+                    format!("{label}: a nested-call result holds no wrapped future or stream"),
+                );
+                continue;
+            }
         }
         if sync_only
             && (function.kind.is_async()
@@ -306,9 +354,7 @@ fn validate_mod_interface(
                 violations,
                 rule,
                 "wit/world.wit",
-                format!(
-                    "{label}: a future or stream that crosses a link carries u8, list<u8> or a type of watane's own packages"
-                ),
+                format!("{label}: a future carries list<u8> and a stream carries u8 or list<u8>"),
             );
         }
     }
@@ -660,6 +706,7 @@ pub(crate) fn read(
                     if import { Rule::Import } else { Rule::Export },
                     sync_only,
                     !import && pkg == slug.as_str(),
+                    import && pkg != slug.as_str(),
                     violations,
                 );
                 match (import, pkg == slug.as_str()) {

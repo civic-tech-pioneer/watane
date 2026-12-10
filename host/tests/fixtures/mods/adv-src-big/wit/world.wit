@@ -1,0 +1,3 @@
+package mods:adv-src-big@0.1.0;
+interface api { pull-big: async func() -> u32; bump: async func() -> u32; }
+world adv-src-big { import mods:adv-sink-big/api@0.1.0; import watane:host/caller@0.2.0; export api; }

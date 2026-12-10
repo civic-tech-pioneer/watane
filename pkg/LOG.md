@@ -2,6 +2,16 @@
 
 Newest entries first; records explain changes, while TECHNICAL holds the contract.
 
+## 2026-12-09: review round 1 pipe payload admission
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):
+
+> Pipe payloads are `u8` or `list<u8>` until A4 adds a host-type pipe; refuse wrapped futures and streams at admission unless the host re-pipes them all. A nested component that makes a second core instance is refused.
+
+- PKG-F-31 and TECHNICAL 4.7 changed (decided): pkg admits byte payloads only and refuses wrapped nested-call result ends. The one-instance check includes nested component instantiation.
+- PKG-F-31 and TECHNICAL 4.7 also refuse nested-call parameters that carry an end (inferred from F1.1's cross-store boundary): the host cannot move a parameter end into the provider's store.
+- TECHNICAL 2's dependency table and Wasmtime version were corrected to match the built workspace (P1.7).
+
 ## 2026-12-09: D006 async nested-call admission
 
 Deputy answer to the build team's BLOCKED S443 question, recorded in

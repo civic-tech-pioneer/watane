@@ -172,7 +172,7 @@ impl StreamProducer<super::Ctx> for ByteProducer {
     ) -> Poll<wasmtime::Result<StreamResult>> {
         let this = self.get_mut();
         if this.cancel.load() || this.cancelled.as_mut().poll(cx).is_ready() {
-            return Poll::Ready(Ok(StreamResult::Cancelled));
+            return Poll::Ready(Ok(StreamResult::Dropped));
         }
         this.item_charge.take();
         let next = if let Some(item) = this.pending_item.take() {
@@ -195,7 +195,7 @@ impl StreamProducer<super::Ctx> for ByteProducer {
                     }
                     Err(_) => {
                         this.cancel.stop();
-                        return Poll::Ready(Ok(StreamResult::Cancelled));
+                        return Poll::Ready(Ok(StreamResult::Dropped));
                     }
                 }
                 Poll::Ready(Ok(StreamResult::Completed))
@@ -229,6 +229,8 @@ enum Command {
     },
     Stop,
 }
+type PendingCalls =
+    Arc<Mutex<HashMap<u64, tokio::sync::oneshot::Sender<Result<AsyncReturn, CallError>>>>>;
 
 /// The actor's sender is removed at disable, update, removal, or a failed actor.
 /// Only one actor is created per installed identity at a time.
@@ -521,6 +523,11 @@ fn drive(
     while !interrupt.load() && !commands.is_closed() {
         let mut store = linker::async_store(&engine, &limits, Arc::clone(&interrupt));
         let finished = Arc::new(Mutex::new(Vec::new()));
+        // Keep each reply sender outside Wasmtime's task tree. A store fault
+        // drops its guest tasks, but the actor can still report the fault's
+        // actual limit or trap cause to every call that was in flight.
+        let pending: PendingCalls = Arc::new(Mutex::new(HashMap::new()));
+        let mut next_call = 0u64;
         store.task_group_hook(Hook {
             current: Arc::clone(&store.data().current_group),
             finished: Arc::clone(&finished),
@@ -541,6 +548,13 @@ fn drive(
                         commit,
                         reply,
                     } => {
+                        let call_id = next_call;
+                        next_call = next_call.checked_add(1).expect("actor call id overflow");
+                        pending
+                            .lock()
+                            .expect("pending call lock poisoned")
+                            .insert(call_id, reply);
+                        let pending_call = Arc::clone(&pending);
                         let gate = Arc::clone(&sync_gate);
                         let finished = Arc::clone(&finished);
                         accessor.spawn(async move |accessor| {
@@ -560,7 +574,13 @@ fn drive(
                                 .err()
                                 .is_some_and(|e| e.code == CallCode::Trap);
                             let trap_message = outcome.as_ref().err().map(|e| e.message.clone());
-                            let _ = reply.send(outcome);
+                            if let Some(reply) = pending_call
+                                .lock()
+                                .expect("pending call lock poisoned")
+                                .remove(&call_id)
+                            {
+                                let _ = reply.send(outcome);
+                            }
                             if trapped {
                                 return Err(wasmtime::Error::msg(
                                     trap_message.unwrap_or_else(|| "guest trapped".into()),
@@ -601,13 +621,14 @@ fn drive(
             }
             Ok::<_, wasmtime::Error>(())
         }));
-        match result {
+        let error = match result {
             Ok(Ok(())) => return, // Stop or sender closed.
-            Ok(Err(_)) | Err(_) => {
-                // Poisoned store: any in-flight call's reply sender is dropped with
-                // its task. Its receiver observes `trap`; the next command restarts.
-            }
+            Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
+        };
+        for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
+            let _ = reply.send(Err(error.clone()));
         }
+        // The poisoned store is gone. The next command starts a new instance.
     }
 }
 
@@ -680,6 +701,7 @@ async fn call_one(
             .groups
             .get_mut(&group)
             .expect("call frame exists until its commit");
+        frame._inbound = None;
         commit(frame)
     })?;
     Ok(AsyncReturn { values: results })

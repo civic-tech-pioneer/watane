@@ -104,6 +104,7 @@ jobs:
         # --keep-going: every crate that does not compile shows up in one run (Windows).
         run: cargo build --workspace --locked --keep-going --features "${{ matrix.features }}"
       - name: Test
+        id: test
         if: needs.scope.outputs.code != 'false'
         shell: bash
         env:
@@ -122,6 +123,18 @@ jobs:
           # copy made 129 install tests fail. It is never worth caching.
           rm -rf target/tmp
           .github/scripts/test-flaky.sh "${{ matrix.features }}" ${{ matrix.skip }}
+      # #584: an abnormal Windows app-lib exit has no failing test name for
+      # test-flaky.sh to rerun. A serial, uncaptured run records the last test
+      # started when that failure occurs; it costs nothing on green jobs.
+      - name: Diagnose Windows app lib abort
+        if: failure() && steps.test.outcome == 'failure' && runner.os == 'Windows'
+        shell: bash
+        run: |
+          export WATANE_BIN="$PWD/target/debug/watane.exe"
+          export WATANE_TEST_BASH="$(cygpath -m "$(command -v bash)")"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="pwsh -NoProfile -File $(cygpath -m "$PWD/.github/scripts/windows-test.ps1")"
+          export WATANE_HOME="$RUNNER_TEMP/watane-home-app-lib-diagnostic"; mkdir -p "$WATANE_HOME"
+          cargo test -p watane-app --locked --features "${{ matrix.features }}" --lib -- --nocapture --test-threads=1
       - name: Disposable release controller policy tests
         if: runner.os == 'Linux' && needs.scope.outputs.code != 'false'
         run: python3 -m unittest discover -s dist/release-proof/tests -v

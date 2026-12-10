@@ -304,15 +304,25 @@ mod fake {
                 .build()
                 .into()
         };
-        let wait = if cfg!(windows) { 10 } else { 4 };
-        let parked = std::thread::spawn(move || {
-            agent(wait)
-                .post(format!("http://localhost:{port}/api/install"))
-                .send(r#"{"folders":[]}"#)
-                .is_err()
-        });
-        std::thread::sleep(std::time::Duration::from_millis(300));
-        let started = std::time::Instant::now();
+        // Keep the install's connection open until both status replies arrive.
+        // A client timeout would make this test a race on a loaded runner.
+        use std::io::Write;
+        let mut parked = std::net::TcpStream::connect(("localhost", port as u16)).unwrap();
+        let body = r#"{"folders":[]}"#;
+        write!(
+            parked,
+            "POST /api/install HTTP/1.1\r\nHost: localhost\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+        // The fake records the install just before parking it. A fixed sleep can
+        // start the status probes before the install even reaches the fake (#565).
+        let received = home.path().join("requests/1-install");
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !received.exists() && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(received.exists(), "install never reached the fake");
         for _ in 0..2 {
             let mut status = agent(2)
                 .get(format!("http://localhost:{port}/api/status"))
@@ -321,8 +331,13 @@ mod fake {
             let status: Value = status.body_mut().read_json().unwrap();
             assert_eq!(status["watane"], 1, "{status}");
         }
-        assert!(started.elapsed().as_secs() < wait / 2);
-        assert!(parked.join().unwrap(), "the parked install got no answer");
+        parked.set_nonblocking(true).unwrap();
+        let mut byte = [0];
+        assert!(
+            matches!(parked.peek(&mut byte), Err(ref error) if error.kind() == std::io::ErrorKind::WouldBlock),
+            "the parked install got an answer"
+        );
+        drop(parked);
     }
     #[test]
     fn ac5_declined_next_is_first_fix() {

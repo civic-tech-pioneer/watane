@@ -42,6 +42,7 @@ no threads, no global state.
 | Crate | Version | Features | Use |
 |---|---|---|---|
 | `wit-parser` | `0.254` | default (`decoding`, `serde`) | parse `wit/`, decode `logic.wasm` |
+| `wasmparser` | `=0.254.2` | default | inspect component instance origins (4.9) |
 | `blake3` | `1.8` | default | package id |
 | `data-encoding` | `2.11` | default | z-base-32, hex |
 | `minicbor` | `2.3` | `default-features = false, features = ["alloc"]` | release body |
@@ -52,12 +53,13 @@ no threads, no global state.
 | Unix: `rustix` | `1` | `fs` | safe descriptor-relative no-follow reads (6.4) |
 | dev: `tempfile` | `3.27` | default | test folders |
 | dev: `wit-component` | `0.254` | `dummy-module` | make test components (`dummy_module`, `ComponentEncoder`) |
+| dev: `wat` | `=1.264.0` | default | make test components from WAT |
 
-Wasmtime 48.0.11 (`host`, `dev`) requires `wit-parser` and `wasmparser` `0.254.1`,
-which resolve to 0.254.2; `wit-parser`, `wasmparser` and `wit-component`
-are 0.254.2, one copy each. The calls of 4.4, 4.9 and section 11 compile
-against 0.254.2. No public item exposes a `wit-parser` type; when `host`
-moves Wasmtime, raise these crates to what `cargo tree -i wit-parser` shows.
+Wasmtime 51.0.1 (`host`, `dev`) and pkg's component checks use compatible
+`wit-parser`, `wasmparser` and `wit-component` 0.254.2 APIs; the workspace
+also resolves other versions of these crates. The calls of 4.4, 4.9 and
+section 11 compile against 0.254.2. No public item exposes a `wit-parser`
+type; when `host` moves Wasmtime, check these versions with `cargo tree`.
 
 ## 3. Text forms
 
@@ -433,12 +435,22 @@ that shape under rule `import` before it reaches the linker. The admitted
 error-bearing 0.2.0 outlet ABI for a later decision.
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
-linked interface, or of an interface a page may call, is a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). Any other payload type
+linked interface, or of an interface a page may call, is `future<list<u8>>`,
+`stream<u8>` or `stream<list<u8>>`. Any other payload type
 is refused at `Mod::read`: rule `import` for an interface that the mod imports from another
 mod or its own outlet, rule `export` for an interface that it exports; the host reports it as
-`invalid_mod`. The message is `<interface>.<function>: a future or stream that crosses a link
-carries u8, list<u8> or a type of watane's own packages`. The rule applies at any depth of
-a record, tuple, variant, `result`, `option` or list. This narrows the allowance of watane's own types above: a `toolset` is refused, at any depth, in any argument, result, or future or stream payload of an interface that crosses a link, and in any page-callable function; rule `import` or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
+`invalid_mod`. The message is `<interface>.<function>: a future carries list<u8> and a stream carries u8 or list<u8>`. The payload rule applies at any depth of a record,
+tuple, variant, `result`, `option` or list. A future or stream in a nested-call
+result is admitted only as its top-level result, since the host cannot re-pipe a
+wrapped result; rule `import` or `export` by direction, message
+`<interface>.<function>: a nested-call result holds no wrapped future or stream`.
+A nested-call parameter holds no future or stream at any depth, because the
+host cannot move the parameter's end into the provider's store; rule `import`,
+message `<interface>.<function>: a nested-call parameter holds no future or stream`.
+A `toolset` is refused,
+at any depth, in any argument, result, or future or stream payload of an
+interface that crosses a link, and in any page-callable function; rule `import`
+or `export` by direction. The message is `<interface>.<function>: a toolset never crosses a link`. The host's `not-yours` at run time (host 19.1) is the second check.
 A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
 A resource that the mod itself defines, in a function of a linked interface or a page-callable

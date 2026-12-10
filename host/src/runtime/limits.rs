@@ -247,6 +247,16 @@ impl InboundMeter {
             limits,
         )
     }
+    pub(super) fn reserve_value(
+        self: &Arc<Self>,
+        caller: String,
+        callee: String,
+        value: &Val,
+        limits: &Limits,
+    ) -> Result<InboundGuard, CallError> {
+        let (bytes, handles) = val_charge(value);
+        self.reserve_payload(caller, callee, bytes, handles, limits)
+    }
     fn try_payload(
         self: &Arc<Self>,
         caller: String,
@@ -335,7 +345,8 @@ fn val_charge(value: &Val) -> (usize, usize) {
             xs.iter()
                 .map(val_charge)
                 .fold((0, 0), |(b, h), (next_b, next_h)| {
-                    (b.saturating_add(next_b), h.saturating_add(next_h))
+                    // A zero-size element still costs a Wasmtime `Val` on lift.
+                    (b.saturating_add(next_b.max(1)), h.saturating_add(next_h))
                 })
         }
         Val::Map(xs) => xs
@@ -443,6 +454,12 @@ pub(crate) fn classify(
 #[cfg(test)]
 mod s443_tests {
     use super::*;
+
+    #[test]
+    fn s443_inbound_zero_size_list_elements_still_cost_a_val() {
+        let empty = Val::List((0..4).map(|_| Val::Option(None)).collect());
+        assert_eq!(val_charge(&empty), (4, 0));
+    }
 
     // HOST-F-6/HOST-F-7: a feasible pipe item waits for released bytes;
     // an item larger than the absolute allowance is refused at once.

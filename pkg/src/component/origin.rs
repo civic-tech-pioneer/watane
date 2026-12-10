@@ -5,8 +5,8 @@
 
 use std::collections::BTreeSet;
 use wasmparser::{
-    CanonicalFunction, ComponentAlias, ComponentExternalKind, ComponentInstance, ComponentTypeRef,
-    ExternalKind, Instance, Parser, Payload,
+    CanonicalFunction, ComponentAlias, ComponentExternalKind, ComponentInstance,
+    ComponentOuterAliasKind, ComponentTypeRef, ExternalKind, Instance, Parser, Payload,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -29,6 +29,33 @@ fn source(sources: &[Sources], index: u32) -> Sources {
         .unwrap_or_else(|| one(Origin::Builtin))
 }
 
+/// A nested component with any core or component instantiation can hide a
+/// second guest instance. Walking all of its descendants is conservative for
+/// an unused nested definition, while an argument-only wit-bindgen wrapper
+/// remains provably transparent to the caller's core-origin check.
+fn owns_core_instance(bytes: &[u8]) -> Result<bool, wasmparser::BinaryReaderError> {
+    for payload in Parser::new(0).parse_all(bytes) {
+        match payload? {
+            Payload::InstanceSection(section) => {
+                for instance in section {
+                    if matches!(instance?, Instance::Instantiate { .. }) {
+                        return Ok(true);
+                    }
+                }
+            }
+            Payload::ComponentInstanceSection(section) => {
+                for instance in section {
+                    if matches!(instance?, ComponentInstance::Instantiate { .. }) {
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
 /// A component's callable exports must originate in one guest instance.
 /// Wit-bindgen's interface wrapper instances inherit the origin of the core
 /// functions passed to them. An opaque nested instance proves no origin.
@@ -36,20 +63,32 @@ pub(super) fn one_instance(
     bytes: &[u8],
     callable: &BTreeSet<String>,
 ) -> Result<bool, wasmparser::BinaryReaderError> {
-    let (mut depth, mut core_instances, mut core_funcs, mut instances, mut funcs) = (
+    let (mut depth, mut core_instances, mut core_funcs, mut components, mut instances, mut funcs) = (
         0usize,
         Vec::<Sources>::new(),
         Vec::<Sources>::new(),
+        Vec::<bool>::new(),
         Vec::<Sources>::new(),
         Vec::<Sources>::new(),
     );
     let mut exported = Sources::new();
     for payload in Parser::new(0).parse_all(bytes) {
         let payload = payload?;
-        if matches!(
-            payload,
-            Payload::ModuleSection { .. } | Payload::ComponentSection { .. }
-        ) {
+        if let Payload::ComponentSection {
+            unchecked_range, ..
+        } = &payload
+        {
+            if depth == 0 {
+                components.push(
+                    bytes
+                        .get(unchecked_range.clone())
+                        .is_none_or(|nested| owns_core_instance(nested).unwrap_or(true)),
+                );
+            }
+            depth += 1;
+            continue;
+        }
+        if matches!(payload, Payload::ModuleSection { .. }) {
             depth += 1;
             continue;
         }
@@ -68,6 +107,7 @@ pub(super) fn one_instance(
                         ComponentTypeRef::Instance(_) => {
                             instances.push(one(Origin::Imported(instances.len())))
                         }
+                        ComponentTypeRef::Component(_) => components.push(true),
                         _ => {}
                     }
                 }
@@ -88,22 +128,33 @@ pub(super) fn one_instance(
             Payload::ComponentInstanceSection(section) => {
                 for instance in section {
                     let origins = match instance? {
-                        ComponentInstance::Instantiate { args, .. } => {
-                            let sources: Sources = args
-                                .iter()
-                                .flat_map(|arg| match arg.kind {
-                                    ComponentExternalKind::Func => source(&funcs, arg.index),
-                                    ComponentExternalKind::Instance => {
-                                        source(&instances, arg.index)
-                                    }
-                                    _ => Sources::new(),
-                                })
-                                .filter(|origin| !matches!(origin, Origin::Imported(_)))
-                                .collect();
-                            if sources.is_empty() {
+                        ComponentInstance::Instantiate {
+                            component_index,
+                            args,
+                        } => {
+                            if components
+                                .get(component_index as usize)
+                                .copied()
+                                .unwrap_or(true)
+                            {
                                 one(Origin::Builtin)
                             } else {
-                                sources
+                                let sources: Sources = args
+                                    .iter()
+                                    .flat_map(|arg| match arg.kind {
+                                        ComponentExternalKind::Func => source(&funcs, arg.index),
+                                        ComponentExternalKind::Instance => {
+                                            source(&instances, arg.index)
+                                        }
+                                        _ => Sources::new(),
+                                    })
+                                    .filter(|origin| !matches!(origin, Origin::Imported(_)))
+                                    .collect();
+                                if sources.is_empty() {
+                                    one(Origin::Builtin)
+                                } else {
+                                    sources
+                                }
                             }
                         }
                         ComponentInstance::FromExports(exports) => exports
@@ -136,6 +187,14 @@ pub(super) fn one_instance(
                             instance_index,
                             ..
                         } => instances.push(source(&instances, instance_index)),
+                        ComponentAlias::InstanceExport {
+                            kind: ComponentExternalKind::Component,
+                            ..
+                        }
+                        | ComponentAlias::Outer {
+                            kind: ComponentOuterAliasKind::Component,
+                            ..
+                        } => components.push(true),
                         _ => {}
                     }
                 }
@@ -171,6 +230,8 @@ pub(super) fn one_instance(
                     match item.kind {
                         ComponentExternalKind::Instance => instances.push(origins),
                         ComponentExternalKind::Func => funcs.push(origins),
+                        ComponentExternalKind::Component => components
+                            .push(components.get(item.index as usize).copied().unwrap_or(true)),
                         _ => {}
                     }
                 }

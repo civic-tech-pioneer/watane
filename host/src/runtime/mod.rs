@@ -28,7 +28,7 @@ pub(crate) struct Ctx {
     pub(super) current_group: Arc<Mutex<Option<TaskGroupId>>>,
 }
 pub(super) struct CallFrame {
-    /// Keeps the caller/callee allowance until this task group truly ends.
+    /// Keeps the caller/callee argument allowance until the task returns.
     _inbound: Option<limits::InboundGuard>,
     state: crate::state::Transaction,
     caller: String,
@@ -477,7 +477,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             }
         }
     }
-    let pre = linker::linker(engine, &component, m)
+    let pre = linker::linker(engine, &component, m, async_model)
         .and_then(|l| l.instantiate_pre(&component))
         .map_err(|e| invalid(format!("{e:#}")))?;
     Ok(Some(Arc::new(Compiled {
@@ -490,6 +490,59 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
 impl Compiled {
     pub(crate) fn async_model(&self) -> bool {
         self.async_model
+    }
+
+    /// Compare the compiled caller import with the selected provider export (5.3).
+    /// Their WIT files may disagree even when their interface versions match.
+    pub(crate) fn incompatible_call_export(
+        &self,
+        import: &str,
+        provider: &Self,
+        export: &str,
+    ) -> Option<String> {
+        let caller_component = self.pre.component();
+        let provider_component = provider.pre.component();
+        let engine = caller_component.engine();
+        let Some(ComponentItem::ComponentInstance(caller_interface)) = caller_component
+            .component_type()
+            .get_import(engine, import)
+            .map(|item| item.ty)
+        else {
+            return Some(format!("caller import {import} is not an interface"));
+        };
+        let Some(ComponentItem::ComponentInstance(provider_interface)) = provider_component
+            .component_type()
+            .get_export(engine, export)
+            .map(|item| item.ty)
+        else {
+            return Some(format!("provider export {export} is not an interface"));
+        };
+        for (name, item) in caller_interface.exports(engine) {
+            let expected = match item.ty {
+                ComponentItem::ComponentFunc(expected) => expected,
+                ComponentItem::Type(_) => continue,
+                _ => return Some(format!("caller import {import}.{name} is not a function")),
+            };
+            let Some(ComponentItem::ComponentFunc(actual)) = provider_interface
+                .get_export(engine, name)
+                .map(|item| item.ty)
+            else {
+                return Some(format!("missing provider export {export}.{name}"));
+            };
+            if !actual.async_() {
+                return Some(format!("synchronous provider export {export}.{name}"));
+            }
+            if expected.async_() != actual.async_()
+                || !expected
+                    .params()
+                    .map(|(_, ty)| ty)
+                    .eq(actual.params().map(|(_, ty)| ty))
+                || !expected.results().eq(actual.results())
+            {
+                return Some(format!("provider export type mismatch at {export}.{name}"));
+            }
+        }
+        None
     }
 
     pub(crate) fn host_exports(&self) -> &[String] {

@@ -102,6 +102,7 @@ fn s443_real_async_page_provider_stream_host_f_62() {
         PAGE,
         "!!document.querySelector('#start') && !!window.watane",
     );
+    // Reopening creates a fresh page DOM after the previous window closes.
     assert_eq!(
         app.eval(PAGE, "document.querySelector('#hold-end').textContent"),
         json!("")

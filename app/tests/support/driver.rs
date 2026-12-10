@@ -256,9 +256,9 @@ impl App {
         }
     }
     fn call(&self, v: Value) -> Value {
-        self.send(v)
-            .wait(TIMEOUT + Duration::from_secs(5))
-            .expect("driver response timed out")
+        let ask = self.send(v);
+        ask.wait(TIMEOUT + Duration::from_secs(5))
+            .unwrap_or_else(|| panic!("driver response timed out: {}", ask.request))
     }
     /// The raw eval result: "" when WebKit failed the eval (for example between documents).
     pub fn eval_raw(&self, label: &str, js: &str) -> Value {

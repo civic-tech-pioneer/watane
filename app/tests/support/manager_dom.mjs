@@ -218,14 +218,25 @@ if (which === 'look') {
   document.dispatchEvent({type:'keydown',key:'Escape'}); assert.equal($('#confirm-panel').hidden,true);
 }
 
-if (['find-updates','ac11','ac12','s431-scope-update','regress-s431-scope-bump'].includes(which)) {
+if (['find-updates','ac11','ac12','s431-scope-update','regress-s431-scope-bump','s445-scope-controls'].includes(which)) {
   vm.runInContext(source.slice(source.indexOf("let lastChannels ="), source.indexOf("$('#identity-backup').onclick")).replaceAll('export function ', 'function '),context);
   vm.runInContext(source.slice(source.indexOf("const dismissedOffers ="), source.indexOf('window.wataneDropped')).replaceAll('export function ', 'function '),context);
-  if (which === 's431-scope-update' || which === 'regress-s431-scope-bump') {
-    const proposed = 'POST https://api.jev.ai/v1/judge\ncredential: new.key <img src=x>';
+  if (which === 's431-scope-update' || which === 'regress-s431-scope-bump' || which === 's445-scope-controls') {
+    const proposed = which === 's445-scope-controls'
+      ? 'jev.key\n*\t\\u000A\u0085\u2028\uFEFF\u202eoverridden\u2066hidden\u2069\u200f'
+      : 'POST https://api.jev.ai/v1/judge\ncredential: new.key <img src=x>';
+    const shown = which === 's445-scope-controls'
+      ? 'jev.key\\u000A*\\u0009\\\\u000A\\u0085\\u2028\\uFEFF\\u202Eoverridden\\u2066hidden\\u2069\\u200F'
+      : words.visibleScope(proposed);
+    const approved = which === 's445-scope-controls' ? 'old\t\\u202E\u0085' : 'credential: old.key';
+    const approvedShown = which === 's445-scope-controls' ? 'old\\u0009\\\\u202E\\u0085' : approved;
     const bump = which === 'regress-s431-scope-bump';
     const current = {key:bump ? 'call mods:jev/judge@0.1.0 from local/jev' : 'call mods:jev/judge',kind:'call',short:'Call judge',text:'Call mods:jev/judge',granted:true};
-    const changed = {key:bump ? 'call mods:jev/judge@0.2.0 from local/jev' : current.key,kind:'call',short:'Call judge',text:current.text,request_scope:proposed,approved_request_scope:'credential: old.key'};
+    if (which === 's445-scope-controls') {
+      render([mod('reader',{grants:[{...current,request_scope:proposed}]})]);
+      assert.equal(entry('reader').querySelector('.grants pre.request-scope').textContent, shown);
+    }
+    const changed = {key:bump ? 'call mods:jev/judge@0.2.0 from local/jev' : current.key,kind:'call',short:'Call judge',text:current.text,request_scope:proposed,approved_request_scope:approved};
     const offered = mod('reader',{version:'1.0.0',offer:'key/reader@2.0.0',grants:[current],offerGrants:[changed]});
     render([offered]);
     const details = entry('reader');
@@ -233,7 +244,7 @@ if (['find-updates','ac11','ac12','s431-scope-update','regress-s431-scope-bump']
     assert.ok(details.textContent.includes('Approved request scope'));
     assert.ok(details.textContent.includes('Proposed request scope'));
     assert.ok(details.textContent.includes('The provider may choose whether to honour it.'));
-    assert.deepEqual(details.querySelectorAll('pre.request-scope').map(n=>n.textContent),['credential: old.key',proposed]);
+    assert.deepEqual(details.querySelectorAll('pre.request-scope').map(n=>n.textContent),[approvedShown,shown]);
     assert.ok(details.querySelectorAll('pre.request-scope').every(n=>n.dir === 'ltr'));
     assert.equal(details.querySelector('img'),null);
     context.offered=[offered]; vm.runInContext('renderUpdates(offered, [], [], [])',context);
@@ -244,11 +255,11 @@ if (['find-updates','ac11','ac12','s431-scope-update','regress-s431-scope-bump']
     assert.equal(card.querySelector('.scope-comparison').parent,card.querySelector('.update-body'));
     const scopeRows = card.querySelector('.scope-comparison').children;
     assert.deepEqual(scopeRows.map(n => [n.tag,n.textContent]), [
-      ['div','Approved request scope'], ['pre','credential: old.key'],
-      ['div','Proposed request scope'], ['pre',proposed],
+      ['div','Approved request scope'], ['pre',approvedShown],
+      ['div','Proposed request scope'], ['pre',shown],
       ['p','The provider may choose whether to honour it.']
     ]);
-    assert.deepEqual(card.querySelectorAll('pre.request-scope').map(n=>n.textContent),['credential: old.key',proposed]);
+    assert.deepEqual(card.querySelectorAll('pre.request-scope').map(n=>n.textContent),[approvedShown,shown]);
     assert.ok(card.textContent.includes('Approved request scope'));
     assert.ok(card.textContent.includes('Proposed request scope'));
     assert.ok(card.textContent.includes('The provider may choose whether to honour it.'));

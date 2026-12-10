@@ -3,15 +3,20 @@ use watane_log::{
     DecodeError as D, Entry, EntryId, Error, Head, KeyTextError, PublicKey, encode_reserved_release,
 };
 
+/// Requirements: LOG-F-28.
 #[test]
-fn s428_reserved_release_is_fixed_and_replayable() {
+fn s428_log_f_28_reserved_release_is_fixed_and_replayable() {
     let key = PublicKey::from_bytes(&oracle::PUBLIC).unwrap();
     let first = encode_reserved_release(&oracle::SEED, key, None, 0, None, 123, b"body").unwrap();
+    assert_eq!(first, oracle::entry(0, None, 123, "release", b"body"));
     assert_eq!(
         first,
         encode_reserved_release(&oracle::SEED, key, None, 0, None, 123, b"body").unwrap()
     );
     let entry = Entry::decode(&first).unwrap();
+    assert_eq!(entry.author(), key);
+    assert_eq!(entry.seq(), 0);
+    assert_eq!(entry.time(), 123);
     assert_eq!(entry.kind(), "release");
     assert_eq!(entry.body(), b"body");
     let head = Head {
@@ -28,6 +33,10 @@ fn s428_reserved_release_is_fixed_and_replayable() {
         b"next",
     )
     .unwrap();
+    assert_eq!(
+        next,
+        oracle::entry(1, Some(entry.id().as_bytes()), 124, "release", b"next")
+    );
     assert_eq!(Entry::decode(&next).unwrap().prev(), Some(entry.id()));
     for (seq, prev) in [(0, Some(head.id)), (1, None), (2, Some(head.id))] {
         assert!(matches!(

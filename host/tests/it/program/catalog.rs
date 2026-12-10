@@ -71,6 +71,8 @@ fn s404_removal_publishes_a_tree_without_the_removed_mod() {
 }
 
 #[tokio::test]
+// F-INST-13 (part): checks a diamond plan has one shared provider and one complete
+// consent request with its bindings and grants; not the app's display or withholding.
 async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
     use std::pin::Pin;
     use std::sync::{Arc, Mutex};
@@ -308,6 +310,8 @@ fn s404_legacy_empty_catalog_migration_has_noninitial_revision() {
 }
 
 #[tokio::test]
+// F-INST-12 (part): checks a staging failure installs none of the plan's mods
+// and names the stage failure; not every earlier planning failure.
 async fn s404_late_stage_failure_leaves_every_mod_uninstalled() {
     use watane_host::{Mode, Requester, Source};
     let home = tempfile::tempdir().unwrap();

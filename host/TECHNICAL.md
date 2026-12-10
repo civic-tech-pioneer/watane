@@ -852,7 +852,9 @@ bind field (section 11), so `/api/install` can never pass one.
    named provider binds if it is installed. A later install of `to` brings
    no bind back: only a new pick does. `remove` never fails on a link: a
    consumer whose provider now has no candidate or two or more (possible in
-   a preview, W27) keeps that link unbound.
+   a preview, W27) keeps that link unbound. If the selected provider's actual
+   export is incompatible with an async caller's import, the link is also left
+   unbound.
 
 `PlanEntry.binds` and `InstalledMod.binds` list the binds in force, so the
 consent view shows each one (app 6.2). An entry with the installed package
@@ -916,7 +918,9 @@ component against `mod.world()`. Allowed imports:
   synchronous callable export: component metadata cannot prove that a sync
   export never reaches the import. Pkg refuses any other shape at `Mod::read`
   or `check_component`, including a binary that disagrees with its WIT. The
-  host repeats the shape check at load (6.6, 6.7);
+  host repeats the caller shape check at load and compares each imported
+  function's async flag, parameter types and result types with the installed
+  provider's actual export when the link is computed (6.6, 6.7);
 - step 11 (19.1): `watane:host/streams`, `claude-types`, `claude-session`,
   `agent-tools`, `timers`, `https-stream`, always; `agent-access` only for
   the `mods:agent` package; `claude-code` only if
@@ -979,8 +983,6 @@ type that a link or a page cannot carry (6.6 step 5, pkg 4.7). Compiled code and
 | `effect_entries` | 1 024 | queued effects of one call chain | `limit`/`call_buffer` |
 | `effect_bytes` | 64 MiB | queued effects of one call chain | `limit`/`call_buffer` |
 
-> 0.2.0: built in A3; until then the code has no `handles` or `inbound` limit, and each call has its own store and its own `memory` limit.
-
 **0.2.0 limits** (S434 3; F-RUN-3 keeps its id). `memory` is 64 MiB for each
 mod instance, the one long-lived store of a mod (6.5), not for each call;
 the calls of a mod share it. `handles` is set explicitly with
@@ -993,7 +995,8 @@ pending and the task's call fails with that code, 6.7 rules 2 and 3). A handle t
 rule applies (6.6 step 8). `inbound` is the allowance of callers into a callee: at most 100 tasks, 1 000 handles
 and 16 MiB for each (caller mod, callee mod) pair, and 1 000 tasks, 5 000 handles and
 32 MiB for each callee from all callers together. A task's lowered argument bytes and
-handles count from lowering until that task ends. A handle moved into the callee counts
+handles count from lowering until that task returns. A zero-size list or tuple
+element is charged at least one byte for Wasmtime's value-lifting work. A handle moved into the callee counts
 until it leaves the callee's handle table, dropped or moved on. A pipe item counts until the callee reads it. A pipe item past a
 limit waits (backpressure) and fails nothing, while room can free for it. An item that
 can never fit, larger than the pair's byte or handle allowance (16 MiB, 1 000 handles), is
@@ -1002,19 +1005,30 @@ refused at once, never left waiting: the pipe holds the whole item before it low
 the producer's next write and the consumer's read fail at once (`spec/design/A1.md`,
 returned-handle row), and logs `limit`/`inbound` with the pipe's link. A `stream<u8>`
 read is at most 64 KiB, so only a future's value or a stream item of another type can
-be that large. A new call past a limit fails in the caller
-with `limit`/`inbound` before anything is lowered, and the callee is untouched. The
+be that large. A new call past a limit fails with `limit`/`inbound` before the
+callee is entered if its argument lift reaches the inbound check. The
 limits hold under one caller or many: callers that fill a callee's totals block each
 other's new calls and the pipe items of calls in flight, which wait until room frees.
 The allowance runs both ways. What a provider lowers into its caller, that is the result of
 a nested call and the items of a future or stream it returned, counts against the same
-per-pair and per-mod bounds. Past them the caller's nested-call import fails
-`limit`/`inbound` under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
+per-pair and per-mod bounds. An immediate nested result counts while it is in flight;
+its charge ends once the host has the result, so sequential results do not accumulate
+through the caller's task. When lifting reaches the inbound check, a result
+past the bounds fails the caller's nested-call import with `limit`/`inbound`
+under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
 calls between mods only. A tool call into a mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
 `tool_calls` limit, 32 calls in flight per toolset token on `/mcp` and per `toolset`
 resource (10.3, Tool calls in flight), beside the 32 calls in flight per `/channel`
-connection (8.4). What a callee spends on each of its own tasks (its
+connection (8.4). The async store's hostcall fuel budget is the largest of the
+inbound-pair, state-value and picked-folder operation byte limits times
+`size_of::<Val>()`, plus 1 MiB. A nested value whose lifted copy exceeds that
+budget traps the caller's instance before the inbound check instead of returning
+`limit`/`inbound` (about 16 MiB plus 21 KiB for a byte list at default limits,
+less for lists of small tuples). A refused nested call parks with its lifted
+argument copy on the host until its guest task ends; repeated parked calls can
+hold about 48 host bytes per refused list byte many times over until the person
+disables the mod. What a callee spends on each of its own tasks (its
 result ends, waitables, buffers) is its own to bound with the component model's
 `backpressure` (6.6 step 2); `spec/design/S434.md` 2.1 makes memory shared by a mod's
 callers the mod's own business. A provider that sets no backpressure can still exhaust its
@@ -1326,9 +1340,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    (6.5) before the task runs. One thread drives the store (6.3).
 2. **The sync-export gate.** A call to a sync export starts only when no other sync
    call of the mod is between its start and its commit. While one is, the
-   commit of any other call of the mod waits. Async calls run beside it under the
-   guest's own `backpressure`; only their commits wait. So a load, a nested call
-   and a save stay in one call through commit, as the maker's guarantee above says.
+   next sync call waits. Async calls run beside it under the guest's own
+   `backpressure`; their commits do not wait for the sync-export gate. A load,
+   a nested call and a save stay in one sync call through commit before another
+   sync call begins. If the sync call commits first and changes a value an
+   overlapping async call read, the async commit gets `conflict` (7).
    pkg accepts only a component whose exports all come from one instance (pkg 4.7).
 3. **Commit at return.** When a task returns its value (`task.return`), the host
    holds the value, commits the task's transaction with its timers (7), and only then
@@ -1339,15 +1355,21 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
 4. **Nested calls.** A nested call (the steps above, with the link and grant
    checks) starts a task in the provider's instance with depth + 1; depth and the
    acyclic links stay, so a wait cannot form a cycle. A future or stream in its
-   arguments or results is carried by a *pipe*.
+   result is carried by a *pipe*; a nested-call parameter containing one is
+   refused at admission because its end cannot move into the provider's store.
+   The link type check does not support resources yet; A4 adds that check before `session` or `toolset` crosses a link.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a
    `stream<u8>` one read of at most 64 KiB; an awaited write is the
    backpressure. A future or stream that crosses a link or reaches a page is
-   a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`), which the host compiles; wasmtime 51
-   has no reader over `Val`, so any other payload type is refused by pkg as
-   `invalid_mod` at `Mod::read` (pkg 4.7). Inside one mod's store any payload is fine.
+   a `stream<u8>`, `stream<list<u8>>` or `future<list<u8>>`. Wasmtime 51 has no reader over
+   `Val`, so any other payload type is refused by pkg as `invalid_mod` at
+   `Mod::read` (pkg 4.7). A nested-call result with a future or stream inside
+   an `option`, `result`, record or other wrapper is also refused at admission:
+   the host cannot re-pipe a wrapped result. A nested-call parameter with a
+   future or stream at any depth is refused for the same cross-store reason.
+   Inside one mod's store any payload is fine.
    Of the host-defined resources, a `session` can move between stores and a `toolset` cannot; a resource a mod
    defines never crosses and stays refused in a linked interface, as today (step 2 of
    the top-level call above). A pipe applies 19.1 to every host resource in an item: a
@@ -1374,9 +1396,11 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    caller's own task cancelled or ended, so the host's import future for a nested call or
    a host-resource method is dropped; a link withdrawn, or another fence), it signals the
    callee's task and takes back what it gave it:
-   (a) it closes every future and stream end it returned to that caller for the call with
-   `close`, never by drop, so the callee's next write or read on them fails at once
-   (`spec/design/A1.md`, returned-handle row);
+   (a) it closes each stream end it returned to that caller for the call with
+   `close`, never by drop, so the callee's next write fails at once
+   (`spec/design/A1.md`, returned-handle row). A returned future end stays
+   pending: Wasmtime 51 cannot close it without fabricating a value or ending
+   the whole instance;
    (b) it sets the call's cancellation signal. The signal belongs to the call's context,
    as caller and origin do, keyed by the task group (`spec/design/A1.md`, root-task row):
    `caller.cancelled()` turns `true`, and `caller.on-cancel()` resolves (19.1, 0.2.0
@@ -1425,15 +1449,16 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
-    no longer exist (19.6).
+    no longer exist (19.6). A later task whose own deliveries are complete
+    answers even if an earlier committed call of the same mod is still waiting.
+    Event batches retain commit order; a completed `changed`-only batch publishes
+    without waiting for an earlier unfinished `changed`-only batch.
 
 ### 6.7 Error classification
 
 Search the error and its causes for a `CallError`; the innermost one wins.
 Else: any trap or error is `trap`, with the error text and the last 4 KiB of stderr. A
 failure of the host itself (redb, I/O) is `internal`.
-
-> 0.2.0: built in A3; until then the code has no `handles` limit, no `conflict` and no cancellation error.
 
 **0.2.0 additions.** A1 shows that a trap poisons the instance and that a host
 import that returns `Err` traps the guest. A1 shows no guest-task cancel, and wasmtime
@@ -1447,8 +1472,8 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    `refusal.code` names `not-granted` and each `limit` kind, among the task's
    other codes. Before returning that error to the guest, the host fails the
    task's call for its caller with the same code, drops its uncommitted
-   transaction, sets its cancellation signal, closes every future and stream
-   end returned for the call (6.6 step 7(a)), and aborts its host work. Every
+   transaction, sets its cancellation signal, closes every stream end
+   returned for the call (6.6 step 7(a)), and aborts its host work. Every
    later import of that task is fenced and fails with the cancellation code;
    `caller.cancelled()` and `caller.on-cancel()` instead always answer `true`
    and resolve. A guest that handles the WIT error may keep running, but the
@@ -2170,7 +2195,11 @@ events.
 at `state.commit` (7), are delivered after that commit, each as a new task in the
 subscriber's instance, in commit order, with the hop and delivery counts above. A
 delivery into an instance that is busy in a sync export waits in its queue
-(6.6 step 2). A subscription function and a collect function must be sync, and
+(6.6 step 2). A later call's reply does not wait for an earlier still-active
+call's page batch once the later call's own deliveries finish. Event batches
+publish in commit order; a completed `changed`-only batch can pass an earlier
+unfinished `changed`-only batch. A
+subscription function and a collect function must be sync, and
 their types must carry no future, stream or resource: one value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
@@ -3873,7 +3902,7 @@ its turn. The owner checks of today are kept for the host's own resources:
   moves: a call whose arguments or results would carry it across a link fails
   `not-yours` (19.5), the second check after pkg 4.7.
 - When a direct result would carry a `session` or `toolset` that these rules forbid, the
-  callee's task is refused (6.7, rule 2), never the caller's import. This move check runs
+  callee's task is refused (6.7), never the caller's import. This move check runs
   before the commit at return (6.6 step 3), so a refused task's writes are dropped.
 
 Only host resources cross links. A resource a mod defines stays refused in a linked

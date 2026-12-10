@@ -184,7 +184,7 @@ no interface, host or provider.
 
 - P22: `GrantKind` gains `Env`; `GrantLine.key` is `env <prefix>`. A new Env consent line starts unchecked. The app calls `Host::env_names(prefix: &str) -> Vec<String>` for the sorted filtered names when install consent opens and manager details render, showing names but no values. `{other mods}` names each installed mod with a granted overlapping prefix by installed name; two prefixes overlap when either is a prefix of the other. Omit the clause when there is no other mod. `Host::env_names` uses the same source and exclusions as host 6.15.
 - > 0.2.0: built in A6. For `watane:workflow/workflow` a Call line names the `provider` of its `Call` grant (host 6.4), never the interface's package `watane`; the plan and the consent show it.
-- P22: a Call line carries `request_scope: Option<String>` from the proposed pinned caller release or local checked package (unversioned key), and `approved_request_scope: Option<String>` from the installed release/package when that Call was approved. For a manager re-grant of a withheld Call, the give-back line shows the installed release's scope as its proposed text. Neither comes from request input. A scope-only difference makes `new: true` and appears in `offerGrants` through host `new_grants`; `needs_confirmation` asks. A new Call line starts unchecked if its installed grant was withdrawn, even when the scope changed. A queued manager re-grant is refused if the Call or scope differs when the participant answers. Render it in a separate labelled `dir="ltr"` block with `unicode-bidi: isolate`, escaped as text, no markup, active links, or clipping. Keep LF and TAB visible. State that the provider may choose whether to honour it. Manager details show exact approved and proposed text; the Call checkbox controls both. `pkg::same_consent` decides whether an old approval carries through plan, commit, app confirmation and configuration import. Apply `Withheld` before any carry-over. A changed scope and withheld Call remain ungranted.
+- P22: a Call line carries `request_scope: Option<String>` from the proposed pinned caller release or local checked package (unversioned key), and `approved_request_scope: Option<String>` from the installed release/package when that Call was approved. For a manager re-grant of a withheld Call, the give-back line shows the installed release's scope as its proposed text. Neither comes from request input. A scope-only difference makes `new: true` and appears in `offerGrants` through host `new_grants`; `needs_confirmation` asks. A new Call line starts unchecked if its installed grant was withdrawn, even when the scope changed. A queued manager re-grant is refused if the Call or scope differs when the participant answers. Render it in a separate labelled `dir="ltr"` block with `unicode-bidi: isolate`, escaped as text, no markup, active links, or clipping. Show C0/C1 controls and bidi formatting characters as visible Unicode code point escapes, including LF and TAB; escape literal backslashes too, distinguishing them from code point escapes in that display. State that the provider may choose whether to honour it. Manager details show exact approved and proposed text with those display escapes; the Call checkbox controls both. `pkg::same_consent` decides whether an old approval carries through plan, commit, app confirmation and configuration import. Apply `Withheld` before any carry-over. A changed scope and withheld Call remain ungranted.
 - P16 folder: `GrantKind` gains `PickedFolder` (`picked-folder`); the plan and manager show the same sentence. `GrantLine.key` is `picked-folder`. `GrantLine.picked_folder: Option<String>` (serde default null, native app only) is the resolved path returned by `InstalledMod`, including when the grant is withdrawn but kept. The app never submits a path. No path is shown for an identity without a root.
 - P21: `GrantKind` gains `FollowedRead` (`followed-read`); `GrantLine.key` is `followed-read`. A newly imported consent line begins unchecked. Manager details use the same words and permit withdrawal. App supplies only current eligible rows through `Dist::followed_explicit()`.
 - P16: `GrantKind` gains `FollowedKeys` with `#[serde(rename = "followed-keys")]`, equal to pkg text. `GrantLine.key` is `followed-keys`. The grant's short form uses the same complete sentence.
@@ -831,12 +831,15 @@ treated as absent and the file deleted.
 ### 6.1 Broker
 
 ```rust
-pub struct Broker { /* Mutex<VecDeque<(AskId, Request, oneshot::Sender<Answer>)>>, listener */ }
+pub struct Broker { /* Mutex<VecDeque<(AskId, Request, oneshot::Sender<Outcome>)>>, listener */ }
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AskId(String);             // 32 lowercase hex characters from 16 random bytes
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum Answer { Approve { withheld: Vec<Withheld> }, Pick { choice: String }, Deny }   // Pick: step 5
+// Internal: preserves why a request ended without a person's answer.
+pub(crate) enum Outcome { Answered(Answer), Unanswered(Unanswered) }
+pub(crate) enum Unanswered { Destroyed, NotShown, Quit, Timeout }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Withheld { pub local: String, pub key: String }  // PlanMod.local; GrantLine.key
 #[derive(Debug, thiserror::Error)]
@@ -851,11 +854,19 @@ impl Broker {
     pub fn new() -> Arc<Broker>;
     /// Queues the request and waits for the answer. Dropping the future removes the request.
     pub async fn ask(&self, request: Request) -> Answer;
+    /// Internal variant that preserves an unanswered cause.
+    pub(crate) async fn ask_outcome(&self, request: Request) -> Outcome;
     /// The same for a blocking caller (dist). Never on the main thread or a tokio worker.
     pub fn ask_blocking(&self, request: Request) -> Answer;
+    /// Internal blocking variant that preserves an unanswered cause.
+    pub(crate) fn ask_blocking_outcome(&self, request: Request) -> Outcome;
     pub fn current(&self) -> Option<(AskId, Request)>;
-    /// Only commands::consent_answer and the Destroyed handler call this.
+    /// Only commands::consent_answer and a person-requested close call this.
     pub fn answer(&self, id: &AskId, answer: Answer) -> Result<(), ConsentError>;
+    /// A view destroyed without a person-requested close calls `end(id, Destroyed)`.
+    pub(crate) fn end(&self, id: &AskId, cause: Unanswered) -> Result<(), ConsentError>;
+    /// End every open request with the same unanswered cause.
+    pub(crate) fn end_all(&self, cause: Unanswered);
     pub fn deny_all(&self);
     /// Called with the new head after each change. One listener.
     pub fn set_listener(&self, f: Box<dyn Fn(Option<AskId>) + Send + Sync>);
@@ -870,9 +881,15 @@ of one of its candidates (`UnknownChoice`); an `Install` or `Sign` request
 takes only `Approve` or `Deny` (`WrongAnswer`). Step 8: a `Join` or
 `Reach` request takes only `Approve` with no `withheld`, or `Deny`
 (`WrongAnswer`). `deny_all` answers
-`Deny` to every open request. A request with no answer 600 s after it was
-queued is answered `Deny` and removed (W19; host refuses at the same time,
-host 12.1).
+`Deny` to every open request. A view destroyed without a person's close ends
+with `Outcome::Unanswered(Unanswered::Destroyed)` through `end`; a person's
+close is `Outcome::Answered(Answer::Deny)` through `answer`. Public `ask`
+converts an unanswered outcome to `Deny`, as `ask_blocking` does; their
+`*_outcome` variants preserve the cause. `deny_all` calls `end_all(Quit)`;
+failure to show a view calls `end_all(NotShown)`. A request with no answer
+600 s after it was queued ends with `Unanswered(Timeout)`, converts to
+`Deny` for public callers and is removed (W19; host refuses at the same
+time, host 12.1).
 
 ### 6.2 Request (the consent view model)
 

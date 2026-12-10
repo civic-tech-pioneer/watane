@@ -36,7 +36,7 @@ async function load(request) {
   globalThis.clearTimeout = id => timers.delete(id);
   globalThis.__call = async (command, args) => command === 'consent_get' ? {id:'request-id', mark:'cedar otter', request} : calls.push({command, args});
   globalThis.__words = words;
-  await import(`data:text/javascript,${encodeURIComponent('const call = globalThis.__call; const {signTitle, checkedLabel, partyLabel, askerLabel, manageTitle} = globalThis.__words;\n' + source)}#${Math.random()}`);
+  await import(`data:text/javascript,${encodeURIComponent('const call = globalThis.__call; const {signTitle, checkedLabel, partyLabel, askerLabel, manageTitle, visibleScope} = globalThis.__words;\n' + source)}#${Math.random()}`);
   assert.equal(document.body.dataset.ready, 'true');
   assert.equal(nodes['#deny'].getAttribute('aria-label'), `Deny: ${nodes.h1.textContent}`);
   assert.equal(nodes['#deny'].title, nodes['#deny'].getAttribute('aria-label'));
@@ -44,6 +44,11 @@ async function load(request) {
 function expire() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } }
 const candidate = (choice, name) => ({choice, name, summary:'Book scores', version:'1.0.0',
   publisher:{name:'Frank',fingerprint:'frank-key'}, origin:'alice/books@1.0.0', installed:true, checked_at:0});
+// F-INST-13 (part): checks the one consent view names both mods, the provider
+// binding, and the grants, then sends one answer with both withheld choices;
+// not the host's atomic installation, which its catalog test checks.
+// F-INST-16 (part): checks a withheld required grant warns of both affected
+// mods, while withholding an optional grant adds no warning; not package parsing.
 if (process.argv[2] === 's404') {
   await load({kind:'install',mods:[
     {name:'Provider',version:'1.0.0',local:'provider',publisher:null,uses:[],binds:[],edges:[],grants:[
@@ -173,6 +178,18 @@ if (process.argv[2] === 's404') {
   expire();
   await nodes['#approve'].click();
   assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,withheld:[{local:'reader',key:'followed-read'}],choice:null}});
+} else if (process.argv[2] === 's445_scope_controls') {
+  const scope = 'jev.key\n*\t\\u000A\u0085\u2028\uFEFF\u202eoverridden\u2066hidden\u2069\u200f';
+  const shown = 'jev.key\\u000A*\\u0009\\\\u000A\\u0085\\u2028\\uFEFF\\u202Eoverridden\\u2066hidden\\u2069\\u200F';
+  const approved = 'old\t\\u202E\u0085';
+  const approvedShown = 'old\\u0009\\\\u202E\\u0085';
+  const grant = {kind:'call',key:'call mods:jev/judge',new:true,text:'Call judge',request_scope:scope,approved_request_scope:approved};
+  await load({kind:'install',mods:[{name:'Caller',version:'1.0.0',local:'caller',publisher:null,uses:[],grants:[grant]}]});
+  assert.deepEqual(all(main).filter(n => n.tagName === 'pre').map(n => n.textContent), [shown, approvedShown]);
+  assert.notEqual(words.visibleScope('jev.key\\u000A*'), words.visibleScope('jev.key\n*'));
+  await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
+    target:{name:'Caller',version:'1.0.0',publisher:null},users:[],grant});
+  assert.deepEqual(all(main).filter(n => n.tagName === 'pre').map(n => n.textContent), [shown, approvedShown]);
 } else if (process.argv[2] === 's431_env_scope') {
   const scope = 'POST https://api.jev.ai/v1/judge\ncredential: jev.key <script>alert(1)</script>';
   const env = {kind:'env',key:'env WATANE_VAULT_',new:true,text:'Read variables. Also granted to Other Vault.',env_names:['WATANE_VAULT_JEV_KEY']};
@@ -185,14 +202,14 @@ if (process.argv[2] === 's404') {
   assert.ok(main.textContent.includes('Previously approved request scope:'));
   assert.ok(!main.textContent.includes('secret-value'));
   const blocks = all(main).filter(n => n.tagName === 'pre');
-  assert.equal(blocks[0].textContent, scope);
+  assert.equal(blocks[0].textContent, words.visibleScope(scope));
   assert.equal(blocks[0].dir, 'ltr');
   assert.equal(blocks[0].className, 'request-scope');
   assert.equal(all(main).filter(n => n.tagName === 'script').length, 0);
   assert.equal(blocks[1].textContent, 'old key');
   await load({kind:'manage',asked_by:{name:'Desk',local:'desk',publisher:null},action:'grant',
     target:{name:'Vault consumer',version:'1.0.0',publisher:null},users:[],grant:callGrant});
-  assert.equal(all(main).filter(n => n.tagName === 'pre')[0].textContent, scope);
+  assert.equal(all(main).filter(n => n.tagName === 'pre')[0].textContent, words.visibleScope(scope));
   await load({kind:'install',mods:[{name:'Caller',version:'2.0.0',local:'caller',publisher:null,uses:[],
     grants:[{kind:'call',key:'call mods:jev/judge',text:'Call judge',new:true,
       previously_withdrawn:true,request_scope:'new scope',approved_request_scope:'old scope'}]}]});
