@@ -1611,9 +1611,9 @@ writes `{"future": <id>}`). These forms are what dev needs from the Harness
 (14); host `TECHNICAL.md` 2.6 owns the Harness and its fakes, 6.9 the JSON
 encoding, and their text wins.
 
-> 0.2.0: built in A5 (the form, with host `TECHNICAL.md` 2.6 for the Harness
-> that reads the handles); until then a step with an `async func`, a future
-> or a stream fails as a refusal at load (A0).
+> 0.2.0: A5 runs async exports and finite future and stream fakes through the
+> host Harness (host `TECHNICAL.md` 2.6). The `wasi:http/client` fake body and
+> failed-read case wait for the A4 host import.
 
 Two values are equal when `json_eq` holds: the same type and members, object members in
 any order, numbers by value (`1` equals `1.0`).

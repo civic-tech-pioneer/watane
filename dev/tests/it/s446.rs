@@ -1,8 +1,104 @@
 //! S446 template and allowlist contract checks (TECHNICAL 4.1, 6.2).
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
+use serde_json::{Value, json};
 use std::fs;
 use std::process::Command;
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let destination = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &destination);
+        } else {
+            fs::copy(entry.path(), destination).unwrap();
+        }
+    }
+}
+
+#[test]
+fn dev_f_21_s446_contract_fakes_async_future_and_chunked_stream() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("async-page");
+    copy_tree(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../host/tests/fixtures/mods/async-page"),
+        &dir,
+    );
+    fs::create_dir_all(dir.join("tests")).unwrap();
+    fs::write(
+        dir.join("tests/async.json"),
+        json!({
+            "fakes": {"mods:async-provider/api": {
+                "bytes-two": {"stream": ["data: a\n\n", {"hex": "ff00"}]},
+                "future-hold": {"future": [1, 2, 3]}
+            }},
+            "steps": [
+                {"call": "api.read", "returns": {"stream": ["data: a\n\n", {"hex": "ff00"}]}},
+                {"call": "api.future-hold", "returns": {"future": [1, 2, 3]}}
+            ]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("tests/unfaked.json"),
+        json!({"steps": [{"call": "api.read", "fails": "no fake"}]}).to_string(),
+    )
+    .unwrap();
+    let slug = "async-page".parse().unwrap();
+    let (report, problems) = watane_dev::contract::contract_tests(&dir, &slug).unwrap();
+    assert!(
+        problems
+            .iter()
+            .all(|problem| problem.code == watane_dev::outcome::Code::TestUncovered),
+        "{problems:?}"
+    );
+    assert_eq!((report.files, report.passed, report.failed), (2, 3, 0));
+}
+
+#[test]
+#[cfg(unix)]
+#[ignore = "slow: builds and serves an async 0.2 mod beside a 0.1 provider"]
+fn dev_f_25_s446_paired_preview_reports_both_pages() {
+    let temp = tempfile::tempdir().unwrap();
+    let counter = temp.path().join("counter");
+    let ratings = temp.path().join("ratings");
+    let cache = crate::support::cache();
+    let run = |cwd: &std::path::Path, args: &[&str]| -> Value {
+        let output = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
+            .current_dir(cwd)
+            .env("WATANE_DEV_CACHE", cache)
+            .env("WATANE_BIN", std::env::var_os("WATANE_BIN").unwrap())
+            .args(args)
+            .output()
+            .unwrap();
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{result}");
+        result
+    };
+    run(temp.path(), &["new", "counter", "--json"]);
+    copy_tree(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings"),
+        &ratings,
+    );
+    fs::create_dir_all(ratings.join("tests")).unwrap();
+    fs::write(
+        ratings.join("tests/counter.json"),
+        json!({"steps": [{"call": "api.get", "returns": 0}]}).to_string(),
+    )
+    .unwrap();
+    run(&counter, &["test", "--json"]);
+    run(&counter, &["add", "../ratings", "--json"]);
+    let served = run(&counter, &["serve", "--json"]);
+    let pages = served["result"]["pages"].as_array().unwrap();
+    assert_eq!(pages.len(), 2, "{served}");
+    assert!(pages.iter().any(|page| page["local"] == json!("counter")));
+    assert!(pages.iter().any(|page| page["local"] == json!("ratings")));
+    run(&counter, &["serve", "--stop", "--json"]);
+}
 
 // DEV-F-6 (part): new writes an async 0.2.0 world and the matching guest.
 #[test]
