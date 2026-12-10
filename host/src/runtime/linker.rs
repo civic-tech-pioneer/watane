@@ -1440,7 +1440,7 @@ fn link_identity_sign(
         "watane:host/identity-sign@0.2.0",
     ] {
         let Some(import) = ty.get_import(engine, identity_sign_import) else {
-            return Ok(());
+            continue;
         };
         let ComponentItem::ComponentInstance(instance) = import.ty else {
             return Err(HostError::Internal("identity-sign is not an interface".into()).into());
@@ -1451,6 +1451,62 @@ fn link_identity_sign(
                 continue;
             }
             let function = name.to_owned();
+            if identity_sign_import.ends_with("@0.2.0") && name == "sign" {
+                interface.func_new_concurrent(name, move |accessor, ty, values, results| {
+                    let function = function.clone();
+                    Box::pin(async move {
+                        let (inv, refusal, cancel) = accessor.with(|mut store| {
+                            let frame = store.data_mut().frame();
+                            (
+                                frame.invocation.clone(),
+                                Arc::clone(&frame.refusal),
+                                Arc::clone(&frame.cancel),
+                            )
+                        });
+                        let answer: wasmtime::Result<serde_json::Value> = async {
+                            inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
+                            let args = ty
+                                .params()
+                                .zip(values)
+                                .map(|((name, _), value)| {
+                                    Ok((name.to_owned(), super::json::encode(value)?))
+                                })
+                                .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                            tokio::task::spawn_blocking(move || {
+                                identity_sign(&inv, &function, &args, Some(cancel))
+                            })
+                            .await
+                            .map_err(CallError::internal)?
+                            .map_err(wasmtime::Error::from)
+                        }
+                        .await;
+                        match answer {
+                            Ok(value) => {
+                                for (result_ty, result) in ty.results().zip(results) {
+                                    *result = super::json::decode(&result_ty, &value, "$")?;
+                                }
+                                Ok(())
+                            }
+                            Err(error) => match split_host_error(error) {
+                                Ok(cause) => {
+                                    accessor.with(|mut store| {
+                                        super::call::abort_refused_frame(
+                                            store.data_mut().frame_mut(),
+                                        );
+                                    });
+                                    refusal.reject(cause.clone());
+                                    for (result_ty, result) in ty.results().zip(results) {
+                                        *result = refused_result(&result_ty, &cause)?;
+                                    }
+                                    Ok(())
+                                }
+                                Err(error) => Err(error),
+                            },
+                        }
+                    })
+                })?;
+                continue;
+            }
             link_host_fn(
                 &mut interface,
                 name,
@@ -1465,7 +1521,7 @@ fn link_identity_sign(
                             Ok((name.to_owned(), super::json::encode(value)?))
                         })
                         .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                    let value = identity_sign(&inv, &function, &args)?;
+                    let value = identity_sign(&inv, &function, &args, None)?;
                     for (result_ty, result) in ty.results().zip(results) {
                         *result = super::json::decode(&result_ty, &value, "$")?;
                     }
@@ -1480,6 +1536,7 @@ fn identity_sign(
     inv: &super::call::Invocation,
     function: &str,
     args: &serde_json::Map<String, serde_json::Value>,
+    cancel: Option<Arc<crate::CallInterrupt>>,
 ) -> Result<serde_json::Value, CallError> {
     use crate::IdentitySignError as E;
     use serde_json::json;
@@ -1556,19 +1613,21 @@ fn identity_sign(
         let local = inv.local.clone();
         let identity = inv.identity.clone();
         Arc::new(move || {
-            host.catalog
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .mods
-                .iter()
-                .any(|m| {
-                    m.local == local
-                        && m.identity == identity
-                        && m.enabled
-                        && m.grants
-                            .iter()
-                            .any(|g| g.granted && g.grant == watane_pkg::Grant::IdentitySign)
-                })
+            !cancel.as_ref().is_some_and(|signal| signal.load())
+                && host
+                    .catalog
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it")
+                    .mods
+                    .iter()
+                    .any(|m| {
+                        m.local == local
+                            && m.identity == identity
+                            && m.enabled
+                            && m.grants
+                                .iter()
+                                .any(|g| g.granted && g.grant == watane_pkg::Grant::IdentitySign)
+                    })
         })
     };
     crate::identity_sign::wit_result(

@@ -145,13 +145,27 @@ fn host_resource_name(
             continue;
         };
         for (name, item) in interface.exports(engine) {
+            // A WIT `use` re-exports the same type from the consuming interface.
+            // Its spelling there is not its identity. A mod may import only
+            // the consumer interface, so normalize these known aliases even
+            // when the defining interface is absent from that component.
+            let defining_interface = match (interface_name, name) {
+                (
+                    "watane:host/claude-session@0.2.0"
+                    | "watane:host/claude-code@0.2.0"
+                    | "watane:host/claude-code-shell@0.2.0",
+                    "session",
+                ) => "watane:host/claude-session@0.2.0",
+                ("watane:host/agent-tools@0.2.0", "toolset") => "watane:host/agent-tools@0.2.0",
+                _ => continue,
+            };
             let found = match item.ty {
                 ComponentItem::Resource(ty) => ty == resource,
                 ComponentItem::Type(Type::Own(ty) | Type::Borrow(ty)) => ty == resource,
                 _ => false,
             };
             if found {
-                return Some(format!("{interface_name}.{name}"));
+                return Some(format!("{defining_interface}.{name}"));
             }
         }
     }
@@ -783,6 +797,74 @@ impl Compiled {
 
 #[cfg(test)]
 mod tests {
+    // HOST-F-79 (part): the agent-access import has the async stream ABI.
+    // HOST-F-80 (part): identity-sign.sign is async; behavior is checked separately.
+    #[test]
+    fn s448_host_f_79_v2_agent_wit_parses() {
+        let mut resolve = wit_parser::Resolve::default();
+        let package = resolve
+            .push_str("host/wit/v0.2.0/host.wit", crate::ASYNC_HOST_WIT)
+            .expect("the 0.2.0 host package is valid WIT");
+        for name in [
+            "claude-types",
+            "claude-session",
+            "claude-code",
+            "claude-code-shell",
+            "agent-tools",
+            "agent-access",
+        ] {
+            assert!(
+                resolve.packages[package].interfaces.contains_key(name),
+                "{name}"
+            );
+        }
+        for (interface, function) in [("identity-sign", "sign"), ("agent-access", "ask")] {
+            let id = resolve.packages[package].interfaces[interface];
+            assert_eq!(
+                resolve.interfaces[id].functions[function].kind,
+                wit_parser::FunctionKind::AsyncFreestanding,
+                "{interface}.{function} must suspend without occupying the instance",
+            );
+        }
+    }
+
+    #[test]
+    fn s448_host_f_6_resource_alias_keeps_defining_interface() {
+        let engine = super::engine().unwrap();
+        let source = r#"(component
+                (import "watane:host/claude-code@0.2.0"
+                    (instance (export "session" (type $session (sub resource)))))
+                (import "watane:host/agent-tools@0.2.0"
+                    (instance (export "toolset" (type $toolset (sub resource)))))
+            )"#;
+        for alias_name in ["claude-code", "claude-code-shell"] {
+            let source = source.replace(
+                "watane:host/claude-code@",
+                &format!("watane:host/{alias_name}@"),
+            );
+            let component = wasmtime::component::Component::new(&engine, source).unwrap();
+            let alias_import = format!("watane:host/{alias_name}@0.2.0");
+            let wasmtime::component::types::ComponentItem::ComponentInstance(alias) = component
+                .component_type()
+                .get_import(&engine, &alias_import)
+                .unwrap()
+                .ty
+            else {
+                panic!("{alias_name} import is an instance")
+            };
+            let wasmtime::component::types::ComponentItem::Resource(session) =
+                alias.get_export(&engine, "session").unwrap().ty
+            else {
+                panic!("session is a resource")
+            };
+            assert_eq!(
+                super::host_resource_name(&component, session).as_deref(),
+                Some("watane:host/claude-session@0.2.0.session"),
+                "the {alias_name} use site must not rename session",
+            );
+        }
+    }
+
     #[test]
     fn s447_host_f_6_link_types_match_host_resources_by_wit_name() {
         use wasmtime::component::types::ComponentItem;

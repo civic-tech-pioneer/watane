@@ -58,7 +58,7 @@ interface identity-sign {
   variant error { no-app, no-identity, own-head-unconfirmed, compromised, refused, unavailable, invalid-request, host-refused(code) }
   record signed { asker: string, signature: list<u8> }
   own-public-key: func() -> result<string, error>;
-  sign: func(purpose: string, bytes: list<u8>) -> result<signed, error>;
+  sign: async func(purpose: string, bytes: list<u8>) -> result<signed, error>;
 }
 
 interface picked-folder {
@@ -128,3 +128,61 @@ interface host-info {
 }
 
 interface timer-sink { fired: async func(id: string); }
+
+interface claude-types {
+  record bad-launch { field: string, reason: string }
+  record version-need { found: string, need: string }
+  variant decision { allow(option<string>), deny(string), none }
+  variant progress { consent-pending(string) }
+  variant end { closed, cancelled, gone, mismatch(string), no-binary,
+                version(version-need), consent-refused(string), failed(string) }
+  variant start-error { bad-launch(bad-launch), destination, forbidden-header(string),
+                        too-large, not-owner, not-direct, gone, mismatch(string),
+                        no-binary, version(version-need), consent-refused(string), failed(string) }
+  variant session-error { not-yours, slash-command, unknown-ask, not-allowed-here,
+                          not-owner, not-direct, cancelled }
+}
+
+interface claude-session {
+  use claude-types.{decision, session-error, end};
+  resource session {
+    events: func() -> result<tuple<stream<list<u8>>, future<result<_, end>>>, session-error>;
+    say: async func(content: string) -> result<_, session-error>;
+    answer: async func(ask: string, d: decision) -> result<_, session-error>;
+    interrupt: async func() -> result<_, session-error>;
+    compact: async func() -> result<_, session-error>;
+  }
+}
+
+interface claude-code {
+  use claude-types.{start-error, progress};
+  use claude-session.{session};
+  record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  start: func(launch: string) -> result<starting, start-error>;
+}
+
+interface claude-code-shell {
+  use claude-types.{start-error, progress};
+  use claude-session.{session};
+  record starting { progress: stream<progress>, session: future<result<session, start-error>> }
+  start: func(launch: string) -> result<starting, start-error>;
+}
+
+interface agent-tools {
+  use claude-types.{progress};
+  record tool { name: string, description: string, input-schema: string, parallel: bool, idempotent: bool }
+  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled }
+  resource toolset {
+    describe: func() -> result<list<tool>, tools-error>;
+    call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
+  }
+  record opening { progress: stream<progress>, toolset: future<result<toolset, tools-error>> }
+  open: func(toolsets: list<string>) -> result<opening, tools-error>;
+}
+
+interface agent-access {
+  enum access-error { not-page, no-mod, too-large, too-many, cancelled }
+  variant question { manage, allow(tuple<string, string, string>),
+                     store(tuple<string, string>), remove(string) }
+  ask: async func(q: question) -> result<stream<list<u8>>, access-error>;
+}

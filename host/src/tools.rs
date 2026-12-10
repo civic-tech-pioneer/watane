@@ -83,6 +83,36 @@ fn token_id(hash: &blake3::Hash) -> TokenId {
 struct Binding {
     toolset: ToolsetName,
     handle: Handle,
+    in_flight: Arc<std::sync::atomic::AtomicUsize>,
+}
+/// A tool call keeps its token slot until the response is ready, including
+/// while an async export or the participant's answer is pending (TECHNICAL 6.2).
+struct TokenCallSlot(Arc<std::sync::atomic::AtomicUsize>);
+impl TokenCallSlot {
+    fn take(binding: &Binding) -> Option<Self> {
+        use std::sync::atomic::Ordering;
+        let mut count = binding.in_flight.load(Ordering::Acquire);
+        loop {
+            if count >= 32 {
+                return None;
+            }
+            match binding.in_flight.compare_exchange_weak(
+                count,
+                count + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(current) => count = current,
+            }
+        }
+        Some(Self(Arc::clone(&binding.in_flight)))
+    }
+}
+impl Drop for TokenCallSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
 }
 #[derive(Debug, Default)]
 pub(crate) struct Tools {
@@ -443,6 +473,7 @@ fn mint(tools: &mut Tools, toolset: &ToolsetName, handle: &Handle) -> Result<Tok
         Binding {
             toolset: toolset.clone(),
             handle: handle.clone(),
+            in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         },
     );
     Ok(Token(text))
@@ -581,6 +612,9 @@ pub(crate) async fn respond(host: &Arc<Host>, request: Request<Body>) -> Respons
             json!({"tools":toolset_tools().unwrap_or_default().into_iter().map(|(name,t)|json!({"name":name,"description":t.description(),"inputSchema":t.schema})).collect::<Vec<_>>()})
         }
         "tools/call" => {
+            let Some(_slot) = TokenCallSlot::take(&binding) else {
+                return rpc_response(rpc_error(id, -32000, "limit/tool_calls"));
+            };
             let Some(name) = params["name"].as_str() else {
                 return rpc_response(rpc_error(id, -32602, "tool name is required"));
             };
@@ -641,6 +675,23 @@ pub(crate) async fn respond(host: &Arc<Host>, request: Request<Body>) -> Respons
 #[cfg(test)]
 mod tests {
     use super::*;
+    // HOST-F-7 (part): a token permits 32 simultaneous tool calls and releases
+    // its slot when a call ends; the resource limit is checked separately.
+    #[test]
+    fn s448_host_f_7_mcp_token_refuses_call_33() {
+        let binding = Binding {
+            toolset: ToolsetName::parse("example").unwrap(),
+            handle: Handle::parse("agent").unwrap(),
+            in_flight: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        };
+        let mut slots: Vec<_> = (0..32)
+            .map(|_| TokenCallSlot::take(&binding).expect("first 32 calls are admitted"))
+            .collect();
+        assert!(TokenCallSlot::take(&binding).is_none());
+        slots.pop();
+        assert!(TokenCallSlot::take(&binding).is_some());
+    }
+
     /// 19.5: a doc line made only of `@parallel` and `@idempotent` sets them; prose that names
     /// one does not.
     #[test]
