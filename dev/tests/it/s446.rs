@@ -1,7 +1,9 @@
 //! S446 template and allowlist contract checks (TECHNICAL 4.1, 6.2).
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
-use serde_json::{Value, json};
+#[cfg(unix)]
+use serde_json::Value;
+use serde_json::json;
 use std::fs;
 use std::process::Command;
 
