@@ -9,7 +9,7 @@ use std::task::{Context, Poll};
 use wasmtime::StoreContextMut;
 use wasmtime::component::{
     Access, Destination, FutureProducer, FutureReader, StreamProducer, StreamReader, StreamResult,
-    Type, Val,
+    Type, Val, VecBuffer,
 };
 
 fn bad(reason: &str) -> CallError {
@@ -41,6 +41,9 @@ fn chunk(value: &Value) -> Result<Vec<u8>, CallError> {
         .get("hex")
         .and_then(Value::as_str)
         .ok_or_else(|| bad("expected text or hex chunk"))?;
+    if !hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(bad("hex chunk must contain only ASCII hex digits"));
+    }
     if hex.len() % 2 != 0 {
         return Err(bad("hex chunk must have even length"));
     }
@@ -74,8 +77,8 @@ pub(super) fn decode(
         }
         Type::Stream(stream) => {
             let payload = stream.ty().ok_or_else(|| bad("stream has no payload"))?;
-            if !byte_list(&payload) {
-                return Err(bad("fake stream payload must be list<u8>"));
+            if !byte_list(&payload) && !matches!(payload, Type::U8) {
+                return Err(bad("fake stream payload must be u8 or list<u8>"));
             }
             let parts = fake
                 .get("stream")
@@ -85,13 +88,23 @@ pub(super) fn decode(
                 .iter()
                 .map(chunk)
                 .collect::<Result<VecDeque<_>, _>>()?;
-            let reader =
-                StreamReader::new(&mut *store, ReadyStream(parts)).map_err(CallError::internal)?;
-            Ok(Val::Stream(
-                reader
-                    .try_into_stream_any(&mut *store)
-                    .map_err(CallError::internal)?,
-            ))
+            if matches!(payload, Type::U8) {
+                let reader = StreamReader::new(&mut *store, ReadyByteStream(parts))
+                    .map_err(CallError::internal)?;
+                Ok(Val::Stream(
+                    reader
+                        .try_into_stream_any(&mut *store)
+                        .map_err(CallError::internal)?,
+                ))
+            } else {
+                let reader = StreamReader::new(&mut *store, ReadyStream(parts))
+                    .map_err(CallError::internal)?;
+                Ok(Val::Stream(
+                    reader
+                        .try_into_stream_any(&mut *store)
+                        .map_err(CallError::internal)?,
+                ))
+            }
         }
         _ => json::decode(ty, fake, "$"),
     }
@@ -112,6 +125,30 @@ impl FutureProducer<Ctx> for ReadyFuture {
 }
 
 struct ReadyStream(VecDeque<Vec<u8>>);
+struct ReadyByteStream(VecDeque<Vec<u8>>);
+impl StreamProducer<Ctx> for ReadyByteStream {
+    type Item = u8;
+    type Buffer = VecBuffer<u8>;
+
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        _: StoreContextMut<'_, Ctx>,
+        mut destination: Destination<'_, u8, Self::Buffer>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        if finish {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        match self.0.pop_front() {
+            Some(part) => {
+                destination.set_buffer(part.into());
+                Poll::Ready(Ok(StreamResult::Completed))
+            }
+            None => Poll::Ready(Ok(StreamResult::Dropped)),
+        }
+    }
+}
 impl StreamProducer<Ctx> for ReadyStream {
     type Item = Vec<u8>;
     type Buffer = Option<Vec<u8>>;
@@ -133,5 +170,19 @@ impl StreamProducer<Ctx> for ReadyStream {
             }
             None => Poll::Ready(Ok(StreamResult::Dropped)),
         }
+    }
+}
+
+#[cfg(test)]
+mod adv_s446 {
+    #[test]
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the regression asserts malformed fake input never unwinds"
+    )]
+    fn adv_s446_p1_1_hex_chunk_non_ascii_refused_not_panic() {
+        let fake = serde_json::json!({"hex": "a\u{e9}a"});
+        let result = std::panic::catch_unwind(|| super::chunk(&fake).is_err());
+        assert_eq!(result.ok(), Some(true));
     }
 }

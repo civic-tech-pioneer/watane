@@ -69,6 +69,22 @@ fn ac1_dev_s25_add_copies_wit_and_reports_lines_dev_f_31() {
     );
 }
 #[test]
+fn regress_s446_f1_2_fresh_mods_link_through_add() {
+    let t = mods();
+    let b = t.path().join("b");
+    let (code, v) = run(&b, &["add", "../a", "--json"]);
+    assert_eq!(code, 0, "{v}");
+    let import = v["result"]["imports"][0].as_str().unwrap().to_owned();
+    let world = fs::read_to_string(b.join("wit/world.wit")).unwrap();
+    fs::write(
+        b.join("wit/world.wit"),
+        world.replace("  export api;", &format!("  {import}\n  export api;")),
+    )
+    .unwrap();
+    let (code, v) = run(&b, &["check", "--json"]);
+    assert_eq!(code, 0, "{v}");
+}
+#[test]
 fn ac2_dev_s26_cycle_changes_nothing_dev_f_32() {
     // DEV-F-32 (part): checks that a dependency cycle is refused and changes nothing; not the
     // mod itself as its provider.

@@ -13,7 +13,8 @@ pub struct AddReport {
     pub slug: String,
     pub version: String,
     pub path: String,
-    pub wit_dir: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wit_dir: Option<String>,
     pub imports: Vec<String>,
     pub subscriptions: Vec<String>,
 }
@@ -267,25 +268,35 @@ pub fn add_local(dir: &Path, provider: &Path) -> Result<AddReport, Vec<Problem>>
     config.release_providers.remove(m.slug().as_str());
     let mut text = serde_json::to_string_pretty(&config).map_err(|e| vec![Problem::internal(e)])?;
     text.push('\n');
+    let sidecar =
+        Mod::read(&dir).is_ok_and(|consumer| watane_pkg::is_local_preview_sidecar(&consumer, &m));
     watane_pkg::add_provider(&dir, &m, None).map_err(crate::check::mod_problems)?;
     fs::write(dir.join(".watane-dev.json"), text).map_err(|e| vec![Problem::internal(e)])?;
+    let imports = if sidecar {
+        Vec::new()
+    } else {
+        m.world()
+            .exports
+            .iter()
+            .map(|i| format!("import {i};"))
+            .collect()
+    };
+    let subscriptions = if sidecar {
+        Vec::new()
+    } else {
+        m.world()
+            .events
+            .iter()
+            .map(|i| format!("export {i};"))
+            .collect()
+    };
     Ok(AddReport {
         slug: m.slug().to_string(),
         version: m.version().to_string(),
         path,
-        wit_dir: format!("wit/deps/{}", m.slug()),
-        imports: m
-            .world()
-            .exports
-            .iter()
-            .map(|i| format!("import {i};"))
-            .collect(),
-        subscriptions: m
-            .world()
-            .events
-            .iter()
-            .map(|i| format!("export {i};"))
-            .collect(),
+        wit_dir: (!sidecar).then(|| format!("wit/deps/{}", m.slug())),
+        imports,
+        subscriptions,
     })
 }
 
@@ -454,12 +465,6 @@ mod tests {
         for slug in ["a", "b", "c"] {
             let dir = t.path().join(slug);
             crate::template::new_mod(&dir, slug).unwrap();
-            let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
-            fs::write(
-                dir.join("wit/world.wit"),
-                world.replace("  get: func() -> u32;\n", ""),
-            )
-            .unwrap();
         }
         let a = t.path().join("a");
         let b = t.path().join("b");

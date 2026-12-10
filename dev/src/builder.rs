@@ -28,10 +28,55 @@ pub struct Built {
     pub lock_updated: bool,
     pub seconds: f64,
 }
+pub(crate) fn async_host_world(dir: &Path) -> bool {
+    let path = dir.join("wit/world.wit");
+    let Some(world) = crate::check::read_regular(&path) else {
+        return false;
+    };
+    // The WIT is not necessarily resolvable yet: check must choose which host
+    // dependency to install before parsing the whole package graph.
+    let mut clean = String::with_capacity(world.len());
+    let (mut index, mut block) = (0, false);
+    let bytes = world.as_bytes();
+    while index < bytes.len() {
+        if bytes.get(index..index + 2) == Some(b"/*") && !block {
+            block = true;
+            index += 2;
+        } else if bytes.get(index..index + 2) == Some(b"*/") && block {
+            block = false;
+            index += 2;
+        } else if !block && bytes.get(index..index + 2) == Some(b"//") {
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+        } else {
+            clean.push(if block { ' ' } else { bytes[index] as char });
+            index += 1;
+        }
+    }
+    clean.split(';').any(|statement| {
+        statement
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|pair| {
+                pair[0] == "import"
+                    && pair[1].starts_with("watane:host/")
+                    && pair[1].ends_with("@0.2.0")
+            })
+    })
+}
+
+pub(crate) fn host_wit(dir: &Path) -> &'static str {
+    if async_host_world(dir) {
+        watane_host::ASYNC_HOST_WIT
+    } else {
+        watane_host::HOST_WIT
+    }
+}
+
 pub(crate) fn guest_target(dir: &Path) -> &'static str {
-    if fs::read_to_string(dir.join("wit/world.wit"))
-        .is_ok_and(|world| world.contains("watane:host/state@0.2.0"))
-    {
+    if async_host_world(dir) {
         "wasm32-wasip3"
     } else {
         "wasm32-wasip2"

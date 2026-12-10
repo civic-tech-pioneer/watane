@@ -5,7 +5,7 @@ interface api {
   /// Adds one to the count and returns the new count.
   add: async func() -> u32;
   /// Returns the count.
-  get: func() -> u32;
+  get: async func() -> u32;
 }
 
 world {{slug}} {

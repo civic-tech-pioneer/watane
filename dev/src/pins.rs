@@ -1052,7 +1052,7 @@ pub(crate) fn stage(
         })
         .collect();
     let all: Vec<&Mod> = mods.iter().collect();
-    watane_pkg::materialize_inputs(&path, &direct, &all, watane_host::HOST_WIT)
+    watane_pkg::materialize_inputs(&path, &direct, &all, crate::builder::host_wit(dir))
         .map_err(|e| crate::check::mod_problems(e).remove(0))?;
     direct_matches_world(dir, lock, &path)?;
     plan(dir, lock, &path, false)?;

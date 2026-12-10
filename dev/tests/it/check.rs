@@ -353,11 +353,6 @@ fn ac2_check_reports_a_providers_imports_dev_f_10() {
     for slug in ["consumer", "provider"] {
         assert_eq!(run(t.path(), &["new", slug, "--json"]).0, 0);
     }
-    for slug in ["consumer", "provider"] {
-        let world_path = t.path().join(slug).join("wit/world.wit");
-        let world = fs::read_to_string(&world_path).unwrap();
-        fs::write(world_path, world.replace("  get: func() -> u32;\n", "")).unwrap();
-    }
     let dir = t.path().join("consumer");
     // Absolute: a relative provider is read from the process's folder in-process.
     let provider = t.path().join("provider");
@@ -552,7 +547,8 @@ fn judge_mod(dir: &Path, toml_extra: &str) -> std::path::PathBuf {
     fs::write(
         world,
         text.replace("state@0.2.0", "state@0.1.0")
-            .replace("add: async func", "add: func"),
+            .replace("add: async func", "add: func")
+            .replace("get: async func", "get: func"),
     )
     .unwrap();
     fs::write(

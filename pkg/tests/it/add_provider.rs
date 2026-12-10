@@ -121,9 +121,51 @@ fn s446_legacy_provider_coexists_with_async_host_wit() {
         )])
     );
     assert!(!c.path().join("wit/deps/watane-host-v0-1").exists());
-    assert!(!c.path().join("wit/deps/recommendations").exists());
+    assert!(!c.path().join("wit/deps/reading-list").exists());
+    assert_eq!(
+        fs::read_to_string(c.path().join("deps.json")).unwrap(),
+        "{\n  \"mods:reading-list\": null\n}\n"
+    );
     let consumer = Mod::read(c.path()).unwrap();
     assert!(consumer.world().calls.is_empty());
+}
+#[test]
+fn regress_s446_p1_2_release_is_not_a_preview_sidecar() {
+    let (_p, c, m) = setup();
+    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+    fs::write(
+        c.path().join("wit/deps/watane-host/host.wit"),
+        include_str!("../../../host/wit/v0.2.0/host.wit"),
+    )
+    .unwrap();
+    fs::write(c.path().join("wit/world.wit"),
+        "package mods:hello@0.1.0; interface api { get: async func() -> u32; } world hello { import watane:host/state@0.2.0; export api; }").unwrap();
+    fs::create_dir_all(c.path().join("logic")).unwrap();
+    fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
+    let _ = add_provider(c.path(), &m, Some(PublisherKey::from_bytes([1; 32])));
+    assert!(!c.path().join("deps.json").exists());
+}
+
+#[test]
+fn regress_s446_p1_2_released_unused_member_is_invalid() {
+    let (_p, c, _m) = setup();
+    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+    fs::write(
+        c.path().join("wit/deps/watane-host/host.wit"),
+        include_str!("../../../host/wit/v0.2.0/host.wit"),
+    )
+    .unwrap();
+    fs::write(c.path().join("wit/world.wit"),
+        "package mods:hello@0.1.0; interface api { get: async func() -> u32; } world hello { import watane:host/state@0.2.0; export api; }").unwrap();
+    fs::create_dir_all(c.path().join("logic")).unwrap();
+    fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(
+        c.path().join("deps.json"),
+        "{\"mods:reading-list\":\"yryonyebyryonyebyryonyebyryonyebyryonyebyryonyebyryo\"}",
+    )
+    .unwrap();
+    let error = Mod::read(c.path()).unwrap_err().to_string();
+    assert!(error.contains("imports none of its interfaces"), "{error}");
 }
 #[test]
 fn ac2_s402_fix2_unnamed_differing_copy_is_replaced() {

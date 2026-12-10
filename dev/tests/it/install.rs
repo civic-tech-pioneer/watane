@@ -464,7 +464,8 @@ mod fake {
             fs::write(
                 world,
                 text.replace("state@0.2.0", "state@0.1.0")
-                    .replace("add: async func", "add: func"),
+                    .replace("add: async func", "add: func")
+                    .replace("get: async func", "get: func"),
             )
             .unwrap();
             fs::write(
@@ -477,6 +478,7 @@ mod fake {
             fs::write(
                 logic,
                 text.replace("async fn add()", "fn add()")
+                    .replace("async fn get()", "fn get()")
                     .replace(".expect(\"state get\")", "")
                     .replace(".expect(\"state put\")", ""),
             )

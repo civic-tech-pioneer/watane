@@ -1140,12 +1140,6 @@ mod tests {
         for slug in ["a", "b", "c"] {
             let dir = root.join(slug);
             crate::template::new_mod(&dir, slug).unwrap();
-            let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
-            fs::write(
-                dir.join("wit/world.wit"),
-                world.replace("  get: func() -> u32;\n", ""),
-            )
-            .unwrap();
         }
         for (consumer, provider) in [("b", "a"), ("c", "b")] {
             let dir = root.join(consumer);

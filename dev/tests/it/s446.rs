@@ -99,6 +99,11 @@ fn dev_f_25_s446_paired_preview_reports_both_pages() {
     assert_eq!(pages.len(), 2, "{served}");
     assert!(pages.iter().any(|page| page["local"] == json!("counter")));
     assert!(pages.iter().any(|page| page["local"] == json!("ratings")));
+    assert!(pages.iter().all(|page| {
+        page["url"]
+            .as_str()
+            .is_some_and(|url| url.starts_with("http://"))
+    }));
     run(&counter, &["serve", "--stop", "--json"]);
 }
 
@@ -131,10 +136,86 @@ fn dev_f_6_s446_new_writes_async_host_world() {
     );
 }
 
+#[test]
+fn regress_s446_f1_3_check_keeps_0_2_host_wit_without_state_import() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("c");
+    watane_dev::template::new_mod(&dir, "c").unwrap();
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap().replace(
+        "import watane:host/state@0.2.0;",
+        "import watane:host/caller@0.2.0;",
+    );
+    fs::write(&world, text).unwrap();
+    let _ = watane_dev::check::check(&dir);
+    assert_eq!(
+        fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
+        watane_host::ASYNC_HOST_WIT
+    );
+}
+
+#[test]
+fn regress_s446_f1_3_comment_does_not_select_async_host() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("c");
+    watane_dev::template::new_mod(&dir, "c").unwrap();
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap().replace(
+        "import watane:host/state@0.2.0;",
+        "// watane:host/state@0.2.0\n  import watane:host/state@0.1.0;",
+    );
+    fs::write(&world, text).unwrap();
+    let _ = watane_dev::check::check(&dir);
+    assert_eq!(
+        fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
+        watane_host::HOST_WIT
+    );
+}
+
+#[test]
+fn regress_s446_f1_4_sidecar_add_reports_no_import_or_wit_dir() {
+    let temp = tempfile::tempdir().unwrap();
+    let consumer = temp.path().join("consumer");
+    watane_dev::template::new_mod(&consumer, "consumer").unwrap();
+    let provider = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings");
+    let output = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
+        .current_dir(&consumer)
+        .args(["add", provider.to_str().unwrap(), "--json"])
+        .output()
+        .unwrap();
+    let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(output.status.success(), "{result}");
+    assert_eq!(result["result"]["imports"], json!([]));
+    assert_eq!(result["result"]["subscriptions"], json!([]));
+    assert!(result["result"].get("wit_dir").is_none());
+    assert!(
+        result["next"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be called from it")
+    );
+}
+
 // DEV-F-12 (part): the embedded allowlist includes the async guest's direct crates.
 #[test]
 fn dev_f_12_s446_allowlist_has_async_guest_crates() {
     let manifest = watane_dev::allowlist::MANIFEST;
     assert!(manifest.contains("features = [\"async-spawn\"]"));
     assert!(manifest.contains("futures = \"=0.3.31\""));
+}
+
+#[test]
+fn regress_s446_p1_4_check_accepts_futures_dependency() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("future-mod");
+    watane_dev::template::new_mod(&dir, "future-mod").unwrap();
+    let manifest = dir.join("logic/Cargo.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace("[workspace]", "futures = \"=0.3.31\"\n\n[workspace]"),
+    )
+    .unwrap();
+    let result = watane_dev::check::check(&dir);
+    assert!(result.is_ok(), "{result:?}");
 }

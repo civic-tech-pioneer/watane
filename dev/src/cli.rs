@@ -865,9 +865,13 @@ fn run_in_dir(
         }
         Command::Add { provider, .. } => deps::add_local(&dir, provider.as_deref().expect("clap requires a provider"))
             .and_then(|report| serde_json::to_value(report).map_err(|e| vec![Problem::internal(e)]))
-            .inspect(|_| {
+            .inspect(|report| {
                 outcome.dir = dir.canonicalize().ok();
-                outcome.next = Some(format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir))));
+                outcome.next = Some(if report.get("wit_dir").is_none() {
+                    format!("This local 0.1.0 provider is previewed beside the mod and cannot be called from it; run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
+                } else {
+                    format!("Copy the lines that the mod needs from result.imports and result.subscriptions into the world in wit/world.wit (result.subscriptions holds `export` lines: they are how the mod answers the provider's events and collects; each line is a grant that the participant approves), then run: watane-dev test --json --dir {}", quote(outcome.dir.as_deref().unwrap_or(&dir)))
+                });
             }),
         Command::Serve { stop, script, followed_keys_fixture, followed_read_fixture, env_fixture, profile_manager_answer, profile_access_answer, profile_change_answer, .. } => dir
             .canonicalize()
@@ -1277,6 +1281,10 @@ fn test_with(dir: &Path, args: &str) -> Outcome {
             let env = Env::from_process().map_err(|e| vec![e])?;
             let toolchain =
                 toolchain::find_for(&env, builder::guest_target(&dir)).map_err(|e| vec![e])?;
+            // Unit tests always compile for p2, even when the release guest uses p3.
+            toolchain
+                .check_named_target("wasm32-wasip2")
+                .map_err(|e| vec![e])?;
             let vendor = allowlist::vendor_dir().map_err(|e| vec![e])?;
             let allow = Allowlist::embedded();
             let ctx = BuildCtx {

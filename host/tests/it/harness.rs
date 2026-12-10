@@ -52,6 +52,23 @@ fn s446_harness_uses_finite_async_import_fakes() {
 }
 
 #[test]
+fn regress_s446_f1_6_fake_byte_stream() {
+    let fakes = serde_json::from_value(json!({
+        "mods:async-provider/api": {"words": {"stream": ["part"]}}
+    }))
+    .unwrap();
+    let harness = Harness::open(&fixture("async-page"), fakes).unwrap();
+    assert_eq!(
+        harness.call("api.read-words", json!({})).unwrap().value,
+        json!({"stream": ["part"]})
+    );
+    assert_eq!(
+        harness.call("api.count-words", json!({})).unwrap().value,
+        json!(4)
+    );
+}
+
+#[test]
 fn ac1_counter_returns_values_and_exact_events_for_each_call() {
     let harness = Harness::open(&fixture("counter"), Fakes::new()).unwrap();
     assert_eq!(

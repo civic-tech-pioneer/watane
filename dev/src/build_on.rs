@@ -212,26 +212,7 @@ pub fn fetch_providers(
             let Some(publisher) = publisher else {
                 continue;
             };
-            let wit = dir.join("wit/deps").join(slug.as_str());
-            let release = if wit.is_dir() {
-                provider_release(dir, slug, publisher).map_err(|e| vec![e])?
-            } else {
-                // A 0.1 release may be installed beside a 0.2 async mod
-                // without copying its WIT into the guest's resolver. The
-                // record was written by add_release from the fetched package.
-                records
-                    .get(slug.as_str())
-                    .filter(|record| {
-                        record.release.publisher == *publisher && record.release.slug == *slug
-                    })
-                    .map(|record| record.release.clone())
-                    .ok_or_else(|| {
-                        vec![Problem::new(
-                            Code::ModInvalid,
-                            format!("no release record for sidecar mods:{slug}"),
-                        )]
-                    })?
-            };
+            let release = provider_release(dir, slug, publisher).map_err(|e| vec![e])?;
             if !seen.insert(release.clone()) {
                 continue;
             }

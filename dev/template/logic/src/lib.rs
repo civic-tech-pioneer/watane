@@ -13,7 +13,7 @@ impl Guest for Mod {
         count
     }
 
-    fn get() -> u32 {
+    async fn get() -> u32 {
         decode(state::get("count").expect("state get").as_deref())
     }
 }

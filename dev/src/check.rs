@@ -379,12 +379,7 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
         }
     }
     let host_wit = dir.join("wit/deps/watane-host/host.wit");
-    let world = read_regular(&dir.join("wit/world.wit")).unwrap_or_default();
-    let expected_wit = if world.contains("watane:host/state@0.2.0") {
-        include_str!("../../host/wit/v0.2.0/host.wit")
-    } else {
-        watane_host::HOST_WIT
-    };
+    let expected_wit = crate::builder::host_wit(dir);
     if fs::read(&host_wit).ok().as_deref() != Some(expected_wit.as_bytes()) {
         fs::create_dir_all(host_wit.parent().expect("the host WIT path has a parent"))
             .map_err(|e| vec![Problem::internal(e)])?;
@@ -668,7 +663,7 @@ pub fn check_manifest(text: &str, allow: &Allowlist) -> Vec<Problem> {
 }
 
 /// Reads a regular file, never a link or a pipe (checked before opening and on the handle).
-fn read_regular(path: &Path) -> Option<String> {
+pub(crate) fn read_regular(path: &Path) -> Option<String> {
     use std::io::Read;
     if !fs::symlink_metadata(path).ok()?.is_file() {
         return None;
@@ -1396,14 +1391,6 @@ mod tests {
         let b = t.path().join("b");
         crate::template::new_mod(&a, "a").unwrap();
         crate::template::new_mod(&b, "b").unwrap();
-        for dir in [&a, &b] {
-            let world = fs::read_to_string(dir.join("wit/world.wit")).unwrap();
-            fs::write(
-                dir.join("wit/world.wit"),
-                world.replace("  get: func() -> u32;\n", ""),
-            )
-            .unwrap();
-        }
         crate::deps::add_local(&b, &a).unwrap();
         let world = fs::read_to_string(b.join("wit/world.wit")).unwrap();
         fs::write(

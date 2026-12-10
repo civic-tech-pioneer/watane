@@ -29,13 +29,12 @@ Edit wit/world.wit, then logic/src/lib.rs, then ui/. Run `watane-dev test --json
 Keep `package mods:{{slug}}@<version>;`; the package version is the mod version.
 If an interface of the mod is named like the slug, rename the world (`world {{slug}}-mod`), then change `world: "{{slug}}"` in the `generate!` of logic/src/lib.rs to the new name.
 Import only what the mod calls: each import asks for a grant that the participant approves.
-An answer that comes later uses `async func`, `future<T>` or `stream<T>` in WIT. The `export` lines that `add` reports
-(result.subscriptions) are how the mod answers a provider's events and collects.
+An answer that comes later uses `async func`, `future<T>` or `stream<T>` in WIT. On the A3 async host, event and collect outlets are unavailable.
 WIT names use kebab-case; a keyword used as a name needs `%`.
 
 ## The logic part
 
-Implement `exports::mods::{{crate}}::<iface>::Guest` and use `export!(Mod)`. An async WIT call is `async fn` in `Guest`; `wit-bindgen` with `async-spawn` gives `spawn_local` for work after a return. A future or stream handle belongs to the component model; never number or guess one.
+Implement `exports::mods::{{crate}}::<iface>::Guest` and use `export!(Mod)`. An async WIT call is `async fn` in `Guest`; `wit-bindgen` with `async-spawn` gives `spawn_local` for work after a return, only when called from an async export. A future or stream handle belongs to the component model; never number or guess one.
 WIT kebab-case becomes Rust snake_case. Types live in their interface's
 module. Read the host interface comments in wit/deps/watane-host/host.wit.
 A panic fails the call and undoes its writes. There are no files or sockets.
@@ -117,7 +116,7 @@ file, 1-based step, call, expected and got. `fails: true` expects any call
 error; `fails: "text"` matches part of "<code>: <message>". Omitted args
 defaults to {}. An emits list must match exactly, including order.
 `fakes` maps `mods:<slug>/<iface>` without version → function → JSON answer; a call with no fake fails "no fake".
-An async export uses the same step. A future is `{"future": value}` and a stream is `{"stream": [items]}`; the test waits and reads to the end. Fake a future or stream in the same form. A `wasi:http/client` fake can return `{"status":200,"headers":[],"body":["part one","part two"],"then":{"err":"failed"}}`; a missing `send` fake fails.
+An async export uses the same step. A future is `{"future": value}` and a stream is `{"stream": [items]}`; the test waits and reads to the end. Fake a future or stream in the same form. On A3, future payloads are `list<u8>` and stream payloads are `u8` or `list<u8>`; stream fakes use text or `{"hex":"..."}` chunks. `wasi:http/client` fakes wait for the A4 host import.
 A `deliver` step invokes a subscription as `<provider iface>.<fn>`, with `args` by parameter name. Use the function names declared in the provider's WIT interface. A misspelled name cannot deliver an event.
 
 ```json

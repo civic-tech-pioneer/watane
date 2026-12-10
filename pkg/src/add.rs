@@ -217,6 +217,13 @@ pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String> {
 }
 
 /// Copy a linked provider's WIT, or record an async preview sidecar without linking it.
+pub fn is_local_preview_sidecar(consumer: &Mod, provider: &Mod) -> bool {
+    provider.version().to_string() == "0.1.0"
+        && !provider.component_contract().async_model
+        && consumer.component_contract().async_model
+        && !consumer.component_contract().nested_calls
+}
+
 pub fn add_provider(
     dir: &Path,
     provider: &Mod,
@@ -232,11 +239,8 @@ pub fn add_provider(
     // An async preview may install a legacy provider beside the consumer. Its
     // WIT must not enter the consumer's resolver: wit-bindgen cannot generate
     // one guest with both versions of watane:host in its dependency graph.
-    let sidecar = Mod::read(dir).is_ok_and(|consumer| {
-        !provider.component_contract().async_model
-            && consumer.component_contract().async_model
-            && !consumer.component_contract().nested_calls
-    });
+    let sidecar = publisher.is_none()
+        && Mod::read(dir).is_ok_and(|consumer| is_local_preview_sidecar(&consumer, provider));
     if !sidecar && let Some(handle) = directory(source_root, "wit/deps")? {
         for open::Entry { name, stat, .. } in
             open::entries(&handle).map_err(|e| listing(source_root, "wit/deps", e))?

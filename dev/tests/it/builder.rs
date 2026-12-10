@@ -35,6 +35,7 @@ impl Fixture {
         fs::create_dir_all(path.join("bin")).unwrap();
         if target {
             fs::create_dir_all(path.join("lib/rustlib/wasm32-wasip3/lib")).unwrap();
+            fs::create_dir_all(path.join("lib/rustlib/wasm32-wasip2/lib")).unwrap();
         }
         executable(
             &path.join("bin/cargo"),
@@ -96,6 +97,21 @@ fn ac4_serve_rejects_before_cargo() {
         assert_eq!(v["errors"][0]["code"], code, "{v}");
         assert!(!f.temp.path().join("cargo-ran").exists());
     }
+}
+
+#[test]
+fn regress_s446_p1_3_unit_target_is_checked_before_cargo() {
+    let f = Fixture::new();
+    let toolchain = f.fake_toolchain(true);
+    fs::remove_dir_all(toolchain.join("lib/rustlib/wasm32-wasip2")).unwrap();
+    let (status, report) = output(f.command().env("WATANE_DEV_TOOLCHAIN", &toolchain));
+    assert_eq!(status, 3, "{report}");
+    assert_eq!(report["errors"][0]["code"], "env.no_wasm_target");
+    assert_eq!(
+        report["errors"][0]["fix"],
+        "rustup target add wasm32-wasip2"
+    );
+    assert!(!f.temp.path().join("cargo-ran").exists());
 }
 
 #[test]

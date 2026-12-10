@@ -846,11 +846,10 @@ dev removes the new folder.
 
 For 0.2.0 the file `wit/deps/watane-host/host.wit` holds `watane:host@0.2.0`
 (`spec/design/S434.md` 1.3; host 6.4 and 19 own the signatures), and the world and
-the logic part of the template use it, with one async export (4.1, "The 0.2.0
+the logic part of the template use it, with async exports (4.1, "The 0.2.0
 template").
 
-> 0.2.0: built in A5; until then `watane_host::HOST_WIT` holds
-> `watane:host@0.1.0` and the template is the one of 4.1 below.
+`watane_host::ASYNC_HOST_WIT` holds the 0.2.0 WIT; the template below uses it.
 
 ### 4.1 Contents
 
@@ -992,7 +991,7 @@ interface api {
   /// show the form: an answer that may come later is an `async func` (4.2).
   add: async func() -> u32;
   /// Returns the count.
-  get: func() -> u32;
+  get: async func() -> u32;
 }
 
 world {{slug}} {
@@ -1003,8 +1002,7 @@ world {{slug}} {
 `logic/Cargo.toml.tmpl` has `wit-bindgen = { version = "0.63", features =
 ["async-spawn"] }` (6.2) and `serde_json = "1"`. In `logic/src/lib.rs` the
 `Guest` trait has `async fn add() -> u32`, which reads, increments and writes
-as the sync body does today, and `fn get() ->
-u32` stays sync. A call's writes commit when it returns; work after the
+as the sync body does today, and `async fn get() -> u32`. A call's writes commit when it returns; work after the
 return commits only with `state.commit` (`spec/design/S434.md` 1.3, 2.3).
 `tests/counter.json` has the same calls and return assertions, without the
 old event assertion: a `call` of an async export needs nothing more in the
@@ -1032,8 +1030,7 @@ a mod never numbers or guesses one; in section 5, the allowlist of 6.2 with
 its features; in section 9, the contract steps of 8.1 for async functions,
 futures and streams.
 
-> 0.2.0: built in A5; until then `watane-dev new` writes the template
-> above, with a sync `add`, and `wit/deps` carries `watane:host@0.1.0`.
+`watane-dev new` writes this async 0.2.0 template.
 
 `template/ui/index.html`: about 15 lines; `<meta charset>`, a viewport
 meta, a title `{{title}}`, a count, an "Add" button, an element with
@@ -1174,8 +1171,7 @@ other payload type in a linked interface or a page-callable function at
 is fine. A resource that the mod defines never crosses a link. The
 template's `AGENTS.md` says all this in two or three lines (4.1).
 
-> 0.2.0: built in A5 for the template and its guide; pkg builds its refusal
-> (pkg 4.7). Until then there are no async functions in a template mod.
+The async template and its guide follow the pkg 4.7 payload rule.
 
 `tests/it/drift.rs` parses both token blocks and checks each text pair at
 4.5:1 and each control edge at 3:1, and the secondary text on a glass card
@@ -1293,8 +1289,8 @@ What stays on `wasm32-wasip2`: the build of a mod whose world imports
 and no host import, and A1 built and ran an async guest on `wasm32-wasip2`).
 So `doctor` keeps its `wasm32_wasip2` field (2.4) and gains `wasm32_wasip3`.
 
-> 0.2.0: built in A5; until then dev builds every mod for `wasm32-wasip2`
-> and checks only that target.
+The release build of a 0.2.0 host guest uses `wasm32-wasip3`; unit tests
+still use `wasm32-wasip2`.
 
 ### 6.2 Allowlist
 
@@ -1325,9 +1321,8 @@ The allowlist is the closed set of crates that a logic part may use.
     no build script of its own, built only on crates already listed.
   The mod's own `Cargo.toml` names the same features (5.2 allows `features`);
   a feature that needs a crate outside the lock fails as `build.resolve`.
-  > 0.2.0: `wit-bindgen` `async-spawn` and `futures` are built in A5,
-  > `watane-durable` in A6; until then the manifest holds only the four
-  > crates above.
+  `wit-bindgen` with `async-spawn` and `futures` are in the allowlist;
+  `watane-durable` waits for A6.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
 - Both files enter the binary with `include_str!` (`allowlist::MANIFEST`,
@@ -1565,7 +1560,7 @@ Each is one JSON object. Unknown fields are errors.
 
 | Field | Meaning |
 |---|---|
-| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). 0.2.0 (A5): the key may also be `wasi:http/client` (the `send` of `wasi:http@0.3`, to a granted host; D-AF4): fake `send` as `{"status": 200, "headers": [["content-type", "text/event-stream"]], "body": ["data: a\n\n", "data: b"], "then": {"err": "<error>"}}`. `body` is the response body in parts, one string or `{"hex": ...}` for each read of the mod, in order; `then` is optional and, when present, the read after the last part fails with that error (a failed read), where the body would otherwise end. A `send` with no fake fails with `no fake`. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
+| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). The `wasi:http/client` fake waits for the A4 host import. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
 | `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
@@ -1589,8 +1584,7 @@ or list), as the page adapter finds them (`spec/design/S434.md` 1.4):
   would.
 - A `future<T>` in a result is written `{"future": <value>}`. The runner
   awaits the future, and the step passes when its resolved value equals
-  `<value>`. A `future<result<_, e>>` is `{"future": {"ok": null}}` or
-  `{"future": {"err": "<e>"}}`.
+  `<value>`. On A3, cross-boundary future payloads are `list<u8>`.
 - A `stream<T>` in a result is written `{"stream": [<item>, ...]}`. The runner
   reads it to its end, and the step passes when the items, in order, equal the
   array. A stream of `u8` is read as chunks: an item is a string, or
@@ -1603,7 +1597,7 @@ A step that holds a future or stream in a result is not complete until
 every one of them has resolved or ended; a failure of one is the failure of
 the step, with the step's `fails` form. A fake that returns a future or
 stream is written the same way and is finite, so every handle of a test
-ends (a body that arrives in parts: `wasi:http/client`, 15.5 and 18.4).
+ends. The `wasi:http/client` fake waits for the A4 host import.
 A contract step sees only the payloads that pkg 4.7 allows in a page-callable
 function. The `{"future": v}` and `{"stream": [...]}` forms here are the
 contract-test file's own, not the page wire (host `TECHNICAL.md` 6.9, which
@@ -1614,6 +1608,11 @@ encoding, and their text wins.
 > 0.2.0: A5 runs async exports and finite future and stream fakes through the
 > host Harness (host `TECHNICAL.md` 2.6). The `wasi:http/client` fake body and
 > failed-read case wait for the A4 host import.
+
+Known limits: Harness reads a mod's own future or stream without a bound if
+the mod never resolves or closes it; dev's runner deadline covers a test run.
+The `wasi:http/client` fake with a body in parts and a failed subsequent read
+waits for A4. These limits keep #587 open.
 
 Two values are equal when `json_eq` holds: the same type and members, object members in
 any order, numbers by value (`1` equals `1.0`).
@@ -2949,16 +2948,15 @@ headers (app 8.3); `/api/publish` adds `providers` (app 8.1).
   (W5; F-MAKE-4). It offers fake Claude Code and, in development builds,
   scripted OpenAI (18.4; host 19.9).
 
-**host** (0.2.0; host 6.6 and 2.6): `HOST_WIT` holds `watane:host@0.2.0`; the
+**host** (0.2.0; host 6.6 and 2.6): `ASYNC_HOST_WIT` holds `watane:host@0.2.0`; the
 Harness runs an async export to its return, reads each future and stream of
-the result to its end into the forms of 8.1, and fakes `wasi:http/client` (a
-body in parts, a failed read) and any function that returns a future or
-stream. **pkg** (0.2.0; pkg 4.7): `Mod::read` accepts `watane:host@0.2.0`,
+the result to its end into the forms of 8.1, and fakes finite byte-list
+futures and byte or byte-list streams. The `wasi:http/client` fake waits for A4.
+**pkg** (0.2.0; pkg 4.7): `Mod::read` accepts `watane:host@0.2.0`,
 and refuses a payload type that `spec/TECHNICAL.md` 4 does not allow in a linked interface or a
 page-callable function as `invalid_mod`. dev only reports it.
 
-> 0.2.0: built in A3 to A5; until then the 0.1.0 items above are the ones that
-> the code gives.
+The 0.2.0 host and guest path is built in A3 to A5.
 
 **install** (step 11): the distribution of `watane-dev` must pack `fake-claude` and `scripted-responses` beside `watane-dev` (9.1 finds `fake-claude` there), built with `--features fake-claude` (1.1). This is a need of `install/`, which dev does not edit: question 14.
 

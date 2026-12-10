@@ -373,6 +373,15 @@ mod tests {
     }
 
     #[test]
+    fn regress_s446_f1_5_guide_names_available_async_fakes() {
+        let guide = include_str!("../template/AGENTS.md");
+        assert!(guide.contains("future payloads are `list<u8>`"));
+        assert!(guide.contains("stream payloads are `u8` or `list<u8>`"));
+        assert!(guide.contains("`wasi:http/client` fakes wait for the A4 host import"));
+        assert!(!guide.contains("a missing `send` fake fails"));
+    }
+
+    #[test]
     fn render_all_placeholders() {
         let slug = "a-b-c".parse().unwrap();
         assert_eq!(

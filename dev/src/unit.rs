@@ -225,11 +225,18 @@ fn run(
         };
         let mut imported = linker.instance(interface)?;
         for (name, item) in instance.exports(engine) {
-            if let ComponentItem::ComponentFunc(_) = item.ty {
+            if let ComponentItem::ComponentFunc(func) = item.ty {
                 let message = format!("unknown import: {interface}#{name}");
-                imported.func_new(name, move |_, _, _, _| {
-                    Err(wasmtime::Error::msg(message.clone()))
-                })?;
+                if func.async_() {
+                    imported.func_new_concurrent(name, move |_, _, _, _| {
+                        let message = message.clone();
+                        Box::pin(async move { Err(wasmtime::Error::msg(message)) })
+                    })?;
+                } else {
+                    imported.func_new(name, move |_, _, _, _| {
+                        Err(wasmtime::Error::msg(message.clone()))
+                    })?;
+                }
             }
         }
     }
@@ -533,5 +540,23 @@ mod tests {
                 .message
                 .contains("unknown import: mods:counter/api@0.1.0#ping")
         );
+    }
+
+    #[test]
+    fn regress_s446_f1_1_unit_stubs_async_imports() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        config.wasm_component_model_async(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(&engine, r#"
+            (component
+                (import "mods:prov/api@0.1.0" (instance $api (export "add" (func async (result u32)))))
+                (core module $m (func (export "run") (result i32) i32.const 0))
+                (core instance $i (instantiate $m))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))
+        "#).unwrap();
+        let report = run(&engine, &component, &"cons".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 0, "{:?}", report.problems());
     }
 }
