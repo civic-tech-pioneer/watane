@@ -182,6 +182,48 @@ fn top_level_pipe(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     }
 }
 
+fn owned_link_session(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    let def = &resolve.types[id];
+    match &def.kind {
+        TypeDefKind::Type(inner) => owned_link_session(resolve, *inner, depth + 1),
+        TypeDefKind::Handle(Handle::Own(target)) => {
+            owned_link_session(resolve, Type::Id(*target), depth + 1)
+        }
+        TypeDefKind::Resource => {
+            def.name.as_deref() == Some("session")
+                && matches!(def.owner, TypeOwner::Interface(interface)
+                    if resolve.id_of(interface).as_deref()
+                        == Some("watane:host/claude-session@0.2.0"))
+        }
+        _ => false,
+    }
+}
+
+fn linked_session_result(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => linked_session_result(resolve, *inner, depth + 1),
+        TypeDefKind::Result(result) => {
+            result
+                .ok
+                .is_some_and(|ok| owned_link_session(resolve, ok, 0))
+                && result.err.is_none_or(|err| {
+                    let mut shape = SignatureShape::default();
+                    scan_signature(resolve, err, &mut shape, &mut Vec::new());
+                    !shape.host_resource
+                })
+        }
+        _ => false,
+    }
+}
+
 fn scan_signature(
     resolve: &Resolve,
     ty: Type,
@@ -334,6 +376,23 @@ fn validate_mod_interface(
                 rule,
                 "wit/world.wit",
                 format!("{label}: a mod-defined resource never crosses a link"),
+            );
+        } else if shape.host_resource
+            && (function.params.iter().any(|param| {
+                let mut param_shape = SignatureShape::default();
+                scan_signature(resolve, param.ty, &mut param_shape, &mut Vec::new());
+                param_shape.host_resource
+            }) || !function
+                .result
+                .is_some_and(|result| linked_session_result(resolve, result, 0)))
+        {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!(
+                    "{label}: host resource may cross a link only as a provider result<session,E>"
+                ),
             );
         } else if shape.bad_pipe_payload {
             violation(

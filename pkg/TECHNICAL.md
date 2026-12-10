@@ -454,10 +454,16 @@ or `export` by direction. The message is `<interface>.<function>: a toolset neve
 A function of an interface that a page may call, with a future or stream parameter, is not page-callable (host 6.9). A future or stream that stays inside the mod's own
 code is not in its world and is not checked.
 A resource that the mod itself defines, in a function of a linked interface or a page-callable
-function, is refused as today. A resource of `watane:host` is admitted in an own export, including
-its result: the same export may be called through a link by another mod. The host excludes any
-function whose arguments or result hold a resource from the page and tool callable lists
-(host 6.9). At run time it checks the resource owner and hand-off rule (host 19.1).
+function, is refused as today. A host resource may cross a mod link only as the owned `session`
+in the Ok arm of a provider export's top-level `result<session,E>` and the matching consumer
+import. Type aliases of that session, including a re-export through `claude-code`, keep the
+defining `claude-session` type. Any host resource in a parameter, an Err arm, or a wrapper such
+as `option`, `list`, tuple or record is refused at `Mod::read` under rule `import` or `export`,
+with `<interface>.<function>: host resource may cross a link only as a provider result<session,E>`.
+`toolset` and mod-defined resource refusals above still apply first. The host uses the same
+shape at its link check and excludes functions whose arguments or result hold a resource from
+page and tool callable lists (host 6.9). At run time it checks the session owner and hand-off
+rule (host 19.1).
 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly

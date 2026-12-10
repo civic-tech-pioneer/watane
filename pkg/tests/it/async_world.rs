@@ -11,8 +11,9 @@ interface timer-sink { fired: async func(id: string); }
 interface agent-tools { resource toolset; }
 interface claude-session { resource session; }
 interface claude-types { type id = u32; }
-interface claude-code { start: async func() -> u32; }
+interface claude-code { use claude-session.{session}; start: async func() -> u32; }
 interface claude-code-shell { start: async func() -> u32; }
+interface identity-sign { own-public-key: func() -> string; }
 interface agent-access { ask: async func() -> stream<list<u8>>; }
 ";
 
@@ -412,7 +413,7 @@ world asyncmod { export api; }";
     );
 
     let main = "package mods:asyncmod@0.1.0;
-interface api { use watane:host/claude-session@0.2.0.{session}; give: func() -> session; }
+interface api { use watane:host/claude-session@0.2.0.{session}; give: func() -> result<session, string>; }
 world asyncmod { export api; }";
     let provider = read(main, true, None).unwrap();
     assert_eq!(provider.world().exports.len(), 1);
@@ -475,20 +476,118 @@ world agent { import watane:host/agent-access@0.2.0; export api; }";
 fn s448_session_alias_is_treated_as_a_host_resource() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { use watane:host/claude-session@0.2.0.{session};
-give: async func() -> session; }
+give: async func() -> result<session, string>; }
 world asyncmod { import watane:host/claude-session@0.2.0; export api; }";
     assert_eq!(read(main, true, None).unwrap().world().exports.len(), 1);
 
     let provider = "package mods:provider@0.1.0;
 interface api { use watane:host/claude-session@0.2.0.{session};
-give: async func() -> session; }
+give: async func() -> result<session, string>; }
 world provider { export api; }";
     let consumer = "package mods:asyncmod@0.1.0;
-interface local { use watane:host/claude-session@0.2.0.{session};
-accept: async func(s: session); }
+interface local { run: async func(); }
 world asyncmod { import mods:provider/api@0.1.0; export local; }";
     let mod_ = read(consumer, true, Some(provider)).unwrap();
     assert_eq!(mod_.world().calls.len(), 1);
+}
+
+#[test]
+fn s448_r1_linked_session_shapes_refuse_before_runtime() {
+    let provider = "package mods:provider@0.1.0;
+interface api { use watane:host/claude-session@0.2.0.{session};
+begin: async func() -> result<session, string>; }
+world provider { export api; }";
+    let cases = [
+        ("opt: async func() -> option<session>;", "api.opt"),
+        ("lst: async func() -> list<session>;", "api.lst"),
+        (
+            "record item { value: list<own<session>> } rec: async func() -> item;",
+            "api.rec",
+        ),
+        ("take: async func(s: session) -> u32;", "api.take"),
+        ("peek: async func(s: borrow<session>) -> u32;", "api.peek"),
+        (
+            "wrong: async func() -> result<string, session>;",
+            "api.wrong",
+        ),
+    ];
+    for (definition, label) in cases {
+        let main = format!(
+            "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}}; {definition} }}\nworld provider {{ export api; }}"
+        );
+        refused(
+            &main,
+            true,
+            None,
+            Rule::Export,
+            &format!(
+                "{label}: host resource may cross a link only as a provider result<session,E>"
+            ),
+        );
+    }
+    // The same declared call shape is checked on the importing side.
+    let consumer = "package mods:asyncmod@0.1.0;
+interface local { run: async func(); }
+world asyncmod { import mods:provider/api@0.1.0; export local; }";
+    assert_eq!(
+        read(consumer, true, Some(provider))
+            .unwrap()
+            .world()
+            .calls
+            .len(),
+        1
+    );
+    for (definition, label) in [
+        ("opt: async func() -> option<session>;", "api.opt"),
+        ("take: async func(s: session) -> u32;", "api.take"),
+    ] {
+        let provider = format!(
+            "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}}; {definition} }}\nworld provider {{ export api; }}"
+        );
+        refused(
+            consumer,
+            true,
+            Some(&provider),
+            Rule::Import,
+            &format!(
+                "{label}: host resource may cross a link only as a provider result<session,E>"
+            ),
+        );
+    }
+}
+
+#[test]
+fn s448_r1_identity_sign_v2_derives_only_its_grant() {
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import watane:host/identity-sign@0.2.0; export api; }";
+    assert_eq!(
+        read(main, true, None).unwrap().grants(),
+        vec![watane_pkg::Grant::IdentitySign]
+    );
+}
+
+#[test]
+fn s448_r1_reexported_session_alias_and_nested_toolset() {
+    let allowed = "package mods:provider@0.1.0;
+interface api { use watane:host/claude-code@0.2.0.{session};
+type local-session = session;
+begin: async func() -> result<local-session, string>; }
+world provider { export api; }";
+    assert_eq!(read(allowed, true, None).unwrap().world().exports.len(), 1);
+
+    let denied = "package mods:provider@0.1.0;
+interface api { use watane:host/agent-tools@0.2.0.{toolset};
+record item { values: list<own<toolset>> }
+give: async func() -> result<item, string>; }
+world provider { export api; }";
+    refused(
+        denied,
+        true,
+        None,
+        Rule::Export,
+        "api.give: a toolset never crosses a link",
+    );
 }
 
 #[test]
