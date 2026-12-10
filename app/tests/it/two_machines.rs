@@ -36,7 +36,7 @@ fn ac1_j3_two_machines() {
         let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
         let command = format!(
             "WATANE_DRIVER_SCREEN=hidden sh -c 'exec \"$1\" --home \"$2/$3\" --port 0' sh {} {}",
-            quote(env!("CARGO_BIN_EXE_watane-app")),
+            quote(&std::env::var("CARGO_BIN_EXE_watane-app").expect("Cargo app binary")),
             quote(work.path().to_str().unwrap())
         );
         (command, home, base)

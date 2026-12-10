@@ -1,0 +1,17 @@
+package mods:async-provider@0.1.0;
+
+interface api {
+  bytes-two: async func() -> stream<list<u8>>;
+  bytes-hold: async func() -> stream<list<u8>>;
+  future-hold: async func() -> future<list<u8>>;
+  cancelled-count: async func() -> u32;
+  probe-return-refusal: async func() -> u32;
+  probe-recover: async func() -> u32;
+  probe-flags: async func() -> u32;
+}
+
+world async-provider {
+  import watane:host/caller@0.2.0;
+  import watane:host/state@0.2.0;
+  export api;
+}

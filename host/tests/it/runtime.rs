@@ -109,6 +109,27 @@ fn install(home: &Path, limits: Limits, names: &[&str]) -> Arc<Host> {
     host
 }
 #[tokio::test]
+async fn s443_host_f_6_host_f_7_real_p3_instance_and_legacy_load() {
+    let home = tempfile::tempdir().unwrap();
+    let host = install(
+        home.path(),
+        Limits::default(),
+        &["async-provider", "async-page", "counter"],
+    );
+    assert_eq!(
+        call(&host, "async-page", "api.quick", json!(null))
+            .await
+            .unwrap(),
+        json!(42)
+    );
+    assert_eq!(
+        call(&host, "counter", "api.add", json!(null))
+            .await
+            .unwrap(),
+        json!(1)
+    );
+}
+#[tokio::test]
 // HOST-F-8 (part): checks that a successful call commits and a trapped call leaves the state as it was; not that each mod keeps private state, which a sibling checks.
 async fn ac3_success_commits_and_trap_rolls_back_host_f_8() {
     let home = tempfile::tempdir().unwrap();
@@ -723,16 +744,21 @@ fn ac5_s82_fixture_host_wit_copies_match_host_wit() {
         for entry in fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
             if path.is_dir() {
-                if path.file_name().unwrap() != "target" {
+                // This one fixture deliberately changes state.put's error type
+                // to prove host load rejects a noncanonical refusal ABI.
+                if path.file_name().unwrap() != "target"
+                    && path.file_name().unwrap() != "async-bad-refusal"
+                {
                     count += check(&path);
                 }
             } else if path.file_name().unwrap() == "host.wit" {
-                assert_eq!(
-                    fs::read_to_string(&path).unwrap(),
-                    watane_host::HOST_WIT,
-                    "{}",
-                    path.display()
-                );
+                let contents = fs::read_to_string(&path).unwrap();
+                let expected = if contents.contains("package watane:host@0.2.0;") {
+                    include_str!("../../wit/v0.2.0/host.wit")
+                } else {
+                    watane_host::HOST_WIT
+                };
+                assert_eq!(contents, expected, "{}", path.display());
                 count += 1;
             }
         }

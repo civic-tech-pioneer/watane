@@ -169,7 +169,8 @@ impl App {
     }
 
     fn spawn(home: &Path, env: &[(&str, &str)], screen: &str, port: u16) -> App {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_watane-app"));
+        let mut command =
+            Command::new(std::env::var("CARGO_BIN_EXE_watane-app").expect("Cargo app binary"));
         command
             .args([
                 "--home",

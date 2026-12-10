@@ -1135,6 +1135,15 @@ impl Catalog {
             }
         }
         let missing = bind(&mut next, &worlds, &seen, harness, preview, true)?;
+        let mut available = self.components.clone();
+        for Prepared(_, installed, _, component) in &prepared {
+            if let Some(component) = component {
+                available.insert(installed.local.clone(), std::sync::Arc::clone(component));
+            } else {
+                available.remove(&installed.local);
+            }
+        }
+        check_async_provider_links(&mut next, &available, false)?;
         let order = provider_order(&next, &worlds)?;
         next.sort_by_key(|m| {
             order
@@ -1502,6 +1511,7 @@ impl Catalog {
             preview,
             false,
         )?;
+        check_async_provider_links(&mut self.mods, &self.components, true)?;
         provider_order(&self.mods, &worlds)?;
         Ok(())
     }
@@ -1653,6 +1663,53 @@ fn fits(
         } if p == provider => world.events.iter().any(|i| interface.satisfied_by(i)),
         _ => true,
     })
+}
+
+/// A caller's WIT copy cannot certify the installed provider's export ABI.
+/// Check the actual compiled provider before a selected Call link is committed.
+fn check_async_provider_links(
+    mods: &mut [InstalledMod],
+    components: &BTreeMap<LocalName, std::sync::Arc<crate::runtime::Compiled>>,
+    unbind_incompatible: bool,
+) -> Result<(), HostError> {
+    for consumer in mods {
+        let Some(caller) = components
+            .get(&consumer.local)
+            .filter(|component| component.async_model())
+        else {
+            continue;
+        };
+        for link in &mut consumer.links {
+            if !matches!(&link.kind, LinkKind::Call) {
+                continue;
+            }
+            let (Some(provider_local), Some(provider_interface)) =
+                (&link.provider, &link.provider_interface)
+            else {
+                continue;
+            };
+            let Some(provider) = components.get(provider_local) else {
+                continue;
+            };
+            let error = caller.incompatible_call_export(
+                &link.interface.to_string(),
+                provider,
+                &provider_interface.to_string(),
+            );
+            if let Some(error) = error {
+                if unbind_incompatible {
+                    link.provider = None;
+                    link.provider_interface = None;
+                    continue;
+                }
+                return Err(HostError::Refused(format!(
+                    "linked async caller {} has {error} from {provider_local}",
+                    consumer.local
+                )));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn bind(
