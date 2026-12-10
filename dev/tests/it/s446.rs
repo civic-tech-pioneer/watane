@@ -62,6 +62,63 @@ fn dev_f_21_s446_contract_fakes_async_future_and_chunked_stream() {
 }
 
 #[test]
+#[ignore = "slow: builds a consumer with a real async provider import"]
+fn regress_s446_f2_1_test_runs_lowered_async_provider_import() {
+    let temp = tempfile::tempdir().unwrap();
+    let cache = crate::support::cache();
+    let run = |cwd: &std::path::Path, args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
+            .current_dir(cwd)
+            .env("WATANE_DEV_CACHE", cache)
+            .args(args)
+            .output()
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(output.status.success(), "{result}");
+        result
+    };
+    run(temp.path(), &["new", "provider", "--json"]);
+    run(temp.path(), &["new", "consumer", "--json"]);
+    let consumer = temp.path().join("consumer");
+    let added = run(&consumer, &["add", "../provider", "--json"]);
+    assert_eq!(
+        added["result"]["wit_dir"],
+        json!("wit/deps/provider"),
+        "{added}"
+    );
+    assert!(consumer.join("wit/deps/provider/world.wit").is_file());
+    let world = consumer.join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "  export api;",
+            "  import mods:provider/api@0.1.0;\n  export api;",
+        ),
+    )
+    .unwrap();
+    let logic = consumer.join("logic/src/lib.rs");
+    fs::write(
+        &logic,
+        fs::read_to_string(&logic).unwrap().replace(
+            "    async fn get() -> u32 {",
+            "    async fn get() -> u32 {\n        let _ = mods::provider::api::get().await;",
+        ),
+    )
+    .unwrap();
+    fs::write(
+        consumer.join("tests/counter.json"),
+        json!({
+            "fakes": {"mods:provider/api": {"get": 0}},
+            "steps": [{"call": "api.get", "returns": 0}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let result = run(&consumer, &["test", "--json"]);
+    assert_eq!(result["result"]["unit"]["failed"], json!(0), "{result}");
+}
+
+#[test]
 #[cfg(unix)]
 #[ignore = "slow: builds and serves an async 0.2 mod beside a 0.1 provider"]
 fn dev_f_25_s446_paired_preview_reports_both_pages() {
@@ -169,6 +226,24 @@ fn regress_s446_f1_3_comment_does_not_select_async_host() {
     assert_eq!(
         fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
         watane_host::HOST_WIT
+    );
+}
+
+#[test]
+fn regress_s446_p2_1_use_selects_async_host_wit() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("c");
+    watane_dev::template::new_mod(&dir, "c").unwrap();
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap().replace(
+        "import watane:host/state@0.2.0;",
+        "use watane:host/refusal@0.2.0.{code};",
+    );
+    fs::write(&world, text).unwrap();
+    let _ = watane_dev::check::check(&dir);
+    assert_eq!(
+        fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
+        watane_host::ASYNC_HOST_WIT
     );
 }
 

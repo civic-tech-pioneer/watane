@@ -60,8 +60,8 @@ fn is_hex64(text: &str) -> bool {
 }
 
 /// SHA-256 of the host WIT that this `watane-dev` stages against, as lowercase hex.
-pub(crate) fn host_wit_sha256() -> String {
-    Sha256::digest(watane_host::HOST_WIT.as_bytes())
+pub(crate) fn host_wit_sha256(dir: &Path) -> String {
+    Sha256::digest(crate::builder::host_wit(dir).as_bytes())
         .iter()
         .map(|b| format!("{b:02x}"))
         .collect()
@@ -202,7 +202,7 @@ const OTHER_SETUP: &str = "No watane @V@ release archive exists for @PLATFORM@: 
 /// `retry` is the command and arguments that the setup block ends with.
 pub(crate) fn platform(dir: &Path, lock: &Lock, retry: &str) -> Result<(), Problem> {
     let version = env!("CARGO_PKG_VERSION");
-    let digest = host_wit_sha256();
+    let digest = host_wit_sha256(dir);
     if lock.watane.version == version && lock.watane.host_wit_sha256 == digest {
         return Ok(());
     }
@@ -472,7 +472,7 @@ pub(crate) fn prepare(
     retry: &str,
 ) -> Result<Prepared, Problem> {
     platform(dir, lock, retry)?;
-    keep_host_wit(env)?;
+    keep_host_wit(env, dir)?;
     if offline {
         let packages = env.release_inputs().join("dist/packages");
         for record in &lock.providers {
@@ -545,15 +545,16 @@ pub(crate) fn prepare(
 }
 /// Keeps the host WIT that this dev stages at `<cache>/host-wit/<sha256>.wit` (temp file and
 /// rename), so a later update can show a declaration diff against it (10.3.1).
-fn keep_host_wit(env: &Env) -> Result<(), Problem> {
+fn keep_host_wit(env: &Env, dir: &Path) -> Result<(), Problem> {
+    let wit = crate::builder::host_wit(dir);
     let folder = env.cache.join("host-wit");
     fs::create_dir_all(&folder).map_err(Problem::internal)?;
-    let path = folder.join(format!("{}.wit", host_wit_sha256()));
-    if fs::read(&path).is_ok_and(|b| b == watane_host::HOST_WIT.as_bytes()) {
+    let path = folder.join(format!("{}.wit", host_wit_sha256(dir)));
+    if fs::read(&path).is_ok_and(|b| b == wit.as_bytes()) {
         return Ok(());
     }
     let temp = folder.join(format!(".{}.tmp", std::process::id()));
-    fs::write(&temp, watane_host::HOST_WIT).map_err(Problem::internal)?;
+    fs::write(&temp, wit).map_err(Problem::internal)?;
     fs::rename(&temp, &path).map_err(|e| {
         let _ = fs::remove_file(&temp);
         Problem::internal(e)
@@ -678,7 +679,7 @@ pub(crate) fn update_watane(
         ));
     }
     let env = Env::from_process()?;
-    let digest = host_wit_sha256();
+    let digest = host_wit_sha256(dir);
     let old = lock.watane.clone();
     let unchanged = old.version == running;
     if unchanged {
@@ -693,18 +694,21 @@ pub(crate) fn update_watane(
     .ok()
     .filter(|bytes| format!("{:x}", Sha256::digest(bytes)) == old.host_wit_sha256)
     .and_then(|bytes| String::from_utf8(bytes).ok());
-    keep_host_wit(&env)?;
+    keep_host_wit(&env, dir)?;
     let new = Platform {
         version: running.to_string(),
         host_wit_sha256: digest,
     };
     let (declarations, listed) = match (&old_text, unchanged) {
         (_, true) => (None, None),
-        (Some(text), false) => (Some(diff_declarations(text, watane_host::HOST_WIT)), None),
+        (Some(text), false) => (
+            Some(diff_declarations(text, crate::builder::host_wit(dir))),
+            None,
+        ),
         (None, false) => (
             None,
             Some(
-                declarations(watane_host::HOST_WIT)
+                declarations(crate::builder::host_wit(dir))
                     .into_keys()
                     .collect::<Vec<_>>(),
             ),

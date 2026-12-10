@@ -419,6 +419,8 @@ pub struct TokenInfo { pub id: TokenId, pub toolset: ToolsetName, pub handle: Ha
 
 ### 2.6 Harness (contract tests for `dev`)
 
+An async stream fake with an empty chunk is refused as `fake stream chunk must not be empty`; a finite stream may contain nonempty text or hex chunks.
+
 ```rust
 /// Interface without version ("mods:shelf/items") -> function -> JSON result.
 /// Step 9: a collect is faked under the mod's own outlet ("mods:menu/menu").

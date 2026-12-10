@@ -144,7 +144,7 @@ Version notes:
 - `wasmtime` and `wasmtime-wasi` are the versions of `watane-host` (51).
   The APIs used in section 7
   (`component::Linker::define_unknown_imports_as_traps`,
-  `wasmtime_wasi::p2::add_to_linker_sync`, `p2::pipe::MemoryOutputPipe`,
+  `wasmtime_wasi::p2::add_to_linker_async`, `p2::pipe::MemoryOutputPipe`,
   `WasiCtx::builder`, `Store::epoch_deadline_trap`, `StoreLimitsBuilder`)
   exist in 51.0.1; the unit runner enables component-model async so it can
   load tests generated from a 0.2.0 async world.
@@ -981,10 +981,13 @@ mod tests {
 **The 0.2.0 template** (A5). The files and the order of 4.1 stay. These
 parts change; nothing else does.
 
-`wit/world.wit` imports `watane:host/state@0.2.0` and exports `api` with one
-async function. The package line, `get` and the unit tests stay. The old
+`wit/world.wit` imports `watane:host/state@0.2.0` and exports `api` with two
+async functions. The package line, `get` and the unit tests stay. The old
 `changes` event outlet is omitted: S443's async world validation refuses
 event and collect outlets because they cannot return a refusal:
+
+Host version selection scans `import` and `use` lines in `wit/world.wit`;
+nested block comments are not parsed.
 ```wit
 interface api {
   /// Adds one to the count and returns the new count. It is async to
@@ -1493,7 +1496,7 @@ then runs contract tests (8). A mod with `logic.wasm` and no
      `WATANE_DEV_UNIT_SECONDS × 10` ticks, with `epoch_deadline_trap()`.
    - `Store` limiter: `StoreLimitsBuilder::new().memory_size(512 << 20)`
      with `trap_on_grow_failure(true)`; shared Wasm memories are disabled.
-   - `Linker`: `wasmtime_wasi::p2::add_to_linker_sync`, then register
+   - `Linker`: `wasmtime_wasi::p2::add_to_linker_async`, then register
      trapping functions for non-WASI imports, so a call to `watane:host`
      or to a provider traps instead of failing to link. In 48.0.11,
      `define_unknown_imports_as_traps(&component)` also stubs resource
@@ -1505,8 +1508,8 @@ then runs contract tests (8). A mod with `logic.wasm` and no
      stderr each a `MemoryOutputPipe::new(1 << 20)`, no environment, no
      preopened folder, no network (the default denies every address),
      empty stdin. TCP, UDP and IP name lookup are explicitly disabled.
-   - `p2::bindings::sync::Command::instantiate` then
-     `wasi_cli_run().call_run(&mut store)`.
+   - `p2::bindings::Command::instantiate_async` then
+     `wasi_cli_run().call_run(&mut store).await`.
 
 ### 7.2 Reading the output
 
@@ -1604,6 +1607,7 @@ contract-test file's own, not the page wire (host `TECHNICAL.md` 6.9, which
 writes `{"future": <id>}`). These forms are what dev needs from the Harness
 (14); host `TECHNICAL.md` 2.6 owns the Harness and its fakes, 6.9 the JSON
 encoding, and their text wins.
+For `future<list<u8>>`, `v` is an array of byte numbers; stream chunks accept text or `{"hex":"..."}`.
 
 > 0.2.0: A5 runs async exports and finite future and stream fakes through the
 > host Harness (host `TECHNICAL.md` 2.6). The `wasi:http/client` fake body and
@@ -2183,7 +2187,7 @@ final newline, through a temporary file and a rename.
 `prepare(dir, lock, env, offline)` runs these steps, and a failure of one stops the rest:
 
 1. The platform pin, before any helper call and with a warm cache too: `watane.version` against
-   `CARGO_PKG_VERSION`, then `host_wit_sha256` against the SHA-256 of `watane_host::HOST_WIT`. Either
+   `CARGO_PKG_VERSION`, then `host_wit_sha256` against the SHA-256 of the host WIT selected for the project's world. Either
    is `env.deps_platform` (2.2) with the setup block below for the required version, ending in
    the command that was run.
 2. Offline only: a locked package absent from `<cache>/release-inputs/dist/packages/<package id>` is

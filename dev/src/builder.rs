@@ -60,9 +60,9 @@ pub(crate) fn async_host_world(dir: &Path) -> bool {
             .collect::<Vec<_>>()
             .windows(2)
             .any(|pair| {
-                pair[0] == "import"
+                (pair[0] == "import" || pair[0] == "use")
                     && pair[1].starts_with("watane:host/")
-                    && pair[1].ends_with("@0.2.0")
+                    && (pair[1].ends_with("@0.2.0") || pair[1].contains("@0.2.0."))
             })
     })
 }

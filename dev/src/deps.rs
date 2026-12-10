@@ -268,9 +268,7 @@ pub fn add_local(dir: &Path, provider: &Path) -> Result<AddReport, Vec<Problem>>
     config.release_providers.remove(m.slug().as_str());
     let mut text = serde_json::to_string_pretty(&config).map_err(|e| vec![Problem::internal(e)])?;
     text.push('\n');
-    let sidecar =
-        Mod::read(&dir).is_ok_and(|consumer| watane_pkg::is_local_preview_sidecar(&consumer, &m));
-    watane_pkg::add_provider(&dir, &m, None).map_err(crate::check::mod_problems)?;
+    let sidecar = watane_pkg::add_provider(&dir, &m, None).map_err(crate::check::mod_problems)?;
     fs::write(dir.join(".watane-dev.json"), text).map_err(|e| vec![Problem::internal(e)])?;
     let imports = if sidecar {
         Vec::new()

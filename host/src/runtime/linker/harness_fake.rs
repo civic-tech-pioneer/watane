@@ -88,6 +88,9 @@ pub(super) fn decode(
                 .iter()
                 .map(chunk)
                 .collect::<Result<VecDeque<_>, _>>()?;
+            if parts.iter().any(Vec::is_empty) {
+                return Err(bad("fake stream chunk must not be empty"));
+            }
             if matches!(payload, Type::U8) {
                 let reader = StreamReader::new(&mut *store, ReadyByteStream(parts))
                     .map_err(CallError::internal)?;

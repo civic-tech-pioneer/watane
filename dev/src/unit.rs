@@ -11,7 +11,7 @@ use std::time::Duration;
 use wasmtime::component::types::ComponentItem;
 use wasmtime::component::{Component, Linker, ResourceTable};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
-use wasmtime_wasi::p2::bindings::sync::Command;
+use wasmtime_wasi::p2::bindings::Command;
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 use watane_pkg::Slug;
@@ -210,7 +210,7 @@ fn run(
     store.set_epoch_deadline(seconds.saturating_mul(10));
     store.epoch_deadline_trap();
     let mut linker = Linker::new(engine);
-    wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
+    wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
     // Wasmtime 48's define_unknown_imports_as_traps also stubs resource aliases
     // in already linked WASI interfaces, breaking their resource identities.
     // Stub only the mod/provider functions; WASI retains its typed, empty context.
@@ -249,8 +249,13 @@ fn run(
             clock_engine.increment_epoch();
         }
     });
-    let result = Command::instantiate(&mut store, component, &linker)
-        .and_then(|command| command.wasi_cli_run().call_run(&mut store));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(async {
+        let command = Command::instantiate_async(&mut store, component, &linker).await?;
+        command.wasi_cli_run().call_run(&mut store).await
+    });
     let _ = stop.send(());
     let _ = clock.join();
     let out = String::from_utf8_lossy(&stdout.contents()).into_owned();
@@ -558,5 +563,42 @@ mod tests {
         "#).unwrap();
         let report = run(&engine, &component, &"cons".parse().unwrap(), 60).unwrap();
         assert_eq!(report.failed, 0, "{:?}", report.problems());
+    }
+
+    #[test]
+    fn regress_s446_unit_runs_with_lowered_async_import() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        config.wasm_component_model_async(true);
+        let engine = Engine::new(&config).unwrap();
+        let wat = r#"
+            (component
+                (import "mods:prov/api@0.1.0" (instance $api (export "ping" (func async))))
+                (core func $ping (canon lower (func $api "ping") async))
+                (core module $m
+                    (import "api" "ping" (func (result i32)))
+                    (func (export "run") (result i32) i32.const 0))
+                (core instance $i (instantiate $m
+                    (with "api" (instance (export "ping" (func $ping))))))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))
+        "#;
+        let component = Component::new(&engine, wat).unwrap();
+        let report = run(&engine, &component, &"cons".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 0, "{:?}", report.problems());
+        let calling = wat.replace(
+            "(func (export \"run\") (result i32) i32.const 0)",
+            "(func (export \"run\") (result i32) call 0 drop i32.const 0)",
+        );
+        let component = Component::new(&engine, calling).unwrap();
+        let report = run(&engine, &component, &"cons".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 1, "{:?}", report.problems());
+        assert!(
+            report.failures[0]
+                .message
+                .contains("unknown import: mods:prov/api@0.1.0#ping"),
+            "{:?}",
+            report.problems()
+        );
     }
 }

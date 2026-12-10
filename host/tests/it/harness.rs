@@ -69,6 +69,22 @@ fn regress_s446_f1_6_fake_byte_stream() {
 }
 
 #[test]
+fn regress_s446_p2_4_empty_fake_chunk_is_refused() {
+    let fakes = serde_json::from_value(json!({
+        "mods:async-provider/api": {"words": {"stream": [""]}}
+    }))
+    .unwrap();
+    let harness = Harness::open(&fixture("async-page"), fakes).unwrap();
+    let error = harness.call("api.count-words", json!({})).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("fake stream chunk must not be empty"),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn ac1_counter_returns_values_and_exact_events_for_each_call() {
     let harness = Harness::open(&fixture("counter"), Fakes::new()).unwrap();
     assert_eq!(

@@ -216,19 +216,20 @@ pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String> {
     Some(format!("{}:{}", package.namespace, package.name))
 }
 
-/// Copy a linked provider's WIT, or record an async preview sidecar without linking it.
-pub fn is_local_preview_sidecar(consumer: &Mod, provider: &Mod) -> bool {
-    provider.version().to_string() == "0.1.0"
-        && !provider.component_contract().async_model
+/// A local provider built against the sync host may sit beside an async preview.
+fn is_local_preview_sidecar(consumer: &Mod, provider: &Mod) -> bool {
+    !provider.component_contract().async_model
         && consumer.component_contract().async_model
         && !consumer.component_contract().nested_calls
 }
 
+/// Copy a linked provider's WIT, or record an async preview sidecar without linking it.
+/// Returns true when it recorded a sidecar instead of copying provider WIT.
 pub fn add_provider(
     dir: &Path,
     provider: &Mod,
     publisher: Option<PublisherKey>,
-) -> Result<(), ModError> {
+) -> Result<bool, ModError> {
     directory(dir, "wit")?;
     directory(dir, "wit/deps")?;
     let source_root = provider.dir();
@@ -303,7 +304,8 @@ pub fn add_provider(
     for (name, files) in copies {
         write_slot(dir, &handle, &name, &files)?;
     }
-    deps.write(dir)
+    deps.write(dir)?;
+    Ok(sidecar)
 }
 
 #[cfg(all(test, unix))]
@@ -411,9 +413,9 @@ mod tests {
         v.sort();
         v
     }
-    fn not_outside(result: Result<(), ModError>) {
+    fn not_outside(result: Result<bool, ModError>) {
         match result {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(ModError::Invalid(v)) => assert_eq!(v[0].rule, Rule::Path, "{v:?}"),
             Err(e) => panic!("{e}"),
         }
@@ -482,7 +484,7 @@ mod tests {
         assert_eq!(v[0].file, "wit/deps/E");
         assert!(!c.path().join("wit/deps/E").exists());
     }
-    fn changed(result: Result<(), ModError>, file: &str) {
+    fn changed(result: Result<bool, ModError>, file: &str) {
         let Err(ModError::Invalid(v)) = result else {
             panic!("expected invalid, got {result:?}")
         };

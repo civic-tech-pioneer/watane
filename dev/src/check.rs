@@ -1511,7 +1511,7 @@ mod tests {
         check(temp.as_path()).unwrap();
         assert_eq!(
             fs::read_to_string(temp.as_path().join("wit/deps/watane-host/host.wit")).unwrap(),
-            include_str!("../../host/wit/v0.2.0/host.wit")
+            watane_host::ASYNC_HOST_WIT
         );
     }
 

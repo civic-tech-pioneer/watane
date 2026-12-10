@@ -389,7 +389,7 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `wit` | the `.wit` file, or `wit/world.wit` | `wit/world.wit` missing; a parse or resolve error; a package line other than `mods:<slug>@<version>`; not exactly one world in the main package; a package without a version; one package name at two versions; a package whose namespace is not `mods`, `wasi` or `watane`; a `watane` package other than `watane:host` at the accepted version (below) or `watane:workflow@0.1.0`; a `mods:<slug>` dependency that is not in `wit/deps/<slug>/`; a world function or a plain-named interface |
 | `import` | `wit/world.wit` | an import that 4.5 refuses |
 | `export` | `wit/world.wit` | an export that 4.5 refuses |
-| `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses, except a local 0.1.0 preview sidecar in an async mod with no linked calls (4.8); a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
+| `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses, except a `null` publisher member with no copied provider WIT in an async mod with no linked calls (4.8); a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
 | `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts` (or, until A4, `watane:host/https-stream`) imported with no `[http] hosts`, or hosts listed without such an import |
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
@@ -461,7 +461,7 @@ rule `export`, message `<interface>.<function>: a page-callable result holds no 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly
 `deps.json lists mods:<slug> but wit/world.wit imports none of its interfaces`.
-An async 0.2.0 mod with no linked calls may list a local 0.1.0 preview sidecar in
+An async 0.2.0 mod with no linked calls may list a local provider built against `watane:host@0.1.0` as a preview sidecar in
 `deps.json` without copying its WIT into the consumer. This keeps a 0.1.0
 provider beside the async mod without asking wit-bindgen to resolve both
 versions of `watane:host` in one guest. It creates no linked call.
@@ -507,8 +507,9 @@ be reported. Other I/O errors stay `ModError::Io`.
 ### 4.8 `add_provider` (step 2)
 
 `add_provider(dir, provider, publisher)` makes `provider` usable by the mod
-in `dir`. When the consumer passes `Mod::read` as an async 0.2.0 mod with no
-linked calls, the provider is a preview sidecar: only step 4 runs. Otherwise
+in `dir`. When `publisher` is `null`, the local provider is built against
+`watane:host@0.1.0`, and the consumer passes `Mod::read` as an async 0.2.0 mod with no
+linked calls, the provider is a preview sidecar: only step 4 runs and the function returns `true`. Otherwise it returns `false` and
 the function does not require the consumer to pass `Mod::read`, and the WIT
 copy steps below run as before.
 

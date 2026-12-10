@@ -142,8 +142,45 @@ fn regress_s446_p1_2_release_is_not_a_preview_sidecar() {
         "package mods:hello@0.1.0; interface api { get: async func() -> u32; } world hello { import watane:host/state@0.2.0; export api; }").unwrap();
     fs::create_dir_all(c.path().join("logic")).unwrap();
     fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
-    let _ = add_provider(c.path(), &m, Some(PublisherKey::from_bytes([1; 32])));
+    let Err(ModError::Invalid(violations)) =
+        add_provider(c.path(), &m, Some(PublisherKey::from_bytes([1; 32])))
+    else {
+        panic!("a released provider must not become a sidecar");
+    };
+    assert_eq!(
+        (violations[0].rule, violations[0].file.as_str()),
+        (Rule::Provider, "wit/deps/watane-host")
+    );
     assert!(!c.path().join("deps.json").exists());
+}
+
+#[test]
+fn regress_s446_legacy_provider_at_0_3_0_is_a_preview_sidecar() {
+    let (p, c, _) = setup();
+    let world = p.path().join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        &world,
+        text.replace("mods:reading-list@0.1.0", "mods:reading-list@0.3.0"),
+    )
+    .unwrap();
+    let m = Mod::read(p.path()).unwrap();
+    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+    fs::write(
+        c.path().join("wit/deps/watane-host/host.wit"),
+        include_str!("../../../host/wit/v0.2.0/host.wit"),
+    )
+    .unwrap();
+    fs::write(c.path().join("wit/world.wit"),
+        "package mods:hello@0.1.0;\ninterface api { get: async func() -> u32; }\nworld hello { import watane:host/state@0.2.0; export api; }\n").unwrap();
+    fs::create_dir_all(c.path().join("logic")).unwrap();
+    fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
+    assert!(add_provider(c.path(), &m, None).unwrap());
+    assert!(!c.path().join("wit/deps/reading-list").exists());
+    assert_eq!(
+        fs::read_to_string(c.path().join("deps.json")).unwrap(),
+        "{\n  \"mods:reading-list\": null\n}\n"
+    );
 }
 
 #[test]
