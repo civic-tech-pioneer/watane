@@ -507,7 +507,7 @@ impl Mod {
                 for (slug, _) in deps.iter() {
                     let message = if slug == &c.slug {
                         Some(format!("deps.json lists this mod itself as mods:{slug}"))
-                    } else if !used.contains(slug.as_str()) {
+                    } else if !used.contains(slug.as_str()) && !(c.async_model && !c.nested_calls) {
                         Some(format!(
                             "deps.json lists mods:{slug} but wit/world.wit imports none of its interfaces"
                         ))

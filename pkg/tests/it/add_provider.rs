@@ -97,6 +97,35 @@ fn ac3_conflict_writes_nothing() {
     assert!(!c.path().join("deps.json").exists());
 }
 #[test]
+fn s446_legacy_provider_coexists_with_async_host_wit() {
+    let (_p, c, m) = setup();
+    fs::create_dir_all(c.path().join("wit/deps/watane-host")).unwrap();
+    fs::write(
+        c.path().join("wit/deps/watane-host/host.wit"),
+        include_str!("../../../host/wit/v0.2.0/host.wit"),
+    )
+    .unwrap();
+    fs::write(
+        c.path().join("wit/world.wit"),
+        "package mods:hello@0.1.0;\ninterface api { get: async func() -> u32; }\nworld hello { import watane:host/state@0.2.0; export api; }\n",
+    )
+    .unwrap();
+    fs::create_dir_all(c.path().join("logic")).unwrap();
+    fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
+    add_provider(c.path(), &m, None).unwrap();
+    assert_eq!(
+        snapshot(&c.path().join("wit/deps/watane-host")),
+        BTreeMap::from([(
+            PathBuf::from("host.wit"),
+            include_bytes!("../../../host/wit/v0.2.0/host.wit").to_vec()
+        )])
+    );
+    assert!(!c.path().join("wit/deps/watane-host-v0-1").exists());
+    assert!(!c.path().join("wit/deps/recommendations").exists());
+    let consumer = Mod::read(c.path()).unwrap();
+    assert!(consumer.world().calls.is_empty());
+}
+#[test]
 fn ac2_s402_fix2_unnamed_differing_copy_is_replaced() {
     let (p, c, m) = setup_mod();
     fs::create_dir_all(c.path().join("wit/deps/reading-list")).unwrap();

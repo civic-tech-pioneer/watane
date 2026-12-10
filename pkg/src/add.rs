@@ -216,7 +216,7 @@ pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String> {
     Some(format!("{}:{}", package.namespace, package.name))
 }
 
-/// Copy a provider's WIT and record its publisher without reading the consumer world.
+/// Copy a linked provider's WIT, or record an async preview sidecar without linking it.
 pub fn add_provider(
     dir: &Path,
     provider: &Mod,
@@ -229,7 +229,13 @@ pub fn add_provider(
     let main = files(source_root, "wit")?;
     let mut deps = Deps::read(dir)?;
     let mut copies = BTreeMap::new();
-    if let Some(handle) = directory(source_root, "wit/deps")? {
+    // An async preview may install a legacy provider beside the consumer. Its
+    // WIT must not enter the consumer's resolver: wit-bindgen cannot generate
+    // one guest with both versions of watane:host in its dependency graph.
+    let sidecar = Mod::read(dir).is_ok_and(|consumer| {
+        consumer.component_contract().async_model && !consumer.component_contract().nested_calls
+    });
+    if !sidecar && let Some(handle) = directory(source_root, "wit/deps")? {
         for open::Entry { name, stat, .. } in
             open::entries(&handle).map_err(|e| listing(source_root, "wit/deps", e))?
         {
@@ -285,7 +291,9 @@ pub fn add_provider(
     // Finish all conflict and input checks before the first write.
     #[cfg(all(test, unix))]
     hook::run();
-    write_files(dir, &handle, &relative, target, &main)?;
+    if !sidecar {
+        write_files(dir, &handle, &relative, target, &main)?;
+    }
     for (name, files) in copies {
         write_slot(dir, &handle, &name, &files)?;
     }
