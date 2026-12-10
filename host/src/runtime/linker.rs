@@ -112,9 +112,14 @@ fn refuse_inactive_concurrent(
     let Err(cause) = frame.ensure_active() else {
         return Ok(false);
     };
-    let refusal = Arc::clone(&frame.refusal);
-    super::call::abort_refused_frame(frame);
-    refusal.reject(cause.clone());
+    // A cancelled task has already been stopped and its frame aborted by
+    // call_one. Rejecting that task again while a resource borrow is active
+    // can poison the instance before Wasmtime lowers this WIT refusal.
+    if cause.code != crate::CallCode::Cancelled {
+        let refusal = Arc::clone(&frame.refusal);
+        super::call::abort_refused_frame(frame);
+        refusal.reject(cause.clone());
+    }
     for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
         *slot = refused_result(&result_ty, &cause)?;
     }
@@ -1575,11 +1580,6 @@ fn link_agent_v2(
                                 let function = function.clone();
                                 Box::pin(async move {
                                     accessor.with(|mut store| -> wasmtime::Result<()> {
-                                        let frame = store.data_mut().frame_mut();
-                                        if refuse_inactive_concurrent(frame, &ty, results)? {
-                                            return Ok(());
-                                        }
-                                        let inv = frame.invocation.clone();
                                         let Some(Val::Resource(resource)) = values.first() else {
                                             return Err(CallError::internal(
                                                 "session method lacks a resource",
@@ -1589,6 +1589,14 @@ fn link_agent_v2(
                                         let rep = resource
                                             .try_into_resource::<SessionMarker>(&mut store)?
                                             .rep();
+                                        // Consume the lifted borrow before a cancellation
+                                        // refusal. Leaving it in `values` traps Wasmtime when
+                                        // the cancelled guest task ends.
+                                        let frame = store.data_mut().frame_mut();
+                                        if refuse_inactive_concurrent(frame, &ty, results)? {
+                                            return Ok(());
+                                        }
+                                        let inv = frame.invocation.clone();
                                         let bridge = match inv.chain.host.v2_sessions.get_owned(
                                             rep,
                                             &inv.me(),
@@ -1730,7 +1738,11 @@ fn link_agent_v2(
                                     for _ in 0..60_000 {
                                         match host.handle_readiness(&watch_id, &origin) {
                                             Readiness::Ready(_) => {
-                                                let _ = future_tx.send(Ok(rep));
+                                                v2::deliver_toolset_ready(
+                                                    progress_tx,
+                                                    future_tx,
+                                                    rep,
+                                                );
                                                 return;
                                             }
                                             Readiness::Pending(what) => {
@@ -1797,15 +1809,20 @@ fn link_agent_v2(
                             &function,
                             move |accessor, ty, values, results| {
                                 Box::pin(async move {
-                                    if accessor.with(|mut store| {
+                                    let rep = match accessor.with(|mut store| -> wasmtime::Result<_> {
+                                        let Some(Val::Resource(resource)) = values.first() else {
+                                            return Err(CallError::internal("toolset.call lacks a resource").into());
+                                        };
+                                        let rep = resource.try_into_resource::<ToolsetMarker>(&mut store)?.rep();
                                         refuse_inactive_concurrent(
                                             store.data_mut().frame_mut(),
                                             &ty,
                                             results,
-                                        )
+                                        ).map(|inactive| (!inactive).then_some(rep))
                                     })? {
-                                        return Ok(());
-                                    }
+                                        Some(rep) => rep,
+                                        None => return Ok(()),
+                                    };
                                     let lookup = accessor.with(|mut store| -> wasmtime::Result<_> {
                                         let frame = store.data_mut().frame();
                                         if frame.invocation.chain.agent.is_some() {
@@ -1813,10 +1830,6 @@ fn link_agent_v2(
                                             return Ok(Err(serde_json::json!({"err":"not-granted"})));
                                         }
                                         let inv = frame.invocation.clone();
-                                        let Some(Val::Resource(resource)) = values.first() else {
-                                            return Err(CallError::internal("toolset.call lacks a resource").into());
-                                        };
-                                        let rep = resource.try_into_resource::<ToolsetMarker>(&mut store)?.rep();
                                         let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
                                             return Ok(Err(serde_json::json!({"err":"not-yours"})));
                                         };

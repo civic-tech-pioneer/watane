@@ -1,6 +1,15 @@
 wit_bindgen::generate!({ path: "../../mods/s448-toolbox/wit", world: "s448-toolbox", generate_all });
 
 struct Toolbox;
+static HELD_TOOLSET: std::sync::Mutex<Option<watane::host::agent_tools::Toolset>> =
+    std::sync::Mutex::new(None);
+static HELD_PROGRESS: std::sync::Mutex<Vec<wit_bindgen::rt::async_support::StreamReader<watane::host::claude_types::Progress>>> =
+    std::sync::Mutex::new(Vec::new());
+static POST_CANCEL_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static POST_CANCEL_DONE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static POST_CANCEL_RESULT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 impl exports::mods::s448_toolbox::api::Guest for Toolbox {
     async fn probe() -> String {
         let opening = match watane::host::agent_tools::open(&["t".into()]) {
@@ -61,6 +70,58 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         drop(opening.toolset);
         drop(progress);
         "dropped".into()
+    }
+    async fn drop_progress_only() -> String {
+        let opening = watane::host::agent_tools::open(&["t".into()]).expect("open accepted");
+        drop(opening.progress);
+        format!("{:?}", opening.toolset.await)
+    }
+    async fn drop_future_only() -> String {
+        let opening = watane::host::agent_tools::open(&["t".into()]).expect("open accepted");
+        HELD_PROGRESS.lock().expect("progress lock").push(opening.progress);
+        drop(opening.toolset);
+        "future-dropped".into()
+    }
+    async fn release_progress() {
+        HELD_PROGRESS.lock().expect("progress lock").clear();
+    }
+    async fn hold_toolset() -> String {
+        let opening = watane::host::agent_tools::open(&["t".into()]).expect("open accepted");
+        let toolset = opening.toolset.await.expect("ready toolset");
+        *HELD_TOOLSET.lock().expect("toolset lock") = Some(toolset);
+        POST_CANCEL_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+        POST_CANCEL_DONE.store(false, std::sync::atomic::Ordering::SeqCst);
+        "held".into()
+    }
+    async fn post_cancel_call() -> wit_bindgen::rt::async_support::StreamReader<Vec<u8>> {
+        let (writer, reader) = wit_stream::new();
+        drop(wit_bindgen::rt::async_support::spawn_local(async move {
+            let mut writer = writer;
+            let _ = writer.write_one(vec![1]).await;
+            std::future::pending::<()>().await;
+        }));
+        drop(wit_bindgen::rt::async_support::spawn_local(async move {
+            POST_CANCEL_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+            watane::host::caller::on_cancel().await;
+            let toolset = HELD_TOOLSET.lock().expect("toolset lock").take().expect("held toolset");
+            let answer = toolset.call("fence".into(), "s448_tool_fence_api_mark".into(), "{}".into()).await;
+            *POST_CANCEL_RESULT.lock().expect("result lock") = format!("{answer:?}");
+            *HELD_TOOLSET.lock().expect("toolset lock") = Some(toolset);
+            POST_CANCEL_DONE.store(true, std::sync::atomic::Ordering::SeqCst);
+        }));
+        reader
+    }
+    async fn post_cancel_started() -> bool {
+        POST_CANCEL_STARTED.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    async fn post_cancel_done() -> bool {
+        POST_CANCEL_DONE.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    async fn post_cancel_result() -> String {
+        POST_CANCEL_RESULT.lock().expect("result lock").clone()
+    }
+    async fn release_toolset() {
+        HELD_TOOLSET.lock().expect("toolset lock").take();
     }
 }
 export!(Toolbox);

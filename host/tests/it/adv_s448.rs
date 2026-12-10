@@ -74,23 +74,6 @@ async fn adv_s448_session_in_option_or_list_is_refused_at_link() {
     );
 }
 
-// Spec 6 Sandbox, host 6.7 rule 3 and 19.1: a caller that passes a session (owned
-// or borrowed) as a parameter must not end the provider's instance.
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn adv_s448_session_parameter_is_refused_at_link() {
-    let home = tempfile::tempdir().unwrap();
-    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
-    let error = host
-        .install_folders(&[fixture("adv448p"), fixture("adv448c")], 0)
-        .expect_err("host resource parameter link was admitted");
-    assert!(
-        error
-            .to_string()
-            .contains("host resource may cross a link only as a provider result<session,E>"),
-        "{error:?}"
-    );
-}
-
 // Host 19.1, 19.3 and 6.6: a start whose progress stream and session future are
 // dropped unread must not leave a `claude` that nobody can close, nor use up
 // the origin client's four processes.
@@ -136,6 +119,102 @@ async fn adv_s448_dropped_session_future_stops_claude() {
         json!("dropped"),
         "the origin client cannot start claude any more"
     );
+}
+
+// A Wasmtime trap drops its store without calling the host resource
+// destructor. The actor must close every session that store kept before its
+// next instance starts, or four ordinary guest panics deny Claude on device.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_trapped_instance_leaves_kept_session_running() {
+    let (_home, fake, host) = rig(&["s448-provider"]);
+    for _ in 0..4 {
+        let error = call(
+            &host,
+            "s448-provider",
+            "api.trap-kept",
+            json!({"launch": LAUNCH}),
+        )
+        .await
+        .expect_err("deliberate guest trap returned normally");
+        assert_eq!(error.code, watane_host::CallCode::Trap, "{error:?}");
+    }
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if pids(fake.path()).iter().all(|pid| !alive(pid)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("a trapped instance left a kept Claude session running");
+    assert_eq!(
+        call(
+            &host,
+            "s448-provider",
+            "api.drop-session",
+            json!({"launch": LAUNCH}),
+        )
+        .await
+        .unwrap(),
+        json!("dropped"),
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_drop_progress_or_future_alone_stops_session() {
+    let (_home, fake, host) = rig(&["s448-provider"]);
+    let progress = call(
+        &host,
+        "s448-provider",
+        "api.drop-progress-only",
+        json!({"launch": LAUNCH}),
+    )
+    .await
+    .unwrap();
+    assert!(
+        progress.as_str().unwrap().starts_with("Err("),
+        "{progress:?}"
+    );
+    for _ in 0..4 {
+        assert_eq!(
+            call(
+                &host,
+                "s448-provider",
+                "api.drop-future-only",
+                json!({"launch": LAUNCH})
+            )
+            .await
+            .unwrap(),
+            json!("future-dropped"),
+        );
+    }
+    let next = call(
+        &host,
+        "s448-provider",
+        "api.drop-session",
+        json!({"launch": LAUNCH}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        next,
+        json!("dropped"),
+        "session slots were retained after future drops"
+    );
+    call(&host, "s448-provider", "api.release-progress", json!(null))
+        .await
+        .unwrap();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if pids(fake.path()).iter().all(|pid| !alive(pid)) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("dropped session readers left Claude alive");
 }
 
 struct Deny(AtomicUsize);

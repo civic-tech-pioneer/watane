@@ -233,6 +233,14 @@ impl Toolsets {
     pub(crate) fn remove(&self, rep: u32) -> Option<Arc<ToolsetBridge>> {
         self.live.lock().expect("v2 toolsets lock").remove(&rep)
     }
+    pub(crate) fn owned_by(&self, identity: &str) -> Vec<u32> {
+        self.live
+            .lock()
+            .expect("v2 toolsets lock")
+            .iter()
+            .filter_map(|(&rep, bridge)| (bridge.owner.identity == identity).then_some(rep))
+            .collect()
+    }
 }
 
 pub(crate) struct ToolsetFuture {
@@ -271,6 +279,17 @@ impl FutureProducer<crate::runtime::Ctx> for ToolsetFuture {
             Poll::Pending => Poll::Pending,
         }
     }
+}
+
+/// A ready toolset must outlive a guest that drops its progress stream as
+/// soon as the resource future resolves.
+pub(crate) fn deliver_toolset_ready(
+    progress: tokio::sync::mpsc::UnboundedSender<Progress>,
+    future: tokio::sync::oneshot::Sender<Result<u32, ToolsError>>,
+    rep: u32,
+) {
+    drop(progress);
+    let _ = future.send(Ok(rep));
 }
 
 fn end(outcome: &Value) -> End {
@@ -351,6 +370,17 @@ impl Sessions {
     pub(crate) fn remove(&self, rep: u32) -> Option<Arc<SessionBridge>> {
         self.live.lock().expect("v2 sessions lock").remove(&rep)
     }
+    pub(crate) fn owned_by(&self, identity: &str) -> Vec<u32> {
+        self.live
+            .lock()
+            .expect("v2 sessions lock")
+            .iter()
+            .filter_map(|(&rep, bridge)| {
+                (bridge.owner.lock().expect("session owner lock").identity == identity)
+                    .then_some(rep)
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug)]
@@ -420,6 +450,13 @@ impl SessionBridge {
             self.ended_rx.lock().expect("v2 end lock").take()?,
         ))
     }
+    /// Close progress before making the session observable through its future.
+    pub(crate) fn deliver_ready(&self) {
+        self.progress.lock().expect("v2 progress lock").take();
+        if let Some(sender) = self.session.lock().expect("v2 session lock").take() {
+            let _ = sender.send(Ok(self.rep));
+        }
+    }
     /// The hub opens before this driver starts. One item in each channel is
     /// enough to preserve backpressure through the hub to the Claude process.
     pub(crate) fn drive(self: Arc<Self>, host: Arc<Host>) {
@@ -448,12 +485,7 @@ impl SessionBridge {
                             }
                             if !ready {
                                 ready = true;
-                                if let Some(sender) =
-                                    self.session.lock().expect("v2 session lock").take()
-                                {
-                                    let _ = sender.send(Ok(self.rep));
-                                }
-                                self.progress.lock().expect("v2 progress lock").take();
+                                self.deliver_ready();
                             }
                             let sender = self.events.lock().expect("v2 events lock").clone();
                             if sender.is_none_or(|sender| sender.blocking_send(bytes).is_err()) {
@@ -683,5 +715,27 @@ mod tests {
             sessions.get_owned(rep, &owner, "other-origin").err(),
             Some("not-yours")
         );
+    }
+
+    #[test]
+    fn deliver_ready_closes_progress_before_session_arrives() {
+        let owner = ModRef {
+            local: LocalName::parse("owner").unwrap(),
+            identity: "owner-id".into(),
+        };
+        let (bridge, progress_rx, mut session_rx) =
+            SessionBridge::new(1, "id".into(), owner, "origin".into());
+        bridge.deliver_ready();
+        assert!(progress_rx.is_closed());
+        assert!(matches!(session_rx.try_recv(), Ok(Ok(1))));
+    }
+
+    #[test]
+    fn toolset_ready_closes_progress_before_resource_arrives() {
+        let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (future_tx, mut future_rx) = tokio::sync::oneshot::channel();
+        deliver_toolset_ready(progress_tx, future_tx, 7);
+        assert!(progress_rx.is_closed());
+        assert!(matches!(future_rx.try_recv(), Ok(Ok(7))));
     }
 }

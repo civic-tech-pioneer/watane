@@ -1,7 +1,7 @@
 //! One long-lived component instance and task-group context per mod (TECHNICAL 6.5, 6.6).
 
 use super::{CallFrame, Compiled, Function, limits, linker};
-use crate::{CallCode, CallError, CallInterrupt};
+use crate::{CallCode, CallError, CallInterrupt, Host};
 use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
@@ -332,6 +332,7 @@ impl AsyncInstances {
         commit: Commit,
     ) -> Result<tokio::sync::oneshot::Receiver<Result<AsyncReturn, CallError>>, CallError> {
         let (reply, result) = tokio::sync::oneshot::channel();
+        let host = Arc::downgrade(&frame.invocation.chain.host);
         let mut command = Command::Call {
             function,
             params,
@@ -349,6 +350,8 @@ impl AsyncInstances {
                     let actor_compiled = Arc::clone(&compiled);
                     let actor_limits = limits.clone();
                     let actor_interrupt = Arc::clone(&interrupt);
+                    let actor_host = host.clone();
+                    let actor_identity = identity.clone();
                     std::thread::Builder::new()
                         .name("watane-async-mod".into())
                         .stack_size(16 << 20)
@@ -358,6 +361,8 @@ impl AsyncInstances {
                                 actor_compiled,
                                 actor_limits,
                                 actor_interrupt,
+                                actor_host,
+                                actor_identity,
                                 receiver,
                             )
                         })
@@ -524,6 +529,8 @@ fn drive(
     compiled: Arc<Compiled>,
     limits: limits::Limits,
     interrupt: Arc<CallInterrupt>,
+    host: std::sync::Weak<Host>,
+    identity: String,
     mut commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
 ) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
@@ -653,6 +660,22 @@ fn drive(
         };
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
             let _ = reply.send(Err(error.clone()));
+        }
+        // Guest-owned host resources have no destructor when Wasmtime drops a
+        // poisoned store. The actor is the only store for this mod identity;
+        // close what it still owns, leaving handed-off sessions with their new
+        // owner. Do this once at store teardown, never per resource operation.
+        if let Some(host) = host.upgrade() {
+            for rep in host.v2_sessions.owned_by(&identity) {
+                if let Some(bridge) = host.v2_sessions.remove(rep) {
+                    host.hub.finish(&bridge.id, serde_json::json!("gone"));
+                }
+            }
+            for rep in host.v2_toolsets.owned_by(&identity) {
+                if let Some(bridge) = host.v2_toolsets.remove(rep) {
+                    host.close_handle(&bridge.id);
+                }
+            }
         }
         // The poisoned store is gone. The next command starts a new instance.
     }

@@ -613,8 +613,16 @@ pub(crate) async fn respond(host: &Arc<Host>, request: Request<Body>) -> Respons
         }
         "tools/call" => {
             let Some(_slot) = TokenCallSlot::take(&binding) else {
+                let error = crate::CallError::limit(
+                    crate::Limit::ToolCalls,
+                    "32 tool calls are already in flight",
+                );
+                let code = serde_json::to_value(&error).expect("CallError serializes")["code"]
+                    .as_str()
+                    .expect("a CallError serializes its code as a string")
+                    .to_owned();
                 return rpc_response(json!({"jsonrpc":"2.0","id":id,"result":{
-                    "content":[{"type":"text","text":"limit/tool_calls: 32 tool calls are already in flight"}],
+                    "content":[{"type":"text","text":format!("{code}: {}", error.message)}],
                     "isError":true
                 }}));
             };

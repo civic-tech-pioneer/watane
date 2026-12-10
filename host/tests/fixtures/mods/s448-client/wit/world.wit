@@ -7,6 +7,8 @@ interface api {
   answer: async func(launch: string) -> string;
   turn: async func(launch: string) -> string;
   relay: async func(launch: string) -> result<session, string>;
+  hold: async func(launch: string) -> string;
+  post-cancel: async func() -> stream<list<u8>>;
 }
 world s448-client {
   import mods:s448-provider/api@0.1.0;

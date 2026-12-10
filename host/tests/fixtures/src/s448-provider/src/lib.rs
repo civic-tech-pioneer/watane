@@ -3,6 +3,17 @@ wit_bindgen::generate!({ path: "../../mods/s448-provider/wit", world: "s448-prov
 
 struct Provider;
 
+static HELD: std::sync::Mutex<Option<watane::host::claude_session::Session>> =
+    std::sync::Mutex::new(None);
+static HELD_PROGRESS: std::sync::Mutex<Vec<wit_bindgen::rt::async_support::StreamReader<watane::host::claude_types::Progress>>> =
+    std::sync::Mutex::new(Vec::new());
+static POST_CANCEL_DONE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static POST_CANCEL_STARTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+static POST_CANCEL_AWOKE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 impl exports::mods::s448_provider::api::Guest for Provider {
     async fn begin(launch: String) -> Result<watane::host::claude_session::Session, String> {
         let starting = watane::host::claude_code::start(&launch)
@@ -77,6 +88,69 @@ impl exports::mods::s448_provider::api::Guest for Provider {
             Ok(session) => { drop(session); "dropped".into() }
             Err(error) => error,
         }
+    }
+    async fn hold(launch: String) -> String {
+        let session = Self::begin(launch).await.expect("session");
+        *HELD.lock().expect("held session lock") = Some(session);
+        POST_CANCEL_DONE.store(false, std::sync::atomic::Ordering::SeqCst);
+        POST_CANCEL_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+        POST_CANCEL_AWOKE.store(false, std::sync::atomic::Ordering::SeqCst);
+        "held".into()
+    }
+    async fn post_cancel() -> wit_bindgen::rt::async_support::StreamReader<Vec<u8>> {
+        let (writer, reader) = wit_stream::new();
+        drop(wit_bindgen::rt::async_support::spawn_local(async move {
+            let mut writer = writer;
+            let _ = writer.write_one(vec![1]).await;
+            POST_CANCEL_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+            watane::host::caller::on_cancel().await;
+            POST_CANCEL_AWOKE.store(true, std::sync::atomic::Ordering::SeqCst);
+            let session = HELD.lock().expect("held session lock").take().expect("held session");
+            let _ = session.say("POST-CANCEL".into()).await;
+            *HELD.lock().expect("held session lock") = Some(session);
+            POST_CANCEL_DONE.store(true, std::sync::atomic::Ordering::SeqCst);
+        }));
+        reader
+    }
+    async fn post_cancel_direct() -> String {
+        POST_CANCEL_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+        watane::host::caller::on_cancel().await;
+        POST_CANCEL_AWOKE.store(true, std::sync::atomic::Ordering::SeqCst);
+        let session = HELD.lock().expect("held session lock").take().expect("held session");
+        let answer = session.say("POST-CANCEL".into()).await;
+        *HELD.lock().expect("held session lock") = Some(session);
+        POST_CANCEL_DONE.store(true, std::sync::atomic::Ordering::SeqCst);
+        format!("{answer:?}")
+    }
+    async fn post_cancel_done() -> bool {
+        POST_CANCEL_DONE.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    async fn post_cancel_started() -> bool {
+        POST_CANCEL_STARTED.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    async fn post_cancel_awoke() -> bool {
+        POST_CANCEL_AWOKE.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    async fn release() {
+        HELD.lock().expect("held session lock").take();
+    }
+    async fn trap_kept(launch: String) -> u32 {
+        assert_eq!(Self::hold(launch).await, "held");
+        panic!("S448 deliberate trap with a kept session");
+    }
+    async fn drop_progress_only(launch: String) -> String {
+        let starting = watane::host::claude_code::start(&launch).expect("start accepted");
+        drop(starting.progress);
+        format!("{:?}", starting.session.await)
+    }
+    async fn drop_future_only(launch: String) -> String {
+        let starting = watane::host::claude_code::start(&launch).expect("start accepted");
+        HELD_PROGRESS.lock().expect("progress lock").push(starting.progress);
+        drop(starting.session);
+        "future-dropped".into()
+    }
+    async fn release_progress() {
+        HELD_PROGRESS.lock().expect("progress lock").clear();
     }
 }
 

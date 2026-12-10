@@ -4,6 +4,12 @@ wit_bindgen::generate!({ path: "../../mods/s448-client/wit", world: "s448-client
 struct Client;
 
 impl exports::mods::s448_client::api::Guest for Client {
+    async fn hold(launch: String) -> String {
+        mods::s448_provider::api::hold(launch).await
+    }
+    async fn post_cancel() -> wit_bindgen::rt::async_support::StreamReader<Vec<u8>> {
+        mods::s448_provider::api::post_cancel().await
+    }
     async fn relay(launch: String) -> Result<watane::host::claude_session::Session, String> {
         mods::s448_provider::api::begin(launch).await
     }

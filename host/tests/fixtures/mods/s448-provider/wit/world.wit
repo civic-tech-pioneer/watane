@@ -9,9 +9,21 @@ interface api {
   watch: async func(launch: string) -> string;
   drop-future: async func(launch: string) -> string;
   drop-session: async func(launch: string) -> string;
+  hold: async func(launch: string) -> string;
+  post-cancel: async func() -> stream<list<u8>>;
+  post-cancel-direct: async func() -> string;
+  post-cancel-done: async func() -> bool;
+  post-cancel-awoke: async func() -> bool;
+  post-cancel-started: async func() -> bool;
+  release: async func();
+  trap-kept: async func(launch: string) -> u32;
+  drop-progress-only: async func(launch: string) -> string;
+  drop-future-only: async func(launch: string) -> string;
+  release-progress: async func();
 }
 world s448-provider {
   import watane:host/claude-code@0.2.0;
   import watane:host/claude-session@0.2.0;
+  import watane:host/caller@0.2.0;
   export api;
 }

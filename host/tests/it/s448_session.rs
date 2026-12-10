@@ -18,6 +18,28 @@ use watane_host::{
 };
 
 struct GrantToolset;
+struct CountProfileAsks(AtomicUsize);
+impl Confirm for CountProfileAsks {
+    fn install(
+        &self,
+        request: InstallRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
+    }
+    fn consent(
+        &self,
+        request: ConsentRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+        assert!(matches!(request.consent, Consent::ProfileManager { .. }));
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { ConsentAnswer::Granted })
+    }
+}
 struct AnswerToolsets {
     answers: Mutex<Vec<ConsentAnswer>>,
     asked: AtomicUsize,
@@ -402,6 +424,76 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
         limited.code,
         watane_host::CallCode::Limit(watane_host::Limit::ToolCalls)
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s448_drop_progress_or_future_alone_closes_toolset() {
+    let home = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(GrantToolset);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(app) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let progress = host
+        .call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.drop-progress-only".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    assert!(
+        progress.as_str().unwrap().starts_with("Err("),
+        "{progress:?}"
+    );
+    for _ in 0..32 {
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local("s448-toolbox"),
+                "api.drop-future-only".into(),
+                json!(null)
+            )
+            .await
+            .unwrap(),
+            json!("future-dropped"),
+        );
+    }
+    let next = host
+        .call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    assert!(
+        next.as_str().unwrap().contains("Ada"),
+        "toolset slots were retained after future drops: {next:?}"
+    );
+    host.call_async(
+        Caller::Page,
+        local("s448-toolbox"),
+        "api.release-progress".into(),
+        json!(null),
+    )
+    .await
+    .unwrap();
 }
 
 #[tokio::test]
@@ -1089,6 +1181,18 @@ async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     host.set_fake_claude(&program).unwrap();
     host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
         .unwrap();
+    let launch = "{\"version\":1,\"workspace\":\"scratch\"}";
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.hold".into(),
+            json!({"launch":launch}),
+        )
+        .await
+        .unwrap(),
+        json!("held")
+    );
     let served = host.serve(0, axum::Router::new()).await.unwrap();
     let origin = format!("http://s448-client.localhost:{}", served.port);
     let url = format!("ws://127.0.0.1:{}/channel", served.port);
@@ -1102,16 +1206,29 @@ async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
         .insert("Origin", origin.parse().unwrap());
     let (mut socket, _) = connect_async(request).await.unwrap();
     let _ = socket.next().await.unwrap().unwrap();
-    socket.send(Message::Text(json!({"id":"1","fn":"api.turn","args":{"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}}).to_string().into())).await.unwrap();
+    socket
+        .send(Message::Text(
+            json!({"id":"1","fn":"api.post-cancel","args":null})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let mut saw_reply = false;
+    let mut saw_item = false;
+    for _ in 0..2 {
+        let message = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        saw_reply |= message.contains("\"id\":\"1\"") && message.contains("stream");
+        saw_item |= message.contains("\"type\":\"stream\"");
+    }
+    assert!(saw_reply && saw_item, "missing page stream reply or item");
     let pid = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap_or_default();
-            if (log.contains("IN {\"type\":\"user\"") || log.contains("hello"))
-                && let Some(pid) = log.lines().find_map(|line| {
-                    line.strip_prefix("PID ")
-                        .and_then(|n| n.parse::<u32>().ok())
-                })
-            {
+            if let Some(pid) = log.lines().find_map(|line| {
+                line.strip_prefix("PID ")
+                    .and_then(|n| n.parse::<u32>().ok())
+            }) {
                 break pid;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1120,16 +1237,167 @@ async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     .await
     .unwrap();
     socket.close(None).await.unwrap();
-    tokio::time::timeout(Duration::from_secs(20), async {
-        while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+    drop(socket);
+    let adverse = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap_or_default();
+            if log.contains("POST-CANCEL")
+                || !std::path::Path::new(&format!("/proc/{pid}")).exists()
+            {
+                break;
+            }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
-    .await
-    .unwrap();
+    .await;
     let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
+    let pid_alive = std::path::Path::new(&format!("/proc/{pid}")).exists();
+    let _ = host
+        .call_async(
+            Caller::Page,
+            local("s448-provider"),
+            "api.release".into(),
+            json!(null),
+        )
+        .await;
+    assert!(
+        adverse.is_err(),
+        "held session ended or sent a post-cancel line; alive: {pid_alive}; log: {log}"
+    );
     assert!(
         !log.contains("POST-CANCEL"),
         "cancelled task sent to Claude: {log}"
+    );
+}
+
+async fn cancel_stream_call(host: &Arc<Host>, mod_name: &str, function: &str) {
+    let served = host.serve(0, axum::Router::new()).await.unwrap();
+    let origin = format!("http://{mod_name}.localhost:{}", served.port);
+    let url = format!("ws://127.0.0.1:{}/channel", served.port);
+    let mut request = url.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "Host",
+        origin.trim_start_matches("http://").parse().unwrap(),
+    );
+    request
+        .headers_mut()
+        .insert("Origin", origin.parse().unwrap());
+    let (mut socket, _) = connect_async(request).await.unwrap();
+    let _ = socket.next().await.unwrap().unwrap();
+    socket
+        .send(Message::Text(
+            json!({"id":"1","fn":function,"args":null})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    let mut saw_reply = false;
+    let mut saw_item = false;
+    for _ in 0..2 {
+        let message = socket.next().await.unwrap().unwrap().into_text().unwrap();
+        saw_reply |= message.contains("\"id\":\"1\"") && message.contains("stream");
+        saw_item |= message.contains("\"type\":\"stream\"");
+    }
+    assert!(saw_reply && saw_item, "missing page stream reply or item");
+    socket.close(None).await.unwrap();
+    drop(socket);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s448_cancelled_task_cannot_call_a_held_toolset() {
+    let home = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(GrantToolset);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(app) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "s448-tool-fence"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(
+        &ToolsetName::parse("t").unwrap(),
+        vec!["s448-tool-fence:api".into()],
+    )
+    .unwrap();
+    assert_eq!(
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.hold-toolset".into(),
+            json!(null)
+        )
+        .await
+        .unwrap(),
+        json!("held")
+    );
+    cancel_stream_call(&host, "s448-toolbox", "api.post-cancel-call").await;
+    let ran = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let count = host
+                .call_async(
+                    Caller::Page,
+                    local("s448-tool-fence"),
+                    "api.count".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap();
+            if count != json!(0) {
+                break count;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    let _ = host
+        .call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.release-toolset".into(),
+            json!(null),
+        )
+        .await;
+    assert!(ran.is_err(), "cancelled task ran tool: {ran:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s448_cancelled_task_cannot_ask_agent_access() {
+    let home = tempfile::tempdir().unwrap();
+    let app = Arc::new(CountProfileAsks(AtomicUsize::new(0)));
+    let confirm: Arc<dyn Confirm> = Arc::<CountProfileAsks>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(vec![Source::Folder(fixture("s448-agent"))])
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    cancel_stream_call(&host, "agent", "api.post-cancel-ask").await;
+    let asked = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let count = app.0.load(Ordering::SeqCst);
+            if count > 0 {
+                break count;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(asked.is_err(), "cancelled task asked person: {asked:?}");
+    assert!(
+        host.profile_manager_leases().is_empty(),
+        "cancelled task asked for a lease"
     );
 }
