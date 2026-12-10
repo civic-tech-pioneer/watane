@@ -558,13 +558,36 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
 
 #[test]
 fn s448_r2_alias_scan_refuses_past_64_levels() {
+    // The result, imported handle and defining resource count toward the
+    // signature walk; a59 is the last admitted chain, a60 the first refused.
+    for (last, accepted) in [(59, true), (60, false)] {
+        let mut chain = String::new();
+        chain.push_str("type a0 = session;\n");
+        for i in 1..=last {
+            chain.push_str(&format!("type a{i} = a{};\n", i - 1));
+        }
+        let wit = format!(
+            "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}};\n{chain} give: async func() -> result<a{last}, string>; }}\nworld provider {{ export api; }}"
+        );
+        if accepted {
+            read(&wit, true, None).unwrap();
+        } else {
+            refused(
+                &wit,
+                true,
+                None,
+                Rule::Export,
+                "api.give: type aliases exceed the 64-level signature scan limit",
+            );
+        }
+    }
     let mut aliases = String::new();
     aliases.push_str("type a0 = session;\n");
     for i in 1..=66 {
         aliases.push_str(&format!("type a{i} = a{};\n", i - 1));
     }
     let main = format!(
-        "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}};\n{aliases} give: async func() -> a66; }}\nworld provider {{ export api; }}"
+        "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}};\n{aliases} give: async func() -> result<a66, string>; }}\nworld provider {{ export api; }}"
     );
     refused(
         &main,

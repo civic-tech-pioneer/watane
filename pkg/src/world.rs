@@ -232,7 +232,7 @@ fn scan_signature(
     stack: &mut Vec<TypeId>,
 ) {
     let Type::Id(id) = ty else { return };
-    if stack.len() > 64 {
+    if stack.len() >= 64 {
         shape.overdeep = true;
         return;
     }
