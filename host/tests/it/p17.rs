@@ -225,6 +225,8 @@ fn vote(host: &Arc<Host>) -> Result<Value, CallCode> {
     sign(host, "signer-holder", "attitudes/vote", b"yes")
 }
 
+// HOST-F-80 (part): a held 0.2 identity-sign.sign leaves the same long-lived
+// instance free to answer another call before the participant decides.
 #[test]
 fn s448_async_identity_sign_does_not_block_another_call() {
     let signer = Signer::new();

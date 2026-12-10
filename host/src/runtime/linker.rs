@@ -1515,7 +1515,7 @@ fn link_agent_v2(
                                 id: id.clone(),
                             });
                             let progress =
-                                StreamReader::new(&mut ctx, v2::ChannelStream(progress_rx))?
+                                StreamReader::new(&mut ctx, v2::ProgressStream(progress_rx))?
                                     .try_into_stream_any(&mut ctx)?;
                             let session =
                                 FutureReader::new(&mut ctx, v2::SessionFuture(session_rx))?
@@ -1674,7 +1674,7 @@ fn link_agent_v2(
                                 rep: bridge.rep,
                                 id: id.clone(),
                             });
-                            let (progress_tx, progress_rx) = tokio::sync::mpsc::channel(1);
+                            let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
                             let (future_tx, future_rx) = tokio::sync::oneshot::channel();
                             let host = Arc::clone(&inv.chain.host);
                             let origin = inv.origin.clone();
@@ -1682,6 +1682,7 @@ fn link_agent_v2(
                                 .name("watane-toolset-v2".into())
                                 .spawn(move || {
                                     use crate::agent::tools::Readiness;
+                                    let mut reported = std::collections::HashSet::new();
                                     for _ in 0..60_000 {
                                         match host.handle_readiness(&id, &origin) {
                                             Readiness::Ready(_) => {
@@ -1689,8 +1690,10 @@ fn link_agent_v2(
                                                 return;
                                             }
                                             Readiness::Pending(what) => {
-                                                let _ = progress_tx
-                                                    .try_send(v2::Progress::ConsentPending(what));
+                                                if reported.insert(what.clone()) {
+                                                    let _ = progress_tx
+                                                        .send(v2::Progress::ConsentPending(what));
+                                                }
                                             }
                                             Readiness::Refused(what) => {
                                                 let _ = future_tx.send(Err(
@@ -1708,7 +1711,7 @@ fn link_agent_v2(
                                 })
                                 .map_err(CallError::internal)?;
                             let progress =
-                                StreamReader::new(&mut ctx, v2::ChannelStream(progress_rx))?
+                                StreamReader::new(&mut ctx, v2::ProgressStream(progress_rx))?
                                     .try_into_stream_any(&mut ctx)?;
                             let toolset =
                                 FutureReader::new(&mut ctx, v2::ToolsetFuture(future_rx))?

@@ -3,7 +3,7 @@
 use super::ModRef;
 use crate::Host;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -338,7 +338,7 @@ pub(crate) struct SessionBridge {
     pub(crate) origin: String,
     pub(crate) handed_off: AtomicBool,
     pub(crate) events_taken: AtomicBool,
-    progress: tokio::sync::mpsc::Sender<Progress>,
+    progress: Mutex<Option<tokio::sync::mpsc::UnboundedSender<Progress>>>,
     session: Mutex<Option<tokio::sync::oneshot::Sender<Result<u32, StartError>>>>,
     events: Mutex<Option<tokio::sync::mpsc::Sender<Vec<u8>>>>,
     events_rx: Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>,
@@ -353,10 +353,10 @@ impl SessionBridge {
         origin: String,
     ) -> (
         Arc<Self>,
-        tokio::sync::mpsc::Receiver<Progress>,
+        tokio::sync::mpsc::UnboundedReceiver<Progress>,
         tokio::sync::oneshot::Receiver<Result<u32, StartError>>,
     ) {
-        let (progress, progress_rx) = tokio::sync::mpsc::channel(1);
+        let (progress, progress_rx) = tokio::sync::mpsc::unbounded_channel();
         let (session, session_rx) = tokio::sync::oneshot::channel();
         let (events, events_rx) = tokio::sync::mpsc::channel(1);
         let (ended, ended_rx) = tokio::sync::oneshot::channel();
@@ -368,7 +368,7 @@ impl SessionBridge {
                 origin,
                 handed_off: AtomicBool::new(false),
                 events_taken: AtomicBool::new(false),
-                progress,
+                progress: Mutex::new(Some(progress)),
                 session: Mutex::new(Some(session)),
                 events: Mutex::new(Some(events)),
                 events_rx: Mutex::new(Some(events_rx)),
@@ -405,6 +405,7 @@ impl SessionBridge {
             .name("watane-session-v2".into())
             .spawn(move || {
                 let mut ready = false;
+                let mut reported = HashSet::new();
                 while let Some(next) = host.hub.next_v2(&id) {
                     match next {
                         Ok(bytes) => {
@@ -414,7 +415,12 @@ impl SessionBridge {
                                         .then(|| v["what"].as_str().unwrap_or_default().to_owned())
                                 });
                             if let Some(what) = pending {
-                                let _ = self.progress.try_send(Progress::ConsentPending(what));
+                                if reported.insert(what.clone())
+                                    && let Some(sender) =
+                                        self.progress.lock().expect("v2 progress lock").as_ref()
+                                {
+                                    let _ = sender.send(Progress::ConsentPending(what));
+                                }
                                 continue;
                             }
                             if !ready {
@@ -424,6 +430,7 @@ impl SessionBridge {
                                 {
                                     let _ = sender.send(Ok(self.rep));
                                 }
+                                self.progress.lock().expect("v2 progress lock").take();
                             }
                             let sender = self.events.lock().expect("v2 events lock").clone();
                             if sender.is_none_or(|sender| sender.blocking_send(bytes).is_err()) {
@@ -439,6 +446,7 @@ impl SessionBridge {
                             {
                                 let _ = sender.send(Err(start_error(ended.clone())));
                             }
+                            self.progress.lock().expect("v2 progress lock").take();
                             if let Some(sender) = self.ended.lock().expect("v2 end lock").take() {
                                 let value = if matches!(ended, End::Closed) {
                                     Ok(())
@@ -452,6 +460,7 @@ impl SessionBridge {
                         }
                     }
                 }
+                self.progress.lock().expect("v2 progress lock").take();
                 self.events.lock().expect("v2 events lock").take();
             });
     }
@@ -469,6 +478,33 @@ where
         cx: &mut Context<'_>,
         _: StoreContextMut<'_, crate::runtime::Ctx>,
         mut destination: Destination<'_, T, Option<T>>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        if finish {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        match self.0.poll_recv(cx) {
+            Poll::Ready(Some(value)) => {
+                destination.set_buffer(Some(value));
+                Poll::Ready(Ok(StreamResult::Completed))
+            }
+            Poll::Ready(None) => Poll::Ready(Ok(StreamResult::Dropped)),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+/// Consent progress is finite per start/open and must not block a guest that
+/// awaits the resource future before it reads the progress stream.
+pub(crate) struct ProgressStream(pub tokio::sync::mpsc::UnboundedReceiver<Progress>);
+impl StreamProducer<crate::runtime::Ctx> for ProgressStream {
+    type Item = Progress;
+    type Buffer = Option<Progress>;
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: StoreContextMut<'_, crate::runtime::Ctx>,
+        mut destination: Destination<'_, Progress, Option<Progress>>,
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
         if finish {

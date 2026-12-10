@@ -574,6 +574,72 @@ async fn s448_workspace_denial_asks_again_then_grants_session() {
 }
 
 #[tokio::test]
+async fn s448_two_pending_claude_workspaces_each_report_progress() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let app = Arc::new(WorkspaceApp {
+        program,
+        answers: Mutex::new(vec![ConsentAnswer::Granted, ConsentAnswer::Granted]),
+        asked: AtomicUsize::new(0),
+    });
+    let confirm: Arc<dyn Confirm> = Arc::<WorkspaceApp>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-provider", "s448-client"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let launch = json!({
+        "version": 1,
+        "workspace": first.path().canonicalize().unwrap().to_string_lossy(),
+        "extra-workspaces": [second.path().canonicalize().unwrap().to_string_lossy()],
+    });
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.consent".into(),
+            json!({"launch":launch.to_string()}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        result.as_str().unwrap().contains("initialized"),
+        "{result:?}"
+    );
+    assert_eq!(app.asked.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
 async fn s448_withdrawing_workspace_consent_ends_held_session() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();

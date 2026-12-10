@@ -13,6 +13,22 @@ impl exports::mods::s448_provider::api::Guest for Provider {
         let starting = watane::host::claude_code::start(&launch)
             .map_err(|error| format!("{error:?}"))?;
         let mut progress = starting.progress;
+        if launch.contains("\"extra-workspaces\"") {
+            // Await the resource before reading progress: two queued consent
+            // statuses must not block a completed start or replace each other.
+            let session = starting.session.await.map_err(|error| format!("{error:?}"))?;
+            let first = progress.next().await;
+            let second = progress.next().await;
+            let (Some(watane::host::claude_types::Progress::ConsentPending(a)),
+                 Some(watane::host::claude_types::Progress::ConsentPending(b))) = (&first, &second) else {
+                return Err(format!("missing distinct consent progress: {first:?}, {second:?}"));
+            };
+            if a == b { return Err(format!("duplicate consent progress: {first:?}, {second:?}")); }
+            if let Some(extra) = progress.next().await {
+                return Err(format!("unexpected third consent progress: {extra:?}"));
+            }
+            return Ok(session);
+        }
         let pending = progress.next().await;
         if !matches!(pending, Some(watane::host::claude_types::Progress::ConsentPending(_))) {
             return Err(format!("missing consent progress: {pending:?}"));

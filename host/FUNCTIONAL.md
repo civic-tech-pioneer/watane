@@ -145,7 +145,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-77** A failed install shall leave none of that plan installed; a crash shall recover the old or the complete new catalog. Traces: F-INST-12.
 - **HOST-F-78** Only a participant-started new-home import of an exact verified configuration may reuse consent. Every import into a continuing home asks for normal whole-plan consent, even for an older or exact file. Traces: F-CONF-2, F-CONF-3, F-CONF-4.
 - **HOST-F-79** Only a `mods:agent` mod shall call `agent-access.ask`; its answer is a component stream of byte lists, and a `manage` lease shall end when that stream ends or is dropped. Traces: F-AGENT-4.
-- **HOST-F-80** On 0.2.0, `identity-sign.sign` shall suspend only its calling task while the participant decides, with the existing 600-second decision bound. The mod's instance shall keep serving other calls, and a cancelled or withdrawn call shall not sign. Traces: F-RUN-12.
+- **HOST-F-80** On 0.2.0, `identity-sign.sign` shall be an async import that suspends only its calling task while the participant decides, with the existing 600-second decision bound. The same mod instance shall serve another call while that decision waits; a cancelled or withdrawn call shall not sign. Traces: F-RUN-12.
 
 ## 3. Acceptance scenarios
 
