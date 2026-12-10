@@ -99,6 +99,8 @@ pub(crate) enum Effect {
         origin_gen: Option<u64>,
         launch: Arc<claude::launch::Launch>,
         shell: bool,
+        /// The component resource reads this source instead of stream-sink.
+        v2: bool,
     },
     /// `https-stream.start` (19.4).
     HttpsStart {
@@ -384,7 +386,9 @@ impl Invocation {
     /// Whether this call's instance acts for the consumer (19.2, Acting side).
     fn acts_for(&self, consumer: &Consumer) -> bool {
         match consumer {
-            Consumer::Mod(m) => m.local == self.local && m.identity == self.identity,
+            Consumer::Mod(m) | Consumer::V2(m) => {
+                m.local == self.local && m.identity == self.identity
+            }
             Consumer::Page { conn, local } => {
                 self.chain.connection.as_deref() == Some(conn) && &self.local == local
             }
@@ -1141,6 +1145,7 @@ impl Host {
                     origin_gen,
                     launch,
                     shell,
+                    v2,
                 } => {
                     // The stream opens under the catalog lock, so that a `remove` of the
                     // origin either comes first (not valid) or ends the stream (19.6, At apply).
@@ -1166,7 +1171,9 @@ impl Host {
                             })
                     };
                     runs.extend(
-                        self.claude_start(id, consumer, origin, origin_gen, launch, shell, valid),
+                        self.claude_start(
+                            id, consumer, origin, origin_gen, launch, shell, v2, valid,
+                        ),
                     );
                     drop(catalog);
                 }

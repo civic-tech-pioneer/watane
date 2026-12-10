@@ -358,6 +358,12 @@ fn s110_refuses_claude_without_process_group_controls() {
 /// `claude-code.start` and `claude-code-shell.start` at the call (19.3): the checks that
 /// need nothing outside, then the request.
 pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value, CallError> {
+    start_for(inv, kind, args, false)
+}
+pub(crate) fn start_v2(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value, CallError> {
+    start_for(inv, kind, args, true)
+}
+fn start_for(inv: &Invocation, kind: Kind, args: &[Val], v2: bool) -> Result<Value, CallError> {
     if let Some(refusal) = platform_refusal() {
         return Ok(refusal);
     }
@@ -469,6 +475,7 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
         origin_gen: inv.origin_gen,
         launch: Arc::new(launch),
         shell: kind == Kind::Shell,
+        v2,
     });
     Ok(json!({"ok": id}))
 }
@@ -544,6 +551,7 @@ impl Host {
         origin_gen: Option<u64>,
         launch: Arc<Launch>,
         shell: bool,
+        v2: bool,
         valid: bool,
     ) -> Option<run::Job> {
         let session = Arc::new(
@@ -554,12 +562,21 @@ impl Host {
             ),
         );
         let hook = Arc::clone(&session);
-        self.hub.open_host(
-            id.clone(),
-            consumer,
-            (origin, origin_gen),
-            Box::new(move || hook.stop()),
-        );
+        if v2 {
+            self.hub.open_host_v2(
+                id.clone(),
+                consumer,
+                (origin, origin_gen),
+                Box::new(move || hook.stop()),
+            );
+        } else {
+            self.hub.open_host(
+                id.clone(),
+                consumer,
+                (origin, origin_gen),
+                Box::new(move || hook.stop()),
+            );
+        }
         if !valid {
             self.hub.end_gone(&[id]);
             return None;
@@ -626,11 +643,9 @@ impl Host {
         let Some(session) = self.sessions.get(id) else {
             return;
         };
-        if self
-            .hub
-            .info(id)
-            .is_none_or(|i| i.consumer != Consumer::Mod(by.clone()))
-        {
+        if self.hub.info(id).is_none_or(|i| {
+            i.consumer != Consumer::Mod(by.clone()) && i.consumer != Consumer::V2(by.clone())
+        }) {
             return;
         }
         match what {
@@ -669,6 +684,7 @@ mod tests {
             origin_gen: None,
             launch: std::sync::Arc::new(launch),
             shell: true,
+            v2: false,
         };
         assert!(started_session_in_chain(&[effect], "started"));
     }
