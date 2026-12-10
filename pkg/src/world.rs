@@ -135,6 +135,7 @@ struct SignatureShape {
     toolset: bool,
     guest_resource: bool,
     host_resource: bool,
+    overdeep: bool,
 }
 
 fn host_type(resolve: &Resolve, id: TypeId) -> bool {
@@ -217,7 +218,7 @@ fn linked_session_result(resolve: &Resolve, ty: Type, depth: usize) -> bool {
                 && result.err.is_none_or(|err| {
                     let mut shape = SignatureShape::default();
                     scan_signature(resolve, err, &mut shape, &mut Vec::new());
-                    !shape.host_resource
+                    !shape.host_resource && !shape.overdeep
                 })
         }
         _ => false,
@@ -231,7 +232,11 @@ fn scan_signature(
     stack: &mut Vec<TypeId>,
 ) {
     let Type::Id(id) = ty else { return };
-    if stack.len() > 64 || stack.contains(&id) {
+    if stack.len() > 64 {
+        shape.overdeep = true;
+        return;
+    }
+    if stack.contains(&id) {
         return;
     }
     stack.push(id);
@@ -318,6 +323,15 @@ fn validate_mod_interface(
         }
         if let Some(resource) = function.kind.resource() {
             scan_signature(resolve, Type::Id(resource), &mut shape, &mut Vec::new());
+        }
+        if shape.overdeep {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: type aliases exceed the 64-level signature scan limit"),
+            );
+            continue;
         }
         if nested_result
             && function.params.iter().any(|param| {

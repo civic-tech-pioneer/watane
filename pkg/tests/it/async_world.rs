@@ -557,6 +557,78 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
 }
 
 #[test]
+fn s448_r2_alias_scan_refuses_past_64_levels() {
+    let mut aliases = String::new();
+    aliases.push_str("type a0 = session;\n");
+    for i in 1..=66 {
+        aliases.push_str(&format!("type a{i} = a{};\n", i - 1));
+    }
+    let main = format!(
+        "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}};\n{aliases} give: async func() -> a66; }}\nworld provider {{ export api; }}"
+    );
+    refused(
+        &main,
+        true,
+        None,
+        Rule::Export,
+        "api.give: type aliases exceed the 64-level signature scan limit",
+    );
+
+    let mut err_aliases = String::new();
+    err_aliases.push_str("type e0 = string;\n");
+    for i in 1..=66 {
+        err_aliases.push_str(&format!("type e{i} = e{};\n", i - 1));
+    }
+    let err_arm = format!(
+        "package mods:provider@0.1.0;\ninterface api {{ use watane:host/claude-session@0.2.0.{{session}};\n{err_aliases} give: async func() -> result<session, e66>; }}\nworld provider {{ export api; }}"
+    );
+    refused(
+        &err_arm,
+        true,
+        None,
+        Rule::Export,
+        "api.give: type aliases exceed the 64-level signature scan limit",
+    );
+}
+
+#[test]
+fn s448_r2_link_result_alias_and_resource_origin() {
+    let wrapped = "package mods:provider@0.1.0;
+interface api { use watane:host/claude-session@0.2.0.{session};
+give: async func() -> result<option<session>, string>; }
+world provider { export api; }";
+    refused(
+        wrapped,
+        true,
+        None,
+        Rule::Export,
+        "api.give: host resource may cross a link only as a provider result<session,E>",
+    );
+
+    let other_host = format!("{HOST}\ninterface other-session {{ resource session; }}\n");
+    let wrong_origin = "package mods:provider@0.1.0;
+interface api { use watane:host/other-session@0.2.0.{session};
+give: async func() -> result<session, string>; }
+world provider { export api; }";
+    let Err(ModError::Invalid(v)) = read_with_host(wrong_origin, Some(&other_host), None) else {
+        panic!("expected refusal of a session owned by another host interface")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Export
+            && v.message
+                == "api.give: host resource may cross a link only as a provider result<session,E>"),
+        "{v:?}"
+    );
+
+    let twice_aliased = "package mods:provider@0.1.0;
+interface api { use watane:host/claude-session@0.2.0.{session};
+type first = result<session, string>; type second = first;
+give: async func() -> second; }
+world provider { export api; }";
+    read(twice_aliased, true, None).unwrap();
+}
+
+#[test]
 fn s448_r1_identity_sign_v2_derives_only_its_grant() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { run: async func(); }

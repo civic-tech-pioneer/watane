@@ -464,6 +464,8 @@ with `<interface>.<function>: host resource may cross a link only as a provider 
 shape at its link check and excludes functions whose arguments or result hold a resource from
 page and tool callable lists (host 6.9). At run time it checks the session owner and hand-off
 rule (host 19.1).
+The signature scan refuses an alias or nested type chain past 64 levels under the
+same `import` or `export` rule, rather than treating an unvisited tail as safe.
 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly
