@@ -1387,12 +1387,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the host cannot re-pipe a wrapped result. A nested-call parameter with a
    future or stream at any depth is refused for the same cross-store reason.
    Inside one mod's store any payload is fine.
-   Of the host-defined resources, a `session` can move between stores and a `toolset` cannot; a resource a mod
-   defines never crosses and stays refused in a linked interface, as today (step 2 of
-   the top-level call above). A pipe applies 19.1 to every host resource in an item: a
-   `session` moves only from its owner, once, to the mod that called the call that made
-   the pipe; any other move, and any `toolset`, ends the pipe with `not-yours` and the
-   resource stays with its owner.
+   A pipe carries no host resource: pkg and the host refuse such a linked
+   signature at admission (step 4, 19.1). A `session` can move once only as
+   a provider's top-level `result<session,E>` Ok. A `toolset` and a resource
+   defined by a mod never cross a link.
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
    host resource or a suspended host operation depends on changes, the host ends it
    under the catalog lock. A host operation that suspends (a start waiting for a
@@ -3948,8 +3946,8 @@ its turn. The owner checks of today are kept for the host's own resources:
   returned and committed its own writes. The hand-off refusal does not roll
   those callee writes back (S448 review r1, accepted risk 1).
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
-  moves: a call whose arguments or results would carry it across a link fails
-  `not-yours` (19.5), the second check after pkg 4.7.
+  moves. Pkg and the host refuse a linked function whose arguments or results
+  contain it at admission (pkg 4.7, 19.5).
 - A direct result that would carry a `session` or `toolset` forbidden by these
   rules refuses the callee's task before its commit (6.7, 6.6 step 3). A linked
   result's hand-off is checked in the caller's import after the callee returns;
@@ -4740,7 +4738,7 @@ development-only scripted OpenAI are in 19.9.
 
 ### 19.5 Agent tools (H4)
 
-> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a call that would carry it across a link fails `not-yours`. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
+> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a linked function that would carry it is refused at admission. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
 
 (agentic-harness TECHNICAL 6.) `agent-tools.open` and `call` are requests
 (19.6); `describe` is a read and `close` acts at once (it only takes away).
@@ -5169,7 +5167,7 @@ Every error carries a message that names the cause.
 | `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
 | `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the stream is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
 
-> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours`: a `toolset` that a call would carry across a link (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
+> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours` for a resource used outside its owner; a linked function carrying `toolset` is refused at admission (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
 
 `bad-delay` is the host's own: agentic-harness TECHNICAL 12 names no code for
 a delay past 30 days (7 sets the limit), so the host refuses it at the call
