@@ -14,6 +14,13 @@ static PROBE_AFTER: AtomicU32 = AtomicU32::new(0);
 struct Page;
 
 impl exports::mods::async_page::api::Guest for Page {
+    async fn read_words() -> StreamReader<u8> {
+        mods::async_provider::api::words().await
+    }
+
+    async fn count_words() -> u32 {
+        mods::async_provider::api::words().await.collect().await.len() as u32
+    }
     async fn probe_nested() -> u32 {
         drop(spawn_local(async {
             watane::host::caller::on_cancel().await;

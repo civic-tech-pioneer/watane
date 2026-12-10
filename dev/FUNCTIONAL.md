@@ -17,7 +17,7 @@ test; `TECHNICAL.md` section 15 names its oracle.
 
 ### 2.1 Create
 
-- **DEV-F-6** When the maker runs `new <slug>`, dev shall create a mod folder from the template: a page, a logic part, a WIT world with one interface of calls and one interface of events, unit tests, a contract test and a guide for the coding agent. From 0.2.0 (built in A5) the world imports `watane:host@0.2.0` and one of its calls is an `async func`. Traces: F-MAKE-1, J1.
+- **DEV-F-6** When the maker runs `new <slug>`, dev shall create a mod folder from the template: a page, a logic part, a WIT world with an interface of async calls, unit tests, a contract test and a guide for the coding agent. The world imports `watane:host@0.2.0`; A3 does not support event outlets in an async world. Traces: F-MAKE-1, J1.
 - **DEV-F-7** If the slug is not valid, or the target folder exists, then dev shall create nothing and name the cause. Traces: F-MAKE-5.
 - **DEV-F-8** The template mod shall pass `test` with no change. Traces: F-MAKE-1, F-MAKE-2.
 
@@ -31,8 +31,8 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 
 ### 2.3 Build
 
-- **DEV-F-12** dev shall build the logic part with no network access and only with the crates of the allowlist that ships with dev. From 0.2.0 (built in A5 and A6) the allowlist holds `wit-bindgen` with `async-spawn`, its `futures` and `watane-durable`. Traces: F-MAKE-2, F-QUAL-1.
-- **DEV-F-13** If the Rust toolchain has no target that the build needs (`wasm32-wasip2`; from 0.2.0, built in A5, also `wasm32-wasip3` for a mod of `watane:host@0.2.0`), then dev shall stop before it builds and print the command that adds the target. dev shall install nothing. Traces: F-MAKE-5.
+- **DEV-F-12** dev shall build the logic part with no network access and only with the crates of the allowlist that ships with dev. The 0.2.0 allowlist holds `wit-bindgen` with `async-spawn` and `futures`; `watane-durable` waits for A6. Traces: F-MAKE-2, F-QUAL-1.
+- **DEV-F-13** If the Rust toolchain has no target that the build needs (`wasm32-wasip2` for unit tests; also `wasm32-wasip3` for a mod of `watane:host@0.2.0`), then dev shall stop before it builds and print the command that adds the target. dev shall install nothing. Traces: F-MAKE-5.
 - **DEV-F-14** If the compiler read a file outside the sources of the mod, the allowlist, the toolchain and the output of the build, then dev shall refuse the build and write no `logic.wasm`. Traces: F-MAKE-2.
 - **DEV-F-15** The build shall see no environment variable of the maker. Traces: F-MAKE-2.
 - **DEV-F-16** Two builds of the same sources, with the same toolchain and allowlist, in different folders and on different devices, shall give the same `logic.wasm` bytes. Traces: F-PUB-2, F-PUB-3.
@@ -43,7 +43,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 - **DEV-F-18** When the maker runs `test`, dev shall check the mod, build it, run its unit tests and run its contract tests, and report every failure. Traces: F-MAKE-2, F-MAKE-3, J1.
 - **DEV-F-19** dev shall run the unit tests of the logic part as WebAssembly, with no file, no environment variable, no network, and a limit on time and memory. Traces: F-MAKE-2, F-RUN-2.
 - **DEV-F-20** dev shall run each contract test file in a new host that holds only the mod under test, with fresh state, on the same runtime as an installed mod. Traces: F-MAKE-3, F-MAKE-4.
-- **DEV-F-21** In a contract test, the fake of its file shall answer each call to an interface of another package. A call with no fake shall fail. From 0.2.0 (built in A5) a step may call an `async func`, await a returned future and read a returned stream to its end, and a fake may return a future, a stream, or a `wasi:http` body that arrives in parts and may end with a failed read. Traces: F-MAKE-3.
+- **DEV-F-21** In a contract test, the fake of its file shall answer each call to an interface of another package. A call with no fake shall fail. On 0.2.0 a step may call an `async func`, await a returned future and read a returned stream to its end, and a fake may return a finite byte-list future or byte or byte-list stream. A `wasi:http` body that arrives in parts and may end with a failed read waits for A4's host import. Traces: F-MAKE-3.
 - **DEV-F-22** A contract step shall pass only when the result, or the failure, and the events where the step names them, equal what the step expects. Traces: F-MAKE-3, F-RUN-6.
 - **DEV-F-23** If a mod has a logic part and no contract test file, then `test` shall fail. Traces: F-MAKE-3.
 - **DEV-F-24** If an exported function is called by no contract step, then dev shall warn. Traces: F-MAKE-3.
@@ -120,7 +120,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 | DEV-S-6 | the template with `rand = "0.9"` in `[dependencies]` | `check --json` | exit 1; error `mod.dependency` names `rand`; the fix lists the allowed crates. |
 | DEV-S-7 | the template with `[build-dependencies]`, or `[lib] proc-macro = true` | `check --json` | exit 1; error `mod.cargo_key` names the key. |
 | DEV-S-8 | the template with a symbolic link in `logic/src` | `check --json` | exit 1; error `mod.symlink`. |
-| DEV-S-9 | a toolchain whose sysroot has no `wasm32-wasip2` (from 0.2.0, built in A5: or no `wasm32-wasip3`, for a mod of `watane:host@0.2.0`) | `test --json` | exit 3; error `env.no_wasm_target`; the fix is `rustup target add wasm32-wasip2` (or the missing target); cargo did not run. |
+| DEV-S-9 | a toolchain whose sysroot has no `wasm32-wasip2` for unit tests or no `wasm32-wasip3` for a mod of `watane:host@0.2.0` | `test --json` | exit 3; error `env.no_wasm_target`; the fix is `rustup target add wasm32-wasip2` (or the missing target); cargo did not run. |
 | DEV-S-10 | `lib.rs` with `include_bytes!` of a file outside the mod | `test --json` | exit 1; error `build.reads_outside` names the file; no `logic.wasm`; the bytes of the file are in no file of the mod folder. |
 | DEV-S-11 | `lib.rs` uses `env!("SECRET")` and the shell sets `SECRET` | `test --json` | exit 1; error `build.compile`. |
 | DEV-S-12 | one mod folder at two paths, two caches | `test` in each | equal `logic.wasm` bytes; neither holds the home path, the cache path or the mod path. |

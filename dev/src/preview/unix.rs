@@ -1138,7 +1138,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         for slug in ["a", "b", "c"] {
-            crate::template::new_mod(&root.join(slug), slug).unwrap();
+            let dir = root.join(slug);
+            crate::template::new_mod(&dir, slug).unwrap();
         }
         for (consumer, provider) in [("b", "a"), ("c", "b")] {
             let dir = root.join(consumer);

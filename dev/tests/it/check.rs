@@ -116,7 +116,7 @@ fn ac2_check_counter_mod_and_rejections_dev_f_9_dev_f_10() {
     assert_eq!(c, 0);
     assert_eq!(
         v["result"],
-        json!({"slug":"hello","version":"0.1.0","name":"Hello","page":true,"logic":true,"judge":false,"grants":["storage"],"exports":["mods:hello/api@0.1.0"],"events":["mods:hello/changes@0.1.0"],"collects":[],"calls":[],"subscriptions":[],"providers":[]})
+        json!({"slug":"hello","version":"0.1.0","name":"Hello","page":true,"logic":true,"judge":false,"grants":["storage"],"exports":["mods:hello/api@0.1.0"],"events":[],"collects":[],"calls":[],"subscriptions":[],"providers":[]})
     );
     fs::write(dir.join("mod.toml"), "name = \"Hello\"\n").unwrap();
     let (c, v) = run(&dir, &["check", "--json"]);
@@ -162,7 +162,7 @@ fn ac2_check_repairs_host_wit() {
     assert_eq!(value["ok"], true);
     assert_eq!(
         fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap(),
-        watane_host::HOST_WIT
+        include_str!("../../../host/wit/v0.2.0/host.wit")
     );
     assert!(watane_host::HOST_WIT.contains("interface manage"));
 }
@@ -365,17 +365,14 @@ fn ac2_check_reports_a_providers_imports_dev_f_10() {
         dir.join("wit/world.wit"),
         world.replace(
             "world consumer {",
-            "world consumer {\n  import mods:provider/api@0.1.0;\n  export mods:provider/changes@0.1.0;",
+            "world consumer {\n  import mods:provider/api@0.1.0;",
         ),
     )
     .unwrap();
     let (c, v) = run(&dir, &["check", "--json"]);
     assert_eq!(c, 0, "{v}");
     assert_eq!(v["result"]["calls"], json!(["mods:provider/api@0.1.0"]));
-    assert_eq!(
-        v["result"]["subscriptions"],
-        json!(["mods:provider/changes@0.1.0"])
-    );
+    assert_eq!(v["result"]["subscriptions"], json!([]));
 }
 #[test]
 fn ac1_wit_syntax_error_has_file_line_and_column_dev_f_2() {
@@ -545,6 +542,20 @@ fn ac2_check_returns_on_link_to_fifo_deps_world_wit() {
 fn judge_mod(dir: &Path, toml_extra: &str) -> std::path::PathBuf {
     assert_eq!(run(dir, &["new", "rater", "--json"]).0, 0);
     let m = dir.join("rater");
+    let world = m.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        world,
+        text.replace("state@0.2.0", "state@0.1.0")
+            .replace("add: async func", "add: func")
+            .replace("get: async func", "get: func"),
+    )
+    .unwrap();
+    fs::write(
+        m.join("wit/deps/watane-host/host.wit"),
+        watane_host::HOST_WIT,
+    )
+    .unwrap();
     fs::write(
         m.join("mod.toml"),
         format!("name = \"Rater\"\nsummary = \"Rates\"\n{toml_extra}"),
@@ -558,12 +569,14 @@ fn ac1_s241_check_accepts_judge_true_with_http_hosts() {
     let t = tempfile::tempdir().unwrap();
     let m = judge_mod(t.path(), "judge = true\n[http]\nhosts = [\"judge.test\"]\n");
     let world = fs::read_to_string(m.join("wit/world.wit")).unwrap();
-    let world = world.replacen(
-        "world rater {",
-        "world rater {\n    import watane:host/https-stream@0.1.0;",
-        1,
-    );
-    fs::write(m.join("wit/world.wit"), world).unwrap();
+    fs::write(
+        m.join("wit/world.wit"),
+        world.replace(
+            "world rater {",
+            "world rater {\n    import watane:host/https-stream@0.1.0;",
+        ),
+    )
+    .unwrap();
     let (c, v) = run(&m, &["check", "--json"]);
     assert_eq!(c, 0, "{v}");
     assert_eq!(v["ok"], true, "{v}");

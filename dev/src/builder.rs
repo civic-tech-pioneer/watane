@@ -28,6 +28,60 @@ pub struct Built {
     pub lock_updated: bool,
     pub seconds: f64,
 }
+pub(crate) fn async_host_world(dir: &Path) -> bool {
+    let path = dir.join("wit/world.wit");
+    let Some(world) = crate::check::read_regular(&path) else {
+        return false;
+    };
+    // The WIT is not necessarily resolvable yet: check must choose which host
+    // dependency to install before parsing the whole package graph.
+    let mut clean = String::with_capacity(world.len());
+    let (mut index, mut block) = (0, false);
+    let bytes = world.as_bytes();
+    while index < bytes.len() {
+        if bytes.get(index..index + 2) == Some(b"/*") && !block {
+            block = true;
+            index += 2;
+        } else if bytes.get(index..index + 2) == Some(b"*/") && block {
+            block = false;
+            index += 2;
+        } else if !block && bytes.get(index..index + 2) == Some(b"//") {
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+        } else {
+            clean.push(if block { ' ' } else { bytes[index] as char });
+            index += 1;
+        }
+    }
+    clean.split(';').any(|statement| {
+        statement
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|pair| {
+                (pair[0] == "import" || pair[0] == "use")
+                    && pair[1].starts_with("watane:host/")
+                    && (pair[1].ends_with("@0.2.0") || pair[1].contains("@0.2.0."))
+            })
+    })
+}
+
+pub(crate) fn host_wit(dir: &Path) -> &'static str {
+    if async_host_world(dir) {
+        watane_host::ASYNC_HOST_WIT
+    } else {
+        watane_host::HOST_WIT
+    }
+}
+
+pub(crate) fn guest_target(dir: &Path) -> &'static str {
+    if async_host_world(dir) {
+        "wasm32-wasip3"
+    } else {
+        "wasm32-wasip2"
+    }
+}
 fn quoted(path: &Path) -> String {
     toml::Value::String(path.to_string_lossy().into_owned()).to_string()
 }
@@ -128,6 +182,7 @@ pub fn cargo(ctx: &BuildCtx<'_>, copy: &Path, args: &[&str]) -> Command {
         "source.crates-io.replace-with=\"watane-allowlist\"".into(),
         format!("source.watane-allowlist.directory={}", quoted(ctx.vendor)),
         format!("target.wasm32-wasip2.rustflags={flags}"),
+        format!("target.wasm32-wasip3.rustflags={flags}"),
         "profile.release.debug=false".into(),
         "profile.release.codegen-units=1".into(),
     ] {
@@ -314,7 +369,11 @@ pub(crate) fn compile(
     } else {
         "release"
     };
-    let profile_dir = ctx.env.cache.join("target/wasm32-wasip2").join(profile);
+    let target = args
+        .windows(2)
+        .find(|pair| pair[0] == "--target")
+        .map_or("wasm32-wasip2", |pair| pair[1]);
+    let profile_dir = ctx.env.cache.join("target").join(target).join(profile);
     // rustc's dep-info of the mod crate: in `deps/` up to Cargo 1.99, in
     // `build/<package>/<hash>/out/` from Cargo 1.100's build-dir layout (6.4).
     let dep_files = || -> Result<Vec<PathBuf>, Vec<Problem>> {
@@ -491,7 +550,7 @@ pub fn build(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<Built, Vec<P
                 "--locked",
                 "--release",
                 "--target",
-                "wasm32-wasip2",
+                guest_target(dir),
                 "--message-format",
                 "json",
             ],

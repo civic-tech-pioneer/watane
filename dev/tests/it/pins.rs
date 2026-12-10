@@ -351,6 +351,30 @@ fn simple() -> Project {
 }
 
 #[test]
+fn regress_s446_p2_2_managed_stage_pins_async_host_wit() {
+    let p = Project::new();
+    fs::remove_dir_all(&p.dir).unwrap();
+    watane_dev::template::new_mod(&p.dir, "caller").unwrap();
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(watane_host::ASYNC_HOST_WIT.as_bytes())
+    );
+    let mut lock = p.lock(&[], &[]);
+    lock["watane"]["host_wit_sha256"] = json!(digest);
+    p.write_lock(&lock);
+    let (status, result) = p.run(&["deps", "sync", "--offline", "--json"], None);
+    assert_eq!(status, 0, "{result}");
+    assert_eq!(
+        fs::read_to_string(stage_of(&p).join("wit/deps/watane-host/host.wit")).unwrap(),
+        watane_host::ASYNC_HOST_WIT
+    );
+    assert_eq!(
+        fs::read_to_string(p.cache.join("host-wit").join(format!("{digest}.wit"))).unwrap(),
+        watane_host::ASYNC_HOST_WIT
+    );
+}
+
+#[test]
 fn ac2_platform_pin_is_checked_before_any_helper_call() {
     let p = simple();
     // A warm cache does not skip the check.

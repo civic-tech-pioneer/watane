@@ -86,6 +86,11 @@ fn ac4_s11_call_and_event_across_two_served_mods() {
         include_str!("../fixtures/recommendations/wit/deps/reading-list/world.wit"),
     )
     .unwrap();
+    fs::write(
+        reading.join("wit/deps/watane-host/host.wit"),
+        watane_host::HOST_WIT,
+    )
+    .unwrap();
     fs::write(reading.join("logic/src/lib.rs"), READING_LOGIC).unwrap();
     fs::remove_file(reading.join("tests/counter.json")).unwrap();
     fs::write(reading.join("tests/books.json"), r#"{"steps":[{"call":"books.add","args":{"title":"Emma"},"returns":1},{"call":"books.list","returns":["Emma"]}]}"#).unwrap();
@@ -99,12 +104,17 @@ document.getElementById('add').addEventListener('submit', async (e) => {
 });
 watane.on(read);
 "#).unwrap();
+    let recs = j.temp.path().join("recommendations");
+    fs::write(
+        recs.join("wit/deps/watane-host/host.wit"),
+        watane_host::HOST_WIT,
+    )
+    .unwrap();
     let added = j.run("recommendations", &["add", "reading-list"], 0);
     let import = added["result"]["imports"][0].as_str().unwrap();
     let subscription = added["result"]["subscriptions"][0].as_str().unwrap();
     assert_eq!(import, "import mods:reading-list/books@0.1.0;");
     assert_eq!(subscription, "export mods:reading-list/events@0.1.0;");
-    let recs = j.temp.path().join("recommendations");
     let world = include_str!("../fixtures/recommendations/wit/world.wit")
         .replace("import mods:reading-list/books@0.1.0;", import)
         .replace("export mods:reading-list/events@0.1.0;", subscription);

@@ -2,6 +2,7 @@
 //! `caller`, `manage`, outlets, providers and fakes into a mod's instance.
 
 use super::Ctx;
+mod harness_fake;
 use super::limits::Limiter;
 use crate::{CallError, HostError, Limits};
 use std::sync::Arc;
@@ -750,6 +751,48 @@ pub(super) fn linker(
                                         let frame = store.data_mut().frame();
                                         (frame.invocation.clone(), Arc::clone(&frame.cancel))
                                     });
+                                    if let Some(fakes) = &inv.chain.fakes {
+                                        let key = format!(
+                                            "{}:{}/{}",
+                                            import.namespace(),
+                                            import.package(),
+                                            import.interface()
+                                        );
+                                        let fake = fakes
+                                            .get(&key)
+                                            .and_then(|functions| functions.get(&name))
+                                            .ok_or_else(|| {
+                                                CallError::new(
+                                                    crate::CallCode::Trap,
+                                                    format!("no fake for {key}.{name}"),
+                                                )
+                                            });
+                                        let faked = fake.and_then(|fake| {
+                                            accessor.with(|mut store| {
+                                                if let Some(ty) = _ty.results().next() {
+                                                    results[0] =
+                                                        harness_fake::decode(&mut store, &ty, fake)
+                                                            .map_err(|error| {
+                                                                CallError::new(
+                                                                    crate::CallCode::Trap,
+                                                                    format!(
+                                                                        "{key}.{name}: {error}"
+                                                                    ),
+                                                                )
+                                                            })?;
+                                                } else if !fake.is_null() {
+                                                    return Err(CallError::new(
+                                                        crate::CallCode::Trap,
+                                                        format!(
+                                                            "{key}.{name}: expected null result"
+                                                        ),
+                                                    ));
+                                                }
+                                                Ok(())
+                                            })
+                                        });
+                                        return answer_or_park(faked, Arc::clone(&refusal)).await;
+                                    }
                                     let host = Arc::clone(&inv.chain.host);
                                     let cancel = Arc::new(crate::CallInterrupt::new());
                                     parent_cancel.add_child(&cancel);

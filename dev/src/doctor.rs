@@ -23,8 +23,10 @@ pub(crate) fn doctor_with_args(dir: &Path, args: &str) -> Outcome {
             if let Err(error) = target {
                 errors.push(error);
             }
+            let p3 = toolchain.check_named_target("wasm32-wasip3").is_ok();
             json!({"cargo":toolchain.cargo,"rustc":toolchain.rustc,
-                "sysroot":toolchain.sysroot,"version":toolchain.version,"wasm32_wasip2":present})
+                "sysroot":toolchain.sysroot,"version":toolchain.version,
+                "wasm32_wasip2":present,"wasm32_wasip3":p3})
         }
         Err(error) => {
             errors.push(error);

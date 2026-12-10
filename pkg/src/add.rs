@@ -216,12 +216,20 @@ pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String> {
     Some(format!("{}:{}", package.namespace, package.name))
 }
 
-/// Copy a provider's WIT and record its publisher without reading the consumer world.
+/// A local provider built against the sync host may sit beside an async preview.
+fn is_local_preview_sidecar(consumer: &Mod, provider: &Mod) -> bool {
+    !provider.component_contract().async_model
+        && consumer.component_contract().async_model
+        && !consumer.component_contract().nested_calls
+}
+
+/// Copy a linked provider's WIT, or record an async preview sidecar without linking it.
+/// Returns true when it recorded a sidecar instead of copying provider WIT.
 pub fn add_provider(
     dir: &Path,
     provider: &Mod,
     publisher: Option<PublisherKey>,
-) -> Result<(), ModError> {
+) -> Result<bool, ModError> {
     directory(dir, "wit")?;
     directory(dir, "wit/deps")?;
     let source_root = provider.dir();
@@ -229,7 +237,12 @@ pub fn add_provider(
     let main = files(source_root, "wit")?;
     let mut deps = Deps::read(dir)?;
     let mut copies = BTreeMap::new();
-    if let Some(handle) = directory(source_root, "wit/deps")? {
+    // An async preview may install a legacy provider beside the consumer. Its
+    // WIT must not enter the consumer's resolver: wit-bindgen cannot generate
+    // one guest with both versions of watane:host in its dependency graph.
+    let sidecar = publisher.is_none()
+        && Mod::read(dir).is_ok_and(|consumer| is_local_preview_sidecar(&consumer, provider));
+    if !sidecar && let Some(handle) = directory(source_root, "wit/deps")? {
         for open::Entry { name, stat, .. } in
             open::entries(&handle).map_err(|e| listing(source_root, "wit/deps", e))?
         {
@@ -285,11 +298,14 @@ pub fn add_provider(
     // Finish all conflict and input checks before the first write.
     #[cfg(all(test, unix))]
     hook::run();
-    write_files(dir, &handle, &relative, target, &main)?;
+    if !sidecar {
+        write_files(dir, &handle, &relative, target, &main)?;
+    }
     for (name, files) in copies {
         write_slot(dir, &handle, &name, &files)?;
     }
-    deps.write(dir)
+    deps.write(dir)?;
+    Ok(sidecar)
 }
 
 #[cfg(all(test, unix))]
@@ -397,9 +413,9 @@ mod tests {
         v.sort();
         v
     }
-    fn not_outside(result: Result<(), ModError>) {
+    fn not_outside(result: Result<bool, ModError>) {
         match result {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(ModError::Invalid(v)) => assert_eq!(v[0].rule, Rule::Path, "{v:?}"),
             Err(e) => panic!("{e}"),
         }
@@ -468,7 +484,7 @@ mod tests {
         assert_eq!(v[0].file, "wit/deps/E");
         assert!(!c.path().join("wit/deps/E").exists());
     }
-    fn changed(result: Result<(), ModError>, file: &str) {
+    fn changed(result: Result<bool, ModError>, file: &str) {
         let Err(ModError::Invalid(v)) = result else {
             panic!("expected invalid, got {result:?}")
         };

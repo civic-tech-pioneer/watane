@@ -57,6 +57,12 @@ pub fn find(env: &Env) -> Result<Toolchain, Problem> {
     Ok(toolchain)
 }
 
+pub fn find_for(env: &Env, target: &str) -> Result<Toolchain, Problem> {
+    let toolchain = discover(env)?;
+    toolchain.check_named_target(target)?;
+    Ok(toolchain)
+}
+
 /// Discover the toolchain without requiring an installed Wasm target.
 pub fn discover(env: &Env) -> Result<Toolchain, Problem> {
     let (cargo, rustc) = if let Some(root) = crate::env::var_os("WATANE_DEV_TOOLCHAIN") {
@@ -125,15 +131,23 @@ pub fn discover(env: &Env) -> Result<Toolchain, Problem> {
 
 impl Toolchain {
     pub fn check_target(&self) -> Result<(), Problem> {
-        if !self.sysroot.join("lib/rustlib/wasm32-wasip2/lib").is_dir() {
+        self.check_named_target("wasm32-wasip2")
+    }
+
+    pub fn check_named_target(&self, target: &str) -> Result<(), Problem> {
+        if !self
+            .sysroot
+            .join(format!("lib/rustlib/{target}/lib"))
+            .is_dir()
+        {
             return Err(Problem::new(
                 Code::EnvNoWasmTarget,
                 format!(
-                    "the Rust toolchain at {} has no wasm32-wasip2 target",
-                    self.sysroot.display()
+                    "the Rust toolchain at {} has no {target} target",
+                    self.sysroot.display(),
                 ),
             )
-            .fix("rustup target add wasm32-wasip2"));
+            .fix(format!("rustup target add {target}")));
         }
         Ok(())
     }

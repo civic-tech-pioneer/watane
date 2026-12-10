@@ -12,6 +12,13 @@ static PROBE_RETURNED: AtomicU32 = AtomicU32::new(0);
 struct Provider;
 
 impl exports::mods::async_provider::api::Guest for Provider {
+    async fn words() -> StreamReader<u8> {
+        let (mut writer, reader) = wit_stream::new();
+        drop(spawn_local(async move {
+            let _ = writer.write_all(b"part".to_vec()).await;
+        }));
+        reader
+    }
     async fn probe_return_refusal() -> u32 {
         PROBE_ENTERED.fetch_add(1, Ordering::SeqCst);
         drop(spawn_local(async {
