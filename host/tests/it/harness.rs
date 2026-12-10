@@ -47,7 +47,8 @@ fn s446_harness_uses_finite_async_import_fakes() {
     assert!(
         error
             .message
-            .contains("no fake for mods:async-provider/api.bytes-two")
+            .contains("no fake for mods:async-provider/api.bytes-two"),
+        "{error:?}"
     );
 }
 

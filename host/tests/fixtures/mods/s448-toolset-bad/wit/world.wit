@@ -1,0 +1,9 @@
+package mods:s448-toolset-bad@0.1.0;
+interface api {
+  use watane:host/agent-tools@0.2.0.{toolset};
+  relay: async func() -> result<toolset, string>;
+}
+world s448-toolset-bad {
+  import watane:host/agent-tools@0.2.0;
+  export api;
+}

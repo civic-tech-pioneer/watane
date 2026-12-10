@@ -1,0 +1,10 @@
+package mods:s448-toolbox@0.1.0;
+interface api {
+  probe: async func() -> string;
+  probe-limit: async func() -> u32;
+  probe-withdraw: async func() -> string;
+}
+world s448-toolbox {
+  import watane:host/agent-tools@0.2.0;
+  export api;
+}

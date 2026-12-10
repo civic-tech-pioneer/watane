@@ -1,0 +1,13 @@
+package mods:s448-client@0.1.0;
+interface api {
+  use watane:host/claude-session@0.2.0.{session};
+  begin: async func(launch: string) -> string;
+  write: async func(launch: string) -> string;
+  consent: async func(launch: string) -> string;
+  relay: async func(launch: string) -> result<session, string>;
+}
+world s448-client {
+  import mods:s448-provider/api@0.1.0;
+  import watane:host/claude-session@0.2.0;
+  export api;
+}

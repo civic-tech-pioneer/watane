@@ -53,13 +53,21 @@ pub(crate) struct Chain {
 pub(crate) enum Immediate {
     Session { rep: u32, id: String },
     Toolset { rep: u32, id: String },
+    Access { id: String },
 }
 impl Chain {
     pub(crate) fn immediate(&self, effect: Immediate) {
-        self.immediate.lock().expect("immediate effects lock").push(effect);
+        self.immediate
+            .lock()
+            .expect("immediate effects lock")
+            .push(effect);
     }
     fn rollback_immediate(&self, from: usize) {
-        let removed = self.immediate.lock().expect("immediate effects lock").split_off(from);
+        let removed = self
+            .immediate
+            .lock()
+            .expect("immediate effects lock")
+            .split_off(from);
         for effect in removed {
             match effect {
                 Immediate::Session { rep, id } => {
@@ -70,6 +78,7 @@ impl Chain {
                     self.host.v2_toolsets.remove(rep);
                     self.host.close_handle(&id);
                 }
+                Immediate::Access { id } => self.host.hub.finish(&id, serde_json::json!("gone")),
             }
         }
     }
@@ -81,16 +90,35 @@ pub(crate) struct LogGuard<'a> {
 impl LogGuard<'_> {
     pub(crate) fn take_start_now(&mut self, id: &str, claude: bool) -> Option<Effect> {
         let at = self.entries.iter().rposition(|effect| match effect {
-            Effect::ClaudeStart { id: started, v2: true, .. } if claude => started == id,
+            Effect::ClaudeStart {
+                id: started,
+                v2: true,
+                ..
+            } if claude => started == id,
             Effect::AgentOpen { id: opened, .. } if !claude => opened == id,
             _ => false,
         })?;
         let effect = self.entries.remove(at);
         self.chain.log_bytes.store(
-            self.entries.iter().map(|e| format!("{e:?}").len().max(std::mem::size_of::<Effect>())).sum(),
+            self.entries
+                .iter()
+                .map(|e| format!("{e:?}").len().max(std::mem::size_of::<Effect>()))
+                .sum(),
             Ordering::Relaxed,
         );
         Some(effect)
+    }
+    pub(crate) fn take_access_now(&mut self, id: &str) -> Option<Effect> {
+        let at = self.entries.iter().rposition(|effect| {
+            matches!(effect, Effect::AccessStart { id: opened, v2: true, .. } if opened == id)
+        })?;
+        Some(self.entries.remove(at))
+    }
+    pub(crate) fn take_write_now(&mut self, id: &str) -> Option<Effect> {
+        let at = self.entries.iter().rposition(
+            |effect| matches!(effect, Effect::ClaudeWrite { id: written, .. } if written == id),
+        )?;
+        Some(self.entries.remove(at))
     }
     pub(crate) fn bind_v2_session(
         &mut self,
@@ -1289,7 +1317,12 @@ impl Invocation {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
-        let immediate_mark = self.chain.immediate.lock().expect("immediate effects lock").len();
+        let immediate_mark = self
+            .chain
+            .immediate
+            .lock()
+            .expect("immediate effects lock")
+            .len();
         if call_cancel.as_ref().is_some_and(|cancel| cancel.load()) {
             return Err(CallError::new(
                 CallCode::Cancelled,
@@ -1465,11 +1498,12 @@ impl Invocation {
         if self.depth == 0
             && !internal
             && matches!(caller, Who::Caller(Caller::Page))
-            && !function.ty.results().all(|ty| json::page_result(&ty))
+            && (!function.ty.params().all(|(_, ty)| json::callable(&ty))
+                || !function.ty.results().all(|ty| json::page_result(&ty)))
         {
             return Err(CallError::new(
                 CallCode::NoFunction,
-                "function result is unavailable to a page",
+                "function shape is unavailable to a page",
             ));
         }
         if self.depth == 0

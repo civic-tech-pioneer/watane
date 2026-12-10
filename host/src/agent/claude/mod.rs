@@ -37,7 +37,7 @@ pub(crate) mod run {
 use super::streams::{Consumer, MAX_OPEN};
 use super::{Effect, ModRef};
 use crate::runtime::call::Invocation;
-use crate::{CallError, Host};
+use crate::{CallCode, CallError, Host};
 use asks::{Asks, Decision};
 use launch::{Kind, Launch, Workspace};
 use serde_json::{Value, json};
@@ -374,6 +374,12 @@ pub(crate) fn bind_v2(
     Ok(())
 }
 fn start_for(inv: &Invocation, kind: Kind, args: &[Val], v2: bool) -> Result<Value, CallError> {
+    if v2 && inv.chain.agent.is_some() {
+        return Err(CallError::new(
+            CallCode::NotGranted,
+            "claude-code.start outlives a call on borrowed authority",
+        ));
+    }
     if let Some(refusal) = platform_refusal() {
         return Ok(refusal);
     }
@@ -511,8 +517,7 @@ pub(crate) fn session_call(
     } else {
         host.sessions.get(&id).is_some()
     };
-    if (view.consumer != Consumer::Mod(me.clone())
-        && view.consumer != Consumer::V2(me.clone()))
+    if (view.consumer != Consumer::Mod(me.clone()) && view.consumer != Consumer::V2(me.clone()))
         || !session
     {
         return err("not-yours");

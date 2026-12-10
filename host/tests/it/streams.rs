@@ -473,6 +473,64 @@ async fn serve_agent() -> Served {
         origin,
     }
 }
+async fn serve_s448_agent() -> Served {
+    let env = Env::new(&["s448-agent"]);
+    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
+    let client = Client::builder()
+        .no_proxy()
+        .resolve("agent.localhost", ([127, 0, 0, 1], served.port).into())
+        .build()
+        .unwrap();
+    let origin = format!("http://agent.localhost:{}", served.port);
+    Served {
+        _env: env,
+        served,
+        client,
+        origin,
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s448_agent_access_stream_holds_and_releases_manage_lease() {
+    let w = serve_s448_agent().await;
+    w.host()
+        .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
+    let mut page = Channel::open(&w).await;
+    let reply = page.call("api.ask-manage", Value::Null).await;
+    let stream = reply["value"]["stream"]
+        .as_str()
+        .expect("page stream handle")
+        .to_owned();
+    let mut pending = false;
+    let mut granted = false;
+    for _ in 0..4 {
+        let next = tokio::time::timeout(Duration::from_secs(5), page.next())
+            .await
+            .unwrap();
+        if next["stream"] != stream {
+            continue;
+        }
+        let bytes = next["value"]
+            .as_array()
+            .expect("byte list")
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u8)
+            .collect::<Vec<_>>();
+        let text = String::from_utf8(bytes).unwrap();
+        pending |= text.contains("consent-pending");
+        granted |= text.contains("granted");
+        if pending && granted {
+            break;
+        }
+    }
+    assert!(pending && granted);
+    assert_eq!(w.host().profile_manager_leases().len(), 1);
+    drop(page);
+    wait("0.2 manage lease to close", Duration::from_secs(5), || {
+        w.host().profile_manager_leases().is_empty()
+    });
+    w.served.shutdown().await;
+}
 struct PendingConsent;
 impl Confirm for PendingConsent {
     fn install(

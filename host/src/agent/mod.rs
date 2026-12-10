@@ -119,6 +119,7 @@ pub(crate) enum Effect {
         owner_gen: Option<u64>,
         connection: String,
         question: access::Question,
+        v2: bool,
     },
     /// `claude-session.say`, `interrupt` or `compact` (19.3).
     ClaudeWrite {
@@ -552,7 +553,7 @@ pub(crate) fn call(
         ("https-stream", "start") => https_stream::start(inv, args),
         ("claude-session", _) => claude::session_call(inv, function, args),
         ("agent-tools", _) => tools::call(inv, function, args),
-        ("agent-access", "ask") => access::ask(inv, who, args),
+        ("agent-access", "ask") => access::ask(inv, who, args, false),
         ("streams", "open") => {
             let Some(consumer) = inv.open_consumer(who) else {
                 return Ok(err(StreamError::NotYours));
@@ -1173,11 +1174,9 @@ impl Host {
                                     && m.grants.iter().any(|g| g.granted && g.grant == grant)
                             })
                     };
-                    runs.extend(
-                        self.claude_start(
-                            id, consumer, origin, origin_gen, launch, shell, v2, bridge, valid,
-                        ),
-                    );
+                    runs.extend(self.claude_start(
+                        id, consumer, origin, origin_gen, launch, shell, v2, bridge, valid,
+                    ));
                     drop(catalog);
                 }
                 Effect::HttpsStart {
@@ -1222,13 +1221,14 @@ impl Host {
                     owner_gen,
                     connection,
                     question,
+                    v2,
                 } => {
                     let valid = {
                         let catalog = self.catalog.lock().expect("catalog lock");
                         live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
                             && self.hub.conn_live(&connection, &owner.local)
                     };
-                    self.access_start(id, owner, owner_gen, connection, question, valid);
+                    self.access_start(id, owner, owner_gen, connection, question, v2, valid);
                 }
                 Effect::ClaudeWrite { id, what, by } => self.claude_write(&id, what, &by),
                 Effect::AgentOpen {

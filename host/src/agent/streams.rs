@@ -944,6 +944,29 @@ impl Hub {
             inner = self.cv.wait(inner).expect("stream bridge lock poisoned");
         }
     }
+    /// Move the consumer of a host-owned 0.2.0 session to one linked mod.
+    pub(crate) fn hand_off_v2(&self, id: &str, to: ModRef) -> bool {
+        let mut inner = self.lock();
+        let Some(stream) = inner.streams.get_mut(id) else {
+            return false;
+        };
+        let Consumer::V2(_) = &stream.consumer else {
+            return false;
+        };
+        if stream.handed_off {
+            return false;
+        }
+        let old = stream.consumer.key();
+        stream.consumer = Consumer::V2(to.clone());
+        stream.handed_off = true;
+        stream.handoffs += 1;
+        if let Some(old) = old {
+            inner.dec_open(&old);
+        }
+        *inner.open.entry(to.identity.clone()).or_default() += 1;
+        self.cv.notify_all();
+        true
+    }
     /// The hub's clock: real, or the one a test moves (19.9).
     pub(crate) fn now(&self) -> Instant {
         self.lock().clock.now()

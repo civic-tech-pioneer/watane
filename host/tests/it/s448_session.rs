@@ -2,27 +2,792 @@
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use crate::streams::{fixture, local};
+use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use watane_host::{Caller, Host, Limits, Mode};
+use tokio_tungstenite::connect_async;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use watane_host::{
+    AccountError, AccountSource, Answer, Caller, Confirm, Consent, ConsentAnswer, ConsentRequest,
+    Host, InstallRequest, JudgeAccount, Limits, Mode, Requester, Source, ToolsetName,
+};
+
+struct GrantToolset;
+struct AnswerToolsets {
+    answers: Mutex<Vec<ConsentAnswer>>,
+    asked: AtomicUsize,
+}
+impl Confirm for AnswerToolsets {
+    fn install(
+        &self,
+        request: InstallRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
+    }
+    fn consent(
+        &self,
+        request: ConsentRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+        assert!(matches!(request.consent, Consent::Toolset { .. }));
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let answer = self.answers.lock().unwrap().remove(0);
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            answer
+        })
+    }
+}
+struct ClaudeAccount(std::path::PathBuf);
+impl AccountSource for ClaudeAccount {
+    fn openai_token(
+        &self,
+    ) -> Pin<Box<dyn std::future::Future<Output = Result<String, AccountError>> + Send>> {
+        Box::pin(async { Err(AccountError::NoAccount) })
+    }
+    fn judge(&self, _: &str) -> Result<JudgeAccount, AccountError> {
+        Err(AccountError::NoAccount)
+    }
+    fn claude_binary(&self) -> Result<std::path::PathBuf, AccountError> {
+        Ok(self.0.clone())
+    }
+}
+struct WorkspaceApp {
+    program: std::path::PathBuf,
+    answers: Mutex<Vec<ConsentAnswer>>,
+    asked: AtomicUsize,
+}
+impl Confirm for WorkspaceApp {
+    fn install(
+        &self,
+        request: InstallRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
+    }
+    fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
+        Some(Arc::new(ClaudeAccount(self.program.clone())))
+    }
+    fn consent(
+        &self,
+        request: ConsentRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+        assert!(matches!(
+            request.consent,
+            watane_host::Consent::Workspace { .. }
+        ));
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        let answer = self.answers.lock().unwrap().remove(0);
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            answer
+        })
+    }
+}
+impl Confirm for GrantToolset {
+    fn install(
+        &self,
+        request: InstallRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
+    }
+    fn consent(
+        &self,
+        _: ConsentRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+        Box::pin(async {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            ConsentAnswer::Granted
+        })
+    }
+}
 
 #[tokio::test]
 async fn s448_linked_session_moves_once_and_reads_events() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
     let program = fake.path().join("claude");
-    std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude/claude"), &program).unwrap();
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    std::fs::write(fake.path().join("init"), format!("{}\n", crate::claude::INIT)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.set_fake_claude(&program).unwrap();
-    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0).unwrap();
-    let result = tokio::time::timeout(Duration::from_secs(20), host.call_async(
-        Caller::Page,
-        local("s448-client"),
-        "api.begin".into(),
-        json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
-    )).await.unwrap().unwrap();
-    assert!(result.as_str().unwrap().contains("\"type\":\"system\""), "{result:?}");
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.begin".into(),
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        result
+            .as_str()
+            .unwrap()
+            .contains("\"type\":\"initialized\""),
+        "{result:?}"
+    );
+    assert!(result.as_str().unwrap().contains("NotYours"), "{result:?}");
+    assert!(
+        !host
+            .functions(&local("s448-provider"))
+            .unwrap()
+            .iter()
+            .any(|f| f.name == "begin")
+    );
+    let page_error = host
+        .call_async(
+            Caller::Page,
+            local("s448-provider"),
+            "api.begin".into(),
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(page_error.code, watane_host::CallCode::NoFunction);
+}
+
+#[tokio::test]
+async fn s448_session_refuses_a_second_link_handoff() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    host.install_folders(
+        &[
+            fixture("s448-provider"),
+            fixture("s448-client"),
+            fixture("s448-foreign"),
+        ],
+        0,
+    )
+    .unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-foreign"),
+            "api.try-forward".into(),
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
+        ),
+    )
+    .await
+    .unwrap();
+    let error = result.expect_err("a session moved across two links");
+    assert_eq!(error.code, watane_host::CallCode::NotGranted, "{error:?}");
+}
+
+#[test]
+fn s448_toolset_resource_cannot_cross_a_mod_link() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let error = host
+        .install_folders(&[fixture("s448-toolset-bad")], 0)
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("toolset never crosses a link"),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn s448_failed_start_task_releases_immediate_session() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    let launch = json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"});
+    for _ in 0..4 {
+        let failed = host
+            .call_async(
+                Caller::Page,
+                local("s448-provider"),
+                "api.fail-after-start".into(),
+                launch.clone(),
+            )
+            .await;
+        assert!(failed.is_err(), "failed task returned a value");
+    }
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.begin".into(),
+            launch,
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        result
+            .as_str()
+            .unwrap()
+            .contains("\"type\":\"initialized\""),
+        "{result:?}"
+    );
+}
+
+#[tokio::test]
+async fn s448_handed_off_session_accepts_say_and_interrupt() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    std::fs::write(
+        fake.path().join("after.2"),
+        b"{\"type\":\"result\",\"subtype\":\"success\"}\n",
+    )
+    .unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.write".into(),
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(result.as_str().unwrap().contains("result"), "{result:?}");
+    let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
+    assert!(log.contains("hello"), "{log}");
+}
+
+#[tokio::test]
+async fn s448_toolset_open_progress_describe_and_async_call() {
+    let home = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(GrantToolset);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(app) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe".into(),
+            json!(null),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let text = result.as_str().unwrap();
+    assert!(text.contains("ConsentPending"), "{text}");
+    assert!(text.contains("count:6"), "{text}");
+    assert!(text.contains("Ada"), "{text}");
+    let limited = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe-limit".into(),
+            json!(null),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(limited, json!(1));
+}
+
+#[tokio::test]
+async fn s448_toolset_denial_leaves_no_grant_and_asks_again() {
+    let home = tempfile::tempdir().unwrap();
+    let app = Arc::new(AnswerToolsets {
+        answers: Mutex::new(vec![ConsentAnswer::Refused, ConsentAnswer::Granted]),
+        asked: AtomicUsize::new(0),
+    });
+    let confirm: Arc<dyn Confirm> = Arc::<AnswerToolsets>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let denied = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe".into(),
+            json!(null),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        denied.as_str().unwrap().contains("ConsentRefused"),
+        "{denied:?}"
+    );
+    assert!(
+        host.get(&local("s448-toolbox"))
+            .unwrap()
+            .consents
+            .is_empty()
+    );
+    let allowed = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.probe".into(),
+            json!(null),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(allowed.as_str().unwrap().contains("Ada"), "{allowed:?}");
+    assert_eq!(app.asked.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn s448_workspace_denial_asks_again_then_grants_session() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let app = Arc::new(WorkspaceApp {
+        program,
+        answers: Mutex::new(vec![ConsentAnswer::Refused, ConsentAnswer::Granted]),
+        asked: AtomicUsize::new(0),
+    });
+    let confirm: Arc<dyn Confirm> = Arc::<WorkspaceApp>::clone(&app);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-provider", "s448-client"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let launch = json!({"launch": json!({"version":1,"workspace":workspace.path().canonicalize().unwrap().to_string_lossy()}).to_string()});
+    let denied = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.consent".into(),
+            launch.clone(),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        denied.as_str().unwrap().contains("ConsentRefused"),
+        "{denied:?}"
+    );
+    let granted = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.consent".into(),
+            launch,
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        granted.as_str().unwrap().contains("initialized"),
+        "{granted:?}"
+    );
+    assert_eq!(app.asked.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test]
+async fn s448_withdrawing_workspace_consent_ends_held_session() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let app = Arc::new(WorkspaceApp {
+        program,
+        answers: Mutex::new(vec![ConsentAnswer::Granted]),
+        asked: AtomicUsize::new(0),
+    });
+    let confirm: Arc<dyn Confirm> = app;
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(confirm) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(vec![Source::Folder(fixture("s448-provider"))])
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    let folder = workspace
+        .path()
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let launch = json!({"launch": json!({"version":1,"workspace":folder}).to_string()});
+    let call_host = Arc::clone(&host);
+    let call = tokio::spawn(async move {
+        call_host
+            .call_async(
+                Caller::Page,
+                local("s448-provider"),
+                "api.watch".into(),
+                launch,
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if host
+                .get(&local("s448-provider"))
+                .unwrap()
+                .consents
+                .iter()
+                .any(|c| matches!(c, Consent::Workspace { .. }))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    host.withdraw_consent(
+        &local("s448-provider"),
+        &Consent::parse(&format!("workspace:local/s448-provider:{folder}")).unwrap(),
+    )
+    .unwrap();
+    let end = tokio::time::timeout(Duration::from_secs(20), call)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(end.as_str().unwrap().contains("Gone"), "{end:?}");
+}
+
+#[tokio::test]
+async fn s448_handed_off_session_answers_an_ask() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    std::fs::write(fake.path().join("lines"), b"{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Read\",\"input\":{\"file_path\":\"a.txt\"},\"tool_use_id\":\"t1\"}}\n").unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    let result = tokio::time::timeout(
+        Duration::from_secs(20),
+        host.call_async(
+            Caller::Page,
+            local("s448-client"),
+            "api.answer".into(),
+            json!({"launch":"{\"version\":1,\"workspace\":\"scratch\",\"ask\":true}"}),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(
+        result
+            .as_str()
+            .unwrap()
+            .contains("Ok(());{\"type\":\"ask-resolved\""),
+        "{result:?}"
+    );
+    let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
+    assert!(
+        log.lines()
+            .any(|line| line.starts_with("IN ") && line.contains("control_response")),
+        "{log}"
+    );
+}
+
+#[tokio::test]
+async fn s448_toolset_withdrawal_closes_held_resource() {
+    let home = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(GrantToolset);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(app) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "tool"]
+                .iter()
+                .map(|name| Source::Folder(fixture(name)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(&ToolsetName::parse("t").unwrap(), vec!["tool:api".into()])
+        .unwrap();
+    let call_host = Arc::clone(&host);
+    let call = tokio::spawn(async move {
+        call_host
+            .call_async(
+                Caller::Page,
+                local("s448-toolbox"),
+                "api.probe-withdraw".into(),
+                json!(null),
+            )
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            if host
+                .get(&local("s448-toolbox"))
+                .unwrap()
+                .consents
+                .iter()
+                .any(|c| matches!(c, Consent::Toolset { .. }))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    host.withdraw_consent(
+        &local("s448-toolbox"),
+        &Consent::parse("toolset:t").unwrap(),
+    )
+    .unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(20), call)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(result.as_str().unwrap().contains("NotYours"), "{result:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn s448_page_cancellation_ends_a_claude_turn() {
+    let home = tempfile::tempdir().unwrap();
+    let fake = tempfile::tempdir().unwrap();
+    let program = fake.path().join("claude");
+    std::fs::copy(
+        concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/fake-claude/claude"
+        ),
+        &program,
+    )
+    .unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::write(
+        fake.path().join("init"),
+        format!("{}\n", crate::claude::INIT),
+    )
+    .unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.set_fake_claude(&program).unwrap();
+    host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
+        .unwrap();
+    let served = host.serve(0, axum::Router::new()).await.unwrap();
+    let origin = format!("http://s448-client.localhost:{}", served.port);
+    let url = format!("ws://127.0.0.1:{}/channel", served.port);
+    let mut request = url.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "Host",
+        origin.trim_start_matches("http://").parse().unwrap(),
+    );
+    request
+        .headers_mut()
+        .insert("Origin", origin.parse().unwrap());
+    let (mut socket, _) = connect_async(request).await.unwrap();
+    let _ = socket.next().await.unwrap().unwrap();
+    socket.send(Message::Text(json!({"id":"1","fn":"api.turn","args":{"launch":"{\"version\":1,\"workspace\":\"scratch\"}"}}).to_string().into())).await.unwrap();
+    let pid = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap_or_default();
+            if (log.contains("IN {\"type\":\"user\"") || log.contains("hello"))
+                && let Some(pid) = log.lines().find_map(|line| {
+                    line.strip_prefix("PID ")
+                        .and_then(|n| n.parse::<u32>().ok())
+                })
+            {
+                break pid;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    socket.close(None).await.unwrap();
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while std::path::Path::new(&format!("/proc/{pid}")).exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
 }

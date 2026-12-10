@@ -692,11 +692,12 @@ async fn call_one(
         })?;
     let group = call.group();
     let refusal = Arc::clone(&frame.refusal);
+    let cancel = Arc::clone(&frame.cancel);
     accessor.with(|mut store| {
         store.data_mut().groups.insert(group, frame);
     });
     let outcome = tokio::select! {
-        outcome = func.finish_call_concurrent(accessor, call) => outcome,
+        biased;
         error = refusal.wait() => {
             accessor.with(|mut store| {
                 if let Some(frame) = store.data_mut().groups.get_mut(&group) {
@@ -704,6 +705,15 @@ async fn call_one(
                 }
             });
             return Err(error);
+        },
+        outcome = func.finish_call_concurrent(accessor, call) => outcome,
+        () = cancel.cancelled() => {
+            accessor.with(|mut store| {
+                if let Some(frame) = store.data_mut().groups.get_mut(&group) {
+                    super::call::abort_refused_frame(frame);
+                }
+            });
+            return Err(CallError::new(CallCode::Cancelled, "caller cancelled the call"));
         },
     };
     if let Some(error) = refusal.current() {

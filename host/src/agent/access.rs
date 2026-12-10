@@ -51,7 +51,7 @@ fn profile(s: &str) -> bool {
 fn text(s: &str) -> bool {
     s.len() <= 4096
 }
-pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val]) -> Result<Value, CallError> {
+pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result<Value, CallError> {
     let Some(connection) = inv.chain.connection.clone() else {
         return Ok(json!({"err":"not-page"}));
     };
@@ -146,6 +146,7 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val]) -> Result<Value, Ca
         owner_gen: inv.chain.snapshot.install_of(&inv.local),
         connection,
         question,
+        v2,
     });
     Ok(json!({"ok": id}))
 }
@@ -169,6 +170,10 @@ impl Question {
     }
 }
 impl Host {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the access lease records its source and lifecycle context"
+    )]
     pub(crate) fn access_start(
         &self,
         id: String,
@@ -176,20 +181,31 @@ impl Host {
         owner_gen: Option<u64>,
         connection: String,
         question: Question,
+        v2: bool,
         valid: bool,
     ) {
         let weak = std::sync::Weak::<Host>::clone(&self.weak);
         let ended = id.clone();
-        self.hub.open_host(
-            id.clone(),
-            owner.clone(),
-            (owner.identity.clone(), owner_gen),
-            Box::new(move || {
-                if let Some(host) = weak.upgrade() {
-                    host.access.lock().expect("access lock").remove(&ended);
-                }
-            }),
-        );
+        let on_end = Box::new(move || {
+            if let Some(host) = weak.upgrade() {
+                host.access.lock().expect("access lock").remove(&ended);
+            }
+        });
+        if v2 {
+            self.hub.open_host_v2(
+                id.clone(),
+                owner.clone(),
+                (owner.identity.clone(), owner_gen),
+                on_end,
+            );
+        } else {
+            self.hub.open_host(
+                id.clone(),
+                owner.clone(),
+                (owner.identity.clone(), owner_gen),
+                on_end,
+            );
+        }
         if !valid || !self.client_current(&question) {
             self.hub
                 .finish(&id, json!({"consent-refused":question.refusal()}));
@@ -252,6 +268,16 @@ impl Host {
         let Some(host) = self.weak.upgrade() else {
             return;
         };
+        if v2 {
+            let _ = self.hub.host_push(
+                &id,
+                format!(
+                    "{{\"type\":\"consent-pending\",\"what\":{}}}",
+                    serde_json::to_string(&question.refusal()).unwrap_or_default()
+                )
+                .as_bytes(),
+            );
+        }
         std::thread::spawn(move || {
             let fake = host
                 .fake_access
@@ -302,6 +328,9 @@ impl Host {
                     host.hub.finish(&id, json!("closed"));
                 }
             } else {
+                if v2 {
+                    let _ = host.hub.host_push(&id, br#"{"type":"consent-refused"}"#);
+                }
                 host.hub
                     .finish(&id, json!({"consent-refused":question.refusal()}));
             }

@@ -4838,6 +4838,8 @@ stream's first item or as `ended`. `streams.resume`, `push`, `close`, `cancel`
 and `hand-off` are not requests, but they follow the same chain rule below
 (19.2, Commit).
 
+> 0.2.0 Claude `start` and toolset `open` begin after their local validation, before returning their progress stream and future. This lets a guest await consent and the resource in the same async export. The host checks the current grant and install generation when it applies each start. The call chain records these immediate resources; if the starting task traps, is refused or fails its commit, it closes the session or toolset and stops its dependent work before reporting the failure. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it. The 0.1.0 requests below retain their deferred effect log.
+
 > 0.1.0, removed in A3 (S434 1.2, C3): the chain rule. The timer part goes in A3 and the request part in A4.
 
 - **When applied: with the whole chain.** A request (and a stream effect of

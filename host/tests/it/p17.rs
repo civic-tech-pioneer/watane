@@ -226,6 +226,56 @@ fn vote(host: &Arc<Host>) -> Result<Value, CallCode> {
 }
 
 #[test]
+fn s448_async_identity_sign_does_not_block_another_call() {
+    let signer = Signer::new();
+    signer.script(Script {
+        block: Duration::from_millis(500),
+        ..Script::default()
+    });
+    let (_dir, host) = open(Some(&signer), Limits::default(), &["s448-signer"]);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let signing_host = Arc::clone(&host);
+        let pending = tokio::spawn(async move {
+            signing_host
+                .call_async(
+                    Caller::Page,
+                    local("s448-signer"),
+                    "api.sign".into(),
+                    json!(null),
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while signer.asks.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let quick = tokio::time::timeout(
+            Duration::from_millis(200),
+            host.call_async(
+                Caller::Page,
+                local("s448-signer"),
+                "api.quick".into(),
+                json!(null),
+            ),
+        )
+        .await
+        .expect("another call waited for the signature")
+        .unwrap();
+        assert_eq!(quick, json!(42));
+        let signed = pending.await.unwrap().unwrap();
+        assert!(signed.as_str().unwrap().contains("signature"), "{signed:?}");
+    });
+}
+
+#[test]
 fn p17_two_fixture_contract() {
     let signer = Signer::new();
     let (_dir, host) = open(

@@ -9,53 +9,98 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
 use wasmtime::StoreContextMut;
-use wasmtime::component::{
-    Destination, FutureProducer, Resource, StreamProducer, StreamResult,
-};
+use wasmtime::component::{Destination, FutureProducer, Resource, StreamProducer, StreamResult};
 
 pub(crate) struct SessionMarker;
 pub(crate) struct ToolsetMarker;
 
-#[derive(Clone, Copy, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
 #[component(enum)]
 #[repr(u8)]
+#[allow(
+    dead_code,
+    reason = "the WIT refusal type includes cases returned by other host interfaces"
+)]
 pub(crate) enum RefusalCode {
-    #[component(name = "bad-request")] BadRequest,
-    #[component(name = "no-mod")] NoMod,
-    #[component(name = "no-function")] NoFunction,
+    #[component(name = "bad-request")]
+    BadRequest,
+    #[component(name = "no-mod")]
+    NoMod,
+    #[component(name = "no-function")]
+    NoFunction,
+    #[component(name = "disabled")]
     Disabled,
-    #[component(name = "not-granted")] NotGranted,
+    #[component(name = "not-granted")]
+    NotGranted,
+    #[component(name = "conflict")]
     Conflict,
+    #[component(name = "cancelled")]
     Cancelled,
+    #[component(name = "trap")]
     Trap,
+    #[component(name = "internal")]
     Internal,
-    #[component(name = "limit-memory")] LimitMemory,
-    #[component(name = "limit-handles")] LimitHandles,
-    #[component(name = "limit-inbound")] LimitInbound,
-    #[component(name = "limit-depth")] LimitDepth,
-    #[component(name = "limit-state-size")] LimitStateSize,
-    #[component(name = "limit-state-quota")] LimitStateQuota,
-    #[component(name = "limit-call-buffer")] LimitCallBuffer,
-    #[component(name = "limit-tool-calls")] LimitToolCalls,
+    #[component(name = "limit-memory")]
+    LimitMemory,
+    #[component(name = "limit-handles")]
+    LimitHandles,
+    #[component(name = "limit-inbound")]
+    LimitInbound,
+    #[component(name = "limit-depth")]
+    LimitDepth,
+    #[component(name = "limit-state-size")]
+    LimitStateSize,
+    #[component(name = "limit-state-quota")]
+    LimitStateQuota,
+    #[component(name = "limit-call-buffer")]
+    LimitCallBuffer,
+    #[component(name = "limit-tool-calls")]
+    LimitToolCalls,
 }
 
-#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[derive(
+    Clone,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
 #[component(record)]
 pub(crate) struct BadLaunch {
     pub field: String,
     pub reason: String,
 }
-#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[derive(
+    Clone,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
 #[component(record)]
 pub(crate) struct VersionNeed {
     pub found: String,
     pub need: String,
 }
-#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[derive(
+    Clone,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
 #[component(variant)]
 pub(crate) enum StartError {
     #[component(name = "bad-launch")]
     BadLaunch(BadLaunch),
+    #[component(name = "destination")]
     Destination,
     #[component(name = "forbidden-header")]
     ForbiddenHeader(String),
@@ -65,45 +110,80 @@ pub(crate) enum StartError {
     NotOwner,
     #[component(name = "not-direct")]
     NotDirect,
+    #[component(name = "gone")]
     Gone,
+    #[component(name = "mismatch")]
     Mismatch(String),
     #[component(name = "no-binary")]
     NoBinary,
+    #[component(name = "version")]
     Version(VersionNeed),
     #[component(name = "consent-refused")]
     ConsentRefused(String),
+    #[component(name = "failed")]
     Failed(String),
+    #[component(name = "refused")]
     Refused(RefusalCode),
 }
-#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[derive(
+    Clone,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
 #[component(variant)]
 pub(crate) enum Progress {
     #[component(name = "consent-pending")]
     ConsentPending(String),
 }
-#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[derive(
+    Clone,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
 #[component(variant)]
 pub(crate) enum End {
+    #[component(name = "closed")]
     Closed,
+    #[component(name = "cancelled")]
     Cancelled,
+    #[component(name = "gone")]
     Gone,
+    #[component(name = "mismatch")]
     Mismatch(String),
     #[component(name = "no-binary")]
     NoBinary,
+    #[component(name = "version")]
     Version(VersionNeed),
     #[component(name = "consent-refused")]
     ConsentRefused(String),
+    #[component(name = "failed")]
     Failed(String),
 }
 
-#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[derive(
+    Clone,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
 #[component(variant)]
 pub(crate) enum ToolsError {
-    #[component(name = "not-granted")] NotGranted,
-    #[component(name = "unknown-tool")] UnknownTool,
-    #[component(name = "not-yours")] NotYours,
-    #[component(name = "consent-refused")] ConsentRefused(String),
+    #[component(name = "not-granted")]
+    NotGranted,
+    #[component(name = "unknown-tool")]
+    UnknownTool,
+    #[component(name = "not-yours")]
+    NotYours,
+    #[component(name = "consent-refused")]
+    ConsentRefused(String),
+    #[component(name = "cancelled")]
     Cancelled,
+    #[component(name = "refused")]
     Refused(RefusalCode),
 }
 
@@ -124,12 +204,25 @@ pub(crate) struct Toolsets {
 impl Toolsets {
     pub(crate) fn insert(&self, id: String, owner: ModRef, origin: String) -> Arc<ToolsetBridge> {
         let rep = self.next.fetch_add(1, Ordering::Relaxed) + 1;
-        let bridge = Arc::new(ToolsetBridge { rep, id, owner, origin, calls: AtomicU32::new(0) });
-        self.live.lock().expect("v2 toolsets lock").insert(rep, Arc::clone(&bridge));
+        let bridge = Arc::new(ToolsetBridge {
+            rep,
+            id,
+            owner,
+            origin,
+            calls: AtomicU32::new(0),
+        });
+        self.live
+            .lock()
+            .expect("v2 toolsets lock")
+            .insert(rep, Arc::clone(&bridge));
         bridge
     }
     pub(crate) fn get(&self, rep: u32) -> Option<Arc<ToolsetBridge>> {
-        self.live.lock().expect("v2 toolsets lock").get(&rep).cloned()
+        self.live
+            .lock()
+            .expect("v2 toolsets lock")
+            .get(&rep)
+            .cloned()
     }
     pub(crate) fn remove(&self, rep: u32) -> Option<Arc<ToolsetBridge>> {
         self.live.lock().expect("v2 toolsets lock").remove(&rep)
@@ -145,7 +238,9 @@ impl FutureProducer<crate::runtime::Ctx> for ToolsetFuture {
         _: StoreContextMut<'_, crate::runtime::Ctx>,
         finish: bool,
     ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
-        if finish { return Poll::Ready(Ok(None)); }
+        if finish {
+            return Poll::Ready(Ok(None));
+        }
         match Pin::new(&mut self.0).poll(cx) {
             Poll::Ready(Ok(Ok(rep))) => Poll::Ready(Ok(Some(Ok(Resource::new_own(rep))))),
             Poll::Ready(Ok(Err(error))) => Poll::Ready(Ok(Some(Err(error)))),
@@ -172,7 +267,12 @@ fn end(outcome: &Value) -> End {
                     need: value["need"].as_str().unwrap_or_default().to_owned(),
                 })
             } else {
-                End::Failed(map.get("failed").and_then(Value::as_str).unwrap_or("Claude ended").to_owned())
+                End::Failed(
+                    map.get("failed")
+                        .and_then(Value::as_str)
+                        .unwrap_or("Claude ended")
+                        .to_owned(),
+                )
             }
         }
         _ => End::Failed("Claude ended".into()),
@@ -199,10 +299,31 @@ impl Sessions {
         self.next.fetch_add(1, Ordering::Relaxed) + 1
     }
     pub(crate) fn insert(&self, bridge: Arc<SessionBridge>) {
-        self.live.lock().expect("v2 sessions lock").insert(bridge.rep, bridge);
+        self.live
+            .lock()
+            .expect("v2 sessions lock")
+            .insert(bridge.rep, bridge);
     }
     pub(crate) fn get(&self, rep: u32) -> Option<Arc<SessionBridge>> {
-        self.live.lock().expect("v2 sessions lock").get(&rep).cloned()
+        self.live
+            .lock()
+            .expect("v2 sessions lock")
+            .get(&rep)
+            .cloned()
+    }
+    /// The one check used by every session method. A rep is not authority: it
+    /// may have been moved to another mod while an old caller still has it.
+    pub(crate) fn get_owned(
+        &self,
+        rep: u32,
+        owner: &ModRef,
+        origin: &str,
+    ) -> Result<Arc<SessionBridge>, &'static str> {
+        let bridge = self.get(rep).ok_or("not-yours")?;
+        if *bridge.owner.lock().expect("session owner lock") != *owner || bridge.origin != origin {
+            return Err("not-yours");
+        }
+        Ok(bridge)
     }
     pub(crate) fn remove(&self, rep: u32) -> Option<Arc<SessionBridge>> {
         self.live.lock().expect("v2 sessions lock").remove(&rep)
@@ -258,7 +379,13 @@ impl SessionBridge {
             session_rx,
         )
     }
-    pub(crate) fn take_events(&self) -> Option<(
+    #[expect(
+        clippy::type_complexity,
+        reason = "the two component readers have distinct end types"
+    )]
+    pub(crate) fn take_events(
+        &self,
+    ) -> Option<(
         tokio::sync::mpsc::Receiver<Vec<u8>>,
         tokio::sync::oneshot::Receiver<Result<(), End>>,
     )> {
@@ -281,16 +408,20 @@ impl SessionBridge {
                 while let Some(next) = host.hub.next_v2(&id) {
                     match next {
                         Ok(bytes) => {
-                            let pending = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| {
-                                (v["type"] == "consent-pending").then(|| v["what"].as_str().unwrap_or_default().to_owned())
-                            });
+                            let pending =
+                                serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| {
+                                    (v["type"] == "consent-pending")
+                                        .then(|| v["what"].as_str().unwrap_or_default().to_owned())
+                                });
                             if let Some(what) = pending {
                                 let _ = self.progress.try_send(Progress::ConsentPending(what));
                                 continue;
                             }
                             if !ready {
                                 ready = true;
-                                if let Some(sender) = self.session.lock().expect("v2 session lock").take() {
+                                if let Some(sender) =
+                                    self.session.lock().expect("v2 session lock").take()
+                                {
                                     let _ = sender.send(Ok(self.rep));
                                 }
                             }
@@ -301,13 +432,18 @@ impl SessionBridge {
                         }
                         Err(outcome) => {
                             let ended = end(&outcome);
-                            if !ready {
-                                if let Some(sender) = self.session.lock().expect("v2 session lock").take() {
-                                    let _ = sender.send(Err(start_error(ended.clone())));
-                                }
+                            if !ready
+                                && let Some(sender) =
+                                    self.session.lock().expect("v2 session lock").take()
+                            {
+                                let _ = sender.send(Err(start_error(ended.clone())));
                             }
                             if let Some(sender) = self.ended.lock().expect("v2 end lock").take() {
-                                let value = if matches!(ended, End::Closed) { Ok(()) } else { Err(ended) };
+                                let value = if matches!(ended, End::Closed) {
+                                    Ok(())
+                                } else {
+                                    Err(ended)
+                                };
                                 let _ = sender.send(value);
                             }
                             break;
@@ -332,8 +468,45 @@ where
         mut destination: Destination<'_, T, Option<T>>,
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
-        if finish { return Poll::Ready(Ok(StreamResult::Cancelled)); }
+        if finish {
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
         match self.0.poll_recv(cx) {
+            Poll::Ready(Some(value)) => {
+                destination.set_buffer(Some(value));
+                Poll::Ready(Ok(StreamResult::Completed))
+            }
+            Poll::Ready(None) => Poll::Ready(Ok(StreamResult::Dropped)),
+            Poll::Pending => Poll::Pending,
+        }
+    }
+}
+
+pub(crate) struct AccessStream {
+    pub(crate) rx: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    pub(crate) host: Arc<Host>,
+    pub(crate) id: String,
+}
+impl Drop for AccessStream {
+    fn drop(&mut self) {
+        self.host.hub.finish(&self.id, serde_json::json!("gone"));
+    }
+}
+impl StreamProducer<crate::runtime::Ctx> for AccessStream {
+    type Item = Vec<u8>;
+    type Buffer = Option<Vec<u8>>;
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: StoreContextMut<'_, crate::runtime::Ctx>,
+        mut destination: Destination<'_, Vec<u8>, Option<Vec<u8>>>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<StreamResult>> {
+        if finish {
+            self.host.hub.finish(&self.id, serde_json::json!("gone"));
+            return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        match self.rx.poll_recv(cx) {
             Poll::Ready(Some(value)) => {
                 destination.set_buffer(Some(value));
                 Poll::Ready(Ok(StreamResult::Completed))
@@ -353,7 +526,9 @@ impl FutureProducer<crate::runtime::Ctx> for SessionFuture {
         _: StoreContextMut<'_, crate::runtime::Ctx>,
         finish: bool,
     ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
-        if finish { return Poll::Ready(Ok(None)); }
+        if finish {
+            return Poll::Ready(Ok(None));
+        }
         match Pin::new(&mut self.0).poll(cx) {
             Poll::Ready(Ok(Ok(rep))) => Poll::Ready(Ok(Some(Ok(Resource::new_own(rep))))),
             Poll::Ready(Ok(Err(error))) => Poll::Ready(Ok(Some(Err(error)))),
@@ -372,11 +547,45 @@ impl FutureProducer<crate::runtime::Ctx> for EndFuture {
         _: StoreContextMut<'_, crate::runtime::Ctx>,
         finish: bool,
     ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
-        if finish { return Poll::Ready(Ok(None)); }
+        if finish {
+            return Poll::Ready(Ok(None));
+        }
         match Pin::new(&mut self.0).poll(cx) {
             Poll::Ready(Ok(value)) => Poll::Ready(Ok(Some(value))),
             Poll::Ready(Err(_)) => Poll::Ready(Ok(Some(Err(End::Gone)))),
             Poll::Pending => Poll::Pending,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::LocalName;
+
+    #[test]
+    fn foreign_mod_and_origin_cannot_use_a_session_rep() {
+        let owner = ModRef {
+            local: LocalName::parse("owner").unwrap(),
+            identity: "owner-id".into(),
+        };
+        let foreign = ModRef {
+            local: LocalName::parse("foreign").unwrap(),
+            identity: "foreign-id".into(),
+        };
+        let sessions = Sessions::default();
+        let (bridge, _, _) =
+            SessionBridge::new(sessions.next(), "id".into(), owner.clone(), "origin".into());
+        let rep = bridge.rep;
+        sessions.insert(bridge);
+        sessions.get_owned(rep, &owner, "origin").unwrap();
+        assert_eq!(
+            sessions.get_owned(rep, &foreign, "origin").err(),
+            Some("not-yours")
+        );
+        assert_eq!(
+            sessions.get_owned(rep, &owner, "other-origin").err(),
+            Some("not-yours")
+        );
     }
 }

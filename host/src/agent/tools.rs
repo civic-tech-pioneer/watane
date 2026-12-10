@@ -415,6 +415,7 @@ pub(crate) fn direct_call(
 ) -> Value {
     let toolsets = match usable(host, id, owner, origin) {
         Ok(toolsets) => toolsets,
+        Err(error) if error == err("unknown-handle") => return err("not-yours"),
         Err(error) => return error,
     };
     let Some(found) = host.handle_tools(&toolsets, origin).remove(tool) else {
@@ -424,14 +425,25 @@ pub(crate) fn direct_call(
         Some(entry) if entry.owner == *owner && entry.origin == origin => entry.name.clone(),
         _ => return err("not-yours"),
     };
-    let Ok(handle) = Handle::parse(&name) else { return err("not-granted") };
-    let Ok(input) = serde_json::from_str::<Value>(args) else { return err("not-granted") };
-    let run = AgentRun { handle: name, tool: tool.to_owned(), install: found.install };
-    match crate::runtime::call::run_agent(host, &run, handle, &found.local, &found.function, input) {
+    let Ok(handle) = Handle::parse(&name) else {
+        return err("not-granted");
+    };
+    let Ok(input) = serde_json::from_str::<Value>(args) else {
+        return err("not-granted");
+    };
+    let run = AgentRun {
+        handle: name,
+        tool: tool.to_owned(),
+        install: found.install,
+    };
+    match crate::runtime::call::run_agent(host, &run, handle, &found.local, &found.function, input)
+    {
         Ok(value) => json!({"ok": value.to_string()}),
         Err(AgentFailure::Denied(Denied::UnknownTool)) => err("unknown-tool"),
         Err(AgentFailure::Denied(Denied::Gone)) => err("not-yours"),
-        Err(AgentFailure::Call(error)) => json!({"err": {"refused": "internal"}, "message": error.message}),
+        Err(AgentFailure::Call(error)) => {
+            json!({"err": {"refused": "internal"}, "message": error.message})
+        }
     }
 }
 
