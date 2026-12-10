@@ -110,8 +110,7 @@ fn s446_legacy_provider_coexists_with_async_host_wit() {
         "package mods:hello@0.1.0;\ninterface api { get: async func() -> u32; }\nworld hello { import watane:host/state@0.2.0; export api; }\n",
     )
     .unwrap();
-    fs::create_dir_all(c.path().join("logic")).unwrap();
-    fs::write(c.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(c.path().join("logic.wasm"), b"already built").unwrap();
     add_provider(c.path(), &m, None).unwrap();
     assert_eq!(
         snapshot(&c.path().join("wit/deps/watane-host")),
