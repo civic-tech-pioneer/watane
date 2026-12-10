@@ -13,6 +13,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
 
+mod harness_value;
+
 #[derive(Default)]
 struct Effects {
     events: Vec<(LocalName, EventRecord, u8)>,
@@ -1255,65 +1257,73 @@ impl Invocation {
                 identity,
                 mut values,
                 cancel,
-            } => match values.pop() {
-                None => Ok(Value::Null),
-                Some(wasmtime::component::Val::Stream(value)) => {
-                    let Some(connection) = self.chain.connection.as_deref() else {
-                        cancel.stop();
-                        self.chain
-                            .host
-                            .async_instances
-                            .close_value(&identity, wasmtime::component::Val::Stream(value))?;
-                        return Err(CallError::new(
-                            CallCode::NoFunction,
-                            "stream result requires a page channel",
-                        ));
+            } => {
+                if self.chain.fakes.is_some() {
+                    return match values.pop() {
+                        Some(value) => harness_value::read(&self.chain.host, &identity, value),
+                        None => Ok(Value::Null),
                     };
-                    self.chain.host.page_stream_result(
-                        connection,
-                        &identity,
-                        wasmtime::component::Val::Stream(value),
-                        cancel,
-                    )
                 }
-                Some(wasmtime::component::Val::Future(value)) => {
-                    if self.chain.connection.is_none()
-                        && matches!(caller, Who::Caller(Caller::Agent(_)))
-                    {
-                        return self
+                match values.pop() {
+                    None => Ok(Value::Null),
+                    Some(wasmtime::component::Val::Stream(value)) => {
+                        let Some(connection) = self.chain.connection.as_deref() else {
+                            cancel.stop();
+                            self.chain
+                                .host
+                                .async_instances
+                                .close_value(&identity, wasmtime::component::Val::Stream(value))?;
+                            return Err(CallError::new(
+                                CallCode::NoFunction,
+                                "stream result requires a page channel",
+                            ));
+                        };
+                        self.chain.host.page_stream_result(
+                            connection,
+                            &identity,
+                            wasmtime::component::Val::Stream(value),
+                            cancel,
+                        )
+                    }
+                    Some(wasmtime::component::Val::Future(value)) => {
+                        if self.chain.connection.is_none()
+                            && matches!(caller, Who::Caller(Caller::Agent(_)))
+                        {
+                            return self
+                                .chain
+                                .host
+                                .tool_value(&identity, wasmtime::component::Val::Future(value));
+                        }
+                        let Some(connection) = self.chain.connection.as_deref() else {
+                            cancel.stop();
+                            self.chain
+                                .host
+                                .async_instances
+                                .close_value(&identity, wasmtime::component::Val::Future(value))?;
+                            return Err(CallError::new(
+                                CallCode::NoFunction,
+                                "future result requires a page channel",
+                            ));
+                        };
+                        self.chain.host.page_future_result(
+                            connection,
+                            &identity,
+                            wasmtime::component::Val::Future(value),
+                            cancel,
+                        )
+                    }
+                    Some(value) => match self.chain.connection.as_deref() {
+                        Some(connection) => self
                             .chain
                             .host
-                            .tool_value(&identity, wasmtime::component::Val::Future(value));
-                    }
-                    let Some(connection) = self.chain.connection.as_deref() else {
-                        cancel.stop();
-                        self.chain
-                            .host
-                            .async_instances
-                            .close_value(&identity, wasmtime::component::Val::Future(value))?;
-                        return Err(CallError::new(
-                            CallCode::NoFunction,
-                            "future result requires a page channel",
-                        ));
-                    };
-                    self.chain.host.page_future_result(
-                        connection,
-                        &identity,
-                        wasmtime::component::Val::Future(value),
-                        cancel,
-                    )
+                            .page_value(connection, &identity, value, cancel),
+                        None if matches!(caller, Who::Caller(Caller::Agent(_))) => {
+                            self.chain.host.tool_value(&identity, value)
+                        }
+                        None => json::encode(&value),
+                    },
                 }
-                Some(value) => match self.chain.connection.as_deref() {
-                    Some(connection) => self
-                        .chain
-                        .host
-                        .page_value(connection, &identity, value, cancel),
-                    None if matches!(caller, Who::Caller(Caller::Agent(_))) => {
-                        self.chain.host.tool_value(&identity, value)
-                    }
-                    None => json::encode(&value),
-                },
-            },
+            }
         }
     }
     fn invoke_values(
@@ -1392,6 +1402,7 @@ impl Invocation {
         if self.depth == 0
             && !internal
             && chain.connection.is_none()
+            && chain.fakes.is_none()
             && function.ty.results().any(|ty| json::has_async_result(&ty))
             && (!matches!(caller, Who::Caller(Caller::Agent(_)))
                 || function.ty.results().any(|ty| json::has_stream_result(&ty)))

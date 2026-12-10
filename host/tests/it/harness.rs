@@ -9,6 +9,49 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 #[test]
+fn s446_harness_reads_async_stream_to_its_end() {
+    let harness = Harness::open(&fixture("async-provider"), Fakes::new()).unwrap();
+    assert_eq!(
+        harness.call("api.bytes-two", json!({})).unwrap().value,
+        json!({"stream": ["first", "second"]})
+    );
+    assert_eq!(
+        harness
+            .call("api.cancelled-count", json!({}))
+            .unwrap()
+            .value,
+        json!(0)
+    );
+}
+
+#[test]
+fn s446_harness_uses_finite_async_import_fakes() {
+    let fakes = serde_json::from_value(json!({
+        "mods:async-provider/api": {
+            "bytes-two": {"stream": ["data: a\n\n", {"hex": "ff00"}]},
+            "future-hold": {"future": [1, 2, 3]}
+        }
+    }))
+    .unwrap();
+    let harness = Harness::open(&fixture("async-page"), fakes).unwrap();
+    assert_eq!(
+        harness.call("api.read", json!({})).unwrap().value,
+        json!({"stream": ["data: a\n\n", {"hex": "ff00"}]})
+    );
+    assert_eq!(
+        harness.call("api.future-hold", json!({})).unwrap().value,
+        json!({"future": [1, 2, 3]})
+    );
+    let missing = Harness::open(&fixture("async-page"), Fakes::new()).unwrap();
+    let error = missing.call("api.read", json!({})).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("no fake for mods:async-provider/api.bytes-two")
+    );
+}
+
+#[test]
 fn ac1_counter_returns_values_and_exact_events_for_each_call() {
     let harness = Harness::open(&fixture("counter"), Fakes::new()).unwrap();
     assert_eq!(

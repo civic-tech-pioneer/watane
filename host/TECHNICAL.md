@@ -483,7 +483,11 @@ the empty list, because a home with no subscriber answers so too. `deliver`
 of a collect function (a subscription export) returns the mod's own answer
 in `Outcome.value`.
 
-> 0.2.0: built in A5; until then the Harness refuses async (A0). The Harness awaits each future of a result and reads each stream to its end, and it offers a `wasi:http/client` fake whose body can arrive in parts or fail a read. dev 8.1 writes these results in its own forms.
+> 0.2.0: A5 lets the Harness call async exports, await byte-list futures,
+> read byte streams to their end, and supply finite future and stream fakes
+> for async call imports. A `wasi:http/client` fake with a body arriving in
+> parts or failing a read requires the A4 host import; it remains pending
+> until that import exists. dev 8.1 writes these results in its own forms.
 
 ## 3. Home
 
