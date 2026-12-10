@@ -37,6 +37,10 @@ impl exports::mods::s448_provider::api::Guest for Provider {
             Ok(pair) => pair,
             Err(error) => return format!("events:{error:?}"),
         };
+        let _ = events.next().await;
+        if let Err(error) = session.say("watch-ready".into()).await {
+            return format!("say:{error:?}");
+        }
         while events.next().await.is_some() {}
         format!("{:?}", ended.await)
     }

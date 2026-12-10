@@ -340,7 +340,7 @@ pub(crate) struct SessionBridge {
     pub(crate) events_taken: AtomicBool,
     progress: tokio::sync::mpsc::Sender<Progress>,
     session: Mutex<Option<tokio::sync::oneshot::Sender<Result<u32, StartError>>>>,
-    events: tokio::sync::mpsc::Sender<Vec<u8>>,
+    events: Mutex<Option<tokio::sync::mpsc::Sender<Vec<u8>>>>,
     events_rx: Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>,
     ended: Mutex<Option<tokio::sync::oneshot::Sender<Result<(), End>>>>,
     ended_rx: Mutex<Option<tokio::sync::oneshot::Receiver<Result<(), End>>>>,
@@ -370,7 +370,7 @@ impl SessionBridge {
                 events_taken: AtomicBool::new(false),
                 progress,
                 session: Mutex::new(Some(session)),
-                events,
+                events: Mutex::new(Some(events)),
                 events_rx: Mutex::new(Some(events_rx)),
                 ended: Mutex::new(Some(ended)),
                 ended_rx: Mutex::new(Some(ended_rx)),
@@ -425,7 +425,8 @@ impl SessionBridge {
                                     let _ = sender.send(Ok(self.rep));
                                 }
                             }
-                            if self.events.blocking_send(bytes).is_err() {
+                            let sender = self.events.lock().expect("v2 events lock").clone();
+                            if sender.is_none_or(|sender| sender.blocking_send(bytes).is_err()) {
                                 host.hub.finish(&id, serde_json::json!("gone"));
                                 break;
                             }
@@ -446,10 +447,12 @@ impl SessionBridge {
                                 };
                                 let _ = sender.send(value);
                             }
+                            self.events.lock().expect("v2 events lock").take();
                             break;
                         }
                     }
                 }
+                self.events.lock().expect("v2 events lock").take();
             });
     }
 }

@@ -496,34 +496,45 @@ async fn s448_agent_access_stream_holds_and_releases_manage_lease() {
     w.host()
         .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
     let mut page = Channel::open(&w).await;
-    let reply = page.call("api.ask-manage", Value::Null).await;
-    let stream = reply["value"]["stream"]
-        .as_str()
-        .expect("page stream handle")
-        .to_owned();
+    page.send_call("api.ask-manage", Value::Null).await;
+    // The stream's first items may reach the channel before the call reply.
+    // Keep them while learning its handle rather than discarding them in call().
+    let mut stream = None;
+    let mut item_ids = Vec::new();
     let mut pending = false;
     let mut granted = false;
-    for _ in 0..4 {
-        let next = tokio::time::timeout(Duration::from_secs(5), page.next())
-            .await
-            .unwrap();
-        if next["stream"] != stream {
-            continue;
+    tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let next = page.next().await;
+            if next["id"] == "1" {
+                stream = Some(
+                    next["value"]["stream"]
+                        .as_str()
+                        .expect("page stream handle")
+                        .to_owned(),
+                );
+            }
+            if let Some(id) = next["stream"].as_str() {
+                item_ids.push(id.to_owned());
+                let bytes = next["value"]
+                    .as_array()
+                    .expect("byte list")
+                    .iter()
+                    .map(|v| v.as_u64().unwrap() as u8)
+                    .collect::<Vec<_>>();
+                let text = String::from_utf8(bytes).unwrap();
+                pending |= text.contains("consent-pending");
+                granted |= text.contains("granted");
+            }
+            if stream.is_some() && pending && granted {
+                break;
+            }
         }
-        let bytes = next["value"]
-            .as_array()
-            .expect("byte list")
-            .iter()
-            .map(|v| v.as_u64().unwrap() as u8)
-            .collect::<Vec<_>>();
-        let text = String::from_utf8(bytes).unwrap();
-        pending |= text.contains("consent-pending");
-        granted |= text.contains("granted");
-        if pending && granted {
-            break;
-        }
-    }
-    assert!(pending && granted);
+    })
+    .await
+    .unwrap();
+    let stream = stream.unwrap();
+    assert!(item_ids.iter().all(|id| id == &stream));
     assert_eq!(w.host().profile_manager_leases().len(), 1);
     drop(page);
     wait("0.2 manage lease to close", Duration::from_secs(5), || {

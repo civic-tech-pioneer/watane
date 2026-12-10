@@ -589,13 +589,8 @@ async fn s448_withdrawing_workspace_consent_ends_held_session() {
     });
     tokio::time::timeout(Duration::from_secs(20), async {
         loop {
-            if host
-                .get(&local("s448-provider"))
-                .unwrap()
-                .consents
-                .iter()
-                .any(|c| matches!(c, Consent::Workspace { .. }))
-            {
+            let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap_or_default();
+            if log.contains("watch-ready") {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;

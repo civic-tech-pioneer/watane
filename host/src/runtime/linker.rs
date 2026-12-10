@@ -1728,11 +1728,11 @@ fn link_agent_v2(
                             &function,
                             move |accessor, ty, values, results| {
                                 Box::pin(async move {
-                                    let refusal = accessor.with(|mut store| -> wasmtime::Result<Option<serde_json::Value>> {
+                                    let lookup = accessor.with(|mut store| -> wasmtime::Result<_> {
                                         let frame = store.data_mut().frame();
                                         if frame.invocation.chain.agent.is_some() {
                                             frame.refusal.reject(CallError::new(crate::CallCode::NotGranted, "toolset.call outlives a call on borrowed authority"));
-                                            return Ok(Some(serde_json::json!({"err":"not-granted"})));
+                                            return Ok(Err(serde_json::json!({"err":"not-granted"})));
                                         }
                                         let inv = frame.invocation.clone();
                                         let Some(Val::Resource(resource)) = values.first() else {
@@ -1740,56 +1740,21 @@ fn link_agent_v2(
                                         };
                                         let rep = resource.try_into_resource::<ToolsetMarker>(&mut store)?.rep();
                                         let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
-                                            return Ok(Some(serde_json::json!({"err":"not-yours"})));
+                                            return Ok(Err(serde_json::json!({"err":"not-yours"})));
                                         };
                                         if bridge.owner != inv.me() || bridge.origin != inv.origin {
-                                            return Ok(Some(serde_json::json!({"err":"not-yours"})));
+                                            return Ok(Err(serde_json::json!({"err":"not-yours"})));
                                         }
-                                        Ok(None)
+                                        let (Some(Val::String(_key)), Some(Val::String(tool)), Some(Val::String(args))) =
+                                            (values.get(1), values.get(2), values.get(3)) else {
+                                            return Err(CallError::internal("toolset.call arguments").into());
+                                        };
+                                        Ok(Ok((Arc::clone(&inv.chain.host), bridge, tool.clone(), args.clone())))
                                     })?;
-                                    if let Some(answer) = refusal {
-                                        return accessor.with(|_store| write_json_result(&ty, results, &answer));
-                                    }
-                                    let (host, bridge, tool, args) =
-                                        accessor.with(|mut store| -> wasmtime::Result<_> {
-                                            let inv = store.data_mut().frame().invocation.clone();
-                                            let Some(Val::Resource(resource)) = values.first()
-                                            else {
-                                                return Err(CallError::internal(
-                                                    "toolset.call lacks a resource",
-                                                )
-                                                .into());
-                                            };
-                                            let rep = resource
-                                                .try_into_resource::<ToolsetMarker>(&mut store)?
-                                                .rep();
-                                            let bridge =
-                                                inv.chain.host.v2_toolsets.get(rep).ok_or_else(
-                                                    || {
-                                                        CallError::new(
-                                                            crate::CallCode::NotGranted,
-                                                            "toolset closed",
-                                                        )
-                                                    },
-                                                )?;
-                                            let (
-                                                Some(Val::String(_key)),
-                                                Some(Val::String(tool)),
-                                                Some(Val::String(args)),
-                                            ) = (values.get(1), values.get(2), values.get(3))
-                                            else {
-                                                return Err(CallError::internal(
-                                                    "toolset.call arguments",
-                                                )
-                                                .into());
-                                            };
-                                            Ok((
-                                                Arc::clone(&inv.chain.host),
-                                                bridge,
-                                                tool.clone(),
-                                                args.clone(),
-                                            ))
-                                        })?;
+                                    let (host, bridge, tool, args) = match lookup {
+                                        Ok(ready) => ready,
+                                        Err(answer) => return accessor.with(|_store| write_json_result(&ty, results, &answer)),
+                                    };
                                     let answer = if bridge
                                         .calls
                                         .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
