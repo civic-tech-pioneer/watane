@@ -737,6 +737,11 @@ async fn s448_handed_off_session_answers_an_ask() {
     )
     .unwrap();
     std::fs::write(fake.path().join("lines"), b"{\"type\":\"control_request\",\"request_id\":\"r1\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"Read\",\"input\":{\"file_path\":\"a.txt\"},\"tool_use_id\":\"t1\"}}\n").unwrap();
+    std::fs::write(
+        fake.path().join("after.2"),
+        b"{\"type\":\"result\",\"subtype\":\"success\"}\n",
+    )
+    .unwrap();
     let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
     host.set_fake_claude(&program).unwrap();
     host.install_folders(&[fixture("s448-provider"), fixture("s448-client")], 0)
@@ -753,11 +758,13 @@ async fn s448_handed_off_session_answers_an_ask() {
     .await
     .unwrap()
     .unwrap();
+    assert!(result.as_str().unwrap().contains("Ok(());"), "{result:?}");
     assert!(
-        result
-            .as_str()
-            .unwrap()
-            .contains("Ok(());{\"type\":\"ask-resolved\""),
+        result.as_str().unwrap().contains("ask-resolved"),
+        "{result:?}"
+    );
+    assert!(
+        result.as_str().unwrap().contains("\"type\":\"result\""),
         "{result:?}"
     );
     let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();

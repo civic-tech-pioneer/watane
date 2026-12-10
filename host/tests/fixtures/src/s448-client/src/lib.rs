@@ -67,8 +67,14 @@ impl exports::mods::s448_client::api::Guest for Client {
             let item = String::from_utf8_lossy(&bytes);
             if item.contains("\"type\":\"ask\"") {
                 let answer = session.answer("1".into(), watane::host::claude_types::Decision::Deny("no".into())).await;
-                let resolved = events.next().await.map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
-                return format!("{answer:?};{resolved}");
+                let mut seen = Vec::new();
+                for _ in 0..4 {
+                    let Some(bytes) = events.next().await else { break };
+                    seen.push(String::from_utf8_lossy(&bytes).into_owned());
+                    if seen.iter().any(|item| item.contains("ask-resolved"))
+                        && seen.iter().any(|item| item.contains("\"type\":\"result\"")) { break }
+                }
+                return format!("{answer:?};{}", seen.join(";"));
             }
         }
         "no ask".into()
