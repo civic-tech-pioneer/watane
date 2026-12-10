@@ -259,7 +259,7 @@ pub(crate) fn engine() -> Result<Engine, HostError> {
         .max_wasm_stack(1 << 20);
     Engine::new(&config).map_err(|e| HostError::Internal(e.to_string()))
 }
-const REFUSAL_CASES: [&str; 16] = [
+const REFUSAL_CASES: [&str; 17] = [
     "bad-request",
     "no-mod",
     "no-function",
@@ -276,6 +276,7 @@ const REFUSAL_CASES: [&str; 16] = [
     "limit-state-size",
     "limit-state-quota",
     "limit-call-buffer",
+    "limit-tool-calls",
 ];
 
 fn has_refusal_code(ty: &Type) -> bool {
@@ -509,10 +510,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
             return Err(invalid(format!("export {interface} is not an interface")));
         };
         for (name, item) in instance.exports(engine) {
-            if let ComponentItem::ComponentFunc(ty) = item.ty
-                && ty.params().all(|(_, t)| json::callable(&t))
-                && ty.results().all(|t| json::page_result(&t))
-            {
+            if let ComponentItem::ComponentFunc(ty) = item.ty {
                 functions.insert(
                     if m.world().subscriptions.contains(interface) {
                         format!("{interface}.{name}")
@@ -781,6 +779,8 @@ impl Compiled {
             .filter(|f| {
                 !f.subscription
                     && !f.host_only
+                    && f.ty.params().all(|(_, t)| json::callable(&t))
+                    && f.ty.results().all(|t| json::page_result(&t))
                     && f.ty.results().all(|t| !json::has_stream_result(&t))
             })
             .map(|f| crate::FunctionInfo {

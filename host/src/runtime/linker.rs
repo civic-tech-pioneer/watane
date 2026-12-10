@@ -65,6 +65,7 @@ fn refusal_case(code: crate::CallCode) -> &'static str {
         CallCode::Limit(Limit::StateSize) => "limit-state-size",
         CallCode::Limit(Limit::StateQuota) => "limit-state-quota",
         CallCode::Limit(Limit::CallBuffer) => "limit-call-buffer",
+        CallCode::Limit(Limit::ToolCalls) => "limit-tool-calls",
     }
 }
 fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime::Result<Val> {
@@ -1103,6 +1104,8 @@ enum StateRefusalCode {
     LimitStateQuota,
     #[component(name = "limit-call-buffer")]
     LimitCallBuffer,
+    #[component(name = "limit-tool-calls")]
+    LimitToolCalls,
 }
 impl From<crate::CallCode> for StateRefusalCode {
     fn from(code: crate::CallCode) -> Self {
@@ -1124,6 +1127,7 @@ impl From<crate::CallCode> for StateRefusalCode {
             CallCode::Limit(Limit::StateSize) => Self::LimitStateSize,
             CallCode::Limit(Limit::StateQuota) => Self::LimitStateQuota,
             CallCode::Limit(Limit::CallBuffer) => Self::LimitCallBuffer,
+            CallCode::Limit(Limit::ToolCalls) => Self::LimitToolCalls,
         }
     }
 }
@@ -1373,7 +1377,7 @@ fn link_agent_v2(
     engine: &Engine,
     component: &Component,
 ) -> wasmtime::Result<()> {
-    use crate::agent::v2::{self, SessionMarker};
+    use crate::agent::v2::{self, SessionMarker, ToolsetMarker};
     use wasmtime::component::{FutureReader, ResourceType, StreamReader};
 
     let ty = component.component_type();
@@ -1395,6 +1399,15 @@ fn link_agent_v2(
                 let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
                 if let Some(bridge) = host.v2_sessions.remove(rep) {
                     host.hub.finish(&bridge.id, serde_json::json!("gone"));
+                }
+                Ok(())
+            })?;
+        }
+        if short == "agent-tools" && instance.get_export(engine, "toolset").is_some() {
+            interface.resource("toolset", ResourceType::host::<ToolsetMarker>(), |ctx, rep| {
+                let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                if let Some(bridge) = host.v2_toolsets.remove(rep) {
+                    host.close_handle(&bridge.id);
                 }
                 Ok(())
             })?;
@@ -1432,6 +1445,10 @@ fn link_agent_v2(
                             inv.origin.clone(),
                         );
                         crate::agent::claude::bind_v2(&inv, &id, bridge)?;
+                        let effect = inv.chain.log_guard().take_start_now(&id, true)
+                            .ok_or_else(|| CallError::internal("the 0.2.0 Claude start was lost"))?;
+                        inv.chain.host.apply_effects(vec![effect]);
+                        inv.chain.immediate(super::call::Immediate::Session { rep, id: id.clone() });
                         let progress = StreamReader::new(&mut ctx, v2::ChannelStream(progress_rx))?
                             .try_into_stream_any(&mut ctx)?;
                         let session = FutureReader::new(&mut ctx, v2::SessionFuture(session_rx))?
@@ -1482,6 +1499,103 @@ fn link_agent_v2(
                             answer
                         };
                         write_json_result(&ty, results, &answer)
+                    })?;
+                }
+                "agent-tools" if function == "open" => {
+                    link_host_fn(&mut interface, function, true, move |mut ctx, ty, values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        let answer = crate::agent::tools::call(&inv, "open", values)?;
+                        let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str) else {
+                            return write_json_result(&ty, results, &answer);
+                        };
+                        let id = id.to_owned();
+                        let bridge = inv.chain.host.v2_toolsets.insert(id.clone(), inv.me(), inv.origin.clone());
+                        let effect = inv.chain.log_guard().take_start_now(&id, false)
+                            .ok_or_else(|| CallError::internal("the 0.2.0 toolset open was lost"))?;
+                        inv.chain.host.apply_effects(vec![effect]);
+                        inv.chain.immediate(super::call::Immediate::Toolset { rep: bridge.rep, id: id.clone() });
+                        let (progress_tx, progress_rx) = tokio::sync::mpsc::channel(1);
+                        let (future_tx, future_rx) = tokio::sync::oneshot::channel();
+                        let host = Arc::clone(&inv.chain.host);
+                        let origin = inv.origin.clone();
+                        std::thread::Builder::new().name("watane-toolset-v2".into()).spawn(move || {
+                            use crate::agent::tools::Readiness;
+                            for _ in 0..60_000 {
+                                match host.handle_readiness(&id, &origin) {
+                                    Readiness::Ready(_) => { let _ = future_tx.send(Ok(bridge.rep)); return; }
+                                    Readiness::Pending(what) => { let _ = progress_tx.try_send(v2::Progress::ConsentPending(what)); }
+                                    Readiness::Refused(what) => { let _ = future_tx.send(Err(v2::ToolsError::ConsentRefused(what))); host.v2_toolsets.remove(bridge.rep); return; }
+                                    Readiness::Gone => {}
+                                }
+                                std::thread::sleep(std::time::Duration::from_millis(10));
+                            }
+                            let _ = future_tx.send(Err(v2::ToolsError::Cancelled));
+                            host.v2_toolsets.remove(bridge.rep);
+                        }).map_err(CallError::internal)?;
+                        let progress = StreamReader::new(&mut ctx, v2::ChannelStream(progress_rx))?
+                            .try_into_stream_any(&mut ctx)?;
+                        let toolset = FutureReader::new(&mut ctx, v2::ToolsetFuture(future_rx))?
+                            .try_into_future_any(&mut ctx)?;
+                        results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                            ("progress".into(), Val::Stream(progress)),
+                            ("toolset".into(), Val::Future(toolset)),
+                        ])))));
+                        Ok(())
+                    })?;
+                }
+                "agent-tools" if function.starts_with("[method]toolset.") => {
+                    let function = function.to_owned();
+                    if function == "[method]toolset.call" {
+                        interface.func_new_concurrent(&function, move |accessor, ty, values, results| {
+                            Box::pin(async move {
+                                let (host, bridge, tool, args) = accessor.with(|mut store| -> wasmtime::Result<_> {
+                                    let inv = store.data_mut().frame().invocation.clone();
+                                    let Some(Val::Resource(resource)) = values.first() else {
+                                        return Err(CallError::internal("toolset.call lacks a resource").into());
+                                    };
+                                    let rep = resource.try_into_resource::<ToolsetMarker>(&mut store)?.rep();
+                                    let bridge = inv.chain.host.v2_toolsets.get(rep)
+                                        .ok_or_else(|| CallError::new(crate::CallCode::NotGranted, "toolset closed"))?;
+                                    let (Some(Val::String(_key)), Some(Val::String(tool)), Some(Val::String(args))) =
+                                        (values.get(1), values.get(2), values.get(3)) else {
+                                        return Err(CallError::internal("toolset.call arguments").into());
+                                    };
+                                    Ok((Arc::clone(&inv.chain.host), bridge, tool.clone(), args.clone()))
+                                })?;
+                                let answer = if bridge.calls.fetch_add(1, std::sync::atomic::Ordering::AcqRel) >= 32 {
+                                    bridge.calls.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                                    serde_json::json!({"err":{"refused":"limit-tool-calls"}})
+                                } else {
+                                    let work = tokio::task::spawn_blocking(move || {
+                                        let result = crate::agent::tools::direct_call(
+                                            &host, &bridge.id, &bridge.owner, &bridge.origin, &tool, &args,
+                                        );
+                                        bridge.calls.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                                        result
+                                    });
+                                    work.await.map_err(CallError::internal)?
+                                };
+                                accessor.with(|_store| write_json_result(&ty, results, &answer))
+                            })
+                        })?;
+                        continue;
+                    }
+                    link_host_fn(&mut interface, &function.clone(), true, move |mut ctx, ty, values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        let Some(Val::Resource(resource)) = values.first() else {
+                            return Err(CallError::internal("toolset method lacks a resource").into());
+                        };
+                        let rep = resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep();
+                        let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
+                            return write_json_result(&ty, results, &serde_json::json!({"err":"not-yours"}));
+                        };
+                        if bridge.owner != inv.me() || bridge.origin != inv.origin {
+                            return write_json_result(&ty, results, &serde_json::json!({"err":"not-yours"}));
+                        }
+                        if function == "[method]toolset.describe" {
+                            return write_json_result(&ty, results, &crate::agent::tools::call(&inv, "describe", &[Val::String(bridge.id.clone())])?);
+                        }
+                        Err(CallError::internal("unknown toolset method").into())
                     })?;
                 }
                 _ => {

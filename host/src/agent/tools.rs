@@ -402,6 +402,39 @@ fn usable(host: &Host, id: &str, owner: &ModRef, origin: &str) -> Result<Vec<Str
     }
 }
 
+/// A 0.2.0 call awaits its tool instead of opening a legacy job stream. The
+/// run still enters through `run_agent`, which rechecks the handle, consent,
+/// origin and tool install immediately before execution.
+pub(crate) fn direct_call(
+    host: &Arc<Host>,
+    id: &str,
+    owner: &ModRef,
+    origin: &str,
+    tool: &str,
+    args: &str,
+) -> Value {
+    let toolsets = match usable(host, id, owner, origin) {
+        Ok(toolsets) => toolsets,
+        Err(error) => return error,
+    };
+    let Some(found) = host.handle_tools(&toolsets, origin).remove(tool) else {
+        return err("unknown-tool");
+    };
+    let name = match host.handles.lock().get(id) {
+        Some(entry) if entry.owner == *owner && entry.origin == origin => entry.name.clone(),
+        _ => return err("not-yours"),
+    };
+    let Ok(handle) = Handle::parse(&name) else { return err("not-granted") };
+    let Ok(input) = serde_json::from_str::<Value>(args) else { return err("not-granted") };
+    let run = AgentRun { handle: name, tool: tool.to_owned(), install: found.install };
+    match crate::runtime::call::run_agent(host, &run, handle, &found.local, &found.function, input) {
+        Ok(value) => json!({"ok": value.to_string()}),
+        Err(AgentFailure::Denied(Denied::UnknownTool)) => err("unknown-tool"),
+        Err(AgentFailure::Denied(Denied::Gone)) => err("not-yours"),
+        Err(AgentFailure::Call(error)) => json!({"err": {"refused": "internal"}, "message": error.message}),
+    }
+}
+
 impl Host {
     /// The decision to run an agent's tool, made again just before its call starts, under the one
     /// read of the catalog that the caller holds (19.5, Authority at the run): the handle is

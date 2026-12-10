@@ -970,7 +970,8 @@ async on explicitly; epoch yields are not used (6.3). The guest target is
 which its documentation calls experimental. The human chose to follow its
 advisories and to move to each release that fixes one (S434 7, H1 (a)). A
 component with async exports, futures and streams loads; pkg refuses a payload
-type that a link or a page cannot carry (6.6 step 5, pkg 4.7). Compiled code and
+type that a link cannot carry (6.6 step 5, pkg 4.7). The host filters page
+and tool calls whose results carry host resources (6.6 step 9, 6.9). Compiled code and
 `InstancePre` stay as above.
 
 ### 6.2 Limits
@@ -1450,7 +1451,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    payloads of step 5 can be read; a function with another payload type, a resource, or
    a future or stream parameter is not callable from a page. The result of a page-callable
    function holds no host resource at any depth, the payloads of its futures and streams
-   included (pkg 4.7). A page call whose result
+   included (the host's page filter). A page call whose result
    holds a handle runs on `/channel`, bound to the connection by the transport, never by
    a request field. A tool call awaits each future in a result; a function whose
    result holds a stream is not tool-callable (6.9). A closed page connection closes every page handle (step 7).
@@ -1536,7 +1537,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -3627,7 +3628,7 @@ interface refusal {
     bad-request, no-mod, no-function, disabled, not-granted, conflict,
     cancelled, trap, internal,
     limit-memory, limit-handles, limit-inbound, limit-depth,
-    limit-state-size, limit-state-quota, limit-call-buffer,
+    limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls,
   }
 }
 interface state {
@@ -4698,7 +4699,7 @@ development-only scripted OpenAI are in 19.9.
 
 ### 19.5 Agent tools (H4)
 
-> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a call that would carry it across a link fails `not-yours`. `call` is async and returns the result, not a job stream; the job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
+> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a call that would carry it across a link fails `not-yours`. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next is refused as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
 
 (agentic-harness TECHNICAL 6.) `agent-tools.open` and `call` are requests
 (19.6); `describe` is a read and `close` acts at once (it only takes away).

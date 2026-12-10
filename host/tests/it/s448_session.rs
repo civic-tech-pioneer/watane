@@ -4,7 +4,6 @@
 use crate::streams::{fixture, local};
 use serde_json::json;
 use std::os::unix::fs::PermissionsExt;
-use std::sync::Arc;
 use std::time::Duration;
 use watane_host::{Caller, Host, Limits, Mode};
 

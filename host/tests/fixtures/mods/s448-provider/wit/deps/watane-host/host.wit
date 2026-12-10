@@ -7,7 +7,7 @@ interface refusal {
     bad-request, no-mod, no-function, disabled, not-granted, conflict,
     cancelled, trap, internal,
     limit-memory, limit-handles, limit-inbound, limit-depth,
-    limit-state-size, limit-state-quota, limit-call-buffer,
+    limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls,
   }
 }
 

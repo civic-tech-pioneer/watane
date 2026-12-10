@@ -14,6 +14,7 @@ use wasmtime::component::{
 };
 
 pub(crate) struct SessionMarker;
+pub(crate) struct ToolsetMarker;
 
 #[derive(Clone, Copy, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
 #[component(enum)]
@@ -35,6 +36,7 @@ pub(crate) enum RefusalCode {
     #[component(name = "limit-state-size")] LimitStateSize,
     #[component(name = "limit-state-quota")] LimitStateQuota,
     #[component(name = "limit-call-buffer")] LimitCallBuffer,
+    #[component(name = "limit-tool-calls")] LimitToolCalls,
 }
 
 #[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
@@ -92,6 +94,65 @@ pub(crate) enum End {
     #[component(name = "consent-refused")]
     ConsentRefused(String),
     Failed(String),
+}
+
+#[derive(Clone, Debug, wasmtime::component::ComponentType, wasmtime::component::Lift, wasmtime::component::Lower)]
+#[component(variant)]
+pub(crate) enum ToolsError {
+    #[component(name = "not-granted")] NotGranted,
+    #[component(name = "unknown-tool")] UnknownTool,
+    #[component(name = "not-yours")] NotYours,
+    #[component(name = "consent-refused")] ConsentRefused(String),
+    Cancelled,
+    Refused(RefusalCode),
+}
+
+#[derive(Debug)]
+pub(crate) struct ToolsetBridge {
+    pub(crate) rep: u32,
+    pub(crate) id: String,
+    pub(crate) owner: ModRef,
+    pub(crate) origin: String,
+    pub(crate) calls: AtomicU32,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct Toolsets {
+    next: AtomicU32,
+    live: Mutex<HashMap<u32, Arc<ToolsetBridge>>>,
+}
+impl Toolsets {
+    pub(crate) fn insert(&self, id: String, owner: ModRef, origin: String) -> Arc<ToolsetBridge> {
+        let rep = self.next.fetch_add(1, Ordering::Relaxed) + 1;
+        let bridge = Arc::new(ToolsetBridge { rep, id, owner, origin, calls: AtomicU32::new(0) });
+        self.live.lock().expect("v2 toolsets lock").insert(rep, Arc::clone(&bridge));
+        bridge
+    }
+    pub(crate) fn get(&self, rep: u32) -> Option<Arc<ToolsetBridge>> {
+        self.live.lock().expect("v2 toolsets lock").get(&rep).cloned()
+    }
+    pub(crate) fn remove(&self, rep: u32) -> Option<Arc<ToolsetBridge>> {
+        self.live.lock().expect("v2 toolsets lock").remove(&rep)
+    }
+}
+
+pub(crate) struct ToolsetFuture(pub tokio::sync::oneshot::Receiver<Result<u32, ToolsError>>);
+impl FutureProducer<crate::runtime::Ctx> for ToolsetFuture {
+    type Item = Result<Resource<ToolsetMarker>, ToolsError>;
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: StoreContextMut<'_, crate::runtime::Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        if finish { return Poll::Ready(Ok(None)); }
+        match Pin::new(&mut self.0).poll(cx) {
+            Poll::Ready(Ok(Ok(rep))) => Poll::Ready(Ok(Some(Ok(Resource::new_own(rep))))),
+            Poll::Ready(Ok(Err(error))) => Poll::Ready(Ok(Some(Err(error)))),
+            Poll::Ready(Err(_)) => Poll::Ready(Ok(Some(Err(ToolsError::Cancelled)))),
+            Poll::Pending => Poll::Pending,
+        }
+    }
 }
 
 fn end(outcome: &Value) -> End {
