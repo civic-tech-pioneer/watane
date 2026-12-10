@@ -1552,11 +1552,11 @@ mod tests {
         );
         assert!(confirm.broker.current().is_none());
     }
-    // APP-F-82 (part): a denied toolset question returns refusal and a later request
-    // opens a fresh question; the host owns persistence and resource closure.
+    // APP-F-82 (part): checks a denied toolset question returns refusal and a later request
+    // opens a fresh question; not host consent persistence or resource closure.
     #[tokio::test]
     async fn s448_toolset_denial_can_be_asked_again_app_f_82() {
-        let (_home, host) = preview();
+        let (home, host) = preview();
         fixtures(&host).await;
         let confirm = HostConfirm {
             broker: consent::Broker::new(),
@@ -1566,7 +1566,7 @@ mod tests {
             dist: OnceLock::new(),
             main: OnceLock::new(),
             notices: Arc::new(ManagerNotices::default()),
-            accounts: Arc::new(crate::accounts::Accounts::new(_home.path())),
+            accounts: Arc::new(crate::accounts::Accounts::new(home.path())),
         };
         let request = || watane_host::ConsentRequest {
             origin: LocalName::parse("recommendations").unwrap(),
