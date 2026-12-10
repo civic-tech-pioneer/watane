@@ -1252,6 +1252,15 @@ async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     .await;
     let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
     let pid_alive = std::path::Path::new(&format!("/proc/{pid}")).exists();
+    let awoke = host
+        .call_async(
+            Caller::Page,
+            local("s448-provider"),
+            "api.post-cancel-awoke".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
     let _ = host
         .call_async(
             Caller::Page,
@@ -1263,6 +1272,11 @@ async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     assert!(
         adverse.is_err(),
         "held session ended or sent a post-cancel line; alive: {pid_alive}; log: {log}"
+    );
+    assert_eq!(
+        awoke,
+        json!(true),
+        "post-cancel session import was not attempted"
     );
     assert!(
         !log.contains("POST-CANCEL"),
@@ -1358,6 +1372,15 @@ async fn s448_cancelled_task_cannot_call_a_held_toolset() {
         }
     })
     .await;
+    let awoke = host
+        .call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.post-cancel-awoke".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
     let _ = host
         .call_async(
             Caller::Page,
@@ -1367,6 +1390,11 @@ async fn s448_cancelled_task_cannot_call_a_held_toolset() {
         )
         .await;
     assert!(ran.is_err(), "cancelled task ran tool: {ran:?}");
+    assert_eq!(
+        awoke,
+        json!(true),
+        "post-cancel toolset import was not attempted"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1395,7 +1423,21 @@ async fn s448_cancelled_task_cannot_ask_agent_access() {
         }
     })
     .await;
+    let awoke = host
+        .call_async(
+            Caller::Page,
+            local("agent"),
+            "api.post-cancel-awoke".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
     assert!(asked.is_err(), "cancelled task asked person: {asked:?}");
+    assert_eq!(
+        awoke,
+        json!(true),
+        "post-cancel access import was not attempted"
+    );
     assert!(
         host.profile_manager_leases().is_empty(),
         "cancelled task asked for a lease"

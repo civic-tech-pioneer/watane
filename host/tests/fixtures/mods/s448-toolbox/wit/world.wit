@@ -12,6 +12,7 @@ interface api {
   hold-toolset: async func() -> string;
   post-cancel-call: async func() -> stream<list<u8>>;
   post-cancel-started: async func() -> bool;
+  post-cancel-awoke: async func() -> bool;
   post-cancel-done: async func() -> bool;
   post-cancel-result: async func() -> string;
   release-toolset: async func();

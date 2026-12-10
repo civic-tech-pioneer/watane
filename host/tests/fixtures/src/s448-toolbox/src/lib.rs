@@ -7,6 +7,8 @@ static HELD_PROGRESS: std::sync::Mutex<Vec<wit_bindgen::rt::async_support::Strea
     std::sync::Mutex::new(Vec::new());
 static POST_CANCEL_STARTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+static POST_CANCEL_AWOKE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 static POST_CANCEL_DONE: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 static POST_CANCEL_RESULT: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -90,6 +92,7 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         let toolset = opening.toolset.await.expect("ready toolset");
         *HELD_TOOLSET.lock().expect("toolset lock") = Some(toolset);
         POST_CANCEL_STARTED.store(false, std::sync::atomic::Ordering::SeqCst);
+        POST_CANCEL_AWOKE.store(false, std::sync::atomic::Ordering::SeqCst);
         POST_CANCEL_DONE.store(false, std::sync::atomic::Ordering::SeqCst);
         "held".into()
     }
@@ -98,11 +101,9 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
         drop(wit_bindgen::rt::async_support::spawn_local(async move {
             let mut writer = writer;
             let _ = writer.write_one(vec![1]).await;
-            std::future::pending::<()>().await;
-        }));
-        drop(wit_bindgen::rt::async_support::spawn_local(async move {
             POST_CANCEL_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
             watane::host::caller::on_cancel().await;
+            POST_CANCEL_AWOKE.store(true, std::sync::atomic::Ordering::SeqCst);
             let toolset = HELD_TOOLSET.lock().expect("toolset lock").take().expect("held toolset");
             let answer = toolset.call("fence".into(), "s448_tool_fence_api_mark".into(), "{}".into()).await;
             *POST_CANCEL_RESULT.lock().expect("result lock") = format!("{answer:?}");
@@ -113,6 +114,9 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
     }
     async fn post_cancel_started() -> bool {
         POST_CANCEL_STARTED.load(std::sync::atomic::Ordering::SeqCst)
+    }
+    async fn post_cancel_awoke() -> bool {
+        POST_CANCEL_AWOKE.load(std::sync::atomic::Ordering::SeqCst)
     }
     async fn post_cancel_done() -> bool {
         POST_CANCEL_DONE.load(std::sync::atomic::Ordering::SeqCst)
