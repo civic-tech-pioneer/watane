@@ -102,6 +102,24 @@ fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime
     };
     super::json::decode(ty, &value, "$").map_err(wasmtime::Error::from)
 }
+/// A concurrent import has no `link_host_fn` wrapper. Refuse an inactive task
+/// through its WIT error instead of returning a Wasmtime host trap.
+fn refuse_inactive_concurrent(
+    frame: &mut super::CallFrame,
+    ty: &ComponentFunc,
+    results: &mut [Val],
+) -> wasmtime::Result<bool> {
+    let Err(cause) = frame.ensure_active() else {
+        return Ok(false);
+    };
+    let refusal = Arc::clone(&frame.refusal);
+    super::call::abort_refused_frame(frame);
+    refusal.reject(cause.clone());
+    for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+        *slot = refused_result(&result_ty, &cause)?;
+    }
+    Ok(true)
+}
 fn decode_host_value(
     ty: &wasmtime::component::Type,
     value: &serde_json::Value,
@@ -1557,8 +1575,10 @@ fn link_agent_v2(
                                 let function = function.clone();
                                 Box::pin(async move {
                                     accessor.with(|mut store| -> wasmtime::Result<()> {
-                                        let frame = store.data_mut().frame();
-                                        frame.ensure_active()?;
+                                        let frame = store.data_mut().frame_mut();
+                                        if refuse_inactive_concurrent(frame, &ty, results)? {
+                                            return Ok(());
+                                        }
                                         let inv = frame.invocation.clone();
                                         let Some(Val::Resource(resource)) = values.first() else {
                                             return Err(CallError::internal(
@@ -1777,9 +1797,17 @@ fn link_agent_v2(
                             &function,
                             move |accessor, ty, values, results| {
                                 Box::pin(async move {
+                                    if accessor.with(|mut store| {
+                                        refuse_inactive_concurrent(
+                                            store.data_mut().frame_mut(),
+                                            &ty,
+                                            results,
+                                        )
+                                    })? {
+                                        return Ok(());
+                                    }
                                     let lookup = accessor.with(|mut store| -> wasmtime::Result<_> {
                                         let frame = store.data_mut().frame();
-                                        frame.ensure_active()?;
                                         if frame.invocation.chain.agent.is_some() {
                                             frame.refusal.reject(CallError::new(crate::CallCode::NotGranted, "toolset.call outlives a call on borrowed authority"));
                                             return Ok(Err(serde_json::json!({"err":"not-granted"})));
@@ -1891,8 +1919,10 @@ fn link_agent_v2(
                         move |accessor, ty, values, results| {
                             Box::pin(async move {
                                 accessor.with(|mut store| -> wasmtime::Result<()> {
-                                    let frame = store.data_mut().frame();
-                                    frame.ensure_active()?;
+                                    let frame = store.data_mut().frame_mut();
+                                    if refuse_inactive_concurrent(frame, &ty, results)? {
+                                        return Ok(());
+                                    }
                                     let inv = frame.invocation.clone();
                                     if inv.chain.agent.is_some() {
                                         frame.refusal.reject(CallError::new(crate::CallCode::NotGranted, "agent-access.ask outlives a call on borrowed authority"));
