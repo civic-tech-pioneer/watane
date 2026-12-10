@@ -915,6 +915,45 @@ mod tests {
             refusal.contains("host resource may cross a link only as a provider result<session,E>"),
             "{refusal}"
         );
+        let wasmtime::component::types::ComponentItem::ComponentInstance(import) = consumer
+            .component_type()
+            .get_import(&engine, link)
+            .unwrap()
+            .ty
+        else {
+            panic!("caller link is not an interface");
+        };
+        let wasmtime::component::types::ComponentItem::ComponentInstance(export) = provider
+            .component_type()
+            .get_export(&engine, link)
+            .unwrap()
+            .ty
+        else {
+            panic!("provider link is not an interface");
+        };
+        for (name, allowed) in [
+            ("begin", true),
+            ("opt", false),
+            ("lst", false),
+            ("take", false),
+            ("peek", false),
+        ] {
+            let wasmtime::component::types::ComponentItem::ComponentFunc(expected) =
+                import.get_export(&engine, name).unwrap().ty
+            else {
+                panic!("caller {name} is not a function");
+            };
+            let wasmtime::component::types::ComponentItem::ComponentFunc(actual) =
+                export.get_export(&engine, name).unwrap().ty
+            else {
+                panic!("provider {name} is not a function");
+            };
+            assert_eq!(
+                super::linked_resource_shape_is_valid(&expected, &actual, &consumer, &provider),
+                allowed,
+                "{name}"
+            );
+        }
     }
 
     // HOST-F-79 (part): the agent-access import has the async stream ABI.

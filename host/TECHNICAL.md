@@ -1371,7 +1371,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    The link type check compares host resources by their defining host interface and resource
    name, including resources nested in records, variants and lists. A differing resource
    type is `no_function` at link time. A guest-defined resource still cannot cross a link.
-   A4 adds the move and ownership checks before `session` or `toolset` crosses a link.
+   A4 admits a host resource only as the owned Ok of a provider export's
+   top-level `result<session,E>` (with no host resource in E). The host and pkg
+   refuse every other resource shape at link admission; the allowed hand-off
+   still gets its move and ownership checks.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a
@@ -1505,6 +1508,10 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    call can commit. A caller can drive a callee to `limit`/`depth`, and a
    trapped provider would fail every mod waiting on it. Spec 4 and 6, 6.2,
    6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
+
+Before a nested call can run, the link check refuses a host resource outside
+the owned Ok of a provider export's top-level `result<session,E>`, including
+resource parameters and wrapped results (6.6 step 4, 19.1).
 
 A trap is classified as above, then 6.6 step 8 ends the store; the other tasks of the
 mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `conflict` is a `state-error`, not a
@@ -3420,12 +3427,11 @@ Raised by S95's adversary step (none blocks A1):
   (spec §6). Recommended: (b), which keeps a deny rule simple. It is decided
   with the first A2 slice's scratch design (19.3, Folders). Cost to undo:
   the paths of 3.1 and 19.3, and the open-time cleanup of 3.1 step 3. Blocks
-  A2's scratch slice. S448 review r1 supersedes that recommendation and
-  accepts the privacy limit: scratch and
-  run folders are created 0700, but Claude may still list or read another
-  session's folder when its process runs as the same OS user. The Read deny
-  list does not include `<home>/scratch` or `<home>/runs`; no isolation between
-  such processes is claimed.
+  A2's scratch slice. S448 review r1 records the remaining privacy limit:
+  `<home>/scratch` and `<home>/runs` are 0755;
+  their per-session folders are 0700, which does not isolate processes running
+  as the same OS user. The Read deny list includes neither parent directory;
+  Claude may still list or read another session's folder.
 - **Q41** Symlinks and the protected paths (19.3, Protected reads; source
   row: agentic-harness TECHNICAL 4.3). A cloned repository, or `ln -s` under
   the shell grant, can plant `F/k -> ~/.ssh/id_rsa` inside a workspace;
@@ -3944,9 +3950,10 @@ its turn. The owner checks of today are kept for the host's own resources:
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
   moves: a call whose arguments or results would carry it across a link fails
   `not-yours` (19.5), the second check after pkg 4.7.
-- When a direct result would carry a `session` or `toolset` that these rules forbid, the
-  callee's task is refused (6.7), never the caller's import. This move check runs
-  before the commit at return (6.6 step 3), so a refused task's writes are dropped.
+- A direct result that would carry a `session` or `toolset` forbidden by these
+  rules refuses the callee's task before its commit (6.7, 6.6 step 3). A linked
+  result's hand-off is checked in the caller's import after the callee returns;
+  a refused second hand-off leaves the callee's committed writes in place.
 
 Only host resources cross links. A resource a mod defines stays refused in a linked
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
