@@ -3,6 +3,9 @@ interface api {
   bump: async func() -> u32;
   call-opt: async func(launch: string) -> string;
   call-lst: async func(launch: string) -> string;
+  call-record: async func() -> string;
+  call-tuple: async func() -> string;
+  call-err: async func() -> string;
   give: async func(launch: string) -> string;
   lend: async func(launch: string) -> string;
 }

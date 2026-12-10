@@ -732,11 +732,9 @@ mod tests {
             .unwrap();
         let value: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(value["result"]["isError"], true);
-        assert!(
-            value["result"]["content"][0]["text"]
-                .as_str()
-                .unwrap()
-                .starts_with("limit/tool_calls")
+        assert_eq!(
+            value["result"]["content"][0]["text"],
+            "limit: 32 tool calls are already in flight"
         );
         assert!(value.get("error").is_none());
     }

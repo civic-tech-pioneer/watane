@@ -13,6 +13,9 @@ impl exports::mods::adv448p::api::Guest for P {
     async fn begin(launch: String) -> Result<Session, String> { start(&launch).await }
     async fn opt(launch: String) -> Option<Session> { start(&launch).await.ok() }
     async fn lst(launch: String) -> Vec<Session> { start(&launch).await.into_iter().collect() }
+    async fn record_case() -> exports::mods::adv448p::api::Wrapped { panic!("shape-only fixture") }
+    async fn tuple_case() -> (Session, String) { panic!("shape-only fixture") }
+    async fn err_case() -> Result<String, Session> { panic!("shape-only fixture") }
     async fn take(s: Session) -> u32 { match s.events() { Ok(_) => 1, Err(_) => 2 } }
     async fn peek(s: &Session) -> u32 { match s.events() { Ok(_) => 1, Err(_) => 2 } }
     async fn drop_future(launch: String) -> String {

@@ -935,6 +935,9 @@ mod tests {
             ("begin", true),
             ("opt", false),
             ("lst", false),
+            ("record-case", false),
+            ("tuple-case", false),
+            ("err-case", false),
             ("take", false),
             ("peek", false),
         ] {

@@ -10,6 +10,9 @@ impl exports::mods::adv448c::api::Guest for C {
         match p::opt(launch).await { Some(s) => format!("some:{:?}", s.events().is_ok()), None => "none".into() }
     }
     async fn call_lst(launch: String) -> String { format!("len:{}", p::lst(launch).await.len()) }
+    async fn call_record() -> String { drop(p::record_case().await); "record".into() }
+    async fn call_tuple() -> String { drop(p::tuple_case().await); "tuple".into() }
+    async fn call_err() -> String { drop(p::err_case().await); "err".into() }
     async fn give(launch: String) -> String {
         let s = match p::begin(launch).await { Ok(s) => s, Err(e) => return format!("begin:{e}") };
         format!("take:{}", p::take(s).await)

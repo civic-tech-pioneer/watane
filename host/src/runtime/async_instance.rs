@@ -350,7 +350,7 @@ impl AsyncInstances {
                     let actor_compiled = Arc::clone(&compiled);
                     let actor_limits = limits.clone();
                     let actor_interrupt = Arc::clone(&interrupt);
-                    let actor_host = host.clone();
+                    let actor_host = std::sync::Weak::<Host>::clone(&host);
                     let actor_identity = identity.clone();
                     std::thread::Builder::new()
                         .name("watane-async-mod".into())
