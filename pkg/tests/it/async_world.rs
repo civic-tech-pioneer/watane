@@ -441,6 +441,20 @@ export api; }";
             watane_pkg::Grant::ClaudeCodeShell,
         ]
     );
+
+    for (interface, expected) in [
+        ("claude-code", vec![watane_pkg::Grant::ClaudeCode]),
+        (
+            "claude-code-shell",
+            vec![watane_pkg::Grant::ClaudeCodeShell],
+        ),
+        ("agent-tools", vec![]),
+    ] {
+        let single = format!(
+            "package mods:asyncmod@0.1.0;\ninterface api {{ run: async func(); }}\nworld asyncmod {{ import watane:host/{interface}@0.2.0; export api; }}"
+        );
+        assert_eq!(read(&single, true, None).unwrap().grants(), expected);
+    }
 }
 
 #[test]
