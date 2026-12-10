@@ -1843,8 +1843,14 @@ fn link_agent_v2(
                                             .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
                                         return accessor.with(|mut store| {
                                             let error = CallError::new(crate::CallCode::Limit(crate::Limit::ToolCalls), "toolset.call exceeds the 32-call limit");
-                                            store.data_mut().frame().refusal.reject(error.clone());
-                                            Err(error.into())
+                                            let frame = store.data_mut().frame_mut();
+                                            let refusal = Arc::clone(&frame.refusal);
+                                            super::call::abort_refused_frame(frame);
+                                            refusal.reject(error.clone());
+                                            for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+                                                *slot = refused_result(&result_ty, &error)?;
+                                            }
+                                            Ok(())
                                         });
                                     } else {
                                         let slot = v2::ToolsetCallSlot(Arc::clone(&bridge));
