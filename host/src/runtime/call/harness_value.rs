@@ -18,8 +18,52 @@ fn bytes(bytes: Vec<u8>) -> Value {
     }
 }
 
-pub(super) fn read(host: &Host, identity: &str, value: Val) -> Result<Value, CallError> {
+pub(super) fn read(
+    host: &Host,
+    identity: &str,
+    value: Val,
+    workflow_start: bool,
+    timer_requested: bool,
+) -> Result<Value, CallError> {
     Ok(match value {
+        Val::Future(value) if workflow_start => {
+            use super::super::async_instance::WorkflowFailure;
+            let mut future = host
+                .async_instances
+                .take_workflow_future(identity, Val::Future(value))?;
+            // `start` only promises that the run was recorded. A durable run
+            // can outlive this Harness call indefinitely; expose a pending
+            // future and let the test inspect status or restart the home.
+            let answer = if timer_requested {
+                match future.receiver.try_recv() {
+                    Ok(answer) => answer,
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                        return Ok(json!({"future": null}));
+                    }
+                    Err(error) => return Err(CallError::internal(error)),
+                }
+            } else {
+                future
+                    .receiver
+                    .blocking_recv()
+                    .map_err(CallError::internal)?
+            };
+            let value = match answer {
+                Ok(bytes) => json!({"ok": bytes}),
+                Err(failure) => {
+                    let code = match failure {
+                        WorkflowFailure::UnknownWorkflow => json!("unknown-workflow"),
+                        WorkflowFailure::BadInput(message) => json!({"bad-input": message}),
+                        WorkflowFailure::IdReused => json!("id-reused"),
+                        WorkflowFailure::NotYours => json!("not-yours"),
+                        WorkflowFailure::Failed(message) => json!({"failed": message}),
+                        WorkflowFailure::Cancelled => json!("cancelled"),
+                    };
+                    json!({"err": code})
+                }
+            };
+            json!({"future": value})
+        }
         Val::Future(value) => {
             let future = host
                 .async_instances
@@ -43,26 +87,28 @@ pub(super) fn read(host: &Host, identity: &str, value: Val) -> Result<Value, Cal
         Val::List(values) | Val::Tuple(values) => Value::Array(
             values
                 .into_iter()
-                .map(|value| read(host, identity, value))
+                .map(|value| read(host, identity, value, false, false))
                 .collect::<Result<_, _>>()?,
         ),
         Val::Record(values) => Value::Object(
             values
                 .into_iter()
-                .map(|(key, value)| Ok((key, read(host, identity, value)?)))
+                .map(|(key, value)| Ok((key, read(host, identity, value, false, false)?)))
                 .collect::<Result<_, CallError>>()?,
         ),
         Val::Option(None) => Value::Null,
-        Val::Option(Some(value)) => read(host, identity, *value)?,
+        Val::Option(Some(value)) => read(host, identity, *value, false, false)?,
         Val::Variant(name, None) => json!(name),
-        Val::Variant(name, Some(value)) => json!({name: read(host, identity, *value)?}),
+        Val::Variant(name, Some(value)) => {
+            json!({name: read(host, identity, *value, false, false)?})
+        }
         Val::Result(result) => {
             let (case, value) = match result {
                 Ok(value) => ("ok", value),
                 Err(value) => ("err", value),
             };
             json!({case: match value {
-                Some(value) => read(host, identity, *value)?,
+                Some(value) => read(host, identity, *value, false, false)?,
                 None => Value::Null,
             }})
         }

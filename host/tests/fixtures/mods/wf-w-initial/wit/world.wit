@@ -1,0 +1,10 @@
+package mods:wf-provider@0.1.0;
+
+interface api {
+  arm: async func() -> string;
+}
+
+world wf-provider {
+  import mods:wf-middle/api@0.1.0;
+  export api;
+}

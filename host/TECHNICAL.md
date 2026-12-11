@@ -312,7 +312,9 @@ pub struct Handle(String);      // [a-z][a-z0-9-]{0,30}
 
 pub enum Caller { Page, Agent(Handle), Mod(LocalName) }
 // `watane:host/caller.who` returns "page", "agent:<handle>", "mod:<local>" (and "host" for the
-// host's own calls, step 11: 19.1); `caller.identity` returns the identity text (19.1)
+// host's own calls, step 11: 19.1); `caller.identity` returns the caller's identity text (19.1).
+// In 0.2.0, `caller.self-identity` returns the executing mod's installed identity,
+// also in its own timer firing. It reveals no origin client.
 ```
 
 ### 2.4 Catalog types
@@ -434,6 +436,8 @@ impl Harness {
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
     /// Invoke a subscription export as mod:<provider slug>, using its short interface name.
     pub fn deliver(&self, function: &str, args: Value) -> Result<Outcome, CallError>;
+    /// Close and reopen the same disposable home, keeping its installed mod and fakes.
+    pub fn restart(self) -> Result<Harness, HostError>;
     /// P17: the asks that the `identity-sign` fake received, in call order.
     pub fn identity_sign_asks(&self) -> Vec<IdentitySignAsk>;
 }
@@ -940,7 +944,7 @@ component against `mod.world()`. Allowed imports:
   `Grant::ClaudeCodeShell`; `watane:host/caller` includes `identity` and
   `connection` (the host-owned id for a call on its own page channel).
 
-> 0.2.0: from A3 the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above) and the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports (A3 records the exact list from a template build); from A4, `wasi:http@0.3` only if `world()` holds an `Http` grant; from A6, `watane:workflow@0.1.0` as a call.
+For 0.2.0, the allowed imports are `watane:host/*@0.2.0` (the same interfaces and conditions as above), the base WASI 0.3 interfaces that a `wasm32-wasip3` guest imports (A3 records the exact list from a template build), `wasi:http@0.3` only if `world()` holds an `Http` grant, and `watane:workflow@0.1.0` under a provider-specific Call grant.
 
 For each callable 0.2.0 host-owned import, host load checks that its compiled
 result has the canonical error shape and all `refusal.code` cases of 19.1.
@@ -1249,7 +1253,20 @@ blocked there still holds its instance. The grant checks, the catalog reads at
 every call and the Q24 rule do not change. The list of interfaces is the table
 above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
-> 0.2.0: built in A6. The provider of a `watane:workflow` import is the `provider` of its `Call` grant, never the interface's package. The grant check and the nested call (6.6) use it, and app's plan and consent show it (app 4).
+The shared workflow import has one exact synchronous exception: `status` uses
+`func_new_async` so it can wait for the provider's store. A synchronous caller
+awaiting that status still holds its own instance until the answer arrives.
+`start` returns `future<result<list<u8>,failure>>`; its
+payload is piped as that fixed WIT type between stores. A future consumer waits
+when no item is available and takes the item only when the writer supplies it.
+The ordinary byte-future pipe remains available for other linked interfaces.
+
+The provider of a `watane:workflow` import is the `provider` of its `Call` grant,
+never the interface's package. The grant check and the nested call (6.6) use it,
+and app's plan and consent show it (app 4). `caller.self-identity` is a pure read
+of the executing mod's installed identity. The durable library compares it with
+`timers.firing-origin` to refuse a firing that fell back to the workflow mod's
+own authority; no origin identity is readable outside a timer firing.
 
 ### 6.5 Instance context
 
@@ -3850,6 +3867,12 @@ fake. The remaining functions return ok, except that an unfaked
 call is recorded in `Outcome.requests` as `RequestRecord { function, args }`
 in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
+When a Harness supplies a `firing-origin` fake, its 0.2 timer writes commit
+with the task and its scheduler fires them, so a durable workflow can advance.
+Without that fake, timer effects are only recorded as requests. A pending top-level workflow `start`
+future is returned as `{"future":null}`; tests can inspect `status` and restart
+the home while the run remains pending. A ready future contains the typed
+`{"future":{"ok":[...]}}` or failure result.
 
 **0.2.0 interfaces** (6.4, S434 1.3). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
@@ -3925,6 +3948,7 @@ interface state { /* get, put, delete as 6.4 */  use refusal.{code};
                   commit: func() -> result<_, state-error>; }               // A3, 7
 interface timer-sink { fired: async func(id: string); }                    // A3
 interface caller { /* who, identity, connection, request-scope as 0.1.0 */   // A3, 6.6 step 7
+  self-identity: func() -> result<string, code>; // A6, executing mod, not caller or origin
   cancelled: func() -> bool;               // a pure read: the current call's signal is set
   on-cancel: async func();                 // resolves when it is set; never fails
 }
@@ -4871,6 +4895,9 @@ back "an effect happens only if its whole chain commits"; a maker who needs an
 effect once gives it a key that the receiver deduplicates. A request is then an
 ordinary host import (19.1), not an entry in an outbox. The checks that a catalog
 change can falsify stay, as the fences of 6.6 step 6, made where the effect lands.
+**Not protected:** a shared workflow owner checks `id-reused` before verifying
+the timer origin. A different origin through the same middle mod can test input
+guesses for an id or occupy that id; the maker must scope ids when sharing an owner.
 **Timers** commit with the writes of the invoke that made them: a `timers.after` or
 `timers.cancel` is written in the same redb transaction as the writes of the
 task that made it, at its commit or at `state.commit` (7), also when a caller

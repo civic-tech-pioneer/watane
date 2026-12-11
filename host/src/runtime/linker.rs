@@ -802,6 +802,58 @@ pub(super) fn linker(
             if let ComponentItem::ComponentFunc(func) = item.ty {
                 let import = import.clone();
                 let name_owned = name.to_owned();
+                let workflow_status =
+                    import.to_string() == "watane:workflow/workflow@0.1.0" && name == "status";
+                if workflow_status {
+                    interface.func_new_async(name, move |cx, _ty, values, results| {
+                        let inv = cx.data().frame().invocation.clone();
+                        let cancel = Arc::clone(&cx.data().frame().cancel);
+                        let refusal = Arc::clone(&cx.data().frame().refusal);
+                        let import = import.clone();
+                        let name = name_owned.clone();
+                        let params = values.to_vec();
+                        Box::new(async move {
+                            if let Some(fakes) = &inv.chain.fakes {
+                                let key = format!(
+                                    "{}:{}/{}",
+                                    import.namespace(),
+                                    import.package(),
+                                    import.interface()
+                                );
+                                let fake = fakes
+                                    .get(&key)
+                                    .and_then(|functions| functions.get(&name))
+                                    .ok_or_else(|| {
+                                        CallError::new(
+                                            crate::CallCode::Trap,
+                                            format!("no fake for {key}.{name}"),
+                                        )
+                                    })?;
+                                results[0] = super::json::decode(
+                                    &_ty.results().next().expect("status result"),
+                                    fake,
+                                    "$",
+                                )?;
+                                return Ok(());
+                            }
+                            let returned = tokio::task::spawn_blocking(move || {
+                                inv.nested_values(&import, &name, params, cancel)
+                            })
+                            .await
+                            .map_err(CallError::internal)?;
+                            match returned {
+                                Ok((_, mut values)) => {
+                                    results[0] = values.pop().ok_or_else(|| {
+                                        wasmtime::Error::msg("workflow status returned no value")
+                                    })?;
+                                    Ok(())
+                                }
+                                Err(error) => answer_or_park(Err(error), refusal).await,
+                            }
+                        })
+                    })?;
+                    continue;
+                }
                 if func.async_() || func.results().any(|ty| super::json::has_async_result(&ty)) {
                     interface.func_new_concurrent(
                         name,
@@ -879,6 +931,9 @@ pub(super) fn linker(
                                     let consumer_identity = inv.identity.clone();
                                     let consumer_local = inv.local.clone();
                                     let pipe_interface = import.clone();
+                                    let workflow_start = import.to_string()
+                                        == "watane:workflow/workflow@0.1.0"
+                                        && name == "start";
                                     let params = values.to_vec();
                                     let (identity, mut returned) =
                                         tokio::task::spawn_blocking(move || {
@@ -960,27 +1015,56 @@ pub(super) fn linker(
                                                     return Err(error.into());
                                                 }
                                             };
-                                            let pipe = host
-                                                .async_instances
-                                                .take_byte_future_async(
-                                                    &identity,
-                                                    wasmtime::component::Val::Future(any),
-                                                )
-                                                .await?;
-                                            accessor.with(|mut store| -> wasmtime::Result<_> {
-                                                let reader = pipe
-                                                    .into_reader(
-                                                        &mut store,
-                                                        Arc::clone(&pipe_cancel),
-                                                        budget,
+                                            if workflow_start {
+                                                let pipe = host
+                                                    .async_instances
+                                                    .take_workflow_future_async(
+                                                        &identity,
+                                                        wasmtime::component::Val::Future(any),
                                                     )
-                                                    .map_err(host_handle_error)?;
-                                                Ok(wasmtime::component::Val::Future(
-                                                    reader
-                                                        .try_into_future_any(&mut store)
-                                                        .map_err(host_handle_error)?,
-                                                ))
-                                            })?
+                                                    .await?;
+                                                accessor.with(
+                                                    |mut store| -> wasmtime::Result<_> {
+                                                        let reader = pipe
+                                                            .into_reader(
+                                                                &mut store,
+                                                                Arc::clone(&pipe_cancel),
+                                                                budget,
+                                                            )
+                                                            .map_err(host_handle_error)?;
+                                                        Ok(wasmtime::component::Val::Future(
+                                                            reader
+                                                                .try_into_future_any(&mut store)
+                                                                .map_err(|error| error.context("workflow future: lower caller handle"))
+                                                                .map_err(host_handle_error)?,
+                                                        ))
+                                                    },
+                                                )?
+                                            } else {
+                                                let pipe = host
+                                                    .async_instances
+                                                    .take_byte_future_async(
+                                                        &identity,
+                                                        wasmtime::component::Val::Future(any),
+                                                    )
+                                                    .await?;
+                                                accessor.with(
+                                                    |mut store| -> wasmtime::Result<_> {
+                                                        let reader = pipe
+                                                            .into_reader(
+                                                                &mut store,
+                                                                Arc::clone(&pipe_cancel),
+                                                                budget,
+                                                            )
+                                                            .map_err(host_handle_error)?;
+                                                        Ok(wasmtime::component::Val::Future(
+                                                            reader
+                                                                .try_into_future_any(&mut store)
+                                                                .map_err(host_handle_error)?,
+                                                        ))
+                                                    },
+                                                )?
+                                            }
                                         }
                                         wasmtime::component::Val::Result(Ok(Some(inner)))
                                             if matches!(
@@ -1077,7 +1161,9 @@ pub(super) fn linker(
                     )?;
                     continue;
                 }
-                if v2 {
+                if v2
+                    && !(import.to_string() == "watane:workflow/workflow@0.1.0" && name == "status")
+                {
                     return Err(wasmtime::Error::msg(format!(
                         "0.2.0 nested call {name} must be an async import"
                     )));
@@ -1136,24 +1222,37 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
             if inv.fence_catalog(&catalog).is_err() {
                 return None;
             }
-            catalog.mods.iter().find(|m| &m.local == local).and_then(|m| {
-                if m.identity != frame.identity
-                    || catalog.install_of(local) != inv.chain.snapshot.install_of(local) {
-                    return None;
-                }
-                if m.links.iter().any(|link| {
-                    matches!(link.kind, crate::LinkKind::Call)
-                        && &link.interface == interface
-                        && link.provider.as_ref() == Some(&inv.local)
-                }) && m.grants.iter().any(|g| {
-                    g.granted && matches!(&g.grant, watane_pkg::Grant::Call { interface: call, .. } if call == interface)
-                }) {
-                    let key = format!("mods:{}/{}", interface.package(), interface.interface());
-                    m.request_scopes.get(&key).cloned()
-                } else {
-                    None
-                }
-            })
+            catalog
+                .mods
+                .iter()
+                .find(|m| &m.local == local)
+                .and_then(|m| {
+                    if m.identity != frame.identity
+                        || catalog.install_of(local) != inv.chain.snapshot.install_of(local)
+                    {
+                        return None;
+                    }
+                    if m.links.iter().any(|link| {
+                        matches!(link.kind, crate::LinkKind::Call)
+                            && &link.interface == interface
+                            && link.provider.as_ref() == Some(&inv.local)
+                    }) && super::call::call_granted_for(
+                        m,
+                        interface,
+                        &inv.identity,
+                        inv.chain.host.is_preview(),
+                    ) {
+                        let key = format!(
+                            "{}:{}/{}",
+                            interface.namespace(),
+                            interface.package(),
+                            interface.interface()
+                        );
+                        m.request_scopes.get(&key).cloned()
+                    } else {
+                        None
+                    }
+                })
         }
         _ => None,
     }
@@ -1294,12 +1393,19 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         write_json_result(&ty, results, &value)
     })?;
     let mut caller = linker.instance("watane:host/caller@0.2.0")?;
-    for function in ["who", "identity", "connection", "request-scope"] {
+    for function in [
+        "who",
+        "identity",
+        "self-identity",
+        "connection",
+        "request-scope",
+    ] {
         link_host_fn(&mut caller, function, true, move |cx, ty, _, results| {
             let frame = cx.data().frame();
             let value = match function {
                 "who" => serde_json::json!(frame.caller),
                 "identity" => serde_json::json!(frame.identity),
+                "self-identity" => serde_json::json!(frame.invocation.identity),
                 "connection" => serde_json::json!(if matches!(
                     frame.who,
                     super::call::Who::Caller(crate::Caller::Page)
@@ -1334,12 +1440,26 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             move |mut cx, ty, values, results| {
                 let frame = cx.data_mut().frame_mut();
                 let inv = frame.invocation.clone();
+                if function == "firing-origin"
+                    && let Some(fakes) = inv.chain.fakes.as_ref()
+                {
+                    if let Some(fake) = fakes
+                        .get("watane:host/timers")
+                        .and_then(|functions| functions.get(function))
+                    {
+                        return write_json_result(&ty, results, fake);
+                    }
+                    return write_json_result(&ty, results, &serde_json::json!({"ok": null}));
+                }
                 let value = crate::agent::stage_async_timer(
                     &inv,
                     function,
                     values,
                     &mut frame.timer_effects,
                 )?;
+                if !frame.timer_effects.is_empty() {
+                    frame.timer_requested = true;
+                }
                 for (result_ty, slot) in ty.results().zip(results) {
                     *slot = decode_host_value(&result_ty, &value, function != "after")?;
                 }
@@ -2062,6 +2182,7 @@ pub(super) fn store(
         outbox_bytes: 0,
         manages: Vec::new(),
         timer_effects: Vec::new(),
+        timer_requested: false,
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
         cancel: Arc::clone(&interrupt),

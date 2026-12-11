@@ -32,10 +32,28 @@ struct Queue {
 pub(crate) struct Timers {
     queue: Mutex<Queue>,
     cv: Condvar,
+    #[cfg(test)]
+    pause_firing: std::sync::atomic::AtomicBool,
+}
+#[cfg(test)]
+pub(crate) struct PauseGuard(Arc<Timers>);
+#[cfg(test)]
+impl Drop for PauseGuard {
+    fn drop(&mut self) {
+        self.0
+            .pause_firing
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
 }
 impl Timers {
     pub fn new() -> Arc<Self> {
         Arc::default()
+    }
+    #[cfg(test)]
+    pub(crate) fn pause_for_test(self: &Arc<Self>) -> PauseGuard {
+        self.pause_firing
+            .store(true, std::sync::atomic::Ordering::Release);
+        PauseGuard(Arc::clone(self))
     }
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue
@@ -199,6 +217,14 @@ fn no_sink_delete(
 
 /// A due timer fires as a top-level call of `timer-sink.fired` with caller `host` (19.6).
 fn fire(host: &Arc<Host>, key: &str, due: u64) {
+    #[cfg(test)]
+    while host
+        .timers
+        .pause_firing
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let Ok(Some((row_due, origin))) = host.state.timer_row(key) else {
         return;
     };

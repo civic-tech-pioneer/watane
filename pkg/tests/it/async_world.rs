@@ -54,6 +54,136 @@ fn refused(main: &str, host: bool, provider: Option<&str>, rule: Rule, message: 
     );
 }
 
+const WORKFLOW: &str = include_str!("../../wit/workflow.wit");
+
+fn workflow_mod(import: bool, providers: usize, workflow: &str) -> Result<Mod, ModError> {
+    workflow_mod_with_worlds(import, providers, workflow, false)
+}
+
+fn workflow_mod_with_worlds(
+    import: bool,
+    providers: usize,
+    workflow: &str,
+    two_worlds: bool,
+) -> Result<Mod, ModError> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir_all(dir.path().join("wit/deps/watane-workflow")).unwrap();
+    fs::create_dir_all(dir.path().join("logic")).unwrap();
+    fs::write(
+        dir.path().join("mod.toml"),
+        "name = 'Workflow'\nsummary = 'A mod.'\n",
+    )
+    .unwrap();
+    fs::write(dir.path().join("logic/Cargo.toml"), "").unwrap();
+    fs::write(
+        dir.path().join("wit/deps/watane-workflow/workflow.wit"),
+        workflow,
+    )
+    .unwrap();
+    let main = if import {
+        "package mods:asyncmod@0.1.0; interface local { run: async func(); } world asyncmod { import watane:workflow/workflow@0.1.0; export local; }"
+    } else {
+        "package mods:asyncmod@0.1.0; world asyncmod { export watane:workflow/workflow@0.1.0; }"
+    };
+    fs::write(dir.path().join("wit/world.wit"), main).unwrap();
+    if providers > 0 {
+        let mut deps = Vec::new();
+        for n in 0..providers {
+            let slug = format!("provider{n}");
+            fs::create_dir_all(dir.path().join("wit/deps").join(&slug)).unwrap();
+            fs::write(dir.path().join("wit/deps").join(&slug).join("world.wit"),
+                format!("package mods:{slug}@0.1.0; world provider {{ export watane:workflow/workflow@0.1.0; }}{}",
+                    if two_worlds { " world second {}" } else { "" })).unwrap();
+            deps.push(format!("\"mods:{slug}\":null"));
+        }
+        fs::write(
+            dir.path().join("deps.json"),
+            format!("{{{}}}", deps.join(",")),
+        )
+        .unwrap();
+    }
+    Mod::read(dir.path())
+}
+
+#[test]
+fn s450_workflow_export_is_admitted() {
+    let m = workflow_mod(false, 0, WORKFLOW).unwrap();
+    assert_eq!(
+        m.world().exports[0].to_string(),
+        "watane:workflow/workflow@0.1.0"
+    );
+}
+
+#[test]
+fn s450_workflow_provider_must_have_one_world() {
+    let Err(ModError::Invalid(v)) = workflow_mod_with_worlds(true, 1, WORKFLOW, true) else {
+        panic!("expected a provider refusal for two worlds")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Provider
+            && v.message == "mods:provider0 must have exactly one world"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s450_workflow_contract_rejects_changed_methods() {
+    for changed in [
+        WORKFLOW.replace("status: func", "status: async func"),
+        WORKFLOW.replace("option<run-status>", "option<string>"),
+        WORKFLOW.replace("cancel: async func", "cancel: func"),
+        WORKFLOW.replace("result<_, failure>", "result<list<u8>, failure>"),
+        WORKFLOW.replace(
+            "  cancel: async func",
+            "  extra: func();\n  cancel: async func",
+        ),
+    ] {
+        let Err(ModError::Invalid(v)) = workflow_mod(false, 0, &changed) else {
+            panic!("expected changed workflow contract to be refused")
+        };
+        assert!(
+            v.iter().any(|v| v.rule == Rule::Export
+                && v.message
+                    == "watane:workflow/workflow@0.1.0 must match the shared workflow contract"),
+            "{v:?}"
+        );
+    }
+}
+
+#[test]
+fn s450_workflow_import_selects_one_provider_and_grant() {
+    let m = workflow_mod(true, 1, WORKFLOW).unwrap();
+    assert_eq!(
+        m.world().calls[0].to_string(),
+        "watane:workflow/workflow@0.1.0"
+    );
+    assert_eq!(
+        m.grants()[0].to_string(),
+        "call watane:workflow/workflow@0.1.0 from local/provider0"
+    );
+    for count in [0, 2] {
+        let Err(ModError::Invalid(v)) = workflow_mod(true, count, WORKFLOW) else {
+            panic!("expected a provider refusal with {count} providers")
+        };
+        assert!(v.iter().any(|v| v.rule == Rule::Provider &&
+            v.message == "watane:workflow/workflow@0.1.0 needs exactly one provider in deps.json whose world exports it"), "{v:?}");
+    }
+}
+
+#[test]
+fn s450_workflow_future_shape_does_not_open_other_payloads() {
+    let wrong = WORKFLOW.replace("future<result<list<u8>, failure>>", "future<string>");
+    let Err(ModError::Invalid(v)) = workflow_mod(true, 1, &wrong) else {
+        panic!("expected invalid future payload")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Import
+            && v.message
+                == "workflow.start: a future carries list<u8> and a stream carries u8 or list<u8>"),
+        "{v:?}"
+    );
+}
+
 #[test]
 fn s443_host_0_2_async_and_byte_stream_are_accepted() {
     let main = "package mods:asyncmod@0.1.0;

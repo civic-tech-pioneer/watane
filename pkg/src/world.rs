@@ -131,6 +131,7 @@ pub(crate) fn base_wasi(text: &str) -> bool {
 /// A decoded import that selects the component-model async actor.
 pub(crate) fn async_model_interface(name: &str) -> bool {
     name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+        || name == "watane:workflow/workflow@0.1.0"
         || name.starts_with("wasi:") && name.ends_with("@0.3.0")
         || name.starts_with("wasi:http/")
             && name
@@ -220,6 +221,142 @@ fn top_level_pipe(resolve: &Resolve, ty: Type, depth: usize) -> bool {
         TypeDefKind::Type(inner) => top_level_pipe(resolve, *inner, depth + 1),
         _ => false,
     }
+}
+
+fn workflow_start_future(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => workflow_start_future(resolve, *inner, depth + 1),
+        TypeDefKind::Future(Some(Type::Id(result))) => {
+            match &resolve.types[*result].kind {
+                TypeDefKind::Result(result) => result
+                    .ok
+                    .is_some_and(|ok| byte_pipe_payload(resolve, ok, false, 0))
+                    && result.err.is_some_and(|err| match err {
+                        Type::Id(id) => {
+                            resolve.types[id].name.as_deref() == Some("failure")
+                                && matches!(resolve.types[id].owner, TypeOwner::Interface(interface)
+                                if resolve.id_of(interface).as_deref()
+                                    == Some("watane:workflow/workflow@0.1.0"))
+                        }
+                        _ => false,
+                    }),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+fn workflow_interface_exact(resolve: &Resolve, id: wit_parser::InterfaceId) -> bool {
+    let interface = &resolve.interfaces[id];
+    if interface.types.len() != 2 || interface.functions.len() != 3 {
+        return false;
+    }
+    let (Some(&failure), Some(&status)) = (
+        interface.types.get("failure"),
+        interface.types.get("run-status"),
+    ) else {
+        return false;
+    };
+    let variant = |id| match &resolve.types[id].kind {
+        TypeDefKind::Variant(v) => Some(v),
+        _ => None,
+    };
+    let (Some(failure_variant), Some(status_variant)) = (variant(failure), variant(status)) else {
+        return false;
+    };
+    let cases_match = |cases: &[wit_parser::Case], names: &[&str], payloads: &[Option<Type>]| {
+        cases.len() == names.len()
+            && cases
+                .iter()
+                .zip(names)
+                .zip(payloads)
+                .all(|((case, name), payload)| case.name == *name && case.ty == *payload)
+    };
+    if !cases_match(
+        &failure_variant.cases,
+        &[
+            "unknown-workflow",
+            "bad-input",
+            "id-reused",
+            "not-yours",
+            "failed",
+            "cancelled",
+        ],
+        &[
+            None,
+            Some(Type::String),
+            None,
+            None,
+            Some(Type::String),
+            None,
+        ],
+    ) || !cases_match(
+        &status_variant.cases,
+        &[
+            "running",
+            "waiting-for-owner",
+            "done",
+            "failed",
+            "cancelled",
+        ],
+        &[Some(Type::U32), None, None, Some(Type::String), None],
+    ) {
+        return false;
+    }
+    let (Some(start), Some(read_status), Some(cancel)) = (
+        interface.functions.get("start"),
+        interface.functions.get("status"),
+        interface.functions.get("cancel"),
+    ) else {
+        return false;
+    };
+    let params = |function: &wit_parser::Function, names: &[&str]| {
+        function.params.len() == names.len()
+            && function
+                .params
+                .iter()
+                .zip(names)
+                .all(|(param, name)| param.name == *name)
+            && function
+                .params
+                .iter()
+                .take(2)
+                .all(|param| param.ty == Type::String)
+    };
+    if !start.kind.is_async()
+        || read_status.kind.is_async()
+        || !cancel.kind.is_async()
+        || !params(start, &["workflow", "id", "input"])
+        || !params(read_status, &["workflow", "id"])
+        || !params(cancel, &["workflow", "id"])
+        || !start.params.get(2).is_some_and(|param| {
+            matches!(param.ty, Type::Id(type_id)
+                if matches!(&resolve.types[type_id].kind, TypeDefKind::List(Type::U8)))
+        })
+    {
+        return false;
+    }
+    let is_failure_result = |ty: Type, has_bytes: bool| {
+        matches!(ty, Type::Id(type_id)
+            if matches!(&resolve.types[type_id].kind, TypeDefKind::Result(result)
+                if result.err == Some(Type::Id(failure))
+                    && if has_bytes { result.ok.is_some_and(|ok| byte_pipe_payload(resolve, ok, false, 0)) }
+                        else { result.ok.is_none() }))
+    };
+    start.result.is_some_and(|ty| {
+        matches!(ty, Type::Id(type_id)
+            if matches!(&resolve.types[type_id].kind, TypeDefKind::Future(Some(inner))
+                if is_failure_result(*inner, true)))
+    }) && read_status.result.is_some_and(|ty| {
+        matches!(ty, Type::Id(type_id)
+            if matches!(&resolve.types[type_id].kind, TypeDefKind::Option(inner)
+                if *inner == Type::Id(status)))
+    }) && cancel.result.is_some_and(|ty| is_failure_result(ty, false))
 }
 
 fn owned_link_session(resolve: &Resolve, ty: Type, depth: usize) -> bool {
@@ -347,6 +484,7 @@ fn validate_mod_interface(
     rule: Rule,
     sync_only: bool,
     nested_result: bool,
+    workflow: bool,
     violations: &mut Vec<Violation>,
 ) {
     let interface = &resolve.interfaces[id];
@@ -447,7 +585,13 @@ fn validate_mod_interface(
                     "{label}: host resource may cross a link only as a provider result<session,E>"
                 ),
             );
-        } else if shape.bad_pipe_payload {
+        } else if shape.bad_pipe_payload
+            && !(workflow
+                && name == "start"
+                && function
+                    .result
+                    .is_some_and(|result| workflow_start_future(resolve, result, 0)))
+        {
             violation(
                 violations,
                 rule,
@@ -692,10 +836,14 @@ pub(crate) fn read(
             "mods" => name.name.parse::<Slug>().is_ok(),
             "wasi" => true,
             "watane" => {
-                name.name == "host"
-                    && version.as_ref().is_some_and(|v| {
-                        v.major == 0 && (v.minor == 1 || v.minor == 2) && v.patch == 0
-                    })
+                (name.name == "workflow"
+                    && version
+                        .as_ref()
+                        .is_some_and(|v| v.major == 0 && v.minor == 1 && v.patch == 0))
+                    || name.name == "host"
+                        && version.as_ref().is_some_and(|v| {
+                            v.major == 0 && (v.minor == 1 || v.minor == 2) && v.patch == 0
+                        })
             }
             _ => false,
         };
@@ -794,6 +942,31 @@ pub(crate) fn read(
                 }
             };
             let (ns, pkg) = (interface.namespace(), interface.package());
+            if text == "watane:workflow/workflow@0.1.0" {
+                if !workflow_interface_exact(&resolve, *id) {
+                    violation(
+                        violations,
+                        if import { Rule::Import } else { Rule::Export },
+                        "wit/world.wit",
+                        "watane:workflow/workflow@0.1.0 must match the shared workflow contract",
+                    );
+                }
+                validate_mod_interface(
+                    &resolve,
+                    *id,
+                    if import { Rule::Import } else { Rule::Export },
+                    false,
+                    import,
+                    true,
+                    violations,
+                );
+                if import {
+                    world.calls.push(interface);
+                } else {
+                    world.exports.push(interface);
+                }
+                continue;
+            }
             if ns == "mods" {
                 let sync_only = import == (pkg == slug.as_str());
                 // Own imports are outlets; exports of another mod's interface are subscriptions.
@@ -804,6 +977,7 @@ pub(crate) fn read(
                     if import { Rule::Import } else { Rule::Export },
                     sync_only,
                     import && pkg != slug.as_str(),
+                    false,
                     violations,
                 );
                 match (import, pkg == slug.as_str()) {
@@ -1014,7 +1188,10 @@ pub(crate) fn read(
                 // Mod::read's provider check verifies that its world exports it;
                 // the resolved interface identity is checked below.
                 for (function, is_async) in functions {
-                    if !is_async {
+                    if !is_async
+                        && !(call.to_string() == "watane:workflow/workflow@0.1.0"
+                            && function == "status")
+                    {
                         violation(
                             violations,
                             Rule::Import,
@@ -1029,7 +1206,9 @@ pub(crate) fn read(
         }
         for (interface, functions) in &export_functions {
             for (function, is_async) in functions {
-                if !is_async {
+                if !is_async
+                    && !(interface == "watane:workflow/workflow@0.1.0" && function == "status")
+                {
                     violation(
                         violations,
                         Rule::Export,

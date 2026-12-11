@@ -2029,6 +2029,78 @@ mod tests {
     }
 
     #[test]
+    // APP-F-77 (part): the workflow interface's namespace is not its provider; checks plan and consent words, including a binding.
+    fn s450_workflow_call_plan_and_consent_name_its_provider_app_f_77() {
+        let grant = Grant::Call {
+            interface: "watane:workflow/workflow@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "judge".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let entry = PlanEntry {
+            local: LocalName::parse("deliberation").unwrap(),
+            identity: "local/deliberation".into(),
+            slug: "deliberation".parse().unwrap(),
+            name: "Deliberation".into(),
+            summary: String::new(),
+            version: "1.0.0".parse().unwrap(),
+            publisher: None,
+            package: "00".repeat(32).parse().unwrap(),
+            release: None,
+            origin: None,
+            change: Change::New,
+            grants: vec![grant.clone()],
+            new_grants: vec![grant.clone()],
+            binds: vec![watane_host::Bind {
+                consumer: "local/deliberation".into(),
+                provider: Provider {
+                    slug: "judge".parse().unwrap(),
+                    publisher: None,
+                },
+                to: "local/other-judge".into(),
+            }],
+            kept_state: false,
+            kept_folder: false,
+            providers: vec![],
+            optional_grants: vec![],
+            request_scopes: Default::default(),
+            installed_request_scopes: Default::default(),
+            affected_by_withheld: BTreeMap::new(),
+            edges: vec![],
+        };
+        let request = InstallRequest {
+            entries: vec![entry],
+            requester: Requester::App,
+            digest: [0; 32],
+        };
+        let consent::Request::Install { mods, .. } = request_view(&request, &Parties::new(), None)
+        else {
+            panic!("install expected")
+        };
+        let line = &mods[0].grants[0];
+        assert_eq!(
+            line.text,
+            "Call watane:workflow/workflow@0.1.0 of other-judge (local) (in place of judge (local))"
+        );
+        assert_eq!(
+            line.short,
+            "Call workflow of other-judge (local) (in place of judge (local))"
+        );
+        assert_eq!(
+            words::consent_grant_line(
+                &grant,
+                &request.entries[0].binds,
+                &Parties::new(),
+                true,
+                true
+            )
+            .text,
+            line.text
+        );
+    }
+
+    #[test]
     fn env_consent_and_manager_name_other_granted_mod_by_display_name() {
         use watane_host::{Host, Mode};
 

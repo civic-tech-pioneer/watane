@@ -97,6 +97,7 @@ fn ac1_complete_machine_reports_environment_dev_f_30() {
             "futures 0.3.31",
             "serde 1.0.229",
             "serde_json 1.0.157",
+            "watane-durable 0.1.0",
             "wit-bindgen 0.63.0"
         ])
     );

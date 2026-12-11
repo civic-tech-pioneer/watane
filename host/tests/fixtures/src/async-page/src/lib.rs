@@ -2,8 +2,7 @@
 wit_bindgen::generate!({ path: "../../mods/async-page/wit", world: "async-page", generate_all });
 
 use std::sync::atomic::{AtomicU32, Ordering};
-use wit_bindgen::rt::async_support::spawn_local;
-use wit_bindgen::rt::async_support::{FutureReader, StreamReader};
+use wit_bindgen::rt::async_support::{FutureReader, StreamReader, spawn_local};
 
 static REFUSAL_COUNT: AtomicU32 = AtomicU32::new(0);
 static AFTER_REFUSAL: AtomicU32 = AtomicU32::new(0);
@@ -14,12 +13,37 @@ static PROBE_AFTER: AtomicU32 = AtomicU32::new(0);
 struct Page;
 
 impl exports::mods::async_page::api::Guest for Page {
+    async fn self_identity() -> String {
+        format!(
+            "{}|{}",
+            watane::host::caller::identity().expect("caller identity"),
+            watane::host::caller::self_identity().expect("own identity"),
+        )
+    }
+
+    async fn arm_self() -> u32 {
+        watane::host::timers::after("self", 0).expect("timer after");
+        1
+    }
+
+    async fn timer_identity() -> String {
+        String::from_utf8(
+            watane::host::state::get("timer-identity")
+                .expect("state get")
+                .unwrap_or_default(),
+        )
+        .expect("utf8")
+    }
     async fn read_words() -> StreamReader<u8> {
         mods::async_provider::api::words().await
     }
 
     async fn count_words() -> u32 {
-        mods::async_provider::api::words().await.collect().await.len() as u32
+        mods::async_provider::api::words()
+            .await
+            .collect()
+            .await
+            .len() as u32
     }
     async fn probe_nested() -> u32 {
         drop(spawn_local(async {
@@ -59,6 +83,10 @@ impl exports::mods::async_page::api::Guest for Page {
         mods::async_provider::api::future_hold().await
     }
 
+    async fn future_ready() -> FutureReader<Vec<u8>> {
+        mods::async_provider::api::future_ready().await
+    }
+
     async fn wait() -> u32 {
         ACTIVE.fetch_add(1, Ordering::Relaxed);
         watane::host::caller::on_cancel().await;
@@ -83,8 +111,15 @@ impl exports::mods::async_page::api::Guest for Page {
     }
 
     async fn commit_flags() -> u32 {
-        u32::from(watane::host::state::get("early").expect("state get").is_some())
-            | (u32::from(watane::host::state::get("late").expect("state get").is_some()) << 1)
+        u32::from(
+            watane::host::state::get("early")
+                .expect("state get")
+                .is_some(),
+        ) | (u32::from(
+            watane::host::state::get("late")
+                .expect("state get")
+                .is_some(),
+        ) << 1)
     }
 
     async fn arm_timer(id: String) -> u32 {
@@ -112,15 +147,28 @@ impl exports::mods::async_page::api::Guest for Page {
         }));
         watane::host::state::put("staged", &[1]).expect("first staged put");
         match watane::host::state::put("too-large", &[1, 2]) {
-            Err(watane::host::state::StateError::Refused(watane::host::refusal::Code::LimitStateSize)) => {
+            Err(watane::host::state::StateError::Refused(
+                watane::host::refusal::Code::LimitStateSize,
+            )) => {
                 AFTER_REFUSAL.fetch_add(1, Ordering::Relaxed);
-                if matches!(watane::host::state::commit(), Err(watane::host::state::StateError::Refused(watane::host::refusal::Code::Cancelled))) {
+                if matches!(
+                    watane::host::state::commit(),
+                    Err(watane::host::state::StateError::Refused(
+                        watane::host::refusal::Code::Cancelled
+                    ))
+                ) {
                     AFTER_REFUSAL.fetch_add(2, Ordering::Relaxed);
                 }
-                if matches!(watane::host::caller::identity(), Err(watane::host::refusal::Code::Cancelled)) {
+                if matches!(
+                    watane::host::caller::identity(),
+                    Err(watane::host::refusal::Code::Cancelled)
+                ) {
                     AFTER_REFUSAL.fetch_add(4, Ordering::Relaxed);
                 }
-                if matches!(watane::host::timers::firing_origin(), Err(watane::host::refusal::Code::Cancelled)) {
+                if matches!(
+                    watane::host::timers::firing_origin(),
+                    Err(watane::host::refusal::Code::Cancelled)
+                ) {
                     AFTER_REFUSAL.fetch_add(8, Ordering::Relaxed);
                 }
             }
@@ -138,13 +186,27 @@ impl exports::mods::async_page::api::Guest for Page {
     }
 
     async fn staged_count() -> u32 {
-        u32::from(watane::host::state::get("staged").expect("state get").is_some())
+        u32::from(
+            watane::host::state::get("staged")
+                .expect("state get")
+                .is_some(),
+        )
     }
 }
 
 impl exports::watane::host::timer_sink::Guest for Page {
     async fn fired(id: String) {
         watane::host::state::put("fired", id.as_bytes()).expect("fired put");
+        let identities = format!(
+            "{}|{}|{}",
+            watane::host::caller::identity().expect("caller identity"),
+            watane::host::caller::self_identity().expect("own identity"),
+            watane::host::timers::firing_origin()
+                .expect("firing origin")
+                .expect("origin in firing"),
+        );
+        watane::host::state::put("timer-identity", identities.as_bytes())
+            .expect("timer identity put");
     }
 }
 

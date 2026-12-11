@@ -504,10 +504,45 @@ impl Mod {
                     .chain(&c.world.subscriptions)
                     .map(|i| i.package())
                     .collect();
+                let workflow = c
+                    .world
+                    .calls
+                    .iter()
+                    .find(|i| i.to_string() == "watane:workflow/workflow@0.1.0");
+                let workflow_providers: Vec<_> = workflow
+                    .into_iter()
+                    .flat_map(|interface| {
+                        deps.iter().filter_map(|(slug, _)| {
+                            c.providers
+                                .get(slug)
+                                .filter(|p| p.exports.contains(interface))
+                                .map(|_| slug)
+                        })
+                    })
+                    .collect();
+                if workflow.is_some() && workflow_providers.len() != 1 {
+                    add(
+                        &mut violations,
+                        Rule::Provider,
+                        "deps.json",
+                        "watane:workflow/workflow@0.1.0 needs exactly one provider in deps.json whose world exports it",
+                    );
+                }
+                for slug in &workflow_providers {
+                    if c.providers.get(*slug).is_some_and(|p| !p.one_world) {
+                        add(
+                            &mut violations,
+                            Rule::Provider,
+                            "deps.json",
+                            format!("mods:{slug} must have exactly one world"),
+                        );
+                    }
+                }
                 for (slug, publisher) in deps.iter() {
                     let message = if slug == &c.slug {
                         Some(format!("deps.json lists this mod itself as mods:{slug}"))
                     } else if !used.contains(slug.as_str())
+                        && !workflow_providers.contains(&slug)
                         && !(publisher.is_none()
                             && c.async_model
                             && !c.nested_calls
@@ -527,6 +562,9 @@ impl Mod {
                     [(&c.world.calls, false), (&c.world.subscriptions, true)]
                 {
                     for interface in interfaces {
+                        if interface.to_string() == "watane:workflow/workflow@0.1.0" {
+                            continue;
+                        }
                         let Ok(slug) = interface.package().parse::<Slug>() else {
                             continue;
                         };
@@ -735,7 +773,18 @@ impl Mod {
         );
         for (interfaces, subscribe) in [(&w.calls, false), (&w.subscriptions, true)] {
             for interface in interfaces {
-                if let Ok(slug) = interface.package().parse::<Slug>() {
+                let slug = if interface.to_string() == "watane:workflow/workflow@0.1.0" {
+                    self.deps.iter().find_map(|(slug, _)| {
+                        self.contract
+                            .providers
+                            .get(slug)
+                            .filter(|p| p.exports.contains(interface))
+                            .map(|_| slug.clone())
+                    })
+                } else {
+                    interface.package().parse::<Slug>().ok()
+                };
+                if let Some(slug) = slug {
                     let provider = Provider {
                         publisher: self.deps.get(&slug).flatten().cloned(),
                         slug,

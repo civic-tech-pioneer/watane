@@ -369,6 +369,8 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
         "wit/deps",
         "wit/deps/watane-host",
         "wit/deps/watane-host/host.wit",
+        "wit/deps/watane-workflow",
+        "wit/deps/watane-workflow/workflow.wit",
     ] {
         if fs::symlink_metadata(dir.join(path)).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(vec![
@@ -384,6 +386,21 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
         fs::create_dir_all(host_wit.parent().expect("the host WIT path has a parent"))
             .map_err(|e| vec![Problem::internal(e)])?;
         fs::write(host_wit, expected_wit).map_err(|e| vec![Problem::internal(e)])?;
+    }
+    if read_regular(&dir.join("wit/world.wit")).is_some_and(|world| {
+        world
+            .as_bytes()
+            .windows(b"watane:workflow/".len())
+            .any(|w| w == b"watane:workflow/")
+    }) {
+        let workflow_wit = dir.join("wit/deps/watane-workflow/workflow.wit");
+        if fs::read(&workflow_wit).ok().as_deref() != Some(crate::builder::WORKFLOW_WIT.as_bytes())
+        {
+            fs::create_dir_all(workflow_wit.parent().expect("workflow WIT has a parent"))
+                .map_err(|e| vec![Problem::internal(e)])?;
+            fs::write(workflow_wit, crate::builder::WORKFLOW_WIT)
+                .map_err(|e| vec![Problem::internal(e)])?;
+        }
     }
     // dev's own scan (links, logic files) and pkg's rules both run: the maker sees every finding.
     let scanned = files(dir).map_err(|e| vec![e])?;
@@ -1463,7 +1480,7 @@ mod tests {
                 "mod.dependency",
                 5,
                 "dependency `rand` is not in the allowlist",
-                "Use only: ed25519-compact 2.6.1, futures 0.3.31, serde 1.0.229, serde_json 1.0.157, wit-bindgen 0.63.0",
+                "Use only: ed25519-compact 2.6.1, futures 0.3.31, serde 1.0.229, serde_json 1.0.157, watane-durable 0.1.0, wit-bindgen 0.63.0",
             ),
             (
                 "[build-dependencies]\n",

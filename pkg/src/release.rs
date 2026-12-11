@@ -159,7 +159,9 @@ impl Release {
                     interface,
                     provider,
                 } => {
-                    e.array(3)?
+                    let workflow = matches!(grant, Grant::Call { .. })
+                        && interface.to_string() == "watane:workflow/workflow@0.1.0";
+                    e.array(if workflow { 4 } else { 3 })?
                         .u8(if matches!(grant, Grant::Call { .. }) {
                             2
                         } else {
@@ -173,6 +175,9 @@ impl Release {
                         None => {
                             e.null()?;
                         }
+                    }
+                    if workflow {
+                        e.str(provider.slug.as_str())?;
                     }
                 }
             }
@@ -241,11 +246,12 @@ impl Release {
         let count = r.array(if format == 3 { 89 } else { 88 }, "grants")?;
         let mut grants = Vec::new();
         for _ in 0..count {
-            let len = r.array(3, "grant")?;
+            let len = r.array(4, "grant")?;
             let tag = r.read("grant kind", "an unsigned integer", |d| d.u64())?;
             let want = match tag {
                 0 => 1,
                 1 | 11 => 2,
+                2 if len == 4 => 4,
                 2 | 3 => 3,
                 4..=10 => 1,
                 _ => {
@@ -283,21 +289,40 @@ impl Release {
                 },
                 _ => {
                     let interface: InterfaceName = r.name("interface")?;
-                    if interface.namespace() != "mods" || interface.package() == slug.as_str() {
+                    let workflow = tag == 2
+                        && len == 4
+                        && interface.to_string() == "watane:workflow/workflow@0.1.0";
+                    if !workflow
+                        && (interface.namespace() != "mods" || interface.package() == slug.as_str())
+                    {
                         return Err(malformed("grant interface must be mods: of another slug"));
                     }
-                    let provider_slug: Slug = interface
-                        .package()
-                        .parse()
-                        .map_err(|e: NameError| malformed(e.to_string()))?;
-                    if r.is_null("grant publisher", "a 32-byte key")? {
+                    if len == 4 && !workflow {
+                        return Err(malformed(
+                            "four-item Call grant must be watane:workflow/workflow@0.1.0",
+                        ));
+                    }
+                    let publisher = if r.is_null("grant publisher", "a 32-byte key")? {
+                        None
+                    } else {
+                        Some(PublisherKey::from_bytes(r.key("grant publisher")?))
+                    };
+                    let provider_slug: Slug = if workflow {
+                        r.name("workflow provider slug")?
+                    } else {
+                        interface
+                            .package()
+                            .parse()
+                            .map_err(|e: NameError| malformed(e.to_string()))?
+                    };
+                    if publisher.is_none() {
                         return Err(ReleaseError::LocalProvider {
                             slug: provider_slug,
                         });
                     }
                     let provider = Provider {
                         slug: provider_slug,
-                        publisher: Some(PublisherKey::from_bytes(r.key("grant publisher")?)),
+                        publisher,
                     };
                     if tag == 2 {
                         Grant::Call {
@@ -361,7 +386,7 @@ impl Release {
                 let key = r.text("request scope key")?.to_owned();
                 let value = r.text("request scope text")?.to_owned();
                 if key <= last
-                    || !key.starts_with("mods:")
+                    || !(key.starts_with("mods:") || key == "watane:workflow/workflow")
                     || key.contains('@')
                     || value.is_empty()
                     || value.len() > 4096
@@ -477,9 +502,10 @@ impl<'a> Reader<'a> {
         let mut list: Vec<InterfaceName> = Vec::new();
         for _ in 0..count {
             let interface: InterfaceName = self.name(item)?;
-            if interface.namespace() != "mods"
-                || interface.package() != slug.as_str()
-                || interface.version() != *version
+            if !(field == "offers" && interface.to_string() == "watane:workflow/workflow@0.1.0")
+                && (interface.namespace() != "mods"
+                    || interface.package() != slug.as_str()
+                    || interface.version() != *version)
             {
                 return Err(malformed(format!(
                     "{field} must belong to mods:{slug}@{version}"

@@ -1,0 +1,13 @@
+[package]
+name = "wf-provider"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+watane-durable = { path = "../../../../../dev/durable" }
+wit-bindgen = { version = "=0.63.0", features = ["async-spawn", "inter-task-wakeup"] }

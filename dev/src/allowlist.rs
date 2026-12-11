@@ -9,6 +9,32 @@ use std::path::{Path, PathBuf};
 
 pub const MANIFEST: &str = include_str!("../allowlist/Cargo.toml");
 pub const LOCK: &str = include_str!("../allowlist/Cargo.lock");
+const DURABLE_MANIFEST: &str = include_str!("../durable/Cargo.toml");
+const DURABLE_LIB: &str = include_str!("../durable/src/lib.rs");
+
+/// Stage the reviewed local crate inside the isolated build cache. Mods cannot set a patch.
+pub fn stage_durable(cache: &Path) -> Result<PathBuf, Problem> {
+    let path = cache.join("watane-durable");
+    if let Ok(metadata) = fs::symlink_metadata(&path) {
+        if metadata.is_dir() {
+            fs::remove_dir_all(&path).map_err(Problem::internal)?;
+        } else {
+            fs::remove_file(&path).map_err(Problem::internal)?;
+        }
+    }
+    fs::create_dir_all(path.join("src")).map_err(Problem::internal)?;
+    // The distributed source sits outside this workspace, so omit workspace-only metadata.
+    let standalone = DURABLE_MANIFEST
+        .replace("[lints]\nworkspace = true\n", "")
+        .lines()
+        .filter(|line| !line.starts_with("workspace-hack = "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::write(path.join("Cargo.toml"), standalone).map_err(Problem::internal)?;
+    fs::write(path.join("src/lib.rs"), DURABLE_LIB).map_err(Problem::internal)?;
+    Ok(path)
+}
 
 #[derive(Debug)]
 pub struct Allowlist {
@@ -207,6 +233,38 @@ pub fn verify_vendor(vendor: &Path, allow: &Allowlist) -> Result<(), Problem> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dev_f_12_staged_durable_source_discards_untrusted_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let staged = stage_durable(temp.path()).unwrap();
+        fs::write(staged.join("build.rs"), "panic!(\"must not run\");").unwrap();
+        let staged = stage_durable(temp.path()).unwrap();
+        assert!(!staged.join("build.rs").exists());
+        assert_eq!(
+            fs::read_to_string(staged.join("src/lib.rs")).unwrap(),
+            DURABLE_LIB
+        );
+        assert!(
+            !fs::read_to_string(staged.join("Cargo.toml"))
+                .unwrap()
+                .contains("workspace-hack")
+        );
+        for manifest in [
+            fs::read_to_string(staged.join("Cargo.toml")).unwrap(),
+            MANIFEST.into(),
+        ] {
+            let parsed: toml::Table = toml::from_str(&manifest).unwrap();
+            let features = parsed["dependencies"]["wit-bindgen"]["features"]
+                .as_array()
+                .unwrap();
+            assert!(
+                features
+                    .iter()
+                    .any(|feature| feature.as_str() == Some("inter-task-wakeup"))
+            );
+        }
+    }
     #[test]
     fn ac3_vendor_lookup_order_and_fix_texts() {
         let temp = tempfile::tempdir().unwrap();
@@ -262,11 +320,11 @@ mod tests {
         let allow = Allowlist::embedded();
         assert_eq!(
             allow.crates(),
-            "ed25519-compact 2.6.1, futures 0.3.31, serde 1.0.229, serde_json 1.0.157, wit-bindgen 0.63.0"
+            "ed25519-compact 2.6.1, futures 0.3.31, serde 1.0.229, serde_json 1.0.157, watane-durable 0.1.0, wit-bindgen 0.63.0"
         );
         assert_eq!(
             allow.crate_lines(),
-            "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- wit-bindgen 0.63.0"
+            "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- watane-durable 0.1.0\n- wit-bindgen 0.63.0"
         );
         assert!(
             allow

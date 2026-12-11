@@ -13,6 +13,36 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
 
+/// A live Call grant must authorize the selected provider, including a participant's binding.
+pub(super) fn call_granted_for(
+    consumer: &crate::catalog::InstalledMod,
+    interface: &InterfaceName,
+    selected_identity: &str,
+    preview: bool,
+) -> bool {
+    consumer.grants.iter().any(|state| {
+        if !state.granted {
+            return false;
+        }
+        let Grant::Call {
+            interface: granted,
+            provider,
+        } = &state.grant
+        else {
+            return false;
+        };
+        granted == interface
+            && (crate::catalog::parse_identity(selected_identity).as_ref() == Some(provider)
+                || (preview
+                    && crate::catalog::parse_identity(selected_identity)
+                        .is_some_and(|selected| selected.slug == provider.slug))
+                || consumer
+                    .binds
+                    .iter()
+                    .any(|bind| bind.provider == *provider && bind.to == selected_identity))
+    })
+}
+
 mod harness_value;
 
 #[derive(Default)]
@@ -166,6 +196,7 @@ enum InvokeValue {
         identity: String,
         values: Vec<wasmtime::component::Val>,
         cancel: Arc<crate::CallInterrupt>,
+        timer_requested: bool,
     },
 }
 /// A top-level call.
@@ -260,7 +291,15 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     frame.outbox_bytes = 0;
     let manages = std::mem::take(&mut frame.manages);
     let effects = std::mem::take(&mut frame.timer_effects);
-    let has_timers = chain.fakes.is_none() && (chain.timer.is_some() || !effects.is_empty());
+    // A Harness with an explicit firing-origin fake opts into running 0.2
+    // timers. Other Harness calls continue recording timer requests without
+    // scheduling them, as 19.6's fake contract requires.
+    let run_harness_timers = chain.fakes.as_ref().is_none_or(|fakes| {
+        fakes
+            .get("watane:host/timers")
+            .is_some_and(|functions| functions.contains_key("firing-origin"))
+    });
+    let has_timers = run_harness_timers && (chain.timer.is_some() || !effects.is_empty());
     let timer_changes = |catalog: &crate::catalog::Catalog| {
         if !has_timers {
             return Vec::new();
@@ -1117,15 +1156,12 @@ impl Invocation {
             .iter()
             .find(|m| m.local == self.local)
             .ok_or_else(|| CallError::new(CallCode::NotGranted, "consumer was removed"))?;
-        let granted = consumer.grants.iter().any(|g| {
-            g.granted && matches!(&g.grant, Grant::Call { interface: i, .. } if i == interface)
-        });
         let link = consumer
             .links
             .iter()
             .find(|l| matches!(l.kind, LinkKind::Call) && &l.interface == interface);
         let provider = link.and_then(|l| l.provider.as_ref());
-        if !granted || provider.is_none() {
+        if provider.is_none() {
             return Err(CallError::new(
                 CallCode::NotGranted,
                 format!(
@@ -1144,6 +1180,22 @@ impl Invocation {
             return Err(CallError::new(
                 CallCode::NotGranted,
                 format!("provider {provider} is disabled or unavailable"),
+            ));
+        }
+        if !target.is_some_and(|target| {
+            call_granted_for(
+                consumer,
+                interface,
+                &target.identity,
+                self.chain.host.is_preview(),
+            )
+        }) {
+            return Err(CallError::new(
+                CallCode::NotGranted,
+                format!(
+                    "{} may not call {interface}: selected provider is not granted",
+                    self.local
+                ),
             ));
         }
         let linked_interface = link
@@ -1307,10 +1359,17 @@ impl Invocation {
                 identity,
                 mut values,
                 cancel,
+                timer_requested,
             } => {
                 if self.chain.fakes.is_some() {
                     return match values.pop() {
-                        Some(value) => harness_value::read(&self.chain.host, &identity, value),
+                        Some(value) => harness_value::read(
+                            &self.chain.host,
+                            &identity,
+                            value,
+                            name == "workflow.start",
+                            timer_requested,
+                        ),
                         None => Ok(Value::Null),
                     };
                 }
@@ -1443,7 +1502,13 @@ impl Invocation {
         } else {
             compiled.find(name, subscription)?
         };
-        if self.depth > 0 && matches!(&args, Args::Vals(_)) && !function.ty.async_() {
+        let workflow_status =
+            function.interface == "watane:workflow/workflow@0.1.0" && function.name == "status";
+        if self.depth > 0
+            && matches!(&args, Args::Vals(_))
+            && !function.ty.async_()
+            && !workflow_status
+        {
             return Err(CallError::new(
                 CallCode::NoFunction,
                 "linked 0.2.0 provider function is not async",
@@ -1575,14 +1640,26 @@ impl Invocation {
                                 && active.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Subscribe { interface, .. } if interface == &link.interface))
                         })
                 } else if self.depth > 0 {
-                    current.mods.iter().filter(|m| &m.local == other && m.enabled).any(|consumer| {
-                        consumer.links.iter().any(|link| {
-                            matches!(link.kind, LinkKind::Call)
-                                && link.provider.as_ref() == Some(&self.local)
-                                && link.provider_interface.as_ref().is_some_and(|i| i.to_string() == function.interface)
-                                && consumer.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Call { interface, .. } if interface == &link.interface))
+                    current
+                        .mods
+                        .iter()
+                        .filter(|m| &m.local == other && m.enabled)
+                        .any(|consumer| {
+                            consumer.links.iter().any(|link| {
+                                matches!(link.kind, LinkKind::Call)
+                                    && link.provider.as_ref() == Some(&self.local)
+                                    && link
+                                        .provider_interface
+                                        .as_ref()
+                                        .is_some_and(|i| i.to_string() == function.interface)
+                                    && call_granted_for(
+                                        consumer,
+                                        &link.interface,
+                                        &active.identity,
+                                        self.chain.host.is_preview(),
+                                    )
+                            })
                         })
-                    })
                 } else {
                     true
                 };
@@ -1628,6 +1705,7 @@ impl Invocation {
                 outbox_bytes: 0,
                 manages: Vec::new(),
                 timer_effects: Vec::new(),
+                timer_requested: false,
                 invocation,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
                 cancel: Arc::clone(&frame_cancel),
@@ -1648,6 +1726,7 @@ impl Invocation {
                 identity: m.identity.clone(),
                 values: result.values,
                 cancel: frame_cancel,
+                timer_requested: result.timer_requested,
             });
         }
         let mut store = super::linker::store(
@@ -2090,6 +2169,608 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    // HOST-F-81: own identity is available in an ordinary call and timer firing;
+    // the caller and firing origin remain separate values.
+    #[tokio::test]
+    async fn s450_host_f_81_self_identity_in_call_and_timer() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let call = |name| host.call_async(Caller::Page, local.clone(), name, Value::Null);
+        assert_eq!(
+            call("api.self-identity".into()).await.unwrap(),
+            serde_json::json!("page|local/async-page")
+        );
+        assert_eq!(
+            call("api.arm-self".into()).await.unwrap(),
+            serde_json::json!(1)
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let got = call("api.timer-identity".into()).await.unwrap();
+                if got == serde_json::json!("host|local/async-page|local/async-page") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("timer did not expose separate identities");
+    }
+
+    // HOST-F-82 (part): the real compiled maker library exports the shared
+    // workflow interface and its timer sink on one provider mod.
+    #[tokio::test]
+    async fn s450_host_f_82_durable_provider_loads() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([0, 0]),
+        );
+    }
+
+    // HOST-F-82 (part): the shared interface starts a provider through a real
+    // Call link, the result can be rejoined, and named steps run once.
+    #[tokio::test]
+    async fn s450_host_f_82_first_workflow_completes() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-middle").unwrap(),
+                "api.run".into(),
+                serde_json::json!({"id":"fresh","input":10}),
+            ),
+        )
+        .await
+        .expect("workflow did not finish")
+        .unwrap();
+        assert_eq!(result, serde_json::json!("12"));
+    }
+
+    #[tokio::test]
+    async fn s450_origin_clients_link_through_middle() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+                fixtures.join("wf-y"),
+            ],
+            0,
+        )
+        .unwrap();
+        for client in ["wf-x", "wf-y"] {
+            assert_eq!(
+                host.call_async(
+                    Caller::Page,
+                    LocalName::parse(client).unwrap(),
+                    "api.status".into(),
+                    serde_json::json!({"id":"absent"}),
+                )
+                .await
+                .unwrap(),
+                serde_json::json!("None"),
+            );
+        }
+    }
+
+    // A6: two X callers join one run; Y through the same M has the same
+    // immediate owner but a different captured origin and cannot steer it.
+    #[tokio::test]
+    async fn s450_two_callers_and_cross_origin_refusal() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+                fixtures.join("wf-y"),
+            ],
+            0,
+        )
+        .unwrap();
+        let x = LocalName::parse("wf-x").unwrap();
+        let y = LocalName::parse("wf-y").unwrap();
+        let args = serde_json::json!({"id":"shared","input":10});
+        let (first, second) = tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                host.call_async(Caller::Page, x.clone(), "api.run".into(), args.clone()),
+                host.call_async(Caller::Page, x.clone(), "api.run".into(), args.clone()),
+            )
+        })
+        .await
+        .expect("joined callers did not finish");
+        assert_eq!(first.unwrap(), serde_json::json!("12"));
+        assert_eq!(second.unwrap(), serde_json::json!("12"));
+        assert_eq!(
+            host.call_async(Caller::Page, y.clone(), "api.run".into(), args.clone(),)
+                .await
+                .unwrap(),
+            serde_json::json!("ERR:Failure::NotYours"),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                y,
+                "api.cancel".into(),
+                serde_json::json!({"id":"shared"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::NotYours"),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                x,
+                "api.run".into(),
+                serde_json::json!({"id":"shared","input":11}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::IdReused"),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([1, 1]),
+        );
+    }
+
+    // The host rewrites a removed origin to the timer owner's identity. A6
+    // must refuse both the first capture and a later resume under that fallback.
+    #[tokio::test]
+    async fn s450_removed_origin_before_first_firing_never_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+            ],
+            0,
+        )
+        .unwrap();
+        let paused = host.timers.pause_for_test();
+        let x = LocalName::parse("wf-x").unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                x.clone(),
+                "api.kick".into(),
+                serde_json::json!({"id":"removed-before","input":10}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("recorded"),
+        );
+        assert!(
+            host.state
+                .timer_rows()
+                .unwrap()
+                .iter()
+                .any(|(_, _, origin)| origin == "local/wf-x")
+        );
+        host.remove(&x, false).unwrap();
+        drop(paused);
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !host.state.timer_rows().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(host.state.timer_rows().unwrap().is_empty());
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([0, 0]),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-middle").unwrap(),
+                "api.status".into(),
+                serde_json::json!({"id":"removed-before"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None"),
+        );
+    }
+
+    #[tokio::test]
+    async fn s450_removed_origin_after_capture_waits_for_owner() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+            ],
+            0,
+        )
+        .unwrap();
+        let x = LocalName::parse("wf-x").unwrap();
+        host.call_async(
+            Caller::Page,
+            x.clone(),
+            "api.kick".into(),
+            serde_json::json!({"id":"removed-after","input":99}),
+        )
+        .await
+        .unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            if host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!([1, 0])
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "api.counts".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([1, 0]),
+        );
+        host.remove(&x, false).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let mut status = Value::Null;
+        while std::time::Instant::now() < deadline {
+            status = host
+                .call_async(
+                    Caller::Page,
+                    middle.clone(),
+                    "api.status".into(),
+                    serde_json::json!({"id":"removed-after"}),
+                )
+                .await
+                .unwrap();
+            if status == serde_json::json!("Some(RunStatus::WaitingForOwner)") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            status,
+            serde_json::json!("Some(RunStatus::WaitingForOwner)")
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([1, 0]),
+        );
+        assert!(host.state.timer_rows().unwrap().is_empty());
+    }
+
+    // The link reverses over time, so there is no Call cycle: initial W -> M
+    // arms M's timer under W's origin; final M -> W starts W's workflow from
+    // that firing. W is genuinely the origin, yet looks like timer fallback.
+    #[tokio::test]
+    async fn s450_genuine_w_m_w_origin_is_ambiguous() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-w-initial"), fixtures.join("wf-m-initial")],
+            0,
+        )
+        .unwrap();
+        let paused = host.timers.pause_for_test();
+        let w = LocalName::parse("wf-provider").unwrap();
+        let m = LocalName::parse("wf-middle").unwrap();
+        assert_eq!(
+            host.call_async(Caller::Page, w.clone(), "api.arm".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!("armed"),
+        );
+        assert!(
+            host.state
+                .timer_rows()
+                .unwrap()
+                .iter()
+                .any(|(key, _, origin)| key.ends_with("/to-w") && origin == "local/wf-provider")
+        );
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-m-final")],
+            0,
+        )
+        .unwrap();
+        assert!(
+            host.state
+                .timer_rows()
+                .unwrap()
+                .iter()
+                .any(|(key, _, origin)| key.ends_with("/to-w") && origin == "local/wf-provider")
+        );
+        drop(paused);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut outcome = Value::Null;
+        while std::time::Instant::now() < deadline {
+            outcome = host
+                .call_async(Caller::Page, m.clone(), "api.outcome".into(), Value::Null)
+                .await
+                .unwrap();
+            if outcome != serde_json::json!("waiting") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            outcome,
+            serde_json::json!("Err(Failure::Failed(\"origin ambiguous\"))")
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, w, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([0, 0]),
+        );
+        assert!(host.state.timer_rows().unwrap().is_empty());
+    }
+
+    // A6: the first step is journaled once, while a second step interrupted
+    // before its journal commit runs again after the host reopens the same home.
+    #[tokio::test]
+    async fn s450_restart_mid_step_replays_only_unfinished_step() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        host.call_async(
+            Caller::Page,
+            middle.clone(),
+            "api.kick".into(),
+            serde_json::json!({"id":"interrupted","input":100}),
+        )
+        .await
+        .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let mut counts = Value::Null;
+        while std::time::Instant::now() < deadline {
+            counts = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if counts == serde_json::json!([1, 1]) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(counts, serde_json::json!([1, 1]));
+        assert!(!host.state.timer_rows().unwrap().is_empty());
+        // The last actor may own the final Arc. Weak::upgrade becomes None
+        // before that thread finishes dropping Host and its home lock.
+        let lock_released = host.home.on_lock_released();
+        host.async_instances.stop_all();
+        drop(host);
+        tokio::time::timeout(Duration::from_secs(3), lock_released)
+            .await
+            .expect("old host kept its home lock")
+            .expect("home lock release signal was lost");
+
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(
+                Caller::Page,
+                middle,
+                "api.run".into(),
+                serde_json::json!({"id":"interrupted","input":100}),
+            ),
+        )
+        .await
+        .expect("replayed workflow did not finish")
+        .unwrap();
+        assert_eq!(result, serde_json::json!("102"));
+        assert_eq!(
+            host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([1, 2]),
+        );
+    }
+
+    // A6: a first step that traps after a visible side effect but before its
+    // journal commit is retried, then bounded to failed("recovery").
+    #[tokio::test]
+    async fn s450_precommit_trap_retries_then_fails_recovery() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let started = host
+            .call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.kick".into(),
+                serde_json::json!({"id":"trap-before-commit","input":500}),
+            )
+            .await;
+        // The deliberately crashing first replay may win the race with the
+        // in-memory future attachment; the committed head still persists.
+        if let Err(error) = started {
+            assert_eq!(error.code, CallCode::Trap);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut status = Value::Null;
+        while std::time::Instant::now() < deadline {
+            status = host
+                .call_async(
+                    Caller::Page,
+                    middle.clone(),
+                    "api.status".into(),
+                    serde_json::json!({"id":"trap-before-commit"}),
+                )
+                .await
+                .unwrap();
+            if status == serde_json::json!("Some(RunStatus::Failed(\"recovery\"))") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            status,
+            serde_json::json!("Some(RunStatus::Failed(\"recovery\"))")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([2, 0]),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                middle,
+                "api.run".into(),
+                serde_json::json!({"id":"trap-before-commit","input":500})
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::Failed(\"recovery\")"),
+        );
+    }
+
+    #[tokio::test]
+    async fn s450_host_f_82_real_workflow_call_and_join() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let kick = host
+            .call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.kick".into(),
+                serde_json::json!({"id":"one","input":10}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(kick, serde_json::json!("recorded"));
+        let got = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.run".into(),
+                serde_json::json!({"id":"one","input":10}),
+            ),
+        )
+        .await
+        .expect("workflow did not finish")
+        .unwrap();
+        assert_eq!(got, serde_json::json!("12"));
+        let status = host
+            .call_async(
+                Caller::Page,
+                middle,
+                "api.status".into(),
+                serde_json::json!({"id":"one"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, serde_json::json!("Some(RunStatus::Done)"));
+        let counts = host
+            .call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+            .await
+            .unwrap();
+        assert_eq!(counts, serde_json::json!([1, 1]));
+    }
+
     // HOST-F-6/HOST-F-7: one async task remains in this component instance
     // while a sync call observes its guest global; a guest trap resets it.
     #[tokio::test]
@@ -2509,6 +3190,32 @@ mod tests {
 
     // HOST-F-62 (part), host 6.6 step 9: closing a pending page future
     // signals the linked provider and leaves its instance available.
+    #[tokio::test]
+    async fn s450_probe_immediate_future_across_link() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.future-ready".into(),
+                Value::Null,
+                Some(id),
+            )
+            .await
+            .unwrap();
+        assert!(answer["future"].is_string(), "{answer}");
+    }
+
     #[tokio::test]
     async fn adv_s443_page_future_close_signals_linked_provider() {
         let home = tempfile::tempdir().unwrap();

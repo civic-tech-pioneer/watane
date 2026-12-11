@@ -212,6 +212,36 @@ fn regress_s446_f1_3_check_keeps_0_2_host_wit_without_state_import() {
 }
 
 #[test]
+fn regress_s450_workflow_only_consumer_gets_host_0_2_0() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("wf-user");
+    watane_dev::template::new_mod(&dir, "wf-user").unwrap();
+    fs::write(
+        dir.join("wit/world.wit"),
+        "package mods:wf-user@0.1.0;\n\ninterface api {\n  run: async func(id: string) -> string;\n}\n\nworld wf-user {\n  import watane:workflow/workflow@0.1.0;\n  export api;\n}\n",
+    )
+    .unwrap();
+    let _ = watane_dev::check::check(&dir);
+    let host = fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap();
+    assert_eq!(host.lines().next().unwrap(), "package watane:host@0.2.0;");
+}
+
+#[test]
+fn regress_s450_workflow_export_only_world_gets_host_0_2_0() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("wf-only");
+    watane_dev::template::new_mod(&dir, "wf-only").unwrap();
+    fs::write(
+        dir.join("wit/world.wit"),
+        "package mods:wf-only@0.1.0;\n\nworld wf-only {\n  export watane:workflow/workflow@0.1.0;\n}\n",
+    )
+    .unwrap();
+    let _ = watane_dev::check::check(&dir);
+    let host = fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap();
+    assert_eq!(host.lines().next().unwrap(), "package watane:host@0.2.0;");
+}
+
+#[test]
 fn regress_s446_f1_3_comment_does_not_select_async_host() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("c");
@@ -275,8 +305,91 @@ fn regress_s446_f1_4_sidecar_add_reports_no_import_or_wit_dir() {
 #[test]
 fn dev_f_12_s446_allowlist_has_async_guest_crates() {
     let manifest = watane_dev::allowlist::MANIFEST;
-    assert!(manifest.contains("features = [\"async-spawn\"]"));
+    assert!(manifest.contains("features = [\"async-spawn\", \"inter-task-wakeup\"]"));
     assert!(manifest.contains("futures = \"=0.3.31\""));
+    assert!(manifest.contains("watane-durable = \"=0.1.0\""));
+}
+
+// DEV-F-12 (part): the reviewed local crate is admitted but an unrelated crate remains refused.
+#[test]
+fn dev_f_12_s450_check_accepts_only_the_durable_crate() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("durable-mod");
+    watane_dev::template::new_mod(&dir, "durable-mod").unwrap();
+    let manifest = dir.join("logic/Cargo.toml");
+    let base = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        base.replace("[workspace]", "watane-durable = \"=0.1.0\"\n\n[workspace]"),
+    )
+    .unwrap();
+    watane_dev::check::check(&dir).expect("shared workflow WIT should pass check");
+    fs::write(
+        &manifest,
+        base.replace("[workspace]", "other-durable = \"=0.1.0\"\n\n[workspace]"),
+    )
+    .unwrap();
+    let problems = watane_dev::check::check(&dir).unwrap_err();
+    assert!(
+        problems.iter().any(|p| p.code.as_str() == "mod.dependency"),
+        "{problems:?}"
+    );
+}
+
+// DEV-F-59 (part): contract steps can close and reopen one Harness home.
+#[test]
+fn dev_f_59_s450_contract_restart_keeps_committed_state() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("counter");
+    copy_tree(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../host/tests/fixtures/mods/counter"),
+        &dir,
+    );
+    fs::create_dir_all(dir.join("tests")).unwrap();
+    fs::write(
+        dir.join("tests/restart.json"),
+        json!({"steps": [
+            {"call": "api.add", "returns": 1},
+            {"restart": true},
+            {"call": "api.get", "returns": 1}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let slug = "counter".parse().unwrap();
+    let (report, problems) = watane_dev::contract::contract_tests(&dir, &slug).unwrap();
+    assert_eq!(
+        (report.passed, report.failed),
+        (3, 0),
+        "{report:?} {problems:?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .all(|p| p.code == watane_dev::outcome::Code::TestUncovered)
+    );
+}
+
+#[test]
+fn dev_f_12_s450_check_installs_shared_workflow_wit() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("workflow-mod");
+    watane_dev::template::new_mod(&dir, "workflow-mod").unwrap();
+    let world = dir.join("wit/world.wit");
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "  export api;",
+            "  export watane:workflow/workflow@0.1.0;\n  export api;",
+        ),
+    )
+    .unwrap();
+    let _ = watane_dev::check::check(&dir);
+    assert_eq!(
+        fs::read_to_string(dir.join("wit/deps/watane-workflow/workflow.wit")).unwrap(),
+        watane_dev::builder::WORKFLOW_WIT
+    );
 }
 
 #[test]

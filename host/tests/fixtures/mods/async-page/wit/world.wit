@@ -6,6 +6,7 @@ interface api {
   count-words: async func() -> u32;
   hold: async func() -> stream<list<u8>>;
   future-hold: async func() -> future<list<u8>>;
+  future-ready: async func() -> future<list<u8>>;
   wait: async func() -> u32;
   active-count: async func() -> u32;
   trap: async func() -> u32;
@@ -21,6 +22,9 @@ interface api {
   probe-nested: async func() -> u32;
   probe-recover: async func() -> u32;
   probe-flags: async func() -> u32;
+  self-identity: async func() -> string;
+  arm-self: async func() -> u32;
+  timer-identity: async func() -> string;
 }
 
 world async-page {

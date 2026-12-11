@@ -40,6 +40,8 @@ pub(super) struct CallFrame {
     outbox_bytes: usize,
     manages: Vec<crate::manage::Effect>,
     timer_effects: Vec<crate::agent::Effect>,
+    /// Timer requests may have been committed before the export returns.
+    timer_requested: bool,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
     pub(super) cancel: Arc<crate::CallInterrupt>,
@@ -671,7 +673,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         ));
     }
     if async_model && !m.world().calls.is_empty() {
-        if let Some((name, _)) = functions.iter().find(|(_, function)| !function.ty.async_()) {
+        if let Some((name, _)) = functions.iter().find(|(_, function)| {
+            !function.ty.async_()
+                && !(function.interface == "watane:workflow/workflow@0.1.0"
+                    && function.name == "status")
+        }) {
             return Err(invalid(format!(
                 "0.2.0 nested-call importer has synchronous callable export {name}"
             )));
@@ -685,8 +691,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     "nested-call import {interface} is not an interface"
                 )));
             };
-            if instance.exports(engine).any(|(_, item)| {
-                matches!(item.ty, ComponentItem::ComponentFunc(ref function) if !function.async_())
+            if instance.exports(engine).any(|(name, item)| {
+                matches!(item.ty, ComponentItem::ComponentFunc(ref function)
+                    if !function.async_()
+                        && !(interface.to_string() == "watane:workflow/workflow@0.1.0"
+                            && name == "status"))
             }) {
                 return Err(invalid(format!(
                     "0.2.0 nested-call import {interface} has a synchronous function"
@@ -796,7 +805,7 @@ fn incompatible_call_export_components(
         else {
             return Some(format!("missing provider export {export}.{name}"));
         };
-        if !actual.async_() {
+        if !actual.async_() && !(import == "watane:workflow/workflow@0.1.0" && name == "status") {
             return Some(format!("synchronous provider export {export}.{name}"));
         }
         if !linked_resource_shape_is_valid(&expected, &actual, caller_component, provider_component)

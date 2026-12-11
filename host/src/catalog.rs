@@ -178,8 +178,10 @@ fn encode_grant(e: &mut minicbor::Encoder<Vec<u8>>, grant: &Grant) {
             } else {
                 3
             };
+            let workflow = matches!(grant, Grant::Call { .. })
+                && interface.to_string() == "watane:workflow/workflow@0.1.0";
             let e = e
-                .array(3)
+                .array(if workflow { 4 } else { 3 })
                 .expect(OK)
                 .u8(kind)
                 .expect(OK)
@@ -188,7 +190,11 @@ fn encode_grant(e: &mut minicbor::Encoder<Vec<u8>>, grant: &Grant) {
             match &provider.publisher {
                 Some(key) => e.bytes(key.as_bytes()).expect(OK),
                 None => e.null().expect(OK),
+            };
+            if workflow {
+                e.str(provider.slug.as_str()).expect(OK);
             }
+            e
         }
         Grant::Manage => e.array(1).expect(OK).u8(4).expect(OK),
         Grant::ClaudeCode => e.array(1).expect(OK).u8(5).expect(OK),

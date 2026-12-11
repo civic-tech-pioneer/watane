@@ -198,7 +198,10 @@ impl Mod {
                 for call in &contract.world.calls {
                     if let Some(functions) = actual_import_functions.get(&call.to_string()) {
                         for (function, is_async) in functions {
-                            if !is_async {
+                            if !is_async
+                                && !(call.to_string() == "watane:workflow/workflow@0.1.0"
+                                    && function == "status")
+                            {
                                 violations.push(Violation {
                                     rule: Rule::Component,
                                     file: FILE.into(),
@@ -212,7 +215,10 @@ impl Mod {
                 }
                 for (interface, functions) in &actual_export_functions {
                     for (function, is_async) in functions {
-                        if !is_async {
+                        if !is_async
+                            && !(interface == "watane:workflow/workflow@0.1.0"
+                                && function == "status")
+                        {
                             violations.push(Violation {
                                 rule: Rule::Component,
                                 file: FILE.into(),
