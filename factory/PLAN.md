@@ -47,6 +47,13 @@ Sketched 2026-12-11 17:30 UTC by Deputy Rock. Guard (it unblocks the live releas
 - Touches: `dist/release-proof/` only. Interfaces: none (the request, state and record formats stay; a record written before this fix must still resume).
 - Security boundary (release signing, install TECHNICAL 7): the check stays exact; only the digest's spelling is normalized, never loosened.
 
+### S456 watane: app and dev flakes, and the Env configuration test (upkeep lane)
+Sketched 2026-12-11 17:55 UTC by Deputy Paper. Upkeep slice, exempt from the size rule. Builder Codex, reviewer Claude. Issues: #584, #585, #583, #600, #550.
+1. Flakes first, each fixed at its cause (a polish test may be ignored after one diagnosis, README "Time and value"): #584 the app lib tests no longer crash on Windows (find the test with `--no-capture`); #585 `manage::adv_s113_...`; #583 `gui_shell::ac2_real_catalog_...`; #600 `pins::fix6_ac2_...`. Each fix says the cause in the PR; `Fixes #<n>`, or `Refs` with the diagnosis when it is not found.
+2. #550: an app test saves and imports a configuration that holds an `Env` grant (P1.6), and an `env-snapshot-<hash>.json` that is truncated or unreadable is repaired, not trusted (P2.1); the rest of #550 as listed there.
+- Touches: `app/tests/it/` (manage, gui_shell), `app/src/` (only where a flake's cause lives; not `confirm.rs`), `app/src/configuration.rs`, `dev/tests/it/pins.rs`, `dev/src/preview/`. Not `host/`, `pkg/` or `dev/src/allowlist` (S450, S452). Interfaces: none.
+- Constraints: no new feature; a slow test it touches gets no slower.
+
 ### S452 watane: an outlet an async mod can use (events and collects for the A3 model)
 Sketched 2026-12-11 by Deputy Scissors. Main line (it unblocks async-first M2's offers, AGT-F-2, and any async mod that collects or emits through its own outlet). Builder Codex, reviewer Claude. Hand out once S450 merges (both touch `pkg/` and `host/`).
 0. Deputy note 2026-12-11 (Rock): agentic-harness S424 also deferred owner-present ask routing on detach and lagging close on watane#626 (reader-drop notice, bounded stream write); the foreman weighs taking #626 in this slice beside #623, as one async-ABI change.
