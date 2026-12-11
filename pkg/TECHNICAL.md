@@ -307,7 +307,7 @@ The workflow interface has the exact methods, variants, parameter names and resu
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
-From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. S448 adds the 0.2.0 Claude, agent-tools and agent-access rows; S449 adds `wasi:http@0.3` under `Http` grants and `accounts`. A6 adds `watane:workflow@0.1.0`.
+The `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. The 0.2.0 host interfaces include Claude, agent-tools, agent-access and accounts. `wasi:http@0.3` is accepted under `Http` grants, and `watane:workflow@0.1.0` is accepted under a Call grant to its provider.
 
 > The `watane:host@0.1.0` rows remain beside `@0.2.0`; `accounts`, `wasi:http@0.3` and `watane:workflow@0.1.0` are accepted. R removes `watane:host@0.1.0` acceptance.
 
@@ -643,7 +643,7 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
    (`wasi:{cli,clocks,filesystem,io,random,sockets}` at `0.2.x`, any
    interface; the exact `0.3.0` list of 4.5). Any other import, a function import or a plain name: "logic.wasm
    imports `<name>`, which wit/world.wit does not declare".
-   > From A4, `wasi:http@0.3` is an import of the mod's world under `Http` grants; from A6, `watane:workflow@0.1.0` is one too.
+   > `wasi:http@0.3` is an import of the mod's world under `Http` grants; `watane:workflow@0.1.0` is a Call import under its provider grant.
 4. The set of export names equals the set of export names of the mod's
    world. Each difference is one violation.
 5. Every export comes from one instance (4.7, One instance).
