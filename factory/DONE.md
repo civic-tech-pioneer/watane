@@ -694,3 +694,12 @@ Sketched 2026-12-11 17:30 UTC by Deputy Rock. Guard (it unblocks the live releas
 - Security boundary (release signing, install TECHNICAL 7): the check stays exact; only the digest's spelling is normalized, never loosened.
 
 Done 2026-12-11 (PR #629, 3913a276): the release proof's reserve accepts the upload action's bare digest and saves the canonical `sha256:<lowercase>` the state format requires (the real inspect accepts it; resume gives sign). Fixes #627. Builder Codex, reviewer Claude; 2 rounds (1/3, 0/2). Adversary HELD, user-sim ACCEPTED (r2). No accepted risks. Polish: #632, #633. About 1.5 h in flight (PR open ~17:20Z to 18:50Z). Next: carry the controller file to the controller repo and dispatch the live provider run (#613).
+
+### S456 watane: app and dev flakes, and the Env configuration test (upkeep lane)
+Sketched 2026-12-11 17:55 UTC by Deputy Paper. Upkeep slice, exempt from the size rule. Builder Codex, reviewer Claude. Issues: #584, #585, #583, #600, #550.
+1. Flakes first, each fixed at its cause (a polish test may be ignored after one diagnosis, README "Time and value"): #584 the app lib tests no longer crash on Windows (find the test with `--no-capture`); #585 `manage::adv_s113_...`; #583 `gui_shell::ac2_real_catalog_...`; #600 `pins::fix6_ac2_...`. Each fix says the cause in the PR; `Fixes #<n>`, or `Refs` with the diagnosis when it is not found.
+2. #550: an app test saves and imports a configuration that holds an `Env` grant (P1.6), and an `env-snapshot-<hash>.json` that is truncated or unreadable is repaired, not trusted (P2.1); the rest of #550 as listed there.
+- Touches: `app/tests/it/` (manage, gui_shell), `app/src/` (only where a flake's cause lives; not `confirm.rs`), `app/src/configuration.rs`, `dev/tests/it/pins.rs`, `dev/src/preview/`. Not `host/`, `pkg/` or `dev/src/allowlist` (S450, S452). Interfaces: none.
+- Constraints: no new feature; a slow test it touches gets no slower.
+
+Done 2026-12-11 (PR #634, a82bcae8): an Env grant survives a configuration save and import (window-level test), and a broken or tampered env snapshot is repaired to private exact bytes; #600 fixed at its cause (a bounded retry on the busy cache answer only). Refs #550 (P2.2, P2.4 wait for the S450 paths), #583, #584, #585 (no cause found on Linux; to S457). Builder Codex, reviewer Claude; 1 round (0/6). Adversary not run (no boundary), user-sim findings graded polish. Polish: #635. About 2 h in flight.
