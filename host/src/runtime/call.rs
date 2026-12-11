@@ -2185,6 +2185,60 @@ mod tests {
         );
     }
 
+    // HOST-F-82 (part): the shared interface starts a provider through a real
+    // Call link, the result can be rejoined, and named steps run once.
+    #[tokio::test]
+    async fn s450_host_f_82_real_workflow_call_and_join() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let kick = host
+            .call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.kick".into(),
+                serde_json::json!({"id":"one","input":10}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(kick, serde_json::json!("recorded"));
+        let got = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.run".into(),
+                serde_json::json!({"id":"one","input":10}),
+            ),
+        )
+        .await
+        .expect("workflow did not finish")
+        .unwrap();
+        assert_eq!(got, serde_json::json!("12"));
+        let status = host
+            .call_async(
+                Caller::Page,
+                middle,
+                "api.status".into(),
+                serde_json::json!({"id":"one"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, serde_json::json!("Some(Done)"));
+        let counts = host
+            .call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+            .await
+            .unwrap();
+        assert_eq!(counts, serde_json::json!([1, 1]));
+    }
+
     // HOST-F-6/HOST-F-7: one async task remains in this component instance
     // while a sync call observes its guest global; a guest trap resets it.
     #[tokio::test]
