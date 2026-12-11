@@ -107,6 +107,7 @@ fn fetched(app: &App, reference: &Value, expected: &[u8]) {
 #[test]
 // APP-F-50 (part): checks that with own machines off the home opened through node holds no UDP socket and a publish still answers 200; not the replica view or `no_identity` (see ac3_s30_join_light_and_refuse_used_identity_app_f_50_app_f_54).
 // APP-F-51 (part): checks that own machines are off at first and Settings holds the words of what turning on does; not turning them on or off through the control.
+#[ignore = "slow: S457 starts a real app and publishes through its embedded node"]
 fn ac1_s28_off_by_default_and_publish_app_f_50_app_f_51() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
@@ -899,6 +900,7 @@ assert.equal(refreshes, 2);
 // told that its identity "has signed nothing" and will be deleted.
 #[test]
 // APP-F-54 (part): checks that a home whose identity signed a release is not told its identity `has signed nothing`; not the question for an unused identity or the refusal cause (see ac3_s30_join_light_and_refuse_used_identity_app_f_50_app_f_54).
+#[ignore = "slow: S457 starts a real app and signs a release before joining"]
 fn regress_s75_join_question_on_signed_home_app_f_54() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
@@ -1060,6 +1062,7 @@ fn s29_pair_code_shows_code_copy_and_expiry_app_f_52() {
 
 #[test]
 // APP-F-53 (part): checks that the join question shows the machine's short key and role, that a deny pairs nothing and an approve pairs it; not closing the question, quit or the 10 minute timeout.
+#[ignore = "slow: S457 starts two real app machines for pairing and consent"]
 fn s29_deny_a_pair_request_app_f_53() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();

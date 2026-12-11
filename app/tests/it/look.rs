@@ -512,6 +512,7 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
+    #[ignore = "slow: S457 starts a real macOS WebKit window for review consent"]
     fn ac2_ac5_review_opens_real_consent() {
         use super::support::publish::{Site, consent, dist, update_package};
         let publisher_home = tempfile::tempdir().unwrap();

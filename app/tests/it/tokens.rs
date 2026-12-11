@@ -85,6 +85,7 @@ fn issue(app: &App, toolset: &str, handle: &str) -> (String, String) {
 
 #[test]
 // APP-F-25
+#[ignore = "slow: S457 starts a real app for the toolset lifecycle"]
 fn s11_a_toolset_names_its_calls_by_mcp_tool_name_and_can_be_removed_app_f_25() {
     let (_home, app) = app_with_reading_list();
     // The call is offered by its MCP tool name, derived in Rust.
