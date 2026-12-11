@@ -1476,10 +1476,8 @@ fn link_agent_v2(
     engine: &Engine,
     component: &Component,
 ) -> wasmtime::Result<()> {
-    use crate::agent::{
-        v2::{self, SessionMarker, ToolsetMarker},
-        v2_accounts,
-    };
+    use crate::agent::v2::{self, SessionMarker, ToolsetMarker};
+    use crate::agent::v2_accounts;
     use wasmtime::component::{FutureReader, ResourceType, StreamReader};
 
     let ty = component.component_type();

@@ -1,14 +1,13 @@
 //! Grant-bound WASI HTTP policy and transport (TECHNICAL 19.4).
 
 use bytes::Bytes;
-use http::{Request, Response, Uri, header, uri::Scheme};
+use http::uri::Scheme;
+use http::{Request, Response, Uri, header};
 use http_body::Body;
 use http_body_util::BodyExt;
-use std::{
-    pin::Pin,
-    sync::Arc,
-    task::{Context, Poll},
-};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::task::{Context, Poll};
 use wasmtime_wasi_http::{Error, ForbiddenHeaderFilter, RequestOptions, WasiBody, WasiHttpHooks};
 
 /// Bound both streamed directions, including bodies without a declared size.
@@ -371,7 +370,8 @@ async fn send_test(
     Error,
 > {
     use hyper_util::rt::TokioIo;
-    use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
+    use rustls::pki_types::pem::PemObject;
+    use rustls::pki_types::{CertificateDer, ServerName};
     let name = request
         .uri()
         .host()

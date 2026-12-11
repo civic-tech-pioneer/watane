@@ -1,30 +1,23 @@
 //! Host-owned 0.2.0 account requests and their live cancellation (TECHNICAL 19.1, 19.4).
 
-use super::{
-    accounts::Account,
-    v2::{Progress, RefusalCode},
-};
+use super::accounts::Account;
+use super::v2::{Progress, RefusalCode};
+use crate::runtime::Ctx;
+use crate::runtime::call::Invocation;
 use crate::{
     AccountError, AccountSource, Confirm, Consent, ConsentAnswer, ConsentRequest, Host,
     JudgeAccount, LocalName, Mode, judge_origin,
-    runtime::{Ctx, call::Invocation},
 };
 use http::{Method, Request, Response};
 use http_body_util::BodyExt;
-use std::{
-    collections::HashMap,
-    pin::Pin,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    task::{Context, Poll},
-};
+use std::collections::HashMap;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll};
 use tokio::sync::{oneshot, watch};
-use wasmtime::{
-    StoreContextMut,
-    component::{FutureProducer, Resource, Val},
-};
+use wasmtime::StoreContextMut;
+use wasmtime::component::{FutureProducer, Resource, Val};
 use wasmtime_wasi_http::{WasiBody, p3};
 
 #[derive(
