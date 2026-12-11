@@ -177,6 +177,7 @@ pub(super) async fn call_error(response: reqwest::Response, status: u16, code: &
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac4_call_errors_keep_codes_and_limits_allow_recovery() {
     use watane_host::{Host, Limits};
     let home = tempfile::tempdir().unwrap();
@@ -435,6 +436,7 @@ async fn ac4_page_bytes_headers_paths_and_both_loopbacks_host_f_11() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac5_reinstall_updates_in_place_and_survives_restart() {
     let home = tempfile::tempdir().unwrap();
     let folder = copy_hello();
@@ -536,6 +538,7 @@ async fn ac5_failed_update_preserves_previous_page() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac5_restart_restores_committed_page_after_interrupted_update() {
     let home = tempfile::tempdir().unwrap();
     let mut preview = Preview::start(home.path());

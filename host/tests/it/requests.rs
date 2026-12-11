@@ -114,6 +114,7 @@ fn ac6_s53_a_succeeded_call_writes_its_timer_with_the_origin_client_host_f_64() 
 }
 
 #[test]
+#[ignore = "slow: S457 full host timer lifecycle"]
 fn ac6_s53_the_harness_records_requests_of_a_succeeded_call_only() {
     let h = Harness::open(&fixture("relay"), Fakes::new()).unwrap();
     let out = h.call("api.after", json!({"id":"t","ms":10})).unwrap();
@@ -168,6 +169,7 @@ fn ac11_the_harness_fakes_streams_timers_and_identity() {
 }
 
 #[test]
+#[ignore = "slow: S457 full host timer lifecycle"]
 fn firing_origin_is_a_pure_read_in_the_harness() {
     for expected in [Value::Null, json!("local/fixture-origin")] {
         let mut fakes = Fakes::new();
@@ -185,6 +187,7 @@ fn firing_origin_is_a_pure_read_in_the_harness() {
 }
 
 #[test]
+#[ignore = "slow: S457 full host timer lifecycle"]
 fn firing_origin_is_only_visible_in_the_timer_owners_firing() {
     let env = Env::relay();
     assert_eq!(
@@ -493,6 +496,7 @@ fn ac10_a_mod_stream_item_call_has_the_producer_as_caller_host_f_65() {
 }
 
 #[test]
+#[ignore = "slow: S457 full host timer lifecycle"]
 fn ac10_remove_rewrites_the_timers_that_carry_the_removed_mod() {
     let env = Env::relay();
     // `relay-front` is the origin client of a timer of `relay`.

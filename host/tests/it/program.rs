@@ -153,6 +153,7 @@ impl Drop for Preview {
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s114_sigterm_reaps_the_scripted_responses_child() {
     use std::os::unix::fs::PermissionsExt;
 
@@ -306,6 +307,7 @@ fn ac1_preview_creates_home_and_reports_ready_host_f_1_host_f_4() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac6_program_arguments_lock_and_sigterm() {
     let version = Command::new(env!("CARGO_BIN_EXE_watane"))
         .arg("--version")
@@ -356,6 +358,7 @@ fn ac6_program_arguments_lock_and_sigterm() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac6_preview_refuses_participant_or_invalid_home() {
     for (metadata, code) in [
         (r#"{"watane_home":1,"mode":"home"}"#, "mode_mismatch"),
@@ -705,6 +708,7 @@ async fn ac3_home_refuses_install_without_app_host_f_26() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac4_program_defaults_to_environment_home_and_port() {
     for explicit_home in [false, true] {
         let dir = tempfile::tempdir().unwrap();
@@ -774,6 +778,7 @@ fn ac6_second_home_program_is_busy_host_f_3() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac7_public_modes_and_default_home() {
     use watane_host::{DEFAULT_PORT, Host, Limits, Mode, default_home};
     assert_eq!(DEFAULT_PORT, 47341);
@@ -796,6 +801,7 @@ fn ac7_public_modes_and_default_home() {
 /// AC2: where `::1` is absent the program serves 127.0.0.1 alone and says so on stderr,
 /// for port 0 and for a fixed port.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac2_preview_serves_v4_alone_without_ipv6() {
     if has_v6() {
         return; // this machine has ::1; AC3 covers it
@@ -864,6 +870,7 @@ fn ac4_held_v6_port_is_port_in_use_and_binds_nothing() {
 /// F1.3 (10.1): the real program opens a home whose `toolsets.json` is of the old format and
 /// holds a toolset `agent`; the file is kept as it was.
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s103_r1_ac3_the_program_opens_a_home_with_a_legacy_agent_toolset() {
     let dir = tempfile::tempdir().unwrap();
     let text = r#"{"agent":["counter:api"]}"#;

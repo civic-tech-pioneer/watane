@@ -2733,7 +2733,9 @@ mod adv_s100_p15 {
             rustix::fs::Mode::empty(),
         )
         .unwrap();
-        for _ in 0..3_000 {
+        // Just beyond the 1024 descriptor limit is enough to exercise the failure,
+        // without spending most of the suite creating and removing extra levels.
+        for _ in 0..1_200 {
             rustix::fs::mkdirat(&fd, "d", rustix::fs::Mode::from_raw_mode(0o700)).unwrap();
             fd = rustix::fs::openat(
                 &fd,

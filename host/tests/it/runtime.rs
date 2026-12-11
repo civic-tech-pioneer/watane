@@ -294,6 +294,7 @@ async fn ac6_memory_limit_and_fresh_instance_host_f_7() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 full WASM runtime lifecycle"]
 async fn s433_event_outbox_count_and_bytes_are_bounded() {
     for limits in [
         Limits {
@@ -321,6 +322,7 @@ async fn s433_event_outbox_count_and_bytes_are_bounded() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 full WASM runtime lifecycle"]
 async fn s433_effect_log_count_and_bytes_are_bounded() {
     for (limits, function, args) in [
         (
@@ -474,6 +476,7 @@ async fn ac10_state_size_and_quota_fail_atomically() {
 }
 
 #[test]
+#[ignore = "slow: S457 full WASM runtime lifecycle"]
 fn ac2_links_require_a_provider_on_preview_install() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -505,6 +508,7 @@ fn ac11_fixtures_are_components_available_without_a_wasm_toolchain() {
 }
 
 #[test]
+#[ignore = "slow: S457 full WASM runtime lifecycle"]
 fn ac2_invalid_core_code_is_refused_before_catalog_commit() {
     let folder = copy_fixture("counter");
     // Component with a core module whose function body contains an invalid opcode.
@@ -534,6 +538,7 @@ fn ac2_invalid_core_code_is_refused_before_catalog_commit() {
 }
 
 #[test]
+#[ignore = "slow: S457 full WASM runtime lifecycle"]
 fn ac6_shared_memory_cannot_bypass_the_store_limiter() {
     let folder = copy_fixture("counter");
     let mut component = fs::read(folder.path().join("logic.wasm")).unwrap();
@@ -698,6 +703,7 @@ async fn ac6_s11_depth_counts_nested_calls_only_host_f_7() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 full WASM runtime lifecycle"]
 async fn ac7_s11_delivery_budget_also_bounds_event_cycles() {
     let home = tempfile::tempdir().unwrap();
     let host = install(

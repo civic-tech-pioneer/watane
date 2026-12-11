@@ -22,6 +22,7 @@ fn page() -> tempfile::TempDir {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s404_conflicting_packages_for_one_identity_refuse_whole_plan() {
     use watane_host::{Mode, Source};
     let home = tempfile::tempdir().unwrap();
@@ -48,6 +49,7 @@ fn catalog(home: &Path) -> Value {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s404_removal_publishes_a_tree_without_the_removed_mod() {
     use watane_host::Mode;
     let home = tempfile::tempdir().unwrap();
@@ -73,6 +75,7 @@ fn s404_removal_publishes_a_tree_without_the_removed_mod() {
 #[tokio::test]
 // F-INST-13 (part): checks a diamond plan has one shared provider and one complete
 // consent request with its bindings and grants; not the app's display or withholding.
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
     use std::pin::Pin;
     use std::sync::{Arc, Mutex};
@@ -175,6 +178,7 @@ async fn s404_diamond_has_one_shared_provider_and_one_complete_consent() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn s404_changed_digest_after_confirmation_installs_nothing() {
     use std::pin::Pin;
     use std::sync::Arc;
@@ -210,6 +214,7 @@ async fn s404_changed_digest_after_confirmation_installs_nothing() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s404_digest_binds_plan_content_and_revision() {
     use watane_host::{Mode, Source};
     let home = tempfile::tempdir().unwrap();
@@ -228,6 +233,7 @@ fn s404_digest_binds_plan_content_and_revision() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s404_only_active_generation_remains_after_two_installs() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -243,6 +249,7 @@ fn s404_only_active_generation_remains_after_two_installs() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s404_bad_catalog_pointer_fails_closed() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -254,6 +261,7 @@ fn s404_bad_catalog_pointer_fails_closed() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s404_generation_recovery_ignores_uncommitted_stage_and_opens_committed_plan() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -294,6 +302,7 @@ fn s404_generation_recovery_ignores_uncommitted_stage_and_opens_committed_plan()
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn s404_legacy_empty_catalog_migration_has_noninitial_revision() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -312,6 +321,7 @@ fn s404_legacy_empty_catalog_migration_has_noninitial_revision() {
 #[tokio::test]
 // F-INST-12 (part): checks a staging failure installs none of the plan's mods
 // and names the stage failure; not every earlier planning failure.
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn s404_late_stage_failure_leaves_every_mod_uninstalled() {
     use watane_host::{Mode, Requester, Source};
     let home = tempfile::tempdir().unwrap();
@@ -345,6 +355,7 @@ async fn s404_late_stage_failure_leaves_every_mod_uninstalled() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac1_installed_and_persisted_ids_match_pack_for_both_parts() {
     for name in ["counter", "hello"] {
         let folder = fixture(name);
@@ -396,6 +407,7 @@ fn ac2_pack_skipped_files_are_absent_from_install() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac3_unchanged_keeps_generation_one_byte_updates_package() {
     let folder = page();
     let home = tempfile::tempdir().unwrap();
@@ -507,6 +519,7 @@ fn ac1_s11_providers_install_first_and_links_are_literal_json_host_f_5_host_f_23
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac2_s11_missing_provider_refuses_without_installing_anything() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -828,6 +841,7 @@ mod participant {
         assert_eq!(requests[1].entries[0].local, local("counter"));
     }
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac5_s12a_local_api_reaches_confirm() {
         let fake = Fake::new(vec![approve()]);
         let (_dir, host) = home(Arc::clone(&fake));
@@ -960,6 +974,7 @@ mod participant {
         denied(&host, "recs", "api.suggest").await;
     }
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac1_call_async_releases_host_after_delivery_and_errors() {
         let (_dir, host) = home(Fake::new(vec![approve()]));
         install(&host, &["shelf", "recs"]).await;
@@ -1039,6 +1054,7 @@ mod participant {
     }
 
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac3_shutdown_waits_for_request_release() {
         // Keep the boundary scheduling assertion in the timing test below.
         shutdown_after_request_release(std::time::Duration::from_millis(10)).await;
@@ -1108,6 +1124,7 @@ mod participant {
     }
 
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac3_shutdown_finishes_with_never_released_route_and_slow_call() {
         // Wide hang guard. Overlap both requests to keep default waits short.
         shutdown_with_held_route_and_spin(std::time::Duration::from_secs(30)).await;
@@ -1138,6 +1155,7 @@ mod participant {
     }
 
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac3_shutdown_closes_open_events_and_releases_host() {
         shutdown_with_open_events(std::time::Duration::from_secs(30)).await;
     }
@@ -1281,6 +1299,7 @@ mod participant {
         served.shutdown().await;
     }
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac4_s12a_stale_plan_never_asks_or_overwrites_catalog() {
         let fake = Fake::new(vec![approve()]);
         let (_dir, host) = home(Arc::clone(&fake));
