@@ -95,7 +95,7 @@ pub(super) enum WorkflowFailure {
 pub(super) type WorkflowAnswer = Result<Vec<u8>, WorkflowFailure>;
 
 pub(super) struct WorkflowFuture {
-    receiver: tokio::sync::oneshot::Receiver<WorkflowAnswer>,
+    pub(super) receiver: tokio::sync::oneshot::Receiver<WorkflowAnswer>,
 }
 impl WorkflowFuture {
     pub fn into_reader(
@@ -584,6 +584,16 @@ impl AsyncInstances {
         let (reply, result) = tokio::sync::oneshot::channel();
         self.send_existing(identity, Command::WorkflowFuture { value, reply })?;
         result.await.map_err(|_| Self::ended())?
+    }
+
+    pub(super) fn take_workflow_future(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<WorkflowFuture, CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::WorkflowFuture { value, reply })?;
+        result.blocking_recv().map_err(|_| Self::ended())?
     }
 
     pub(super) async fn take_session_rep_async(

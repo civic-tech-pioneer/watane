@@ -1254,8 +1254,9 @@ every call and the Q24 rule do not change. The list of interfaces is the table
 above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
 The shared workflow import has one exact synchronous exception: `status` uses
-`func_new_async` so it can wait for the provider's store without blocking the
-caller's async actor. `start` returns `future<result<list<u8>,failure>>`; its
+`func_new_async` so it can wait for the provider's store. A synchronous caller
+awaiting that status still holds its own instance until the answer arrives.
+`start` returns `future<result<list<u8>,failure>>`; its
 payload is piped as that fixed WIT type between stores. A future consumer waits
 when no item is available and takes the item only when the writer supplies it.
 The ordinary byte-future pipe remains available for other linked interfaces.
@@ -3866,6 +3867,12 @@ fake. The remaining functions return ok, except that an unfaked
 call is recorded in `Outcome.requests` as `RequestRecord { function, args }`
 in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
+When a Harness supplies a `firing-origin` fake, its 0.2 timer writes commit
+with the task and its scheduler fires them, so a durable workflow can advance.
+Without that fake, timer effects are only recorded as requests. A pending top-level workflow `start`
+future is returned as `{"future":null}`; tests can inspect `status` and restart
+the home while the run remains pending. A ready future contains the typed
+`{"future":{"ok":[...]}}` or failure result.
 
 **0.2.0 interfaces** (6.4, S434 1.3). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
@@ -4888,6 +4895,9 @@ back "an effect happens only if its whole chain commits"; a maker who needs an
 effect once gives it a key that the receiver deduplicates. A request is then an
 ordinary host import (19.1), not an entry in an outbox. The checks that a catalog
 change can falsify stay, as the fences of 6.6 step 6, made where the effect lands.
+**Not protected:** a shared workflow owner checks `id-reused` before verifying
+the timer origin. A different origin through the same middle mod can test input
+guesses for an id or occupy that id; the maker must scope ids when sharing an owner.
 **Timers** commit with the writes of the invoke that made them: a `timers.after` or
 `timers.cancel` is written in the same redb transaction as the writes of the
 task that made it, at its commit or at `state.commit` (7), also when a caller

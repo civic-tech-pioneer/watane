@@ -1,5 +1,6 @@
 //! Typed async call fakes for the contract Harness (TECHNICAL 2.6).
 
+use super::super::async_instance::{WorkflowAnswer, WorkflowFailure};
 use super::super::{Ctx, json};
 use crate::{CallCode, CallError};
 use serde_json::Value;
@@ -53,6 +54,45 @@ fn chunk(value: &Value) -> Result<Vec<u8>, CallError> {
         .collect()
 }
 
+fn workflow_answer(value: &Value) -> Result<WorkflowAnswer, CallError> {
+    let object = value
+        .as_object()
+        .filter(|object| object.len() == 1)
+        .ok_or_else(|| bad("expected workflow future result"))?;
+    if let Some(ok) = object.get("ok") {
+        return Ok(Ok(list(ok)?));
+    }
+    let failure = object
+        .get("err")
+        .ok_or_else(|| bad("expected workflow future result"))?;
+    let failure = match failure {
+        Value::String(code) if code == "unknown-workflow" => WorkflowFailure::UnknownWorkflow,
+        Value::String(code) if code == "id-reused" => WorkflowFailure::IdReused,
+        Value::String(code) if code == "not-yours" => WorkflowFailure::NotYours,
+        Value::String(code) if code == "cancelled" => WorkflowFailure::Cancelled,
+        Value::Object(object) if object.len() == 1 => {
+            let (code, message) = object.iter().next().expect("one failure case");
+            let message = message
+                .as_str()
+                .ok_or_else(|| bad("expected workflow failure text"))?
+                .to_owned();
+            match code.as_str() {
+                "bad-input" => WorkflowFailure::BadInput(message),
+                "failed" => WorkflowFailure::Failed(message),
+                _ => return Err(bad("unknown workflow failure")),
+            }
+        }
+        _ => return Err(bad("unknown workflow failure")),
+    };
+    Ok(Err(failure))
+}
+
+fn workflow_result(ty: &Type) -> bool {
+    matches!(ty, Type::Result(result)
+        if result.ok().is_some_and(|ty| byte_list(&ty))
+        && result.err().is_some_and(|ty| matches!(ty, Type::Variant(_))))
+}
+
 pub(super) fn decode(
     store: &mut Access<'_, Ctx>,
     ty: &Type,
@@ -61,12 +101,26 @@ pub(super) fn decode(
     match ty {
         Type::Future(future) => {
             let payload = future.ty().ok_or_else(|| bad("future has no payload"))?;
-            if !byte_list(&payload) {
-                return Err(bad("fake future payload must be list<u8>"));
-            }
             let value = fake
                 .get("future")
                 .ok_or_else(|| bad("expected future fake"))?;
+            if workflow_result(&payload) {
+                let reader = FutureReader::new(
+                    &mut *store,
+                    ReadyWorkflowFuture(Some(workflow_answer(value)?)),
+                )
+                .map_err(CallError::internal)?;
+                return Ok(Val::Future(
+                    reader
+                        .try_into_future_any(&mut *store)
+                        .map_err(CallError::internal)?,
+                ));
+            }
+            if !byte_list(&payload) {
+                return Err(bad(
+                    "fake future payload must be list<u8> or workflow result",
+                ));
+            }
             let reader = FutureReader::new(&mut *store, ReadyFuture(Some(list(value)?)))
                 .map_err(CallError::internal)?;
             Ok(Val::Future(
@@ -114,6 +168,19 @@ pub(super) fn decode(
 }
 
 struct ReadyFuture(Option<Vec<u8>>);
+struct ReadyWorkflowFuture(Option<WorkflowAnswer>);
+impl FutureProducer<Ctx> for ReadyWorkflowFuture {
+    type Item = WorkflowAnswer;
+
+    fn poll_produce(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        _: StoreContextMut<'_, Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        Poll::Ready(Ok(if finish { None } else { self.0.take() }))
+    }
+}
 impl FutureProducer<Ctx> for ReadyFuture {
     type Item = Vec<u8>;
 

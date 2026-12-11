@@ -2,6 +2,7 @@ package mods:wf-provider@0.1.0;
 
 interface api {
   counts: async func() -> tuple<u32, u32>;
+  kick: async func(id: string, input: u32) -> string;
 }
 
 world wf-provider {

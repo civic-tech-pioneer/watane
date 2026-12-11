@@ -398,6 +398,9 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
+- A synchronous call to shared `workflow.status` can wait for its provider and
+  hold the caller's instance during that wait (host 6.4). A caller needing
+  concurrency must call from an async task.
 - Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
   branches, so a small WIT can make `Mod::read` take exponential time and stall
   plan or install. Memoization that preserves the depth refusal is upkeep.
