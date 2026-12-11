@@ -264,7 +264,8 @@ below 0). A depth above 32 is rule `limit`.
 Every interface name comes from `Resolve::id_of`. A package without a
 version is rule `wit`. A world item that is a function, or an interface
 with a plain name (`import x: interface {…}` or `import x: ns:p/i`), is
-rule `wit`. Type items are allowed and ignored.
+rule `wit`. Type items are allowed and ignored. The accepted limit is:
+"root-level world items do not select the async model in pkg; the host's guard covers them".
 
 | World item | Interface | Meaning | Grant |
 |---|---|---|---|
@@ -414,7 +415,7 @@ The message is `<interface>.<function>: an event, a collect or a subscription is
 function with no future, stream or resource`.
 
 **Nested calls in the async model (D006).** A world importing or exporting
-`watane:host@0.2.0`, using `wasi:*@0.3.0`, or carrying async exports may import another
+`watane:host@0.2.0`, using `wasi:*@0.3.0` or `wasi:http/*@0.3.x`, or carrying async exports may import another
 mod's call interface only when every function in that interface is async.
 The provider's exported WIT interface is the same resolved interface.
 Because WIT cannot prove which exported entry reaches an import, such a
