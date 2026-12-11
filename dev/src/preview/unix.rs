@@ -1047,7 +1047,7 @@ mod tests {
             error["message"]
                 .as_str()
                 .unwrap()
-                .contains("watane:host/https-stream")
+                .contains("import an HTTP interface and list http.hosts together")
         );
         let rerun = format!(" --script '{}'", script.display());
         assert!(error["fix"].as_str().unwrap().ends_with(&rerun));
