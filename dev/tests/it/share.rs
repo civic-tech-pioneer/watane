@@ -838,7 +838,7 @@ impl Fixture {
             .replace("{{title}}", "Ratings")
             .replace(
                 "{{crates}}",
-                "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- wit-bindgen 0.63.0",
+                "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- watane-durable 0.1.0\n- wit-bindgen 0.63.0",
             );
             assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), expected);
         }
