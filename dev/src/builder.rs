@@ -75,7 +75,7 @@ pub(crate) fn host_wit(dir: &Path) -> &'static str {
     }
 }
 
-pub(crate) const WORKFLOW_WIT: &str = include_str!("../durable/wit/workflow.wit");
+pub const WORKFLOW_WIT: &str = include_str!("../durable/wit/workflow.wit");
 
 pub(crate) fn guest_target(dir: &Path) -> &'static str {
     if async_host_world(dir) {

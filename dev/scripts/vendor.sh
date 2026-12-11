@@ -18,7 +18,7 @@ mkdir -p "$(dirname "$out")"
 staged=$(mktemp -d "$(dirname "$out")/.vendor-XXXXXX")
 cp "$dev/allowlist/Cargo.toml" "$dev/allowlist/Cargo.lock" "$dev/allowlist/lib.rs" "$work/"
 mkdir -p "$work/../durable/src"
-cp "$dev/durable/Cargo.toml" "$work/../durable/Cargo.toml"
+sed '/^\[lints\]/,$d' "$dev/durable/Cargo.toml" > "$work/../durable/Cargo.toml"
 cp "$dev/durable/src/lib.rs" "$work/../durable/src/lib.rs"
 patch="patch.crates-io.watane-durable.path=\"$work/../durable\""
 status=0
