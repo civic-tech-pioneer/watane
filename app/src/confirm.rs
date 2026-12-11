@@ -1602,6 +1602,57 @@ mod tests {
             assert!(confirm.broker.current().is_none());
         }
     }
+    // APP-F-82 (part): the account question names the origin client, stays pending while the
+    // view is open, and denial leaves no app-side answer to reuse on the next ask.
+    #[tokio::test]
+    async fn ac1_s449_chatgpt_plan_denial_asks_again_app_f_82() {
+        let (home, host) = preview();
+        fixtures(&host).await;
+        let confirm = HostConfirm {
+            broker: consent::Broker::new(),
+            parties: Arc::new(Parties::new()),
+            host: OnceLock::from(Arc::downgrade(&host)),
+            core: OnceLock::new(),
+            dist: OnceLock::new(),
+            main: OnceLock::new(),
+            notices: Arc::new(ManagerNotices::default()),
+            accounts: Arc::new(crate::accounts::Accounts::new(home.path())),
+        };
+        for _ in 0..2 {
+            let request = watane_host::ConsentRequest {
+                origin: LocalName::parse("recommendations").unwrap(),
+                via: LocalName::parse("reading-list").unwrap(),
+                consent: watane_host::Consent::Account {
+                    via: "local/reading-list".into(),
+                    account: "openai".into(),
+                },
+                profile: None,
+                functions: vec![],
+            };
+            let future = tokio::spawn(confirm.consent(request));
+            let (_, view) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    if let Some(view) = confirm.broker.current() {
+                        break view;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            let consent::Request::Agent { what, origin } = view else {
+                panic!("not an agent request");
+            };
+            assert_eq!(
+                words::agent_consent(&what, &origin).1,
+                "Let Recommendations (local) use your ChatGPT plan?"
+            );
+            assert!(!future.is_finished(), "answer waited for the participant");
+            confirm.broker.answer_head(false);
+            assert_eq!(future.await.unwrap(), watane_host::ConsentAnswer::Refused);
+            assert!(confirm.broker.current().is_none());
+        }
+    }
     #[tokio::test]
     async fn s172_profile_questions_name_the_installed_client() {
         let (_home, host) = preview();
