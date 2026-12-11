@@ -178,4 +178,8 @@ jobs:
             "dist-out/watane-$version-aarch64-apple-darwin.tar.gz" \
             "dist-linux/watane-$version-x86_64-unknown-linux-gnu.tar.gz" \
             dist-out/SHA256SUMS dist-out/install.sh
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -er --arg tag "$GITHUB_REF_NAME" \
+              '[.[] | select(.tag_name == $tag and .draft) | .id] | if length == 1 then .[0] else error("draft release not unique") end')
+          test -n "$release_id"
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false

@@ -1175,8 +1175,9 @@ prerelease is stopped only by the tag ruleset.
    publication, so it holds exactly two lines, macOS first. The notes file has
    the latest and pinned macOS install commands, the sentence that the Linux
    archive is CLI only for mod CI and has no installer, and a link to
-   `install/TECHNICAL.md` 6.2 for the Gatekeeper step. Then `gh release edit
-   v<version> --draft=false` as the last step, so that `latest/download`
+   `install/TECHNICAL.md` 6.2 for the Gatekeeper step. Then list the releases,
+   select the one draft whose `tag_name` is the exact tag, and PATCH its numeric
+   release ID with `draft=false` as the last step, so that `latest/download`
    never serves a release with missing files. A failure before that leaves
    a draft, which no URL serves.
 
