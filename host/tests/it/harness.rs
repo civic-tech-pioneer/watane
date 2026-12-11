@@ -8,6 +8,17 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+// HOST-F-82 (part): the Harness reopens the same durable state after a test restart.
+#[test]
+fn s450_host_f_82_harness_restart_keeps_state() {
+    let harness = Harness::open(&fixture("counter"), Fakes::new()).unwrap();
+    assert_eq!(harness.call("api.add", json!({})).unwrap().value, json!(1));
+    let home = harness.home().to_path_buf();
+    let harness = harness.restart().unwrap();
+    assert_eq!(harness.home(), home);
+    assert_eq!(harness.call("api.get", json!({})).unwrap().value, json!(1));
+}
+
 #[test]
 fn s449_harness_wasi_http_returns_chunks_and_failed_read() {
     let absent = Harness::open(&fixture("accounts-v2"), Fakes::new()).unwrap();

@@ -21,6 +21,9 @@ interface api {
   probe-nested: async func() -> u32;
   probe-recover: async func() -> u32;
   probe-flags: async func() -> u32;
+  self-identity: async func() -> string;
+  arm-self: async func() -> u32;
+  timer-identity: async func() -> string;
 }
 
 world async-page {

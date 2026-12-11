@@ -1077,7 +1077,9 @@ pub(super) fn linker(
                     )?;
                     continue;
                 }
-                if v2 {
+                if v2
+                    && !(import.to_string() == "watane:workflow/workflow@0.1.0" && name == "status")
+                {
                     return Err(wasmtime::Error::msg(format!(
                         "0.2.0 nested call {name} must be an async import"
                     )));
@@ -1136,24 +1138,33 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
             if inv.fence_catalog(&catalog).is_err() {
                 return None;
             }
-            catalog.mods.iter().find(|m| &m.local == local).and_then(|m| {
-                if m.identity != frame.identity
-                    || catalog.install_of(local) != inv.chain.snapshot.install_of(local) {
-                    return None;
-                }
-                if m.links.iter().any(|link| {
-                    matches!(link.kind, crate::LinkKind::Call)
-                        && &link.interface == interface
-                        && link.provider.as_ref() == Some(&inv.local)
-                }) && m.grants.iter().any(|g| {
-                    g.granted && matches!(&g.grant, watane_pkg::Grant::Call { interface: call, .. } if call == interface)
-                }) {
-                    let key = format!("mods:{}/{}", interface.package(), interface.interface());
-                    m.request_scopes.get(&key).cloned()
-                } else {
-                    None
-                }
-            })
+            catalog
+                .mods
+                .iter()
+                .find(|m| &m.local == local)
+                .and_then(|m| {
+                    if m.identity != frame.identity
+                        || catalog.install_of(local) != inv.chain.snapshot.install_of(local)
+                    {
+                        return None;
+                    }
+                    if m.links.iter().any(|link| {
+                        matches!(link.kind, crate::LinkKind::Call)
+                            && &link.interface == interface
+                            && link.provider.as_ref() == Some(&inv.local)
+                    }) && super::call::call_granted_for(m, interface, &inv.identity)
+                    {
+                        let key = format!(
+                            "{}:{}/{}",
+                            interface.namespace(),
+                            interface.package(),
+                            interface.interface()
+                        );
+                        m.request_scopes.get(&key).cloned()
+                    } else {
+                        None
+                    }
+                })
         }
         _ => None,
     }
@@ -1294,12 +1305,19 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
         write_json_result(&ty, results, &value)
     })?;
     let mut caller = linker.instance("watane:host/caller@0.2.0")?;
-    for function in ["who", "identity", "connection", "request-scope"] {
+    for function in [
+        "who",
+        "identity",
+        "self-identity",
+        "connection",
+        "request-scope",
+    ] {
         link_host_fn(&mut caller, function, true, move |cx, ty, _, results| {
             let frame = cx.data().frame();
             let value = match function {
                 "who" => serde_json::json!(frame.caller),
                 "identity" => serde_json::json!(frame.identity),
+                "self-identity" => serde_json::json!(frame.invocation.identity),
                 "connection" => serde_json::json!(if matches!(
                     frame.who,
                     super::call::Who::Caller(crate::Caller::Page)
