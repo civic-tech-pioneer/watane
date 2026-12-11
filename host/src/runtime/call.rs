@@ -78,7 +78,9 @@ impl Chain {
                     self.host.v2_toolsets.remove(rep);
                     self.host.close_handle(&id);
                 }
-                Immediate::Access { id } => self.host.hub.finish(&id, serde_json::json!("gone")),
+                Immediate::Access { id } => {
+                    self.host.finish_access_v2(&id);
+                }
             }
         }
     }

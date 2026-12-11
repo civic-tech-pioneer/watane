@@ -210,6 +210,41 @@ pub(crate) fn ask(
     })
 }
 
+/// Direct 0.2.0 consent wait. Its lifetime belongs to the component stream.
+pub(crate) fn ask_direct(
+    mode: &Mode,
+    stopped: impl Fn() -> bool,
+    request: ConsentRequest,
+) -> Asked {
+    let Mode::Home { app: Some(app) } = mode else {
+        return Asked::Refused;
+    };
+    let mut future = app.consent(request);
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+    else {
+        return Asked::Refused;
+    };
+    runtime.block_on(async {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            if stopped() { return Asked::Stopped; }
+            tokio::select! {
+                answer = &mut future => {
+                    return if stopped() { Asked::Stopped } else if answer == ConsentAnswer::Granted {
+                        Asked::Granted
+                    } else { Asked::Refused };
+                }
+                () = tokio::time::sleep(POLL) => {
+                    if stopped() { return Asked::Stopped; }
+                    if tokio::time::Instant::now() >= deadline { return Asked::Refused; }
+                }
+            }
+        }
+    })
+}
+
 /// A consent was withdrawn from the origin client with this identity: ends what depends on it
 /// (19.7, Withdrawal). A workspace consent ends the `claude` streams of that origin client through
 /// that `via` whose launch names the folder, and kills their process groups. A toolset consent

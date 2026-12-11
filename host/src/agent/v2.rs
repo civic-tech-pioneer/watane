@@ -600,7 +600,7 @@ pub(crate) struct AccessStream {
 }
 impl Drop for AccessStream {
     fn drop(&mut self) {
-        self.host.hub.finish(&self.id, serde_json::json!("gone"));
+        self.host.finish_access_v2(&self.id);
     }
 }
 impl StreamProducer<crate::runtime::Ctx> for AccessStream {
@@ -614,7 +614,7 @@ impl StreamProducer<crate::runtime::Ctx> for AccessStream {
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
         if finish {
-            self.host.hub.finish(&self.id, serde_json::json!("gone"));
+            self.host.finish_access_v2(&self.id);
             return Poll::Ready(Ok(StreamResult::Cancelled));
         }
         match self.rx.poll_recv(cx) {

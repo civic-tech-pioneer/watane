@@ -488,8 +488,8 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                 | "wasi:clocks/system-clock@0.3.0"
                 | "wasi:clocks/types@0.3.0"
         );
-        let p3_http = matches!(name, "wasi:http/client@0.3.0" | "wasi:http/types@0.3.0")
-            && m.world().http;
+        let p3_http =
+            matches!(name, "wasi:http/client@0.3.0" | "wasi:http/types@0.3.0") && m.world().http;
         let allowed = base
             || p3_base
             || p3_http

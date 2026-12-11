@@ -3896,7 +3896,7 @@ interface accounts {                           // one Http grant per [http] host
   use claude-types.{progress};
   use wasi:http/types@0.3.0.{request, response, error-code};
   variant error { destination, forbidden-header(string), too-large, no-app, no-account,
-                  consent-refused(string), gone, failed(string), http(error-code) }
+                  consent-refused(string), gone, failed(string), http(error-code), refused(code) }
   record sending { progress: stream<progress>, response: future<result<response, error>> }
   send: func(account: string, request: request) -> result<sending, error>;
 }

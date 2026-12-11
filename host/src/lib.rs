@@ -133,6 +133,7 @@ pub struct Host {
     /// Streams and page connections (19.2).
     hub: Arc<agent::streams::Hub>,
     access: Mutex<std::collections::HashMap<String, agent::access::Open>>,
+    v2_access: Mutex<std::collections::HashMap<String, Arc<agent::access::Direct>>>,
     fake_access: Mutex<std::collections::HashMap<&'static str, ConsentAnswer>>,
     /// Timers (19.6).
     timers: Arc<agent::timers::Timers>,
@@ -429,6 +430,7 @@ impl Host {
             async_pipes: Mutex::new(Vec::new()),
             inbound: Arc::default(),
             access: Mutex::new(std::collections::HashMap::new()),
+            v2_access: Mutex::new(std::collections::HashMap::new()),
             fake_access: Mutex::new(std::collections::HashMap::new()),
             timers: agent::timers::Timers::new(),
             generation,

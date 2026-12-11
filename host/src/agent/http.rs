@@ -4,7 +4,11 @@ use bytes::Bytes;
 use http::{Request, Response, Uri, header, uri::Scheme};
 use http_body::Body;
 use http_body_util::BodyExt;
-use std::{pin::Pin, sync::Arc, task::{Context, Poll}};
+use std::{
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+};
 use wasmtime_wasi_http::{Error, ForbiddenHeaderFilter, RequestOptions, WasiBody, WasiHttpHooks};
 
 /// Bound both streamed directions, including bodies without a declared size.
@@ -30,7 +34,9 @@ fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Error> {
         Some(url::Host::Ipv4(address)) => address.to_string(),
         _ => return Err(Error::HttpRequestDenied),
     };
-    let grant = url.port().map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
+    let grant = url
+        .port()
+        .map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
     if name.is_empty() || !grants.contains(&grant) {
         return Err(Error::HttpRequestDenied);
     }
@@ -39,19 +45,48 @@ fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Error> {
 
 pub(crate) fn forbidden(name: &header::HeaderName) -> bool {
     let name = name.as_str();
-    wasmtime_wasi_http::DEFAULT_FORBIDDEN_HEADERS.contains(&header::HeaderName::from_bytes(name.as_bytes()).expect("header name"))
-        || matches!(name,
-            "authorization" | "cookie" | "openai-organization" | "openai-project"
-            | "chatgpt-account-id" | "accept-encoding" | "content-length" | "te" | "trailer")
+    wasmtime_wasi_http::DEFAULT_FORBIDDEN_HEADERS
+        .contains(&header::HeaderName::from_bytes(name.as_bytes()).expect("header name"))
+        || matches!(
+            name,
+            "authorization"
+                | "cookie"
+                | "openai-organization"
+                | "openai-project"
+                | "chatgpt-account-id"
+                | "accept-encoding"
+                | "content-length"
+                | "te"
+                | "trailer"
+        )
         || name.starts_with("proxy-")
 }
 
 pub(crate) fn checked_request(req: &Request<WasiBody>, grants: &[String]) -> Result<(), Error> {
     checked_destination(req.uri(), grants)?;
-    if req.headers().keys().any(forbidden) {
+    // wasi:http inserts Host after the guest's immutable fields were checked. The fields
+    // constructor forbids a guest-supplied Host; verify the inserted value against the URI.
+    if let Some(host) = req.headers().get(header::HOST)
+        && !req.uri().authority().is_some_and(|authority| {
+            host.to_str()
+                .is_ok_and(|value| value.eq_ignore_ascii_case(authority.as_str()))
+        })
+    {
         return Err(Error::HttpRequestDenied);
     }
-    if req.body().size_hint().upper().is_some_and(|n| n > MAX_BODY as u64) {
+    if req
+        .headers()
+        .keys()
+        .any(|name| name != header::HOST && forbidden(name))
+    {
+        return Err(Error::HttpRequestDenied);
+    }
+    if req
+        .body()
+        .size_hint()
+        .upper()
+        .is_some_and(|n| n > MAX_BODY as u64)
+    {
         return Err(Error::HttpRequestBodySize(req.body().size_hint().upper()));
     }
     Ok(())
@@ -65,21 +100,33 @@ struct BoundedBody<B> {
 }
 impl<B> BoundedBody<B> {
     fn new(inner: B, response: bool) -> Self {
-        Self { inner: Box::pin(inner), seen: 0, response }
+        Self {
+            inner: Box::pin(inner),
+            seen: 0,
+            response,
+        }
     }
 }
 impl<B> Body for BoundedBody<B>
-where B: Body<Data = Bytes, Error = Error> + Send + 'static {
+where
+    B: Body<Data = Bytes, Error = Error> + Send + 'static,
+{
     type Data = Bytes;
     type Error = Error;
-    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Result<http_body::Frame<Bytes>, Error>>> {
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<Bytes>, Error>>> {
         match self.inner.as_mut().poll_frame(cx) {
             Poll::Ready(Some(Ok(frame))) => {
                 if let Some(data) = frame.data_ref() {
                     self.seen = self.seen.saturating_add(data.len());
                     if self.seen > MAX_BODY {
-                        let error = if self.response { Error::HttpResponseBodySize(Some(self.seen as u64)) }
-                            else { Error::HttpRequestBodySize(Some(self.seen as u64)) };
+                        let error = if self.response {
+                            Error::HttpResponseBodySize(Some(self.seen as u64))
+                        } else {
+                            Error::HttpRequestBodySize(Some(self.seen as u64))
+                        };
                         return Poll::Ready(Some(Err(error)));
                     }
                 }
@@ -88,20 +135,40 @@ where B: Body<Data = Bytes, Error = Error> + Send + 'static {
             other => other,
         }
     }
-    fn is_end_stream(&self) -> bool { self.inner.is_end_stream() }
-    fn size_hint(&self) -> http_body::SizeHint { self.inner.size_hint() }
+    fn is_end_stream(&self) -> bool {
+        self.inner.is_end_stream()
+    }
+    fn size_hint(&self) -> http_body::SizeHint {
+        self.inner.size_hint()
+    }
 }
 
 impl WasiHttpHooks for HttpHooks {
-    fn forbidden_header_filter(&mut self) -> ForbiddenHeaderFilter { Arc::new(forbidden) }
-    fn is_supported_scheme(&mut self, scheme: &Scheme) -> bool { scheme == &Scheme::HTTPS }
-    fn default_scheme(&mut self) -> Option<Scheme> { None }
+    fn forbidden_header_filter(&mut self) -> ForbiddenHeaderFilter {
+        Arc::new(forbidden)
+    }
+    fn is_supported_scheme(&mut self, scheme: &Scheme) -> bool {
+        scheme == &Scheme::HTTPS
+    }
+    fn default_scheme(&mut self) -> Option<Scheme> {
+        None
+    }
     fn send_request(
         &mut self,
         request: Request<WasiBody>,
         options: Option<RequestOptions>,
         fut: Box<dyn Future<Output = Result<(), Error>> + Send>,
-    ) -> Box<dyn Future<Output = Result<(Response<WasiBody>, Box<dyn Future<Output = Result<(), Error>> + Send>) , Error>> + Send> {
+    ) -> Box<
+        dyn Future<
+                Output = Result<
+                    (
+                        Response<WasiBody>,
+                        Box<dyn Future<Output = Result<(), Error>> + Send>,
+                    ),
+                    Error,
+                >,
+            > + Send,
+    > {
         let checked = checked_request(&request, &self.grants);
         #[cfg(feature = "test-net")]
         let net = self.net.clone();
@@ -109,23 +176,30 @@ impl WasiHttpHooks for HttpHooks {
             checked?;
             let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
             #[cfg(feature = "test-net")]
-            let (response, io): (Response<WasiBody>, Box<dyn Future<Output = Result<(), Error>> + Send>) =
-                if let Some(net) = net {
-                    send_test(request, net).await?
-                } else {
-                    let (res, io) = wasmtime_wasi_http::default_send_request(request, options).await?;
-                    (res.map(BodyExt::boxed_unsync), Box::new(io))
-                };
+            let (response, io): (
+                Response<WasiBody>,
+                Box<dyn Future<Output = Result<(), Error>> + Send>,
+            ) = if let Some(net) = net {
+                send_test(request, net).await?
+            } else {
+                let (res, io) = wasmtime_wasi_http::default_send_request(request, options).await?;
+                (res.map(BodyExt::boxed_unsync), Box::new(io))
+            };
             #[cfg(not(feature = "test-net"))]
             let (response, io) = {
                 let (res, io) = wasmtime_wasi_http::default_send_request(request, options).await?;
-                (res.map(BodyExt::boxed_unsync), Box::new(io) as Box<dyn Future<Output = Result<(), Error>> + Send>)
+                (
+                    res.map(BodyExt::boxed_unsync),
+                    Box::new(io) as Box<dyn Future<Output = Result<(), Error>> + Send>,
+                )
             };
             if response.status().is_redirection() {
                 return Err(Error::HttpRequestDenied);
             }
             if response.body().size_hint().lower() > MAX_BODY as u64 {
-                return Err(Error::HttpResponseBodySize(Some(response.body().size_hint().lower())));
+                return Err(Error::HttpResponseBodySize(Some(
+                    response.body().size_hint().lower(),
+                )));
             }
             let response = response.map(|body| BoundedBody::new(body, true).boxed_unsync());
             _ = fut;
@@ -139,23 +213,38 @@ impl WasiHttpHooks for HttpHooks {
 pub(crate) async fn send_account(request: Request<WasiBody>) -> Result<Response<WasiBody>, Error> {
     let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
     let (response, io) = wasmtime_wasi_http::default_send_request(request, None).await?;
-    if response.status().is_redirection() { return Err(Error::HttpRequestDenied); }
-    if response.body().size_hint().lower() > MAX_BODY as u64 {
-        return Err(Error::HttpResponseBodySize(Some(response.body().size_hint().lower())));
+    if response.status().is_redirection() {
+        return Err(Error::HttpRequestDenied);
     }
-    tokio::spawn(async move { let _ = io.await; });
+    if response.body().size_hint().lower() > MAX_BODY as u64 {
+        return Err(Error::HttpResponseBodySize(Some(
+            response.body().size_hint().lower(),
+        )));
+    }
+    tokio::spawn(async move {
+        let _ = io.await;
+    });
     Ok(response.map(|body| BoundedBody::new(body, true).boxed_unsync()))
 }
 
 #[cfg(feature = "test-net")]
-pub(crate) async fn send_account_test(request: Request<WasiBody>, net: super::https_stream::TestNet) -> Result<Response<WasiBody>, Error> {
+pub(crate) async fn send_account_test(
+    request: Request<WasiBody>,
+    net: super::https_stream::TestNet,
+) -> Result<Response<WasiBody>, Error> {
     let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
     let (response, io) = send_test(request, net).await?;
-    if response.status().is_redirection() { return Err(Error::HttpRequestDenied); }
-    if response.body().size_hint().lower() > MAX_BODY as u64 {
-        return Err(Error::HttpResponseBodySize(Some(response.body().size_hint().lower())));
+    if response.status().is_redirection() {
+        return Err(Error::HttpRequestDenied);
     }
-    tokio::spawn(async move { let _ = Box::into_pin(io).await; });
+    if response.body().size_hint().lower() > MAX_BODY as u64 {
+        return Err(Error::HttpResponseBodySize(Some(
+            response.body().size_hint().lower(),
+        )));
+    }
+    tokio::spawn(async move {
+        let _ = Box::into_pin(io).await;
+    });
     Ok(response.map(|body| BoundedBody::new(body, true).boxed_unsync()))
 }
 
@@ -166,19 +255,36 @@ pub(crate) async fn send_account_preview(
     connector: tokio_rustls::TlsConnector,
 ) -> Result<Response<WasiBody>, Error> {
     use hyper_util::rt::TokioIo;
-    let name = request.uri().host().ok_or(Error::HttpRequestDenied)?.trim_end_matches('.');
+    let name = request
+        .uri()
+        .host()
+        .ok_or(Error::HttpRequestDenied)?
+        .trim_end_matches('.');
     let server = rustls::pki_types::ServerName::try_from(name.to_owned())
         .map_err(|_| Error::HttpRequestDenied)?;
-    let tcp = tokio::net::TcpStream::connect(address).await.map_err(Error::Connect)?;
-    let tls = connector.connect(server, tcp).await.map_err(|_| Error::TlsCertificateError)?;
-    let (mut sender, connection) = hyper::client::conn::http1::handshake::<_, WasiBody>(TokioIo::new(tls))
-        .await.map_err(Error::Hyper)?;
-    let driver = tokio::spawn(async move { let _ = connection.await; });
+    let tcp = tokio::net::TcpStream::connect(address)
+        .await
+        .map_err(Error::Connect)?;
+    let tls = connector
+        .connect(server, tcp)
+        .await
+        .map_err(|_| Error::TlsCertificateError)?;
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake::<_, WasiBody>(TokioIo::new(tls))
+            .await
+            .map_err(Error::Hyper)?;
+    let driver = tokio::spawn(async move {
+        let _ = connection.await;
+    });
     let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
     let response = sender.send_request(request).await.map_err(Error::Hyper)?;
-    if response.status().is_redirection() { return Err(Error::HttpRequestDenied); }
+    if response.status().is_redirection() {
+        return Err(Error::HttpRequestDenied);
+    }
     if response.body().size_hint().lower() > MAX_BODY as u64 {
-        return Err(Error::HttpResponseBodySize(Some(response.body().size_hint().lower())));
+        return Err(Error::HttpResponseBodySize(Some(
+            response.body().size_hint().lower(),
+        )));
     }
     // The response body remains connected for as long as its guest reader exists.
     _ = driver;
@@ -189,31 +295,61 @@ pub(crate) async fn send_account_preview(
 async fn send_test(
     request: Request<WasiBody>,
     net: super::https_stream::TestNet,
-) -> Result<(Response<WasiBody>, Box<dyn Future<Output = Result<(), Error>> + Send>), Error> {
+) -> Result<
+    (
+        Response<WasiBody>,
+        Box<dyn Future<Output = Result<(), Error>> + Send>,
+    ),
+    Error,
+> {
     use hyper_util::rt::TokioIo;
     use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
-    let name = request.uri().host().ok_or(Error::HttpRequestDenied)?.trim_end_matches('.');
-    let address = net.routes.iter().find(|(host, _)| host == name)
-        .map(|(_, address)| *address).ok_or(Error::HttpRequestDenied)?;
+    let name = request
+        .uri()
+        .host()
+        .ok_or(Error::HttpRequestDenied)?
+        .trim_end_matches('.');
+    let address = net
+        .routes
+        .iter()
+        .find(|(host, _)| host == name)
+        .map(|(_, address)| *address)
+        .ok_or(Error::HttpRequestDenied)?;
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     for certificate in CertificateDer::pem_slice_iter(net.root_pem.as_bytes()) {
-        roots.add(certificate.map_err(|_| Error::TlsProtocolError)?)
+        roots
+            .add(certificate.map_err(|_| Error::TlsProtocolError)?)
             .map_err(|_| Error::TlsCertificateError)?;
     }
-    let config = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
-        .with_safe_default_protocol_versions().map_err(|_| Error::TlsProtocolError)?
-        .with_root_certificates(roots).with_no_client_auth();
-    let tcp = tokio::net::TcpStream::connect(address).await.map_err(Error::Connect)?;
+    let config = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|_| Error::TlsProtocolError)?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let tcp = tokio::net::TcpStream::connect(address)
+        .await
+        .map_err(Error::Connect)?;
     let server = ServerName::try_from(name.to_owned()).map_err(|_| Error::HttpRequestDenied)?;
-    let tls = tokio_rustls::TlsConnector::from(Arc::new(config)).connect(server, tcp).await
+    let tls = tokio_rustls::TlsConnector::from(Arc::new(config))
+        .connect(server, tcp)
+        .await
         .map_err(|_| Error::TlsCertificateError)?;
-    let (mut sender, connection) = hyper::client::conn::http1::handshake::<_, WasiBody>(TokioIo::new(tls))
-        .await.map_err(Error::Hyper)?;
+    let (mut sender, connection) =
+        hyper::client::conn::http1::handshake::<_, WasiBody>(TokioIo::new(tls))
+            .await
+            .map_err(Error::Hyper)?;
     let driver = tokio::spawn(async move { connection.await.map_err(Error::Hyper) });
     let response = sender.send_request(request).await.map_err(Error::Hyper)?;
-    Ok((response.map(|body| body.map_err(Error::Hyper).boxed_unsync()),
-        Box::new(async move { driver.await.map_err(|_| Error::ConnectionTerminated)??; Ok(()) })))
+    Ok((
+        response.map(|body| body.map_err(Error::Hyper).boxed_unsync()),
+        Box::new(async move {
+            driver.await.map_err(|_| Error::ConnectionTerminated)??;
+            Ok(())
+        }),
+    ))
 }
 
 #[cfg(test)]
@@ -223,17 +359,46 @@ mod tests {
     #[test]
     fn ac1_exact_granted_https_destination_only() {
         let grants = vec!["a.example".to_owned(), "b.example:8443".to_owned()];
-        for uri in ["https://a.example/x", "https://A.Example./x", "https://b.example:8443/"] {
-            assert!(checked_destination(&uri.parse().unwrap(), &grants).is_ok(), "{uri}");
+        for uri in [
+            "https://a.example/x",
+            "https://A.Example./x",
+            "https://b.example:8443/",
+        ] {
+            assert!(
+                checked_destination(&uri.parse().unwrap(), &grants).is_ok(),
+                "{uri}"
+            );
         }
-        for uri in ["http://a.example/x", "https://a.example.evil/x", "https://sub.a.example/x", "https://b.example/x", "https://a.example:444/x", "https://a.example../x"] {
-            assert!(matches!(checked_destination(&uri.parse().unwrap(), &grants), Err(Error::HttpRequestDenied)), "{uri}");
+        for uri in [
+            "http://a.example/x",
+            "https://a.example.evil/x",
+            "https://sub.a.example/x",
+            "https://b.example/x",
+            "https://a.example:444/x",
+            "https://a.example../x",
+        ] {
+            assert!(
+                matches!(
+                    checked_destination(&uri.parse().unwrap(), &grants),
+                    Err(Error::HttpRequestDenied)
+                ),
+                "{uri}"
+            );
         }
     }
 
     #[test]
     fn ac1_credential_and_framing_headers_are_forbidden() {
-        for name in ["authorization", "cookie", "openai-organization", "chatgpt-account-id", "content-length", "transfer-encoding", "proxy-authorization", "accept-encoding"] {
+        for name in [
+            "authorization",
+            "cookie",
+            "openai-organization",
+            "chatgpt-account-id",
+            "content-length",
+            "transfer-encoding",
+            "proxy-authorization",
+            "accept-encoding",
+        ] {
             assert!(forbidden(&name.parse().unwrap()), "{name}");
         }
     }
@@ -246,13 +411,17 @@ mod tests {
             Ok(http_body::Frame::data(Bytes::from_static(b"x"))),
         ]);
         let body = BoundedBody::new(StreamBody::new(chunks), true);
-        assert!(matches!(body.collect().await, Err(Error::HttpResponseBodySize(Some(n))) if n == (MAX_BODY + 1) as u64));
+        assert!(
+            matches!(body.collect().await, Err(Error::HttpResponseBodySize(Some(n))) if n == (MAX_BODY + 1) as u64)
+        );
 
         let chunks = futures_util::stream::iter([
             Ok::<_, Error>(http_body::Frame::data(Bytes::from(vec![0; MAX_BODY]))),
             Ok(http_body::Frame::data(Bytes::from_static(b"x"))),
         ]);
         let body = BoundedBody::new(StreamBody::new(chunks), false);
-        assert!(matches!(body.collect().await, Err(Error::HttpRequestBodySize(Some(n))) if n == (MAX_BODY + 1) as u64));
+        assert!(
+            matches!(body.collect().await, Err(Error::HttpRequestBodySize(Some(n))) if n == (MAX_BODY + 1) as u64)
+        );
     }
 }

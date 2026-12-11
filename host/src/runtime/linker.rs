@@ -226,14 +226,26 @@ impl WasiView for Ctx {
 impl wasmtime_wasi_http::WasiHttpView for Ctx {
     fn http(&mut self) -> wasmtime_wasi_http::WasiHttpCtxView<'_> {
         let current = *self.current_group.lock().expect("task group lock poisoned");
-        let frame = current.and_then(|id| self.groups.get(&id)).or(self.legacy.as_ref());
+        let frame = current
+            .and_then(|id| self.groups.get(&id))
+            .or(self.legacy.as_ref());
         self.http_hooks.grants = frame.map_or_else(Vec::new, |frame| {
-            frame.invocation.chain.host.http_grants(&frame.invocation.local)
+            frame
+                .invocation
+                .chain
+                .host
+                .http_grants(&frame.invocation.local)
         });
         #[cfg(feature = "test-net")]
         if let Some(frame) = frame {
-            self.http_hooks.net = frame.invocation.chain.host.test_net
-                .lock().expect("test network lock poisoned").clone();
+            self.http_hooks.net = frame
+                .invocation
+                .chain
+                .host
+                .test_net
+                .lock()
+                .expect("test network lock poisoned")
+                .clone();
         }
         wasmtime_wasi_http::WasiHttpCtxView {
             ctx: &mut self.http,
@@ -1466,7 +1478,10 @@ fn link_agent_v2(
     engine: &Engine,
     component: &Component,
 ) -> wasmtime::Result<()> {
-    use crate::agent::{v2::{self, SessionMarker, ToolsetMarker}, v2_accounts};
+    use crate::agent::{
+        v2::{self, SessionMarker, ToolsetMarker},
+        v2_accounts,
+    };
     use wasmtime::component::{FutureReader, ResourceType, StreamReader};
 
     let ty = component.component_type();
@@ -1519,26 +1534,39 @@ fn link_agent_v2(
             }
             match short {
                 "accounts" if function == "send" => {
-                    link_host_fn(&mut interface, function, true, move |mut ctx, ty, values, results| {
-                        let inv = ctx.data().frame().invocation.clone();
-                        let started = match v2_accounts::start(ctx.as_context_mut(), inv, values)? {
-                            Ok(started) => started,
-                            Err(error) => return write_json_result(&ty, results, &error.value()),
-                        };
-                        let progress = StreamReader::new(&mut ctx, v2::ChannelStream(started.progress))?
-                            .try_into_stream_any(&mut ctx)?;
-                        let response = FutureReader::new(&mut ctx, v2_accounts::ResponseFuture {
-                            rx: started.response,
-                            live: started.live,
-                            id: started.id,
-                            delivered: false,
-                        })?.try_into_future_any(&mut ctx)?;
-                        results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
-                            ("progress".into(), Val::Stream(progress)),
-                            ("response".into(), Val::Future(response)),
-                        ])))));
-                        Ok(())
-                    })?;
+                    link_host_fn(
+                        &mut interface,
+                        function,
+                        true,
+                        move |mut ctx, ty, values, results| {
+                            let inv = ctx.data().frame().invocation.clone();
+                            let started =
+                                match v2_accounts::start(ctx.as_context_mut(), inv, values)? {
+                                    Ok(started) => started,
+                                    Err(error) => {
+                                        return write_json_result(&ty, results, &error.value());
+                                    }
+                                };
+                            let progress =
+                                StreamReader::new(&mut ctx, v2::ChannelStream(started.progress))?
+                                    .try_into_stream_any(&mut ctx)?;
+                            let response = FutureReader::new(
+                                &mut ctx,
+                                v2_accounts::ResponseFuture {
+                                    rx: started.response,
+                                    live: started.live,
+                                    id: started.id,
+                                    delivered: false,
+                                },
+                            )?
+                            .try_into_future_any(&mut ctx)?;
+                            results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                                ("progress".into(), Val::Stream(progress)),
+                                ("response".into(), Val::Future(response)),
+                            ])))));
+                            Ok(())
+                        },
+                    )?;
                 }
                 "claude-code" | "claude-code-shell" if function == "start" => {
                     let shell = short == "claude-code-shell";
@@ -2004,7 +2032,6 @@ fn link_agent_v2(
                                         return write_json_result(&ty, results, &answer);
                                     };
                                     let id = id.to_owned();
-                                    let (tx, rx) = tokio::sync::mpsc::channel(1);
                                     let host = Arc::clone(&inv.chain.host);
                                     let effect =
                                         inv.chain.log_guard().take_access_now(&id).ok_or_else(
@@ -2014,24 +2041,8 @@ fn link_agent_v2(
                                     inv.chain.immediate(super::call::Immediate::Access {
                                         id: id.clone(),
                                     });
-                                    let drain_host = Arc::clone(&host);
-                                    let drain_id = id.clone();
-                                    std::thread::Builder::new()
-                                        .name("watane-access-v2".into())
-                                        .spawn(move || {
-                                            while let Some(next) = drain_host.hub.next_v2(&drain_id)
-                                            {
-                                                let Ok(bytes) = next else { break };
-                                                if tx.blocking_send(bytes).is_err() {
-                                                    drain_host.hub.finish(
-                                                        &drain_id,
-                                                        serde_json::json!("gone"),
-                                                    );
-                                                    break;
-                                                }
-                                            }
-                                        })
-                                        .map_err(CallError::internal)?;
+                                    let rx = host.take_access_v2(&id).ok_or_else(||
+                                        CallError::internal("the 0.2.0 access stream was lost"))?;
                                     let stream = StreamReader::new(
                                         &mut store,
                                         v2::AccessStream { rx, host, id },

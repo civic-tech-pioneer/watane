@@ -228,6 +228,32 @@ async fn read_request(
         }
         body.extend_from_slice(&chunk[..n]);
     }
+    if headers
+        .iter()
+        .any(|(name, value)| name == "transfer-encoding" && value == "chunked")
+    {
+        while !body.windows(5).any(|bytes| bytes == b"0\r\n\r\n") {
+            let mut chunk = [0_u8; 4096];
+            let n = tls.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            body.extend_from_slice(&chunk[..n]);
+        }
+        let mut decoded = Vec::new();
+        let mut at = 0;
+        loop {
+            let end = body[at..].windows(2).position(|bytes| bytes == b"\r\n")? + at;
+            let size = usize::from_str_radix(std::str::from_utf8(&body[at..end]).ok()?, 16).ok()?;
+            if size == 0 {
+                break;
+            }
+            at = end + 2;
+            decoded.extend_from_slice(body.get(at..at + size)?);
+            at += size + 2;
+        }
+        body = decoded;
+    }
     Some(Seen {
         method,
         target,
@@ -244,6 +270,82 @@ const SSE: &[(&str, &str)] = &[
 ];
 /// The first item for a response with the headers `SSE`.
 const SSE_HEAD: &str = r#"{"status":200,"headers":{"content-type":"text/event-stream","cache-control":"no-cache","x-request-id":"abc","connection":"close"}}"#;
+
+#[test]
+fn ac2_v2_account_request_uses_fake_tls_and_host_token() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let response = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.send",
+        json!({
+            "account":"openai", "url":"https://api.openai.com/v1/responses",
+            "method":"POST", "body":"hi"
+        }),
+    );
+    assert_eq!(response, json!(r#"{"status":200,"body":"ok"}"#));
+    let seen = server.requests();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].header("authorization"), ["Bearer tok-1"]);
+    assert_eq!(seen[0].body, b"hi");
+    assert_eq!(rig.app.asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn ac1_v2_wasi_http_client_reaches_only_its_granted_https_host() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let direct = |url: &str| {
+        rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.direct",
+            json!({
+                "url":url, "method":"GET", "body":""
+            }),
+        )
+    };
+    assert_eq!(
+        direct("https://api.openai.com/x"),
+        json!(r#"{"status":200,"body":"ok"}"#)
+    );
+    for url in [
+        "https://api.openai.com.evil/x",
+        "https://sub.api.openai.com/x",
+        "http://api.openai.com/x",
+    ] {
+        let refusal = direct(url);
+        assert!(
+            refusal.as_str().unwrap().contains("HttpRequestDenied")
+                || refusal.as_str().unwrap().contains("HttpProtocolError"),
+            "{url}: {refusal}"
+        );
+    }
+    assert_eq!(server.requests().len(), 1);
+}
 
 // ---- the app: accounts and consent ---------------------------------------------------------
 
