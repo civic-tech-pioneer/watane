@@ -24,6 +24,12 @@ def canonical(value):
     return json.dumps(value, separators=(',', ':'), ensure_ascii=False).encode()
 
 
+def artifact_digest_hex(value):
+    """Accept only GitHub's SHA-256 spelling or upload-artifact's bare hex."""
+    match = re.fullmatch(r'(?:sha256:)?([0-9a-fA-F]{64})', value) if isinstance(value, str) else None
+    return match.group(1).lower() if match else None
+
+
 def valid_component(value):
     return bool(value) and value not in ('.', '..') and all(c.isascii() and (c.isalnum() or c in '-_.') for c in value)
 
@@ -220,7 +226,7 @@ def inspect_package(config, package, state, history, pins):
 
 
 def artifact_package(archive, digest):
-    if archive.stat().st_size > 80 * 1024 * 1024 or 'sha256:' + hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+    if archive.stat().st_size > 80 * 1024 * 1024 or hashlib.sha256(archive.read_bytes()).hexdigest() != artifact_digest_hex(digest):
         raise ValueError('artifact ZIP digest differs')
     with zipfile.ZipFile(archive) as zip_file:
         members = zip_file.infolist()
@@ -404,7 +410,9 @@ def process_reserve(config, api, args):
             raise ValueError('new request needs one immutable artifact')
         artifact_id, artifact_digest, artifact_run_id = args.artifact_id, args.artifact_digest, int(os.environ['GITHUB_RUN_ID'])
     artifact = api.api('GET', f'repos/{config["controller_repo"]}/actions/artifacts/{artifact_id}')
-    if artifact['workflow_run']['id'] != artifact_run_id or artifact['expired'] or artifact['digest'] != artifact_digest \
+    digest_hex = artifact_digest_hex(artifact_digest)
+    if artifact['workflow_run']['id'] != artifact_run_id or artifact['expired'] or digest_hex is None \
+            or artifact_digest_hex(artifact['digest']) != digest_hex \
             or (pending is None and artifact['name'] != args.artifact_name):
         raise ValueError('artifact provenance or digest differs')
     archive = root/'artifact.zip'
