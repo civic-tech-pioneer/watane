@@ -9,7 +9,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 use wasmtime::component::types::ComponentItem;
-use wasmtime::component::{Component, Linker, ResourceTable};
+use wasmtime::component::{Component, Linker, ResourceTable, ResourceType};
 use wasmtime::{Config, Engine, Store, StoreLimits, StoreLimitsBuilder, Trap};
 use wasmtime_wasi::p2::bindings::Command;
 use wasmtime_wasi::p2::pipe::MemoryOutputPipe;
@@ -43,10 +43,15 @@ impl UnitReport {
                 } else {
                     format!("{}: {}", f.test, f.message)
                 };
-                let mut problem = Problem::new(f.code, message).fix(format!(
-                    "Fix the unit test {}, then run: watane-dev test --json",
-                    f.test
-                ));
+                let fix = if f.test == "<unit runner>" {
+                    "The unit runner could not link an import; check the imported interface, then run: watane-dev test --json".to_owned()
+                } else {
+                    format!(
+                        "Fix the unit test {}, then run: watane-dev test --json",
+                        f.test
+                    )
+                };
+                let mut problem = Problem::new(f.code, message).fix(fix);
                 problem.file = f.file.clone();
                 problem.line = f.line;
                 problem
@@ -171,6 +176,7 @@ struct State {
     table: ResourceTable,
     limits: StoreLimits,
 }
+struct UnknownResource;
 impl WasiView for State {
     fn ctx(&mut self) -> WasiCtxView<'_> {
         WasiCtxView {
@@ -211,11 +217,14 @@ fn run(
     store.epoch_deadline_trap();
     let mut linker = Linker::new(engine);
     wasmtime_wasi::p2::add_to_linker_async(&mut linker)?;
-    // Wasmtime 48's define_unknown_imports_as_traps also stubs resource aliases
-    // in already linked WASI interfaces, breaking their resource identities.
-    // Stub only the mod/provider functions; WASI retains its typed, empty context.
+    // Keep p2's typed resources. The unit runner supplies trapping stubs for
+    // mod/provider imports and wasi:http 0.3, which p2 does not link.
     for (interface, item) in component.component_type().imports(engine) {
-        if interface.starts_with("wasi:") {
+        let http_0_3 = interface.starts_with("wasi:http/")
+            && interface
+                .rsplit_once('@')
+                .is_some_and(|(_, version)| version.starts_with("0.3."));
+        if interface.starts_with("wasi:") && !http_0_3 {
             continue;
         }
         let ComponentItem::ComponentInstance(instance) = item.ty else {
@@ -225,18 +234,27 @@ fn run(
         };
         let mut imported = linker.instance(interface)?;
         for (name, item) in instance.exports(engine) {
-            if let ComponentItem::ComponentFunc(func) = item.ty {
-                let message = format!("unknown import: {interface}#{name}");
-                if func.async_() {
+            let message = format!("unknown import: {interface}#{name}");
+            match item.ty {
+                ComponentItem::ComponentFunc(func) if func.async_() => {
                     imported.func_new_concurrent(name, move |_, _, _, _| {
                         let message = message.clone();
                         Box::pin(async move { Err(wasmtime::Error::msg(message)) })
                     })?;
-                } else {
+                }
+                ComponentItem::ComponentFunc(_) => {
                     imported.func_new(name, move |_, _, _, _| {
                         Err(wasmtime::Error::msg(message.clone()))
                     })?;
                 }
+                ComponentItem::Resource(_) => {
+                    imported.resource(
+                        name,
+                        ResourceType::host::<UnknownResource>(),
+                        move |_, _| Err(wasmtime::Error::msg(message.clone())),
+                    )?;
+                }
+                _ => {}
             }
         }
     }
@@ -252,10 +270,14 @@ fn run(
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?;
-    let result = runtime.block_on(async {
-        let command = Command::instantiate_async(&mut store, component, &linker).await?;
-        command.wasi_cli_run().call_run(&mut store).await
-    });
+    let (result, link_failed) =
+        match runtime.block_on(Command::instantiate_async(&mut store, component, &linker)) {
+            Ok(command) => (
+                runtime.block_on(command.wasi_cli_run().call_run(&mut store)),
+                false,
+            ),
+            Err(error) => (Err(error), true),
+        };
     let _ = stop.send(());
     let _ = clock.join();
     let out = String::from_utf8_lossy(&stdout.contents()).into_owned();
@@ -284,7 +306,14 @@ fn run(
                     format!("unit tests stopped at {test}: used more than 512 MiB"),
                 ))
             } else {
-                Some((Code::TestUnit, detail))
+                Some((
+                    Code::TestUnit,
+                    if link_failed {
+                        format!("unit runner could not link import: {detail}")
+                    } else {
+                        detail
+                    },
+                ))
             }
         }
     };
@@ -301,7 +330,12 @@ fn run(
         } else {
             report.failed += 1;
             report.failures.push(UnitFailure {
-                test: "<unit binary>".into(),
+                test: if link_failed {
+                    "<unit runner>"
+                } else {
+                    "<unit binary>"
+                }
+                .into(),
                 message,
                 file: None,
                 line: None,
@@ -362,6 +396,104 @@ pub fn unit_tests(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<UnitRep
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regress_s449_unit_links_imported_host_resource() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        config.wasm_component_model_async(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(&engine, r#"
+            (component
+                (import "watane:host/agent-tools@0.2.0" (instance $t (export "toolset" (type (sub resource)))))
+                (core module $m (func (export "run") (result i32) i32.const 0))
+                (core instance $i (instantiate $m))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))
+        "#).unwrap();
+        let report = run(&engine, &component, &"tbx".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 0, "{:?}", report.problems());
+    }
+
+    #[test]
+    fn regress_s449_unit_links_wasi_http_0_3_types() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        config.wasm_component_model_async(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(&engine, r#"
+            (component
+                (import "wasi:http/types@0.3.0" (instance $h (export "response" (type (sub resource)))))
+                (core module $m (func (export "run") (result i32) i32.const 0))
+                (core instance $i (instantiate $m))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))
+        "#).unwrap();
+        let report = run(&engine, &component, &"acc".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 0, "{:?}", report.problems());
+    }
+
+    #[test]
+    fn regress_s449_unit_link_failure_names_runner_and_import() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(
+            &engine,
+            r#"(component
+                (import "wasi:cli/mystery@0.9.9" (instance (export "f" (func))))
+                (core module $m (func (export "run") (result i32) i32.const 0))
+                (core instance $i (instantiate $m))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))"#,
+        )
+        .unwrap();
+        let report = run(&engine, &component, &"acc".parse().unwrap(), 60).unwrap();
+        let problem = &report.problems()[0];
+        assert!(
+            problem
+                .message
+                .contains("unit runner could not link import")
+        );
+        assert!(problem.message.contains("wasi:cli/mystery@0.9.9"));
+        assert!(
+            problem
+                .fix
+                .as_deref()
+                .unwrap()
+                .contains("unit runner could not link an import")
+        );
+        assert!(!problem.message.contains("<unit binary>"));
+    }
+
+    #[test]
+    fn regress_s449_unit_wasi_http_stub_traps_on_call() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        config.wasm_component_model_async(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(
+            &engine,
+            r#"(component
+                (import "wasi:http/client@0.3.0" (instance $http (export "send" (func))))
+                (core func $send (canon lower (func $http "send")))
+                (core module $m
+                    (import "http" "send" (func $send))
+                    (func (export "run") (result i32) call $send i32.const 0))
+                (core instance $i (instantiate $m
+                    (with "http" (instance (export "send" (func $send))))))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))"#,
+        )
+        .unwrap();
+        let report = run(&engine, &component, &"acc".parse().unwrap(), 60).unwrap();
+        assert_eq!(report.failed, 1);
+        assert!(
+            report.problems()[0]
+                .message
+                .contains("unknown import: wasi:http/client@0.3.0#send")
+        );
+    }
 
     #[test]
     fn ac1_parse_passing_and_ignored_tests() {
