@@ -153,6 +153,29 @@ fn ac6_build_counter_component() {
     assert!(!f.dir.join("logic/target").exists());
 }
 
+// DEV-F-12 (part): an opted-in mod resolves the embedded local crate offline.
+#[test]
+#[ignore = "slow: builds an opted-in Wasm mod with the durable crate"]
+fn dev_f_12_s450_durable_crate_builds_offline() {
+    let f = Fixture::new();
+    let manifest = f.dir.join("logic/Cargo.toml");
+    let base = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        base.replace("[workspace]", "watane-durable = \"=0.1.0\"\n\n[workspace]"),
+    )
+    .unwrap();
+    let (status, report) = output(&mut f.command());
+    assert_eq!(status, 3, "{report}");
+    assert_eq!(
+        report["errors"][0]["code"], "env.watane_missing",
+        "{report}"
+    );
+    assert!(f.dir.join("logic.wasm").is_file());
+    let lock = fs::read_to_string(f.dir.join("logic/Cargo.lock")).unwrap();
+    assert!(lock.contains("name = \"watane-durable\""));
+}
+
 #[test]
 #[ignore = "slow: cold offline build; sandbox-exec on macOS or unshare -rn on Linux may be denied by some cloud sandboxes"]
 fn ac6_build_with_network_denied_dev_f_5_dev_f_12() {

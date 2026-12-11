@@ -1319,13 +1319,17 @@ The allowlist is the closed set of crates that a logic part may use.
     (`spec/design/A1.md`, row "Wit-bindgen async guest, offline build"). A
     mod may name `futures` for `join`, `select` and stream helpers; the
     lock records the version, and the review of 6.2's last bullet covers it.
-  - `watane-durable` (A6, C7 of `spec/design/S434.md` 7), the crate of
+  - `watane-durable = "=0.1.0"` (A6, C7 of `spec/design/S434.md` 7), the crate of
     F-RUN-16 (`spec/design/S434.md` 4.1): plain Rust, no procedural macro and
-    no build script of its own, built only on crates already listed.
+    no build script of its own. Its source is embedded in watane-dev and staged
+    under each mod's isolated build copy as a trusted local Cargo patch. Its only
+    dependencies are already pinned in this allowlist; the builder accepts
+    this one local lock row only. A maker cannot supply a patch or path.
   The mod's own `Cargo.toml` names the same features (5.2 allows `features`);
   a feature that needs a crate outside the lock fails as `build.resolve`.
-  `wit-bindgen` with `async-spawn` and `futures` are in the allowlist;
-  `watane-durable` waits for A6.
+  `wit-bindgen` with `async-spawn` and `futures` are in the allowlist.
+  The maker opts into `watane-durable` in `logic/Cargo.toml` when it needs a
+  journaled workflow; the default template does not name it.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
 - Both files enter the binary with `include_str!` (`allowlist::MANIFEST`,
@@ -1399,6 +1403,7 @@ All cargo runs use one command builder, `builder::cargo(...)`:
 --config build.target-dir="<cache>/target"
 --config source.crates-io.replace-with="watane-allowlist"
 --config source.watane-allowlist.directory="<vendor>"
+--config patch.crates-io.watane-durable.path="<cache>/build/<slug>/watane-durable"
 --config target.wasm32-wasip2.rustflags=["--remap-path-prefix=<cache>=/watane-dev","--remap-path-prefix=<vendor>=/vendor","--remap-path-prefix=<sysroot>=/toolchain"]
 --config profile.release.debug=false
 --config profile.release.codegen-units=1
@@ -1416,8 +1421,10 @@ warm.
 The runs, in order:
 
 1. `cargo generate-lockfile <common>`. Failure: `build.resolve`.
-2. Every package of the new `Cargo.lock`, except the mod itself, must be
-   in `allowlist::LOCK` with the same version and checksum. Else
+2. Every registry package of the new `Cargo.lock` must be in
+   `allowlist::LOCK` with the same version and checksum. The mod itself and
+   the one embedded `watane-durable 0.1.0` local package are the only
+   source-less rows accepted. Else
    `env.allowlist`.
 3. If the new lock differs from `<mod>/logic/Cargo.lock`, dev writes it
    there; `lock_updated` is true.

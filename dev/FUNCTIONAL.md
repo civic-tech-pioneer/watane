@@ -31,7 +31,10 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 
 ### 2.3 Build
 
-- **DEV-F-12** dev shall build the logic part with no network access and only with the crates of the allowlist that ships with dev. The 0.2.0 allowlist holds `wit-bindgen` with `async-spawn` and `futures`; `watane-durable` waits for A6. Traces: F-MAKE-2, F-QUAL-1.
+- **DEV-F-12** dev shall build the logic part with no network access and only with the crates of the allowlist that ships with dev. The 0.2.0 allowlist holds `wit-bindgen` with `async-spawn`, `futures` and the optional `watane-durable` crate. Traces: F-MAKE-2, F-QUAL-1.
+- **DEV-F-57** A maker may register a versioned workflow and journal named steps and sleeps with `watane-durable`. A completed step returns its recorded result on replay; changed step order or version fails. A sleep replay waits until its recorded wake time. Traces: F-RUN-16, DEV-F-12.
+- **DEV-F-58** The library shall record a run head and first timer together, use timer firings to capture and compare origin before running, rejoining or cancelling, and refuse a fallback under the workflow mod's own identity. The same owner with a different origin gets `not-yours`; the ambiguous own-origin case fails before a step. Traces: F-RUN-16, HOST-F-73.
+- **DEV-F-59** An unfinished run shall retain a recovery timer across restart and each step commit. A replay trap before its next commit retries until its configured attempt count, then ends `failed("recovery")`. Two callers of one run receive the same result. Traces: F-RUN-16.
 - **DEV-F-13** If the Rust toolchain has no target that the build needs (`wasm32-wasip2` for unit tests; also `wasm32-wasip3` for a mod of `watane:host@0.2.0`), then dev shall stop before it builds and print the command that adds the target. dev shall install nothing. Traces: F-MAKE-5.
 - **DEV-F-14** If the compiler read a file outside the sources of the mod, the allowlist, the toolchain and the output of the build, then dev shall refuse the build and write no `logic.wasm`. Traces: F-MAKE-2.
 - **DEV-F-15** The build shall see no environment variable of the maker. Traces: F-MAKE-2.

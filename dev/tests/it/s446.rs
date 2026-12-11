@@ -277,6 +277,33 @@ fn dev_f_12_s446_allowlist_has_async_guest_crates() {
     let manifest = watane_dev::allowlist::MANIFEST;
     assert!(manifest.contains("features = [\"async-spawn\"]"));
     assert!(manifest.contains("futures = \"=0.3.31\""));
+    assert!(manifest.contains("watane-durable = \"=0.1.0\""));
+}
+
+// DEV-F-12 (part): the reviewed local crate is admitted but an unrelated crate remains refused.
+#[test]
+fn dev_f_12_s450_check_accepts_only_the_durable_crate() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("durable-mod");
+    watane_dev::template::new_mod(&dir, "durable-mod").unwrap();
+    let manifest = dir.join("logic/Cargo.toml");
+    let base = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        base.replace("[workspace]", "watane-durable = \"=0.1.0\"\n\n[workspace]"),
+    )
+    .unwrap();
+    assert!(watane_dev::check::check(&dir).is_ok());
+    fs::write(
+        &manifest,
+        base.replace("[workspace]", "other-durable = \"=0.1.0\"\n\n[workspace]"),
+    )
+    .unwrap();
+    let problems = watane_dev::check::check(&dir).unwrap_err();
+    assert!(
+        problems.iter().any(|p| p.code.as_str() == "mod.dependency"),
+        "{problems:?}"
+    );
 }
 
 #[test]
