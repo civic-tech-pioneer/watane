@@ -1600,7 +1600,10 @@ A step that holds a future or stream in a result is not complete until
 every one of them has resolved or ended; a failure of one is the failure of
 the step, with the step's `fails` form. A fake that returns a future or
 stream is written the same way and is finite, so every handle of a test
-ends. The `wasi:http/client` fake waits for the A4 host import.
+ends. The `wasi:http/client` fake is a response record such as
+`{"status":200,"headers":{"content-type":"text/plain"},"body":["ab","cd"]}`.
+`"read-error":true` makes the read after those body parts fail. With no fake,
+the Harness refuses before sending a request.
 A contract step sees only the payloads that pkg 4.7 allows in a page-callable
 function. The `{"future": v}` and `{"stream": [...]}` forms here are the
 contract-test file's own, not the page wire (host `TECHNICAL.md` 6.9, which
@@ -1610,13 +1613,13 @@ encoding, and their text wins.
 For `future<list<u8>>`, `v` is an array of byte numbers; stream chunks accept text or `{"hex":"..."}`.
 
 > 0.2.0: A5 runs async exports and finite future and stream fakes through the
-> host Harness (host `TECHNICAL.md` 2.6). The `wasi:http/client` fake body and
-> failed-read case wait for the A4 host import.
+> host Harness (host `TECHNICAL.md` 2.6). The `wasi:http/client` fake uses the
+> response form above.
 
 Known limits: Harness reads a mod's own future or stream without a bound if
 the mod never resolves or closes it; dev's runner deadline covers a test run.
-The `wasi:http/client` fake with a body in parts and a failed subsequent read
-waits for A4. These limits keep #587 open.
+S449 covers the `wasi:http/client` fake's body parts and failed subsequent
+read. The Harness time limit keeps #587 open.
 
 Two values are equal when `json_eq` holds: the same type and members, object members in
 any order, numbers by value (`1` equals `1.0`).
@@ -3346,21 +3349,20 @@ test through `scripted_host::*`:
 - a fake function may return a future or a stream, written
   `{"future": ...}` or `{"stream": [...]}`; both are finite, so a test never
   waits for an item that nothing will send;
-- a `wasi:http` body arrives in parts, one part for each read of the mod, and
-  a failed read ends it with an error after the last part (D-AF4: the
-  Harness fake of `wasi:http/client`);
+- a `wasi:http` body arrives in parts, and `"read-error":true` makes the
+  read after the last part fail (D-AF4: the Harness fake of `wasi:http/client`);
 - no host-stream fake remains: `stream-sink`, `stream-producer` and the
   `streams` fake of the hub have nothing left to feed.
 
-A5 proves them: a unit test of 8.2 (a step with an `async func`, a
+A5 proves the generic forms: a unit test of 8.2 (a step with an `async func`, a
 `{"future": ...}` and a `{"stream": [...]}` of three items passes; a changed
-item fails it), and a contract test of a mod whose `wasi:http/client` fake
-has body `["ab", "cd"]` and `then`: two reads, then the fake's error.
+item fails it). S449 proves the HTTP fake with a contract test of a mod whose
+`wasi:http/client` fake has body `["ab", "cd"]` and `"read-error":true`:
+the exact bytes, then the fake's error.
 
-> 0.2.0: A4 removes the host-stream and `https-stream` fakes; A5 builds the
-> new futures, streams and `wasi:http` fakes (the Harness fakes, the file and
-> the tests above). Until A4 the fakes and the rows of this section for
-> `scripted_host::*` are the 0.1.0 ones and stay, with the hub.
+> A5 built generic future and stream fakes. S449 adds the `wasi:http` fake and
+> its contract test. The `scripted_host::*` tests keep 0.1.0 compatibility
+> coverage.
 
 Other tests that need the host or app are in their own suites (host 19,
 app 19) and in agentic-harness TECHNICAL 17 B, D and E.
