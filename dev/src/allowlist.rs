@@ -23,12 +23,15 @@ pub fn stage_durable(cache: &Path) -> Result<PathBuf, Problem> {
         }
     }
     fs::create_dir_all(path.join("src")).map_err(Problem::internal)?;
-    // The distributed source sits outside this workspace, so omit only its lint inheritance.
-    fs::write(
-        path.join("Cargo.toml"),
-        DURABLE_MANIFEST.replace("[lints]\nworkspace = true\n", ""),
-    )
-    .map_err(Problem::internal)?;
+    // The distributed source sits outside this workspace, so omit workspace-only metadata.
+    let standalone = DURABLE_MANIFEST
+        .replace("[lints]\nworkspace = true\n", "")
+        .lines()
+        .filter(|line| !line.starts_with("workspace-hack = "))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    fs::write(path.join("Cargo.toml"), standalone).map_err(Problem::internal)?;
     fs::write(path.join("src/lib.rs"), DURABLE_LIB).map_err(Problem::internal)?;
     Ok(path)
 }
@@ -242,6 +245,25 @@ mod tests {
             fs::read_to_string(staged.join("src/lib.rs")).unwrap(),
             DURABLE_LIB
         );
+        assert!(
+            !fs::read_to_string(staged.join("Cargo.toml"))
+                .unwrap()
+                .contains("workspace-hack")
+        );
+        for manifest in [
+            fs::read_to_string(staged.join("Cargo.toml")).unwrap(),
+            MANIFEST.into(),
+        ] {
+            let parsed: toml::Table = toml::from_str(&manifest).unwrap();
+            let features = parsed["dependencies"]["wit-bindgen"]["features"]
+                .as_array()
+                .unwrap();
+            assert!(
+                features
+                    .iter()
+                    .any(|feature| feature.as_str() == Some("inter-task-wakeup"))
+            );
+        }
     }
     #[test]
     fn ac3_vendor_lookup_order_and_fix_texts() {

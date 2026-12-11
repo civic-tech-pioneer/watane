@@ -33,6 +33,7 @@ data-encoding = { version = "2" }
 derive_more = { version = "2", features = ["add", "add_assign", "debug", "deref", "deref_mut", "display", "from", "from_str", "into", "into_iterator", "try_from", "try_into"] }
 digest = { version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
 ed25519 = { version = "3", default-features = false, features = ["pem", "serde"] }
+ed25519-compact = { version = "2" }
 ed25519-dalek = { version = "3", features = ["pem", "rand_core", "serde"] }
 fastrand = { version = "2" }
 flate2 = { version = "1", features = ["zlib-rs"] }
@@ -40,7 +41,10 @@ foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
 futures = { version = "0.3" }
 futures-channel = { version = "0.3", features = ["sink"] }
+futures-core = { version = "0.3" }
 futures-io = { version = "0.3" }
+futures-sink = { version = "0.3" }
+futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 gimli = { version = "0.33", default-features = false, features = ["read", "std", "write"] }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more", "serde"] }
@@ -76,6 +80,7 @@ serde_json = { version = "1", features = ["alloc", "raw_value", "unbounded_depth
 signature = { version = "3", default-features = false, features = ["alloc", "rand_core"] }
 simd-adler32 = { version = "0.3" }
 siphasher = { version = "1" }
+slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "serde", "union", "write"] }
 stable_deref_trait = { version = "1" }
 sync_wrapper = { version = "1", default-features = false, features = ["futures"] }
@@ -121,6 +126,7 @@ derive_more = { version = "2", features = ["add", "add_assign", "debug", "deref"
 digest = { version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
 displaydoc = { version = "0.2" }
 ed25519 = { version = "3", default-features = false, features = ["pem", "serde"] }
+ed25519-compact = { version = "2" }
 ed25519-dalek = { version = "3", features = ["pem", "rand_core", "serde"] }
 fastrand = { version = "2" }
 flate2 = { version = "1", features = ["zlib-rs"] }
@@ -128,7 +134,10 @@ foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
 futures = { version = "0.3" }
 futures-channel = { version = "0.3", features = ["sink"] }
+futures-core = { version = "0.3" }
 futures-io = { version = "0.3" }
+futures-sink = { version = "0.3" }
+futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 gimli = { version = "0.33", default-features = false, features = ["read", "std", "write"] }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more", "serde"] }
@@ -164,6 +173,7 @@ serde_json = { version = "1", features = ["alloc", "raw_value", "unbounded_depth
 signature = { version = "3", default-features = false, features = ["alloc", "rand_core"] }
 simd-adler32 = { version = "0.3" }
 siphasher = { version = "1" }
+slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "serde", "union", "write"] }
 stable_deref_trait = { version = "1" }
 syn-7b89eefb6aaa9bf3 = { package = "syn", version = "3", features = ["extra-traits", "fold", "full", "visit", "visit-mut"] }
