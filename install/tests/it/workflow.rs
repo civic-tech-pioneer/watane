@@ -121,7 +121,9 @@ const RELEASE: &[&str] = &[
     "\"dist-out/watane-$version-aarch64-apple-darwin.tar.gz\"",
     "\"dist-linux/watane-$version-x86_64-unknown-linux-gnu.tar.gz\"",
     "dist-out/SHA256SUMS dist-out/install.sh",
-    "gh release edit \"$GITHUB_REF_NAME\" --repo \"$GITHUB_REPOSITORY\" --draft=false",
+    "gh api \"repos/$GITHUB_REPOSITORY/releases?per_page=100\"",
+    "jq -er --arg tag \"$GITHUB_REF_NAME\"",
+    "gh api -X PATCH \"repos/$GITHUB_REPOSITORY/releases/$release_id\" -F draft=false",
 ];
 
 fn sections(text: &str) -> (&str, Vec<(&str, &str)>) {
@@ -437,7 +439,7 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
     let gh = fixture.path().join("gh");
     fs::write(
         &gh,
-        "#!/bin/sh\nprintf 'CALL\\n' >> calls\nprintf '<%s>\\n' \"$@\" >> calls\n",
+        "#!/bin/sh\nprintf 'CALL\\n' >> calls\nprintf '<%s>\\n' \"$@\" >> calls\nif [ \"$1\" = api ] && [ \"$2\" = \"repos/$GITHUB_REPOSITORY/releases?per_page=100\" ]; then\n  printf '[{\"id\":42,\"tag_name\":\"v0.0.1\",\"draft\":true},{\"id\":73,\"tag_name\":\"%s\",\"draft\":true}]\\n' \"$GITHUB_REF_NAME\"\nfi\n",
     )
     .expect("fake gh");
     fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -477,7 +479,7 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
         );
         let calls = fs::read_to_string(calls).expect("calls");
         let expected = format!(
-            "CALL\n<release>\n<create>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft>\n<--title>\n<watane {version}>\n<--notes-file>\n<release-notes.md>\n<--prerelease={}>\n<dist-out/watane-{version}-aarch64-apple-darwin.tar.gz>\n<dist-linux/watane-{version}-x86_64-unknown-linux-gnu.tar.gz>\n<dist-out/SHA256SUMS>\n<dist-out/install.sh>\nCALL\n<release>\n<edit>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft=false>\n",
+            "CALL\n<release>\n<create>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft>\n<--title>\n<watane {version}>\n<--notes-file>\n<release-notes.md>\n<--prerelease={}>\n<dist-out/watane-{version}-aarch64-apple-darwin.tar.gz>\n<dist-linux/watane-{version}-x86_64-unknown-linux-gnu.tar.gz>\n<dist-out/SHA256SUMS>\n<dist-out/install.sh>\nCALL\n<api>\n<repos/civic-tech-pioneer/watane/releases?per_page=100>\nCALL\n<api>\n<-X>\n<PATCH>\n<repos/civic-tech-pioneer/watane/releases/73>\n<-F>\n<draft=false>\n",
             version.contains('-')
         );
         assert_eq!(calls, expected);
