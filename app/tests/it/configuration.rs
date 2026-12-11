@@ -10,6 +10,7 @@ use support::driver::App;
 use support::journey::*;
 use support::publish::*;
 use watane_dist::{Dist, Link, ReleaseRef};
+use watane_host::watane_pkg::Grant;
 
 const ENV: &[(&str, &str)] = &[("WATANE_DRIVER_LISTED_LOCAL", "1")];
 const PASSPHRASE: &str = "twelve words long enough";
@@ -146,6 +147,82 @@ fn restore(app: &App, from: &Path) {
 }
 fn import(app: &App, path: &Path) {
     begin(app, "configuration_import", json!({"path":path}));
+}
+
+#[test]
+// F-CONF-1, F-CONF-2 (part): an approved Env grant is present in the signed
+// configuration and remains approved after an exact new-home import.
+// APP-F-89 (part): checks the person-level save and import path for Env;
+// not the other grant kinds or a continuing-home difference.
+fn s456_env_grant_survives_signed_save_and_new_home_import() {
+    let publisher_home = tempfile::tempdir().unwrap();
+    let publisher = dist(publisher_home.path());
+    publisher.set_name("Carol").unwrap();
+    let _site = Site::serve(publisher.site_dir());
+    publisher.set_site_url(&_site.base).unwrap();
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/env-shelf");
+    let package = watane_host::watane_pkg::pack(&fixture, false).unwrap();
+    let link = publisher
+        .publish(package.as_bytes().to_vec())
+        .unwrap()
+        .link
+        .unwrap();
+
+    let a_home = tempfile::tempdir().unwrap();
+    let a = start(a_home.path());
+    begin(&a, "install_link", json!({"link":link.to_string()}));
+    consent(&a);
+    let text = consent_text(&a);
+    assert!(text.contains("WATANE_VAULT_"), "{text}");
+    assert_eq!(
+        a.eval("consent", "[...document.querySelectorAll('section label')].find(l => l.textContent.includes('WATANE_VAULT_')).querySelector('input').checked"),
+        json!(false),
+    );
+    a.eval("consent", "[...document.querySelectorAll('section label')].find(l => l.textContent.includes('WATANE_VAULT_')).querySelector('input').click(); null");
+    approve(&a);
+    assert!(finish(&a).get("error").is_none());
+    let env_grant = |app: &App| {
+        module(app, "shelf")["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["kind"] == "env" && g["key"] == "env WATANE_VAULT_")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(env_grant(&a)["granted"], true);
+
+    begin(&a, "configuration_save", json!({}));
+    consent(&a);
+    let text = consent_text(&a);
+    assert!(text.contains("WATANE_VAULT_"), "{text}");
+    assert!(text.contains("Allowed:"), "{text}");
+    approve(&a);
+    let saved = finish(&a);
+    let file = PathBuf::from(saved["ok"]["path"].as_str().unwrap());
+    let bytes = std::fs::read(&file).unwrap();
+    let backup_file = a_home.path().join("alice.backup");
+    backup(&a, &backup_file);
+    assert!(a.quit().success());
+    let verified = dist(a_home.path()).verify_configuration(&bytes).unwrap();
+    assert_eq!(verified.body.entries.len(), 1);
+    assert!(
+        verified.body.entries[0]
+            .approved
+            .iter()
+            .any(|grant| { matches!(grant, Grant::Env { prefix } if prefix == "WATANE_VAULT_") })
+    );
+
+    let b_home = tempfile::tempdir().unwrap();
+    let b = start(b_home.path());
+    restore(&b, &backup_file);
+    import(&b, &file);
+    let imported = finish(&b);
+    assert!(imported.get("error").is_none(), "{imported}");
+    assert_eq!(consent_gets(&b), 0);
+    assert_eq!(env_grant(&b)["granted"], true);
+    assert!(b.quit().success());
 }
 
 #[test]
