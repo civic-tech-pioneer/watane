@@ -107,8 +107,13 @@ fn parse_step(value: Value) -> Result<Step, String> {
         if restart != Value::Bool(true) || !step.is_empty() {
             return Err("restart must be true and the only field in its step".into());
         }
-        return Ok(Step { target: Target::Restart, args: json!({}), expect: Expect::Success,
-            emits: None, manages: None });
+        return Ok(Step {
+            target: Target::Restart,
+            args: json!({}),
+            expect: Expect::Success,
+            emits: None,
+            manages: None,
+        });
     }
     let call = step.remove("call");
     let deliver = step.remove("deliver");
@@ -495,9 +500,14 @@ pub fn contract_tests(
                     &contract.steps,
                     slug.as_str(),
                     &mut |target, args| match target {
-                        Target::Call(name) => harness.as_ref().expect("harness open").call(name, args),
-                        Target::Deliver(name) => {
-                            harness.as_ref().expect("harness open").deliver(name, args).map_err(|mut error| {
+                        Target::Call(name) => {
+                            harness.as_ref().expect("harness open").call(name, args)
+                        }
+                        Target::Deliver(name) => harness
+                            .as_ref()
+                            .expect("harness open")
+                            .deliver(name, args)
+                            .map_err(|mut error| {
                                 if matches!(error.code, watane_host::CallCode::NoFunction) {
                                     let names = subscription_names(dir, slug.as_str());
                                     error.message = format!(
@@ -511,15 +521,21 @@ pub fn contract_tests(
                                     );
                                 }
                                 error
-                            })
-                        }
+                            }),
                         Target::Restart => {
                             let previous = harness.take().expect("harness open");
-                            harness = Some(previous.restart().map_err(|error| watane_host::CallError {
-                                code: watane_host::CallCode::Internal,
-                                message: error.to_string(),
+                            harness = Some(previous.restart().map_err(|error| {
+                                watane_host::CallError {
+                                    code: watane_host::CallCode::Internal,
+                                    message: error.to_string(),
+                                }
                             })?);
-                            Ok(watane_host::Outcome { value: Value::Null, events: vec![], manages: vec![], requests: vec![] })
+                            Ok(watane_host::Outcome {
+                                value: Value::Null,
+                                events: vec![],
+                                manages: vec![],
+                                requests: vec![],
+                            })
                         }
                     },
                 );
