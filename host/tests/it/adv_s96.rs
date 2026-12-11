@@ -615,7 +615,10 @@ fn ac1_disable_of_running_hand_off_rolls_back_before_apply() {
             json!({"s": stream, "ms": 1000}),
         )
     });
-    std::thread::sleep(Duration::from_millis(400));
+    // The old fixed sleep could disable before this hand-off was queued (#564).
+    wait("queued hand-off", Duration::from_secs(10), || {
+        env.host.test_pending_hand_off(s.id())
+    });
     env.host.disable(&local("advo-front")).unwrap();
     first.join().unwrap().unwrap_err();
     // The disabled call rolls back its queued hand-off; the original stream stays live.

@@ -1426,6 +1426,21 @@ impl Host {
     pub fn test_stream_deferred_and_full(&self, id: &str) -> bool {
         self.hub.test_deferred_and_full(id)
     }
+    /// Whether a live call has queued this stream's hand-off, before it applies.
+    pub fn test_pending_hand_off(&self, id: &str) -> bool {
+        let chains = self
+            .chains
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        chains.iter().filter_map(std::sync::Weak::upgrade).any(|chain| {
+            chain
+                .log
+                .lock()
+                .expect("lock poisoned: another thread panicked while holding it")
+                .iter()
+                .any(|effect| matches!(effect, agent::Effect::HandOff { id: queued, .. } if queued == id))
+        })
+    }
     pub fn set_test_clock(&self, clock: TestClock) {
         self.hub.set_clock(&clock);
     }
