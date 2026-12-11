@@ -397,6 +397,9 @@ pub(crate) struct SessionBridge {
     events_rx: Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>,
     ended: Mutex<Option<tokio::sync::oneshot::Sender<Result<(), End>>>>,
     ended_rx: Mutex<Option<tokio::sync::oneshot::Receiver<Result<(), End>>>>,
+    direct_tx: std::sync::mpsc::SyncSender<Vec<u8>>,
+    direct_rx: Mutex<Option<std::sync::mpsc::Receiver<Vec<u8>>>>,
+    outcome: Mutex<Option<Value>>,
 }
 impl SessionBridge {
     pub(crate) fn new(
@@ -413,6 +416,7 @@ impl SessionBridge {
         let (session, session_rx) = tokio::sync::oneshot::channel();
         let (events, events_rx) = tokio::sync::mpsc::channel(1);
         let (ended, ended_rx) = tokio::sync::oneshot::channel();
+        let (direct_tx, direct_rx) = std::sync::mpsc::sync_channel(1);
         (
             Arc::new(Self {
                 rep,
@@ -427,10 +431,28 @@ impl SessionBridge {
                 events_rx: Mutex::new(Some(events_rx)),
                 ended: Mutex::new(Some(ended)),
                 ended_rx: Mutex::new(Some(ended_rx)),
+                direct_tx,
+                direct_rx: Mutex::new(Some(direct_rx)),
+                outcome: Mutex::new(None),
             }),
             progress_rx,
             session_rx,
         )
+    }
+    pub(crate) fn push(&self, bytes: &[u8]) -> Result<(), super::streams::StreamError> {
+        use super::streams::{StreamError, MAX_ITEM};
+        if bytes.len() > MAX_ITEM { return Err(StreamError::TooLarge); }
+        if self.outcome.lock().expect("v2 outcome lock").is_some() {
+            return Err(StreamError::UnknownStream);
+        }
+        match self.direct_tx.try_send(bytes.to_vec()) {
+            Ok(()) => Ok(()),
+            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(StreamError::Full),
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(StreamError::UnknownStream),
+        }
+    }
+    pub(crate) fn finish(&self, value: Value) {
+        self.outcome.lock().expect("v2 outcome lock").get_or_insert(value);
     }
     #[expect(
         clippy::type_complexity,
@@ -457,16 +479,27 @@ impl SessionBridge {
             let _ = sender.send(Ok(self.rep));
         }
     }
-    /// The hub opens before this driver starts. One item in each channel is
-    /// enough to preserve backpressure through the hub to the Claude process.
+    /// Bounded direct delivery; the legacy hub carries no 0.2.0 event items.
     pub(crate) fn drive(self: Arc<Self>, host: Arc<Host>) {
         let id = self.id.clone();
+        let Some(rx) = self.direct_rx.lock().expect("v2 direct receiver").take() else { return };
         let _ = std::thread::Builder::new()
             .name("watane-session-v2".into())
             .spawn(move || {
                 let mut ready = false;
                 let mut reported = HashSet::new();
-                while let Some(next) = host.hub.next_v2(&id) {
+                loop {
+                    let next = match rx.recv_timeout(std::time::Duration::from_millis(10)) {
+                        Ok(bytes) => Ok(bytes),
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                            let outcome = self.outcome.lock().expect("v2 outcome lock").clone();
+                            if let Some(outcome) = outcome { Err(outcome) }
+                            else if host.hub.info(&id).is_none() { Err(serde_json::json!("gone")) }
+                            else { continue }
+                        }
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) =>
+                            Err(self.outcome.lock().expect("v2 outcome lock").clone().unwrap_or_else(|| serde_json::json!("gone"))),
+                    };
                     match next {
                         Ok(bytes) => {
                             let pending =

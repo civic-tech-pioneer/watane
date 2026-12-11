@@ -293,7 +293,7 @@ pub(crate) async fn send_account_preview(
 
 #[cfg(feature = "test-net")]
 async fn send_test(
-    request: Request<WasiBody>,
+    mut request: Request<WasiBody>,
     net: super::https_stream::TestNet,
 ) -> Result<
     (
@@ -342,6 +342,10 @@ async fn send_test(
             .await
             .map_err(Error::Hyper)?;
     let driver = tokio::spawn(async move { connection.await.map_err(Error::Hyper) });
+    // The test route is an origin server, not an HTTP proxy. Hyper's low-level
+    // connection API otherwise writes an absolute-form target from this URI.
+    let target = request.uri().path_and_query().map_or("/", |part| part.as_str());
+    *request.uri_mut() = target.parse().map_err(|_| Error::HttpRequestDenied)?;
     let response = sender.send_request(request).await.map_err(Error::Hyper)?;
     Ok((
         response.map(|body| body.map_err(Error::Hyper).boxed_unsync()),

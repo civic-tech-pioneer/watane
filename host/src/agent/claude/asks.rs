@@ -108,7 +108,8 @@ impl Session {
     fn flush(&self, hub: &Hub, asks: &mut Asks) -> Result<(), StreamError> {
         while let Some((id, body)) = asks.pending.front() {
             let kept = asks.kept.get(id).copied().unwrap_or(0);
-            hub.host_close_keeping(&self.id, body, kept)?;
+            if let Some(bridge) = &self.bridge { bridge.push(body)?; }
+            else { hub.host_close_keeping(&self.id, body, kept)?; }
             asks.kept.remove(id);
             asks.pending.pop_front();
         }
@@ -130,6 +131,11 @@ impl Session {
     /// Pushes one item of the run's stream, behind the closes that wait. Never waits: `Full`
     /// is for the caller to retry.
     pub(crate) fn push(&self, hub: &Hub, body: &[u8]) -> Result<(), StreamError> {
+        if let Some(bridge) = &self.bridge {
+            let mut asks = self.asks();
+            self.flush(hub, &mut asks)?;
+            return bridge.push(body);
+        }
         // The chains gate comes before the asks lock, as at an apply (19.2, Commit).
         hub.with_pending(&self.id, |pending| {
             let mut asks = self.asks();
@@ -148,6 +154,9 @@ impl Session {
         fields: &Fields,
         ttl: Duration,
     ) -> Result<(), StreamError> {
+        if self.bridge.is_some() {
+            return self.open_request_in(hub, request_id, hook, fields, ttl, (0, 0));
+        }
         // The chains gate comes before the asks lock, as at an apply (19.2, Commit).
         hub.with_pending(&self.id, |pending| {
             self.open_request_in(hub, request_id, hook, fields, ttl, pending)
@@ -185,12 +194,9 @@ impl Session {
             .unwrap_or_default()
             .into_boxed_slice();
         let kept = request_id.len() + fields.tool.len() + input.len();
-        hub.host_open_keeping_in(
-            &self.id,
-            &control::request_item(hook, &id, fields, path.as_deref(), expires_at),
-            kept,
-            pending,
-        )?;
+        let body = control::request_item(hook, &id, fields, path.as_deref(), expires_at);
+        if let Some(bridge) = &self.bridge { bridge.push(&body)?; }
+        else { hub.host_open_keeping_in(&self.id, &body, kept, pending)?; }
         asks.kept.insert(id.clone(), kept);
         asks.next += 1;
         asks.open.push(Open {

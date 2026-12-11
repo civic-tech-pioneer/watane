@@ -298,6 +298,7 @@ fn ac2_v2_account_request_uses_fake_tls_and_host_token() {
     assert_eq!(response, json!(r#"{"status":200,"body":"ok"}"#));
     let seen = server.requests();
     assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].target, "/v1/responses");
     assert_eq!(seen[0].header("authorization"), ["Bearer tok-1"]);
     assert_eq!(seen[0].body, b"hi");
     assert_eq!(rig.app.asked.lock().unwrap().len(), 1);
