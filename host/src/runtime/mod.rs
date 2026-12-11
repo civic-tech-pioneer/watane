@@ -442,6 +442,15 @@ fn check_refusal_shapes(engine: &Engine, component: &Component) -> Result<(), St
     }
     Ok(())
 }
+fn async_import(name: &str) -> bool {
+    (name.starts_with("wasi:") && name.ends_with("@0.3.0"))
+        || (name.starts_with("wasi:http/")
+            && name
+                .rsplit_once('@')
+                .is_some_and(|(_, version)| version.starts_with("0.3.")))
+        || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
+}
+
 pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>, HostError> {
     let invalid = |reason: String| HostError::InvalidMod {
         input: m.dir().display().to_string(),
@@ -654,10 +663,8 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         .iter()
         .map(ToString::to_string)
         .collect();
-    let async_model = ty.imports(engine).any(|(name, _)| {
-        name.starts_with("wasi:") && name.ends_with("@0.3.0")
-            || name.starts_with("watane:host/") && name.ends_with("@0.2.0")
-    }) || functions.values().any(|f| f.ty.async_());
+    let async_model = ty.imports(engine).any(|(name, _)| async_import(name))
+        || functions.values().any(|f| f.ty.async_());
     if async_model && !m.world().events.is_empty() {
         return Err(invalid(
             "0.2.0 async mod-owned event or collect outlets have no refusal result".into(),
@@ -902,6 +909,36 @@ impl Compiled {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn s449_async_model_matches_wasi_http_patch_versions() {
+        assert!(super::async_import("wasi:http/client@0.3.0"));
+        assert!(super::async_import("wasi:http/types@0.3.1"));
+        assert!(super::async_import("wasi:cli/stdout@0.3.0"));
+        assert!(super::async_import("watane:host/accounts@0.2.0"));
+        assert!(!super::async_import("wasi:http/types@0.2.7"));
+        assert!(!super::async_import("wasi:http/types@0.4.0"));
+    }
+
+    #[test]
+    fn s449_async_linker_does_not_link_legacy_agent_import() {
+        let engine = super::engine().unwrap();
+        let component = wasmtime::component::Component::new(
+            &engine,
+            r#"(component
+                (import "watane:host/claude-session@0.1.0"
+                    (instance (export "say" (func (param "id" string) (param "text" string)))))
+            )"#,
+        )
+        .unwrap();
+        let fixture =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/counter");
+        let m = watane_pkg::Mod::read(&fixture).unwrap();
+        let sync = super::linker::linker(&engine, &component, &m, false).unwrap();
+        let _pre = sync.instantiate_pre(&component).unwrap();
+        let async_linker = super::linker::linker(&engine, &component, &m, true).unwrap();
+        assert!(async_linker.instantiate_pre(&component).is_err());
+    }
+
     #[test]
     fn s448_r1_link_refuses_wrapped_sessions_and_session_parameters() {
         let engine = super::engine().unwrap();

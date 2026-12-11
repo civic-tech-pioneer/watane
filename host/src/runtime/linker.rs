@@ -383,10 +383,7 @@ pub(super) fn linker(
     // WIT `use refusal.{code}` materializes a type-only component import.
     // It has no host-callable functions, but the linker still needs its name.
     linker.instance("watane:host/refusal@0.2.0")?;
-    let v2 = ty.imports(engine).any(|(name, _)| {
-        (name.starts_with("wasi:") && name.ends_with("@0.3.0"))
-            || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
-    });
+    let v2 = async_model;
     for env_import in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
         if let Some(import) = ty.get_import(engine, env_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
@@ -489,7 +486,9 @@ pub(super) fn linker(
             }
         }
     }
-    link_agent(&mut linker, engine, component)?;
+    if !async_model {
+        link_agent(&mut linker, engine, component)?;
+    }
     link_agent_v2(&mut linker, engine, component)?;
     for followed_read_import in [
         "watane:host/followed-read@0.1.0",
