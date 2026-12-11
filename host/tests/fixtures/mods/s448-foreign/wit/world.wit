@@ -1,0 +1,9 @@
+package mods:s448-foreign@0.1.0;
+interface api {
+  try-forward: async func(launch: string) -> string;
+}
+world s448-foreign {
+  import mods:s448-client/api@0.1.0;
+  import watane:host/claude-session@0.2.0;
+  export api;
+}

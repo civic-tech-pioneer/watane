@@ -31,6 +31,7 @@ pub(crate) struct Chain {
     /// The requests and stream effects of the chain in call order (19.6). An invoke that fails
     /// cuts the log back to where it was when the invoke began.
     pub(crate) log: Mutex<Vec<Effect>>,
+    immediate: Mutex<Vec<Immediate>>,
     log_bytes: AtomicUsize,
     log_overflow: AtomicBool,
     /// The live `/events` connection that a page call named (8.2).
@@ -48,11 +49,92 @@ pub(crate) struct Chain {
     /// Why the host did not start that tool.
     denied: Mutex<Option<Denied>>,
 }
+#[derive(Clone, Debug)]
+pub(crate) enum Immediate {
+    Session { rep: u32, id: String },
+    Toolset { rep: u32, id: String },
+    Access { id: String },
+}
+impl Chain {
+    pub(crate) fn immediate(&self, effect: Immediate) {
+        self.immediate
+            .lock()
+            .expect("immediate effects lock")
+            .push(effect);
+    }
+    fn rollback_immediate(&self, from: usize) {
+        let removed = self
+            .immediate
+            .lock()
+            .expect("immediate effects lock")
+            .split_off(from);
+        for effect in removed {
+            match effect {
+                Immediate::Session { rep, id } => {
+                    self.host.v2_sessions.remove(rep);
+                    self.host.hub.finish(&id, serde_json::json!("gone"));
+                }
+                Immediate::Toolset { rep, id } => {
+                    self.host.v2_toolsets.remove(rep);
+                    self.host.close_handle(&id);
+                }
+                Immediate::Access { id } => self.host.hub.finish(&id, serde_json::json!("gone")),
+            }
+        }
+    }
+}
 pub(crate) struct LogGuard<'a> {
     chain: &'a Chain,
     entries: MutexGuard<'a, Vec<Effect>>,
 }
 impl LogGuard<'_> {
+    pub(crate) fn take_start_now(&mut self, id: &str, claude: bool) -> Option<Effect> {
+        let at = self.entries.iter().rposition(|effect| match effect {
+            Effect::ClaudeStart {
+                id: started,
+                v2: true,
+                ..
+            } if claude => started == id,
+            Effect::AgentOpen { id: opened, .. } if !claude => opened == id,
+            _ => false,
+        })?;
+        let effect = self.entries.remove(at);
+        self.chain.log_bytes.store(
+            self.entries
+                .iter()
+                .map(|e| format!("{e:?}").len().max(std::mem::size_of::<Effect>()))
+                .sum(),
+            Ordering::Relaxed,
+        );
+        Some(effect)
+    }
+    pub(crate) fn take_access_now(&mut self, id: &str) -> Option<Effect> {
+        let at = self.entries.iter().rposition(|effect| {
+            matches!(effect, Effect::AccessStart { id: opened, v2: true, .. } if opened == id)
+        })?;
+        Some(self.entries.remove(at))
+    }
+    pub(crate) fn take_write_now(&mut self, id: &str) -> Option<Effect> {
+        let at = self.entries.iter().rposition(
+            |effect| matches!(effect, Effect::ClaudeWrite { id: written, .. } if written == id),
+        )?;
+        Some(self.entries.remove(at))
+    }
+    pub(crate) fn bind_v2_session(
+        &mut self,
+        id: &str,
+        bridge: Arc<crate::agent::v2::SessionBridge>,
+    ) -> bool {
+        let found = self.entries.iter_mut().rev().find(|effect| {
+            matches!(effect, Effect::ClaudeStart { id: started, v2: true, .. } if started == id)
+        });
+        if let Some(Effect::ClaudeStart { bridge: slot, .. }) = found {
+            *slot = Some(bridge);
+            true
+        } else {
+            false
+        }
+    }
     pub(crate) fn push(&mut self, effect: Effect) {
         // Debug form includes the owned strings, payloads and shared launch/request data.
         // Charge at least the inline enum size as well as that representation.
@@ -677,6 +759,9 @@ fn register(host: &Host, chain: &Arc<Chain>) {
 /// chain succeeded; else they are given back (a harness) or dropped. Either way the chain's
 /// reservation ends.
 fn take_and_apply(host: &Host, chain: &Chain, apply: bool) -> Vec<Effect> {
+    if !apply {
+        chain.rollback_immediate(0);
+    }
     let log = {
         let _gate = host
             .chains
@@ -724,6 +809,7 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
         log: Mutex::new(effects),
+        immediate: Mutex::new(Vec::new()),
         log_bytes: AtomicUsize::new(0),
         log_overflow: AtomicBool::new(false),
         connection: None,
@@ -807,6 +893,7 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
         log: Mutex::new(Vec::new()),
+        immediate: Mutex::new(Vec::new()),
         log_bytes: AtomicUsize::new(0),
         log_overflow: AtomicBool::new(false),
         connection,
@@ -1230,6 +1317,12 @@ impl Invocation {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
+        let immediate_mark = self
+            .chain
+            .immediate
+            .lock()
+            .expect("immediate effects lock")
+            .len();
         if call_cancel.as_ref().is_some_and(|cancel| cancel.load()) {
             return Err(CallError::new(
                 CallCode::Cancelled,
@@ -1238,6 +1331,7 @@ impl Invocation {
         }
         let result = self.invoke_inner(caller, name, args, subscription, internal, call_cancel);
         if result.is_err() {
+            self.chain.rollback_immediate(immediate_mark);
             let mut log = self
                 .chain
                 .log
@@ -1397,6 +1491,19 @@ impl Invocation {
             return Err(CallError::new(
                 CallCode::NoFunction,
                 "linked 0.2.0 provider function is not async",
+            ));
+        }
+        // An own export may return a host resource to a linked mod. The page
+        // protocol cannot hold that resource, so do not run it from a page.
+        if self.depth == 0
+            && !internal
+            && matches!(caller, Who::Caller(Caller::Page))
+            && (!function.ty.params().all(|(_, ty)| json::callable(&ty))
+                || !function.ty.results().all(|ty| json::page_result(&ty)))
+        {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "function shape is unavailable to a page",
             ));
         }
         if self.depth == 0
@@ -1968,6 +2075,7 @@ fn process(delivery: &Delivery) {
                 ready: AtomicBool::new(false),
                 job: Arc::clone(job),
                 log: Mutex::new(Vec::new()),
+                immediate: Mutex::new(Vec::new()),
                 log_bytes: AtomicUsize::new(0),
                 log_overflow: AtomicBool::new(false),
                 connection: None,
@@ -2649,6 +2757,7 @@ mod tests {
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
                 log: Mutex::new(Vec::new()),
+                immediate: Mutex::new(Vec::new()),
                 log_bytes: AtomicUsize::new(0),
                 log_overflow: AtomicBool::new(false),
                 connection: None,
@@ -2689,6 +2798,7 @@ mod tests {
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
                 log: Mutex::new(Vec::new()),
+                immediate: Mutex::new(Vec::new()),
                 log_bytes: AtomicUsize::new(0),
                 log_overflow: AtomicBool::new(false),
                 connection: None,

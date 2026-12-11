@@ -4,6 +4,7 @@
 use serde::de::{IgnoredAny, MapAccess, Visitor};
 use serde_json::{Value, json};
 use std::collections::HashSet;
+use unicode_normalization::UnicodeNormalization;
 
 /// The top-level `type` of a watane item: a `claude` line that says one is wrapped (Q36).
 const HOST_ITEM_TYPES: [&str; 8] = [
@@ -313,7 +314,9 @@ fn skipped(c: char) -> bool {
 }
 /// A text that `claude` would read as a slash command (S64).
 pub(crate) fn is_slash_command(text: &str) -> bool {
-    text.chars().find(|c| !skipped(*c)) == Some('/')
+    text.chars()
+        .find(|c| !skipped(*c))
+        .is_some_and(|c| c.to_string().nfkc().next() == Some('/'))
 }
 
 #[cfg(test)]
@@ -421,10 +424,12 @@ mod tests {
             "\u{200b}/x",
             "\t\n/x",
             "\u{00a0}\u{2028}/x",
+            "／x",
+            "\u{200b}／x",
         ] {
             assert!(is_slash_command(text), "{text:?}");
         }
-        for text in ["hello", "a /x", "", "  ", "x/"] {
+        for text in ["hello", "a /x", "", "  ", "x/", "∕x", "⁄x"] {
             assert!(!is_slash_command(text), "{text:?}");
         }
     }

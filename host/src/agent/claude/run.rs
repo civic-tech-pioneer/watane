@@ -918,7 +918,10 @@ impl Job {
                 request,
             ) {
                 Asked::Granted => host
-                    .store_consent(origin, self.session.origin_gen, consent, None)
+                    .store_consent_while(origin, self.session.origin_gen, consent, None, || {
+                        let guard = self.session.running();
+                        (!guard.stopped).then_some(guard)
+                    })
                     .map_err(|()| json!("gone"))?,
                 Asked::Refused => return Err(refused()),
                 Asked::Stopped => return Err(json!("gone")),

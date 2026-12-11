@@ -135,6 +135,7 @@ struct SignatureShape {
     toolset: bool,
     guest_resource: bool,
     host_resource: bool,
+    overdeep: bool,
 }
 
 fn host_type(resolve: &Resolve, id: TypeId) -> bool {
@@ -182,6 +183,48 @@ fn top_level_pipe(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     }
 }
 
+fn owned_link_session(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    let def = &resolve.types[id];
+    match &def.kind {
+        TypeDefKind::Type(inner) => owned_link_session(resolve, *inner, depth + 1),
+        TypeDefKind::Handle(Handle::Own(target)) => {
+            owned_link_session(resolve, Type::Id(*target), depth + 1)
+        }
+        TypeDefKind::Resource => {
+            def.name.as_deref() == Some("session")
+                && matches!(def.owner, TypeOwner::Interface(interface)
+                    if resolve.id_of(interface).as_deref()
+                        == Some("watane:host/claude-session@0.2.0"))
+        }
+        _ => false,
+    }
+}
+
+fn linked_session_result(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => linked_session_result(resolve, *inner, depth + 1),
+        TypeDefKind::Result(result) => {
+            result
+                .ok
+                .is_some_and(|ok| owned_link_session(resolve, ok, 0))
+                && result.err.is_none_or(|err| {
+                    let mut shape = SignatureShape::default();
+                    scan_signature(resolve, err, &mut shape, &mut Vec::new());
+                    !shape.host_resource && !shape.overdeep
+                })
+        }
+        _ => false,
+    }
+}
+
 fn scan_signature(
     resolve: &Resolve,
     ty: Type,
@@ -189,7 +232,11 @@ fn scan_signature(
     stack: &mut Vec<TypeId>,
 ) {
     let Type::Id(id) = ty else { return };
-    if stack.len() > 64 || stack.contains(&id) {
+    if stack.len() >= 64 {
+        shape.overdeep = true;
+        return;
+    }
+    if stack.contains(&id) {
         return;
     }
     stack.push(id);
@@ -260,7 +307,6 @@ fn validate_mod_interface(
     id: wit_parser::InterfaceId,
     rule: Rule,
     sync_only: bool,
-    page_result: bool,
     nested_result: bool,
     violations: &mut Vec<Violation>,
 ) {
@@ -277,6 +323,15 @@ fn validate_mod_interface(
         }
         if let Some(resource) = function.kind.resource() {
             scan_signature(resolve, Type::Id(resource), &mut shape, &mut Vec::new());
+        }
+        if shape.overdeep {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: type aliases exceed the 64-level signature scan limit"),
+            );
+            continue;
         }
         if nested_result
             && function.params.iter().any(|param| {
@@ -336,18 +391,22 @@ fn validate_mod_interface(
                 "wit/world.wit",
                 format!("{label}: a mod-defined resource never crosses a link"),
             );
-        } else if page_result
-            && function.result.is_some_and(|ty| {
-                let mut result = SignatureShape::default();
-                scan_signature(resolve, ty, &mut result, &mut Vec::new());
-                result.host_resource
-            })
+        } else if shape.host_resource
+            && (function.params.iter().any(|param| {
+                let mut param_shape = SignatureShape::default();
+                scan_signature(resolve, param.ty, &mut param_shape, &mut Vec::new());
+                param_shape.host_resource
+            }) || !function
+                .result
+                .is_some_and(|result| linked_session_result(resolve, result, 0)))
         {
             violation(
                 violations,
                 rule,
                 "wit/world.wit",
-                format!("{label}: a page-callable result holds no host resource"),
+                format!(
+                    "{label}: host resource may cross a link only as a provider result<session,E>"
+                ),
             );
         } else if shape.bad_pipe_payload {
             violation(
@@ -705,7 +764,6 @@ pub(crate) fn read(
                     *id,
                     if import { Rule::Import } else { Rule::Export },
                     sync_only,
-                    !import && pkg == slug.as_str(),
                     import && pkg != slug.as_str(),
                     violations,
                 );
@@ -781,7 +839,9 @@ pub(crate) fn read(
                             identity_sign = Some(text.clone());
                             true
                         }
-                        "watane:host/agent-access@0.1.0" => slug.as_str() == "agent",
+                        "watane:host/agent-access@0.1.0" | "watane:host/agent-access@0.2.0" => {
+                            slug.as_str() == "agent"
+                        }
                         "watane:host/caller@0.1.0"
                         | "watane:host/claude-code@0.1.0"
                         | "watane:host/claude-code-shell@0.1.0"
@@ -796,6 +856,11 @@ pub(crate) fn read(
                         | "watane:host/timers@0.1.0"
                         | "watane:host/host-info@0.1.0" => true,
                         "watane:host/caller@0.2.0"
+                        | "watane:host/claude-types@0.2.0"
+                        | "watane:host/claude-code@0.2.0"
+                        | "watane:host/claude-code-shell@0.2.0"
+                        | "watane:host/claude-session@0.2.0"
+                        | "watane:host/agent-tools@0.2.0"
                         | "watane:host/followed-keys@0.2.0"
                         | "watane:host/followed-read@0.2.0"
                         | "watane:host/env@0.2.0"

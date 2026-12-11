@@ -343,6 +343,31 @@ impl Home {
             .collect()
     }
 }
+
+#[test]
+fn s448_borrowed_authority_refuses_v2_toolset_open() {
+    let home = Home::new();
+    let plan = home
+        .host
+        .plan(vec![watane_host::Source::Folder(fixture("s448-toolbox"))])
+        .unwrap();
+    home.rt
+        .block_on(home.host.install(plan, watane_host::Requester::App))
+        .unwrap();
+    home.host
+        .set_toolset(
+            &ToolsetName::parse("v").unwrap(),
+            vec!["s448-toolbox:api".into()],
+        )
+        .unwrap();
+    let handle = home.granted(&["v"], 0);
+    let stream = home
+        .call_tool(&handle, "k", "s448-toolbox_api_probe", "{}")
+        .unwrap();
+    let items = home.wait_items(&stream, 1);
+    assert!(items[0].contains("\"code\":\"not_granted\""), "{items:?}");
+    assert_eq!(home.consents_of("s448-toolbox"), json!([]));
+}
 /// A `result<T, string>` of a fixture, as `Ok(T)` or `Err(text)`.
 fn result<T: serde::de::DeserializeOwned>(v: Value) -> Result<T, String> {
     match (v.get("ok"), v.get("err")) {

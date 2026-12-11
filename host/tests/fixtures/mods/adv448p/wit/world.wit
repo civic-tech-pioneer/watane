@@ -1,0 +1,21 @@
+package mods:adv448p@0.1.0;
+interface api {
+  use watane:host/claude-session@0.2.0.{session};
+  record wrapped { value: session }
+  bump: async func() -> u32;
+  begin: async func(launch: string) -> result<session, string>;
+  opt: async func(launch: string) -> option<session>;
+  lst: async func(launch: string) -> list<session>;
+  record-case: async func() -> wrapped;
+  tuple-case: async func() -> tuple<session, string>;
+  err-case: async func() -> result<string, session>;
+  take: async func(s: session) -> u32;
+  peek: async func(s: borrow<session>) -> u32;
+  drop-future: async func(launch: string) -> string;
+  drop-session: async func(launch: string) -> string;
+}
+world adv448p {
+  import watane:host/claude-code@0.2.0;
+  import watane:host/claude-session@0.2.0;
+  export api;
+}

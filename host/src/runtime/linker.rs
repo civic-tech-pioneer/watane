@@ -25,6 +25,14 @@ pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/host-info@0.1.0",
     "watane:host/agent-access@0.1.0",
 ];
+pub(super) const AGENT_IMPORTS_V2: [&str; 6] = [
+    "watane:host/claude-types@0.2.0",
+    "watane:host/claude-session@0.2.0",
+    "watane:host/claude-code@0.2.0",
+    "watane:host/claude-code-shell@0.2.0",
+    "watane:host/agent-tools@0.2.0",
+    "watane:host/agent-access@0.2.0",
+];
 const FOLLOWED_READ_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 async fn answer_or_park<T: Send>(
     answer: Result<T, CallError>,
@@ -57,6 +65,7 @@ fn refusal_case(code: crate::CallCode) -> &'static str {
         CallCode::Limit(Limit::StateSize) => "limit-state-size",
         CallCode::Limit(Limit::StateQuota) => "limit-state-quota",
         CallCode::Limit(Limit::CallBuffer) => "limit-call-buffer",
+        CallCode::Limit(Limit::ToolCalls) => "limit-tool-calls",
     }
 }
 fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime::Result<Val> {
@@ -92,6 +101,24 @@ fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime
         }
     };
     super::json::decode(ty, &value, "$").map_err(wasmtime::Error::from)
+}
+/// A concurrent import has no `link_host_fn` wrapper. Refuse an inactive task
+/// through its WIT error instead of returning a Wasmtime host trap.
+fn refuse_inactive_concurrent(
+    frame: &mut super::CallFrame,
+    ty: &ComponentFunc,
+    results: &mut [Val],
+) -> wasmtime::Result<bool> {
+    let Err(cause) = frame.ensure_active() else {
+        return Ok(false);
+    };
+    let refusal = Arc::clone(&frame.refusal);
+    super::call::abort_refused_frame(frame);
+    refusal.reject(cause.clone());
+    for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+        *slot = refused_result(&result_ty, &cause)?;
+    }
+    Ok(true)
 }
 fn decode_host_value(
     ty: &wasmtime::component::Type,
@@ -137,10 +164,18 @@ fn link_host_fn(
     + 'static,
 ) -> wasmtime::Result<()> {
     if v2 {
+        // A lifted resource borrow must be consumed before a cancellation
+        // refusal. These two methods perform their fence check in `run`, just
+        // after converting the borrow and before doing anything with its rep.
+        let borrowed_method = matches!(name, "[method]session.events" | "[method]toolset.describe");
         interface.func_new_async(name, move |mut cx, ty, values, results| {
             let refusal = Arc::clone(&cx.data_mut().frame().refusal);
             let result_types: Vec<_> = ty.results().collect();
-            let active = cx.data().frame().ensure_active();
+            let active = if borrowed_method {
+                Ok(())
+            } else {
+                cx.data().frame().ensure_active()
+            };
             let answer = match active {
                 Ok(()) => run(cx.as_context_mut(), ty, values, results),
                 Err(error) => Err(error.into()),
@@ -416,6 +451,7 @@ pub(super) fn linker(
         }
     }
     link_agent(&mut linker, engine, component)?;
+    link_agent_v2(&mut linker, engine, component)?;
     for followed_read_import in [
         "watane:host/followed-read@0.1.0",
         "watane:host/followed-read@0.2.0",
@@ -908,6 +944,79 @@ pub(super) fn linker(
                                                 ))
                                             })?
                                         }
+                                        wasmtime::component::Val::Result(Ok(Some(inner)))
+                                            if matches!(
+                                                &*inner,
+                                                wasmtime::component::Val::Resource(_)
+                                            ) =>
+                                        {
+                                            use wasmtime::component::{Resource, ResourceAny};
+                                            let rep = host
+                                                .async_instances
+                                                .take_session_rep_async(&identity, *inner)
+                                                .await?;
+                                            let bridge =
+                                                host.v2_sessions.get(rep).ok_or_else(|| {
+                                                    CallError::new(
+                                                        crate::CallCode::NotGranted,
+                                                        "session ended before hand-off",
+                                                    )
+                                                })?;
+                                            if bridge
+                                                .handed_off
+                                                .swap(true, std::sync::atomic::Ordering::AcqRel)
+                                                || bridge
+                                                    .events_taken
+                                                    .load(std::sync::atomic::Ordering::Acquire)
+                                                || bridge
+                                                    .owner
+                                                    .lock()
+                                                    .expect("session owner lock")
+                                                    .identity
+                                                    != identity
+                                            {
+                                                host.v2_sessions.remove(rep);
+                                                host.hub
+                                                    .finish(&bridge.id, serde_json::json!("gone"));
+                                                return Err(CallError::new(
+                                                    crate::CallCode::NotGranted,
+                                                    "session cannot be handed off",
+                                                )
+                                                .into());
+                                            }
+                                            let target = crate::agent::ModRef {
+                                                local: consumer_local.clone(),
+                                                identity: consumer_identity.clone(),
+                                            };
+                                            if !host.hub.hand_off_v2(&bridge.id, target.clone()) {
+                                                host.v2_sessions.remove(rep);
+                                                host.hub
+                                                    .finish(&bridge.id, serde_json::json!("gone"));
+                                                return Err(CallError::new(
+                                                    crate::CallCode::NotGranted,
+                                                    "session source cannot be handed off",
+                                                )
+                                                .into());
+                                            }
+                                            *bridge.owner.lock().expect("session owner lock") =
+                                                target;
+                                            accessor.with(|mut store| -> wasmtime::Result<_> {
+                                                let resource =
+                                                            ResourceAny::try_from_resource(
+                                                                Resource::<
+                                                                    crate::agent::v2::SessionMarker,
+                                                                >::new_own(
+                                                                    rep
+                                                                ),
+                                                                &mut store,
+                                                            )?;
+                                                Ok(wasmtime::component::Val::Result(Ok(Some(
+                                                    Box::new(wasmtime::component::Val::Resource(
+                                                        resource,
+                                                    )),
+                                                ))))
+                                            })?
+                                        }
                                         other => {
                                             // Hold the charge while passing this result to the
                                             // caller's lowering path. Sequential results must
@@ -1063,6 +1172,8 @@ enum StateRefusalCode {
     LimitStateQuota,
     #[component(name = "limit-call-buffer")]
     LimitCallBuffer,
+    #[component(name = "limit-tool-calls")]
+    LimitToolCalls,
 }
 impl From<crate::CallCode> for StateRefusalCode {
     fn from(code: crate::CallCode) -> Self {
@@ -1084,6 +1195,7 @@ impl From<crate::CallCode> for StateRefusalCode {
             CallCode::Limit(Limit::StateSize) => Self::LimitStateSize,
             CallCode::Limit(Limit::StateQuota) => Self::LimitStateQuota,
             CallCode::Limit(Limit::CallBuffer) => Self::LimitCallBuffer,
+            CallCode::Limit(Limit::ToolCalls) => Self::LimitToolCalls,
         }
     }
 }
@@ -1325,6 +1437,582 @@ fn link_agent(
     }
     Ok(())
 }
+
+/// The first 0.2.0 agent resource: a Claude session keeps its host-side state
+/// across the instance's calls, and its source is read as component handles.
+fn link_agent_v2(
+    linker: &mut Linker<Ctx>,
+    engine: &Engine,
+    component: &Component,
+) -> wasmtime::Result<()> {
+    use crate::agent::v2::{self, SessionMarker, ToolsetMarker};
+    use wasmtime::component::{FutureReader, ResourceType, StreamReader};
+
+    let ty = component.component_type();
+    for interface_name in AGENT_IMPORTS_V2 {
+        let Some(import) = ty.get_import(engine, interface_name) else {
+            continue;
+        };
+        let ComponentItem::ComponentInstance(instance) = import.ty else {
+            return Err(
+                HostError::Internal(format!("{interface_name} is not an interface")).into(),
+            );
+        };
+        let short = interface_name
+            .trim_start_matches("watane:host/")
+            .trim_end_matches("@0.2.0");
+        let mut interface = linker.instance(interface_name)?;
+        if matches!(
+            short,
+            "claude-session" | "claude-code" | "claude-code-shell"
+        ) && instance.get_export(engine, "session").is_some()
+        {
+            interface.resource(
+                "session",
+                ResourceType::host::<SessionMarker>(),
+                |ctx, rep| {
+                    let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                    if let Some(bridge) = host.v2_sessions.remove(rep) {
+                        host.hub.finish(&bridge.id, serde_json::json!("gone"));
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        if short == "agent-tools" && instance.get_export(engine, "toolset").is_some() {
+            interface.resource(
+                "toolset",
+                ResourceType::host::<ToolsetMarker>(),
+                |ctx, rep| {
+                    let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
+                    if let Some(bridge) = host.v2_toolsets.remove(rep) {
+                        host.close_handle(&bridge.id);
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        for (function, item) in instance.exports(engine) {
+            if !matches!(item.ty, ComponentItem::ComponentFunc(_)) {
+                continue;
+            }
+            match short {
+                "claude-code" | "claude-code-shell" if function == "start" => {
+                    let shell = short == "claude-code-shell";
+                    link_host_fn(
+                        &mut interface,
+                        function,
+                        true,
+                        move |mut ctx, ty, values, results| {
+                            let inv = ctx.data().frame().invocation.clone();
+                            let grant = if shell {
+                                watane_pkg::Grant::ClaudeCodeShell
+                            } else {
+                                watane_pkg::Grant::ClaudeCode
+                            };
+                            inv.granted(
+                                &grant,
+                                if shell {
+                                    "claude-code-shell"
+                                } else {
+                                    "claude-code"
+                                },
+                            )?;
+                            let kind = if shell {
+                                crate::agent::claude::launch::Kind::Shell
+                            } else {
+                                crate::agent::claude::launch::Kind::Code
+                            };
+                            let answer = crate::agent::claude::start_v2(&inv, kind, values)?;
+                            let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str)
+                            else {
+                                return write_json_result(&ty, results, &answer);
+                            };
+                            let id = id.to_owned();
+                            let rep = inv.chain.host.v2_sessions.next();
+                            let (bridge, progress_rx, session_rx) = v2::SessionBridge::new(
+                                rep,
+                                id.clone(),
+                                inv.me(),
+                                inv.origin.clone(),
+                            );
+                            crate::agent::claude::bind_v2(&inv, &id, bridge)?;
+                            let effect =
+                                inv.chain.log_guard().take_start_now(&id, true).ok_or_else(
+                                    || CallError::internal("the 0.2.0 Claude start was lost"),
+                                )?;
+                            inv.chain.host.apply_effects(vec![effect]);
+                            inv.chain.immediate(super::call::Immediate::Session {
+                                rep,
+                                id: id.clone(),
+                            });
+                            let progress = StreamReader::new(
+                                &mut ctx,
+                                v2::ProgressStream {
+                                    rx: progress_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    id: id.clone(),
+                                    session_rep: Some(rep),
+                                },
+                            )?
+                            .try_into_stream_any(&mut ctx)?;
+                            let session = FutureReader::new(
+                                &mut ctx,
+                                v2::SessionFuture {
+                                    rx: session_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    rep,
+                                    delivered: false,
+                                },
+                            )?
+                            .try_into_future_any(&mut ctx)?;
+                            results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                                ("progress".into(), Val::Stream(progress)),
+                                ("session".into(), Val::Future(session)),
+                            ])))));
+                            Ok(())
+                        },
+                    )?;
+                }
+                "claude-session" => {
+                    let function = function.to_owned();
+                    if function != "[method]session.events" {
+                        interface.func_new_concurrent(
+                            &function.clone(),
+                            move |accessor, ty, values, results| {
+                                let function = function.clone();
+                                Box::pin(async move {
+                                    accessor.with(|mut store| -> wasmtime::Result<()> {
+                                        let Some(Val::Resource(resource)) = values.first() else {
+                                            return Err(CallError::internal(
+                                                "session method lacks a resource",
+                                            )
+                                            .into());
+                                        };
+                                        let rep = resource
+                                            .try_into_resource::<SessionMarker>(&mut store)?
+                                            .rep();
+                                        // Consume the lifted borrow before a cancellation
+                                        // refusal. Leaving it in `values` traps Wasmtime when
+                                        // the cancelled guest task ends.
+                                        let frame = store.data_mut().frame_mut();
+                                        if refuse_inactive_concurrent(frame, &ty, results)? {
+                                            return Ok(());
+                                        }
+                                        let inv = frame.invocation.clone();
+                                        let bridge = match inv.chain.host.v2_sessions.get_owned(
+                                            rep,
+                                            &inv.me(),
+                                            &inv.origin,
+                                        ) {
+                                            Ok(bridge) => bridge,
+                                            Err(error) => {
+                                                return write_json_result(
+                                                    &ty,
+                                                    results,
+                                                    &serde_json::json!({"err":error}),
+                                                );
+                                            }
+                                        };
+                                        let method =
+                                            function.trim_start_matches("[method]session.");
+                                        let mut args = vec![Val::String(bridge.id.clone())];
+                                        args.extend_from_slice(&values[1..]);
+                                        let answer = crate::agent::claude::session_call(
+                                            &inv, method, &args,
+                                        )?;
+                                        if answer.get("ok").is_some()
+                                            && let Some(effect) =
+                                                inv.chain.log_guard().take_write_now(&bridge.id)
+                                        {
+                                            inv.chain.host.apply_effects(vec![effect]);
+                                        }
+                                        let answer = if answer.get("err")
+                                            == Some(&serde_json::json!("unknown-stream"))
+                                        {
+                                            serde_json::json!({"err":"not-yours"})
+                                        } else {
+                                            answer
+                                        };
+                                        write_json_result(&ty, results, &answer)
+                                    })
+                                })
+                            },
+                        )?;
+                        continue;
+                    }
+                    link_host_fn(
+                        &mut interface,
+                        &function.clone(),
+                        true,
+                        move |mut ctx, ty, values, results| {
+                            let inv = ctx.data().frame().invocation.clone();
+                            let Some(Val::Resource(resource)) = values.first() else {
+                                return Err(
+                                    CallError::internal("session method lacks a resource").into()
+                                );
+                            };
+                            let rep = resource.try_into_resource::<SessionMarker>(&mut ctx)?.rep();
+                            ctx.data().frame().ensure_active()?;
+                            let bridge = match inv.chain.host.v2_sessions.get_owned(
+                                rep,
+                                &inv.me(),
+                                &inv.origin,
+                            ) {
+                                Ok(bridge) => bridge,
+                                Err(error) => {
+                                    return write_json_result(
+                                        &ty,
+                                        results,
+                                        &serde_json::json!({"err":error}),
+                                    );
+                                }
+                            };
+                            if function == "[method]session.events" {
+                                let Some((events_rx, end_rx)) = bridge.take_events() else {
+                                    return write_json_result(
+                                        &ty,
+                                        results,
+                                        &serde_json::json!({"err":"not-yours"}),
+                                    );
+                                };
+                                let events =
+                                    StreamReader::new(&mut ctx, v2::ChannelStream(events_rx))?
+                                        .try_into_stream_any(&mut ctx)?;
+                                let end = FutureReader::new(&mut ctx, v2::EndFuture(end_rx))?
+                                    .try_into_future_any(&mut ctx)?;
+                                results[0] = Val::Result(Ok(Some(Box::new(Val::Tuple(vec![
+                                    Val::Stream(events),
+                                    Val::Future(end),
+                                ])))));
+                                return Ok(());
+                            }
+                            Err(CallError::internal("unknown session method").into())
+                        },
+                    )?;
+                }
+                "agent-tools" if function == "open" => {
+                    link_host_fn(
+                        &mut interface,
+                        function,
+                        true,
+                        move |mut ctx, ty, values, results| {
+                            let inv = ctx.data().frame().invocation.clone();
+                            if inv.chain.agent.is_some() {
+                                return Err(CallError::new(
+                                    crate::CallCode::NotGranted,
+                                    "agent-tools.open outlives a call on borrowed authority",
+                                )
+                                .into());
+                            }
+                            let answer = crate::agent::tools::call(&inv, "open", values)?;
+                            let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str)
+                            else {
+                                return write_json_result(&ty, results, &answer);
+                            };
+                            let id = id.to_owned();
+                            let bridge = inv.chain.host.v2_toolsets.insert(
+                                id.clone(),
+                                inv.me(),
+                                inv.origin.clone(),
+                            );
+                            let effect = inv
+                                .chain
+                                .log_guard()
+                                .take_start_now(&id, false)
+                                .ok_or_else(|| {
+                                    CallError::internal("the 0.2.0 toolset open was lost")
+                                })?;
+                            inv.chain.host.apply_effects(vec![effect]);
+                            inv.chain.immediate(super::call::Immediate::Toolset {
+                                rep: bridge.rep,
+                                id: id.clone(),
+                            });
+                            let (progress_tx, progress_rx) = tokio::sync::mpsc::unbounded_channel();
+                            let (future_tx, future_rx) = tokio::sync::oneshot::channel();
+                            let host = Arc::clone(&inv.chain.host);
+                            let origin = inv.origin.clone();
+                            let watch_id = id.clone();
+                            let rep = bridge.rep;
+                            std::thread::Builder::new()
+                                .name("watane-toolset-v2".into())
+                                .spawn(move || {
+                                    use crate::agent::tools::Readiness;
+                                    let mut reported = std::collections::HashSet::new();
+                                    for _ in 0..60_000 {
+                                        match host.handle_readiness(&watch_id, &origin) {
+                                            Readiness::Ready(_) => {
+                                                v2::deliver_toolset_ready(
+                                                    progress_tx,
+                                                    future_tx,
+                                                    rep,
+                                                );
+                                                return;
+                                            }
+                                            Readiness::Pending(what) => {
+                                                if reported.insert(what.clone()) {
+                                                    let _ = progress_tx
+                                                        .send(v2::Progress::ConsentPending(what));
+                                                }
+                                            }
+                                            Readiness::Refused(what) => {
+                                                let _ = future_tx.send(Err(
+                                                    v2::ToolsError::ConsentRefused(what),
+                                                ));
+                                                host.v2_toolsets.remove(rep);
+                                                host.close_handle(&watch_id);
+                                                return;
+                                            }
+                                            Readiness::Gone => {
+                                                let _ =
+                                                    future_tx.send(Err(v2::ToolsError::Cancelled));
+                                                host.v2_toolsets.remove(rep);
+                                                host.close_handle(&watch_id);
+                                                return;
+                                            }
+                                        }
+                                        std::thread::sleep(std::time::Duration::from_millis(10));
+                                    }
+                                    let _ = future_tx.send(Err(v2::ToolsError::Cancelled));
+                                    host.v2_toolsets.remove(rep);
+                                    host.close_handle(&watch_id);
+                                })
+                                .map_err(CallError::internal)?;
+                            let progress = StreamReader::new(
+                                &mut ctx,
+                                v2::ProgressStream {
+                                    rx: progress_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    id: id.clone(),
+                                    session_rep: None,
+                                },
+                            )?
+                            .try_into_stream_any(&mut ctx)?;
+                            let toolset = FutureReader::new(
+                                &mut ctx,
+                                v2::ToolsetFuture {
+                                    rx: future_rx,
+                                    host: Arc::clone(&inv.chain.host),
+                                    rep: bridge.rep,
+                                    delivered: false,
+                                },
+                            )?
+                            .try_into_future_any(&mut ctx)?;
+                            results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                                ("progress".into(), Val::Stream(progress)),
+                                ("toolset".into(), Val::Future(toolset)),
+                            ])))));
+                            Ok(())
+                        },
+                    )?;
+                }
+                "agent-tools" if function.starts_with("[method]toolset.") => {
+                    let function = function.to_owned();
+                    if function == "[method]toolset.call" {
+                        interface.func_new_concurrent(
+                            &function,
+                            move |accessor, ty, values, results| {
+                                Box::pin(async move {
+                                    let rep = match accessor.with(|mut store| -> wasmtime::Result<_> {
+                                        let Some(Val::Resource(resource)) = values.first() else {
+                                            return Err(CallError::internal("toolset.call lacks a resource").into());
+                                        };
+                                        let rep = resource.try_into_resource::<ToolsetMarker>(&mut store)?.rep();
+                                        refuse_inactive_concurrent(
+                                            store.data_mut().frame_mut(),
+                                            &ty,
+                                            results,
+                                        ).map(|inactive| (!inactive).then_some(rep))
+                                    })? {
+                                        Some(rep) => rep,
+                                        None => return Ok(()),
+                                    };
+                                    let lookup = accessor.with(|mut store| -> wasmtime::Result<_> {
+                                        let frame = store.data_mut().frame();
+                                        if frame.invocation.chain.agent.is_some() {
+                                            frame.refusal.reject(CallError::new(crate::CallCode::NotGranted, "toolset.call outlives a call on borrowed authority"));
+                                            return Ok(Err(serde_json::json!({"err":"not-granted"})));
+                                        }
+                                        let inv = frame.invocation.clone();
+                                        let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
+                                            return Ok(Err(serde_json::json!({"err":"not-yours"})));
+                                        };
+                                        if bridge.owner != inv.me() || bridge.origin != inv.origin {
+                                            return Ok(Err(serde_json::json!({"err":"not-yours"})));
+                                        }
+                                        let (Some(Val::String(_key)), Some(Val::String(tool)), Some(Val::String(args))) =
+                                            (values.get(1), values.get(2), values.get(3)) else {
+                                            return Err(CallError::internal("toolset.call arguments").into());
+                                        };
+                                        Ok(Ok((Arc::clone(&inv.chain.host), bridge, tool.clone(), args.clone())))
+                                    })?;
+                                    let (host, bridge, tool, args) = match lookup {
+                                        Ok(ready) => ready,
+                                        Err(answer) => return accessor.with(|_store| write_json_result(&ty, results, &answer)),
+                                    };
+                                    let answer = if bridge
+                                        .calls
+                                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                                        >= 32
+                                    {
+                                        bridge
+                                            .calls
+                                            .fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                                        return accessor.with(|mut store| {
+                                            let error = CallError::new(crate::CallCode::Limit(crate::Limit::ToolCalls), "toolset.call exceeds the 32-call limit");
+                                            let frame = store.data_mut().frame_mut();
+                                            let refusal = Arc::clone(&frame.refusal);
+                                            super::call::abort_refused_frame(frame);
+                                            refusal.reject(error.clone());
+                                            for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+                                                *slot = refused_result(&result_ty, &error)?;
+                                            }
+                                            Ok(())
+                                        });
+                                    } else {
+                                        let slot = v2::ToolsetCallSlot(Arc::clone(&bridge));
+                                        let work = tokio::task::spawn_blocking(move || {
+                                            let result = crate::agent::tools::direct_call(
+                                                &host,
+                                                &bridge.id,
+                                                &bridge.owner,
+                                                &bridge.origin,
+                                                &tool,
+                                                &args,
+                                            );
+                                            drop(slot);
+                                            result
+                                        });
+                                        work.await.map_err(CallError::internal)?
+                                    };
+                                    accessor.with(|_store| write_json_result(&ty, results, &answer))
+                                })
+                            },
+                        )?;
+                        continue;
+                    }
+                    link_host_fn(
+                        &mut interface,
+                        &function.clone(),
+                        true,
+                        move |mut ctx, ty, values, results| {
+                            let inv = ctx.data().frame().invocation.clone();
+                            let Some(Val::Resource(resource)) = values.first() else {
+                                return Err(
+                                    CallError::internal("toolset method lacks a resource").into()
+                                );
+                            };
+                            let rep = resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep();
+                            ctx.data().frame().ensure_active()?;
+                            let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
+                                return write_json_result(
+                                    &ty,
+                                    results,
+                                    &serde_json::json!({"err":"not-yours"}),
+                                );
+                            };
+                            if bridge.owner != inv.me() || bridge.origin != inv.origin {
+                                return write_json_result(
+                                    &ty,
+                                    results,
+                                    &serde_json::json!({"err":"not-yours"}),
+                                );
+                            }
+                            if function == "[method]toolset.describe" {
+                                let answer = crate::agent::tools::call(
+                                    &inv,
+                                    "describe",
+                                    &[Val::String(bridge.id.clone())],
+                                )?;
+                                let answer = if answer.get("err")
+                                    == Some(&serde_json::json!("unknown-handle"))
+                                {
+                                    serde_json::json!({"err":"not-yours"})
+                                } else {
+                                    answer
+                                };
+                                return write_json_result(&ty, results, &answer);
+                            }
+                            Err(CallError::internal("unknown toolset method").into())
+                        },
+                    )?;
+                }
+                "agent-access" if function == "ask" => {
+                    interface.func_new_concurrent(
+                        function,
+                        move |accessor, ty, values, results| {
+                            Box::pin(async move {
+                                accessor.with(|mut store| -> wasmtime::Result<()> {
+                                    let frame = store.data_mut().frame_mut();
+                                    if refuse_inactive_concurrent(frame, &ty, results)? {
+                                        return Ok(());
+                                    }
+                                    let inv = frame.invocation.clone();
+                                    if inv.chain.agent.is_some() {
+                                        frame.refusal.reject(CallError::new(crate::CallCode::NotGranted, "agent-access.ask outlives a call on borrowed authority"));
+                                        return write_json_result(&ty, results, &serde_json::json!({"err":{"refused":"not-granted"}}));
+                                    }
+                                    let who = frame.who.clone();
+                                    let answer =
+                                        crate::agent::access::ask(&inv, &who, values, true)?;
+                                    let Some(id) =
+                                        answer.get("ok").and_then(serde_json::Value::as_str)
+                                    else {
+                                        return write_json_result(&ty, results, &answer);
+                                    };
+                                    let id = id.to_owned();
+                                    let (tx, rx) = tokio::sync::mpsc::channel(1);
+                                    let host = Arc::clone(&inv.chain.host);
+                                    let effect =
+                                        inv.chain.log_guard().take_access_now(&id).ok_or_else(
+                                            || CallError::internal("the 0.2.0 access ask was lost"),
+                                        )?;
+                                    host.apply_effects(vec![effect]);
+                                    inv.chain.immediate(super::call::Immediate::Access {
+                                        id: id.clone(),
+                                    });
+                                    let drain_host = Arc::clone(&host);
+                                    let drain_id = id.clone();
+                                    std::thread::Builder::new()
+                                        .name("watane-access-v2".into())
+                                        .spawn(move || {
+                                            while let Some(next) = drain_host.hub.next_v2(&drain_id)
+                                            {
+                                                let Ok(bytes) = next else { break };
+                                                if tx.blocking_send(bytes).is_err() {
+                                                    drain_host.hub.finish(
+                                                        &drain_id,
+                                                        serde_json::json!("gone"),
+                                                    );
+                                                    break;
+                                                }
+                                            }
+                                        })
+                                        .map_err(CallError::internal)?;
+                                    let stream = StreamReader::new(
+                                        &mut store,
+                                        v2::AccessStream { rx, host, id },
+                                    )?
+                                    .try_into_stream_any(&mut store)?;
+                                    results[0] =
+                                        Val::Result(Ok(Some(Box::new(Val::Stream(stream)))));
+                                    Ok(())
+                                })
+                            })
+                        },
+                    )?;
+                }
+                _ => {
+                    let label = format!("{interface_name}.{function}");
+                    link_host_fn(&mut interface, function, true, move |_, _, _, _| {
+                        Err(CallError::internal(format!("{label} is not available")).into())
+                    })?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
 pub(super) fn store(
     engine: &Engine,
     state: crate::state::Transaction,
@@ -1440,7 +2128,7 @@ fn link_identity_sign(
         "watane:host/identity-sign@0.2.0",
     ] {
         let Some(import) = ty.get_import(engine, identity_sign_import) else {
-            return Ok(());
+            continue;
         };
         let ComponentItem::ComponentInstance(instance) = import.ty else {
             return Err(HostError::Internal("identity-sign is not an interface".into()).into());
@@ -1451,6 +2139,62 @@ fn link_identity_sign(
                 continue;
             }
             let function = name.to_owned();
+            if identity_sign_import.ends_with("@0.2.0") && name == "sign" {
+                interface.func_new_concurrent(name, move |accessor, ty, values, results| {
+                    let function = function.clone();
+                    Box::pin(async move {
+                        let (inv, refusal, cancel) = accessor.with(|mut store| {
+                            let frame = store.data_mut().frame();
+                            (
+                                frame.invocation.clone(),
+                                Arc::clone(&frame.refusal),
+                                Arc::clone(&frame.cancel),
+                            )
+                        });
+                        let answer: wasmtime::Result<serde_json::Value> = async {
+                            inv.granted(&watane_pkg::Grant::IdentitySign, "identity-sign")?;
+                            let args = ty
+                                .params()
+                                .zip(values)
+                                .map(|((name, _), value)| {
+                                    Ok((name.to_owned(), super::json::encode(value)?))
+                                })
+                                .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                            tokio::task::spawn_blocking(move || {
+                                identity_sign(&inv, &function, &args, Some(cancel))
+                            })
+                            .await
+                            .map_err(CallError::internal)?
+                            .map_err(wasmtime::Error::from)
+                        }
+                        .await;
+                        match answer {
+                            Ok(value) => {
+                                for (result_ty, result) in ty.results().zip(results) {
+                                    *result = super::json::decode(&result_ty, &value, "$")?;
+                                }
+                                Ok(())
+                            }
+                            Err(error) => match split_host_error(error) {
+                                Ok(cause) => {
+                                    accessor.with(|mut store| {
+                                        super::call::abort_refused_frame(
+                                            store.data_mut().frame_mut(),
+                                        );
+                                    });
+                                    refusal.reject(cause.clone());
+                                    for (result_ty, result) in ty.results().zip(results) {
+                                        *result = refused_result(&result_ty, &cause)?;
+                                    }
+                                    Ok(())
+                                }
+                                Err(error) => Err(error),
+                            },
+                        }
+                    })
+                })?;
+                continue;
+            }
             link_host_fn(
                 &mut interface,
                 name,
@@ -1465,7 +2209,7 @@ fn link_identity_sign(
                             Ok((name.to_owned(), super::json::encode(value)?))
                         })
                         .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                    let value = identity_sign(&inv, &function, &args)?;
+                    let value = identity_sign(&inv, &function, &args, None)?;
                     for (result_ty, result) in ty.results().zip(results) {
                         *result = super::json::decode(&result_ty, &value, "$")?;
                     }
@@ -1480,6 +2224,7 @@ fn identity_sign(
     inv: &super::call::Invocation,
     function: &str,
     args: &serde_json::Map<String, serde_json::Value>,
+    cancel: Option<Arc<crate::CallInterrupt>>,
 ) -> Result<serde_json::Value, CallError> {
     use crate::IdentitySignError as E;
     use serde_json::json;
@@ -1556,19 +2301,21 @@ fn identity_sign(
         let local = inv.local.clone();
         let identity = inv.identity.clone();
         Arc::new(move || {
-            host.catalog
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .mods
-                .iter()
-                .any(|m| {
-                    m.local == local
-                        && m.identity == identity
-                        && m.enabled
-                        && m.grants
-                            .iter()
-                            .any(|g| g.granted && g.grant == watane_pkg::Grant::IdentitySign)
-                })
+            !cancel.as_ref().is_some_and(|signal| signal.load())
+                && host
+                    .catalog
+                    .lock()
+                    .expect("lock poisoned: another thread panicked while holding it")
+                    .mods
+                    .iter()
+                    .any(|m| {
+                        m.local == local
+                            && m.identity == identity
+                            && m.enabled
+                            && m.grants
+                                .iter()
+                                .any(|g| g.granted && g.grant == watane_pkg::Grant::IdentitySign)
+                    })
         })
     };
     crate::identity_sign::wit_result(

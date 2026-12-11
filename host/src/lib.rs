@@ -140,6 +140,9 @@ pub struct Host {
     generation: u64,
     /// The live `claude` runs (19.3).
     sessions: Arc<agent::claude::Sessions>,
+    /// Host-defined 0.2.0 session resources and their component readers.
+    v2_sessions: agent::v2::Sessions,
+    v2_toolsets: agent::v2::Toolsets,
     /// A preview only: the program run in place of `claude` (19.9).
     fake_claude: Mutex<Option<PathBuf>>,
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
@@ -428,6 +431,8 @@ impl Host {
             timers: agent::timers::Timers::new(),
             generation,
             sessions: Arc::default(),
+            v2_sessions: agent::v2::Sessions::default(),
+            v2_toolsets: agent::v2::Toolsets::default(),
             handles: Arc::default(),
             https: Arc::default(),
             #[cfg(feature = "test-net")]

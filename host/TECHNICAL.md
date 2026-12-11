@@ -970,7 +970,8 @@ async on explicitly; epoch yields are not used (6.3). The guest target is
 which its documentation calls experimental. The human chose to follow its
 advisories and to move to each release that fixes one (S434 7, H1 (a)). A
 component with async exports, futures and streams loads; pkg refuses a payload
-type that a link or a page cannot carry (6.6 step 5, pkg 4.7). Compiled code and
+type that a link cannot carry (6.6 step 5, pkg 4.7). The host filters page
+and tool calls whose results carry host resources (6.6 step 9, 6.9). Compiled code and
 `InstancePre` stay as above.
 
 ### 6.2 Limits
@@ -1370,7 +1371,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    The link type check compares host resources by their defining host interface and resource
    name, including resources nested in records, variants and lists. A differing resource
    type is `no_function` at link time. A guest-defined resource still cannot cross a link.
-   A4 adds the move and ownership checks before `session` or `toolset` crosses a link.
+   A4 admits a host resource only as the owned Ok of a provider export's
+   top-level `result<session,E>` (with no host resource in E). The host and pkg
+   refuse every other resource shape at link admission; the allowed hand-off
+   still gets its move and ownership checks.
 5. **Pipes** (C8). A pipe reads from the producer's end in one store and writes
    to a new end in the other, and records the link, the origin client and the
    install generations it depends on. It holds one item in flight, and for a
@@ -1383,12 +1387,10 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    the host cannot re-pipe a wrapped result. A nested-call parameter with a
    future or stream at any depth is refused for the same cross-store reason.
    Inside one mod's store any payload is fine.
-   Of the host-defined resources, a `session` can move between stores and a `toolset` cannot; a resource a mod
-   defines never crosses and stays refused in a linked interface, as today (step 2 of
-   the top-level call above). A pipe applies 19.1 to every host resource in an item: a
-   `session` moves only from its owner, once, to the mod that called the call that made
-   the pipe; any other move, and any `toolset`, ends the pipe with `not-yours` and the
-   resource stays with its owner.
+   A pipe carries no host resource: pkg and the host refuse such a linked
+   signature at admission (step 4, 19.1). A `session` can move once only as
+   a provider's top-level `result<session,E>` Ok. A `toolset` and a resource
+   defined by a mod never cross a link.
 6. **Fences.** When a link, grant, consent, install or enable state that a pipe, a
    host resource or a suspended host operation depends on changes, the host ends it
    under the catalog lock. A host operation that suspends (a start waiting for a
@@ -1450,7 +1452,7 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    payloads of step 5 can be read; a function with another payload type, a resource, or
    a future or stream parameter is not callable from a page. The result of a page-callable
    function holds no host resource at any depth, the payloads of its futures and streams
-   included (pkg 4.7). A page call whose result
+   included (the host's page filter). A page call whose result
    holds a handle runs on `/channel`, bound to the connection by the transport, never by
    a request field. A tool call awaits each future in a result; a function whose
    result holds a stream is not tool-callable (6.9). A closed page connection closes every page handle (step 7).
@@ -1505,6 +1507,10 @@ A host refusal follows these rules (6.2, 6.6 and spec 4 and 6 cite them):
    trapped provider would fail every mod waiting on it. Spec 4 and 6, 6.2,
    6.6 step 7, HOST-F-7 and HOST-F-31 cite this rule.
 
+Before a nested call can run, the link check refuses a host resource outside
+the owned Ok of a provider export's top-level `result<session,E>`, including
+resource parameters and wrapped results (6.6 step 4, 19.1).
+
 A trap is classified as above, then 6.6 step 8 ends the store; the other tasks of the
 mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `conflict` is a `state-error`, not a
 `CallError` (7).
@@ -1536,7 +1542,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The result of a page-callable function holds no host resource at any depth, future and stream payloads included (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -1717,7 +1723,7 @@ pub trait IdentitySigner: Send + Sync + 'static {
 // Confirm::identity_signer() -> Option<Arc<dyn IdentitySigner>>.
 ```
 
-> 0.2.0: built in A4; until then the code calls the signer on the calling thread, as below. `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The trait, the errors and the checks stay.
+> 0.2.0: built in A4. `sign` is an `async func` (`spec/design/S434.md` 1.3, 19.1): the host runs `IdentitySigner::sign` off its store's thread, so the guest's task waits for the person while the instance serves other calls, and no guard holds the wait. The 0.1.0 path below still calls the signer on its calling thread. The trait, the errors and the checks stay.
 
 App 9.2 implements this trait in process; the host calls it on the calling thread of the chain, and the callback is `Send + Sync` so the app may also move it to a blocking thread. `None` source maps to WIT `no-app`; preview maps to `no-identity`. The app maps dist 3.1 errors to the host-owned error; the host maps that error to WIT:
 
@@ -3419,7 +3425,11 @@ Raised by S95's adversary step (none blocks A1):
   (spec §6). Recommended: (b), which keeps a deny rule simple. It is decided
   with the first A2 slice's scratch design (19.3, Folders). Cost to undo:
   the paths of 3.1 and 19.3, and the open-time cleanup of 3.1 step 3. Blocks
-  A2's scratch slice.
+  A2's scratch slice. S448 review r1 records the remaining privacy limit:
+  `<home>/scratch` and `<home>/runs` are 0755;
+  their per-session folders are 0700, which does not isolate processes running
+  as the same OS user. The Read deny list includes neither parent directory;
+  Claude may still list or read another session's folder.
 - **Q41** Symlinks and the protected paths (19.3, Protected reads; source
   row: agentic-harness TECHNICAL 4.3). A cloned repository, or `ln -s` under
   the shell grant, can plant `F/k -> ~/.ssh/id_rsa` inside a workspace;
@@ -3485,7 +3495,24 @@ Raised by S95's adversary step (none blocks A1):
   `claude` applies NFKC before its `/` check is not probed. Options: (a)
   the rule applies to the first non-empty text block after the trim of
   19.3, and probe V30 checks NFKC lookalikes; (b) keep `say` a plain
-  string forever. Recommended: (a). Blocks A2.
+  string forever. Recommended: (a). Blocks A2. S448 review r1 chooses a
+  fail-closed check: after the whitespace/invisible prefix is skipped, a
+  `say` is refused if the first character's NFKC form starts with `/`.
+  ASCII `/` and fullwidth `／` (also after U+200B) are refused; division
+  slash `∕` and fraction slash `⁄` are accepted by this check because
+  their NFKC forms do not begin with `/`. Real Claude's interpretation of
+  those accepted characters has not been probed.
+
+S448 fake-backed probe record (2026-12-10): the host checks the session's
+chosen workspace and owns its scratch/run folder setup (Q40; the fake launch
+and scratch ownership tests), resolves a file tool's requested path through
+symlinks before allowing an ask (Q41; `claude::paths` tests), and rejects a
+`say` line whose first significant character is `/` (Q43; `claude::control`
+and fake session tests). These host-owned checks passed. They do not establish
+whether real Claude can list another session's scratch or run folder, how its
+deny rules and searches treat symlinks, or whether it normalises a lookalike
+slash before interpreting a command. Q41 and the real-Claude behavior remain
+unprobed; the host's Q43 refusal does not depend on Claude's normalization.
 
 Decided by S95's user-sim step (a foreman writing A1's briefs from these
 documents alone found each unwritten; each is inside the host and cheap to
@@ -3627,7 +3654,7 @@ interface refusal {
     bad-request, no-mod, no-function, disabled, not-granted, conflict,
     cancelled, trap, internal,
     limit-memory, limit-handles, limit-inbound, limit-depth,
-    limit-state-size, limit-state-quota, limit-call-buffer,
+    limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls,
   }
 }
 interface state {
@@ -3833,6 +3860,7 @@ and are A4's to confirm.
 
 ```wit
 interface claude-types {                       // types only, no grant
+  use refusal.{code};
   record bad-launch { field: string, reason: string }
   record version-need { found: string, need: string }
   variant decision { allow(option<string>), deny(string), none }
@@ -3843,10 +3871,10 @@ interface claude-types {                       // types only, no grant
   variant start-error {
     bad-launch(bad-launch), destination, forbidden-header(string), too-large,
     not-owner, not-direct, gone,                         // `gone`: the cancellation error (6.6 step 7)
-    mismatch(string), no-binary, version(version-need), consent-refused(string), failed(string),
+    mismatch(string), no-binary, version(version-need), consent-refused(string), failed(string), refused(code),
   }
   variant session-error { not-yours, slash-command, unknown-ask, not-allowed-here,
-                          not-owner, not-direct, cancelled }
+                          not-owner, not-direct, cancelled, refused(code) }
 }
 interface claude-session {                     // no grant; the owner is the calling instance
   use claude-types.{decision, session-error, end};
@@ -3873,9 +3901,10 @@ interface accounts {                           // one Http grant per [http] host
   send: func(account: string, request: request) -> result<sending, error>;
 }
 interface agent-tools {                        // no grant; a toolset needs consent (19.7)
+  use refusal.{code};
   use claude-types.{progress};
   record tool { name: string, description: string, input-schema: string, parallel: bool, idempotent: bool }
-  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled }
+  variant tools-error { not-granted, unknown-tool, not-yours, consent-refused(string), cancelled, refused(code) }
   resource toolset {
     describe: func() -> result<list<tool>, tools-error>;
     call: async func(key: string, tool: string, args: string) -> result<string, tools-error>;
@@ -3884,18 +3913,20 @@ interface agent-tools {                        // no grant; a toolset needs cons
   open: func(toolsets: list<string>) -> result<opening, tools-error>;
 }
 interface agent-access {                       // only mods:agent (pkg 4.5)
-  enum access-error { not-page, no-mod, too-large, too-many, cancelled }
+  use refusal.{code};
+  variant access-error { not-page, no-mod, too-large, too-many, cancelled, refused(code) }
   variant question { manage, allow(tuple<string, string, string>), store(tuple<string, string>), remove(string) }
   ask: async func(q: question) -> result<stream<list<u8>>, access-error>;   // the `manage` lease lasts as long as the stream
 }
-interface state { /* get, put, delete as 6.4 */  enum state-error { conflict }
+interface state { /* get, put, delete as 6.4 */  use refusal.{code};
+                  variant state-error { conflict, refused(code) }
                   commit: func() -> result<_, state-error>; }               // A3, 7
 interface timer-sink { fired: async func(id: string); }                    // A3
 interface caller { /* who, identity, connection, request-scope as 0.1.0 */   // A3, 6.6 step 7
   cancelled: func() -> bool;               // a pure read: the current call's signal is set
   on-cancel: async func();                 // resolves when it is set; never fails
 }
-// identity-sign.sign (6.12) becomes `async func`; A4
+// identity-sign.sign (6.12) is `async func`; A4
 ```
 
 `timers` (19.6), `host-info`, the rest of `caller` and the `claude-types` types not
@@ -3911,17 +3942,32 @@ its turn. The owner checks of today are kept for the host's own resources:
   fails `not-yours` as its WIT error value (6.7, rule 1); this is why `events` returns a
   `result`, which `spec/design/S434.md` 1.3 does not show. A session whose `events` was
   taken does not move (`not-direct`).
+  A second or otherwise refused hand-off may occur after the callee has
+  returned and committed its own writes. The hand-off refusal does not roll
+  those callee writes back (S448 review r1, accepted risk 1).
 - A **`toolset`** belongs to the origin client and the mod that opened it, and never
-  moves: a call whose arguments or results would carry it across a link fails
-  `not-yours` (19.5), the second check after pkg 4.7.
-- When a direct result would carry a `session` or `toolset` that these rules forbid, the
-  callee's task is refused (6.7), never the caller's import. This move check runs
-  before the commit at return (6.6 step 3), so a refused task's writes are dropped.
+  moves. Pkg and the host refuse a linked function whose arguments or results
+  contain it at admission (pkg 4.7, 19.5).
+- A direct result that would carry a `session` or `toolset` forbidden by these
+  rules refuses the callee's task before its commit (6.7, 6.6 step 3). A linked
+  result's hand-off is checked in the caller's import after the callee returns;
+  a refused second hand-off leaves the callee's committed writes in place.
+
+When a poisoned async store is dropped, the actor closes v2 sessions and
+toolsets still owned by its mod identity. During an update, the old actor's
+trap cleanup can also close a new actor's sessions of that same identity;
+install already ends that mod's hub entries on update (S448 review r3,
+accepted limit).
 
 Only host resources cross links. A resource a mod defines stays refused in a linked
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
 while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a
 forbidden header) are the immediate `result` of the start, as today.
+The host and pkg refuse a linked function with a host resource at any shape
+other than a provider's top-level `result<session,E>` with an owned `session`
+in Ok and no host resource in E. They refuse wrapped results and all resource
+parameters before the function runs. A dropped pending `session` future or
+starting progress stream closes its session and Claude process.
 
 ### 19.2 Streams (H1)
 
@@ -4297,7 +4343,7 @@ not keep a credential from a mod on their own. Three rules do:
 
 | Operation | Written | Rule |
 |---|---|---|
-| `say` | a `user` message with the content | refused `slash-command` when the first text block starts with `/` after white space; white space here is every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (S64) |
+| `say` | a `user` message with the content | refused `slash-command` when the first text block's first significant character has an NFKC form starting with `/`; the prefix skips every character that JavaScript's `trim` removes (so also U+FEFF) and every character of the Unicode categories Z, Cc and Cf (so also U+200B), not Rust's `char::is_whitespace` alone (S64) |
 | `compact` | a `user` message `/compact` | – |
 | `answer` to an ask | `control_response` `{behavior: allow, updatedInput}` or `{behavior: deny, message}` | `none` refused `not-allowed-here`; `allow(none)` sends the original input; a changed input only for `AskUserQuestion` and `ExitPlanMode`, else refused `not-allowed-here` |
 | `answer` to a check | `{}` for `none`; `{hookSpecificOutput: {hookEventName: PreToolUse, permissionDecision: deny, permissionDecisionReason}}` for `deny` | `allow` refused `not-allowed-here` |
@@ -4698,7 +4744,7 @@ development-only scripted OpenAI are in 19.9.
 
 ### 19.5 Agent tools (H4)
 
-> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a call that would carry it across a link fails `not-yours`. `call` is async and returns the result, not a job stream; the job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
+> 0.2.0: built in A4; until then the code returns a handle id as below. `open` returns `opening {progress, toolset}`; the handle is `resource toolset` (19.1), owned by the origin client and the opening mod, and it never moves: a linked function that would carry it is refused at admission. `call` is async and returns the result directly after the 19.5 authority check; the called mod's task retains its normal nested-call commit and borrowed-authority rules. At most 32 calls may be in flight on one resource or MCP token; the next rejects the whole task as `limit/tool_calls`. The job stream for one live handle and key goes with the streams (19.2). Dropping the resource is `close`; dropping a pending `toolset` future or its opening progress is a stopped request, closes the handle, and cannot persist a late approval. Every `open` refusal, gone result and timeout closes the handle so a later `open` asks again. `consent-pending` is on `progress` (19.7). The consent and function-list rules stay.
 
 (agentic-harness TECHNICAL 6.) `agent-tools.open` and `call` are requests
 (19.6); `describe` is a read and `close` acts at once (it only takes away).
@@ -4836,6 +4882,8 @@ its checks that need nothing outside are made at the call; its outcomes
 stream's first item or as `ended`. `streams.resume`, `push`, `close`, `cancel`
 and `hand-off` are not requests, but they follow the same chain rule below
 (19.2, Commit).
+
+> 0.2.0 Claude `start` and toolset `open` begin after their local validation, before returning their progress stream and future. This lets a guest await consent and the resource in the same async export. The host checks the current grant and install generation when it applies each start. The call chain records these immediate resources; if the starting task traps, is refused or fails its commit, it closes the session or toolset and stops its dependent work before reporting the failure. A successful task leaves the resource live until its owner drops it or a lifecycle or consent fence closes it. The 0.1.0 requests below retain their deferred effect log.
 
 > 0.1.0, removed in A3 (S434 1.2, C3): the chain rule. The timer part goes in A3 and the request part in A4.
 
@@ -5125,7 +5173,7 @@ Every error carries a message that names the cause.
 | `not-page`, `no-mod`, `too-large`, `too-many` | `agent-access` | 19.7 |
 | `not-owner`, `not-direct` | the providers' answers, carried by `start-error` and `session-error` of `claude-types` | the host never returns them itself; `not-owner`: the caller is not the kernel; `not-direct`: the stream is not handed to the caller (agentic-harness TECHNICAL 2.2, 10) |
 
-> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours`: a `toolset` that a call would carry across a link (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
+> 0.2.0: built in A4. The errors that go with streams (`unknown-stream`, `full`, `consumer-failed`, `idle-timeout`, `replaced`, `lagging`) go with 19.2. Each interface gains a cancellation error that a task gets when the host cancels its work (6.6 step 7): `cancelled` in `session-error`, `tools-error` and `access-error`, and `gone` in a start's error and in `accounts`' `error`. `agent-tools` gains `not-yours` for a resource used outside its owner; a linked function carrying `toolset` is refused at admission (19.1). `unknown-handle` goes with the handle id. `limit`/`handles` is in 6.7.
 
 `bad-delay` is the host's own: agentic-harness TECHNICAL 12 names no code for
 a delay past 30 days (7 sets the limit), so the host refuses it at the call

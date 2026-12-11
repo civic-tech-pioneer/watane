@@ -181,6 +181,7 @@ pub enum Limit {
     StateSize,
     StateQuota,
     CallBuffer,
+    ToolCalls,
 }
 impl CallError {
     pub(crate) fn new(code: CallCode, message: impl Into<String>) -> Self {

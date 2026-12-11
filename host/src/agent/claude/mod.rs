@@ -37,7 +37,7 @@ pub(crate) mod run {
 use super::streams::{Consumer, MAX_OPEN};
 use super::{Effect, ModRef};
 use crate::runtime::call::Invocation;
-use crate::{CallError, Host};
+use crate::{CallCode, CallError, Host};
 use asks::{Asks, Decision};
 use launch::{Kind, Launch, Workspace};
 use serde_json::{Value, json};
@@ -358,6 +358,28 @@ fn s110_refuses_claude_without_process_group_controls() {
 /// `claude-code.start` and `claude-code-shell.start` at the call (19.3): the checks that
 /// need nothing outside, then the request.
 pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value, CallError> {
+    start_for(inv, kind, args, false)
+}
+pub(crate) fn start_v2(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value, CallError> {
+    start_for(inv, kind, args, true)
+}
+pub(crate) fn bind_v2(
+    inv: &Invocation,
+    id: &str,
+    bridge: Arc<super::v2::SessionBridge>,
+) -> Result<(), CallError> {
+    if !inv.log().bind_v2_session(id, bridge) {
+        return Err(CallError::internal("the 0.2.0 Claude start was not staged"));
+    }
+    Ok(())
+}
+fn start_for(inv: &Invocation, kind: Kind, args: &[Val], v2: bool) -> Result<Value, CallError> {
+    if v2 && inv.chain.agent.is_some() {
+        return Err(CallError::new(
+            CallCode::NotGranted,
+            "claude-code.start outlives a call on borrowed authority",
+        ));
+    }
     if let Some(refusal) = platform_refusal() {
         return Ok(refusal);
     }
@@ -469,6 +491,8 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
         origin_gen: inv.origin_gen,
         launch: Arc::new(launch),
         shell: kind == Kind::Shell,
+        v2,
+        bridge: None,
     });
     Ok(json!({"ok": id}))
 }
@@ -493,7 +517,9 @@ pub(crate) fn session_call(
     } else {
         host.sessions.get(&id).is_some()
     };
-    if view.consumer != Consumer::Mod(me.clone()) || !session {
+    if (view.consumer != Consumer::Mod(me.clone()) && view.consumer != Consumer::V2(me.clone()))
+        || !session
+    {
         return err("not-yours");
     }
     let what = match function {
@@ -544,6 +570,8 @@ impl Host {
         origin_gen: Option<u64>,
         launch: Arc<Launch>,
         shell: bool,
+        v2: bool,
+        bridge: Option<Arc<super::v2::SessionBridge>>,
         valid: bool,
     ) -> Option<run::Job> {
         let session = Arc::new(
@@ -554,12 +582,27 @@ impl Host {
             ),
         );
         let hook = Arc::clone(&session);
-        self.hub.open_host(
-            id.clone(),
-            consumer,
-            (origin, origin_gen),
-            Box::new(move || hook.stop()),
-        );
+        if v2 {
+            self.hub.open_host_v2(
+                id.clone(),
+                consumer,
+                (origin, origin_gen),
+                Box::new(move || hook.stop()),
+            );
+        } else {
+            self.hub.open_host(
+                id.clone(),
+                consumer,
+                (origin, origin_gen),
+                Box::new(move || hook.stop()),
+            );
+        }
+        if let Some(bridge) = bridge {
+            self.v2_sessions.insert(Arc::clone(&bridge));
+            if let Some(host) = self.weak.upgrade() {
+                bridge.drive(host);
+            }
+        }
         if !valid {
             self.hub.end_gone(&[id]);
             return None;
@@ -626,11 +669,9 @@ impl Host {
         let Some(session) = self.sessions.get(id) else {
             return;
         };
-        if self
-            .hub
-            .info(id)
-            .is_none_or(|i| i.consumer != Consumer::Mod(by.clone()))
-        {
+        if self.hub.info(id).is_none_or(|i| {
+            i.consumer != Consumer::Mod(by.clone()) && i.consumer != Consumer::V2(by.clone())
+        }) {
             return;
         }
         match what {
@@ -669,6 +710,8 @@ mod tests {
             origin_gen: None,
             launch: std::sync::Arc::new(launch),
             shell: true,
+            v2: false,
+            bridge: None,
         };
         assert!(started_session_in_chain(&[effect], "started"));
     }

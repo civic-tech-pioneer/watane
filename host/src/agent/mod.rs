@@ -10,6 +10,7 @@ pub(crate) mod https_stream;
 pub(crate) mod streams;
 pub(crate) mod timers;
 pub(crate) mod tools;
+pub(crate) mod v2;
 
 use crate::runtime::call::{Chain, Invocation, LogGuard, Who};
 use crate::runtime::json;
@@ -99,6 +100,9 @@ pub(crate) enum Effect {
         origin_gen: Option<u64>,
         launch: Arc<claude::launch::Launch>,
         shell: bool,
+        /// The component resource reads this source instead of stream-sink.
+        v2: bool,
+        bridge: Option<Arc<v2::SessionBridge>>,
     },
     /// `https-stream.start` (19.4).
     HttpsStart {
@@ -115,6 +119,7 @@ pub(crate) enum Effect {
         owner_gen: Option<u64>,
         connection: String,
         question: access::Question,
+        v2: bool,
     },
     /// `claude-session.say`, `interrupt` or `compact` (19.3).
     ClaudeWrite {
@@ -252,7 +257,7 @@ struct View {
 }
 
 impl Invocation {
-    fn me(&self) -> ModRef {
+    pub(crate) fn me(&self) -> ModRef {
         ModRef {
             local: self.local.clone(),
             identity: self.identity.clone(),
@@ -384,7 +389,9 @@ impl Invocation {
     /// Whether this call's instance acts for the consumer (19.2, Acting side).
     fn acts_for(&self, consumer: &Consumer) -> bool {
         match consumer {
-            Consumer::Mod(m) => m.local == self.local && m.identity == self.identity,
+            Consumer::Mod(m) | Consumer::V2(m) => {
+                m.local == self.local && m.identity == self.identity
+            }
             Consumer::Page { conn, local } => {
                 self.chain.connection.as_deref() == Some(conn) && &self.local == local
             }
@@ -546,7 +553,7 @@ pub(crate) fn call(
         ("https-stream", "start") => https_stream::start(inv, args),
         ("claude-session", _) => claude::session_call(inv, function, args),
         ("agent-tools", _) => tools::call(inv, function, args),
-        ("agent-access", "ask") => access::ask(inv, who, args),
+        ("agent-access", "ask") => access::ask(inv, who, args, false),
         ("streams", "open") => {
             let Some(consumer) = inv.open_consumer(who) else {
                 return Ok(err(StreamError::NotYours));
@@ -1141,6 +1148,8 @@ impl Host {
                     origin_gen,
                     launch,
                     shell,
+                    v2,
+                    bridge,
                 } => {
                     // The stream opens under the catalog lock, so that a `remove` of the
                     // origin either comes first (not valid) or ends the stream (19.6, At apply).
@@ -1165,9 +1174,9 @@ impl Host {
                                     && m.grants.iter().any(|g| g.granted && g.grant == grant)
                             })
                     };
-                    runs.extend(
-                        self.claude_start(id, consumer, origin, origin_gen, launch, shell, valid),
-                    );
+                    runs.extend(self.claude_start(
+                        id, consumer, origin, origin_gen, launch, shell, v2, bridge, valid,
+                    ));
                     drop(catalog);
                 }
                 Effect::HttpsStart {
@@ -1212,13 +1221,14 @@ impl Host {
                     owner_gen,
                     connection,
                     question,
+                    v2,
                 } => {
                     let valid = {
                         let catalog = self.catalog.lock().expect("catalog lock");
                         live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
                             && self.hub.conn_live(&connection, &owner.local)
                     };
-                    self.access_start(id, owner, owner_gen, connection, question, valid);
+                    self.access_start(id, owner, owner_gen, connection, question, v2, valid);
                 }
                 Effect::ClaudeWrite { id, what, by } => self.claude_write(&id, what, &by),
                 Effect::AgentOpen {
