@@ -989,7 +989,7 @@ hosts = ["judge.test", "second.test"]
             "the preview judge is at https://judge.test, but no served mod has an HTTP grant for judge.test"
         );
         assert!(warning["fix"].as_str().unwrap().starts_with(
-            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 in wit/world.wit, then run: watane-dev serve --json --dir "
+            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 (or watane:host/https-stream@0.1.0 for a 0.1.0 mod) in wit/world.wit, then run: watane-dev serve --json --dir "
         ));
         assert_eq!(
             start(&envelope["result"], url, "POST", Value::Null),

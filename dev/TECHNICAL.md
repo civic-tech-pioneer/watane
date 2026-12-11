@@ -3790,7 +3790,7 @@ once. The maker tools offer the fake `claude` instead:
   results carry only the origin. If none of the served mods has a granted
   HTTP entry for the judge host, `serve` gives `preview.judge_grant_missing`
   and tells the maker to add the host to `[http].hosts` in the judge client's
-  `mod.toml`, import `watane:host/accounts@0.2.0` in `wit/world.wit`, and rerun
+  `mod.toml`, import `watane:host/accounts@0.2.0` (or `watane:host/https-stream@0.1.0` for a 0.1.0 mod) in `wit/world.wit`, and rerun
   `serve` with its original options. A script without plays, including one with only
   `judge_key` or an empty `plays` list, leaves the judge account unavailable
   and omits `judge_origin`. Dev passes the same arguments and snapshot in either
