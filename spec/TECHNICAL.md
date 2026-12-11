@@ -141,9 +141,8 @@ imports and exports. There is no second list.
 | import `claude-types`, `claude-session`, `agent-tools`, `timers`; export `timer-sink` (step 11) | none (W38) |
 | import `watane:host/https-stream`, `streams`; export `stream-sink`, `stream-producer` (step 11) | 0.1.0, removed in A4 (S434 1.1): none; `https-stream` reaches only the hosts of the mod's `Http` grants (W38) |
 
-> 0.2.0: built in A4 (`wasi:http@0.3`, `accounts`, the removals) and A6 (`watane:workflow`); until
-> then an import of `watane:host/https-stream` with hosts in `mod.toml` gives network access,
-> `wasi:http` and `watane:workflow` are refused at `Mod::read`, and the 0.1.0 rows apply.
+The 0.2.0 rows accept `wasi:http@0.3` and `accounts`, and the workflow Call row accepts
+`watane:workflow/workflow@0.1.0` with its named provider. The 0.1.0 rows remain until R.
 
 **Events and collects.** A function of an interface that a mod imports from
 its own package is an **event** when it has no result, and a **collect**
@@ -596,7 +595,7 @@ J7 lives in `install/tests/clean_mac.sh`, because it needs a clean Mac.
 - F-INST-12, F-INST-13, F-INST-16: designed in S403 (`pkg` 4.2 and 7, `host` 4.2 and 4.3, `app` 6.2 and 9.4.1); S404 builds them.
 - F-INST-14: not designed yet (update settings and auditor statements); F-INST-15: startup check designed in `app` 9.5 and `dist` 4.1.1, built in S405.
 - F-CONF-1 to F-CONF-5: designed in S403 (`log` 4.4, `host` 12.1, `app` 9.4.1, `dist` 4.1.1; design rationale in `spec/design/S403.md`); S405 builds them. Local entries are reserved in version 1 and built later.
-- F-RUN-16: designed in `spec/design/S434.md` 4: the library `watane-durable` that each workflow mod links, keeping its journal in that mod's own state and resuming through its timers, and the shared interface `watane:workflow@0.1.0` that every durable workflow offers. It is designed (S434 4); only its build waits (A6). A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
+- F-RUN-16: the library `watane-durable` that each workflow mod links keeps its journal in that mod's own state and resumes through its timers; every durable workflow offers the shared interface `watane:workflow@0.1.0` (`spec/design/S434.md` 4). A mod that runs other mods' workflows, for handing a running workflow between mods, comes later on the same interface.
 - F-LOOK-1 and F-LOOK-4 for the app are designed (`app/TECHNICAL.md` 5.3.1 and 5.2). Not designed yet: the menu of stage I beyond its tokens, and mod windows.
 
 Steps 1 to 3 are designed in the documents of the subsystems: the builder
