@@ -5,6 +5,9 @@ interface api {
   direct: async func(url: string, method: string, body: string) -> string;
   begin: async func(account: string, url: string, method: string, body: string) -> string;
   progress-count: async func() -> u32;
+  progress-done: async func() -> bool;
+  response-ready: async func() -> bool;
+  response-held: async func() -> bool;
   read-capped: async func(account: string, url: string, limit: u32) -> string;
 }
 world accounts-v2 {

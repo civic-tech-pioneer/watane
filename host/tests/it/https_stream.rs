@@ -352,6 +352,15 @@ fn ac2_v2_send_returns_while_consent_is_pending() {
     });
     assert_eq!(server.connections.load(Ordering::SeqCst), 0);
     assert_eq!(rig.tokens.calls.load(Ordering::SeqCst), 0);
+    rig.answer(0, ConsentAnswer::Granted);
+    wait("progress stream completes", Duration::from_secs(5), || {
+        rig.call(Caller::Page, "accounts-v2", "api.progress-done", json!({})) == json!(true)
+    });
+    assert_eq!(
+        rig.call(Caller::Page, "accounts-v2", "api.progress-count", json!({})),
+        json!(1)
+    );
+    assert_eq!(rig.app.asked.lock().unwrap().len(), 1);
 }
 
 #[test]
@@ -365,20 +374,37 @@ fn ac2_v2_signout_closes_unread_response_body() {
         .block_on(rig.host().install(plan, watane_host::Requester::App))
         .unwrap();
     let server = rig.serve("api.openai.com", |mut c| async move {
-        c.head("200 OK", &[("content-type", "text/plain")]).await;
+        c.head(
+            "200 OK",
+            &[("content-type", "text/plain"), ("content-length", "128")],
+        )
+        .await;
+        c.write(b"a").await;
         c.until_closed().await;
     });
     assert_eq!(rig.call(Caller::Page, "accounts-v2", "api.begin", json!({
         "account":"openai", "url":"https://api.openai.com/v1/responses", "method":"POST", "body":""
     })), json!("started"));
-    wait("account request", Duration::from_secs(5), || {
-        server.requests().len() == 1
-    });
+    wait(
+        "guest holds response headers",
+        Duration::from_secs(5),
+        || rig.call(Caller::Page, "accounts-v2", "api.response-ready", json!({})) == json!(true),
+    );
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(
+        rig.call(Caller::Page, "accounts-v2", "api.response-held", json!({})),
+        json!(true)
+    );
+    assert_eq!(server.closed.load(Ordering::SeqCst), 0);
     rig.host().account_changed(&Account::OpenAi);
     wait(
         "unread response socket closed",
         Duration::from_secs(5),
         || server.closed.load(Ordering::SeqCst) == 1,
+    );
+    assert_eq!(
+        rig.call(Caller::Page, "accounts-v2", "api.response-ready", json!({})),
+        json!(true)
     );
 }
 
