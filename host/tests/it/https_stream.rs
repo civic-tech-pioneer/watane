@@ -1279,6 +1279,7 @@ fn a_stream_started_and_cancelled_in_one_call_ends_cancelled_and_sends_nothing()
         .to_owned();
     assert!(hex32(&s), "no unknown-stream, no failure: {s}");
     rig.wait_ended(&s, "cancelled");
+    std::thread::sleep(Duration::from_millis(300));
     assert_eq!(server.connections.load(Ordering::SeqCst), 0);
     assert_eq!(rig.items(&s), Vec::<String>::new());
 }
@@ -2508,7 +2509,6 @@ fn adv_s449_revoked_http_grant_cancels_pending_account_request() {
         .unwrap();
     rig.answer(0, ConsentAnswer::Granted);
     assert_eq!(request.join().unwrap(), json!("Error::Gone"));
-    std::thread::sleep(Duration::from_millis(300));
     assert_eq!(
         server.requests().len(),
         0,
