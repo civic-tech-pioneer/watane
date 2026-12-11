@@ -53,7 +53,8 @@ async fn kept_session(which: &str) -> (bool, String) {
             .unwrap()
             .success()
     );
-    host.install_folders(&[folder.clone()], 0).unwrap();
+    host.install_folders(std::slice::from_ref(&folder), 0)
+        .unwrap();
     let launch = "{\"version\":1,\"workspace\":\"scratch\"}";
     assert_eq!(
         host.call_async(
@@ -94,7 +95,7 @@ async fn kept_session(which: &str) -> (bool, String) {
             .unwrap();
             assert!(
                 !host
-                    .install_folders(&[folder.clone()], 0)
+                    .install_folders(std::slice::from_ref(&folder), 0)
                     .unwrap()
                     .is_empty()
             );

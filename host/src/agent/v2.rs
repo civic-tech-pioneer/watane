@@ -846,7 +846,7 @@ mod tests {
             match transfer {
                 Ok(()) => {
                     assert!(taken.is_empty(), "old owner took a handed-off session");
-                    assert!(sessions.get_owned(rep, &new, "origin").is_ok());
+                    sessions.get_owned(rep, &new, "origin").unwrap();
                 }
                 Err(HandoffError::Missing) => {
                     assert_eq!(taken.len(), 1);
