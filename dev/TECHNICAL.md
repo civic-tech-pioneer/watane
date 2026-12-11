@@ -99,7 +99,7 @@ tempfile = "3"
 # the https client of the tests of 18.3; the system roots of DEV-S-61
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-manual-roots"] }
 rustls-native-certs = "0.8"
-watane-host = { path = "../host", features = ["test-net"] }   # scripted_host.rs: a host that routes api.openai.com to ScriptedResponses (host 19.9); a dev-dependency only
+watane-host = { path = "../host" }   # scripted_host.rs: debug-only test routing to ScriptedResponses (host 19.9)
 tokio = { version = "1", default-features = false, features = ["rt"] }   # a runtime for Host::install, which is async
 # the oracle of fake-claude's tests: the kernel's own types read every line it writes (18.1)
 claude-codes = { version = "=2.1.330", default-features = false, features = ["types"] }
@@ -2947,7 +2947,7 @@ headers (app 8.3); `/api/publish` adds `providers` (app 8.1).
 
 **host** (step 11; host 19.9, 12.2):
 - `watane --preview <dir> ... --fake-claude <path>`, which calls `Host::set_fake_claude(&self, program: &Path)` (a preview only): `serve` passes the `fake-claude` it linked (9.3, 18.4). Tests in a participant home give the path through their fake `AccountSource::claude_binary()` (host 19.4).
-- The Cargo feature `test-net` of `watane-host`, with `Host::set_test_net(&self, TestNet)` and `pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }`: a host test spawns `scripted-responses`, reads its addresses and `ca_pem` from its first line (18.3) and passes `routes` for `api.openai.com` and the judge host with that root. It is never in a release.
+- The debug-only host hook `Host::set_test_net(&self, TestNet)` and `pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }`: a host test spawns `scripted-responses`, reads its addresses and `ca_pem` from its first line (18.3) and passes `routes` for `api.openai.com` and the judge host with that root. Both `watane_dev_profile` and `debug_assertions` must be set; the hook is absent in release.
 - A preview refuses the two Claude Code grants and participant accounts
   (W5; F-MAKE-4). It offers fake Claude Code and, in development builds,
   scripted OpenAI (18.4; host 19.9).
@@ -3391,7 +3391,7 @@ app 19) and in agentic-harness TECHNICAL 17 B, D and E.
 | 12 (step 9) | collect fakes and answers in contract tests (8.1); template `AGENTS.md` lines: an own-interface function with a `list` result is a collect, and how to fake it and answer one | host stage 10: collect fakes in `Harness` | none; the stage waits for host | S-52 passes; dev's part of J9 |
 | 13 (step 10) | the `watane:host/manage` fake key and the `manages` step field (8.1), with `manages` in the step failure report as `emits` is; the template `AGENTS.md` lines of section 9 for a manager; `check` copies the new `HOST_WIT` (4.1, 5.1) | host stage 11: manage fakes and `Outcome.manages` in `Harness` | none; the stage waits for host | S-53 passes; dev's part of J10 |
 | 14 (step 11, stage B) | the feature `fake-claude` and its manifest (1.1); `src/bin/fake-claude.rs` (18.2); the preview part of 18.4: `serve` steps of 9.3, the warning and the `doctor` field of 2.2 and 9.1 | host A2: `claude-code` start, the control protocol (host 19.3), `--fake-claude` (host 19.9); pkg stage 12 (grants) | none; the stage waits for host | DEV-S-54 to DEV-S-57 and DEV-S-64 pass; agentic-harness stage B uses it |
-| 15 (step 11, stage D, built in S111) | `src/scripted.rs` (18.3): the Responses routes, usage limits, errors, tool calls, models; the test authority; the program `scripted-responses` | host A4: `https-stream`, the account `openai` (host 19.4), `test-net` (host 19.9) | real host with `test-net` for `scripted_host`; HTTP clients exercise the fake directly | DEV-S-58 to DEV-S-61 and DEV-S-65; agentic-harness stage D uses it |
+| 15 (step 11, stage D, built in S111) | `src/scripted.rs` (18.3): the Responses routes, usage limits, errors, tool calls, models; the test authority; the program `scripted-responses` | host A4: `https-stream`, the account `openai` (host 19.4), debug-only test routing (host 19.9) | real debug host with `set_test_net` for `scripted_host`; HTTP clients exercise the fake directly | DEV-S-58 to DEV-S-61 and DEV-S-65; agentic-harness stage D uses it |
 | 16 (step 11, stage E) | the judge origin of `scripted.rs` and of the program (18.3) | host A5: the account `judge` (host 19.4); stage 15 | none; the stage waits for host | DEV-S-62 and DEV-S-63 pass; agentic-harness stage E uses it |
 
 ## 17. Questions for spec/
@@ -3459,11 +3459,11 @@ Each has a proposed answer, which this specification uses.
     `serve` starts the S111 `scripted-responses` program through the host's
     separate preview setting (host 19.9). Release hosts and the app's real
     home have no access to the setting. Tests can still spawn the standalone
-    program and use `test-net`. Subsystems do not link `watane-dev`.
+    program and use the debug-only test routing hook. Subsystems do not link `watane-dev`.
 16. **How the host trusts the fake** (step 11): `https-stream` connects to
     `api.openai.com` and to the judge's origin over TLS, and a preview must
     run `fake-claude` in place of `claude`. Decided in host 19.9: the host's
-    feature `test-net` (`Host::set_test_net`, never in a release) maps the
+    debug-only `Host::set_test_net` hook (never in a release) maps the
     two names to the addresses of `scripted-responses` and trusts its
     `ca_pem`; `Host::set_fake_claude` (`--fake-claude`) names the preview's
     program. dev holds no seam in the host's production path (14).
@@ -3746,7 +3746,7 @@ judge_addr)], root_pem: ca_pem })`, `expect_token` set to the fake's token, and 
 `https` installed. A mod's `https-stream.start` of `POST https://api.openai.com/v1/responses` with
 `account: "openai"` then reaches the fake with `Authorization: Bearer <token>`; every refused
 request leaves `requests()` and `judge().count()` at 0. The crate's `[dev-dependencies]` enable
-`watane-host`'s `test-net` and `tokio` (`rt`, for the async `Host::install`).
+`watane-host` in a debug profile and `tokio` (`rt`, for the async `Host::install`).
 
 ### 18.4 In a preview (W5, F-MAKE-4)
 
