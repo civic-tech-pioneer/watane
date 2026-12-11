@@ -1366,11 +1366,6 @@ impl Invocation {
                             &identity,
                             value,
                             name == "workflow.start",
-                            self.chain
-                                .fakes
-                                .as_ref()
-                                .and_then(|fakes| fakes.get("watane:host/timers"))
-                                .is_some_and(|functions| functions.contains_key("firing-origin")),
                         ),
                         None => Ok(Value::Null),
                     };

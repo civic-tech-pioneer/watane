@@ -25,7 +25,11 @@ fn regress_s450_harness_runs_a_workflows_steps() {
             json!({"workflow":"review","id":"h1","input":[49]}),
         )
         .unwrap();
-    assert_eq!(started.value, json!({"future":{"ok":[51]}}));
+    assert!(
+        started.value == json!({"future":null}) || started.value == json!({"future":{"ok":[51]}}),
+        "{:?}",
+        started.value
+    );
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut status = Value::Null;
     while Instant::now() < deadline {
@@ -42,6 +46,32 @@ fn regress_s450_harness_runs_a_workflows_steps() {
     assert_eq!(
         harness.call("api.counts", Value::Null).unwrap().value,
         json!([1, 1])
+    );
+}
+
+#[test]
+fn regress_s450_harness_start_answers_while_run_is_pending() {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut fakes = Fakes::new();
+        fakes.insert(
+            "watane:host/timers".into(),
+            [("firing-origin".into(), json!({"ok":"page"}))].into(),
+        );
+        let harness = Harness::open(&fixture("wf-provider"), fakes).unwrap();
+        // Input 100: the fixture's second step never finishes on its first run.
+        let started = harness.call(
+            "workflow.start",
+            json!({"workflow":"review","id":"never-ends","input":[49,48,48]}),
+        );
+        let _ = tx.send(format!("{started:?}"));
+    });
+    let answer = rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("workflow.start under a firing-origin fake did not answer in 20 s");
+    assert!(
+        answer.contains("\"future\":null") || answer.contains("Null"),
+        "{answer}"
     );
 }
 
