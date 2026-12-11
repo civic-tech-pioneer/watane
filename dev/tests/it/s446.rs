@@ -275,7 +275,7 @@ fn regress_s446_f1_4_sidecar_add_reports_no_import_or_wit_dir() {
 #[test]
 fn dev_f_12_s446_allowlist_has_async_guest_crates() {
     let manifest = watane_dev::allowlist::MANIFEST;
-    assert!(manifest.contains("features = [\"async-spawn\"]"));
+    assert!(manifest.contains("features = [\"async-spawn\", \"inter-task-wakeup\"]"));
     assert!(manifest.contains("futures = \"=0.3.31\""));
     assert!(manifest.contains("watane-durable = \"=0.1.0\""));
 }
