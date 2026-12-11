@@ -300,6 +300,8 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | any other namespace | — | rule `import` |
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
 | export | `watane:workflow/workflow@0.1.0` (F-RUN-16) | the mod's durable workflows, offered to other mods (`World::exports`) | none |
+
+The workflow interface has the exact methods, variants, parameter names and result types of `wit/workflow.wit` (S434 4.3). `Mod::read` refuses a changed copy under rule `import` or `export`, including extra methods. A workflow provider named by `deps.json` must have exactly one world, as for an ordinary Call provider.
 | export | `watane:host/timer-sink@0.2.0` (step 11) | the host calls the mod with the fired timers of host 19.6; `fired` is an `async func`; host-only: no other mod calls it | none |
 | export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0`, `watane:host/timer-sink@0.1.0` (step 11) | 0.1.0, refused in an async-model world: the host calls a synchronous legacy mod with items, producer signals and timers; host-only | none |
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
