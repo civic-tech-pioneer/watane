@@ -604,6 +604,7 @@ fn ac1_disable_of_running_hand_off_rolls_back_before_apply() {
         .host
         .test_stream(watane_host::TestConsumer::Mod(local("relay")))
         .unwrap();
+    assert!(!env.host.test_pending_hand_off(s.id()));
     let host = std::sync::Arc::clone(&env.host);
     let stream = s.id().to_owned();
     let first = std::thread::spawn(move || {
@@ -621,6 +622,7 @@ fn ac1_disable_of_running_hand_off_rolls_back_before_apply() {
     });
     env.host.disable(&local("advo-front")).unwrap();
     first.join().unwrap().unwrap_err();
+    assert!(!env.host.test_pending_hand_off(s.id()));
     // The disabled call rolls back its queued hand-off; the original stream stays live.
     assert_eq!(s.ended(), None);
     s.push(b"x").unwrap();

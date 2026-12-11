@@ -32,7 +32,25 @@ fn start(home: &Path) -> Host {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    Host(child)
+    let ready = serde_json::from_str::<Value>(&line).unwrap();
+    assert_eq!(ready["mode"], "home");
+    let host = Host(child);
+    serve_one_status(ready["port"].as_u64().unwrap() as u16);
+    host
+}
+/// Complete the fake host's first status answer before exercising dev (#594-#596).
+fn serve_one_status(port: u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("localhost", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 fn dev(cwd: &Path, args: &[&str], home: &Path) -> (i32, Value) {
     let cache = home.join("build-cache");
