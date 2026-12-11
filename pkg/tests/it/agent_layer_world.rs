@@ -140,6 +140,55 @@ fn ac2_http_v2_imports_and_hosts_must_pair_and_old_http_is_refused() {
         "[http]\nhosts = ['a.example']\n",
     );
     assert!(rules(old.path()).contains(&Rule::Import));
+    let future = build_http_v2(
+        "wasi:http/outgoing-handler@0.4.0",
+        "0.4.0",
+        "[http]\nhosts = ['a.example']\n",
+    );
+    assert!(rules(future.path()).contains(&Rule::Import));
+}
+
+#[test]
+fn s449_wasi_http_patch_version_selects_async_model() {
+    let dir = build_http_v2(
+        "wasi:http/outgoing-handler@0.3.1",
+        "0.3.1",
+        "[http]\nhosts = ['a.example']\n",
+    );
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:hello@0.1.0; interface events { tick: func(); } interface api { count: func() -> u32; } world hello { import wasi:http/outgoing-handler@0.3.1; import events; export api; }",
+    );
+    let Err(ModError::Invalid(v)) = Mod::read(dir.path()) else {
+        panic!("expected async-model refusal")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Import
+            && v.message
+                .contains("an event or collect outlet in the async model")),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s449_async_model_refuses_legacy_https_stream() {
+    let dir = build(
+        "import watane:host/https-stream@0.1.0;",
+        "[http]\nhosts = ['a.example']\n",
+        true,
+        true,
+    );
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:hello@0.1.0; interface api { count: async func() -> u32; } world hello { import watane:host/https-stream@0.1.0; export api; }",
+    );
+    let Err(ModError::Invalid(v)) = Mod::read(dir.path()) else {
+        panic!("expected a refusal for the legacy import")
+    };
+    assert!(v.iter().any(|v| v.rule == Rule::Import
+        && v.message == "watane:host/https-stream@0.1.0: a 0.1.0 agent import cannot be used in the async model"), "{v:?}");
 }
 
 #[test]

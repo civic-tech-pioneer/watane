@@ -390,7 +390,7 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `import` | `wit/world.wit` | an import that 4.5 refuses |
 | `export` | `wit/world.wit` | an export that 4.5 refuses |
 | `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses, except a `null` publisher member with no copied provider WIT in an async mod with no linked calls (4.8); a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
-| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts` (or, until S449, `watane:host/https-stream`) imported with no `[http] hosts`, or hosts listed without such an import |
+| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts@0.2.0` or legacy `watane:host/https-stream@0.1.0` imported with no `[http] hosts`, or hosts listed without such an import |
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
 
@@ -426,6 +426,13 @@ It refuses a sync caller entry under rule `export` with
 `check_component` checks the decoded import and export async ABI against the
 WIT, and also applies the rule when the component uses WASI 0.3. Existing
 0.1.0 synchronous nested calls remain accepted.
+
+An async-model world cannot import the 0.1.0 agent interfaces `streams`,
+`claude-types`, `claude-code`, `claude-code-shell`, `claude-session`,
+`agent-tools`, `agent-access`, `https-stream`, `timers` or `host-info`.
+`Mod::read` refuses each such import with rule `import` and the message
+`<interface>: a 0.1.0 agent import cannot be used in the async model`.
+An otherwise synchronous 0.1.0 world keeps these imports until release R.
 
 **Async outlet fence (D006).** An async-model world cannot import its own
 `mods:*` event or collect outlet: its required synchronous void or list
@@ -1063,7 +1070,7 @@ pub struct World {                                // each list sorted, no duplic
     pub subscriptions: Vec<InterfaceName>,
     pub host_exports: Vec<InterfaceName>,         // step 11: stream-sink, stream-producer, timer-sink (4.5)
     pub storage: bool,
-    pub http: bool,                               // imports watane:host/https-stream
+    pub http: bool,                               // imports 0.1.0 https-stream, 0.2.0 accounts or wasi:http@0.3
     pub manage: bool,                             // step 10: imports watane:host/manage (4.5)
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1238,7 +1245,7 @@ expected value.
 | `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 88-grant limit | literal JSON, WIT and CBOR |
 | `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 88 accepted and 89 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `import`. | literal WIT, JSON and CBOR |
 | `grant_claude_code` (step 11) | A32 (each world also with a page and an export of its own, so it has a logic part, 4.6): a world that imports `watane:host/state@0.1.0`, `claude-code@0.1.0` and `claude-session@0.1.0` gives grants exactly `[storage, claude-code]`; one that imports `state`, `claude-code-shell@0.1.0` and `claude-types@0.1.0` gives `[storage, claude-code-shell]`; one that imports `state` and both gives both; `{"kind":"claude-code"}`, `{"kind":"claude-code-shell"}` and the texts `claude-code`, `claude-code-shell` both ways; `ClaudeCode` sorts after `Manage` and before `ClaudeCodeShell`; `same_authority` of each with itself, and not with the other | the table of 4.5; literal JSON and text written by hand |
-| `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): one world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no `https-stream` import is refused with rule `http`; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
+| `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): a legacy 0.1.0 world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a legacy world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no HTTP import are refused with rule `http`; a 0.2.0 `accounts` or `wasi:http@0.3.x` import derives the listed `Http` grants, with the same pairing rule; `wasi:http@0.2.x` and `@0.4.0` are refused with rule `import`; a `wasi:http@0.3.1` import selects the async model; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
 | `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 88 grants are accepted and 89 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
 | `mod_toml_main` (W36) | A28, A29: `main = true` with a page gives `Mod::main()` true; absent gives false; `main = "yes"` and `main = true` without `ui/index.html` give the exact messages of 4.2 | literal texts |
 | `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; `release_golden` and every existing golden fixture are unchanged (the release schema has no field for the mark) | literal texts |

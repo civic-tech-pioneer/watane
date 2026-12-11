@@ -945,6 +945,34 @@ pub(crate) fn read(
             .any(|functions| functions.values().any(|is_async| *is_async));
     let nested_calls = !world.calls.is_empty();
     if async_model {
+        for name in import_functions.keys() {
+            let Some(legacy) = name
+                .strip_prefix("watane:host/")
+                .and_then(|name| name.strip_suffix("@0.1.0"))
+            else {
+                continue;
+            };
+            if matches!(
+                legacy,
+                "streams"
+                    | "claude-types"
+                    | "claude-code"
+                    | "claude-code-shell"
+                    | "claude-session"
+                    | "agent-tools"
+                    | "agent-access"
+                    | "https-stream"
+                    | "timers"
+                    | "host-info"
+            ) {
+                violation(
+                    violations,
+                    Rule::Import,
+                    "wit/world.wit",
+                    format!("{name}: a 0.1.0 agent import cannot be used in the async model"),
+                );
+            }
+        }
         for outlet in &world.events {
             violation(
                 violations,
