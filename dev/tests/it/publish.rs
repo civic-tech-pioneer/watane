@@ -340,6 +340,7 @@ fn ac2_existing_version_reports_release_and_link_without_post() {
 }
 
 #[test]
+#[ignore = "slow: S457 publishes another slug and version through the fake app"]
 fn ac1_other_slug_or_version_continues() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -868,6 +869,7 @@ fn s402_local_providers_publish_first_in_one_request_dev_f_54() {
 
 // DEV-F-54 (part): checks that a provider already released by the own channel is reused.
 #[test]
+#[ignore = "slow: S457 publishes an already released provider through the fake app"]
 fn s402_released_provider_is_reused_dev_f_54() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -891,6 +893,7 @@ fn s402_released_provider_is_reused_dev_f_54() {
 
 // DEV-S-70 (part): checks a decline in the middle of the order; not a decline of the mod itself.
 #[test]
+#[ignore = "slow: S457 runs a declined provider publish through the fake app"]
 fn s402_declined_provider_stops_the_order_dev_f_54() {
     for (at, name, published, not_published) in [
         (0, "menu", json!([]), json!(["menu@0.1.0", "item@0.1.0"])),

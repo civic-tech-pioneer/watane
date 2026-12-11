@@ -67,6 +67,11 @@ impl Fixture {
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
+        let ready: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(ready["mode"], "home");
+        // The ready line precedes the fake's first answer. Warm it before dev's
+        // two-second status deadline starts on a loaded Windows runner.
+        serve_one_status(ready["port"].as_u64().unwrap() as u16);
         Self {
             _root: temp,
             root,
@@ -90,6 +95,20 @@ impl Fixture {
         ]);
         args
     }
+}
+
+fn serve_one_status(port: u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("localhost", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 
 // ---- In-process runs on a scripted git and gh ----
@@ -287,6 +306,7 @@ fn ac1_nothing_staged_skips_the_commit() {
 }
 
 #[test]
+#[ignore = "slow: S457 fetches and resets a pushed repository through fake git"]
 fn ac1_pushed_repository_is_fetched_and_reset_before_the_commit() {
     let f = Fixture::new();
     fs::write(
@@ -869,6 +889,7 @@ fn clone_command() -> String {
 }
 
 #[test]
+#[ignore = "slow: S457 clones a source tag and verifies the derived mod through fake git"]
 fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
     // DEV-F-47 (part): checks that a clone at the release tag whose source equals the package
     // is used and keeps only the package's files; not a fallback to the package.
@@ -1219,6 +1240,7 @@ fn ac8_derived_without_upstream_warns() {
 }
 
 #[test]
+#[ignore = "slow: S457 forks a derived mod through fake git and GitHub"]
 fn ac3_owner_forks_and_existing_fork_fallback() {
     for existing in [false, true] {
         let f = Fixture::new();

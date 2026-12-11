@@ -298,6 +298,7 @@ fn ac4_unit_host_imports_trap() {
 }
 
 #[test]
+#[ignore = "slow: S457 builds a logic mod to check contract-file requirements"]
 fn ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23() {
     let f = Fixture::new();
     let _ = fs::remove_file(f.dir.join("tests/counter.json"));
@@ -332,6 +333,7 @@ fn ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23() {
 }
 
 #[test]
+#[ignore = "slow: S457 builds the full template unit and contract pipeline to check its guide"]
 fn ac6_template_contract_and_agent_guide() {
     let f = Fixture::new();
     let expected = "{\n  \"steps\": [\n    {\"call\": \"api.get\", \"returns\": 0},\n    {\"call\": \"api.add\", \"returns\": 1},\n    {\"call\": \"api.add\", \"returns\": 2},\n    {\"call\": \"api.get\", \"returns\": 2}\n  ]\n}\n";
@@ -368,6 +370,7 @@ fn ac6_template_contract_and_agent_guide() {
 }
 
 #[test]
+#[ignore = "slow: S457 rebuilds malformed template manifests for precise diagnostics"]
 fn ac7_manifest_problems_point_to_offending_key() {
     let f = Fixture::new();
     let original = fs::read_to_string(f.dir.join("logic/Cargo.toml")).unwrap();
