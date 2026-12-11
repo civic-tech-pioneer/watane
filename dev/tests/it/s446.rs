@@ -293,7 +293,7 @@ fn dev_f_12_s450_check_accepts_only_the_durable_crate() {
         base.replace("[workspace]", "watane-durable = \"=0.1.0\"\n\n[workspace]"),
     )
     .unwrap();
-    assert!(watane_dev::check::check(&dir).is_ok());
+    watane_dev::check::check(&dir).expect("shared workflow WIT should pass check");
     fs::write(
         &manifest,
         base.replace("[workspace]", "other-durable = \"=0.1.0\"\n\n[workspace]"),
