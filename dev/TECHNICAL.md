@@ -1307,11 +1307,13 @@ The allowlist is the closed set of crates that a logic part may use.
   allowlist, so a mod writes `default-features = false` too). It has `[workspace]` and
   `[lib] path = "lib.rs"`.
 - 0.2.0: the list changes in three ways, each with the part that adds it:
-  - `wit-bindgen = "=0.63.0"` takes the features `async-spawn` and the default
-    `async` (A5). `async-spawn` gives `spawn_local`, which an async export
+  - `wit-bindgen = "=0.63.0"` takes the features `async-spawn` and
+    `inter-task-wakeup`, plus the default `async` (A5, A6). `async-spawn` gives `spawn_local`, which an async export
     needs to return early and keep working, as `timer-sink.fired` and a
     durable run do (`spec/design/S434.md` 1.3, 4.2; `spec/design/A1.md`,
     row "Async export and async `timer-sink.fired` return early").
+    `inter-task-wakeup` lets a timer runner wake a returned future's
+    background writer through the durable crate's Rust oneshot channel.
   - `futures` (A5), the dependency of `wit-bindgen`'s `async-spawn`. Without
     it in the allowlist the offline build fails: `error: no matching package
     named futures found; location searched: directory source
@@ -1323,13 +1325,18 @@ The allowlist is the closed set of crates that a logic part may use.
     F-RUN-16 (`spec/design/S434.md` 4.1): plain Rust, no procedural macro and
     no build script of its own. Its source is embedded in watane-dev and staged
     under each mod's isolated build copy as a trusted local Cargo patch. Its only
-    dependencies are already pinned in this allowlist; the builder accepts
+    dependencies are already pinned in this allowlist; staging removes the
+    workspace-only lint inheritance and Hakari `workspace-hack` row. The builder accepts
     this one local lock row only. A maker cannot supply a patch or path.
   The mod's own `Cargo.toml` names the same features (5.2 allows `features`);
   a feature that needs a crate outside the lock fails as `build.resolve`.
-  `wit-bindgen` with `async-spawn` and `futures` are in the allowlist.
+  `wit-bindgen` with `async-spawn` and `inter-task-wakeup`, and `futures`, are in the allowlist.
   The maker opts into `watane-durable` in `logic/Cargo.toml` when it needs a
   journaled workflow; the default template does not name it.
+  Its export adapter holds memory-only waiters, check timers, active runs and
+  sleepers in an instance-global `OnceLock<Shared>` with short Mutex guards.
+  WASI guest `thread_local!` storage is task scoped here, so separate start
+  and timer exports cannot share those tables through a thread local.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
 - Both files enter the binary with `include_str!` (`allowlist::MANIFEST`,

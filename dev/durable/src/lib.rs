@@ -1,13 +1,16 @@
 //! Optional workflow journal and replay engine (TECHNICAL 6.2; S434 4.1-4.3).
 
 use ed25519_compact::sha512::Hash;
-use futures::{
-    channel::oneshot,
-    future::{Either, LocalBoxFuture, select},
-    pin_mut,
-};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
-use std::{cell::RefCell, collections::BTreeMap, rc::Rc, time::Duration};
+use futures::channel::oneshot;
+use futures::future::{Either, LocalBoxFuture, select};
+use futures::pin_mut;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub enum Failure {
@@ -103,16 +106,16 @@ fn write_head(io: &dyn Backend, d: &str, head: &Head) -> Result<(), Failure> {
 pub struct Workflow {
     io: Rc<dyn Backend>,
     key: String,
-    cursor: u32,
+    cursor: Rc<Cell<u32>>,
     version: String,
     recovery: Duration,
-    sleepers: Rc<RefCell<BTreeMap<String, oneshot::Sender<()>>>>,
-    cancels: Rc<RefCell<BTreeMap<String, oneshot::Sender<()>>>>,
+    sleepers: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
+    cancels: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
 }
 impl std::fmt::Debug for Workflow {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Workflow")
-            .field("cursor", &self.cursor)
+            .field("cursor", &self.cursor.get())
             .field("version", &self.version)
             .finish_non_exhaustive()
     }
@@ -171,10 +174,11 @@ impl Workflow {
         F: FnOnce() -> Fut,
         Fut: Future<Output = Result<T, Failure>>,
     {
-        let n = self.cursor;
-        self.cursor = n
-            .checked_add(1)
-            .ok_or_else(|| Failure::Failed("too many steps".into()))?;
+        let n = self.cursor.get();
+        self.cursor.set(
+            n.checked_add(1)
+                .ok_or_else(|| Failure::Failed("too many steps".into()))?,
+        );
         let head = read_head(self.io.as_ref(), &self.key)?.ok_or(Failure::Cancelled)?;
         if head.version != self.version {
             return Err(Failure::Failed("version".into()));
@@ -201,7 +205,8 @@ impl Workflow {
         }
         let (send_cancel, wait_cancel) = oneshot::channel();
         self.cancels
-            .borrow_mut()
+            .lock()
+            .expect("durable map poisoned")
             .insert(self.key.clone(), send_cancel);
         let work = f();
         pin_mut!(work, wait_cancel);
@@ -209,7 +214,10 @@ impl Workflow {
             Either::Left((result, _)) => result,
             Either::Right(_) => Err(Failure::Cancelled),
         };
-        self.cancels.borrow_mut().remove(&self.key);
+        self.cancels
+            .lock()
+            .expect("durable map poisoned")
+            .remove(&self.key);
         if read_head(self.io.as_ref(), &self.key)?.is_none_or(|h| h.status == Status::Cancelled) {
             return Err(Failure::Cancelled);
         }
@@ -222,10 +230,11 @@ impl Workflow {
 
     /// Journals the sleep boundary and its wake timer; replay skips it after completion.
     pub async fn sleep(&mut self, name: &str, delay: Duration) -> Result<(), Failure> {
-        let n = self.cursor;
-        self.cursor = n
-            .checked_add(1)
-            .ok_or_else(|| Failure::Failed("too many steps".into()))?;
+        let n = self.cursor.get();
+        self.cursor.set(
+            n.checked_add(1)
+                .ok_or_else(|| Failure::Failed("too many steps".into()))?,
+        );
         let head = read_head(self.io.as_ref(), &self.key)?.ok_or(Failure::Cancelled)?;
         if head.version != self.version {
             return Err(Failure::Failed("version".into()));
@@ -252,7 +261,10 @@ impl Workflow {
                 return Ok(());
             }
             let (send, wait) = oneshot::channel();
-            self.sleepers.borrow_mut().insert(self.key.clone(), send);
+            self.sleepers
+                .lock()
+                .expect("durable map poisoned")
+                .insert(self.key.clone(), send);
             self.arm_timer(Duration::from_millis(wake - now))?;
             wait.await.map_err(|_| Failure::Cancelled)?;
             return if read_head(self.io.as_ref(), &self.key)?
@@ -267,7 +279,10 @@ impl Workflow {
             return Err(Failure::Failed(format!("replay diverged at step {n}")));
         }
         let (wake, wait) = oneshot::channel();
-        self.sleepers.borrow_mut().insert(self.key.clone(), wake);
+        self.sleepers
+            .lock()
+            .expect("durable map poisoned")
+            .insert(self.key.clone(), wake);
         let millis = u64::try_from(delay.as_millis())
             .map_err(|_| Failure::Failed("delay too large".into()))?;
         let wake = self
@@ -330,7 +345,7 @@ where
     let handler = Rc::new(handler);
     let wrapped: Handler = Rc::new(move |wf, input| {
         let parsed: Result<I, _> = serde_json::from_slice(&input);
-        let handler = handler.clone();
+        let handler = Rc::clone(&handler);
         Box::pin(async move {
             let input = parsed.map_err(|e| Failure::BadInput(e.to_string()))?;
             encode(&handler(wf, input).await?)
@@ -383,14 +398,34 @@ enum Check {
     Join(String, oneshot::Sender<Result<(), Failure>>),
     Cancel(String, oneshot::Sender<Result<(), Failure>>),
 }
+/// Memory-only run and caller tables shared by all exports of one guest instance.
+#[derive(Clone, Default)]
+pub struct Shared {
+    active: Arc<Mutex<BTreeMap<String, ()>>>,
+    waiters: Arc<Mutex<BTreeMap<String, Vec<oneshot::Sender<RunResult>>>>>,
+    checks: Arc<Mutex<BTreeMap<String, Check>>>,
+    sleepers: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
+    cancels: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
+}
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared").finish_non_exhaustive()
+    }
+}
+fn take_shared<T>(map: &Mutex<BTreeMap<String, T>>, key: &str) -> Option<T> {
+    map.lock().expect("durable map poisoned").remove(key)
+}
+fn has_shared<T>(map: &Mutex<BTreeMap<String, T>>, key: &str) -> bool {
+    map.lock().expect("durable map poisoned").contains_key(key)
+}
 pub struct Durable {
     io: Rc<dyn Backend>,
     registry: Registry,
-    active: RefCell<BTreeMap<String, ()>>,
-    waiters: RefCell<BTreeMap<String, Vec<oneshot::Sender<RunResult>>>>,
-    checks: RefCell<BTreeMap<String, Check>>,
-    sleepers: Rc<RefCell<BTreeMap<String, oneshot::Sender<()>>>>,
-    cancels: Rc<RefCell<BTreeMap<String, oneshot::Sender<()>>>>,
+    active: Arc<Mutex<BTreeMap<String, ()>>>,
+    waiters: Arc<Mutex<BTreeMap<String, Vec<oneshot::Sender<RunResult>>>>>,
+    checks: Arc<Mutex<BTreeMap<String, Check>>>,
+    sleepers: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
+    cancels: Arc<Mutex<BTreeMap<String, oneshot::Sender<()>>>>,
 }
 impl std::fmt::Debug for Durable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -401,14 +436,17 @@ impl std::fmt::Debug for Durable {
 }
 impl Durable {
     pub fn new(io: Rc<dyn Backend>, registry: Registry) -> Self {
+        Self::new_with_shared(io, registry, &Shared::default())
+    }
+    pub fn new_with_shared(io: Rc<dyn Backend>, registry: Registry, shared: &Shared) -> Self {
         Self {
             io,
             registry,
-            active: RefCell::new(BTreeMap::new()),
-            waiters: RefCell::new(BTreeMap::new()),
-            checks: RefCell::new(BTreeMap::new()),
-            sleepers: Rc::new(RefCell::new(BTreeMap::new())),
-            cancels: Rc::new(RefCell::new(BTreeMap::new())),
+            active: Arc::clone(&shared.active),
+            waiters: Arc::clone(&shared.waiters),
+            checks: Arc::clone(&shared.checks),
+            sleepers: Arc::clone(&shared.sleepers),
+            cancels: Arc::clone(&shared.cancels),
         }
     }
     /// Commits the head and first timer before returning. Reuse with changed input fails.
@@ -436,7 +474,12 @@ impl Durable {
                 if let Some(result) = read_head(self.io.as_ref(), &key)?.and_then(|h| h.result) {
                     let _ = send.send(result);
                 } else {
-                    self.waiters.borrow_mut().entry(key).or_default().push(send);
+                    self.waiters
+                        .lock()
+                        .expect("durable map poisoned")
+                        .entry(key)
+                        .or_default()
+                        .push(send);
                 }
                 return Ok(recv);
             }
@@ -461,7 +504,12 @@ impl Durable {
             match self.io.commit() {
                 Ok(()) => {
                     let (send, recv) = oneshot::channel();
-                    self.waiters.borrow_mut().entry(key).or_default().push(send);
+                    self.waiters
+                        .lock()
+                        .expect("durable map poisoned")
+                        .entry(key)
+                        .or_default()
+                        .push(send);
                     return Ok(recv);
                 }
                 Err(Failure::Conflict) => continue,
@@ -480,7 +528,7 @@ impl Durable {
         self.arm_check(&key, Check::Cancel(key.clone(), send))?;
         recv.await.map_err(|_| Failure::Cancelled)?
     }
-    fn arm_check(&self, key: &str, check: Check) -> Result<(), Failure> {
+    fn arm_check(&self, key: &str, mut check: Check) -> Result<(), Failure> {
         for _ in 0..10 {
             let mut head = read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
             head.next_check = head
@@ -490,35 +538,91 @@ impl Durable {
             let id = format!("wc:{key}:{:016x}", head.next_check);
             write_head(self.io.as_ref(), key, &head)?;
             self.io.after(&id, Duration::ZERO)?;
+            // A due timer may fire as soon as commit publishes it.
+            self.checks
+                .lock()
+                .expect("durable map poisoned")
+                .insert(id.clone(), check);
             match self.io.commit() {
-                Ok(()) => {
-                    // A conflict cannot leave an alias in the instance's check table.
-                    self.checks.borrow_mut().insert(id, check);
-                    return Ok(());
+                Ok(()) => return Ok(()),
+                Err(error) => {
+                    check = self
+                        .checks
+                        .lock()
+                        .expect("durable map poisoned")
+                        .remove(&id)
+                        .ok_or_else(|| Failure::Failed("check timer fired before commit".into()))?;
+                    if error != Failure::Conflict {
+                        return Err(error);
+                    }
                 }
+            }
+        }
+        Err(Failure::Conflict)
+    }
+    fn notify(&self, key: &str, result: RunResult) {
+        for waiter in take_shared(&self.waiters, key).unwrap_or_default() {
+            let _ = waiter.send(result.clone());
+        }
+    }
+    fn commit_firing(&self, mut apply: impl FnMut() -> Result<(), Failure>) -> Result<(), Failure> {
+        for _ in 0..10 {
+            apply()?;
+            match self.io.commit() {
+                Ok(()) => return Ok(()),
                 Err(Failure::Conflict) => continue,
                 Err(error) => return Err(error),
             }
         }
         Err(Failure::Conflict)
     }
-    fn notify(&self, key: &str, result: RunResult) {
-        for waiter in self.waiters.borrow_mut().remove(key).unwrap_or_default() {
-            let _ = waiter.send(result.clone());
+    fn fail_checks(&self, key: &str, failure: Failure) {
+        let ids: Vec<_> = self
+            .checks
+            .lock()
+            .expect("durable map poisoned")
+            .iter()
+            .filter_map(|(id, check)| {
+                let check_key = match check {
+                    Check::Join(k, _) | Check::Cancel(k, _) => k,
+                };
+                (check_key == key).then(|| id.clone())
+            })
+            .collect();
+        for id in ids {
+            if let Some(check) = take_shared(&self.checks, &id) {
+                match check {
+                    Check::Join(_, answer) | Check::Cancel(_, answer) => {
+                        let _ = answer.send(Err(failure.clone()));
+                    }
+                }
+            }
         }
     }
     /// Checks the origin from the timer, never from a caller argument.
     pub fn fired(&self, timer: &str, own_identity: &str) -> Result<Fire, Failure> {
-        let pending_check = { self.checks.borrow_mut().remove(timer) };
+        let pending_check = take_shared(&self.checks, timer);
         if let Some(check) = pending_check {
-            let origin = self.io.firing_origin()?.ok_or(Failure::NotYours)?;
             let (key, answer, cancel) = match check {
                 Check::Join(key, answer) => (key, answer, false),
                 Check::Cancel(key, answer) => (key, answer, true),
             };
-            let mut head = read_head(self.io.as_ref(), &key)?.ok_or(Failure::UnknownWorkflow)?;
+            let origin = match self.io.firing_origin()?.ok_or(Failure::NotYours) {
+                Ok(origin) => origin,
+                Err(error) => {
+                    let _ = answer.send(Err(error.clone()));
+                    return Err(error);
+                }
+            };
+            let head = match read_head(self.io.as_ref(), &key)?.ok_or(Failure::UnknownWorkflow) {
+                Ok(head) => head,
+                Err(error) => {
+                    let _ = answer.send(Err(error.clone()));
+                    return Err(error);
+                }
+            };
             if head.origin.is_none() {
-                self.checks.borrow_mut().insert(
+                self.checks.lock().expect("durable map poisoned").insert(
                     timer.to_owned(),
                     if cancel {
                         Check::Cancel(key, answer)
@@ -526,8 +630,18 @@ impl Durable {
                         Check::Join(key, answer)
                     },
                 );
-                self.io.after(timer, Duration::from_secs(1))?;
-                self.io.commit()?;
+                if let Err(error) =
+                    self.commit_firing(|| self.io.after(timer, Duration::from_secs(1)))
+                {
+                    if let Some(check) = take_shared(&self.checks, timer) {
+                        match check {
+                            Check::Join(_, answer) | Check::Cancel(_, answer) => {
+                                let _ = answer.send(Err(error.clone()));
+                            }
+                        }
+                    }
+                    return Err(error);
+                }
                 return Ok(Fire::Ended);
             }
             if head.origin.as_deref() != Some(&origin) {
@@ -535,23 +649,36 @@ impl Durable {
                 return Ok(Fire::Ended);
             }
             if cancel {
-                head.status = Status::Cancelled;
-                head.result = Some(Err(Failure::Cancelled));
-                write_head(self.io.as_ref(), &key, &head)?;
-                self.io.cancel_timer(&timer_key(&key))?;
-                self.io.commit()?;
+                if let Err(error) = self.commit_firing(|| {
+                    let mut head =
+                        read_head(self.io.as_ref(), &key)?.ok_or(Failure::UnknownWorkflow)?;
+                    head.status = Status::Cancelled;
+                    head.result = Some(Err(Failure::Cancelled));
+                    write_head(self.io.as_ref(), &key, &head)?;
+                    self.io.cancel_timer(&timer_key(&key))
+                }) {
+                    let _ = answer.send(Err(error.clone()));
+                    return Err(error);
+                }
                 self.notify(&key, Err(Failure::Cancelled));
-                if let Some(wake) = self.sleepers.borrow_mut().remove(&key) {
+                if let Some(wake) = take_shared(&self.sleepers, &key) {
                     let _ = wake.send(());
                 }
-                if let Some(cancel) = self.cancels.borrow_mut().remove(&key) {
+                if let Some(cancel) = take_shared(&self.cancels, &key) {
                     let _ = cancel.send(());
                 }
             } else if head.status == Status::WaitingForOwner {
-                head.status = Status::Running(head.steps);
-                write_head(self.io.as_ref(), &key, &head)?;
-                self.io.after(&timer_key(&key), Duration::ZERO)?;
-                self.io.commit()?;
+                let resumed = self.commit_firing(|| {
+                    let mut head =
+                        read_head(self.io.as_ref(), &key)?.ok_or(Failure::UnknownWorkflow)?;
+                    head.status = Status::Running(head.steps);
+                    write_head(self.io.as_ref(), &key, &head)?;
+                    self.io.after(&timer_key(&key), Duration::ZERO)
+                });
+                if let Err(error) = resumed {
+                    let _ = answer.send(Err(error.clone()));
+                    return Err(error);
+                }
             }
             let _ = answer.send(Ok(()));
             return Ok(Fire::Ended);
@@ -564,72 +691,90 @@ impl Durable {
                 .version(&head.workflow, &head.version)
                 .is_some_and(|r| r.retention.is_some())
             {
-                for n in 0..head.steps {
-                    self.io.delete(&step_key(key, n))?;
-                }
-                self.io.delete(&head_key(key))?;
-                self.io.commit()?;
+                self.commit_firing(|| {
+                    for n in 0..head.steps {
+                        self.io.delete(&step_key(key, n))?;
+                    }
+                    self.io.delete(&head_key(key))
+                })?;
             }
             return Ok(Fire::Ended);
         }
         let origin = self.io.firing_origin()?.ok_or(Failure::NotYours)?;
         if head.origin.is_none() {
             if origin == own_identity && head.owner != own_identity {
-                self.io.delete(&head_key(key))?;
-                self.io.cancel_timer(&timer_key(key))?;
-                self.io.commit()?;
-                self.notify(key, Err(Failure::Failed("origin ambiguous".into())));
+                self.commit_firing(|| {
+                    self.io.delete(&head_key(key))?;
+                    self.io.cancel_timer(&timer_key(key))
+                })?;
+                let failure = Failure::Failed("origin ambiguous".into());
+                self.notify(key, Err(failure.clone()));
+                self.fail_checks(key, failure);
                 return Ok(Fire::Ended);
             }
-            head.origin = Some(origin.clone());
-            write_head(self.io.as_ref(), key, &head)?;
-            self.io.after(&timer_key(key), Duration::from_secs(60))?;
-            self.io.commit()?;
+            self.commit_firing(|| {
+                let mut head = read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
+                head.origin = Some(origin.clone());
+                write_head(self.io.as_ref(), key, &head)?;
+                self.io.after(&timer_key(key), Duration::from_secs(60))
+            })?;
+            head = read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
         } else if head.origin.as_deref() != Some(&origin) {
-            head.status = Status::WaitingForOwner;
-            write_head(self.io.as_ref(), key, &head)?;
-            self.io.cancel_timer(&timer_key(key))?;
-            self.io.commit()?;
+            self.commit_firing(|| {
+                let mut head = read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
+                head.status = Status::WaitingForOwner;
+                write_head(self.io.as_ref(), key, &head)?;
+                self.io.cancel_timer(&timer_key(key))
+            })?;
             return Ok(Fire::WaitingForOwner);
         }
-        if self.active.borrow().contains_key(key) {
-            if let Some(wake) = self.sleepers.borrow_mut().remove(key) {
+        if has_shared(&self.active, key) {
+            if has_shared(&self.sleepers, key) {
                 let recovery = self
                     .registry
                     .version(&head.workflow, &head.version)
                     .ok_or(Failure::UnknownWorkflow)?
                     .recovery;
-                self.io.after(&timer_key(key), recovery)?;
-                self.io.commit()?;
-                let _ = wake.send(());
+                self.commit_firing(|| self.io.after(&timer_key(key), recovery))?;
+                if let Some(wake) = take_shared(&self.sleepers, key) {
+                    let _ = wake.send(());
+                }
                 return Ok(Fire::AlreadyRunning);
             }
-            self.io.after(&timer_key(key), Duration::from_secs(60))?;
-            self.io.commit()?;
+            self.commit_firing(|| self.io.after(&timer_key(key), Duration::from_secs(60)))?;
             return Ok(Fire::AlreadyRunning);
         }
         let Some(reg) = self.registry.version(&head.workflow, &head.version) else {
-            head.status = Status::Failed("version".into());
-            head.result = Some(Err(Failure::Failed("version".into())));
-            write_head(self.io.as_ref(), key, &head)?;
-            self.io.cancel_timer(&timer_key(key))?;
-            self.io.commit()?;
+            self.commit_firing(|| {
+                let mut head = read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
+                head.status = Status::Failed("version".into());
+                head.result = Some(Err(Failure::Failed("version".into())));
+                write_head(self.io.as_ref(), key, &head)?;
+                self.io.cancel_timer(&timer_key(key))
+            })?;
             self.notify(key, Err(Failure::Failed("version".into())));
             return Ok(Fire::Ended);
         };
-        head.attempts += 1;
-        if head.attempts >= reg.attempts {
-            head.status = Status::Failed("recovery".into());
-            head.result = Some(Err(Failure::Failed("recovery".into())));
+        let mut ended = false;
+        self.commit_firing(|| {
+            let mut head = read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
+            head.attempts += 1;
+            ended = head.attempts >= reg.attempts;
+            if ended {
+                head.status = Status::Failed("recovery".into());
+                head.result = Some(Err(Failure::Failed("recovery".into())));
+            }
             write_head(self.io.as_ref(), key, &head)?;
-            self.io.cancel_timer(&timer_key(key))?;
-            self.io.commit()?;
+            if ended {
+                self.io.cancel_timer(&timer_key(key))
+            } else {
+                self.io.after(&timer_key(key), reg.recovery)
+            }
+        })?;
+        if ended {
             self.notify(key, Err(Failure::Failed("recovery".into())));
             return Ok(Fire::Ended);
         }
-        write_head(self.io.as_ref(), key, &head)?;
-        self.io.after(&timer_key(key), reg.recovery)?;
-        self.io.commit()?;
         Ok(Fire::Run)
     }
     pub async fn run(&self, key: &str) -> Result<Vec<u8>, Failure> {
@@ -644,18 +789,34 @@ impl Durable {
         if let Some(result) = head.result {
             return result;
         }
-        self.active.borrow_mut().insert(key.into(), ());
+        self.active
+            .lock()
+            .expect("durable map poisoned")
+            .insert(key.into(), ());
+        let cursor = Rc::new(Cell::new(0));
         let wf = Workflow {
-            io: self.io.clone(),
+            io: Rc::clone(&self.io),
             key: key.into(),
-            cursor: 0,
+            cursor: Rc::clone(&cursor),
             version: reg.version.clone(),
             recovery: reg.recovery,
-            sleepers: self.sleepers.clone(),
-            cancels: self.cancels.clone(),
+            sleepers: Arc::clone(&self.sleepers),
+            cancels: Arc::clone(&self.cancels),
         };
-        let result = (reg.handler)(wf, head.input).await;
-        self.active.borrow_mut().remove(key);
+        let mut result = (reg.handler)(wf, head.input).await;
+        self.active
+            .lock()
+            .expect("durable map poisoned")
+            .remove(key);
+        let journal_steps = read_head(self.io.as_ref(), key)?
+            .ok_or(Failure::Cancelled)?
+            .steps;
+        if cursor.get() < journal_steps {
+            result = Err(Failure::Failed(format!(
+                "replay diverged at step {}",
+                cursor.get()
+            )));
+        }
         let mut committed = false;
         for _ in 0..10 {
             let mut head = read_head(self.io.as_ref(), key)?.ok_or(Failure::Cancelled)?;
@@ -703,6 +864,7 @@ pub enum Fire {
 
 /// Bind the workflow and timer-sink exports in a maker's world. The maker supplies
 /// a `Registry` expression and can implement its other exports on `DurableExport`.
+///
 /// The world must import host state, caller, timers and export workflow and timer-sink.
 #[macro_export]
 macro_rules! export_workflows {
@@ -746,16 +908,13 @@ macro_rules! export_workflows {
                     .map_err(|_| $crate::Failure::Failed("clock overflow".into()))?)
             }
         }
-        std::thread_local! {
-            static WATANE_DURABLE: std::cell::RefCell<Option<std::rc::Rc<$crate::Durable>>> = const { std::cell::RefCell::new(None) };
-        }
+        static WATANE_DURABLE_SHARED: std::sync::OnceLock<$crate::Shared> = std::sync::OnceLock::new();
         fn durable_engine() -> std::rc::Rc<$crate::Durable> {
-            WATANE_DURABLE.with(|slot| {
-                let mut slot = slot.borrow_mut();
-                std::rc::Rc::clone(slot.get_or_insert_with(|| {
-                    std::rc::Rc::new($crate::Durable::new(std::rc::Rc::new(DurableHostBackend), $registry))
-                }))
-            })
+            std::rc::Rc::new($crate::Durable::new_with_shared(
+                std::rc::Rc::new(DurableHostBackend),
+                $registry,
+                WATANE_DURABLE_SHARED.get_or_init($crate::Shared::default),
+            ))
         }
         fn durable_failure(error: $crate::Failure) -> exports::watane::workflow::workflow::Failure {
             use exports::watane::workflow::workflow::Failure as Out;
@@ -772,13 +931,13 @@ macro_rules! export_workflows {
         impl exports::watane::workflow::workflow::Guest for DurableExport {
             async fn start(workflow: String, id: String, input: Vec<u8>) ->
                 wit_bindgen::rt::async_support::FutureReader<Result<Vec<u8>, exports::watane::workflow::workflow::Failure>> {
-                let (writer, reader) = wit_future::new(|| Err(exports::watane::workflow::workflow::Failure::Cancelled));
                 let owner = watane::host::caller::identity().map_err(|e| $crate::Failure::Failed(format!("caller: {e:?}")));
                 let engine = durable_engine();
                 let wait = match owner {
                     Ok(owner) => engine.start(&workflow, &id, &input, &owner).await,
                     Err(error) => Err(error),
                 };
+                let (writer, reader) = wit_future::new(|| Err(exports::watane::workflow::workflow::Failure::Cancelled));
                 drop(wit_bindgen::rt::async_support::spawn_local(async move {
                     let result = match wait {
                         Ok(wait) => wait.await.unwrap_or(Err($crate::Failure::Cancelled)),
@@ -807,8 +966,11 @@ macro_rules! export_workflows {
         impl exports::watane::host::timer_sink::Guest for DurableExport {
             async fn fired(id: String) {
                 let engine = durable_engine();
-                let Ok(own) = watane::host::caller::self_identity() else { return; };
-                if matches!(engine.fired(&id, &own), Ok($crate::Fire::Run)) {
+                let own = watane::host::caller::self_identity()
+                    .unwrap_or_else(|error| panic!("durable self identity failed: {error:?}"));
+                let fire = engine.fired(&id, &own)
+                    .unwrap_or_else(|error| panic!("durable timer firing failed: {error:?}"));
+                if matches!(fire, $crate::Fire::Run) {
                     if let Some(key) = id.strip_prefix("wf:") {
                         let key = key.to_owned();
                         drop(wit_bindgen::rt::async_support::spawn_local(async move {
@@ -825,11 +987,12 @@ macro_rules! export_workflows {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use futures::{executor::block_on, future::pending, task::noop_waker};
-    use std::{
-        pin::Pin,
-        task::{Context, Poll},
-    };
+    use futures::executor::block_on;
+    use futures::future::pending;
+    use futures::task::noop_waker;
+    use std::cell::RefCell;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
 
     #[derive(Default)]
     struct Fake {
@@ -839,6 +1002,7 @@ mod tests {
         timers: RefCell<BTreeMap<String, Duration>>,
         origin: RefCell<Option<String>>,
         now: RefCell<u64>,
+        on_commit: RefCell<Option<Box<dyn Fn()>>>,
     }
     impl Backend for Fake {
         fn get(&self, key: &str) -> Result<Option<Vec<u8>>, Failure> {
@@ -878,6 +1042,9 @@ mod tests {
                     self.state.borrow_mut().remove(&key);
                 }
             }
+            if let Some(callback) = { self.on_commit.borrow_mut().take() } {
+                callback();
+            }
             Ok(())
         }
         fn after(&self, id: &str, delay: Duration) -> Result<(), Failure> {
@@ -902,7 +1069,7 @@ mod tests {
             "review",
             "v1",
             move |mut wf: Workflow, input: u32| {
-                let calls = calls.clone();
+                let calls = Rc::clone(&calls);
                 async move {
                     let first = wf
                         .step("draft", || async {
@@ -926,7 +1093,10 @@ mod tests {
     fn dev_f_57_dev_f_59_finished_step_replays_after_restart() {
         let io = Rc::new(Fake::default());
         let calls = Rc::new(RefCell::new(0));
-        let first = Durable::new(io.clone(), registry(calls.clone()));
+        let first = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
         let result_a = block_on(first.start("review", "one", b"1", "owner")).unwrap();
         let key = run_key("review", "owner", "one");
         *io.origin.borrow_mut() = Some("origin".into());
@@ -945,7 +1115,10 @@ mod tests {
         drop(task);
         drop(first);
         *io.now.borrow_mut() = 1_000;
-        let restarted = Durable::new(io.clone(), registry(calls.clone()));
+        let restarted = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
         assert_eq!(
             restarted.fired(&timer_key(&key), "workflow-mod").unwrap(),
             Fire::Run
@@ -974,15 +1147,18 @@ mod tests {
         );
         let result_b = block_on(rejoin).unwrap();
         assert_eq!(block_on(result_b).unwrap().unwrap(), b"3");
-        assert!(block_on(result_a).is_err()); // old instance's memory future died on restart
+        block_on(result_a).expect_err("old instance's memory future died on restart");
     }
 
     #[test]
     // DEV-F-58 (part): own-identity fallback is refused before a step.
     fn dev_f_58_fallback_is_refused() {
         let io = Rc::new(Fake::default());
-        let engine = Durable::new(io.clone(), registry(Rc::new(RefCell::new(0))));
-        let _ = block_on(engine.start("review", "one", b"1", "owner")).unwrap();
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        drop(block_on(engine.start("review", "one", b"1", "owner")).unwrap());
         let key = run_key("review", "owner", "one");
         *io.origin.borrow_mut() = Some("workflow-mod".into());
         assert_eq!(
@@ -990,7 +1166,7 @@ mod tests {
             Fire::Ended
         );
         assert_eq!(engine.status("review", "one", "owner").unwrap(), None);
-        assert!(block_on(engine.start("review", "one", b"2", "owner")).is_ok());
+        drop(block_on(engine.start("review", "one", b"2", "owner")).unwrap());
     }
 
     #[test]
@@ -1003,8 +1179,8 @@ mod tests {
             .get_mut(&(String::from("review"), String::from("v1")))
             .unwrap()
             .attempts = 2;
-        let engine = Durable::new(io.clone(), registry);
-        let _ = block_on(engine.start("review", "one", b"1", "owner")).unwrap();
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("review", "one", b"1", "owner")).unwrap());
         let key = run_key("review", "owner", "one");
         *io.origin.borrow_mut() = Some("origin".into());
         assert_eq!(
@@ -1026,8 +1202,11 @@ mod tests {
     fn dev_f_57_dev_f_59_sleep_replay_waits_until_wake() {
         let io = Rc::new(Fake::default());
         let calls = Rc::new(RefCell::new(0));
-        let engine = Durable::new(io.clone(), registry(calls.clone()));
-        let _ = block_on(engine.start("review", "one", b"1", "owner")).unwrap();
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::clone(&calls)),
+        );
+        drop(block_on(engine.start("review", "one", b"1", "owner")).unwrap());
         let key = run_key("review", "owner", "one");
         *io.origin.borrow_mut() = Some("origin".into());
         assert_eq!(
@@ -1047,7 +1226,7 @@ mod tests {
         );
         drop(task);
         drop(engine);
-        let restarted = Durable::new(io.clone(), registry(calls));
+        let restarted = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry(calls));
         *io.now.borrow_mut() = 200;
         assert_eq!(
             restarted.fired(&timer_key(&key), "workflow-mod").unwrap(),
@@ -1078,7 +1257,10 @@ mod tests {
     // DEV-F-58, DEV-F-59 (part): same owner cannot cross origins; two waiters share one result.
     fn dev_f_58_dev_f_59_same_owner_different_origins_cannot_join_or_cancel() {
         let io = Rc::new(Fake::default());
-        let engine = Durable::new(io.clone(), registry(Rc::new(RefCell::new(0))));
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
         let first = block_on(engine.start("review", "one", b"1", "middle")).unwrap();
         let key = run_key("review", "middle", "one");
         *io.origin.borrow_mut() = Some("x".into());
@@ -1114,8 +1296,7 @@ mod tests {
             .timers
             .borrow()
             .keys()
-            .filter(|k| k.starts_with("wc:"))
-            .last()
+            .rfind(|k| k.starts_with("wc:"))
             .unwrap()
             .clone();
         assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
@@ -1134,8 +1315,7 @@ mod tests {
             .timers
             .borrow()
             .keys()
-            .filter(|k| k.starts_with("wc:"))
-            .last()
+            .rfind(|k| k.starts_with("wc:"))
             .unwrap()
             .clone();
         *io.origin.borrow_mut() = Some("x".into());
@@ -1160,8 +1340,11 @@ mod tests {
     #[test]
     fn dev_f_58_rejoin_before_first_capture_waits_for_the_first_firing() {
         let io = Rc::new(Fake::default());
-        let engine = Durable::new(io.clone(), registry(Rc::new(RefCell::new(0))));
-        let _ = block_on(engine.start("review", "one", b"1", "middle")).unwrap();
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        drop(block_on(engine.start("review", "one", b"1", "middle")).unwrap());
         let key = run_key("review", "middle", "one");
         let mut join = Box::pin(engine.start("review", "one", b"1", "middle"));
         let waker = noop_waker();
@@ -1188,15 +1371,18 @@ mod tests {
             Fire::Run
         );
         assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
-        let _ = block_on(join).unwrap();
+        drop(block_on(join).unwrap());
     }
 
     // DEV-F-57 (part): replay refuses a version no longer registered by the maker.
     #[test]
     fn dev_f_57_unregistered_version_fails_replay() {
         let io = Rc::new(Fake::default());
-        let first = Durable::new(io.clone(), registry(Rc::new(RefCell::new(0))));
-        let _ = block_on(first.start("review", "one", b"1", "owner")).unwrap();
+        let first = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        drop(block_on(first.start("review", "one", b"1", "owner")).unwrap());
         drop(first);
         let mut newer = Registry::default();
         register(
@@ -1205,7 +1391,7 @@ mod tests {
             "v2",
             |_wf: Workflow, input: u32| async move { Ok::<u32, Failure>(input) },
         );
-        let restarted = Durable::new(io.clone(), newer);
+        let restarted = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, newer);
         let key = run_key("review", "owner", "one");
         *io.origin.borrow_mut() = Some("origin".into());
         assert_eq!(
@@ -1224,13 +1410,13 @@ mod tests {
         let io = Rc::new(Fake::default());
         let calls = Rc::new(RefCell::new(0u32));
         let mut registry = Registry::default();
-        let seen = calls.clone();
+        let seen = Rc::clone(&calls);
         register(
             &mut registry,
             "once",
             "v1",
             move |mut wf: Workflow, input: u32| {
-                let seen = seen.clone();
+                let seen = Rc::clone(&seen);
                 async move {
                     wf.step("outside", || async move {
                         *seen.borrow_mut() += 1;
@@ -1240,8 +1426,8 @@ mod tests {
                 }
             },
         );
-        let engine = Durable::new(io.clone(), registry);
-        let _ = block_on(engine.start("once", "one", b"1", "owner")).unwrap();
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("once", "one", b"1", "owner")).unwrap());
         let key = run_key("once", "owner", "one");
         *io.origin.borrow_mut() = Some("origin".into());
         assert_eq!(
@@ -1270,8 +1456,8 @@ mod tests {
                 .await
             },
         );
-        let engine = Durable::new(io.clone(), registry);
-        let _ = block_on(engine.start("wait", "one", b"1", "owner")).unwrap();
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("wait", "one", b"1", "owner")).unwrap());
         let key = run_key("wait", "owner", "one");
         *io.origin.borrow_mut() = Some("origin".into());
         assert_eq!(
@@ -1305,5 +1491,237 @@ mod tests {
             Some(Status::Cancelled)
         );
         assert!(io.get(&step_key(&key, 0)).unwrap().is_none());
+    }
+
+    #[test]
+    fn dev_f_57_replay_rejects_unused_recorded_steps() {
+        let io = Rc::new(Fake::default());
+        let mut original = Registry::default();
+        register(
+            &mut original,
+            "changed",
+            "v1",
+            |mut wf: Workflow, input: u32| async move {
+                let _: u32 = wf.step("first", || async { Ok(1) }).await?;
+                let _: u32 = wf.step("second", || async { Ok(2) }).await?;
+                pending::<Result<u32, Failure>>().await.or(Ok(input))
+            },
+        );
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, original);
+        drop(block_on(engine.start("changed", "one", b"1", "owner")).unwrap());
+        let key = run_key("changed", "owner", "one");
+        *io.origin.borrow_mut() = Some("origin".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        let mut running = Box::pin(engine.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            Pin::as_mut(&mut running).poll(&mut cx),
+            Poll::Pending
+        ));
+        assert_eq!(read_head(io.as_ref(), &key).unwrap().unwrap().steps, 2);
+        drop(running);
+        drop(engine);
+
+        let mut changed = Registry::default();
+        register(
+            &mut changed,
+            "changed",
+            "v1",
+            |mut wf: Workflow, _input: u32| async move {
+                let _: u32 = wf.step("first", || async { Ok(99) }).await?;
+                Ok::<u32, Failure>(42)
+            },
+        );
+        let restarted = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, changed);
+        assert_eq!(
+            restarted.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert_eq!(
+            block_on(restarted.run(&key)),
+            Err(Failure::Failed("replay diverged at step 1".into()))
+        );
+        assert_eq!(
+            restarted.status("changed", "one", "owner").unwrap(),
+            Some(Status::Failed("replay diverged at step 1".into()))
+        );
+    }
+
+    #[test]
+    fn dev_f_59_timer_conflicts_preserve_capture_recovery_and_check() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        drop(block_on(engine.start("review", "one", b"1", "middle")).unwrap());
+        let key = run_key("review", "middle", "one");
+        let mut join = Box::pin(engine.start("review", "one", b"1", "middle"));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            Pin::as_mut(&mut join).poll(&mut cx),
+            Poll::Pending
+        ));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("origin".into());
+        *io.conflicts.borrow_mut() = 1;
+        assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
+        assert!(
+            engine
+                .checks
+                .lock()
+                .expect("durable map poisoned")
+                .contains_key(&check)
+        );
+        *io.conflicts.borrow_mut() = 1;
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert_eq!(
+            read_head(io.as_ref(), &key)
+                .unwrap()
+                .unwrap()
+                .origin
+                .as_deref(),
+            Some("origin")
+        );
+        assert_eq!(read_head(io.as_ref(), &key).unwrap().unwrap().attempts, 1);
+        assert!(io.timers.borrow().contains_key(&timer_key(&key)));
+        *io.conflicts.borrow_mut() = 1;
+        assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
+        drop(block_on(join).expect("matching rejoin should pass"));
+        *io.conflicts.borrow_mut() = 1;
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert_eq!(read_head(io.as_ref(), &key).unwrap().unwrap().attempts, 2);
+        assert!(io.timers.borrow().contains_key(&timer_key(&key)));
+    }
+
+    #[test]
+    fn dev_f_58_check_is_registered_before_timer_commit_can_fire_it() {
+        let io = Rc::new(Fake::default());
+        let engine = Rc::new(Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        ));
+        let _first = block_on(engine.start("review", "one", b"1", "middle")).unwrap();
+        let key = run_key("review", "middle", "one");
+        *io.origin.borrow_mut() = Some("origin".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        let fired = Rc::new(RefCell::new(None));
+        let engine_for_commit = Rc::clone(&engine);
+        let io_for_commit = Rc::clone(&io);
+        let fired_for_commit = Rc::clone(&fired);
+        *io.on_commit.borrow_mut() = Some(Box::new(move || {
+            let check = io_for_commit
+                .timers
+                .borrow()
+                .keys()
+                .find(|id| id.starts_with("wc:"))
+                .unwrap()
+                .clone();
+            *fired_for_commit.borrow_mut() = Some(engine_for_commit.fired(&check, "workflow-mod"));
+        }));
+        let joined = block_on(engine.start("review", "one", b"1", "middle")).unwrap();
+        assert_eq!(fired.borrow_mut().take().unwrap().unwrap(), Fire::Ended);
+        drop(joined);
+    }
+
+    #[test]
+    fn dev_f_59_distinct_export_engines_share_a_waiter_and_result() {
+        let io = Rc::new(Fake::default());
+        let shared = Shared::default();
+        let starter = Durable::new_with_shared(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+            &shared,
+        );
+        let timer = Durable::new_with_shared(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+            &shared,
+        );
+        let result = block_on(starter.start("review", "one", b"1", "owner")).unwrap();
+        let key = run_key("review", "owner", "one");
+        *io.origin.borrow_mut() = Some("origin".into());
+        assert_eq!(
+            timer.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        let mut task = Box::pin(timer.run(&key));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            Pin::as_mut(&mut task).poll(&mut cx),
+            Poll::Pending
+        ));
+        *io.now.borrow_mut() = 1_000;
+        assert_eq!(
+            timer.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::AlreadyRunning
+        );
+        assert_eq!(block_on(task).unwrap(), b"3");
+        assert_eq!(block_on(result).unwrap().unwrap(), b"3");
+    }
+
+    #[test]
+    fn dev_f_58_ambiguous_capture_releases_pending_rejoin() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        let first = block_on(engine.start("review", "one", b"1", "middle")).unwrap();
+        let key = run_key("review", "middle", "one");
+        let mut join = Box::pin(engine.start("review", "one", b"1", "middle"));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            Pin::as_mut(&mut join).poll(&mut cx),
+            Poll::Pending
+        ));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        *io.origin.borrow_mut() = Some("workflow-mod".into());
+        assert_eq!(engine.fired(&check, "workflow-mod").unwrap(), Fire::Ended);
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert!(
+            matches!(block_on(join), Err(Failure::Failed(message)) if message == "origin ambiguous")
+        );
+        assert!(
+            matches!(block_on(first), Ok(Err(Failure::Failed(message))) if message == "origin ambiguous")
+        );
+        assert!(
+            engine
+                .checks
+                .lock()
+                .expect("durable map poisoned")
+                .is_empty()
+        );
     }
 }
