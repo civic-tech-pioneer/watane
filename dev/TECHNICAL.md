@@ -3493,12 +3493,12 @@ speaks and records.
 
 > 0.2.0: built in A4. Both programs stay; what they feed changes. The
 > stream hub (`stream-sink`, `stream-producer`) and `https-stream` are
-> 0.1.0, removed in A4 (S434 1.1); a mod then reaches `scripted-responses`
+> 0.1.0 only after A4 (S434 1.1); a 0.2.0 mod reaches `scripted-responses`
 > through `accounts.send` or `wasi:http@0.3` and reads the answer as a body
 > in parts. `scripted-responses` already sends each event as its own write
 > (18.3), so the fake needs no change. The Harness fakes (15.5, 8.1) cover
-> futures, streams, a body in parts and a failed read. Until A4 the text
-> below is the 0.1.0 one.
+> futures, streams, a body in parts and a failed read. References to
+> `https-stream` below describe 0.1.0 compatibility.
 
 ### 18.1 Build
 
@@ -3788,7 +3788,7 @@ once. The maker tools offer the fake `claude` instead:
   results carry only the origin. If none of the served mods has a granted
   HTTP entry for the judge host, `serve` gives `preview.judge_grant_missing`
   and tells the maker to add the host to `[http].hosts` in the judge client's
-  `mod.toml`, import `watane:host/https-stream` in `wit/world.wit`, and rerun
+  `mod.toml`, import `watane:host/accounts@0.2.0` in `wit/world.wit`, and rerun
   `serve` with its original options. A script without plays, including one with only
   `judge_key` or an empty `plays` list, leaves the judge account unavailable
   and omits `judge_origin`. Dev passes the same arguments and snapshot in either
@@ -3818,7 +3818,6 @@ once. The maker tools offer the fake `claude` instead:
 The fake's replies are scripts, never the output of a model, so a preview
 shows how a mod handles a stream, not what an agent would say.
 
-> 0.2.0: built in A4 and A5. The preview host is 0.2.0, so the lines above
-> that say `https-stream` (the judge grant, `watane:host/https-stream` in
-> `wit/world.wit`) read `wasi:http@0.3` through `accounts.send` or a granted
-> host; `fake-claude` is started as today. Until A4 they are the 0.1.0 text.
+> The preview host supports both interface versions. A 0.2.0 mod sends
+> account requests through `accounts.send`; an ordinary granted host uses
+> `wasi:http@0.3`. `fake-claude` is started as today.

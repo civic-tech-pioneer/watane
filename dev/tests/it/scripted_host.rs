@@ -1,5 +1,5 @@
-//! `ScriptedResponses` behind a real host: a mod streams a scripted OpenAI turn through
-//! `https-stream` with the account `openai`, and a refused request reaches no server
+//! `ScriptedResponses` behind a real host: a 0.1.0 compatibility mod streams a
+//! scripted OpenAI turn through `https-stream`, and a refused request reaches no server
 //! (dev TECHNICAL 18.3, 15 stage D; host TECHNICAL 19.4, 19.9). This module is the example of how
 //! a test uses the pair: `Host::open` of a temp home with a `Confirm` whose `accounts()` is a fake
 //! `AccountSource`, `set_test_net` with the two addresses and the authority of the fake, and host's

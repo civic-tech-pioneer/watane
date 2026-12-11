@@ -609,7 +609,7 @@ pub(crate) fn serve_with_fixtures(
                     format!("the preview judge is at {origin}, but no served mod has an HTTP grant for {host}"),
                 )
                 .fix(format!(
-                    "In the mod that calls the judge, add {host} to [http].hosts in mod.toml and import watane:host/https-stream in wit/world.wit, then run: {rerun}"
+                    "In the mod that calls the judge, add {host} to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 in wit/world.wit, then run: {rerun}"
                 )),
             );
         }
