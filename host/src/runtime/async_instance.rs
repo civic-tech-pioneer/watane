@@ -973,6 +973,9 @@ impl FutureConsumer<super::Ctx> for WorkflowFutureSink {
         finish: bool,
     ) -> Poll<wasmtime::Result<()>> {
         let this = self.get_mut();
+        // A dropped workflow wait does not cancel the journaled run. Keep the
+        // source attached until it yields: returning Ready before reading an
+        // item detaches an open guest future and wedges a later rejoin.
         if finish {
             this.0.take();
             return Poll::Ready(Ok(()));
@@ -998,22 +1001,23 @@ impl FutureConsumer<super::Ctx> for ByteFutureSink {
         _: &mut Context<'_>,
         mut store: wasmtime::StoreContextMut<'_, super::Ctx>,
         mut source: Source<'_, Vec<u8>>,
-        finish: bool,
+        _: bool,
     ) -> Poll<wasmtime::Result<()>> {
+        // FutureReader::pipe consumes the reader, so the public `close` API is
+        // no longer available. Leave the source unread after page closure:
+        // Wasmtime's future-to-stream adapter then returns Cancelled to the
+        // producer instead of acknowledging a value nobody can receive.
         let this = self.get_mut();
-        if finish {
+        if this.0.as_ref().is_none_or(|sender| sender.is_closed()) {
             this.0.take();
             return Poll::Ready(Ok(()));
         }
         let mut item = None;
         source.read(&mut store, &mut item)?;
-        if let Some(value) = item {
-            if let Some(sender) = this.0.take() {
-                let _ = sender.send(value);
-            }
-            return Poll::Ready(Ok(()));
+        if let (Some(value), Some(sender)) = (item, this.0.take()) {
+            let _ = sender.send(value);
         }
-        Poll::Pending
+        Poll::Ready(Ok(()))
     }
 }
 
