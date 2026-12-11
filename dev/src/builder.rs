@@ -87,6 +87,21 @@ pub(crate) fn guest_target(dir: &Path) -> &'static str {
 fn quoted(path: &Path) -> String {
     toml::Value::String(path.to_string_lossy().into_owned()).to_string()
 }
+
+fn uses_durable(copy: &Path) -> bool {
+    let Ok(manifest) = fs::read_to_string(copy.join("logic/Cargo.toml")) else {
+        return false;
+    };
+    let Ok(manifest) = toml::from_str::<toml::Table>(&manifest) else {
+        return false;
+    };
+    ["dependencies", "dev-dependencies"].iter().any(|section| {
+        manifest
+            .get(*section)
+            .and_then(toml::Value::as_table)
+            .is_some_and(|deps| deps.contains_key("watane-durable"))
+    })
+}
 #[cfg(windows)]
 fn msvc_linker() -> Option<&'static find_msvc_tools::Tool> {
     use find_msvc_tools::{Env, EnvGetter, Tool};
@@ -183,16 +198,18 @@ pub fn cargo(ctx: &BuildCtx<'_>, copy: &Path, args: &[&str]) -> Command {
         format!("build.target-dir={}", quoted(&ctx.env.cache.join("target"))),
         "source.crates-io.replace-with=\"watane-allowlist\"".into(),
         format!("source.watane-allowlist.directory={}", quoted(ctx.vendor)),
-        format!(
-            "patch.crates-io.watane-durable.path={}",
-            quoted(&copy.join("watane-durable"))
-        ),
         format!("target.wasm32-wasip2.rustflags={flags}"),
         format!("target.wasm32-wasip3.rustflags={flags}"),
         "profile.release.debug=false".into(),
         "profile.release.codegen-units=1".into(),
     ] {
         command.arg("--config").arg(config);
+    }
+    if uses_durable(copy) {
+        command.arg("--config").arg(format!(
+            "patch.crates-io.watane-durable.path={}",
+            quoted(&copy.join("watane-durable"))
+        ));
     }
     command
 }
@@ -1052,6 +1069,43 @@ mod tests {
             .contains(k)
         }));
         assert!(args.contains(&"--offline"));
+    }
+
+    #[test]
+    fn s450_durable_patch_only_for_opted_in_manifest() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = root.path();
+        fs::create_dir(copy.join("logic")).unwrap();
+        let env = Env {
+            cache: copy.join("cache"),
+            unit_seconds: 60,
+        };
+        let toolchain = Toolchain {
+            cargo: "/rust/bin/cargo".into(),
+            rustc: "/rust/bin/rustc".into(),
+            sysroot: "/rust".into(),
+            version: "test".into(),
+        };
+        let allow = Allowlist::embedded();
+        let ctx = BuildCtx {
+            env: &env,
+            toolchain: &toolchain,
+            vendor: Path::new("/vendor"),
+            allow: &allow,
+        };
+        for (manifest, expected) in [
+            ("[dependencies]\nserde = \"1\"\n", false),
+            ("[dependencies]\nwatane-durable = \"=0.1.0\"\n", true),
+            ("[dev-dependencies]\nwatane-durable = \"=0.1.0\"\n", true),
+        ] {
+            fs::write(copy.join("logic/Cargo.toml"), manifest).unwrap();
+            let command = cargo(&ctx, copy, &["generate-lockfile"]);
+            let patched = command.get_args().any(|arg| {
+                arg.to_string_lossy()
+                    .starts_with("patch.crates-io.watane-durable.path=")
+            });
+            assert_eq!(patched, expected, "{manifest}");
+        }
     }
 
     #[test]

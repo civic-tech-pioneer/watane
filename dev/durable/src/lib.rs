@@ -683,6 +683,11 @@ impl Durable {
             let _ = answer.send(Ok(()));
             return Ok(Fire::Ended);
         }
+        // Check timers belong to an instance's in-memory waiter map. A timer
+        // left behind by a restart or a trapped call has no waiter to wake.
+        if timer.starts_with("wc:") {
+            return Ok(Fire::Ended);
+        }
         let key = timer.strip_prefix("wf:").ok_or(Failure::UnknownWorkflow)?;
         let mut head = read_head(self.io.as_ref(), key)?.ok_or(Failure::UnknownWorkflow)?;
         if head.result.is_some() {
@@ -1148,6 +1153,85 @@ mod tests {
         let result_b = block_on(rejoin).unwrap();
         assert_eq!(block_on(result_b).unwrap().unwrap(), b"3");
         block_on(result_a).expect_err("old instance's memory future died on restart");
+    }
+
+    #[test]
+    fn s450_unknown_check_timer_after_restart_or_trap_ends() {
+        let io = Rc::new(Fake::default());
+        let first = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        drop(block_on(first.start("review", "one", b"1", "owner")).unwrap());
+        let mut rejoin = Box::pin(first.start("review", "one", b"1", "owner"));
+        let waker = noop_waker();
+        let mut cx = Context::from_waker(&waker);
+        assert!(matches!(
+            Pin::as_mut(&mut rejoin).poll(&mut cx),
+            Poll::Pending
+        ));
+        let check = io
+            .timers
+            .borrow()
+            .keys()
+            .find(|id| id.starts_with("wc:"))
+            .unwrap()
+            .clone();
+        drop(rejoin); // A trapped call can leave its check timer behind.
+        drop(first);
+        let restarted = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        assert_eq!(
+            restarted.fired(&check, "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(
+            restarted
+                .fired("wc:unknown:0000000000000001", "workflow-mod")
+                .unwrap(),
+            Fire::Ended
+        );
+        assert!(matches!(
+            restarted.fired("invalid", "workflow-mod"),
+            Err(Failure::UnknownWorkflow)
+        ));
+    }
+
+    #[test]
+    fn s450_forget_after_deletes_finished_journal() {
+        let io = Rc::new(Fake::default());
+        let mut registry = Registry::default();
+        register(
+            &mut registry,
+            "short",
+            "v1",
+            |_wf: Workflow, input: u32| async move { Ok::<u32, Failure>(input + 1) },
+        )
+        .forget_after(Duration::from_secs(30));
+        let engine = Durable::new(Rc::clone(&io) as Rc<dyn Backend>, registry);
+        drop(block_on(engine.start("short", "one", b"1", "owner")).unwrap());
+        let key = run_key("short", "owner", "one");
+        *io.origin.borrow_mut() = Some("origin".into());
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Run
+        );
+        assert_eq!(block_on(engine.run(&key)).unwrap(), b"2");
+        assert_eq!(
+            engine.status("short", "one", "owner").unwrap(),
+            Some(Status::Done)
+        );
+        assert_eq!(
+            io.timers.borrow().get(&timer_key(&key)),
+            Some(&Duration::from_secs(30))
+        );
+        assert_eq!(
+            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+            Fire::Ended
+        );
+        assert_eq!(engine.status("short", "one", "owner").unwrap(), None);
     }
 
     #[test]

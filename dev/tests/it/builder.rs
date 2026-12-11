@@ -150,6 +150,8 @@ fn ac6_build_counter_component() {
         .check_component()
         .unwrap();
     assert!(f.dir.join("logic/Cargo.lock").is_file());
+    let lock = fs::read_to_string(f.dir.join("logic/Cargo.lock")).unwrap();
+    assert!(!lock.contains("[[patch.unused]]"));
     assert!(!f.dir.join("logic/target").exists());
 }
 
@@ -174,6 +176,7 @@ fn dev_f_12_s450_durable_crate_builds_offline() {
     assert!(f.dir.join("logic.wasm").is_file());
     let lock = fs::read_to_string(f.dir.join("logic/Cargo.lock")).unwrap();
     assert!(lock.contains("name = \"watane-durable\""));
+    assert!(!lock.contains("[[patch.unused]]"));
 }
 
 #[test]

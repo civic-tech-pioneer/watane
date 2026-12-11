@@ -1418,6 +1418,9 @@ All cargo runs use one command builder, `builder::cargo(...)`:
 
 `build.target-dir` is a config value shared by both runs;
 `generate-lockfile` does not accept a `--target-dir` argument.
+The `watane-durable` patch is passed only when the maker's `logic/Cargo.toml`
+names it in `dependencies` or `dev-dependencies`, so an ordinary mod's lockfile
+has no unused patch entry.
 
 The rustflags are under `[target.wasm32-wasip2]`, because target
 rustflags elsewhere would hide `build.rustflags` (colos commit 33d5fb6).
