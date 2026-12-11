@@ -1213,8 +1213,12 @@ fn caller_scope(ctx: &Ctx) -> Option<String> {
                         matches!(link.kind, crate::LinkKind::Call)
                             && &link.interface == interface
                             && link.provider.as_ref() == Some(&inv.local)
-                    }) && super::call::call_granted_for(m, interface, &inv.identity)
-                    {
+                    }) && super::call::call_granted_for(
+                        m,
+                        interface,
+                        &inv.identity,
+                        inv.chain.host.is_preview(),
+                    ) {
                         let key = format!(
                             "{}:{}/{}",
                             interface.namespace(),

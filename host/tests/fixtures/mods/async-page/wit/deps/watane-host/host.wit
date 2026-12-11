@@ -26,6 +26,7 @@ interface caller {
   /// Step 11 (19.1): the caller's identity: "<publisher>/<slug>", "local/<slug>",
   /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
   identity: func() -> result<string, code>;
+  /// Identity of the mod executing this call, including a timer firing.
   self-identity: func() -> result<string, code>;
   connection: func() -> result<option<string>, code>;
   /// Scope approved for this caller's current Call, if any.

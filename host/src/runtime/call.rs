@@ -18,6 +18,7 @@ pub(super) fn call_granted_for(
     consumer: &crate::catalog::InstalledMod,
     interface: &InterfaceName,
     selected_identity: &str,
+    preview: bool,
 ) -> bool {
     consumer.grants.iter().any(|state| {
         if !state.granted {
@@ -32,6 +33,9 @@ pub(super) fn call_granted_for(
         };
         granted == interface
             && (crate::catalog::parse_identity(selected_identity).as_ref() == Some(provider)
+                || (preview
+                    && crate::catalog::parse_identity(selected_identity)
+                        .is_some_and(|selected| selected.slug == provider.slug))
                 || consumer
                     .binds
                     .iter()
@@ -1169,7 +1173,14 @@ impl Invocation {
                 format!("provider {provider} is disabled or unavailable"),
             ));
         }
-        if !target.is_some_and(|target| call_granted_for(consumer, interface, &target.identity)) {
+        if !target.is_some_and(|target| {
+            call_granted_for(
+                consumer,
+                interface,
+                &target.identity,
+                self.chain.host.is_preview(),
+            )
+        }) {
             return Err(CallError::new(
                 CallCode::NotGranted,
                 format!(
@@ -1625,7 +1636,12 @@ impl Invocation {
                                         .provider_interface
                                         .as_ref()
                                         .is_some_and(|i| i.to_string() == function.interface)
-                                    && call_granted_for(consumer, &link.interface, &active.identity)
+                                    && call_granted_for(
+                                        consumer,
+                                        &link.interface,
+                                        &active.identity,
+                                        self.chain.host.is_preview(),
+                                    )
                             })
                         })
                 } else {
