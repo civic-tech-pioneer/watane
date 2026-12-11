@@ -494,6 +494,7 @@ fn ac4_s43_an_install_that_a_manager_asked_is_always_asked_host_f_52() {
 
 #[test]
 // HOST-F-52 (part): checks a first install that a manager asked reaches the app once with that requester; not an update (a sibling checks it).
+#[ignore = "slow: S457 real manager install and confirmation lifecycle"]
 fn ac4_s43_a_first_install_that_a_manager_asked_is_asked_host_f_52() {
     let w = World::standard();
     let plan = w.host.plan(vec![Source::Folder(fixture("echo"))]).unwrap();

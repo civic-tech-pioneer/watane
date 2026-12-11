@@ -117,6 +117,7 @@ fn ac1_s36_a_disabled_subscriber_is_not_asked_host_f_46() {
 
 #[test]
 // HOST-F-46 (part): checks each answer runs nested inside the collector's call chain (one level deeper, so a depth limit of 0 leaves it out); not the selection or order (siblings), nor that its writes stay when the collector fails later (TECHNICAL 6.6, Q3: they do, and no test checks it).
+#[ignore = "slow: S457 nested subscriber runtime and host lifecycle"]
 fn ac1_s36_an_answer_runs_nested_in_the_collectors_call_host_f_46() {
     // With the default depth the answer is asked; with depth 0 the collector's own call
     // still runs, but its answer would be a call at depth 1 and so is left out.

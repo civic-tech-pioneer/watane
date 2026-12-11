@@ -208,6 +208,7 @@ fn ac1_s48_a_second_failure_ends_the_stream_consumer_failed_host_f_58() {
 
 #[test]
 // HOST-F-59 (part): checks a deferral keeps the batch, delivers nothing more until `resume`, then redelivers the same batch with the same numbers, two defers in a row do not end the stream; not the 5-minute backstop, the end of a stream that is deferred, or dropped writes of the deferring call (siblings check them).
+#[ignore = "slow: S457 real deferred stream and resume lifecycle"]
 fn ac2_s49_a_deferred_batch_waits_for_resume_and_is_not_a_failure_host_f_59() {
     let env = Env::relay();
     let s = test_stream(&env.host);

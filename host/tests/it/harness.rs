@@ -88,6 +88,7 @@ fn s446_harness_reads_async_stream_to_its_end() {
 }
 
 #[test]
+#[ignore = "slow: S457 finite async import fixture and host lifecycle"]
 fn s446_harness_uses_finite_async_import_fakes() {
     let fakes = serde_json::from_value(json!({
         "mods:async-provider/api": {

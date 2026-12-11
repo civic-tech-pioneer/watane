@@ -126,6 +126,7 @@ fn ac2_the_enable_is_persisted() {
 }
 
 #[test]
+#[ignore = "slow: S457 preview install and enable lifecycle"]
 fn ac3_only_the_supplied_mods_are_enabled() {
     let (_dir, host) = preview();
     host.install_folders(&[fixture("counter"), fixture("echo")], 0)

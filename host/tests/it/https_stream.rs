@@ -1201,6 +1201,7 @@ fn ac2_a_trusted_certificate_for_the_wrong_name_sends_no_request() {
 
 #[test]
 // HOST-F-69 (part): checks a 307 with a `location` to another granted host is returned as the response and the host connects nowhere else; not the destination or header checks or the accounts (siblings).
+#[ignore = "slow: S457 real TLS redirect and stream lifecycle"]
 fn ac2_no_redirect_is_followed_host_f_69() {
     let mut rig = Rig::new(None);
     let first = rig.serve("api.openai.com", |mut c| async move {

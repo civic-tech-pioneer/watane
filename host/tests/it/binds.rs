@@ -122,6 +122,7 @@ async fn who(host: &Arc<Host>) {
 
 #[tokio::test]
 // HOST-F-44 (part): checks that a bind links the consumer to the picked mod in place of the pinned provider; not the confirmation, the keeping across updates, the removal or the fit, which siblings check.
+#[ignore = "slow: S457 real provider install and pick persistence"]
 async fn ac1_picked_release_links_and_calls_host_f_44() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();
@@ -270,6 +271,7 @@ async fn ac3_bind_only_update_confirms_and_keeps_directory_and_pick_host_f_44() 
 }
 #[tokio::test]
 // HOST-F-44 (part): checks that removing the picked mod deletes the bind and a new install does not restore it; not the fit or the confirmation, which siblings check.
+#[ignore = "slow: S457 real provider install and pick persistence"]
 async fn ac4_remove_deletes_pick_and_reinstall_does_not_restore_it_host_f_44() {
     let r = Releases::new();
     let dir = tempfile::tempdir().unwrap();

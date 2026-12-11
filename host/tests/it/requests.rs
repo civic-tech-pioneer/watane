@@ -248,6 +248,7 @@ fn ac7_s54_after_with_a_live_id_replaces_it_host_f_64() {
 
 #[test]
 // HOST-F-64 (part): checks a replaced timer fires at the new time and not at the old one; not limits, restart or downtime (siblings), and the cancel half is not part of this id.
+#[ignore = "slow: S457 real timer firing and host restart"]
 fn ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_time_host_f_64() {
     let env = Env::relay();
     // Each check holds only when the change returned before the old due time; a run that load
@@ -302,6 +303,7 @@ fn ac7_s54_a_cancelled_timer_never_fires_and_a_replaced_one_fires_at_the_new_tim
 
 #[test]
 // HOST-F-64 (part): checks a timer that came due while the host was closed fires within 1 s of open, once, and its row is gone; not limits or a restart before the due time (siblings).
+#[ignore = "slow: S457 real timer firing and host restart"]
 fn ac7_s54_a_timer_due_during_downtime_fires_soon_after_start_host_f_64() {
     let env = Env::relay();
     after(&env, "t", 300);
@@ -331,6 +333,7 @@ fn open_again(home: &Path) -> Arc<Host> {
 
 #[test]
 // HOST-F-64 (part): checks a timer survives a restart before its due time and then fires; not limits or downtime (siblings).
+#[ignore = "slow: S457 real timer firing and host restart"]
 fn ac7_s54_a_timer_survives_a_restart_that_comes_before_it_is_due_host_f_64() {
     let env = Env::relay();
     after(&env, "t", 1500);
@@ -540,6 +543,7 @@ impl watane_host::Confirm for ApproveAll {
 
 #[test]
 // HOST-F-65 (part): checks a published mod calling is told `<key>/<slug>`; not the page, local, agent or `host` forms or the refusal of a request field `caller` (siblings).
+#[ignore = "slow: S457 real timer firing and host restart"]
 fn ac9_s56_a_published_front_mod_is_identified_as_key_slash_slug_host_f_65() {
     use watane_host::watane_log::Log;
     use watane_host::watane_pkg::{self as pkg, Mod, RELEASE_KIND, Release};

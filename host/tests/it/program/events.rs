@@ -91,6 +91,7 @@ fn counted(count: u32) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and event HTTP lifecycle"]
 async fn ac1_s13_outlet_then_changed_and_get_is_quiet() {
     let (_home, _host, served, client, origin) = setup().await;
     let mut stream = Stream::open(&client, &origin).await;

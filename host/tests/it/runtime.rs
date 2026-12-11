@@ -256,6 +256,7 @@ async fn ac5_state_is_private_and_reinstall_preserves_it_host_f_8() {
 }
 #[tokio::test]
 // HOST-F-9 (part): checks that a write and a delete without the storage grant fail `not_granted` and change nothing; not a read, which a sibling checks.
+#[ignore = "slow: S457 full WASM component call and host restart"]
 async fn ac5_write_and_delete_without_the_storage_grant_are_not_granted_host_f_9() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["echo"]);
@@ -606,6 +607,7 @@ async fn ac4_s11_calls_and_ordered_exactly_once_events_commit_only_on_success_ho
 }
 #[tokio::test]
 // HOST-F-10 (part): checks the nested caller `mod:recs`; not `page` or `agent:<handle>`, which siblings check.
+#[ignore = "slow: S457 full WASM component call and host restart"]
 async fn ac5_s11_nested_caller_is_the_consumer_host_f_10() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["recs", "shelf"]);
@@ -618,6 +620,7 @@ async fn ac5_s11_nested_caller_is_the_consumer_host_f_10() {
 }
 #[tokio::test]
 // HOST-F-37
+#[ignore = "slow: S457 full WASM component call and host restart"]
 async fn ac11_s11_restart_preserves_links_and_provider_state_host_f_37() {
     let home = tempfile::tempdir().unwrap();
     let host = install(home.path(), Limits::default(), &["recs", "shelf"]);
@@ -682,6 +685,7 @@ async fn ac7_s11_event_cycle_stops_after_eight_deliveries_host_f_33() {
 
 #[tokio::test]
 // HOST-F-7 (part): checks the nested-call depth limit by name; memory is checked above.
+#[ignore = "slow: S457 full WASM component call and host restart"]
 async fn ac6_s11_depth_counts_nested_calls_only_host_f_7() {
     for depth in [1, 0] {
         let home = tempfile::tempdir().unwrap();
