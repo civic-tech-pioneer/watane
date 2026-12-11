@@ -158,6 +158,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test CI cost scripts
+        run: |
+          python .github/scripts/test-test-cost.py
+          python .github/scripts/test-slow-tests.py
       - name: fmt (nightly, as rustfmt.toml sets nightly-only options)
         run: |
           rustup toolchain install nightly --profile minimal --component rustfmt

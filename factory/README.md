@@ -176,6 +176,9 @@ they catch an excess early, while turning back is cheap.
   owner keeps them in `PLAN.md`'s `Suite time` table. A default run over 2 minutes, a slow set
   over 10, or either growing more than 20% in one slice: that subsystem's next slice moves tests
   down the pyramid or deletes duplicates before it adds features.
+  Each CI `test (<OS>)` job summary lists every completed test binary's `finished in` time;
+  `test-cost` upkeep issues record binaries over 120 seconds. Use the first completed `main` run
+  after a merge to refresh the table.
 - **Elapsed time is a signal.** A task past 3 Sol runs, a flake past one diagnosis, or a slice
   in flight for more than a working day: stop and weigh again. Is what it protects still worth
   the time? Write the answer as a decision line. Continuing is fine; continuing without asking

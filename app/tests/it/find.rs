@@ -88,6 +88,7 @@ fn contains(app: &App, selector: &str, value: &str) {
 
 #[test]
 // APP-F-38 (part): checks that an index is added from a link with no consent view and its row shows the name, the fingerprint, `1 mod` and `ok`, and that dropping it removes the row; not using a followed channel as an index or the hiding of an empty own index.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_find_add_index_app_f_38() {
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -126,6 +127,7 @@ fn ac1_find_add_index_app_f_38() {
 // APP-F-44 (part): checks that a result shows when its channel was last read (`read <ago>`); not the mark of an unreadable or compromised channel.
 // APP-F-45
 // APP-F-49 (part): checks that the publisher is not followed before the install and is followed after it succeeds; not a declined install.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_find_search_install_app_f_35_app_f_43_app_f_44_app_f_45_app_f_49() {
     let f = Fixture::new();
     f.ivy.include(&f.alice_link, "Alice's releases").unwrap();
@@ -230,6 +232,7 @@ fn ac1_find_search_install_app_f_35_app_f_43_app_f_44_app_f_45_app_f_49() {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s116_own_release_consent_omits_follow_copy() {
     let home = support::app_home();
     let own = dist(home.path());
@@ -266,6 +269,7 @@ fn s116_own_release_consent_omits_follow_copy() {
 
 #[test]
 // APP-F-37 (part): checks that a release install that cannot fetch its package names the missing package URL as the cause; not a failed refresh, a failed index read or the channel rows.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_s182_failed_release_install_names_the_cause_app_f_37() {
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -296,6 +300,7 @@ fn ac1_s182_failed_release_install_names_the_cause_app_f_37() {
 
 #[test]
 // APP-F-44 (part): checks that a result whose channel could not be read since shows `not read since <ago>` and stays listed; not the mark of a compromised channel.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_find_stale_mark_app_f_44() {
     let mut f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -332,6 +337,7 @@ fn ac1_find_stale_mark_app_f_44() {
 
 #[test]
 // APP-F-44 (part): checks that a result of a compromised channel reads `compromised`, offers no install, no longer says `signature verified` and says why and to ask the publisher for the link to a new channel; not when the channel was last read or the stale mark.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_find_compromised_app_f_44() {
     let f = Fixture::new();
     let home = tempfile::tempdir().unwrap();
@@ -366,6 +372,7 @@ fn ac1_find_compromised_app_f_44() {
 
 #[test]
 // APP-F-37 (part): checks that an index whose listed channel cannot be read shows the channel fingerprint and the cause `local address`; not the `Could not read <index>:` line or the followed-channel rows.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_find_skipped_channel_and_cause_app_f_37() {
     let f = Fixture::new();
     let skipped_home = tempfile::tempdir().unwrap();
@@ -394,6 +401,7 @@ fn ac2_find_skipped_channel_and_cause_app_f_37() {
 #[test]
 // APP-F-38 (part): checks that a followed channel is used as an index (its row with the name, the stored record marked as an index); not adding from a link or dropping an index.
 // APP-F-46 (part): checks that listing a mod with a note, ending the listing, including a followed channel and ending the include each ask in the consent view and write a signed entry; not the words `already listed` and `This channel is already in the index.`.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_find_list_in_my_index_app_f_38_app_f_46() {
     let f = Fixture::new();
     let home = support::app_home();
@@ -547,6 +555,7 @@ fn ac1_find_wording_and_freshness_app_f_43_app_f_44() {
 
 #[test]
 // APP-F-38 (part): checks that a new home has no chosen index, shows the add-an-index hint alone and opens no consent view, so the app adds no index by itself; not adding or dropping an index.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_find_no_index_app_f_38() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -631,6 +640,7 @@ fn ac6_find_hides_only_the_empty_own_index_app_f_38() {
     reason = "GUI lock serializes tests and guards no data"
 )]
 // APP-F-49 (part): checks that a declined Find install follows nothing, before or after the answer, and says `You declined installing Reading list.`; not the follow after a successful install.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn regress_s113_deny_from_find_does_not_follow_app_f_49() {
     let _gui = support::GUI.lock().unwrap_or_else(|e| e.into_inner());
     let f = Fixture::new();

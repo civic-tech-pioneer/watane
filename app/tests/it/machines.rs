@@ -204,6 +204,7 @@ fn ac2_s29_pair_full_deny_and_spent_code_app_f_52_app_f_53_app_f_55() {
 #[test]
 // APP-F-50 (part): checks that a joined light machine reads `This machine holds no identity. It is a light machine of <anchor>.`, keeps no identity key, hides the identity controls, the site and the backup and restore controls and answers a local publish 409 `no_identity`; not the absence of an own listing.
 // APP-F-54 (part): checks the unused-identity question naming the fingerprint with `Cancel` focused, the short key shown while the answer is pending, joining as a light machine and the refusal of an identity that signed with its cause and its key unchanged; not the Join button state (ac3_s81_join_disables_before_refresh_app_f_54) or the consent warning (ac5_s81_consent_renders_first_signature_line_app_f_54).
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac3_s30_join_light_and_refuse_used_identity_app_f_50_app_f_54() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
@@ -426,6 +427,7 @@ fn ac4_s31_role_expiry_and_removal_app_f_55() {
 #[test]
 // APP-F-56 (part): checks by command that the consent view shows the relay text before a relay is added, that a denial adds nothing, an approval adds it and remove empties the list; not the Settings controls (see s32_settings_controls_add_list_and_remove_a_relay_app_f_56).
 // APP-F-57 (part): checks that turning the DHT on asks first in the consent view with the words `Mainline DHT`, is kept in the book and turns off again; not a denial.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
@@ -471,6 +473,7 @@ fn ac5_s32_relay_dht_consent_and_persistence_app_f_56_app_f_57() {
 
 #[test]
 // APP-F-56
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s32_settings_controls_add_list_and_remove_a_relay_app_f_56() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
@@ -567,6 +570,7 @@ fn ac9_s36_no_net_routes_app_f_61() {
 
 #[test]
 // APP-F-58 (part): checks that a refusal of a corrupt full machine and a machine with no path each show in the machines view with the short key and the cause, and that with no relay and no DHT the cause says so; not how Settings displays the problems.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac6_s33_corrupt_full_machine_and_no_path_name_causes_app_f_58() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
@@ -796,6 +800,7 @@ fn ac8_s35_restore_confirm_machine_hint_and_next_sequence_app_f_60() {
 
 #[test]
 // APP-F-61 (part): checks that a hostile mod page's calls of every machine, pair, relay, DHT and own-head command are refused and logged under no mod window; not the local API routes (ac9_s36_no_net_routes_app_f_61).
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac9_s36_hostile_stage_g_commands_are_all_refused_app_f_61() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
@@ -991,6 +996,7 @@ fn ac7_s81_specs_record_machine_wording() {
 
 #[test]
 // APP-F-51
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s28_turning_machines_on_and_off_in_the_main_window_app_f_51() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());
@@ -1016,6 +1022,7 @@ fn s28_turning_machines_on_and_off_in_the_main_window_app_f_51() {
 
 #[test]
 // APP-F-52
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s29_pair_code_shows_code_copy_and_expiry_app_f_52() {
     let home = tempfile::tempdir().unwrap();
     let app = start(home.path());

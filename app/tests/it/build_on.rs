@@ -2,6 +2,7 @@
 
 use watane_host::watane_pkg::{self as pkg, Grant};
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac4_build_on_fixtures_have_the_declared_contracts_and_page() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     for name in ["ratings", "ratings-nofit", "stats"] {

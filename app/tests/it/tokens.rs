@@ -13,6 +13,7 @@ const TOOL: &str = "reading-list_books_list";
 
 #[test]
 // Regress S416 (#446): wait for the install action before switching to Settings.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn regress_s416_install_action_ends_before_switching_to_settings() {
     let (_home, app) = app_with_reading_list();
     // The note appears only after action() routes to #mods. If the helper
