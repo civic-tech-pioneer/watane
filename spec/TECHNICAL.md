@@ -399,6 +399,9 @@ component is used (V27). WebFetch also contacts `claude.ai` for its own
 domain-safety preflight, regardless of the participant's list.
 
 Not protected in the first version:
+- Hostile WIT type DAGs (pkg 4.7): `scan_signature` repeats work on shared type
+  branches, so a small WIT can make `Mod::read` take exponential time and stall
+  plan or install. Memoization that preserves the depth refusal is upkeep.
 - Cancellation (`spec/design/S434.md` 2.2; `spec/design/A1.md`): dropping a caller's future does not stop the callee's task,
   and the host cannot stop one task of a mod; it only signals it and closes returned stream ends (host 6.6
   step 7). It closes returned stream ends, but a returned future end stays pending: Wasmtime 51

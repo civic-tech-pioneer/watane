@@ -466,6 +466,9 @@ page and tool callable lists (host 6.9). At run time it checks the session owner
 rule (host 19.1).
 The signature scan refuses an alias or nested type chain past 64 levels under the
 same `import` or `export` rule, rather than treating an unvisited tail as safe.
+It does not memoize repeated branches of a type DAG. A hostile WIT can therefore
+make `scan_signature` take exponential time and stall `Mod::read` during plan or
+install. Memoization that preserves the depth refusal is upkeep.
 
 For a `deps.json` member that no call or subscription uses, other than the
 mod's own package, the `provider` message is exactly
