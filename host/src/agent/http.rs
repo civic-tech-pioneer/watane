@@ -502,6 +502,7 @@ mod tests {
             "https://b.example/x",
             "https://a.example:444/x",
             "https://a.example../x",
+            "https://user@a.example/x",
         ] {
             assert!(
                 matches!(
@@ -527,6 +528,7 @@ mod tests {
         ] {
             assert!(forbidden(&name.parse().unwrap()), "{name}");
         }
+        assert!(!forbidden(&"content-type".parse().unwrap()));
     }
 
     #[tokio::test]

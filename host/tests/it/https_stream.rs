@@ -501,6 +501,78 @@ fn ac1_v2_wasi_http_client_reaches_only_its_granted_https_host() {
     assert_eq!(server.requests().len(), 1);
 }
 
+// HOST-F-69 (part): a routed hostname still needs its own Http grant. The test route makes
+// transport success possible, so removing the grant check changes this refusal to a connection.
+#[test]
+fn ac1_v2_wasi_http_refuses_a_routed_host_without_a_grant() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let refusal = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.direct",
+        json!({"url":"https://second.test/x", "method":"GET", "body":""}),
+    );
+    assert!(
+        refusal.as_str().unwrap().contains("HttpRequestDenied"),
+        "{refusal}"
+    );
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+}
+
+// HOST-F-69 (part): the 0.2.0 WASI HTTP client never follows a redirect, even when the
+// location is another routed test host.
+#[test]
+fn ac1_v2_wasi_http_refuses_307_without_following_location() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let source = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head(
+            "307 Temporary Redirect",
+            &[
+                ("location", "https://second.test/target"),
+                ("content-length", "0"),
+            ],
+        )
+        .await;
+        conn.finish().await;
+    });
+    let target = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let result = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.direct",
+        json!({"url":"https://api.openai.com/x", "method":"GET", "body":""}),
+    );
+    assert!(
+        result.as_str().unwrap().contains("HttpRequestDenied"),
+        "{result}"
+    );
+    assert_eq!(source.connections.load(Ordering::SeqCst), 1);
+    assert_eq!(target.connections.load(Ordering::SeqCst), 0);
+}
+
 // ---- the app: accounts and consent ---------------------------------------------------------
 
 #[derive(Default)]
