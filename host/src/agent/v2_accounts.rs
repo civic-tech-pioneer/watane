@@ -332,17 +332,12 @@ struct Authority {
 }
 impl Authority {
     fn held(&self, catalog: &crate::catalog::Catalog) -> bool {
-        let live = |local: &LocalName, identity: &str, generation: Option<u64>| {
-            catalog.mods.iter().any(|m| {
-                &m.local == local
-                    && m.identity == identity
-                    && m.enabled
-                    && m.error.is_none()
-                    && generation.is_some_and(|g| catalog.install_of(local) == Some(g))
-            })
-        };
-        live(&self.origin_local, &self.origin, self.origin_gen)
-            && live(&self.via_local, &self.via, self.via_gen)
+        super::live_mod(
+            catalog,
+            Some(&self.origin_local),
+            &self.origin,
+            self.origin_gen,
+        ) && super::live_mod(catalog, Some(&self.via_local), &self.via, self.via_gen)
             && catalog.mods.iter().any(|m| {
                 m.local == self.via_local
                     && m.identity == self.via
@@ -677,6 +672,47 @@ async fn run(
 mod tests {
     use super::*;
     use http_body_util::{Empty, StreamBody};
+
+    #[test]
+    fn ac3_catalog_write_stops_an_origin_clients_live_account_request() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, crate::Limits::default()).unwrap();
+        let fixture = |name: &str| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+        };
+        host.install_folders(&[fixture("s448-provider"), fixture("accounts-v2")], 0)
+            .unwrap();
+        let origin_local = LocalName::parse("s448-provider").unwrap();
+        let via_local = LocalName::parse("accounts-v2").unwrap();
+        let origin = host.get(&origin_local).unwrap().identity;
+        let via = host.get(&via_local).unwrap().identity;
+        let (origin_gen, via_gen) = {
+            let catalog = host.catalog.lock().unwrap();
+            (
+                catalog.install_of(&origin_local),
+                catalog.install_of(&via_local),
+            )
+        };
+        let authority = Authority {
+            origin,
+            origin_local: origin_local.clone(),
+            origin_gen,
+            via,
+            via_local,
+            via_gen,
+            uri: "https://api.openai.com/v1/responses".parse().unwrap(),
+        };
+        assert!(authority.held(&host.catalog.lock().unwrap()));
+        let (_id, stopped) = host.v2_accounts.register(Account::OpenAi, authority);
+        assert!(!*stopped.borrow());
+        host.disable(&origin_local).unwrap();
+        assert!(
+            *stopped.borrow(),
+            "catalog_written did not cancel the origin's request"
+        );
+    }
 
     fn req(uri: &str, method: Method) -> Request<WasiBody> {
         Request::builder()
