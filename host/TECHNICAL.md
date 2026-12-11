@@ -1253,6 +1253,13 @@ blocked there still holds its instance. The grant checks, the catalog reads at
 every call and the Q24 rule do not change. The list of interfaces is the table
 above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 
+The shared workflow import has one exact synchronous exception: `status` uses
+`func_new_async` so it can wait for the provider's store without blocking the
+caller's async actor. `start` returns `future<result<list<u8>,failure>>`; its
+payload is piped as that fixed WIT type between stores. A future consumer waits
+when no item is available and takes the item only when the writer supplies it.
+The ordinary byte-future pipe remains available for other linked interfaces.
+
 The provider of a `watane:workflow` import is the `provider` of its `Call` grant,
 never the interface's package. The grant check and the nested call (6.6) use it,
 and app's plan and consent show it (app 4). `caller.self-identity` is a pure read

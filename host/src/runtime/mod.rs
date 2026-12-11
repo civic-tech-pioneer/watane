@@ -671,7 +671,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         ));
     }
     if async_model && !m.world().calls.is_empty() {
-        if let Some((name, _)) = functions.iter().find(|(_, function)| !function.ty.async_()) {
+        if let Some((name, _)) = functions.iter().find(|(_, function)| {
+            !function.ty.async_()
+                && !(function.interface == "watane:workflow/workflow@0.1.0"
+                    && function.name == "status")
+        }) {
             return Err(invalid(format!(
                 "0.2.0 nested-call importer has synchronous callable export {name}"
             )));
@@ -685,8 +689,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                     "nested-call import {interface} is not an interface"
                 )));
             };
-            if instance.exports(engine).any(|(_, item)| {
-                matches!(item.ty, ComponentItem::ComponentFunc(ref function) if !function.async_())
+            if instance.exports(engine).any(|(name, item)| {
+                matches!(item.ty, ComponentItem::ComponentFunc(ref function)
+                    if !function.async_()
+                        && !(interface.to_string() == "watane:workflow/workflow@0.1.0"
+                            && name == "status"))
             }) {
                 return Err(invalid(format!(
                     "0.2.0 nested-call import {interface} has a synchronous function"

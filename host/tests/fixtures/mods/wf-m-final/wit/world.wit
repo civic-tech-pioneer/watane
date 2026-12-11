@@ -1,0 +1,9 @@
+package mods:wf-middle@0.1.0;
+
+interface api { outcome: async func() -> string; }
+world wf-middle {
+  import watane:host/state@0.2.0;
+  import watane:workflow/workflow@0.1.0;
+  export watane:host/timer-sink@0.2.0;
+  export api;
+}

@@ -1,0 +1,5 @@
+package mods:wf-provider@0.1.0;
+
+world wf-provider {
+  export watane:workflow/workflow@0.1.0;
+}

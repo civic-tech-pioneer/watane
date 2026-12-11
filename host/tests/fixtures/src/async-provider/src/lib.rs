@@ -84,6 +84,14 @@ impl exports::mods::async_provider::api::Guest for Provider {
         reader
     }
 
+    async fn future_ready() -> FutureReader<Vec<u8>> {
+        let (writer, reader) = wit_future::new(Vec::new);
+        drop(spawn_local(async move {
+            let _ = writer.write(b"ready".to_vec()).await;
+        }));
+        reader
+    }
+
     async fn cancelled_count() -> u32 {
         CANCELLED.load(Ordering::Relaxed)
     }

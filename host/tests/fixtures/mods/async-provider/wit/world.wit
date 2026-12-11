@@ -5,6 +5,7 @@ interface api {
   words: async func() -> stream<u8>;
   bytes-hold: async func() -> stream<list<u8>>;
   future-hold: async func() -> future<list<u8>>;
+  future-ready: async func() -> future<list<u8>>;
   cancelled-count: async func() -> u32;
   probe-return-refusal: async func() -> u32;
   probe-recover: async func() -> u32;

@@ -1,0 +1,4 @@
+package mods:wf-middle@0.1.0;
+
+interface api { arm: async func() -> string; }
+world wf-middle { export api; }
