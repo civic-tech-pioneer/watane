@@ -106,7 +106,23 @@ impl Harness {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        let host = Host::open(&home.0, crate::Mode::Preview, Limits::default())?;
+        // A worker can hold the old home's lock briefly after the final Host Arc
+        // drops. Observe the actual lock before reopening; Weak alone is not a
+        // release signal, particularly on Windows.
+        let host = loop {
+            match Host::open(&home.0, crate::Mode::Preview, Limits::default()) {
+                Ok(host) => break host,
+                Err(HostError::Busy(_)) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(HostError::Busy(_)) => {
+                    return Err(HostError::Internal(
+                        "harness restart timed out waiting for the previous home lock".into(),
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        };
         *host.fakes.lock().expect("harness fakes lock poisoned") = fakes;
         Ok(Self { host, home, local })
     }

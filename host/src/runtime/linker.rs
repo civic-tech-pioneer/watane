@@ -813,6 +813,29 @@ pub(super) fn linker(
                         let name = name_owned.clone();
                         let params = values.to_vec();
                         Box::new(async move {
+                            if let Some(fakes) = &inv.chain.fakes {
+                                let key = format!(
+                                    "{}:{}/{}",
+                                    import.namespace(),
+                                    import.package(),
+                                    import.interface()
+                                );
+                                let fake = fakes
+                                    .get(&key)
+                                    .and_then(|functions| functions.get(&name))
+                                    .ok_or_else(|| {
+                                        CallError::new(
+                                            crate::CallCode::Trap,
+                                            format!("no fake for {key}.{name}"),
+                                        )
+                                    })?;
+                                results[0] = super::json::decode(
+                                    &_ty.results().next().expect("status result"),
+                                    fake,
+                                    "$",
+                                )?;
+                                return Ok(());
+                            }
                             let returned = tokio::task::spawn_blocking(move || {
                                 inv.nested_values(&import, &name, params, cancel)
                             })
@@ -1417,6 +1440,17 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             move |mut cx, ty, values, results| {
                 let frame = cx.data_mut().frame_mut();
                 let inv = frame.invocation.clone();
+                if function == "firing-origin"
+                    && let Some(fakes) = inv.chain.fakes.as_ref()
+                {
+                    if let Some(fake) = fakes
+                        .get("watane:host/timers")
+                        .and_then(|functions| functions.get(function))
+                    {
+                        return write_json_result(&ty, results, fake);
+                    }
+                    return write_json_result(&ty, results, &serde_json::json!({"ok": null}));
+                }
                 let value = crate::agent::stage_async_timer(
                     &inv,
                     function,

@@ -53,4 +53,15 @@ impl exports::mods::wf_provider::api::Guest for DurableExport {
     async fn counts() -> (u32, u32) {
         (read_count("first"), read_count("second"))
     }
+    async fn kick(id: String, input: u32) -> String {
+        let owner = watane::host::caller::identity().expect("caller identity");
+        let input = input.to_string().into_bytes();
+        match durable_engine().start("review", &id, &input, &owner).await {
+            Ok(wait) => {
+                drop(wait);
+                "recorded".into()
+            }
+            Err(error) => format!("ERR:{error:?}"),
+        }
+    }
 }

@@ -290,7 +290,15 @@ pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, C
     frame.outbox_bytes = 0;
     let manages = std::mem::take(&mut frame.manages);
     let effects = std::mem::take(&mut frame.timer_effects);
-    let has_timers = chain.fakes.is_none() && (chain.timer.is_some() || !effects.is_empty());
+    // A Harness with an explicit firing-origin fake opts into running 0.2
+    // timers. Other Harness calls continue recording timer requests without
+    // scheduling them, as 19.6's fake contract requires.
+    let run_harness_timers = chain.fakes.as_ref().is_none_or(|fakes| {
+        fakes
+            .get("watane:host/timers")
+            .is_some_and(|functions| functions.contains_key("firing-origin"))
+    });
+    let has_timers = run_harness_timers && (chain.timer.is_some() || !effects.is_empty());
     let timer_changes = |catalog: &crate::catalog::Catalog| {
         if !has_timers {
             return Vec::new();
@@ -1353,7 +1361,17 @@ impl Invocation {
             } => {
                 if self.chain.fakes.is_some() {
                     return match values.pop() {
-                        Some(value) => harness_value::read(&self.chain.host, &identity, value),
+                        Some(value) => harness_value::read(
+                            &self.chain.host,
+                            &identity,
+                            value,
+                            name == "workflow.start",
+                            self.chain
+                                .fakes
+                                .as_ref()
+                                .and_then(|fakes| fakes.get("watane:host/timers"))
+                                .is_some_and(|functions| functions.contains_key("firing-origin")),
+                        ),
                         None => Ok(Value::Null),
                     };
                 }
