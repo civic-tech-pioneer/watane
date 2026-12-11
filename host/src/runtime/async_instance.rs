@@ -675,11 +675,9 @@ fn drive(
 /// destructor. Handed-off resources have another owner and stay live.
 fn close_owned_v2(host: &std::sync::Weak<Host>, identity: &str) {
     let Some(host) = host.upgrade() else { return };
-    for rep in host.v2_sessions.owned_by(identity) {
-        if let Some(bridge) = host.v2_sessions.get(rep) {
-            host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
-            host.v2_sessions.remove(rep);
-        }
+    for bridge in host.v2_sessions.take_owned(identity) {
+        bridge.finish(serde_json::json!("gone"));
+        host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
     }
     for rep in host.v2_toolsets.owned_by(identity) {
         if let Some(bridge) = host.v2_toolsets.remove(rep) {

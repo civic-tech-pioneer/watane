@@ -994,43 +994,37 @@ pub(super) fn linker(
                                                 .async_instances
                                                 .take_session_rep_async(&identity, *inner)
                                                 .await?;
-                                            let bridge =
-                                                host.v2_sessions.get(rep).ok_or_else(|| {
-                                                    CallError::new(
-                                                        crate::CallCode::NotGranted,
-                                                        "session ended before hand-off",
-                                                    )
-                                                })?;
-                                            if bridge
-                                                .handed_off
-                                                .swap(true, std::sync::atomic::Ordering::AcqRel)
-                                                || bridge
-                                                    .events_taken
-                                                    .load(std::sync::atomic::Ordering::Acquire)
-                                                || bridge
-                                                    .owner
-                                                    .lock()
-                                                    .expect("session owner lock")
-                                                    .identity
-                                                    != identity
-                                            {
-                                                host.stop_v2_session(
-                                                    &bridge.id,
-                                                    serde_json::json!("gone"),
-                                                );
-                                                host.v2_sessions.remove(rep);
-                                                return Err(CallError::new(
-                                                    crate::CallCode::NotGranted,
-                                                    "session cannot be handed off",
-                                                )
-                                                .into());
-                                            }
                                             let target = crate::agent::ModRef {
                                                 local: consumer_local.clone(),
                                                 identity: consumer_identity.clone(),
                                             };
-                                            *bridge.owner.lock().expect("session owner lock") =
-                                                target;
+                                            match host.v2_sessions.handoff(rep, &identity, target) {
+                                                Ok(()) => {}
+                                                Err(crate::agent::v2::HandoffError::Missing) => {
+                                                    return Err(CallError::new(
+                                                        crate::CallCode::NotGranted,
+                                                        "session ended before hand-off",
+                                                    )
+                                                    .into());
+                                                }
+                                                Err(crate::agent::v2::HandoffError::Invalid) => {
+                                                    if let Some(bridge) = host
+                                                        .v2_sessions
+                                                        .take_if_owned(rep, &identity)
+                                                    {
+                                                        bridge.finish(serde_json::json!("gone"));
+                                                        host.stop_v2_session(
+                                                            &bridge.id,
+                                                            serde_json::json!("gone"),
+                                                        );
+                                                    }
+                                                    return Err(CallError::new(
+                                                        crate::CallCode::NotGranted,
+                                                        "session cannot be handed off",
+                                                    )
+                                                    .into());
+                                                }
+                                            }
                                             accessor.with(|mut store| -> wasmtime::Result<_> {
                                                 let resource =
                                                             ResourceAny::try_from_resource(

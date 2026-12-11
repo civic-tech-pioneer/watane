@@ -336,6 +336,11 @@ pub(crate) struct Sessions {
     next: AtomicU32,
     live: Mutex<HashMap<u32, Arc<SessionBridge>>>,
 }
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum HandoffError {
+    Missing,
+    Invalid,
+}
 impl Sessions {
     pub(crate) fn next(&self) -> u32 {
         self.next.fetch_add(1, Ordering::Relaxed) + 1
@@ -386,16 +391,40 @@ impl Sessions {
             .filter(|bridge| bridge.owner.lock().expect("session owner lock").identity == owner)
             .count()
     }
-    pub(crate) fn owned_by(&self, identity: &str) -> Vec<u32> {
-        self.live
-            .lock()
-            .expect("v2 sessions lock")
-            .iter()
-            .filter_map(|(&rep, bridge)| {
-                (bridge.owner.lock().expect("session owner lock").identity == identity)
-                    .then_some(rep)
-            })
-            .collect()
+    /// Handoff and owner teardown share the live-table lock. A successful
+    /// transfer cannot be selected by the old owner's teardown afterward.
+    pub(crate) fn handoff(&self, rep: u32, from: &str, target: ModRef) -> Result<(), HandoffError> {
+        let live = self.live.lock().expect("v2 sessions lock");
+        let bridge = live.get(&rep).ok_or(HandoffError::Missing)?;
+        let mut owner = bridge.owner.lock().expect("session owner lock");
+        if bridge.handed_off.swap(true, Ordering::AcqRel)
+            || bridge.events_taken.load(Ordering::Acquire)
+            || owner.identity != from
+        {
+            return Err(HandoffError::Invalid);
+        }
+        *owner = target;
+        Ok(())
+    }
+    pub(crate) fn take_if_owned(&self, rep: u32, identity: &str) -> Option<Arc<SessionBridge>> {
+        let mut live = self.live.lock().expect("v2 sessions lock");
+        let owned = live.get(&rep).is_some_and(|bridge| {
+            bridge.owner.lock().expect("session owner lock").identity == identity
+        });
+        if owned { live.remove(&rep) } else { None }
+    }
+    pub(crate) fn take_owned(&self, identity: &str) -> Vec<Arc<SessionBridge>> {
+        let mut live = self.live.lock().expect("v2 sessions lock");
+        let mut taken = Vec::new();
+        live.retain(|_, bridge| {
+            if bridge.owner.lock().expect("session owner lock").identity == identity {
+                taken.push(Arc::clone(bridge));
+                false
+            } else {
+                true
+            }
+        });
+        taken
     }
 }
 
@@ -776,6 +805,57 @@ impl FutureProducer<crate::runtime::Ctx> for EndFuture {
 mod tests {
     use super::*;
     use crate::LocalName;
+
+    #[test]
+    fn teardown_and_handoff_choose_one_owner_atomically() {
+        for _ in 0..64 {
+            let sessions = Arc::new(Sessions::default());
+            let old = ModRef {
+                local: LocalName::parse("old").unwrap(),
+                identity: "old-id".into(),
+            };
+            let new = ModRef {
+                local: LocalName::parse("new").unwrap(),
+                identity: "new-id".into(),
+            };
+            let (bridge, _, _) =
+                SessionBridge::new(sessions.next(), "id".into(), old, "origin".into());
+            let rep = bridge.rep;
+            sessions.insert(bridge);
+            let barrier = Arc::new(std::sync::Barrier::new(3));
+            let transfer = {
+                let sessions = Arc::clone(&sessions);
+                let barrier = Arc::clone(&barrier);
+                let new = new.clone();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    sessions.handoff(rep, "old-id", new)
+                })
+            };
+            let teardown = {
+                let sessions = Arc::clone(&sessions);
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    sessions.take_owned("old-id")
+                })
+            };
+            barrier.wait();
+            let transfer = transfer.join().unwrap();
+            let taken = teardown.join().unwrap();
+            match transfer {
+                Ok(()) => {
+                    assert!(taken.is_empty(), "old owner took a handed-off session");
+                    assert!(sessions.get_owned(rep, &new, "origin").is_ok());
+                }
+                Err(HandoffError::Missing) => {
+                    assert_eq!(taken.len(), 1);
+                    assert!(sessions.get(rep).is_none());
+                }
+                Err(HandoffError::Invalid) => panic!("a first handoff cannot be invalid"),
+            }
+        }
+    }
 
     #[test]
     fn direct_claude_events_keep_order_and_end_without_hub() {
