@@ -9,15 +9,32 @@ watane_durable::export_workflows! {
             let first = wf.step("first", || async {
                 let count = read_count("first") + 1;
                 write_count("first", count);
+                if input == 500 {
+                    // A durable pre-journal side effect proves each recovery
+                    // attempt entered this unfinished step again.
+                    watane::host::state::commit().expect("pre-commit trap marker");
+                    panic!("fixture traps before the first step journal commit");
+                }
                 Ok::<u32, watane_durable::Failure>(input + 1)
             }).await?;
-            wf.sleep("pause", std::time::Duration::from_millis(100)).await?;
+            let pause = if input == 99 {
+                std::time::Duration::from_secs(2)
+            } else {
+                std::time::Duration::from_millis(100)
+            };
+            wf.sleep("pause", pause).await?;
             wf.step("second", || async {
                 let count = read_count("second") + 1;
                 write_count("second", count);
+                if input == 100 {
+                    watane::host::state::commit().expect("in-progress marker");
+                    if count == 1 {
+                        std::future::pending::<()>().await;
+                    }
+                }
                 Ok::<u32, watane_durable::Failure>(first + 1)
             }).await
-        });
+        }).recover_after(std::time::Duration::from_millis(100)).max_attempts(3);
         registry
     }
 }

@@ -802,6 +802,35 @@ pub(super) fn linker(
             if let ComponentItem::ComponentFunc(func) = item.ty {
                 let import = import.clone();
                 let name_owned = name.to_owned();
+                let workflow_status =
+                    import.to_string() == "watane:workflow/workflow@0.1.0" && name == "status";
+                if workflow_status {
+                    interface.func_new_async(name, move |cx, _ty, values, results| {
+                        let inv = cx.data().frame().invocation.clone();
+                        let cancel = Arc::clone(&cx.data().frame().cancel);
+                        let refusal = Arc::clone(&cx.data().frame().refusal);
+                        let import = import.clone();
+                        let name = name_owned.clone();
+                        let params = values.to_vec();
+                        Box::new(async move {
+                            let returned = tokio::task::spawn_blocking(move || {
+                                inv.nested_values(&import, &name, params, cancel)
+                            })
+                            .await
+                            .map_err(CallError::internal)?;
+                            match returned {
+                                Ok((_, mut values)) => {
+                                    results[0] = values.pop().ok_or_else(|| {
+                                        wasmtime::Error::msg("workflow status returned no value")
+                                    })?;
+                                    Ok(())
+                                }
+                                Err(error) => answer_or_park(Err(error), refusal).await,
+                            }
+                        })
+                    })?;
+                    continue;
+                }
                 if func.async_() || func.results().any(|ty| super::json::has_async_result(&ty)) {
                     interface.func_new_concurrent(
                         name,
@@ -879,6 +908,9 @@ pub(super) fn linker(
                                     let consumer_identity = inv.identity.clone();
                                     let consumer_local = inv.local.clone();
                                     let pipe_interface = import.clone();
+                                    let workflow_start = import.to_string()
+                                        == "watane:workflow/workflow@0.1.0"
+                                        && name == "start";
                                     let params = values.to_vec();
                                     let (identity, mut returned) =
                                         tokio::task::spawn_blocking(move || {
@@ -960,27 +992,56 @@ pub(super) fn linker(
                                                     return Err(error.into());
                                                 }
                                             };
-                                            let pipe = host
-                                                .async_instances
-                                                .take_byte_future_async(
-                                                    &identity,
-                                                    wasmtime::component::Val::Future(any),
-                                                )
-                                                .await?;
-                                            accessor.with(|mut store| -> wasmtime::Result<_> {
-                                                let reader = pipe
-                                                    .into_reader(
-                                                        &mut store,
-                                                        Arc::clone(&pipe_cancel),
-                                                        budget,
+                                            if workflow_start {
+                                                let pipe = host
+                                                    .async_instances
+                                                    .take_workflow_future_async(
+                                                        &identity,
+                                                        wasmtime::component::Val::Future(any),
                                                     )
-                                                    .map_err(host_handle_error)?;
-                                                Ok(wasmtime::component::Val::Future(
-                                                    reader
-                                                        .try_into_future_any(&mut store)
-                                                        .map_err(host_handle_error)?,
-                                                ))
-                                            })?
+                                                    .await?;
+                                                accessor.with(
+                                                    |mut store| -> wasmtime::Result<_> {
+                                                        let reader = pipe
+                                                            .into_reader(
+                                                                &mut store,
+                                                                Arc::clone(&pipe_cancel),
+                                                                budget,
+                                                            )
+                                                            .map_err(host_handle_error)?;
+                                                        Ok(wasmtime::component::Val::Future(
+                                                            reader
+                                                                .try_into_future_any(&mut store)
+                                                                .map_err(|error| error.context("workflow future: lower caller handle"))
+                                                                .map_err(host_handle_error)?,
+                                                        ))
+                                                    },
+                                                )?
+                                            } else {
+                                                let pipe = host
+                                                    .async_instances
+                                                    .take_byte_future_async(
+                                                        &identity,
+                                                        wasmtime::component::Val::Future(any),
+                                                    )
+                                                    .await?;
+                                                accessor.with(
+                                                    |mut store| -> wasmtime::Result<_> {
+                                                        let reader = pipe
+                                                            .into_reader(
+                                                                &mut store,
+                                                                Arc::clone(&pipe_cancel),
+                                                                budget,
+                                                            )
+                                                            .map_err(host_handle_error)?;
+                                                        Ok(wasmtime::component::Val::Future(
+                                                            reader
+                                                                .try_into_future_any(&mut store)
+                                                                .map_err(host_handle_error)?,
+                                                        ))
+                                                    },
+                                                )?
+                                            }
                                         }
                                         wasmtime::component::Val::Result(Ok(Some(inner)))
                                             if matches!(

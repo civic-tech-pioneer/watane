@@ -83,6 +83,10 @@ impl exports::mods::async_page::api::Guest for Page {
         mods::async_provider::api::future_hold().await
     }
 
+    async fn future_ready() -> FutureReader<Vec<u8>> {
+        mods::async_provider::api::future_ready().await
+    }
+
     async fn wait() -> u32 {
         ACTIVE.fetch_add(1, Ordering::Relaxed);
         watane::host::caller::on_cancel().await;

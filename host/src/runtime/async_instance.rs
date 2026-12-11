@@ -67,6 +67,118 @@ impl ByteStream {
 pub(super) struct ByteFuture {
     pub receiver: tokio::sync::oneshot::Receiver<Vec<u8>>,
 }
+
+/// The fixed payload of `watane:workflow/workflow@0.1.0.start` (TECHNICAL 6.6).
+/// It crosses stores as this typed result; no other future payload is admitted.
+#[derive(
+    Clone,
+    Debug,
+    wasmtime::component::ComponentType,
+    wasmtime::component::Lift,
+    wasmtime::component::Lower,
+)]
+#[component(variant)]
+pub(super) enum WorkflowFailure {
+    #[component(name = "unknown-workflow")]
+    UnknownWorkflow,
+    #[component(name = "bad-input")]
+    BadInput(String),
+    #[component(name = "id-reused")]
+    IdReused,
+    #[component(name = "not-yours")]
+    NotYours,
+    #[component(name = "failed")]
+    Failed(String),
+    #[component(name = "cancelled")]
+    Cancelled,
+}
+pub(super) type WorkflowAnswer = Result<Vec<u8>, WorkflowFailure>;
+
+pub(super) struct WorkflowFuture {
+    receiver: tokio::sync::oneshot::Receiver<WorkflowAnswer>,
+}
+impl WorkflowFuture {
+    pub fn into_reader(
+        self,
+        store: impl wasmtime::AsContextMut<Data = super::Ctx>,
+        cancel: Arc<CallInterrupt>,
+        budget: limits::PipeBudget,
+    ) -> wasmtime::Result<FutureReader<WorkflowAnswer>> {
+        let signal = Arc::clone(&cancel);
+        FutureReader::new(
+            store,
+            WorkflowFutureProducer {
+                receiver: self.receiver,
+                cancel,
+                cancelled: Box::pin(async move { signal.cancelled().await }),
+                budget,
+                pending_item: None,
+            },
+        )
+        .map_err(|error| error.context("workflow future: create caller reader"))
+    }
+}
+
+struct WorkflowFutureProducer {
+    receiver: tokio::sync::oneshot::Receiver<WorkflowAnswer>,
+    cancel: Arc<CallInterrupt>,
+    cancelled: Pin<Box<dyn std::future::Future<Output = ()> + Send>>,
+    budget: limits::PipeBudget,
+    pending_item: Option<WorkflowAnswer>,
+}
+impl Drop for WorkflowFutureProducer {
+    fn drop(&mut self) {
+        self.cancel.stop();
+    }
+}
+impl FutureProducer<super::Ctx> for WorkflowFutureProducer {
+    type Item = WorkflowAnswer;
+
+    fn poll_produce(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        _: wasmtime::StoreContextMut<'_, super::Ctx>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<Option<Self::Item>>> {
+        let this = self.get_mut();
+        if finish {
+            return Poll::Ready(Ok(None));
+        }
+        if this.cancel.load() || this.cancelled.as_mut().poll(cx).is_ready() {
+            return Poll::Pending;
+        }
+        let value = if let Some(value) = this.pending_item.take() {
+            value
+        } else {
+            match Pin::new(&mut this.receiver).poll(cx) {
+                Poll::Ready(Ok(value)) => value,
+                Poll::Ready(Err(_)) => {
+                    this.cancel.stop();
+                    return Poll::Pending;
+                }
+                Poll::Pending => return Poll::Pending,
+            }
+        };
+        let size = match &value {
+            Ok(bytes) => bytes.len(),
+            Err(WorkflowFailure::BadInput(message) | WorkflowFailure::Failed(message)) => {
+                message.len()
+            }
+            Err(_) => 0,
+        };
+        match this.budget.poll_deliver(size, cx.waker(), || {}) {
+            Ok(Some(_charge)) => Poll::Ready(Ok(Some(value))),
+            Ok(None) => {
+                this.pending_item = Some(value);
+                Poll::Pending
+            }
+            Err(_) => {
+                this.cancel.stop();
+                Poll::Pending
+            }
+        }
+    }
+}
 impl ByteFuture {
     pub fn into_reader(
         self,
@@ -222,6 +334,10 @@ enum Command {
     Future {
         value: Val,
         reply: tokio::sync::oneshot::Sender<Result<ByteFuture, CallError>>,
+    },
+    WorkflowFuture {
+        value: Val,
+        reply: tokio::sync::oneshot::Sender<Result<WorkflowFuture, CallError>>,
     },
     SessionRep {
         value: Val,
@@ -460,6 +576,16 @@ impl AsyncInstances {
             .map_err(|_| Self::ended())?
     }
 
+    pub(super) async fn take_workflow_future_async(
+        &self,
+        identity: &str,
+        value: Val,
+    ) -> Result<WorkflowFuture, CallError> {
+        let (reply, result) = tokio::sync::oneshot::channel();
+        self.send_existing(identity, Command::WorkflowFuture { value, reply })?;
+        result.await.map_err(|_| Self::ended())?
+    }
+
     pub(super) async fn take_session_rep_async(
         &self,
         identity: &str,
@@ -493,6 +619,16 @@ impl AsyncInstances {
             .lock()
             .expect("async actor map lock poisoned")
             .remove(identity)
+        {
+            let _ = actor.send(Command::Stop);
+        }
+    }
+    pub(crate) fn stop_all(&self) {
+        for (_, actor) in self
+            .actors
+            .lock()
+            .expect("async actor map lock poisoned")
+            .drain()
         {
             let _ = actor.send(Command::Stop);
         }
@@ -622,6 +758,13 @@ fn drive(
                         let outcome = accessor.with(|mut store| {
                             let result = attach_future(&mut store, value);
                             result
+                                .map_err(|error| limits::classify(error, &store.data_mut().stderr))
+                        });
+                        let _ = reply.send(outcome);
+                    }
+                    Command::WorkflowFuture { value, reply } => {
+                        let outcome = accessor.with(|mut store| {
+                            attach_workflow_future(&mut store, value)
                                 .map_err(|error| limits::classify(error, &store.data_mut().stderr))
                         });
                         let _ = reply.send(outcome);
@@ -801,6 +944,51 @@ fn attach_future(
     Ok(ByteFuture { receiver })
 }
 
+fn attach_workflow_future(
+    store: &mut wasmtime::component::Access<'_, super::Ctx>,
+    value: Val,
+) -> wasmtime::Result<WorkflowFuture> {
+    let Val::Future(any) = value else {
+        return Err(wasmtime::Error::msg("workflow result is not a future"));
+    };
+    let reader = any
+        .try_into_future_reader::<WorkflowAnswer>()
+        .map_err(|error| error.context("workflow future: attach reader"))?;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    reader
+        .pipe(store, WorkflowFutureSink(Some(sender)))
+        .map_err(|error| error.context("workflow future: attach pipe"))?;
+    Ok(WorkflowFuture { receiver })
+}
+
+struct WorkflowFutureSink(Option<tokio::sync::oneshot::Sender<WorkflowAnswer>>);
+impl FutureConsumer<super::Ctx> for WorkflowFutureSink {
+    type Item = WorkflowAnswer;
+
+    fn poll_consume(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        mut store: wasmtime::StoreContextMut<'_, super::Ctx>,
+        mut source: Source<'_, WorkflowAnswer>,
+        finish: bool,
+    ) -> Poll<wasmtime::Result<()>> {
+        let this = self.get_mut();
+        if finish {
+            this.0.take();
+            return Poll::Ready(Ok(()));
+        }
+        let mut item = None;
+        source.read(&mut store, &mut item)?;
+        if let Some(value) = item {
+            if let Some(sender) = this.0.take() {
+                let _ = sender.send(value);
+            }
+            return Poll::Ready(Ok(()));
+        }
+        Poll::Pending
+    }
+}
+
 struct ByteFutureSink(Option<tokio::sync::oneshot::Sender<Vec<u8>>>);
 impl FutureConsumer<super::Ctx> for ByteFutureSink {
     type Item = Vec<u8>;
@@ -810,23 +998,22 @@ impl FutureConsumer<super::Ctx> for ByteFutureSink {
         _: &mut Context<'_>,
         mut store: wasmtime::StoreContextMut<'_, super::Ctx>,
         mut source: Source<'_, Vec<u8>>,
-        _: bool,
+        finish: bool,
     ) -> Poll<wasmtime::Result<()>> {
-        // FutureReader::pipe consumes the reader, so the public `close` API is
-        // no longer available. Leave the source unread after page closure:
-        // Wasmtime's future-to-stream adapter then returns Cancelled to the
-        // producer instead of acknowledging a value nobody can receive.
         let this = self.get_mut();
-        if this.0.as_ref().is_none_or(|sender| sender.is_closed()) {
+        if finish {
             this.0.take();
             return Poll::Ready(Ok(()));
         }
         let mut item = None;
         source.read(&mut store, &mut item)?;
-        if let (Some(value), Some(sender)) = (item, this.0.take()) {
-            let _ = sender.send(value);
+        if let Some(value) = item {
+            if let Some(sender) = this.0.take() {
+                let _ = sender.send(value);
+            }
+            return Poll::Ready(Ok(()));
         }
-        Poll::Ready(Ok(()))
+        Poll::Pending
     }
 }
 

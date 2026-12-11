@@ -94,7 +94,18 @@ impl Harness {
             .lock()
             .expect("harness fakes lock poisoned")
             .clone();
+        host.async_instances.stop_all();
+        let old = Arc::downgrade(&host);
         drop(host);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while old.upgrade().is_some() {
+            if std::time::Instant::now() >= deadline {
+                return Err(HostError::Internal(
+                    "harness restart could not stop the previous mod actors".into(),
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
         let host = Host::open(&home.0, crate::Mode::Preview, Limits::default())?;
         *host.fakes.lock().expect("harness fakes lock poisoned") = fakes;
         Ok(Self { host, home, local })

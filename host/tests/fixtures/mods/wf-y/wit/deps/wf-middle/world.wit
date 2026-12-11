@@ -1,0 +1,10 @@
+package mods:wf-middle@0.1.0;
+
+interface api {
+  run: async func(id: string, input: u32) -> string;
+  kick: async func(id: string, input: u32) -> string;
+  status: async func(id: string) -> string;
+  cancel: async func(id: string) -> string;
+}
+
+world wf-middle { export api; }
