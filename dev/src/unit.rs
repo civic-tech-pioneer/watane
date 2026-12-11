@@ -276,7 +276,10 @@ fn run(
                 runtime.block_on(command.wasi_cli_run().call_run(&mut store)),
                 false,
             ),
-            Err(error) => (Err(error), true),
+            Err(error) => {
+                let link_failed = error.downcast_ref::<Trap>().is_none();
+                (Err(error), link_failed)
+            }
         };
     let _ = stop.send(());
     let _ = clock.join();
@@ -464,6 +467,38 @@ mod tests {
                 .contains("unit runner could not link an import")
         );
         assert!(!problem.message.contains("<unit binary>"));
+    }
+
+    #[test]
+    fn regress_s449_guest_start_trap_keeps_unit_binary_diagnostic() {
+        let mut config = Config::new();
+        config.epoch_interruption(true);
+        let engine = Engine::new(&config).unwrap();
+        let component = Component::new(
+            &engine,
+            r#"(component
+                (core module $m
+                    (func $start unreachable)
+                    (start $start)
+                    (func (export "run") (result i32) i32.const 0))
+                (core instance $i (instantiate $m))
+                (func $run (result (result)) (canon lift (core func $i "run")))
+                (instance (export "wasi:cli/run@0.2.6") (export "run" (func $run))))"#,
+        )
+        .unwrap();
+        let report = run(&engine, &component, &"acc".parse().unwrap(), 60).unwrap();
+        let problem = &report.problems()[0];
+        assert_eq!(report.failed, 1);
+        assert!(problem.message.contains("<unit binary>"), "{problem:?}");
+        assert!(
+            !problem
+                .message
+                .contains("unit runner could not link import")
+        );
+        assert_eq!(
+            problem.fix.as_deref(),
+            Some("Fix the unit test <unit binary>, then run: watane-dev test --json")
+        );
     }
 
     #[test]
