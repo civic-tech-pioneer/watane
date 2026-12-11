@@ -17,6 +17,8 @@ pub(crate) const MAX_BODY: usize = 1 << 20;
 #[derive(Default)]
 pub(crate) struct HttpHooks {
     pub(crate) grants: Vec<String>,
+    pub(crate) harness: bool,
+    pub(crate) fake: Option<serde_json::Value>,
     #[cfg(feature = "test-net")]
     pub(crate) net: Option<super::https_stream::TestNet>,
 }
@@ -170,10 +172,21 @@ impl WasiHttpHooks for HttpHooks {
             > + Send,
     > {
         let checked = checked_request(&request, &self.grants);
+        let harness = self.harness;
+        let fake = self.fake.clone();
         #[cfg(feature = "test-net")]
         let net = self.net.clone();
         Box::new(async move {
             checked?;
+            if harness {
+                let fake = fake.ok_or(Error::HttpRequestDenied)?;
+                let response = fake_response(&fake)?;
+                return Ok((
+                    response,
+                    Box::new(async { Ok(()) })
+                        as Box<dyn Future<Output = Result<(), Error>> + Send>,
+                ));
+            }
             let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
             #[cfg(feature = "test-net")]
             let (response, io): (
@@ -206,6 +219,51 @@ impl WasiHttpHooks for HttpHooks {
             Ok((response, io))
         })
     }
+}
+
+/// Harness response chunks preserve read boundaries; an optional failed read
+/// follows the last successful chunk without reaching a network provider.
+fn fake_response(fake: &serde_json::Value) -> Result<Response<WasiBody>, Error> {
+    use http_body_util::StreamBody;
+    let status = fake
+        .get("status")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(200);
+    let status =
+        http::StatusCode::from_u16(u16::try_from(status).map_err(|_| Error::HttpRequestDenied)?)
+            .map_err(|_| Error::HttpRequestDenied)?;
+    let mut builder = Response::builder().status(status);
+    if let Some(headers) = fake.get("headers").and_then(serde_json::Value::as_object) {
+        for (name, value) in headers {
+            let value = value.as_str().ok_or(Error::HttpRequestDenied)?;
+            builder = builder.header(name.as_str(), value);
+        }
+    }
+    let mut parts = Vec::new();
+    if let Some(chunks) = fake.get("body").and_then(serde_json::Value::as_array) {
+        for chunk in chunks {
+            let bytes = if let Some(text) = chunk.as_str() {
+                text.as_bytes().to_vec()
+            } else if let Some(bytes) = chunk.as_array() {
+                bytes
+                    .iter()
+                    .map(|byte| {
+                        byte.as_u64()
+                            .and_then(|n| u8::try_from(n).ok())
+                            .ok_or(Error::HttpRequestDenied)
+                    })
+                    .collect::<Result<Vec<_>, _>>()?
+            } else {
+                return Err(Error::HttpRequestDenied);
+            };
+            parts.push(Ok(http_body::Frame::data(Bytes::from(bytes))));
+        }
+    }
+    if fake.get("read-error").is_some_and(|value| value == true) {
+        parts.push(Err(Error::ConnectionTerminated));
+    }
+    let body = StreamBody::new(futures_util::stream::iter(parts)).boxed_unsync();
+    builder.body(body).map_err(|_| Error::HttpRequestDenied)
 }
 
 /// Send a request whose destination and guest headers were checked before the host added a
@@ -250,7 +308,7 @@ pub(crate) async fn send_account_test(
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
 pub(crate) async fn send_account_preview(
-    request: Request<WasiBody>,
+    mut request: Request<WasiBody>,
     address: std::net::SocketAddrV4,
     connector: tokio_rustls::TlsConnector,
 ) -> Result<Response<WasiBody>, Error> {
@@ -276,6 +334,11 @@ pub(crate) async fn send_account_preview(
     let driver = tokio::spawn(async move {
         let _ = connection.await;
     });
+    let target = request
+        .uri()
+        .path_and_query()
+        .map_or("/", |part| part.as_str());
+    *request.uri_mut() = target.parse().map_err(|_| Error::HttpRequestDenied)?;
     let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
     let response = sender.send_request(request).await.map_err(Error::Hyper)?;
     if response.status().is_redirection() {
@@ -344,7 +407,10 @@ async fn send_test(
     let driver = tokio::spawn(async move { connection.await.map_err(Error::Hyper) });
     // The test route is an origin server, not an HTTP proxy. Hyper's low-level
     // connection API otherwise writes an absolute-form target from this URI.
-    let target = request.uri().path_and_query().map_or("/", |part| part.as_str());
+    let target = request
+        .uri()
+        .path_and_query()
+        .map_or("/", |part| part.as_str());
     *request.uri_mut() = target.parse().map_err(|_| Error::HttpRequestDenied)?;
     let response = sender.send_request(request).await.map_err(Error::Hyper)?;
     Ok((
@@ -359,6 +425,35 @@ async fn send_test(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn harness_fake_keeps_body_parts_then_fails_read() {
+        let response =
+            fake_response(&serde_json::json!({"body":["ab","cd"],"read-error":true})).unwrap();
+        let mut body = Box::pin(response.into_body());
+        let first = body
+            .as_mut()
+            .frame()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data()
+            .unwrap();
+        let second = body
+            .as_mut()
+            .frame()
+            .await
+            .unwrap()
+            .unwrap()
+            .into_data()
+            .unwrap();
+        assert_eq!(&first[..], b"ab");
+        assert_eq!(&second[..], b"cd");
+        assert!(matches!(
+            body.as_mut().frame().await,
+            Some(Err(Error::ConnectionTerminated))
+        ));
+    }
 
     #[test]
     fn ac1_exact_granted_https_destination_only() {

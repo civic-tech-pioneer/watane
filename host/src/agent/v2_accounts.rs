@@ -463,7 +463,10 @@ impl FutureProducer<Ctx> for ResponseFuture {
     }
 }
 
-#[expect(clippy::too_many_arguments, reason = "the account request carries its authority, transport, and cancellation context")]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the account request carries its authority, transport, and cancellation context"
+)]
 async fn run(
     host: Arc<Host>,
     app: Option<Arc<dyn Confirm>>,
@@ -481,7 +484,9 @@ async fn run(
     mut stop: watch::Receiver<bool>,
     progress: tokio::sync::mpsc::Sender<Progress>,
 ) -> Result<Response<WasiBody>, Error> {
-    if account == Account::OpenAi && let Some(app) = app.as_ref() {
+    if account == Account::OpenAi
+        && let Some(app) = app.as_ref()
+    {
         let consent = Consent::Account {
             via: via_identity.clone(),
             account: "openai".into(),

@@ -236,6 +236,12 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
                 .host
                 .http_grants(&frame.invocation.local)
         });
+        self.http_hooks.harness = frame.is_some_and(|frame| frame.invocation.chain.fakes.is_some());
+        self.http_hooks.fake = frame
+            .and_then(|frame| frame.invocation.chain.fakes.as_ref())
+            .and_then(|fakes| fakes.get("wasi:http/client"))
+            .and_then(|interface| interface.get("send"))
+            .cloned();
         #[cfg(feature = "test-net")]
         if let Some(frame) = frame {
             self.http_hooks.net = frame

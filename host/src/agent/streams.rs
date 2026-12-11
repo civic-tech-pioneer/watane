@@ -924,6 +924,7 @@ impl Hub {
     }
     /// Takes exactly one item. The old stream budget remains charged until this
     /// read, so a paused component reader backpressures the Claude process.
+    #[cfg(test)]
     pub fn next_v2(&self, id: &str) -> Option<Result<Vec<u8>, Value>> {
         let mut inner = self.lock();
         loop {

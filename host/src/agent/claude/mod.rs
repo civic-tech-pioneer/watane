@@ -581,11 +581,9 @@ impl Host {
         valid: bool,
     ) -> Option<run::Job> {
         let session = Arc::new(
-            Session::new(id.clone(), origin.clone(), launch.check).scoped(
-                consumer.clone(),
-                origin_gen,
-                launch.picked(),
-            ).with_bridge(bridge.clone()),
+            Session::new(id.clone(), origin.clone(), launch.check)
+                .scoped(consumer.clone(), origin_gen, launch.picked())
+                .with_bridge(bridge.clone()),
         );
         let hook = Arc::clone(&session);
         if v2 {
@@ -593,7 +591,12 @@ impl Host {
                 id.clone(),
                 consumer,
                 (origin, origin_gen),
-                Box::new(move || { hook.stop(); if let Some(bridge) = &hook.bridge { bridge.finish(json!("gone")); } }),
+                Box::new(move || {
+                    hook.stop();
+                    if let Some(bridge) = &hook.bridge {
+                        bridge.finish(json!("gone"));
+                    }
+                }),
             );
         } else {
             self.hub.open_host(
@@ -610,14 +613,20 @@ impl Host {
             }
         }
         if !valid {
-            if let Some(bridge) = &session.bridge { bridge.finish(json!("gone")); }
+            if let Some(bridge) = &session.bridge {
+                bridge.finish(json!("gone"));
+            }
             self.hub.end_gone(&[id]);
             return None;
         }
         #[cfg(windows)]
         {
             let _ = shell;
-            if let Some(bridge) = &session.bridge { bridge.finish(json!({"failed": "Claude sessions require Unix process-group controls"})); }
+            if let Some(bridge) = &session.bridge {
+                bridge.finish(
+                    json!({"failed": "Claude sessions require Unix process-group controls"}),
+                );
+            }
             self.hub.finish(
                 &id,
                 json!({"failed": "Claude sessions require Unix process-group controls"}),
@@ -627,7 +636,9 @@ impl Host {
         #[cfg(unix)]
         {
             if self.sessions.register(&session).is_err() {
-                if let Some(bridge) = &session.bridge { bridge.finish(json!({"failed": "too many claude processes"})); }
+                if let Some(bridge) = &session.bridge {
+                    bridge.finish(json!({"failed": "too many claude processes"}));
+                }
                 self.hub
                     .finish(&id, json!({"failed": "too many claude processes"}));
                 return None;
@@ -667,7 +678,9 @@ impl Host {
             .name("watane-claude".into())
             .spawn(move || job.go());
         if spawned.is_err() {
-            if let Some(bridge) = self.sessions.get(&id).and_then(|s| s.bridge.clone()) { bridge.finish(json!({"failed": "cannot start a thread for claude"})); }
+            if let Some(bridge) = self.sessions.get(&id).and_then(|s| s.bridge.clone()) {
+                bridge.finish(json!({"failed": "cannot start a thread for claude"}));
+            }
             self.sessions.remove(&id);
             self.hub
                 .finish(&id, json!({"failed": "cannot start a thread for claude"}));

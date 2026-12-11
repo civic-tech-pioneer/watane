@@ -440,8 +440,10 @@ impl SessionBridge {
         )
     }
     pub(crate) fn push(&self, bytes: &[u8]) -> Result<(), super::streams::StreamError> {
-        use super::streams::{StreamError, MAX_ITEM};
-        if bytes.len() > MAX_ITEM { return Err(StreamError::TooLarge); }
+        use super::streams::{MAX_ITEM, StreamError};
+        if bytes.len() > MAX_ITEM {
+            return Err(StreamError::TooLarge);
+        }
         if self.outcome.lock().expect("v2 outcome lock").is_some() {
             return Err(StreamError::UnknownStream);
         }
@@ -452,7 +454,10 @@ impl SessionBridge {
         }
     }
     pub(crate) fn finish(&self, value: Value) {
-        self.outcome.lock().expect("v2 outcome lock").get_or_insert(value);
+        self.outcome
+            .lock()
+            .expect("v2 outcome lock")
+            .get_or_insert(value);
     }
     #[expect(
         clippy::type_complexity,
@@ -482,7 +487,9 @@ impl SessionBridge {
     /// Bounded direct delivery; the legacy hub carries no 0.2.0 event items.
     pub(crate) fn drive(self: Arc<Self>, host: Arc<Host>) {
         let id = self.id.clone();
-        let Some(rx) = self.direct_rx.lock().expect("v2 direct receiver").take() else { return };
+        let Some(rx) = self.direct_rx.lock().expect("v2 direct receiver").take() else {
+            return;
+        };
         let _ = std::thread::Builder::new()
             .name("watane-session-v2".into())
             .spawn(move || {
@@ -493,12 +500,20 @@ impl SessionBridge {
                         Ok(bytes) => Ok(bytes),
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                             let outcome = self.outcome.lock().expect("v2 outcome lock").clone();
-                            if let Some(outcome) = outcome { Err(outcome) }
-                            else if host.hub.info(&id).is_none() { Err(serde_json::json!("gone")) }
-                            else { continue }
+                            if let Some(outcome) = outcome {
+                                Err(outcome)
+                            } else if host.hub.info(&id).is_none() {
+                                Err(serde_json::json!("gone"))
+                            } else {
+                                continue;
+                            }
                         }
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) =>
-                            Err(self.outcome.lock().expect("v2 outcome lock").clone().unwrap_or_else(|| serde_json::json!("gone"))),
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(self
+                            .outcome
+                            .lock()
+                            .expect("v2 outcome lock")
+                            .clone()
+                            .unwrap_or_else(|| serde_json::json!("gone"))),
                     };
                     match next {
                         Ok(bytes) => {

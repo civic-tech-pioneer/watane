@@ -29,9 +29,10 @@ async fn read_response(response: Response) -> String {
         let status = response.get_status_code();
         let (done_writer, done) = wit_future::new(|| Ok(()));
         drop(done_writer);
-        let (mut content, _trailers) = Response::consume_body(response, done);
+        let (mut content, trailers) = Response::consume_body(response, done);
         let mut bytes = vec![];
         while let Some(byte) = content.next().await { bytes.push(byte); }
+        if let Err(error) = trailers.await { panic!("body-error:{error:?}"); }
         format!("{{\"status\":{status},\"body\":{}}}", serde_json::to_string(&String::from_utf8_lossy(&bytes)).unwrap())
 }
 impl exports::mods::accounts_v2::api::Guest for Client {

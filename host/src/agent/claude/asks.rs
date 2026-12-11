@@ -108,8 +108,11 @@ impl Session {
     fn flush(&self, hub: &Hub, asks: &mut Asks) -> Result<(), StreamError> {
         while let Some((id, body)) = asks.pending.front() {
             let kept = asks.kept.get(id).copied().unwrap_or(0);
-            if let Some(bridge) = &self.bridge { bridge.push(body)?; }
-            else { hub.host_close_keeping(&self.id, body, kept)?; }
+            if let Some(bridge) = &self.bridge {
+                bridge.push(body)?;
+            } else {
+                hub.host_close_keeping(&self.id, body, kept)?;
+            }
             asks.kept.remove(id);
             asks.pending.pop_front();
         }
@@ -195,8 +198,11 @@ impl Session {
             .into_boxed_slice();
         let kept = request_id.len() + fields.tool.len() + input.len();
         let body = control::request_item(hook, &id, fields, path.as_deref(), expires_at);
-        if let Some(bridge) = &self.bridge { bridge.push(&body)?; }
-        else { hub.host_open_keeping_in(&self.id, &body, kept, pending)?; }
+        if let Some(bridge) = &self.bridge {
+            bridge.push(&body)?;
+        } else {
+            hub.host_open_keeping_in(&self.id, &body, kept, pending)?;
+        }
         asks.kept.insert(id.clone(), kept);
         asks.next += 1;
         asks.open.push(Open {

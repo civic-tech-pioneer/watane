@@ -9,6 +9,58 @@ fn fixture(name: &str) -> PathBuf {
 }
 
 #[test]
+fn s449_harness_wasi_http_returns_chunks_and_failed_read() {
+    let absent = Harness::open(&fixture("accounts-v2"), Fakes::new()).unwrap();
+    assert_eq!(
+        absent
+            .call(
+                "api.direct",
+                json!({
+                    "url":"https://api.openai.com/v1/responses", "method":"GET", "body":""
+                })
+            )
+            .unwrap()
+            .value,
+        json!("ErrorCode::HttpRequestDenied")
+    );
+    let fakes = serde_json::from_value(json!({"wasi:http/client": {"send": {
+        "status": 200, "body": ["ab", "cd"]
+    }}}))
+    .unwrap();
+    let harness = Harness::open(&fixture("accounts-v2"), fakes).unwrap();
+    assert_eq!(
+        harness
+            .call(
+                "api.direct",
+                json!({
+                    "url":"https://api.openai.com/v1/responses", "method":"GET", "body":""
+                })
+            )
+            .unwrap()
+            .value,
+        json!(r#"{"status":200,"body":"abcd"}"#)
+    );
+
+    let fakes = serde_json::from_value(json!({"wasi:http/client": {"send": {
+        "status": 200, "body": ["ab", "cd"], "read-error": true
+    }}}))
+    .unwrap();
+    let harness = Harness::open(&fixture("accounts-v2"), fakes).unwrap();
+    let error = harness
+        .call(
+            "api.direct",
+            json!({
+                "url":"https://api.openai.com/v1/responses", "method":"GET", "body":""
+            }),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(error.code, watane_host::CallCode::Trap),
+        "{error:?}"
+    );
+}
+
+#[test]
 fn s446_harness_reads_async_stream_to_its_end() {
     let harness = Harness::open(&fixture("async-provider"), Fakes::new()).unwrap();
     assert_eq!(
