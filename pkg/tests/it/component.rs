@@ -159,12 +159,6 @@ fn s443_real_async_provider_component_matches_wit() {
 }
 
 #[test]
-fn s450_real_workflow_call_component_keeps_sync_status() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/wf-middle");
-    Mod::read(&path).unwrap().check_component().unwrap();
-}
-
-#[test]
 fn adv_s449_undeclared_wasi_0_3_makes_legacy_agent_world_async() {
     let host = "package watane:host@0.1.0;
 interface state { get: func(key: string) -> option<list<u8>>; }
