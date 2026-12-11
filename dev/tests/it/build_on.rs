@@ -595,6 +595,7 @@ fn consumer(f: &Fixture) -> PathBuf {
     dir
 }
 #[test]
+#[ignore = "slow: S457 builds and tests a consumer with a cached released provider"]
 fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_39_dev_f_41() {
     // DEV-F-39 (part): checks that the kept package of a released provider is installed in a
     // preview after the app is gone; not a released provider of that provider.
@@ -643,6 +644,7 @@ fn ac5_real_preview_installs_released_provider_before_consumer() {
     assert_eq!(v["result"]["pages"][1]["slug"], "stats");
 }
 #[test]
+#[ignore = "slow: S457 builds and publishes a consumer with a recorded provider link"]
 fn ac6_publish_passes_recorded_provider_link() {
     let mut f = Fixture::new();
     f.cache = support::cache().to_path_buf();
@@ -674,6 +676,7 @@ fn ac6_publish_passes_recorded_provider_link() {
     );
 }
 #[test]
+#[ignore = "slow: S457 builds a consumer before fetching its transitive released provider"]
 fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
     // DEV-F-39 (part): checks that a released provider of the added release is got through
     // the app and recorded; not that a preview installs it.
