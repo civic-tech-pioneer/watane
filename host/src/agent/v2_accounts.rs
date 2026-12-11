@@ -624,12 +624,6 @@ async fn run(
         }
         Account::Judge { .. } => judge.ok_or(Error::Gone)?.key,
     };
-    if *stop.borrow() {
-        return Err(Error::Gone);
-    }
-    if !authority.held(&host.catalog.lock().expect("catalog lock poisoned")) {
-        return Err(Error::Gone);
-    }
     let mut bearer = http::HeaderValue::from_str(&format!("Bearer {token}"))
         .map_err(|_| Error::Failed("account credential is not a header value".into()))?;
     bearer.set_sensitive(true);
@@ -663,9 +657,14 @@ async fn run(
         }
         super::http::send_account(request, transport_stop).await
     };
+    // Close the catalog-check-to-connect window as far as the async boundary permits.
+    if *stop.borrow() || !authority.held(&host.catalog.lock().expect("catalog lock poisoned")) {
+        return Err(Error::Gone);
+    }
     let response = tokio::select! {
-        result = send => result.map_err(|error| Error::Failed(error.to_string()))?,
+        biased;
         _ = stop.changed() => return Err(Error::Gone),
+        result = send => result.map_err(|error| Error::Failed(error.to_string()))?,
     };
     if *stop.borrow() {
         return Err(Error::Gone);
