@@ -75,6 +75,8 @@ pub(crate) fn host_wit(dir: &Path) -> &'static str {
     }
 }
 
+pub(crate) const WORKFLOW_WIT: &str = include_str!("../durable/wit/workflow.wit");
+
 pub(crate) fn guest_target(dir: &Path) -> &'static str {
     if async_host_world(dir) {
         "wasm32-wasip3"
@@ -181,6 +183,10 @@ pub fn cargo(ctx: &BuildCtx<'_>, copy: &Path, args: &[&str]) -> Command {
         format!("build.target-dir={}", quoted(&ctx.env.cache.join("target"))),
         "source.crates-io.replace-with=\"watane-allowlist\"".into(),
         format!("source.watane-allowlist.directory={}", quoted(ctx.vendor)),
+        format!(
+            "patch.crates-io.watane-durable.path={}",
+            quoted(&copy.join("watane-durable"))
+        ),
         format!("target.wasm32-wasip2.rustflags={flags}"),
         format!("target.wasm32-wasip3.rustflags={flags}"),
         "profile.release.debug=false".into(),
@@ -242,6 +248,11 @@ fn check_lock(text: &str, manifest: &str, allow: &Allowlist) -> Result<(), Probl
                     .get("version")
                     .and_then(toml::Value::as_str)
         {
+            continue;
+        }
+        // The only non-registry package is the embedded, reviewed durable source. Its
+        // path is set by this builder and never read from the maker's manifest.
+        if package.get("source").is_none() && name == "watane-durable" && version == "0.1.0" {
             continue;
         }
         let checksum = package
@@ -322,6 +333,7 @@ pub(crate) fn prepare(
         fs::remove_dir_all(&copy).map_err(|e| vec![Problem::internal(e)])?;
     }
     fs::create_dir_all(copy.join("logic")).map_err(|e| vec![Problem::internal(e)])?;
+    allowlist::stage_durable(&copy).map_err(|e| vec![e])?;
     copy_tree(&dir.join("wit"), &copy.join("wit"), false).map_err(|e| vec![e])?;
     copy_tree(&dir.join("logic/src"), &copy.join("logic/src"), true).map_err(|e| vec![e])?;
     fs::copy(dir.join("logic/Cargo.toml"), copy.join("logic/Cargo.toml"))

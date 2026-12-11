@@ -9,18 +9,24 @@ if [ "$#" -gt 1 ]; then
 fi
 # Cargo's workspace and lock writes stay outside the watane checkout.
 staged=
-work=$(mktemp -d)
-trap 'rm -rf "$work" "$staged"' EXIT
+root=$(mktemp -d)
+work="$root/allowlist"
+mkdir -p "$work"
+trap 'rm -rf "$root" "$staged"' EXIT
 trap 'exit 1' HUP INT TERM
 mkdir -p "$(dirname "$out")"
 staged=$(mktemp -d "$(dirname "$out")/.vendor-XXXXXX")
 cp "$dev/allowlist/Cargo.toml" "$dev/allowlist/Cargo.lock" "$dev/allowlist/lib.rs" "$work/"
+mkdir -p "$work/../durable/src"
+cp "$dev/durable/Cargo.toml" "$work/../durable/Cargo.toml"
+cp "$dev/durable/src/lib.rs" "$work/../durable/src/lib.rs"
+patch="patch.crates-io.watane-durable.path=\"$work/../durable\""
 status=0
-cargo vendor -q --offline --locked --versioned-dirs --manifest-path "$work/Cargo.toml" "$staged" >/dev/null || status=$?
+cargo vendor -q --offline --locked --versioned-dirs --manifest-path "$work/Cargo.toml" --config "$patch" "$staged" >/dev/null || status=$?
 if [ "$status" -ne 0 ]; then
     # A signal (status above 128) is an interrupt, not an offline miss: never fall back online.
     [ "$status" -gt 128 ] && exit 1
-    cargo vendor -q --locked --versioned-dirs --manifest-path "$work/Cargo.toml" "$staged" >/dev/null
+    cargo vendor -q --locked --versioned-dirs --manifest-path "$work/Cargo.toml" --config "$patch" "$staged" >/dev/null
 fi
 chmod 755 "$staged"
 rm -rf "$out"
