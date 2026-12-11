@@ -2598,18 +2598,15 @@ mod tests {
         }
         assert_eq!(counts, serde_json::json!([1, 1]));
         assert!(!host.state.timer_rows().unwrap().is_empty());
+        // The last actor may own the final Arc. Weak::upgrade becomes None
+        // before that thread finishes dropping Host and its home lock.
+        let lock_released = host.home.on_lock_released();
         host.async_instances.stop_all();
-        let old = Arc::downgrade(&host);
         drop(host);
-
-        let deadline = std::time::Instant::now() + Duration::from_secs(3);
-        while old.upgrade().is_some() && std::time::Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(
-            old.upgrade().is_none(),
-            "old host kept a workflow actor alive"
-        );
+        tokio::time::timeout(Duration::from_secs(3), lock_released)
+            .await
+            .expect("old host kept its home lock")
+            .expect("home lock release signal was lost");
 
         let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
         let result = tokio::time::timeout(
