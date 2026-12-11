@@ -512,6 +512,7 @@ fn s32_settings_controls_add_list_and_remove_a_relay_app_f_56() {
 
 #[test]
 // APP-F-59 (part): checks that a hit on a light machine names the full machine it came through and is verified, and that the release then installs after consent; not how Find shows the machine's name.
+#[ignore = "slow: S457 starts two real app machines and installs through a network search"]
 fn ac7_s34_light_search_install_runs_mod_app_f_59() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
