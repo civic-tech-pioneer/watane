@@ -85,6 +85,21 @@ impl Harness {
         Ok(Self { host, home, local })
     }
 
+    /// Close and reopen the same disposable home, preserving the installed mod and fakes.
+    /// A due timer resumes under the host's normal scheduler after reopening.
+    pub fn restart(self) -> Result<Self, HostError> {
+        let Self { host, home, local } = self;
+        let fakes = host
+            .fakes
+            .lock()
+            .expect("harness fakes lock poisoned")
+            .clone();
+        drop(host);
+        let host = Host::open(&home.0, crate::Mode::Preview, Limits::default())?;
+        *host.fakes.lock().expect("harness fakes lock poisoned") = fakes;
+        Ok(Self { host, home, local })
+    }
+
     /// Calls an export as the page, with a 16 MiB stack on any calling thread.
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError> {
         std::thread::scope(|scope| {

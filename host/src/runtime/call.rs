@@ -13,6 +13,32 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
 
+/// A live Call grant must authorize the selected provider, including a participant's binding.
+pub(super) fn call_granted_for(
+    consumer: &crate::catalog::InstalledMod,
+    interface: &InterfaceName,
+    selected_identity: &str,
+) -> bool {
+    consumer.grants.iter().any(|state| {
+        if !state.granted {
+            return false;
+        }
+        let Grant::Call {
+            interface: granted,
+            provider,
+        } = &state.grant
+        else {
+            return false;
+        };
+        granted == interface
+            && (crate::catalog::parse_identity(selected_identity).as_ref() == Some(provider)
+                || consumer
+                    .binds
+                    .iter()
+                    .any(|bind| bind.provider == *provider && bind.to == selected_identity))
+    })
+}
+
 mod harness_value;
 
 #[derive(Default)]
@@ -1117,15 +1143,12 @@ impl Invocation {
             .iter()
             .find(|m| m.local == self.local)
             .ok_or_else(|| CallError::new(CallCode::NotGranted, "consumer was removed"))?;
-        let granted = consumer.grants.iter().any(|g| {
-            g.granted && matches!(&g.grant, Grant::Call { interface: i, .. } if i == interface)
-        });
         let link = consumer
             .links
             .iter()
             .find(|l| matches!(l.kind, LinkKind::Call) && &l.interface == interface);
         let provider = link.and_then(|l| l.provider.as_ref());
-        if !granted || provider.is_none() {
+        if provider.is_none() {
             return Err(CallError::new(
                 CallCode::NotGranted,
                 format!(
@@ -1144,6 +1167,15 @@ impl Invocation {
             return Err(CallError::new(
                 CallCode::NotGranted,
                 format!("provider {provider} is disabled or unavailable"),
+            ));
+        }
+        if !target.is_some_and(|target| call_granted_for(consumer, interface, &target.identity)) {
+            return Err(CallError::new(
+                CallCode::NotGranted,
+                format!(
+                    "{} may not call {interface}: selected provider is not granted",
+                    self.local
+                ),
             ));
         }
         let linked_interface = link
@@ -1575,14 +1607,21 @@ impl Invocation {
                                 && active.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Subscribe { interface, .. } if interface == &link.interface))
                         })
                 } else if self.depth > 0 {
-                    current.mods.iter().filter(|m| &m.local == other && m.enabled).any(|consumer| {
-                        consumer.links.iter().any(|link| {
-                            matches!(link.kind, LinkKind::Call)
-                                && link.provider.as_ref() == Some(&self.local)
-                                && link.provider_interface.as_ref().is_some_and(|i| i.to_string() == function.interface)
-                                && consumer.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Call { interface, .. } if interface == &link.interface))
+                    current
+                        .mods
+                        .iter()
+                        .filter(|m| &m.local == other && m.enabled)
+                        .any(|consumer| {
+                            consumer.links.iter().any(|link| {
+                                matches!(link.kind, LinkKind::Call)
+                                    && link.provider.as_ref() == Some(&self.local)
+                                    && link
+                                        .provider_interface
+                                        .as_ref()
+                                        .is_some_and(|i| i.to_string() == function.interface)
+                                    && call_granted_for(consumer, &link.interface, &active.identity)
+                            })
                         })
-                    })
                 } else {
                     true
                 };
@@ -2089,6 +2128,62 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
     use std::time::Duration;
+
+    // HOST-F-81: own identity is available in an ordinary call and timer firing;
+    // the caller and firing origin remain separate values.
+    #[tokio::test]
+    async fn s450_host_f_81_self_identity_in_call_and_timer() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let call = |name| host.call_async(Caller::Page, local.clone(), name, Value::Null);
+        assert_eq!(
+            call("api.self-identity".into()).await.unwrap(),
+            serde_json::json!("page|local/async-page")
+        );
+        assert_eq!(
+            call("api.arm-self".into()).await.unwrap(),
+            serde_json::json!(1)
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let got = call("api.timer-identity".into()).await.unwrap();
+                if got == serde_json::json!("host|local/async-page|local/async-page") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("timer did not expose separate identities");
+    }
+
+    // HOST-F-82 (part): the real compiled maker library exports the shared
+    // workflow interface and its timer sink on one provider mod.
+    #[tokio::test]
+    async fn s450_host_f_82_durable_provider_loads() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/wf-provider");
+        host.install_folders(&[fixture], 0).unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([0, 0]),
+        );
+    }
 
     // HOST-F-6/HOST-F-7: one async task remains in this component instance
     // while a sync call observes its guest global; a guest trap resets it.

@@ -1,0 +1,10 @@
+package watane:workflow@0.1.0;
+
+interface workflow {
+  variant failure { unknown-workflow, bad-input(string), id-reused, not-yours, failed(string), cancelled }
+  variant run-status { running(u32), waiting-for-owner, done, failed(string), cancelled }
+  /// Starts or rejoins the run `id` of `workflow`. Returns once the run is recorded.
+  start: async func(workflow: string, id: string, input: list<u8>) -> future<result<list<u8>, failure>>;
+  status: func(workflow: string, id: string) -> option<run-status>;
+  cancel: async func(workflow: string, id: string) -> result<_, failure>;
+}

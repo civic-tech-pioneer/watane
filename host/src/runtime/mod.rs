@@ -796,7 +796,7 @@ fn incompatible_call_export_components(
         else {
             return Some(format!("missing provider export {export}.{name}"));
         };
-        if !actual.async_() {
+        if !actual.async_() && !(import == "watane:workflow/workflow@0.1.0" && name == "status") {
             return Some(format!("synchronous provider export {export}.{name}"));
         }
         if !linked_resource_shape_is_valid(&expected, &actual, caller_component, provider_component)
