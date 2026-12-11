@@ -5317,6 +5317,9 @@ pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String
   - `Host::test_stream_deferred_and_full(id)` reads whether the stream is
     deferred and its writer is waiting for room. The loopback HTTPS test
     uses it to synchronize resume with backpressure.
+  - `Host::test_pending_hand_off(id)` reads whether an in-flight chain has
+    queued that stream's hand-off. The disable test waits for this effect
+    instead of guessing when a spawned call reaches it.
   - `Host::set_test_clock(TestClock)` replaces the clock of the lag clock and
     the deferral backstop of 19.2 (not the
     timers of 19.6, which tests wait for in real time); `TestClock::advance`
@@ -5335,6 +5338,7 @@ pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String
 impl Host {
     pub fn test_stream(&self, consumer: TestConsumer) -> Result<TestStream, StreamError>;
     pub fn test_stream_deferred_and_full(&self, id: &str) -> bool;
+    pub fn test_pending_hand_off(&self, id: &str) -> bool;
     pub fn set_test_clock(&self, clock: TestClock);
     pub fn test_stats(&self) -> TestStats;
 }
