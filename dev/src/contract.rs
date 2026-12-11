@@ -25,6 +25,7 @@ pub struct Step {
 pub enum Target {
     Call(String),
     Deliver(String),
+    Restart,
 }
 #[derive(Debug)]
 pub enum Expect {
@@ -102,6 +103,13 @@ pub fn parse(text: &str) -> Result<ContractFile, String> {
 
 fn parse_step(value: Value) -> Result<Step, String> {
     let mut step = object(value)?;
+    if let Some(restart) = step.remove("restart") {
+        if restart != Value::Bool(true) || !step.is_empty() {
+            return Err("restart must be true and the only field in its step".into());
+        }
+        return Ok(Step { target: Target::Restart, args: json!({}), expect: Expect::Success,
+            emits: None, manages: None });
+    }
     let call = step.remove("call");
     let deliver = step.remove("deliver");
     if call.is_some() && deliver.is_some() {
@@ -254,12 +262,15 @@ pub fn run_steps(
             (!same).then(|| (json!(expected), json!(got)))
         });
         if let Some((expected, got)) = mismatch {
-            let (Target::Call(name) | Target::Deliver(name)) = &step.target;
+            let name = match &step.target {
+                Target::Call(name) | Target::Deliver(name) => name.as_str(),
+                Target::Restart => "restart",
+            };
             let number = index as u32 + 1;
             failures.push(ContractFailure {
                 file: file.into(),
                 step: number,
-                call: name.clone(),
+                call: name.to_owned(),
                 message: format!("{file} step {number} ({name}): expected {expected}, got {got}"),
                 expected: Some(expected),
                 got: Some(got),
@@ -472,19 +483,21 @@ pub fn contract_tests(
             continue;
         }
         for step in &contract.steps {
-            let (Target::Call(name) | Target::Deliver(name)) = &step.target;
-            named.insert(name.clone());
+            if let Target::Call(name) | Target::Deliver(name) = &step.target {
+                named.insert(name.clone());
+            }
         }
         let failures = match watane_host::Harness::open(dir, contract.fakes) {
             Ok(harness) => {
+                let mut harness = Some(harness);
                 let (passed, failures) = run_steps(
                     &file,
                     &contract.steps,
                     slug.as_str(),
                     &mut |target, args| match target {
-                        Target::Call(name) => harness.call(name, args),
+                        Target::Call(name) => harness.as_ref().expect("harness open").call(name, args),
                         Target::Deliver(name) => {
-                            harness.deliver(name, args).map_err(|mut error| {
+                            harness.as_ref().expect("harness open").deliver(name, args).map_err(|mut error| {
                                 if matches!(error.code, watane_host::CallCode::NoFunction) {
                                     let names = subscription_names(dir, slug.as_str());
                                     error.message = format!(
@@ -499,6 +512,14 @@ pub fn contract_tests(
                                 }
                                 error
                             })
+                        }
+                        Target::Restart => {
+                            let previous = harness.take().expect("harness open");
+                            harness = Some(previous.restart().map_err(|error| watane_host::CallError {
+                                code: watane_host::CallCode::Internal,
+                                message: error.to_string(),
+                            })?);
+                            Ok(watane_host::Outcome { value: Value::Null, events: vec![], manages: vec![], requests: vec![] })
                         }
                     },
                 );
@@ -697,6 +718,8 @@ mod tests {
             r#"{"steps":[{"call":"api.get"}],"extra":true}"#,
             r#"{"steps":[{"call":"api.get","extra":true}]}"#,
             r#"{"steps":[{"call":"api.get","deliver":"changes.counted"}]}"#,
+            r#"{"steps":[{"restart":false}]}"#,
+            r#"{"steps":[{"restart":true,"call":"api.get"}]}"#,
             r#"{"steps":[{"call":"api.get","returns":null,"fails":true}]}"#,
             r#"{"steps":[{}]}"#,
             r#"{"steps":[{"call":1}]}"#,

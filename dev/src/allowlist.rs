@@ -23,7 +23,9 @@ pub fn stage_durable(cache: &Path) -> Result<PathBuf, Problem> {
         }
     }
     fs::create_dir_all(path.join("src")).map_err(Problem::internal)?;
-    fs::write(path.join("Cargo.toml"), DURABLE_MANIFEST).map_err(Problem::internal)?;
+    // The distributed source sits outside this workspace, so omit only its lint inheritance.
+    fs::write(path.join("Cargo.toml"), DURABLE_MANIFEST.replace("[lints]\nworkspace = true\n", ""))
+        .map_err(Problem::internal)?;
     fs::write(path.join("src/lib.rs"), DURABLE_LIB).map_err(Problem::internal)?;
     Ok(path)
 }
