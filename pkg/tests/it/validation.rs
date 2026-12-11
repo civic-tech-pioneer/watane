@@ -498,7 +498,18 @@ fn ac3_grants_base_wasi_and_caller() {
         "wit/world.wit",
         "package mods:reading-list@0.1.0; interface api {} world reading-list { import wasi:http/outgoing-handler@0.3.0; export api; }",
     );
-    refused(dir.path(), Rule::Import, "wit/world.wit");
+    refused(dir.path(), Rule::Http, "mod.toml");
+    put(
+        dir.path(),
+        "mod.toml",
+        "name = 'Reading list'\nsummary = 'Reads.'\n[http]\nhosts = ['a.example']\n",
+    );
+    assert_eq!(
+        Mod::read(dir.path()).unwrap().grants(),
+        vec![Grant::Http {
+            host: "a.example".parse().unwrap()
+        }]
+    );
 }
 
 #[test]

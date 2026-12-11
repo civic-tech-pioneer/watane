@@ -831,6 +831,10 @@ pub(crate) fn read(
                             world.http = true;
                             true
                         }
+                        "watane:host/accounts@0.2.0" => {
+                            world.http = true;
+                            true
+                        }
                         "watane:host/identity-sign@0.1.0" => {
                             identity_sign = Some(text.clone());
                             true
@@ -870,6 +874,14 @@ pub(crate) fn read(
                         "watane:host/refusal@0.2.0" => resolve.interfaces[*id].functions.is_empty(),
                         _ => false,
                     },
+                    "wasi"
+                        if interface.package() == "http"
+                            && interface.version().major == 0
+                            && interface.version().minor == 3 =>
+                    {
+                        world.http = true;
+                        true
+                    }
                     "wasi" => base_wasi(&text),
                     _ => false,
                 };
@@ -922,6 +934,10 @@ pub(crate) fn read(
         .any(|name| {
             name.starts_with("watane:host/") && name.ends_with("@0.2.0")
                 || name.starts_with("wasi:") && name.ends_with("@0.3.0")
+                || name.starts_with("wasi:http/")
+                    && name
+                        .rsplit_once('@')
+                        .is_some_and(|(_, version)| version.starts_with("0.3."))
         })
         || export_functions
             .values()

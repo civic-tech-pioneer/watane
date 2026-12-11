@@ -110,7 +110,7 @@ wit/world.wit                required; the package line and the one world (4.4)
 wit/*.wit                    optional; more files of the same package
 wit/deps/<slug>/*.wit        the WIT package of each mod provider, as a copy
 wit/deps/watane-host/*.wit   the WIT of watane:host (the text comes from host)
-wit/deps/<name>/*.wit        WASI packages used by the world; `wasi:http` itself is refused
+wit/deps/<name>/*.wit        WASI packages used by the world; `wasi:http@0.3.x` needs `[http] hosts`
 logic/Cargo.toml             the logic crate (source; built by dev)
 logic.wasm                   the built logic part, at the folder root
 ui/index.html                the page; ui/ holds its other files
@@ -306,7 +306,7 @@ rule `wit`. Type items are allowed and ignored.
 
 From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. S448 adds the 0.2.0 Claude, agent-tools and agent-access rows; S449 adds `wasi:http@0.3` under `Http` grants and `accounts`. A6 adds `watane:workflow@0.1.0`.
 
-> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. S449 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until S449 and A6, `wasi:http` and `watane:workflow` are refused at `Mod::read`.
+> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. S449 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until A6, `watane:workflow` is refused at `Mod::read`.
 
 In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and
 `agent-tools` that the host owns; they give no grant, because the host records the owner of each
@@ -1232,7 +1232,7 @@ expected value.
 | `compatible` | the table of 5.2 | the table |
 | `mod_toml`, `deps_json` | schema, limits, unknown keys (A8), canonical write | literal texts |
 | `grant_manage` (step 10) | A30: the world of A30 gives `World::manage` true and grants `[storage, manage]`; `{"kind":"manage"}` and the text `manage` both ways; `Manage` sorts after a `Subscribe`; `same_authority(Manage, Manage)`; A31: the release of a mod with `[storage, manage]` encodes its grants as `828100 8104` and decodes back; a release whose grants hold `[4]` before a `[3, ...]` is refused as not ascending | the table of 4.5; literal JSON, text and hex written by hand |
-| `followed_read_grant` | import derives `FollowedRead`; JSON, text, order, CBOR `[10]`, v1/v2 88 accepted and 89 refused; `wasi:http` imports refused with rule `import`; old goldens unchanged | literal WIT, JSON and CBOR |
+| `followed_read_grant` | import derives `FollowedRead`; JSON, text, order, CBOR `[10]`, v1/v2 88 accepted and 89 refused; `wasi:http@0.2` imports refused with rule `import`; old goldens unchanged | literal WIT, JSON and CBOR |
 | `env`, `scope` | env import and table pair, protected-prefix refusal, Env JSON/text/CBOR `[11, prefix]`, v3's 89-grant bound; scope keys and text, exact consent comparison and canonical v3 release | literal WIT, TOML and CBOR |
 | `p16_picked_folder::{grant_has_literal_json_and_text, release_tag_nine_round_trips, import_derives_grant_without_a_path_field}` | a temporary WIT import derives `PickedFolder`; JSON/text/order and CBOR `[9]`; release limit is 88 | literal WIT, JSON and CBOR |
 | `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 88-grant limit | literal JSON, WIT and CBOR |
@@ -1363,7 +1363,7 @@ Each answer below is the one that this specification uses.
    logic.wasm". Answer: `<mod>/logic.wasm`, at the folder root.
 6. **"Base WASI interfaces"** (spec §4) are not listed. Answer:
    `wasi:{cli,clocks,filesystem,io,random,sockets}` at `0.2.x`.
-   `wasi:http/*` is refused at `Mod::read` with rule `import`; only `https-stream` carries an `Http` grant.
+   `wasi:http/*@0.2.x` is refused at `Mod::read` with rule `import`; `wasi:http/*@0.3.x`, `accounts@0.2.0`, and legacy `https-stream@0.1.0` carry `Http` grants.
 7. **World functions, plain-named interfaces, unversioned packages** are not
    covered by the table of spec §3. Answer: refused.
 8. **How a release is named** across channels: decided (D-A1), `ReleaseRef`;
