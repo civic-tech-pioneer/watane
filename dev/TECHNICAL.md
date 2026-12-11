@@ -1276,6 +1276,8 @@ The shared pipeline order and prebuilt exception are in 7.1.
 5. `<rustc> --version` gives the version for `doctor`, including when
    step 4 found no Wasm target. Build and test still stop before cargo.
 
+`check` writes `watane:host@0.2.0` and the build uses `wasm32-wasip3` when `wit/world.wit`, outside comments, imports or uses `watane:host/*@0.2.0` or imports, uses, or exports `watane:workflow/*`; otherwise `check` writes host 0.1.0 and the build uses `wasm32-wasip2`.
+
 The guest target of a mod for `watane:host@0.2.0` is `wasm32-wasip3`
 (`spec/design/S434.md` 6, A5; `spec/design/A1.md`: with Rust 1.100,
 `rustup target add wasm32-wasip3` succeeded, and the offline build of an
