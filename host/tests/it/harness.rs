@@ -389,3 +389,18 @@ fn ac10_s11_delivery_records_its_outbox_and_commits_state() {
         json!(1)
     );
 }
+#[test]
+fn regress_s449_account_send_plain_http_is_destination_not_trap() {
+    let harness = Harness::open(&fixture("accounts-v2"), Fakes::new()).unwrap();
+    let result = harness.call(
+        "api.send",
+        json!({"account":"openai","url":"http://api.openai.com/v1/responses",
+            "method":"POST","body":""}),
+    );
+    assert_eq!(
+        result
+            .map(|outcome| outcome.value)
+            .map_err(|error| format!("{error:?}")),
+        Ok(json!("Error::Destination"))
+    );
+}

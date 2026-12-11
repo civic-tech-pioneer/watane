@@ -1519,9 +1519,9 @@ mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `co
 
 ### 6.8 Network grant
 
-> 0.2.0: built in A4; until then the code does what this section says. `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4, and `https-stream` goes.
+> 0.2.0: `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4. `https-stream` remains for 0.1.0 compatibility only.
 
-`wasi:http` is not built or linked; pkg refuses its import at `Mod::read` with rule `import`. The implemented network path is `watane:host/https-stream` (19.4), which checks the live `Http` host grant and HTTPS destination. It does not reach the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
+For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks the live `Http` host grant and HTTPS destination (19.4). The 0.1.0 compatibility path is `watane:host/https-stream`. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
 
 ### 6.9 JSON encoding of WIT values
 
@@ -4559,9 +4559,11 @@ checks of the table above are made at the call.
 
 ### 19.4 HTTPS streams and accounts (H3)
 
-> 0.1.0, removed in A4 (S434 1.1, C5): `https-stream` goes. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks, as `https-stream` makes them today (`spec/design/A1.md`, hook row): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules); no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout move to the consumer and to the `wasi:http` request options. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). Until A4 the code runs the text below.
+> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules); no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). The rest of this section describes 0.1.0 compatibility.
 
 For `accounts.send`, sign-out, key removal or withdrawn consent resolves a pending response future with `gone`. Once that future has delivered a `wasi:http` response, cancellation ends its body with `ConnectionTerminated` from `wasi:http`; the completed future cannot change its result.
+
+A lost `Http` grant or a disabled, removed or updated sending mod or origin client cancels a live account request. A pending request is fenced before send. Started I/O or a delivered response body may still finish after `Http` revocation; bytes already sent cannot be undone.
 
 `https-stream.start(request)`; a request (19.6). The request is JSON: `url`,
 `method`, `headers`, `body`, `account?`, `idle-s?` (default 90, at most 300).
@@ -5070,7 +5072,7 @@ The request applies after a durable commit. It opens a host-produced stream
 consumed by the caller. Grant pushes one `{"type":"granted"}` item then ends
 `closed` for `allow`, `store` and `remove`. `manage` stays open until the
 participant chooses End in the app, its page channel closes, or 30 minutes
-after grant, then ends `closed`. Refusal or 600 seconds without an answer
+after grant, then ends `closed`. At the 30-minute deadline, the stream closes, though its access entry may remain listed until the guest drops the stream. Refusal or 600 seconds without an answer
 ends `consent-refused("manage")`, `("profile:<client>:<profile>")`,
 `("store:<profile>")` or `("remove:<profile>")`. Closing the page channel
 or changing an installation named by an open `allow` question refuses it.

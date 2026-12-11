@@ -22,7 +22,7 @@ pub(crate) struct HttpHooks {
     pub(crate) net: Option<super::https_stream::TestNet>,
 }
 
-fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Error> {
+pub(super) fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Error> {
     if uri.scheme() != Some(&Scheme::HTTPS) {
         return Err(Error::HttpRequestDenied);
     }

@@ -85,6 +85,7 @@ pub(crate) fn check_endpoint(
     match account {
         "openai" => {
             if url.host_str() != Some("api.openai.com")
+                || url.path() != request.uri().path()
                 || request
                     .uri()
                     .authority()
@@ -139,7 +140,16 @@ pub(crate) fn start(
     let request = wasmtime_wasi_http::WasiHttpView::http(ctx.data_mut())
         .table
         .delete(resource)?;
-    let (request, _request_io) = request.into_http(&mut ctx, async { Ok(()) })?;
+    // The p3 hook rejects plain HTTP before endpoint policy can return its WIT error.
+    let plain_http = request
+        .scheme
+        .as_ref()
+        .is_some_and(|s| s == &http::uri::Scheme::HTTP);
+    let (request, _request_io) = match request.into_http(&mut ctx, async { Ok(()) }) {
+        Ok(request) => request,
+        Err(_) if plain_http => return Ok(Err(Error::Destination)),
+        Err(error) => return Err(error.into()),
+    };
     let host = Arc::clone(&inv.chain.host);
     let grants = host.http_grants(&inv.local);
     if let Some(name) = request
@@ -190,6 +200,18 @@ pub(crate) fn start(
         return Ok(Err(Error::NoApp));
     }
     let via = inv.me();
+    let origin_local = host
+        .local_of(&inv.origin)
+        .ok_or_else(|| wasmtime::Error::msg("missing account request origin"))?;
+    let authority = Authority {
+        origin: inv.origin.clone(),
+        origin_local: origin_local.clone(),
+        origin_gen: inv.origin_gen,
+        via: via.identity.clone(),
+        via_local: via.local.clone(),
+        via_gen: inv.chain.snapshot.install_of(&via.local),
+        uri: request.uri().clone(),
+    };
     // Register before reading the judge key: AccountSource may report a concurrent
     // removal while judge() is in progress.
     let pending_account = if account_name == "judge" {
@@ -199,9 +221,9 @@ pub(crate) fn start(
     } else {
         Account::OpenAi
     };
-    let (id, stop) =
-        host.v2_accounts
-            .register(pending_account, inv.origin.clone(), via.identity.clone());
+    let (id, stop) = host
+        .v2_accounts
+        .register(pending_account, authority.clone());
     let judge = if account_name == "judge" {
         #[cfg(all(unix, watane_dev_profile, debug_assertions))]
         if let Some(preview) = &preview {
@@ -262,9 +284,6 @@ pub(crate) fn start(
     if let Account::Judge { provider } = &mut account {
         *provider = via.identity.clone();
     }
-    let origin_local = host
-        .local_of(&inv.origin)
-        .ok_or_else(|| wasmtime::Error::msg("missing account request origin"))?;
     let (progress_tx, progress_rx) = tokio::sync::mpsc::channel(1);
     let (response_tx, response_rx) = oneshot::channel();
     let live = Arc::clone(&host.v2_accounts);
@@ -285,6 +304,7 @@ pub(crate) fn start(
             origin_local,
             via.local,
             via.identity,
+            authority,
             id,
             stop,
             progress_tx,
@@ -300,11 +320,52 @@ pub(crate) fn start(
     }))
 }
 
+#[derive(Clone, Debug)]
+struct Authority {
+    origin: String,
+    origin_local: LocalName,
+    origin_gen: Option<u64>,
+    via: String,
+    via_local: LocalName,
+    via_gen: Option<u64>,
+    uri: http::Uri,
+}
+impl Authority {
+    fn held(&self, catalog: &crate::catalog::Catalog) -> bool {
+        let live = |local: &LocalName, identity: &str, generation: Option<u64>| {
+            catalog.mods.iter().any(|m| {
+                &m.local == local
+                    && m.identity == identity
+                    && m.enabled
+                    && m.error.is_none()
+                    && generation.is_some_and(|g| catalog.install_of(local) == Some(g))
+            })
+        };
+        live(&self.origin_local, &self.origin, self.origin_gen)
+            && live(&self.via_local, &self.via, self.via_gen)
+            && catalog.mods.iter().any(|m| {
+                m.local == self.via_local
+                    && m.identity == self.via
+                    && super::http::checked_destination(
+                        &self.uri,
+                        &m.grants
+                            .iter()
+                            .filter(|g| g.granted)
+                            .filter_map(|g| match &g.grant {
+                                watane_pkg::Grant::Http { host } => Some(host.as_str().to_owned()),
+                                _ => None,
+                            })
+                            .collect::<Vec<_>>(),
+                    )
+                    .is_ok()
+            })
+    }
+}
+
 #[derive(Debug)]
 struct Entry {
     account: Account,
-    origin: String,
-    via: String,
+    authority: Authority,
     stop: watch::Sender<bool>,
 }
 
@@ -314,12 +375,7 @@ pub(crate) struct Live {
     entries: Mutex<HashMap<u64, Entry>>,
 }
 impl Live {
-    pub(crate) fn register(
-        &self,
-        account: Account,
-        origin: String,
-        via: String,
-    ) -> (u64, watch::Receiver<bool>) {
+    fn register(&self, account: Account, authority: Authority) -> (u64, watch::Receiver<bool>) {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (stop, rx) = watch::channel(false);
         self.entries
@@ -329,8 +385,7 @@ impl Live {
                 id,
                 Entry {
                     account,
-                    origin,
-                    via,
+                    authority,
                     stop,
                 },
             );
@@ -371,7 +426,22 @@ impl Live {
             .expect("account requests lock poisoned")
             .values()
         {
-            if entry.account == Account::OpenAi && entry.origin == origin && entry.via == via {
+            if entry.account == Account::OpenAi
+                && entry.authority.origin == origin
+                && entry.authority.via == via
+            {
+                entry.stop.send_replace(true);
+            }
+        }
+    }
+    pub(crate) fn end_lost(&self, catalog: &crate::catalog::Catalog) {
+        for entry in self
+            .entries
+            .lock()
+            .expect("account requests lock poisoned")
+            .values()
+        {
+            if !entry.authority.held(catalog) {
                 entry.stop.send_replace(true);
             }
         }
@@ -492,6 +562,7 @@ async fn run(
     origin_local: LocalName,
     via_local: LocalName,
     via_identity: String,
+    authority: Authority,
     id: u64,
     mut stop: watch::Receiver<bool>,
     progress: tokio::sync::mpsc::Sender<Progress>,
@@ -556,6 +627,9 @@ async fn run(
     if *stop.borrow() {
         return Err(Error::Gone);
     }
+    if !authority.held(&host.catalog.lock().expect("catalog lock poisoned")) {
+        return Err(Error::Gone);
+    }
     let mut bearer = http::HeaderValue::from_str(&format!("Bearer {token}"))
         .map_err(|_| Error::Failed("account credential is not a header value".into()))?;
     bearer.set_sensitive(true);
@@ -617,6 +691,18 @@ mod tests {
             .unwrap()
     }
 
+    fn test_authority(via: &str) -> Authority {
+        Authority {
+            origin: "client".into(),
+            origin_local: LocalName::parse("client").unwrap(),
+            origin_gen: Some(1),
+            via: via.into(),
+            via_local: LocalName::parse(via).unwrap(),
+            via_gen: Some(1),
+            uri: "https://api.openai.com/v1/responses".parse().unwrap(),
+        }
+    }
+
     #[test]
     fn ac2_openai_and_judge_exact_destinations() {
         assert!(matches!(
@@ -651,6 +737,14 @@ mod tests {
         }
         assert!(matches!(
             check_endpoint(
+                "openai",
+                &req("https://api.openai.com/v1/files/%2e%2e/models", Method::GET),
+                None
+            ),
+            Err(Error::Destination)
+        ));
+        assert!(matches!(
+            check_endpoint(
                 "judge",
                 &req("https://judge.example/score", Method::POST),
                 Some("https://judge.example")
@@ -670,13 +764,12 @@ mod tests {
     #[test]
     fn ac3_changing_one_account_stops_only_its_requests() {
         let live = Live::default();
-        let (_, openai) = live.register(Account::OpenAi, "client".into(), "via".into());
+        let (_, openai) = live.register(Account::OpenAi, test_authority("via"));
         let (_, judge) = live.register(
             Account::Judge {
                 provider: "provider".into(),
             },
-            "client".into(),
-            "provider".into(),
+            test_authority("provider"),
         );
         live.stop_account(&Account::OpenAi);
         assert!(*openai.borrow());
@@ -686,7 +779,7 @@ mod tests {
     #[test]
     fn ac3_dropped_future_cancels_the_registered_request() {
         let live = Live::default();
-        let (id, stopped) = live.register(Account::OpenAi, "client".into(), "via".into());
+        let (id, stopped) = live.register(Account::OpenAi, test_authority("via"));
         live.cancel(id);
         assert!(*stopped.borrow());
         assert!(!live.entries.lock().unwrap().contains_key(&id));
@@ -701,7 +794,7 @@ mod tests {
             },
         ] {
             let live = Arc::new(Live::default());
-            let (id, stop) = live.register(account.clone(), "client".into(), "via".into());
+            let (id, stop) = live.register(account.clone(), test_authority("via"));
             let chunks = futures_util::stream::iter([
                 Ok::<_, wasmtime_wasi_http::Error>(http_body::Frame::data(
                     bytes::Bytes::from_static(b"first"),

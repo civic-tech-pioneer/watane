@@ -2476,3 +2476,43 @@ fn ac4_removing_a_judge_key_ends_that_providers_live_stream_host_f_72() {
     });
     assert_eq!(rig.ended(), [format!("{account} gone")]);
 }
+#[test]
+fn adv_s449_revoked_http_grant_cancels_pending_account_request() {
+    let mut rig = Rig::new(None);
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let host = Arc::clone(rig.host());
+    let request = std::thread::spawn(move || {
+        call_as(
+            &host,
+            Caller::Page,
+            "accounts-v2",
+            "api.send",
+            json!({"account":"openai", "url":"https://api.openai.com/v1/responses",
+                "method":"POST", "body":""}),
+        )
+        .unwrap()
+    });
+    rig.wait_asked(1);
+    rig.host()
+        .revoke(&local("accounts-v2"), &grant("api.openai.com"))
+        .unwrap();
+    rig.answer(0, ConsentAnswer::Granted);
+    assert_eq!(request.join().unwrap(), json!("Error::Gone"));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        server.requests().len(),
+        0,
+        "the request left with the token after its Http grant was revoked"
+    );
+}
