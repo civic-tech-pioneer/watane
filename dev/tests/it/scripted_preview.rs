@@ -42,6 +42,12 @@ impl Preview {
                 br#"{"steps":[{"call":"api.ended","returns":[]}]}"#,
             )
             .unwrap();
+        } else if fixture_name == "accounts-v2" {
+            fs::write(
+                tests.join("bad-url.json"),
+                br#"{"steps":[{"call":"api.send","args":{"account":"openai","url":"bad","method":"POST","body":""},"returns":"bad-url"}]}"#,
+            )
+            .unwrap();
         }
         Self(temp)
     }
@@ -803,9 +809,12 @@ fn ac2_v2_preview_accounts_send_to_scripted_openai_and_judge() {
         );
         serde_json::from_str::<Value>(text.as_str().unwrap()).unwrap()
     };
+    let openai = send("openai", "https://api.openai.com/v1/responses");
     assert_eq!(
-        send("openai", "https://api.openai.com/v1/responses"),
-        json!({"status":200,"body":"openai-v2"})
+        openai,
+        json!({"status":200,"body":"openai-v2"}),
+        "{}",
+        fs::read_to_string(preview.0.path().join("calls/responses/1.json")).unwrap()
     );
     assert_eq!(
         send("judge", "https://judge.test/verdict"),
