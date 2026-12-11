@@ -311,18 +311,34 @@ fn dev_f_12_s450_check_accepts_only_the_durable_crate() {
 fn dev_f_59_s450_contract_restart_keeps_committed_state() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("counter");
-    copy_tree(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../host/tests/fixtures/mods/counter"), &dir);
+    copy_tree(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../host/tests/fixtures/mods/counter"),
+        &dir,
+    );
     fs::create_dir_all(dir.join("tests")).unwrap();
-    fs::write(dir.join("tests/restart.json"), json!({"steps": [
-        {"call": "api.add", "returns": 1},
-        {"restart": true},
-        {"call": "api.get", "returns": 1}
-    ]}).to_string()).unwrap();
+    fs::write(
+        dir.join("tests/restart.json"),
+        json!({"steps": [
+            {"call": "api.add", "returns": 1},
+            {"restart": true},
+            {"call": "api.get", "returns": 1}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
     let slug = "counter".parse().unwrap();
     let (report, problems) = watane_dev::contract::contract_tests(&dir, &slug).unwrap();
-    assert_eq!((report.passed, report.failed), (3, 0), "{report:?} {problems:?}");
-    assert!(problems.iter().all(|p| p.code == watane_dev::outcome::Code::TestUncovered));
+    assert_eq!(
+        (report.passed, report.failed),
+        (3, 0),
+        "{report:?} {problems:?}"
+    );
+    assert!(
+        problems
+            .iter()
+            .all(|p| p.code == watane_dev::outcome::Code::TestUncovered)
+    );
 }
 
 #[test]
@@ -331,12 +347,19 @@ fn dev_f_12_s450_check_installs_shared_workflow_wit() {
     let dir = temp.path().join("workflow-mod");
     watane_dev::template::new_mod(&dir, "workflow-mod").unwrap();
     let world = dir.join("wit/world.wit");
-    fs::write(&world, fs::read_to_string(&world).unwrap().replace(
-        "  export api;", "  export watane:workflow/workflow@0.1.0;\n  export api;"
-    )).unwrap();
+    fs::write(
+        &world,
+        fs::read_to_string(&world).unwrap().replace(
+            "  export api;",
+            "  export watane:workflow/workflow@0.1.0;\n  export api;",
+        ),
+    )
+    .unwrap();
     let _ = watane_dev::check::check(&dir);
-    assert_eq!(fs::read_to_string(dir.join("wit/deps/watane-workflow/workflow.wit")).unwrap(),
-        watane_dev::builder::WORKFLOW_WIT);
+    assert_eq!(
+        fs::read_to_string(dir.join("wit/deps/watane-workflow/workflow.wit")).unwrap(),
+        watane_dev::builder::WORKFLOW_WIT
+    );
 }
 
 #[test]
