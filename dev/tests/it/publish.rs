@@ -26,7 +26,37 @@ fn start(home: &Path) -> Host {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    Host(child)
+    let ready = serde_json::from_str::<Value>(&line).unwrap();
+    assert_eq!(ready["mode"], "home");
+    let host = Host(child);
+    serve_one_status(ready["port"].as_u64().unwrap() as u16);
+    host
+}
+/// A ready line precedes the fake host's first answer. Warm it before dev's
+/// two-second status deadline starts (#594, #595, #596).
+fn serve_one_status(port: u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("localhost", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
+/// #594, #595, #596: the cold fake must serve a status request before start returns.
+#[test]
+fn regress_s451_publish_start_returns_after_the_fake_served_a_request() {
+    let home = tempfile::tempdir().unwrap();
+    let _host = start(home.path());
+    let log = fs::read_to_string(home.path().join("requests.log")).unwrap_or_default();
+    assert!(
+        log.lines().any(|line| line == "GET /api/status"),
+        "start returned before the fake served a status request: {log}"
+    );
 }
 fn page(root: &Path) -> PathBuf {
     let dir = root.join("demo");
@@ -758,7 +788,8 @@ fn s402_unknown_provider_folder_sends_nothing_dev_f_54() {
             .contains("menu"),
         "{value}"
     );
-    assert!(!home.path().join("requests.log").exists());
+    let log = fs::read_to_string(home.path().join("requests.log")).unwrap();
+    assert_eq!(log, "GET /api/status\n");
     assert!(!home.path().join("requests").exists());
 }
 

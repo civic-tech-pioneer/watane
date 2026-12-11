@@ -1175,11 +1175,12 @@ prerelease is stopped only by the tag ruleset.
    publication, so it holds exactly two lines, macOS first. The notes file has
    the latest and pinned macOS install commands, the sentence that the Linux
    archive is CLI only for mod CI and has no installer, and a link to
-   `install/TECHNICAL.md` 6.2 for the Gatekeeper step. Then list the releases,
-   select the one draft whose `tag_name` is the exact tag, and PATCH its numeric
+   `install/TECHNICAL.md` 6.2 for the Gatekeeper step. Then list the newest 100 releases,
+   select the one draft among them whose `tag_name` is the exact tag, and PATCH its numeric
    release ID with `draft=false` as the last step, so that `latest/download`
    never serves a release with missing files. A failure before that leaves
-   a draft, which no URL serves.
+   a draft, which no URL serves. To recover, delete that stale draft and rerun
+   the workflow for the tag.
 
 No job writes a cache or a secret into the archive, or uses a secret but `GITHUB_TOKEN`. Pull requests trigger only read-only Linux jobs, with no secrets or publisher. The publisher runs only on tag pushes and uses artifacts from the two package jobs. INST-S-29 checks the file `release.yml` for these rules
 in `cargo test`.

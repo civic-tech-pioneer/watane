@@ -439,7 +439,7 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
     let gh = fixture.path().join("gh");
     fs::write(
         &gh,
-        "#!/bin/sh\nprintf 'CALL\\n' >> calls\nprintf '<%s>\\n' \"$@\" >> calls\nif [ \"$1\" = api ] && [ \"$2\" = \"repos/$GITHUB_REPOSITORY/releases?per_page=100\" ]; then\n  printf '[{\"id\":42,\"tag_name\":\"v0.0.1\",\"draft\":true},{\"id\":73,\"tag_name\":\"%s\",\"draft\":true}]\\n' \"$GITHUB_REF_NAME\"\nfi\n",
+        "#!/bin/sh\nprintf 'CALL\\n' >> calls\nprintf '<%s>\\n' \"$@\" >> calls\nif [ \"$1\" = api ] && [ \"$2\" = \"repos/$GITHUB_REPOSITORY/releases?per_page=100\" ]; then\n  printf '%s\\n' \"$RELEASE_LIST\"\nfi\n",
     )
     .expect("fake gh");
     fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -470,6 +470,12 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
             )
             .env("GITHUB_REF_NAME", format!("v{version}"))
             .env("GITHUB_REPOSITORY", "civic-tech-pioneer/watane")
+            .env(
+                "RELEASE_LIST",
+                format!(
+                    "[{{\"id\":42,\"tag_name\":\"v0.0.1\",\"draft\":true}},{{\"id\":73,\"tag_name\":\"v{version}\",\"draft\":true}}]"
+                ),
+            )
             .output()
             .expect("publisher fixture");
         assert!(
@@ -477,12 +483,12 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let calls = fs::read_to_string(calls).expect("calls");
+        let recorded_calls = fs::read_to_string(&calls).expect("calls");
         let expected = format!(
             "CALL\n<release>\n<create>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft>\n<--title>\n<watane {version}>\n<--notes-file>\n<release-notes.md>\n<--prerelease={}>\n<dist-out/watane-{version}-aarch64-apple-darwin.tar.gz>\n<dist-linux/watane-{version}-x86_64-unknown-linux-gnu.tar.gz>\n<dist-out/SHA256SUMS>\n<dist-out/install.sh>\nCALL\n<api>\n<repos/civic-tech-pioneer/watane/releases?per_page=100>\nCALL\n<api>\n<-X>\n<PATCH>\n<repos/civic-tech-pioneer/watane/releases/73>\n<-F>\n<draft=false>\n",
             version.contains('-')
         );
-        assert_eq!(calls, expected);
+        assert_eq!(recorded_calls, expected);
         assert_eq!(
             fs::read_to_string(fixture.path().join("dist-out/SHA256SUMS")).expect("published sums"),
             format!(
@@ -497,6 +503,55 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
         );
         assert!(notes.contains("```sh\n"));
         assert!(notes.contains("#62-the-text"));
+
+        // A published release for the tag does not count as a draft candidate.
+        fs::remove_file(&calls).expect("clear calls");
+        let output = Command::new("/bin/bash")
+            .args(["-c", &script])
+            .current_dir(fixture.path())
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", fixture.path().display()))
+            .env("GITHUB_REF_NAME", format!("v{version}"))
+            .env("GITHUB_REPOSITORY", "civic-tech-pioneer/watane")
+            .env(
+                "RELEASE_LIST",
+                format!(
+                    "[{{\"id\":42,\"tag_name\":\"v{version}\",\"draft\":false}},{{\"id\":73,\"tag_name\":\"v{version}\",\"draft\":true}}]"
+                ),
+            )
+            .output()
+            .expect("publisher fixture with published release");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(fs::read_to_string(&calls).expect("calls"), expected);
+
+        // Two matching drafts are ambiguous: fail closed before any PATCH.
+        fs::remove_file(&calls).expect("clear calls");
+        let output = Command::new("/bin/bash")
+            .args(["-c", &script])
+            .current_dir(fixture.path())
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", fixture.path().display()))
+            .env("GITHUB_REF_NAME", format!("v{version}"))
+            .env("GITHUB_REPOSITORY", "civic-tech-pioneer/watane")
+            .env(
+                "RELEASE_LIST",
+                format!(
+                    "[{{\"id\":42,\"tag_name\":\"v{version}\",\"draft\":true}},{{\"id\":73,\"tag_name\":\"v{version}\",\"draft\":true}}]"
+                ),
+            )
+            .output()
+            .expect("publisher fixture with duplicate drafts");
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("expected exactly one draft"));
+        assert!(
+            !fs::read_to_string(&calls)
+                .expect("calls")
+                .contains("<PATCH>")
+        );
     }
 }
 
