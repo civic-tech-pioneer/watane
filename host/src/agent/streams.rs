@@ -57,8 +57,6 @@ impl StreamError {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Consumer {
     Mod(ModRef),
-    /// A 0.2.0 component reader takes items directly from the bounded hub.
-    V2(ModRef),
     Page {
         conn: String,
         local: LocalName,
@@ -72,7 +70,7 @@ impl Consumer {
     /// The key of the 32-streams limit; none for a held consumer.
     pub fn key(&self) -> Option<String> {
         match self {
-            Self::Mod(m) | Self::V2(m) => Some(m.identity.clone()),
+            Self::Mod(m) => Some(m.identity.clone()),
             Self::Page { conn, .. } => Some(format!("page:{conn}")),
             Self::Held { .. } => None,
         }
@@ -577,7 +575,7 @@ impl Hub {
             .filter(|(_, s)| {
                 s.origin == identity
                     || matches!(&s.producer, Producer::Mod(p) if p.identity == identity)
-                    || matches!(&s.consumer, Consumer::Mod(m) | Consumer::V2(m) if m.identity == identity)
+                    || matches!(&s.consumer, Consumer::Mod(m) if m.identity == identity)
             })
             .map(|(id, _)| id.clone())
             .collect();
@@ -1268,7 +1266,7 @@ impl Inner {
                 let conn = conn.clone();
                 self.wake(&conn);
             }
-            Consumer::Held { .. } | Consumer::V2(_) => {}
+            Consumer::Held { .. } => {}
         }
     }
     /// The one admission check, on the stream `s`: `len` item bytes and `reserve` more must fit
@@ -1569,7 +1567,6 @@ impl Inner {
                 }
                 self.wake(&conn);
             }
-            Consumer::V2(_) => {}
             Consumer::Held { .. } => {}
         }
         self.scan_ready();

@@ -102,9 +102,6 @@ pub(crate) enum Effect {
         origin_gen: Option<u64>,
         launch: Arc<claude::launch::Launch>,
         shell: bool,
-        /// The component resource reads this source instead of stream-sink.
-        v2: bool,
-        bridge: Option<Arc<v2::SessionBridge>>,
     },
     /// `https-stream.start` (19.4).
     HttpsStart {
@@ -121,7 +118,6 @@ pub(crate) enum Effect {
         owner_gen: Option<u64>,
         connection: String,
         question: access::Question,
-        v2: bool,
     },
     /// `claude-session.say`, `interrupt` or `compact` (19.3).
     ClaudeWrite {
@@ -359,8 +355,10 @@ impl Invocation {
         });
         if view.is_none() {
             if let Some(bridge) = self.chain.host.v2_sessions.by_id(id) {
+                // Shared Claude method checks use this view. The v2 session
+                // itself stays in the direct table, never in the legacy hub.
                 view = Some(View {
-                    consumer: Consumer::V2(
+                    consumer: Consumer::Mod(
                         bridge.owner.lock().expect("session owner lock").clone(),
                     ),
                     producer: Producer::Host,
@@ -406,9 +404,7 @@ impl Invocation {
     /// Whether this call's instance acts for the consumer (19.2, Acting side).
     fn acts_for(&self, consumer: &Consumer) -> bool {
         match consumer {
-            Consumer::Mod(m) | Consumer::V2(m) => {
-                m.local == self.local && m.identity == self.identity
-            }
+            Consumer::Mod(m) => m.local == self.local && m.identity == self.identity,
             Consumer::Page { conn, local } => {
                 self.chain.connection.as_deref() == Some(conn) && &self.local == local
             }
@@ -1165,8 +1161,6 @@ impl Host {
                     origin_gen,
                     launch,
                     shell,
-                    v2,
-                    bridge,
                 } => {
                     // The stream opens under the catalog lock, so that a `remove` of the
                     // origin either comes first (not valid) or ends the stream (19.6, At apply).
@@ -1192,7 +1186,7 @@ impl Host {
                             })
                     };
                     runs.extend(self.claude_start(
-                        id, consumer, origin, origin_gen, launch, shell, v2, bridge, valid,
+                        id, consumer, origin, origin_gen, launch, shell, false, None, valid,
                     ));
                     drop(catalog);
                 }
@@ -1238,14 +1232,13 @@ impl Host {
                     owner_gen,
                     connection,
                     question,
-                    v2,
                 } => {
                     let valid = {
                         let catalog = self.catalog.lock().expect("catalog lock");
                         live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
                             && self.hub.conn_live(&connection, &owner.local)
                     };
-                    self.access_start(id, owner, owner_gen, connection, question, v2, valid);
+                    self.access_start(id, owner, owner_gen, connection, question, valid);
                 }
                 Effect::ClaudeWrite { id, what, by } => self.claude_write(&id, what, &by),
                 Effect::AgentOpen {

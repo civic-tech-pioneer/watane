@@ -376,8 +376,6 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
                 origin_gen: inv.origin_gen,
                 launch,
                 shell,
-                v2: false,
-                bridge: None,
             });
             Ok(json!({"ok": id}))
         }
@@ -545,9 +543,7 @@ pub(crate) fn session_call(
     } else {
         host.sessions.get(&id).is_some()
     };
-    if (view.consumer != Consumer::Mod(me.clone()) && view.consumer != Consumer::V2(me.clone()))
-        || !session
-    {
+    if view.consumer != Consumer::Mod(me.clone()) || !session {
         return err("not-yours");
     }
     let what = match function {
@@ -770,10 +766,10 @@ impl Host {
             .as_ref()
             .is_some_and(|bridge| *bridge.owner.lock().expect("session owner lock") != *by)
             || (session.bridge.is_none()
-                && self.hub.info(id).is_none_or(|i| {
-                    i.consumer != Consumer::Mod(by.clone())
-                        && i.consumer != Consumer::V2(by.clone())
-                }))
+                && self
+                    .hub
+                    .info(id)
+                    .is_none_or(|i| i.consumer != Consumer::Mod(by.clone())))
         {
             return;
         }
@@ -813,8 +809,6 @@ mod tests {
             origin_gen: None,
             launch: std::sync::Arc::new(launch),
             shell: true,
-            v2: false,
-            bridge: None,
         };
         assert!(started_session_in_chain(&[effect], "started"));
     }

@@ -5,6 +5,8 @@ mod adv_s443_nested;
 mod adv_s443_r2;
 #[cfg(unix)]
 mod adv_s448;
+#[cfg(unix)]
+mod adv_s449;
 mod adv_s96;
 mod agent_load;
 #[cfg(unix)] // Its homes launch the fake Claude, a Unix script made executable by mode bits.
