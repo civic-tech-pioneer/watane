@@ -57,6 +57,15 @@ fn refused(main: &str, host: bool, provider: Option<&str>, rule: Rule, message: 
 const WORKFLOW: &str = include_str!("../../wit/workflow.wit");
 
 fn workflow_mod(import: bool, providers: usize, workflow: &str) -> Result<Mod, ModError> {
+    workflow_mod_with_worlds(import, providers, workflow, false)
+}
+
+fn workflow_mod_with_worlds(
+    import: bool,
+    providers: usize,
+    workflow: &str,
+    two_worlds: bool,
+) -> Result<Mod, ModError> {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir_all(dir.path().join("wit/deps/watane-workflow")).unwrap();
     fs::create_dir_all(dir.path().join("logic")).unwrap();
@@ -83,7 +92,8 @@ fn workflow_mod(import: bool, providers: usize, workflow: &str) -> Result<Mod, M
             let slug = format!("provider{n}");
             fs::create_dir_all(dir.path().join("wit/deps").join(&slug)).unwrap();
             fs::write(dir.path().join("wit/deps").join(&slug).join("world.wit"),
-                format!("package mods:{slug}@0.1.0; world provider {{ export watane:workflow/workflow@0.1.0; }}")).unwrap();
+                format!("package mods:{slug}@0.1.0; world provider {{ export watane:workflow/workflow@0.1.0; }}{}",
+                    if two_worlds { " world second {}" } else { "" })).unwrap();
             deps.push(format!("\"mods:{slug}\":null"));
         }
         fs::write(
@@ -102,6 +112,42 @@ fn s450_workflow_export_is_admitted() {
         m.world().exports[0].to_string(),
         "watane:workflow/workflow@0.1.0"
     );
+}
+
+#[test]
+fn s450_workflow_provider_must_have_one_world() {
+    let Err(ModError::Invalid(v)) = workflow_mod_with_worlds(true, 1, WORKFLOW, true) else {
+        panic!("expected a provider refusal for two worlds")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Provider
+            && v.message == "mods:provider0 must have exactly one world"),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s450_workflow_contract_rejects_changed_methods() {
+    for changed in [
+        WORKFLOW.replace("status: func", "status: async func"),
+        WORKFLOW.replace("option<run-status>", "option<string>"),
+        WORKFLOW.replace("cancel: async func", "cancel: func"),
+        WORKFLOW.replace("result<_, failure>", "result<list<u8>, failure>"),
+        WORKFLOW.replace(
+            "  cancel: async func",
+            "  extra: func();\n  cancel: async func",
+        ),
+    ] {
+        let Err(ModError::Invalid(v)) = workflow_mod(false, 0, &changed) else {
+            panic!("expected changed workflow contract to be refused")
+        };
+        assert!(
+            v.iter().any(|v| v.rule == Rule::Export
+                && v.message
+                    == "watane:workflow/workflow@0.1.0 must match the shared workflow contract"),
+            "{v:?}"
+        );
+    }
 }
 
 #[test]

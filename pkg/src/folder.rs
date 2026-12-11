@@ -528,6 +528,16 @@ impl Mod {
                         "watane:workflow/workflow@0.1.0 needs exactly one provider in deps.json whose world exports it",
                     );
                 }
+                for slug in &workflow_providers {
+                    if c.providers.get(*slug).is_some_and(|p| !p.one_world) {
+                        add(
+                            &mut violations,
+                            Rule::Provider,
+                            "deps.json",
+                            format!("mods:{slug} must have exactly one world"),
+                        );
+                    }
+                }
                 for (slug, publisher) in deps.iter() {
                     let message = if slug == &c.slug {
                         Some(format!("deps.json lists this mod itself as mods:{slug}"))
