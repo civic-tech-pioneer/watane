@@ -40,6 +40,8 @@ pub(super) struct CallFrame {
     outbox_bytes: usize,
     manages: Vec<crate::manage::Effect>,
     timer_effects: Vec<crate::agent::Effect>,
+    /// Timer requests may have been committed before the export returns.
+    timer_requested: bool,
     invocation: call::Invocation,
     folder_budget: crate::picked_folder::OperationBudget,
     pub(super) cancel: Arc<crate::CallInterrupt>,

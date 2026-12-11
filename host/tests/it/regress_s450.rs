@@ -11,6 +11,82 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+fn origin_fakes() -> Fakes {
+    let mut fakes = Fakes::new();
+    fakes.insert(
+        "watane:host/timers".into(),
+        [("firing-origin".into(), json!({"ok":"page"}))].into(),
+    );
+    fakes
+}
+
+#[test]
+fn regress_s450_harness_start_reports_unknown_workflow() {
+    let harness = Harness::open(&fixture("wf-provider"), origin_fakes()).unwrap();
+    for attempt in 0..5 {
+        let started = harness
+            .call(
+                "workflow.start",
+                json!({"workflow":"nope","id":format!("u{attempt}"),"input":[49]}),
+            )
+            .unwrap();
+        assert_eq!(
+            started.value,
+            json!({"future":{"err":"unknown-workflow"}}),
+            "attempt {attempt}"
+        );
+    }
+}
+
+#[test]
+fn regress_s450_harness_start_rejoins_a_finished_run() {
+    let harness = Harness::open(&fixture("wf-provider"), origin_fakes()).unwrap();
+    let args = json!({"workflow":"review","id":"fin","input":[49]});
+    harness.call("workflow.start", args.clone()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while Instant::now() < deadline {
+        let status = harness
+            .call("workflow.status", json!({"workflow":"review","id":"fin"}))
+            .unwrap()
+            .value;
+        if status == json!("done") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for attempt in 0..5 {
+        assert_eq!(
+            harness.call("workflow.start", args.clone()).unwrap().value,
+            json!({"future":{"ok":[51]}}),
+            "attempt {attempt}"
+        );
+    }
+}
+
+#[test]
+fn regress_s450_harness_start_reports_id_reused_while_run_is_pending() {
+    let harness = Harness::open(&fixture("wf-provider"), origin_fakes()).unwrap();
+    let args = json!({"workflow":"review","id":"reused","input":[49,48,48]});
+    assert_eq!(
+        harness.call("workflow.start", args.clone()).unwrap().value,
+        json!({"future":null})
+    );
+    assert_eq!(
+        harness.call("workflow.start", args).unwrap().value,
+        json!({"future":null})
+    );
+    assert_eq!(
+        harness
+            .call(
+                "workflow.start",
+                json!({"workflow":"review","id":"reused","input":[49]}),
+            )
+            .unwrap()
+            .value,
+        json!({"future":{"err":"id-reused"}})
+    );
+}
+
 #[test]
 fn regress_s450_harness_runs_a_workflows_steps() {
     let mut fakes = Fakes::new();
@@ -25,11 +101,7 @@ fn regress_s450_harness_runs_a_workflows_steps() {
             json!({"workflow":"review","id":"h1","input":[49]}),
         )
         .unwrap();
-    assert!(
-        started.value == json!({"future":null}) || started.value == json!({"future":{"ok":[51]}}),
-        "{:?}",
-        started.value
-    );
+    assert_eq!(started.value, json!({"future":null}));
     let deadline = Instant::now() + Duration::from_secs(10);
     let mut status = Value::Null;
     while Instant::now() < deadline {
@@ -64,15 +136,12 @@ fn regress_s450_harness_start_answers_while_run_is_pending() {
             "workflow.start",
             json!({"workflow":"review","id":"never-ends","input":[49,48,48]}),
         );
-        let _ = tx.send(format!("{started:?}"));
+        let _ = tx.send(started.map(|outcome| outcome.value));
     });
     let answer = rx
         .recv_timeout(Duration::from_secs(20))
         .expect("workflow.start under a firing-origin fake did not answer in 20 s");
-    assert!(
-        answer.contains("\"future\":null") || answer.contains("Null"),
-        "{answer}"
-    );
+    assert_eq!(answer.unwrap(), json!({"future":null}));
 }
 
 #[test]

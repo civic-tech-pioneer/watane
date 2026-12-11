@@ -29,6 +29,7 @@ impl Drop for CancelOnDrop {
 /// A returned value is passed on only after its task's writes have committed.
 pub(super) struct AsyncReturn {
     pub values: Vec<Val>,
+    pub timer_requested: bool,
 }
 
 /// A producer waits while this one-item pipe is full. Closing the receiver
@@ -912,16 +913,21 @@ async fn call_one(
     // The value remains in the actor until the commit succeeds. `task.return`
     // does not imply the guest's later subtasks have finished, so the frame
     // itself stays installed under the group for `state.commit` and cancellation.
-    accessor.with(|mut store| {
+    let timer_requested = accessor.with(|mut store| {
         let frame = store
             .data_mut()
             .groups
             .get_mut(&group)
             .expect("call frame exists until its commit");
         frame._inbound = None;
-        commit(frame)
+        let timer_requested = frame.timer_requested;
+        commit(frame)?;
+        Ok::<_, CallError>(timer_requested)
     })?;
-    Ok(AsyncReturn { values: results })
+    Ok(AsyncReturn {
+        values: results,
+        timer_requested,
+    })
 }
 
 fn attach_stream(

@@ -196,6 +196,7 @@ enum InvokeValue {
         identity: String,
         values: Vec<wasmtime::component::Val>,
         cancel: Arc<crate::CallInterrupt>,
+        timer_requested: bool,
     },
 }
 /// A top-level call.
@@ -1358,6 +1359,7 @@ impl Invocation {
                 identity,
                 mut values,
                 cancel,
+                timer_requested,
             } => {
                 if self.chain.fakes.is_some() {
                     return match values.pop() {
@@ -1366,6 +1368,7 @@ impl Invocation {
                             &identity,
                             value,
                             name == "workflow.start",
+                            timer_requested,
                         ),
                         None => Ok(Value::Null),
                     };
@@ -1702,6 +1705,7 @@ impl Invocation {
                 outbox_bytes: 0,
                 manages: Vec::new(),
                 timer_effects: Vec::new(),
+                timer_requested: false,
                 invocation,
                 folder_budget: crate::picked_folder::OperationBudget::default(),
                 cancel: Arc::clone(&frame_cancel),
@@ -1722,6 +1726,7 @@ impl Invocation {
                 identity: m.identity.clone(),
                 values: result.values,
                 cancel: frame_cancel,
+                timer_requested: result.timer_requested,
             });
         }
         let mut store = super::linker::store(

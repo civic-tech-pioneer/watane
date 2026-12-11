@@ -1457,6 +1457,9 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                     values,
                     &mut frame.timer_effects,
                 )?;
+                if !frame.timer_effects.is_empty() {
+                    frame.timer_requested = true;
+                }
                 for (result_ty, slot) in ty.results().zip(results) {
                     *slot = decode_host_value(&result_ty, &value, function != "after")?;
                 }
@@ -2179,6 +2182,7 @@ pub(super) fn store(
         outbox_bytes: 0,
         manages: Vec::new(),
         timer_effects: Vec::new(),
+        timer_requested: false,
         invocation,
         folder_budget: crate::picked_folder::OperationBudget::default(),
         cancel: Arc::clone(&interrupt),

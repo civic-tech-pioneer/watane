@@ -23,6 +23,7 @@ pub(super) fn read(
     identity: &str,
     value: Val,
     workflow_start: bool,
+    timer_requested: bool,
 ) -> Result<Value, CallError> {
     Ok(match value {
         Val::Future(value) if workflow_start => {
@@ -33,12 +34,19 @@ pub(super) fn read(
             // `start` only promises that the run was recorded. A durable run
             // can outlive this Harness call indefinitely; expose a pending
             // future and let the test inspect status or restart the home.
-            let answer = match future.receiver.try_recv() {
-                Ok(answer) => answer,
-                Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
-                    return Ok(json!({"future": null}));
+            let answer = if timer_requested {
+                match future.receiver.try_recv() {
+                    Ok(answer) => answer,
+                    Err(tokio::sync::oneshot::error::TryRecvError::Empty) => {
+                        return Ok(json!({"future": null}));
+                    }
+                    Err(error) => return Err(CallError::internal(error)),
                 }
-                Err(error) => return Err(CallError::internal(error)),
+            } else {
+                future
+                    .receiver
+                    .blocking_recv()
+                    .map_err(CallError::internal)?
             };
             let value = match answer {
                 Ok(bytes) => json!({"ok": bytes}),
@@ -79,20 +87,20 @@ pub(super) fn read(
         Val::List(values) | Val::Tuple(values) => Value::Array(
             values
                 .into_iter()
-                .map(|value| read(host, identity, value, false))
+                .map(|value| read(host, identity, value, false, false))
                 .collect::<Result<_, _>>()?,
         ),
         Val::Record(values) => Value::Object(
             values
                 .into_iter()
-                .map(|(key, value)| Ok((key, read(host, identity, value, false)?)))
+                .map(|(key, value)| Ok((key, read(host, identity, value, false, false)?)))
                 .collect::<Result<_, CallError>>()?,
         ),
         Val::Option(None) => Value::Null,
-        Val::Option(Some(value)) => read(host, identity, *value, false)?,
+        Val::Option(Some(value)) => read(host, identity, *value, false, false)?,
         Val::Variant(name, None) => json!(name),
         Val::Variant(name, Some(value)) => {
-            json!({name: read(host, identity, *value, false)?})
+            json!({name: read(host, identity, *value, false, false)?})
         }
         Val::Result(result) => {
             let (case, value) = match result {
@@ -100,7 +108,7 @@ pub(super) fn read(
                 Err(value) => ("err", value),
             };
             json!({case: match value {
-                Some(value) => read(host, identity, *value, false)?,
+                Some(value) => read(host, identity, *value, false, false)?,
                 None => Value::Null,
             }})
         }

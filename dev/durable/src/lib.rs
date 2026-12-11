@@ -467,6 +467,19 @@ impl Durable {
                 if head.input != input {
                     return Err(Failure::IdReused);
                 }
+                // In a timer firing (or a Harness with a firing-origin fake),
+                // the resolved origin is already available. A finished run
+                // can answer from its journal without scheduling a check.
+                if let Some(result) = head.result
+                    && let Some(origin) = self.io.firing_origin()?
+                {
+                    if head.origin.as_deref() != Some(origin.as_str()) {
+                        return Err(Failure::NotYours);
+                    }
+                    let (send, recv) = oneshot::channel();
+                    let _ = send.send(result);
+                    return Ok(recv);
+                }
                 let (send_check, recv_check) = oneshot::channel();
                 self.arm_check(&key, Check::Join(key.clone(), send_check))?;
                 recv_check.await.map_err(|_| Failure::Cancelled)??;
@@ -1067,6 +1080,56 @@ mod tests {
             Ok(*self.now.borrow())
         }
     }
+
+    #[test]
+    fn s450_finished_rejoin_with_known_origin_answers_without_check_timer() {
+        let io = Rc::new(Fake::default());
+        let engine = Durable::new(
+            Rc::clone(&io) as Rc<dyn Backend>,
+            registry(Rc::new(RefCell::new(0))),
+        );
+        let key = run_key("review", "owner", "one");
+        write_head(
+            io.as_ref(),
+            &key,
+            &Head {
+                workflow: "review".into(),
+                version: "v1".into(),
+                owner: "owner".into(),
+                origin: Some("page".into()),
+                id: "one".into(),
+                input: b"1".into(),
+                status: Status::Done,
+                steps: 0,
+                attempts: 1,
+                next_check: 0,
+                result: Some(Ok(b"3".into())),
+            },
+        )
+        .unwrap();
+        io.commit().unwrap();
+
+        *io.origin.borrow_mut() = Some("page".into());
+        let joined = block_on(engine.start("review", "one", b"1", "owner")).unwrap();
+        assert_eq!(block_on(joined).unwrap().unwrap(), b"3");
+        assert!(io.timers.borrow().is_empty());
+
+        *io.origin.borrow_mut() = Some("other".into());
+        assert!(matches!(
+            block_on(engine.start("review", "one", b"1", "owner")),
+            Err(Failure::NotYours)
+        ));
+        assert!(io.timers.borrow().is_empty());
+
+        *io.origin.borrow_mut() = None;
+        let mut join = Box::pin(engine.start("review", "one", b"1", "owner"));
+        let waker = noop_waker();
+        assert!(matches!(
+            join.as_mut().poll(&mut Context::from_waker(&waker)),
+            Poll::Pending
+        ));
+        assert!(io.timers.borrow().keys().any(|id| id.starts_with("wc:")));
+    }
     fn registry(calls: Rc<RefCell<u32>>) -> Registry {
         let mut registry = Registry::default();
         register(
@@ -1134,6 +1197,9 @@ mod tests {
             restarted.status("review", "one", "owner").unwrap(),
             Some(Status::Done)
         );
+        // A regular call cannot read a firing origin; it still validates a
+        // finished rejoin through the check timer.
+        *io.origin.borrow_mut() = None;
         let mut rejoin = Box::pin(restarted.start("review", "one", b"1", "owner"));
         assert!(matches!(
             Pin::as_mut(&mut rejoin).poll(&mut cx),
@@ -1146,6 +1212,7 @@ mod tests {
             .find(|k| k.starts_with("wc:"))
             .unwrap()
             .clone();
+        *io.origin.borrow_mut() = Some("origin".into());
         assert_eq!(
             restarted.fired(&check, "workflow-mod").unwrap(),
             Fire::Ended
