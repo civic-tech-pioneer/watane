@@ -113,6 +113,16 @@ fn ac4_semantic_refusals() {
         refusal(&g, if field == 14 { "name" } else { "summary" });
     }
 }
+
+#[test]
+fn s450_four_field_call_is_only_for_workflow() {
+    let mut grant = vec![0x84, 2];
+    grant.extend(text("mods:provider/api@0.1.0"));
+    grant.extend([0x58, 32]);
+    grant.extend([1; 32]);
+    grant.extend(text("provider"));
+    refusal(&list(71, vec![grant]), "four-item Call grant");
+}
 #[test]
 fn ac4_truncation_types_and_hostile_lengths() {
     let g = hex(GOLDEN);
