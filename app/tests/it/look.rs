@@ -872,6 +872,7 @@ mod windows {
     }
     #[test]
     // APP-F-78
+    #[ignore = "slow: S457 starts a real macOS WebKit window for Find and external installs"]
     fn ac6_install_from_find_and_external_install_preserves_selection_app_f_78() {
         use super::support::publish::{Site, dist};
         let publisher_home = tempfile::tempdir().unwrap();

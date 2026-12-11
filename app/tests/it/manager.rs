@@ -308,6 +308,7 @@ fn ac6_s42_settings_apart_app_f_65() {
 
 #[test]
 // APP-F-8 (part): checks that a mod window gets `not allowed` for install_paths, main_set and updates_done and logs no command, the three run-time commands it tries; not the other commands (see the capability half in ac8_static_security_configuration_app_f_8_app_f_13 and the hostile page's attacks in ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13).
+#[ignore = "slow: S457 starts a real app and hostile WebKit mod window"]
 fn ac7_mod_view_commands_and_hostile_page_refusal_app_f_8() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);

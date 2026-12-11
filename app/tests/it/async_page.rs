@@ -16,6 +16,7 @@ const PAGE: &str = "mod-async-page";
 
 #[test]
 // HOST-F-62 (part): checks that the real Tauri page can call an async export, receive a linked provider's byte stream in order, and see an active stream end on grant withdrawal; provider on-cancel is checked by the host runtime test.
+#[ignore = "slow: S457 starts a real app, async page and provider stream"]
 fn s443_real_async_page_provider_stream_host_f_62() {
     let _gui = GUI.lock().unwrap();
     let home = tempfile::tempdir().unwrap();

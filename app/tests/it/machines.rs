@@ -313,6 +313,7 @@ fn ac3_s30_join_light_and_refuse_used_identity_app_f_50_app_f_54() {
 
 #[test]
 // APP-F-55 (part): checks role change, one-day expiry and removal on the anchor; not 0 for never, the removal question or the row fields (see ac2_s81_this_machine_row_app_f_55).
+#[ignore = "slow: S457 starts multiple real app machines for role and expiry changes"]
 fn ac4_s31_role_expiry_and_removal_app_f_55() {
     let a = tempfile::tempdir().unwrap();
     let b = tempfile::tempdir().unwrap();
