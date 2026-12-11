@@ -241,6 +241,17 @@ fn text(args: &[Val], i: usize, what: &str) -> Result<String, CallError> {
 /// `agent-tools` at the call (19.5, 19.6): `open` and `call` are requests, `describe` a read,
 /// `close` acts at once.
 pub(crate) fn call(inv: &Invocation, function: &str, args: &[Val]) -> Result<Value, CallError> {
+    call_with_mode(inv, function, args, false)
+}
+pub(crate) fn open_v2(inv: &Invocation, args: &[Val]) -> Result<Value, CallError> {
+    call_with_mode(inv, "open", args, true)
+}
+fn call_with_mode(
+    inv: &Invocation,
+    function: &str,
+    args: &[Val],
+    direct_open: bool,
+) -> Result<Value, CallError> {
     let host = &inv.chain.host;
     let me = inv.me();
     match function {
@@ -271,6 +282,29 @@ pub(crate) fn call(inv: &Invocation, function: &str, args: &[Val]) -> Result<Val
                 })
             {
                 return Ok(err("not-granted"));
+            }
+            if direct_open {
+                if host.handles.count(&me, &inv.origin) >= MAX_HANDLES {
+                    return Ok(err("not-granted"));
+                }
+                let id = super::streams::random_id();
+                let name = format!("h{}", &super::streams::random_id()[..30]);
+                let owner_gen = inv.package_of(&inv.local);
+                let catalog = host.catalog.lock().expect("catalog lock");
+                let valid = super::live_mod(&catalog, Some(&me.local), &me.identity, owner_gen)
+                    && super::live_mod(&catalog, None, &inv.origin, inv.origin_gen);
+                drop(catalog);
+                host.agent_open(
+                    id.clone(),
+                    name,
+                    me,
+                    owner_gen,
+                    inv.origin.clone(),
+                    inv.origin_gen,
+                    toolsets,
+                    valid,
+                );
+                return Ok(json!({"ok": id}));
             }
             // At most 32 live handles per (origin client, opening mod), counting those that
             // chains in flight have queued (19.5, Limits).

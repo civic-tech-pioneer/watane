@@ -97,15 +97,44 @@ impl Mod {
             || actual_import_functions
                 .keys()
                 .chain(actual_export_functions.keys())
-                .any(|name| {
-                    name.starts_with("watane:host/") && name.ends_with("@0.2.0")
-                        || name.starts_with("wasi:") && name.ends_with("@0.3.0")
-                })
+                .any(|name| crate::world::async_model_interface(name))
             || actual_export_functions
                 .values()
                 .chain(actual_import_functions.values())
                 .any(|functions| functions.values().any(|is_async| *is_async));
         if async_model {
+            for name in contract
+                .import_functions
+                .keys()
+                .chain(actual_import_functions.keys())
+                .collect::<BTreeSet<_>>()
+            {
+                if crate::world::legacy_agent_import(name) {
+                    violations.push(Violation {
+                        rule: Rule::Component,
+                        file: FILE.into(),
+                        message: format!(
+                            "logic.wasm uses the async model with 0.1.0 agent import `{name}`"
+                        ),
+                    });
+                }
+            }
+            for name in contract
+                .export_functions
+                .keys()
+                .chain(actual_export_functions.keys())
+                .collect::<BTreeSet<_>>()
+            {
+                if crate::world::legacy_sink_export(name) {
+                    violations.push(Violation {
+                        rule: Rule::Component,
+                        file: FILE.into(),
+                        message: format!(
+                            "logic.wasm uses the async model with 0.1.0 sink export `{name}`"
+                        ),
+                    });
+                }
+            }
             for outlet in &contract.world.events {
                 violations.push(Violation {
                     rule: Rule::Component,

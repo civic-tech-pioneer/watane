@@ -16,7 +16,7 @@ use tokio_rustls::TlsConnector;
 use url::Url;
 
 /// A resolver and TLS root used only by the followed-read integration tests.
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 #[derive(Clone, Debug)]
 pub struct FollowedReadTestNet {
     pub routes: Vec<(String, Vec<SocketAddr>)>,
@@ -295,7 +295,7 @@ fn local_ip(ip: IpAddr) -> bool {
 
 async fn fetch(
     url: Url,
-    #[cfg(feature = "test-net")] net: Option<FollowedReadTestNet>,
+    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<FollowedReadTestNet>,
 ) -> Result<(u16, Vec<u8>), &'static str> {
     match url.host().ok_or("invalid-base")? {
         url::Host::Ipv4(ip) if local_ip(ip.into()) => return Err("failed"),
@@ -309,14 +309,14 @@ async fn fetch(
         return Err("failed");
     }
     let port = url.port_or_known_default().ok_or("invalid-base")?;
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     let routed = net.as_ref().and_then(|n| {
         n.routes
             .iter()
             .find(|(host, _)| host == &name)
             .map(|(_, addresses)| addresses.clone())
     });
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     let addresses: Vec<SocketAddr> = if let Some(addresses) = routed {
         addresses
     } else {
@@ -325,14 +325,14 @@ async fn fetch(
             .map_err(|_| "failed")?
             .collect()
     };
-    #[cfg(not(feature = "test-net"))]
+    #[cfg(not(all(watane_dev_profile, debug_assertions)))]
     let addresses: Vec<SocketAddr> = tokio::net::lookup_host((name.as_str(), port))
         .await
         .map_err(|_| "failed")?
         .collect();
     if addresses.is_empty()
         || addresses.iter().any(|a| {
-            #[cfg(feature = "test-net")]
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             if net.as_ref().is_some_and(|n| n.allowed_server == Some(*a)) {
                 return false;
             }
@@ -346,7 +346,7 @@ async fn fetch(
         .map_err(|_| "failed")?;
     let mut roots = rustls::RootCertStore::empty();
     roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     if let Some(net) = &net {
         use rustls::pki_types::CertificateDer;
         use rustls::pki_types::pem::PemObject;
@@ -427,7 +427,7 @@ pub(crate) fn get(
     row: &FollowedReadRow,
     path: &str,
     deadline: Instant,
-    #[cfg(feature = "test-net")] net: Option<FollowedReadTestNet>,
+    #[cfg(all(watane_dev_profile, debug_assertions))] net: Option<FollowedReadTestNet>,
 ) -> serde_json::Value {
     let url = match destination(&row.base, path) {
         Ok(url) => url,
@@ -447,7 +447,7 @@ pub(crate) fn get(
                 remaining,
                 fetch(
                     url,
-                    #[cfg(feature = "test-net")]
+                    #[cfg(all(watane_dev_profile, debug_assertions))]
                     net,
                 ),
             )
@@ -502,7 +502,7 @@ mod tests {
                     &row,
                     "file.txt",
                     Instant::now() + std::time::Duration::from_secs(1),
-                    #[cfg(feature = "test-net")]
+                    #[cfg(all(watane_dev_profile, debug_assertions))]
                     None
                 ),
                 serde_json::json!({"err":"failed"}),
@@ -547,7 +547,7 @@ mod tests {
         );
     }
 
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     #[test]
     fn checked_https_get_uses_one_resolution_and_stays_beneath_base() {
         use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};
@@ -663,7 +663,7 @@ mod tests {
     }
 }
 
-#[cfg(all(test, feature = "test-net"))]
+#[cfg(all(test, all(watane_dev_profile, debug_assertions)))]
 mod limits_tests {
     use super::*;
     use rcgen::{BasicConstraints, CertificateParams, IsCa, Issuer, KeyPair};

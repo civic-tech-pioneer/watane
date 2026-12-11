@@ -469,7 +469,7 @@ impl Drop for Unregister<'_> {
 
 /// Test routes (19.9): a name that `https-stream` connects to a local address, and the root that
 /// the TLS of those names chains to.
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 #[derive(Debug, Clone)]
 pub struct TestNet {
     pub routes: Vec<(String, std::net::SocketAddr)>,
@@ -522,7 +522,7 @@ pub(crate) struct Job {
     origin_gen: Option<u64>,
     via: ModRef,
     mode: Mode,
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     net: Option<TestNet>,
 }
 
@@ -634,12 +634,12 @@ impl Job {
         })
     }
 
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     fn route(&self, name: &str) -> Option<std::net::SocketAddr> {
         let net = self.net.as_ref()?;
         net.routes.iter().find(|(n, _)| n == name).map(|(_, a)| *a)
     }
-    #[cfg(not(feature = "test-net"))]
+    #[cfg(not(all(watane_dev_profile, debug_assertions)))]
     fn route(&self, _: &str) -> Option<std::net::SocketAddr> {
         None
     }
@@ -655,7 +655,7 @@ impl Job {
         use rustls::{ClientConfig, RootCertStore, crypto};
         let mut roots = RootCertStore::empty();
         roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        #[cfg(feature = "test-net")]
+        #[cfg(all(watane_dev_profile, debug_assertions))]
         if let Some(net) = &self.net {
             use rustls::pki_types::CertificateDer;
             use rustls::pki_types::pem::PemObject;
@@ -1068,7 +1068,7 @@ impl Host {
             origin_gen,
             via: consumer,
             mode: self.home.mode.clone(),
-            #[cfg(feature = "test-net")]
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             net: self
                 .test_net
                 .lock()
@@ -1094,6 +1094,7 @@ impl Host {
     /// An account entry changed (19.4, Lifetime): the live streams that used it end `gone`.
     pub fn account_changed(&self, account: &Account) {
         self.hub.end_gone(&self.https.using(account));
+        self.v2_accounts.stop_account(account);
     }
 
     /// Ends the streams whose consumer lost the `Http` grant of their host (19.2, Ends). Called
@@ -1133,7 +1134,7 @@ impl Host {
     }
 
     /// Tests only (19.9): names that `https-stream` connects to a local address, and a root.
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_test_net(&self, net: TestNet) {
         *self
             .test_net
@@ -1172,7 +1173,7 @@ mod tests {
                 identity: "local/m".into(),
             },
             mode: Mode::Preview,
-            #[cfg(feature = "test-net")]
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             net: None,
         }
     }

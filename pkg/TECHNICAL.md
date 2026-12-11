@@ -110,7 +110,7 @@ wit/world.wit                required; the package line and the one world (4.4)
 wit/*.wit                    optional; more files of the same package
 wit/deps/<slug>/*.wit        the WIT package of each mod provider, as a copy
 wit/deps/watane-host/*.wit   the WIT of watane:host (the text comes from host)
-wit/deps/<name>/*.wit        WASI packages used by the world; `wasi:http` itself is refused
+wit/deps/<name>/*.wit        WASI packages used by the world; `wasi:http@0.3.x` needs `[http] hosts`
 logic/Cargo.toml             the logic crate (source; built by dev)
 logic.wasm                   the built logic part, at the folder root
 ui/index.html                the page; ui/ holds its other files
@@ -264,7 +264,8 @@ below 0). A depth above 32 is rule `limit`.
 Every interface name comes from `Resolve::id_of`. A package without a
 version is rule `wit`. A world item that is a function, or an interface
 with a plain name (`import x: interface {…}` or `import x: ns:p/i`), is
-rule `wit`. Type items are allowed and ignored.
+rule `wit`. Type items are allowed and ignored. The accepted limit is:
+"root-level world items do not select the async model in pkg; the host's guard covers them".
 
 | World item | Interface | Meaning | Grant |
 |---|---|---|---|
@@ -300,13 +301,13 @@ rule `wit`. Type items are allowed and ignored.
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
 | export | `watane:workflow/workflow@0.1.0` (F-RUN-16) | the mod's durable workflows, offered to other mods (`World::exports`) | none |
 | export | `watane:host/timer-sink@0.2.0` (step 11) | the host calls the mod with the fired timers of host 19.6; `fired` is an `async func`; host-only: no other mod calls it | none |
-| export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0` (step 11) | 0.1.0, removed in A4 (S434 1.1): the host calls the mod with the items and the producer signals of host 19.2; host-only | none |
+| export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0`, `watane:host/timer-sink@0.1.0` (step 11) | 0.1.0, refused in an async-model world: the host calls a synchronous legacy mod with items, producer signals and timers; host-only | none |
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
 From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. S448 adds the 0.2.0 Claude, agent-tools and agent-access rows; S449 adds `wasi:http@0.3` under `Http` grants and `accounts`. A6 adds `watane:workflow@0.1.0`.
 
-> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. S449 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until S449 and A6, `wasi:http` and `watane:workflow` are refused at `Mod::read`.
+> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. S449 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until A6, `watane:workflow` is refused at `Mod::read`.
 
 In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and
 `agent-tools` that the host owns; they give no grant, because the host records the owner of each
@@ -390,7 +391,7 @@ parse, the cross checks that need it are skipped. Tests check `rule` and
 | `import` | `wit/world.wit` | an import that 4.5 refuses |
 | `export` | `wit/world.wit` | an export that 4.5 refuses |
 | `provider` | `deps.json` | a call or subscription whose package has no member; a member that no call or subscription uses, except a `null` publisher member with no copied provider WIT in an async mod with no linked calls (4.8); a member for the mod's own package; the provider package has not exactly one world; a called interface that the provider's world does not export; a subscribed interface that the provider's world does not import |
-| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts` (or, until S449, `watane:host/https-stream`) imported with no `[http] hosts`, or hosts listed without such an import |
+| `http` | `mod.toml` | `wasi:http@0.3`, `watane:host/accounts@0.2.0` or legacy `watane:host/https-stream@0.1.0` imported with no `[http] hosts`, or hosts listed without such an import |
 | `parts` | `.` (the mod folder) | a rule of 4.6 |
 | `component` | `logic.wasm` | a rule of 4.9 (only in `check_component`) |
 
@@ -414,7 +415,7 @@ The message is `<interface>.<function>: an event, a collect or a subscription is
 function with no future, stream or resource`.
 
 **Nested calls in the async model (D006).** A world importing or exporting
-`watane:host@0.2.0`, using `wasi:*@0.3.0`, or carrying async exports may import another
+`watane:host@0.2.0`, using `wasi:*@0.3.0` or `wasi:http/*@0.3.x`, or carrying async exports may import another
 mod's call interface only when every function in that interface is async.
 The provider's exported WIT interface is the same resolved interface.
 Because WIT cannot prove which exported entry reaches an import, such a
@@ -426,6 +427,18 @@ It refuses a sync caller entry under rule `export` with
 `check_component` checks the decoded import and export async ABI against the
 WIT, and also applies the rule when the component uses WASI 0.3. Existing
 0.1.0 synchronous nested calls remain accepted.
+
+An async-model world cannot import the 0.1.0 agent interfaces `streams`,
+`claude-types`, `claude-code`, `claude-code-shell`, `claude-session`,
+`agent-tools`, `agent-access`, `https-stream`, `timers` or `host-info`.
+`Mod::read` refuses each such import with rule `import` and the message
+`<interface>: a 0.1.0 agent import cannot be used in the async model`.
+It also refuses the legacy exports `stream-sink`, `stream-producer` and
+`timer-sink` with rule `export` and the message
+`<interface>: a 0.1.0 sink export cannot be used in the async model`.
+An otherwise synchronous 0.1.0 world keeps these imports until release R.
+The async-model check uses the decoded component's imports too, so an
+undeclared base WASI 0.3 import cannot bypass these refusals.
 
 **Async outlet fence (D006).** An async-model world cannot import its own
 `mods:*` event or collect outlet: its required synchronous void or list
@@ -634,7 +647,11 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
 5. Every export comes from one instance (4.7, One instance).
 6. For an async-model component, the decoded async import and export ABI
    agrees with the declared WIT. A nested-call caller has no synchronous
-   callable export (4.7, Nested calls in the async model).
+   callable export (4.7, Nested calls in the async model). A decoded component
+   whose imports or exports select the async model is refused with rule
+   `component` when its declared or decoded world carries a 0.1.0 agent
+   import or a 0.1.0 sink export, even when the async trigger is an undeclared
+   base WASI 0.3 import. The async-model trigger includes `wasi:http/*@0.3.x`.
 
 ## 5. Grants, providers and the version rule
 
@@ -1063,7 +1080,7 @@ pub struct World {                                // each list sorted, no duplic
     pub subscriptions: Vec<InterfaceName>,
     pub host_exports: Vec<InterfaceName>,         // step 11: stream-sink, stream-producer, timer-sink (4.5)
     pub storage: bool,
-    pub http: bool,                               // imports watane:host/https-stream
+    pub http: bool,                               // imports 0.1.0 https-stream, 0.2.0 accounts or wasi:http@0.3
     pub manage: bool,                             // step 10: imports watane:host/manage (4.5)
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -1232,13 +1249,13 @@ expected value.
 | `compatible` | the table of 5.2 | the table |
 | `mod_toml`, `deps_json` | schema, limits, unknown keys (A8), canonical write | literal texts |
 | `grant_manage` (step 10) | A30: the world of A30 gives `World::manage` true and grants `[storage, manage]`; `{"kind":"manage"}` and the text `manage` both ways; `Manage` sorts after a `Subscribe`; `same_authority(Manage, Manage)`; A31: the release of a mod with `[storage, manage]` encodes its grants as `828100 8104` and decodes back; a release whose grants hold `[4]` before a `[3, ...]` is refused as not ascending | the table of 4.5; literal JSON, text and hex written by hand |
-| `followed_read_grant` | import derives `FollowedRead`; JSON, text, order, CBOR `[10]`, v1/v2 88 accepted and 89 refused; `wasi:http` imports refused with rule `import`; old goldens unchanged | literal WIT, JSON and CBOR |
+| `followed_read_grant` | import derives `FollowedRead`; JSON, text, order, CBOR `[10]`, v1/v2 88 accepted and 89 refused; `wasi:http@0.2` imports refused with rule `import`; old goldens unchanged | literal WIT, JSON and CBOR |
 | `env`, `scope` | env import and table pair, protected-prefix refusal, Env JSON/text/CBOR `[11, prefix]`, v3's 89-grant bound; scope keys and text, exact consent comparison and canonical v3 release | literal WIT, TOML and CBOR |
 | `p16_picked_folder::{grant_has_literal_json_and_text, release_tag_nine_round_trips, import_derives_grant_without_a_path_field}` | a temporary WIT import derives `PickedFolder`; JSON/text/order and CBOR `[9]`; release limit is 88 | literal WIT, JSON and CBOR |
 | `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 88-grant limit | literal JSON, WIT and CBOR |
 | `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 88 accepted and 89 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `import`. | literal WIT, JSON and CBOR |
 | `grant_claude_code` (step 11) | A32 (each world also with a page and an export of its own, so it has a logic part, 4.6): a world that imports `watane:host/state@0.1.0`, `claude-code@0.1.0` and `claude-session@0.1.0` gives grants exactly `[storage, claude-code]`; one that imports `state`, `claude-code-shell@0.1.0` and `claude-types@0.1.0` gives `[storage, claude-code-shell]`; one that imports `state` and both gives both; `{"kind":"claude-code"}`, `{"kind":"claude-code-shell"}` and the texts `claude-code`, `claude-code-shell` both ways; `ClaudeCode` sorts after `Manage` and before `ClaudeCodeShell`; `same_authority` of each with itself, and not with the other | the table of 4.5; literal JSON and text written by hand |
-| `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): one world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no `https-stream` import is refused with rule `http`; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
+| `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): a legacy 0.1.0 world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a legacy world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no HTTP import are refused with rule `http`; a 0.2.0 `accounts` or `wasi:http@0.3.x` import derives the listed `Http` grants, with the same pairing rule; `wasi:http@0.2.x` and `@0.4.0` are refused with rule `import`; a `wasi:http@0.3.1` import selects the async model; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
 | `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 88 grants are accepted and 89 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
 | `mod_toml_main` (W36) | A28, A29: `main = true` with a page gives `Mod::main()` true; absent gives false; `main = "yes"` and `main = true` without `ui/index.html` give the exact messages of 4.2 | literal texts |
 | `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; `release_golden` and every existing golden fixture are unchanged (the release schema has no field for the mark) | literal texts |
@@ -1363,7 +1380,7 @@ Each answer below is the one that this specification uses.
    logic.wasm". Answer: `<mod>/logic.wasm`, at the folder root.
 6. **"Base WASI interfaces"** (spec §4) are not listed. Answer:
    `wasi:{cli,clocks,filesystem,io,random,sockets}` at `0.2.x`.
-   `wasi:http/*` is refused at `Mod::read` with rule `import`; only `https-stream` carries an `Http` grant.
+   `wasi:http/*@0.2.x` is refused at `Mod::read` with rule `import`; `wasi:http/*@0.3.x`, `accounts@0.2.0`, and legacy `https-stream@0.1.0` carry `Http` grants.
 7. **World functions, plain-named interfaces, unversioned packages** are not
    covered by the table of spec §3. Answer: refused.
 8. **How a release is named** across channels: decided (D-A1), `ReleaseRef`;

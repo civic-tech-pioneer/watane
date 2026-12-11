@@ -59,6 +59,138 @@ fn i(s: &str) -> InterfaceName {
     s.parse().unwrap()
 }
 
+fn build_http_v2(import: &str, version: &str, hosts: &str) -> tempfile::TempDir {
+    let dir = build("", hosts, true, true);
+    put(
+        dir.path(),
+        "wit/world.wit",
+        &format!(
+            "package mods:hello@0.1.0; interface api {{ count: func() -> u32; }} world hello {{ import {import}; export api; }}"
+        ),
+    );
+    let package = if import.starts_with("wasi:http/") {
+        "wasi:http"
+    } else {
+        "watane:host"
+    };
+    let interface = import.split('/').nth(1).unwrap().split('@').next().unwrap();
+    put(
+        dir.path(),
+        if package == "wasi:http" {
+            "wit/deps/http/http.wit"
+        } else {
+            "wit/deps/watane-host/host.wit"
+        },
+        &format!("package {package}@{version}; interface {interface} {{ send: func(); }}"),
+    );
+    dir
+}
+
+#[test]
+fn ac1_http_v2_imports_derive_exact_host_grants() {
+    for (import, version) in [
+        ("watane:host/accounts@0.2.0", "0.2.0"),
+        ("wasi:http/outgoing-handler@0.3.0", "0.3.0"),
+        ("wasi:http/outgoing-handler@0.3.1", "0.3.1"),
+        ("wasi:http/types@0.3.0", "0.3.0"),
+    ] {
+        let dir = build_http_v2(
+            import,
+            version,
+            "[http]\nhosts = ['b.example', 'a.example']\n",
+        );
+        let m = Mod::read(dir.path()).unwrap_or_else(|e| panic!("{import}: {e}"));
+        assert!(m.world().http, "{import}");
+        assert_eq!(
+            m.grants(),
+            vec![
+                Grant::Http {
+                    host: "a.example".parse().unwrap()
+                },
+                Grant::Http {
+                    host: "b.example".parse().unwrap()
+                },
+            ],
+            "{import}"
+        );
+    }
+}
+
+#[test]
+fn ac2_http_v2_imports_and_hosts_must_pair_and_old_http_is_refused() {
+    for (import, version) in [
+        ("watane:host/accounts@0.2.0", "0.2.0"),
+        ("wasi:http/outgoing-handler@0.3.0", "0.3.0"),
+    ] {
+        assert_eq!(
+            rules(build_http_v2(import, version, "").path()),
+            vec![Rule::Http]
+        );
+    }
+    let none = build(
+        "import watane:host/state@0.1.0;",
+        "[http]\nhosts = ['a.example']\n",
+        true,
+        true,
+    );
+    assert_eq!(rules(none.path()), vec![Rule::Http]);
+    let old = build_http_v2(
+        "wasi:http/outgoing-handler@0.2.7",
+        "0.2.7",
+        "[http]\nhosts = ['a.example']\n",
+    );
+    assert!(rules(old.path()).contains(&Rule::Import));
+    let future = build_http_v2(
+        "wasi:http/outgoing-handler@0.4.0",
+        "0.4.0",
+        "[http]\nhosts = ['a.example']\n",
+    );
+    assert!(rules(future.path()).contains(&Rule::Import));
+}
+
+#[test]
+fn s449_wasi_http_patch_version_selects_async_model() {
+    let dir = build_http_v2(
+        "wasi:http/outgoing-handler@0.3.1",
+        "0.3.1",
+        "[http]\nhosts = ['a.example']\n",
+    );
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:hello@0.1.0; interface events { tick: func(); } interface api { count: func() -> u32; } world hello { import wasi:http/outgoing-handler@0.3.1; import events; export api; }",
+    );
+    let Err(ModError::Invalid(v)) = Mod::read(dir.path()) else {
+        panic!("expected async-model refusal")
+    };
+    assert!(
+        v.iter().any(|v| v.rule == Rule::Import
+            && v.message
+                .contains("an event or collect outlet in the async model")),
+        "{v:?}"
+    );
+}
+
+#[test]
+fn s449_async_model_refuses_legacy_https_stream() {
+    let dir = build(
+        "import watane:host/https-stream@0.1.0;",
+        "[http]\nhosts = ['a.example']\n",
+        true,
+        true,
+    );
+    put(
+        dir.path(),
+        "wit/world.wit",
+        "package mods:hello@0.1.0; interface api { count: async func() -> u32; } world hello { import watane:host/https-stream@0.1.0; export api; }",
+    );
+    let Err(ModError::Invalid(v)) = Mod::read(dir.path()) else {
+        panic!("expected a refusal for the legacy import")
+    };
+    assert!(v.iter().any(|v| v.rule == Rule::Import
+        && v.message == "watane:host/https-stream@0.1.0: a 0.1.0 agent import cannot be used in the async model"), "{v:?}");
+}
+
 #[test]
 fn ac2_full_agent_world_gives_storage_only() {
     let items = "import watane:host/state@0.1.0; import watane:host/streams@0.1.0;

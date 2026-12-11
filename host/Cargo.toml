@@ -27,6 +27,11 @@ thiserror = "2"
 getrandom = "0.3"
 wasmtime = { version = "=51.0.1", features = ["component-model-async", "task-group-hook"] }
 wasmtime-wasi = { version = "=51.0.1", features = ["p3"] }
+wasmtime-wasi-http = { version = "=51.0.1", features = ["p3"] }
+http = "1"
+http-body = "1"
+bytes = "1"
+futures-util = "0.3"
 redb = "4.5"
 blake3 = "1.8"
 minicbor = { version = "2.3", default-features = false, features = ["alloc"] }
@@ -50,18 +55,16 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 test-streams = []
 # Stage A4 (TECHNICAL 19.9): names that `https-stream` connects to a local address, and a test root.
 # Never in a release build.
-test-net = []
 
 [target.'cfg(windows)'.dependencies]
 watane-log-windows-fs = { path = "../log/windows-fs" }
 
 [dev-dependencies]
-watane-host = { path = ".", features = ["test-streams", "test-net"] }
+watane-host = { path = ".", features = ["test-streams"] }
 rcgen = "0.14"
 ed25519-compact = "2.6"
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 tokio-tungstenite = "0.29"
-futures-util = "0.3"
 tempfile = "3"
 
 [lints]

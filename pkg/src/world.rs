@@ -128,6 +128,45 @@ pub(crate) fn base_wasi(text: &str) -> bool {
     }
 }
 
+/// A decoded import that selects the component-model async actor.
+pub(crate) fn async_model_interface(name: &str) -> bool {
+    name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+        || name.starts_with("wasi:") && name.ends_with("@0.3.0")
+        || name.starts_with("wasi:http/")
+            && name
+                .rsplit_once('@')
+                .is_some_and(|(_, version)| version.starts_with("0.3."))
+}
+
+pub(crate) fn legacy_agent_import(name: &str) -> bool {
+    name.strip_prefix("watane:host/")
+        .and_then(|name| name.strip_suffix("@0.1.0"))
+        .is_some_and(|name| {
+            matches!(
+                name,
+                "streams"
+                    | "claude-types"
+                    | "claude-code"
+                    | "claude-code-shell"
+                    | "claude-session"
+                    | "agent-tools"
+                    | "agent-access"
+                    | "https-stream"
+                    | "timers"
+                    | "host-info"
+            )
+        })
+}
+
+pub(crate) fn legacy_sink_export(name: &str) -> bool {
+    matches!(
+        name,
+        "watane:host/stream-sink@0.1.0"
+            | "watane:host/stream-producer@0.1.0"
+            | "watane:host/timer-sink@0.1.0"
+    )
+}
+
 #[derive(Default)]
 struct SignatureShape {
     async_value: bool,
@@ -831,6 +870,10 @@ pub(crate) fn read(
                             world.http = true;
                             true
                         }
+                        "watane:host/accounts@0.2.0" => {
+                            world.http = true;
+                            true
+                        }
                         "watane:host/identity-sign@0.1.0" => {
                             identity_sign = Some(text.clone());
                             true
@@ -870,6 +913,14 @@ pub(crate) fn read(
                         "watane:host/refusal@0.2.0" => resolve.interfaces[*id].functions.is_empty(),
                         _ => false,
                     },
+                    "wasi"
+                        if interface.package() == "http"
+                            && interface.version().major == 0
+                            && interface.version().minor == 3 =>
+                    {
+                        world.http = true;
+                        true
+                    }
                     "wasi" => base_wasi(&text),
                     _ => false,
                 };
@@ -919,16 +970,33 @@ pub(crate) fn read(
     let async_model = import_functions
         .keys()
         .chain(export_functions.keys())
-        .any(|name| {
-            name.starts_with("watane:host/") && name.ends_with("@0.2.0")
-                || name.starts_with("wasi:") && name.ends_with("@0.3.0")
-        })
+        .any(|name| async_model_interface(name))
         || export_functions
             .values()
             .chain(import_functions.values())
             .any(|functions| functions.values().any(|is_async| *is_async));
     let nested_calls = !world.calls.is_empty();
     if async_model {
+        for name in import_functions.keys() {
+            if legacy_agent_import(name) {
+                violation(
+                    violations,
+                    Rule::Import,
+                    "wit/world.wit",
+                    format!("{name}: a 0.1.0 agent import cannot be used in the async model"),
+                );
+            }
+        }
+        for name in export_functions.keys() {
+            if legacy_sink_export(name) {
+                violation(
+                    violations,
+                    Rule::Export,
+                    "wit/world.wit",
+                    format!("{name}: a 0.1.0 sink export cannot be used in the async model"),
+                );
+            }
+        }
         for outlet in &world.events {
             violation(
                 violations,

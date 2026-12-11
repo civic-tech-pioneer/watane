@@ -493,7 +493,7 @@ impl Mod {
                     &mut violations,
                     Rule::Http,
                     "mod.toml",
-                    "import watane:host/https-stream and list http.hosts together",
+                    "import an HTTP interface and list http.hosts together",
                 );
             }
             if let Some(deps) = &deps {

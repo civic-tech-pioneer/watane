@@ -135,8 +135,19 @@ async fn run_channel(
     mut socket: WebSocket,
     mut shutdown: tokio::sync::watch::Receiver<bool>,
 ) {
-    let conn = host.hub.open_conn(&local);
-    let connection = conn.id().to_owned();
+    let async_model = host
+        .catalog
+        .lock()
+        .expect("catalog lock")
+        .components
+        .get(&local)
+        .is_some_and(|compiled| compiled.async_model());
+    let conn = (!async_model).then(|| host.hub.open_conn(&local));
+    let connection = conn
+        .as_ref()
+        .map_or_else(crate::agent::streams::random_id, |conn| {
+            conn.id().to_owned()
+        });
     if socket
         .send(Message::Text(
             json!({"type":"connection","id":connection.clone()})
@@ -148,10 +159,32 @@ async fn run_channel(
     {
         return;
     }
-    let mut events = host
-        .bus
-        .channel_with_connection(local.clone(), shutdown.clone(), conn);
     let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(32);
+    let (direct_tx, mut direct_rx) = tokio::sync::mpsc::channel::<String>(1);
+    if async_model {
+        host.page_connections
+            .lock()
+            .expect("page connections lock")
+            .insert(
+                connection.clone(),
+                crate::PageConnection {
+                    local: local.clone(),
+                    sender: direct_tx,
+                },
+            );
+    }
+    let mut events: std::pin::Pin<Box<dyn tokio_stream::Stream<Item = String> + Send>> =
+        if let Some(conn) = conn {
+            Box::pin(
+                host.bus
+                    .channel_with_connection(local.clone(), shutdown.clone(), conn),
+            )
+        } else {
+            Box::pin(
+                host.bus
+                    .channel_without_connection(local.clone(), shutdown.clone()),
+            )
+        };
     let slots = Arc::new(tokio::sync::Semaphore::new(32));
     loop {
         tokio::select! {
@@ -206,9 +239,16 @@ async fn run_channel(
             Some(message) = rx.recv() => {
                 if socket.send(Message::Text(message.into())).await.is_err() { break; }
             }
+            Some(message) = direct_rx.recv() => {
+                if socket.send(Message::Text(message.into())).await.is_err() { break; }
+            }
         }
     }
     host.close_page_calls(&connection);
+    host.page_connections
+        .lock()
+        .expect("page connections lock")
+        .remove(&connection);
     host.close_page_handles(&connection);
     host.close_access_connection(&connection);
 }
@@ -321,13 +361,25 @@ pub(crate) fn events(
         {
             api::error(403, "forbidden", "Origin must match the mod origin")
         } else {
-            let connection = host.hub.open_conn(&local);
-            host.bus.response_with_connection(
-                local.clone(),
-                shutdown,
-                std::time::Duration::from_secs(15),
-                connection,
-            )
+            let async_model = host
+                .catalog
+                .lock()
+                .expect("catalog lock")
+                .components
+                .get(&local)
+                .is_some_and(|compiled| compiled.async_model());
+            if async_model {
+                host.bus
+                    .response(local.clone(), shutdown, std::time::Duration::from_secs(15))
+            } else {
+                let connection = host.hub.open_conn(&local);
+                host.bus.response_with_connection(
+                    local.clone(),
+                    shutdown,
+                    std::time::Duration::from_secs(15),
+                    connection,
+                )
+            }
         }
     };
     secure_page(response, &local, port)

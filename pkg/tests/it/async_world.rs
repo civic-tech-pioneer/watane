@@ -67,6 +67,65 @@ export watane:host/timer-sink@0.2.0; export api; }";
 }
 
 #[test]
+fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
+    for (name, body) in [
+        ("streams", "open: func() -> u32;"),
+        ("claude-session", "say: func(text: string);"),
+        ("claude-types", "type id = u32;"),
+        ("claude-code", "run: func();"),
+        ("claude-code-shell", "run: func();"),
+        ("agent-tools", "open: func() -> u32;"),
+        ("timers", "after: func() -> u32;"),
+        ("host-info", "generation: func() -> u64;"),
+    ] {
+        let host = format!("package watane:host@0.1.0; interface {name} {{ {body} }}");
+        let legacy = format!(
+            "package mods:asyncmod@0.1.0; interface api {{ run: func(); }} world asyncmod {{ import watane:host/{name}@0.1.0; export api; }}"
+        );
+        // The 0.1.0 world remains valid until release R.
+        let legacy_read = read_with_host(&legacy, Some(&host), None);
+        assert!(legacy_read.is_ok(), "{name}: {legacy_read:?}");
+        let mixed = legacy.replace("run: func()", "run: async func()");
+        let Err(ModError::Invalid(v)) = read_with_host(&mixed, Some(&host), None) else {
+            panic!("expected a refusal for {name}")
+        };
+        assert!(
+            v.iter().any(|v| v.rule == Rule::Import
+                && v.file == "wit/world.wit"
+                && v.message == format!("watane:host/{name}@0.1.0: a 0.1.0 agent import cannot be used in the async model")),
+            "{name}: {v:?}"
+        );
+    }
+}
+
+#[test]
+fn s449_async_model_refuses_legacy_host_sink_exports() {
+    for sink in ["stream-sink", "stream-producer", "timer-sink"] {
+        let host = format!("package watane:host@0.1.0; interface {sink} {{ f: func(); }}");
+        let main = format!(
+            "package mods:asyncmod@0.1.0; interface api {{ run: async func(); }} world asyncmod {{ export watane:host/{sink}@0.1.0; export api; }}"
+        );
+        let Err(ModError::Invalid(v)) = read_with_host(&main, Some(&host), None) else {
+            panic!("expected a refusal for {sink}")
+        };
+        assert!(v.iter().any(|v| v.rule == Rule::Export
+            && v.message == format!("watane:host/{sink}@0.1.0: a 0.1.0 sink export cannot be used in the async model")), "{sink}: {v:?}");
+    }
+}
+
+#[test]
+fn s449_async_model_keeps_non_agent_legacy_host_imports() {
+    let host = "package watane:host@0.1.0;
+interface state { get: func(key: string) -> option<list<u8>>; }
+interface caller { identity: func() -> string; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { import watane:host/state@0.1.0; import watane:host/caller@0.1.0; export api; }";
+    let m = read_with_host(main, Some(host), None).unwrap();
+    assert!(m.world().storage);
+}
+
+#[test]
 fn s443_type_only_host_refusal_is_allowed_but_callable_refusal_is_not() {
     let main = "package mods:asyncmod@0.1.0;
 interface api { run: async func(); }

@@ -116,7 +116,7 @@ file, 1-based step, call, expected and got. `fails: true` expects any call
 error; `fails: "text"` matches part of "<code>: <message>". Omitted args
 defaults to {}. An emits list must match exactly, including order.
 `fakes` maps `mods:<slug>/<iface>` without version → function → JSON answer; a call with no fake fails "no fake".
-An async export uses the same step. A future is `{"future": value}` and a stream is `{"stream": [items]}`; the test waits and reads to the end. Fake a future or stream in the same form. On A3, future payloads are `list<u8>` and stream payloads are `u8` or `list<u8>`; stream fakes use text or `{"hex":"..."}` chunks. `wasi:http/client` fakes wait for the A4 host import.
+An async export uses the same step. A future is `{"future": value}` and a stream is `{"stream": [items]}`; the test waits and reads to the end. Fake a future or stream in the same form. On A3, future payloads are `list<u8>` and stream payloads are `u8` or `list<u8>`; stream fakes use text or `{"hex":"..."}` chunks. `wasi:http/client` fakes return response bodies in parts and can script a later read failure.
 A `deliver` step invokes a subscription as `<provider iface>.<fn>`, with `args` by parameter name. Use the function names declared in the provider's WIT interface. A misspelled name cannot deliver an event.
 
 ```json

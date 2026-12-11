@@ -8,9 +8,9 @@ pub const WATANE_JS: &str = include_str!("watane.js");
 mod agent;
 pub use agent::accounts::{Account, AccountError, AccountSource, JudgeAccount, judge_origin};
 pub use agent::consent::{Consent, ConsentAnswer, ConsentRequest};
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 pub use agent::https_stream::TestNet;
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 pub use followed_read::FollowedReadTestNet;
 mod api;
 mod bus;
@@ -84,6 +84,12 @@ impl Mode {
 }
 
 #[derive(Debug)]
+pub(crate) struct PageConnection {
+    local: LocalName,
+    sender: tokio::sync::mpsc::Sender<String>,
+}
+
+#[derive(Debug)]
 pub struct Host {
     catalog: Mutex<catalog::Catalog>,
     serving: AtomicBool,
@@ -103,6 +109,7 @@ pub struct Host {
     /// Calls launched by a page channel before they return a page handle. Closing the channel
     /// signals these tasks as well as the handles they may later return (6.6 step 7).
     page_calls: Mutex<std::collections::HashMap<String, Vec<Arc<CallInterrupt>>>>,
+    page_connections: Mutex<std::collections::HashMap<String, PageConnection>>,
     /// Active byte pipes keyed by the consumer's Call link for withdrawal fences.
     async_pipes: Mutex<
         Vec<(
@@ -133,6 +140,7 @@ pub struct Host {
     /// Streams and page connections (19.2).
     hub: Arc<agent::streams::Hub>,
     access: Mutex<std::collections::HashMap<String, agent::access::Open>>,
+    v2_access: Mutex<std::collections::HashMap<String, Arc<agent::access::Direct>>>,
     fake_access: Mutex<std::collections::HashMap<&'static str, ConsentAnswer>>,
     /// Timers (19.6).
     timers: Arc<agent::timers::Timers>,
@@ -148,7 +156,7 @@ pub struct Host {
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
     followed_read_fixture: Mutex<Option<Vec<followed_read::FixtureRow>>>,
     env_fixture: Mutex<std::collections::BTreeMap<String, String>>,
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     followed_read_net: Mutex<Option<FollowedReadTestNet>>,
     /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
     fake_identity_asks: Mutex<Vec<IdentitySignAsk>>,
@@ -156,8 +164,10 @@ pub struct Host {
     handles: Arc<agent::tools::Handles>,
     /// The live streams of `https-stream` (19.4).
     https: Arc<agent::https_stream::Live>,
+    /// Live 0.2.0 account requests, stopped when an account or consent changes.
+    v2_accounts: Arc<agent::v2_accounts::Live>,
     /// Tests only: the names that `https-stream` connects to a local address (19.9).
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     test_net: Mutex<Option<TestNet>>,
     /// Tests only: holds the runs of agent tools just before their authority is read (19.9).
     #[cfg(feature = "test-streams")]
@@ -287,6 +297,10 @@ impl Drop for ResetCallInterrupt<'_> {
 }
 
 impl Host {
+    #[cfg(feature = "test-streams")]
+    pub fn test_legacy_page_connection_count(&self) -> usize {
+        self.hub.connection_count()
+    }
     pub fn env_names(&self, prefix: &str) -> Vec<String> {
         let names: Vec<String> = if self.is_preview() {
             self.env_fixture
@@ -346,7 +360,7 @@ impl Host {
         *self.env_fixture.lock().expect("env fixture lock poisoned") = values;
         Ok(())
     }
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_followed_read_test_net(&self, net: FollowedReadTestNet) {
         *self
             .followed_read_net
@@ -424,9 +438,11 @@ impl Host {
             hub: agent::streams::Hub::new(),
             page_handles: Mutex::new(std::collections::HashMap::new()),
             page_calls: Mutex::new(std::collections::HashMap::new()),
+            page_connections: Mutex::new(std::collections::HashMap::new()),
             async_pipes: Mutex::new(Vec::new()),
             inbound: Arc::default(),
             access: Mutex::new(std::collections::HashMap::new()),
+            v2_access: Mutex::new(std::collections::HashMap::new()),
             fake_access: Mutex::new(std::collections::HashMap::new()),
             timers: agent::timers::Timers::new(),
             generation,
@@ -435,7 +451,8 @@ impl Host {
             v2_toolsets: agent::v2::Toolsets::default(),
             handles: Arc::default(),
             https: Arc::default(),
-            #[cfg(feature = "test-net")]
+            v2_accounts: Arc::default(),
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             test_net: Mutex::new(None),
             #[cfg(feature = "test-streams")]
             agent_gate: agent::tools::AgentGate::default(),
@@ -443,7 +460,7 @@ impl Host {
             followed_keys_fixture: Mutex::new(None),
             followed_read_fixture: Mutex::new(None),
             env_fixture: Mutex::new(std::collections::BTreeMap::new()),
-            #[cfg(feature = "test-net")]
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             followed_read_net: Mutex::new(None),
             fake_identity_asks: Mutex::new(Vec::new()),
             tools: Mutex::new(tools),

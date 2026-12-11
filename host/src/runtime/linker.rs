@@ -25,13 +25,14 @@ pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/host-info@0.1.0",
     "watane:host/agent-access@0.1.0",
 ];
-pub(super) const AGENT_IMPORTS_V2: [&str; 6] = [
+pub(super) const AGENT_IMPORTS_V2: [&str; 7] = [
     "watane:host/claude-types@0.2.0",
     "watane:host/claude-session@0.2.0",
     "watane:host/claude-code@0.2.0",
     "watane:host/claude-code-shell@0.2.0",
     "watane:host/agent-tools@0.2.0",
     "watane:host/agent-access@0.2.0",
+    "watane:host/accounts@0.2.0",
 ];
 const FOLLOWED_READ_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 async fn answer_or_park<T: Send>(
@@ -222,6 +223,43 @@ impl WasiView for Ctx {
         }
     }
 }
+impl wasmtime_wasi_http::WasiHttpView for Ctx {
+    fn http(&mut self) -> wasmtime_wasi_http::WasiHttpCtxView<'_> {
+        let current = *self.current_group.lock().expect("task group lock poisoned");
+        let frame = current
+            .and_then(|id| self.groups.get(&id))
+            .or(self.legacy.as_ref());
+        self.http_hooks.grants = frame.map_or_else(Vec::new, |frame| {
+            frame
+                .invocation
+                .chain
+                .host
+                .http_grants(&frame.invocation.local)
+        });
+        self.http_hooks.harness = frame.is_some_and(|frame| frame.invocation.chain.fakes.is_some());
+        self.http_hooks.fake = frame
+            .and_then(|frame| frame.invocation.chain.fakes.as_ref())
+            .and_then(|fakes| fakes.get("wasi:http/client"))
+            .and_then(|interface| interface.get("send"))
+            .cloned();
+        #[cfg(all(watane_dev_profile, debug_assertions))]
+        if let Some(frame) = frame {
+            self.http_hooks.net = frame
+                .invocation
+                .chain
+                .host
+                .test_net
+                .lock()
+                .expect("test network lock poisoned")
+                .clone();
+        }
+        wasmtime_wasi_http::WasiHttpCtxView {
+            ctx: &mut self.http,
+            table: &mut self.table,
+            hooks: &mut self.http_hooks,
+        }
+    }
+}
 pub(super) fn linker(
     engine: &Engine,
     component: &Component,
@@ -235,6 +273,7 @@ pub(super) fn linker(
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     }
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
+    wasmtime_wasi_http::p3::add_to_linker(&mut linker)?;
     // A WASI poll can wait inside the host, where an epoch interrupt cannot
     // run. Shadow its blocking operations so disable/remove wakes the store.
     if async_model {
@@ -344,10 +383,7 @@ pub(super) fn linker(
     // WIT `use refusal.{code}` materializes a type-only component import.
     // It has no host-callable functions, but the linker still needs its name.
     linker.instance("watane:host/refusal@0.2.0")?;
-    let v2 = ty.imports(engine).any(|(name, _)| {
-        (name.starts_with("wasi:") && name.ends_with("@0.3.0"))
-            || (name.starts_with("watane:host/") && name.ends_with("@0.2.0"))
-    });
+    let v2 = async_model;
     for env_import in ["watane:host/env@0.1.0", "watane:host/env@0.2.0"] {
         if let Some(import) = ty.get_import(engine, env_import) {
             let ComponentItem::ComponentInstance(instance) = import.ty else {
@@ -450,7 +486,9 @@ pub(super) fn linker(
             }
         }
     }
-    link_agent(&mut linker, engine, component)?;
+    if !async_model {
+        link_agent(&mut linker, engine, component)?;
+    }
     link_agent_v2(&mut linker, engine, component)?;
     for followed_read_import in [
         "watane:host/followed-read@0.1.0",
@@ -511,7 +549,7 @@ pub(super) fn linker(
                                             row,
                                             path,
                                             std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
-                                            #[cfg(feature = "test-net")]
+                                            #[cfg(all(watane_dev_profile, debug_assertions))]
                                             inv.chain
                                                 .host
                                                 .followed_read_net
@@ -955,51 +993,37 @@ pub(super) fn linker(
                                                 .async_instances
                                                 .take_session_rep_async(&identity, *inner)
                                                 .await?;
-                                            let bridge =
-                                                host.v2_sessions.get(rep).ok_or_else(|| {
-                                                    CallError::new(
-                                                        crate::CallCode::NotGranted,
-                                                        "session ended before hand-off",
-                                                    )
-                                                })?;
-                                            if bridge
-                                                .handed_off
-                                                .swap(true, std::sync::atomic::Ordering::AcqRel)
-                                                || bridge
-                                                    .events_taken
-                                                    .load(std::sync::atomic::Ordering::Acquire)
-                                                || bridge
-                                                    .owner
-                                                    .lock()
-                                                    .expect("session owner lock")
-                                                    .identity
-                                                    != identity
-                                            {
-                                                host.v2_sessions.remove(rep);
-                                                host.hub
-                                                    .finish(&bridge.id, serde_json::json!("gone"));
-                                                return Err(CallError::new(
-                                                    crate::CallCode::NotGranted,
-                                                    "session cannot be handed off",
-                                                )
-                                                .into());
-                                            }
                                             let target = crate::agent::ModRef {
                                                 local: consumer_local.clone(),
                                                 identity: consumer_identity.clone(),
                                             };
-                                            if !host.hub.hand_off_v2(&bridge.id, target.clone()) {
-                                                host.v2_sessions.remove(rep);
-                                                host.hub
-                                                    .finish(&bridge.id, serde_json::json!("gone"));
-                                                return Err(CallError::new(
-                                                    crate::CallCode::NotGranted,
-                                                    "session source cannot be handed off",
-                                                )
-                                                .into());
+                                            match host.v2_sessions.handoff(rep, &identity, target) {
+                                                Ok(()) => {}
+                                                Err(crate::agent::v2::HandoffError::Missing) => {
+                                                    return Err(CallError::new(
+                                                        crate::CallCode::NotGranted,
+                                                        "session ended before hand-off",
+                                                    )
+                                                    .into());
+                                                }
+                                                Err(crate::agent::v2::HandoffError::Invalid) => {
+                                                    if let Some(bridge) = host
+                                                        .v2_sessions
+                                                        .take_if_owned(rep, &identity)
+                                                    {
+                                                        bridge.finish(serde_json::json!("gone"));
+                                                        host.stop_v2_session(
+                                                            &bridge.id,
+                                                            serde_json::json!("gone"),
+                                                        );
+                                                    }
+                                                    return Err(CallError::new(
+                                                        crate::CallCode::NotGranted,
+                                                        "session cannot be handed off",
+                                                    )
+                                                    .into());
+                                                }
                                             }
-                                            *bridge.owner.lock().expect("session owner lock") =
-                                                target;
                                             accessor.with(|mut store| -> wasmtime::Result<_> {
                                                 let resource =
                                                             ResourceAny::try_from_resource(
@@ -1446,6 +1470,7 @@ fn link_agent_v2(
     component: &Component,
 ) -> wasmtime::Result<()> {
     use crate::agent::v2::{self, SessionMarker, ToolsetMarker};
+    use crate::agent::v2_accounts;
     use wasmtime::component::{FutureReader, ResourceType, StreamReader};
 
     let ty = component.component_type();
@@ -1472,8 +1497,9 @@ fn link_agent_v2(
                 ResourceType::host::<SessionMarker>(),
                 |ctx, rep| {
                     let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
-                    if let Some(bridge) = host.v2_sessions.remove(rep) {
-                        host.hub.finish(&bridge.id, serde_json::json!("gone"));
+                    if let Some(bridge) = host.v2_sessions.get(rep) {
+                        host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+                        host.v2_sessions.remove(rep);
                     }
                     Ok(())
                 },
@@ -1497,6 +1523,41 @@ fn link_agent_v2(
                 continue;
             }
             match short {
+                "accounts" if function == "send" => {
+                    link_host_fn(
+                        &mut interface,
+                        function,
+                        true,
+                        move |mut ctx, ty, values, results| {
+                            let inv = ctx.data().frame().invocation.clone();
+                            let started =
+                                match v2_accounts::start(ctx.as_context_mut(), inv, values)? {
+                                    Ok(started) => started,
+                                    Err(error) => {
+                                        return write_json_result(&ty, results, &error.value());
+                                    }
+                                };
+                            let progress =
+                                StreamReader::new(&mut ctx, v2::ChannelStream(started.progress))?
+                                    .try_into_stream_any(&mut ctx)?;
+                            let response = FutureReader::new(
+                                &mut ctx,
+                                v2_accounts::ResponseFuture {
+                                    rx: started.response,
+                                    live: started.live,
+                                    id: started.id,
+                                    delivered: false,
+                                },
+                            )?
+                            .try_into_future_any(&mut ctx)?;
+                            results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                                ("progress".into(), Val::Stream(progress)),
+                                ("response".into(), Val::Future(response)),
+                            ])))));
+                            Ok(())
+                        },
+                    )?;
+                }
                 "claude-code" | "claude-code-shell" if function == "start" => {
                     let shell = short == "claude-code-shell";
                     link_host_fn(
@@ -1523,12 +1584,17 @@ fn link_agent_v2(
                             } else {
                                 crate::agent::claude::launch::Kind::Code
                             };
-                            let answer = crate::agent::claude::start_v2(&inv, kind, values)?;
-                            let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str)
-                            else {
-                                return write_json_result(&ty, results, &answer);
-                            };
-                            let id = id.to_owned();
+                            let (id, launch, shell) =
+                                match crate::agent::claude::start_v2(&inv, kind, values)? {
+                                    crate::agent::claude::PreparedStart::Refused(answer) => {
+                                        return write_json_result(&ty, results, &answer);
+                                    }
+                                    crate::agent::claude::PreparedStart::Ready {
+                                        id,
+                                        launch,
+                                        shell,
+                                    } => (id, launch, shell),
+                                };
                             let rep = inv.chain.host.v2_sessions.next();
                             let (bridge, progress_rx, session_rx) = v2::SessionBridge::new(
                                 rep,
@@ -1536,12 +1602,9 @@ fn link_agent_v2(
                                 inv.me(),
                                 inv.origin.clone(),
                             );
-                            crate::agent::claude::bind_v2(&inv, &id, bridge)?;
-                            let effect =
-                                inv.chain.log_guard().take_start_now(&id, true).ok_or_else(
-                                    || CallError::internal("the 0.2.0 Claude start was lost"),
-                                )?;
-                            inv.chain.host.apply_effects(vec![effect]);
+                            inv.chain
+                                .host
+                                .apply_claude_v2(&inv, id.clone(), launch, shell, bridge);
                             inv.chain.immediate(super::call::Immediate::Session {
                                 rep,
                                 id: id.clone(),
@@ -1621,12 +1684,6 @@ fn link_agent_v2(
                                         let answer = crate::agent::claude::session_call(
                                             &inv, method, &args,
                                         )?;
-                                        if answer.get("ok").is_some()
-                                            && let Some(effect) =
-                                                inv.chain.log_guard().take_write_now(&bridge.id)
-                                        {
-                                            inv.chain.host.apply_effects(vec![effect]);
-                                        }
                                         let answer = if answer.get("err")
                                             == Some(&serde_json::json!("unknown-stream"))
                                         {
@@ -1705,7 +1762,7 @@ fn link_agent_v2(
                                 )
                                 .into());
                             }
-                            let answer = crate::agent::tools::call(&inv, "open", values)?;
+                            let answer = crate::agent::tools::open_v2(&inv, values)?;
                             let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str)
                             else {
                                 return write_json_result(&ty, results, &answer);
@@ -1716,14 +1773,6 @@ fn link_agent_v2(
                                 inv.me(),
                                 inv.origin.clone(),
                             );
-                            let effect = inv
-                                .chain
-                                .log_guard()
-                                .take_start_now(&id, false)
-                                .ok_or_else(|| {
-                                    CallError::internal("the 0.2.0 toolset open was lost")
-                                })?;
-                            inv.chain.host.apply_effects(vec![effect]);
                             inv.chain.immediate(super::call::Immediate::Toolset {
                                 rep: bridge.rep,
                                 id: id.clone(),
@@ -1961,34 +2010,9 @@ fn link_agent_v2(
                                         return write_json_result(&ty, results, &answer);
                                     };
                                     let id = id.to_owned();
-                                    let (tx, rx) = tokio::sync::mpsc::channel(1);
                                     let host = Arc::clone(&inv.chain.host);
-                                    let effect =
-                                        inv.chain.log_guard().take_access_now(&id).ok_or_else(
-                                            || CallError::internal("the 0.2.0 access ask was lost"),
-                                        )?;
-                                    host.apply_effects(vec![effect]);
-                                    inv.chain.immediate(super::call::Immediate::Access {
-                                        id: id.clone(),
-                                    });
-                                    let drain_host = Arc::clone(&host);
-                                    let drain_id = id.clone();
-                                    std::thread::Builder::new()
-                                        .name("watane-access-v2".into())
-                                        .spawn(move || {
-                                            while let Some(next) = drain_host.hub.next_v2(&drain_id)
-                                            {
-                                                let Ok(bytes) = next else { break };
-                                                if tx.blocking_send(bytes).is_err() {
-                                                    drain_host.hub.finish(
-                                                        &drain_id,
-                                                        serde_json::json!("gone"),
-                                                    );
-                                                    break;
-                                                }
-                                            }
-                                        })
-                                        .map_err(CallError::internal)?;
+                                    let rx = host.take_access_v2(&id).ok_or_else(||
+                                        CallError::internal("the 0.2.0 access stream was lost"))?;
                                     let stream = StreamReader::new(
                                         &mut store,
                                         v2::AccessStream { rx, host, id },
@@ -2045,6 +2069,8 @@ pub(super) fn store(
     };
     let ctx = Ctx {
         wasi: builder.build(),
+        http: wasmtime_wasi_http::WasiHttpCtx::new(),
+        http_hooks: crate::agent::http::HttpHooks::default(),
         table: wasmtime::component::ResourceTable::new(),
         limiter: Limiter::new(limits.memory),
         stderr,
@@ -2085,6 +2111,8 @@ pub(super) fn async_store(
         engine,
         Ctx {
             wasi: builder.build(),
+            http: wasmtime_wasi_http::WasiHttpCtx::new(),
+            http_hooks: crate::agent::http::HttpHooks::default(),
             table: wasmtime::component::ResourceTable::new(),
             limiter: Limiter::new(limits.memory),
             stderr,

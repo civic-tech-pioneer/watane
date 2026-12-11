@@ -53,7 +53,6 @@ url = "2"                                    # the one parse of a request URL (1
 # `sse-stream` crate. rustls runs on `ring`, as every other crate of the workspace that uses it.
 
 [features]
-test-net = []                                # step 11 (19.9): test routes for https-stream; tests only
 test-streams = []                            # step 11 (19.9): test source, held consumer, clock and writer stats for streams; tests only (A1)
 
 [dev-dependencies]
@@ -61,7 +60,7 @@ tempfile = "3"                               # test homes; Harness uses getrando
 reqwest = { version = "0.12", default-features = false, features = ["json", "stream"] }
 tower = { version = "0.5", features = ["util"] }
 rcgen = "0.14"                               # A4: the certificates of the test server of `https_stream.rs`
-watane-host = { path = ".", features = ["test-streams", "test-net"] }   # host's own tests (19.9)
+watane-host = { path = ".", features = ["test-streams"] }   # host's own tests (19.9)
 ```
 
 Evidence: wasmtime 48 (an LTS line) asks for `wit-parser` ^0.254.1 in its
@@ -166,7 +165,7 @@ impl Host {
     pub fn env_names(&self, prefix: &str) -> Vec<String>; // P22: current filtered names; no values
     pub fn set_env_fixture(&self, path: &Path) -> Result<(), HostError>; // P22: preview only, before serving
     pub fn set_fake_claude(&self, program: &Path) -> Result<(), HostError>;   // a preview only
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_test_net(&self, net: TestNet);
     #[cfg(feature = "test-streams")]   // 19.9, stage A1
     pub fn test_stream(&self, consumer: TestConsumer) -> Result<TestStream, StreamError>;
@@ -486,11 +485,14 @@ the empty list, because a home with no subscriber answers so too. `deliver`
 of a collect function (a subscription export) returns the mod's own answer
 in `Outcome.value`.
 
-> 0.2.0: A5 lets the Harness call async exports, await byte-list futures,
-> read byte streams to their end, and supply finite future and stream fakes
-> for async call imports. A `wasi:http/client` fake with a body arriving in
-> parts or failing a read requires the A4 host import; it remains pending
-> until that import exists. dev 8.1 writes these results in its own forms.
+> 0.2.0: The Harness calls async exports, awaits byte-list futures, reads
+> byte streams to their end, and supplies finite future and stream fakes for
+> async call imports. Its `wasi:http/client` fake is the `send` result under
+> that key: `{"status":200,"headers":{},"body":["ab","cd"],"read-error":true}`.
+> Each body element is a separate frame (text or a byte-number array); the
+> optional `read-error` fails the read after the last frame. An absent fake
+> refuses the request before network access. dev 8.1 writes the results in
+> its own forms.
 
 ## 3. Home
 
@@ -1517,9 +1519,9 @@ mod fail with `trap`. A refused or cancelled task fails as rule 1 or 2 says. `co
 
 ### 6.8 Network grant
 
-> 0.2.0: built in A4; until then the code does what this section says. `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4, and `https-stream` goes.
+> 0.2.0: `wasi:http@0.3` is linked through the `p3` hook with the checks of 19.4. `https-stream` remains for 0.1.0 compatibility only.
 
-`wasi:http` is not built or linked; pkg refuses its import at `Mod::read` with rule `import`. The implemented network path is `watane:host/https-stream` (19.4), which checks the live `Http` host grant and HTTPS destination. It does not reach the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
+For 0.2.0 mods, `wasi:http@0.3` is linked through the `p3` hook and checks the live `Http` host grant and HTTPS destination (19.4). The 0.1.0 compatibility path is `watane:host/https-stream`. Neither path reaches the host's plain-HTTP loopback server. P21 followed-read uses its own checked HTTPS GET transport with the narrower 6.14 authority.
 
 ### 6.9 JSON encoding of WIT values
 
@@ -1775,7 +1777,7 @@ No invitation-only key is eligible until app/dist TECHNICAL define the accepted-
 
 The base must be HTTPS, without userinfo, query or fragment. Path is at most 2048 bytes, slash-separated nonempty segments made solely of ASCII `A-Za-z0-9-._~`, excluding `.` and `..`; `%` and `;` are refused. Parse and join once, compare whole segments of the parsed URL against the base path, then connect to that URL. `invalid-path` covers grammar and escape. Only GET; no request body, caller headers, account, cookie, redirect or retry. Send `Accept-Encoding: identity`; do not decompress. Return only status and body, no headers. Response head is capped at 32 KiB and body at 4 MiB per call; excess gives `too-large` with no partial body. Connection and read waits have an independent 10 s timeout (`timeout`); a timed-out DNS lookup does not hold the call while the runtime shuts down. Transport errors yield `failed` without credentials in their text.
 
-The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. Under `test-net` only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
+The host implements dist 4.5's address predicate locally, without a new crate or a host-to-dist dependency. Refuse `localhost` and `.localhost` (trailing dots ignored), and IP literals that are loopback, unspecified, RFC 1918 private (10/8, 172.16/12, 192.168/16), fc00::/7 ULA, link-local, 100.64/10 shared, 198.18/15 benchmarking, 0/8, fec0::/10 site-local, 224/4 or ff00::/8 multicast, 240/4 reserved, or 64:ff9b:1::/48 local-use NAT64. Apply IPv4 rules also to embedded IPv4 in IPv4-mapped, IPv4-translated, IPv4-compatible, 64:ff9b::/96 NAT64 and 2002::/16 6to4 forms. Resolve the name once; any local answer refuses the whole name. Check and connect share that one resolution, including answers beyond the first 16; the checked address is the dialed address. Local-address refusal is `failed` to the mod. In debug builds only, `FollowedReadTestNet` supplies a fake resolver with all answers for a name and a test TLS root. Its sole local-address exemption is one named test server socket address; adversarial loopback tests leave that exemption unset. No test roots or loopback exemption exist in a normal build. A name given by the person may resolve inside their network (split-horizon DNS, or a LAN service with a publicly trusted certificate); the address guard refuses the connect. TLS name checks alone cannot stop a connection to a rebound local address. An in-flight request may finish after revocation. The host reads no statement format and attests no content.
 
 ### 6.15 Environment prefix (P22)
 
@@ -2845,7 +2847,7 @@ is added.
 | A1 Streams, requests, timers (step 11) | `streams`, `timers`, `caller.identity`, the host-only exports in `wit/host.wit` (19.1); H1 (19.2) with the page connection id (8.2, 8.4, 8.5, 9.3); H5 (19.6, the chain rule of requests and stream effects, 6.6 step 4) and H7 timers with the `timers` table (7); the linker rows and fakes (6.4, 19.1); fixtures `latch`, `relay`, `relay-front`; `Outcome.requests`; the feature `test-streams` (19.9) | stage 5; `pkg` stage 12 (the step 11 rows of 4.5, `World::host_exports`, 4.6) | `RawMod` and the test streams of 19.9 for host streams | agentic-harness cases 7, 20, 21; 36 and 51 (host parts); 58 (host part); S48 to S56 of FUNCTIONAL; the budgets of stage A; V8 recorded (`tests/it/streams.rs`, `requests.rs`, `agent_load.rs`) |
 | A2 Claude Code (step 11) | H2 (19.3): launch, run, control protocol, folders, the `ask-resolved` and `wrapped` items (19.3; Q35, Q36); `host-info` (19.1, Q34 decided: the interface in `wit/host.wit`, its linker row, the `host` table of 7, the fake); the doc comment of `caller` in `wit/host.wit` lists `host` among `who()`'s values (19.1; S96's user-sim; with it every fixture copy of `host.wit` and the plan hashes that include one); the connection-replaced message of `watane.js` (8.5); R7: a stream that ends from the producer side while its consumer holds a deferred batch delivers the held and queued items after `resume`, then `ended` (19.2, Deferred batch; S69); `claude-code`, `claude-code-shell`, `claude-session`; `claude-types`; `AccountSource::claude_binary` (19.4); the grant checks and stubs; dev's `fake-claude`; `set_fake_claude` and `watane --fake-claude` (19.9) | A1; `pkg` stage 12 (`Grant::ClaudeCode`, `ClaudeCodeShell`; the `host-info` row of pkg 4.5, added in the same slice); dev 18 | `Mode::Home` with no app: `no-app` | agentic-harness cases 10 to 18 (host parts) and the host parts of the other stage B cases; no workspace consent yet (scratch workspace only); `host-info` and the restart rule: `generation()` is raised by one at each `Host::open` and is the same between; S63, S64 (`say` part), S67, S69 |
 | A3 Consents and tools (step 11) | 19.7 (`Confirm::consent`, `consents` in `installed.json`, withdrawal); H4 (19.5); `consent-pending` | A2; app 19.2 | a fake `Confirm` | the workspace consent held before `initialized`; withdrawal ends dependent streams and closes handles; case 31 `consent` part at the host; the budgets of stage C; S61, S62, S65, S66, S68 |
-| A4 HTTPS streams, `openai` (step 11) | H3 (19.4) with the account `openai`; `AccountSource::openai_token`, `AccountError::Unavailable`; `Account`, `account_changed(&Account::OpenAi)`; the feature `test-net` and `set_test_net` (19.9); the SSE parser of `https_stream.rs`; dev's `ScriptedResponses` | A3; app 19.1; dev 18 | a fake `AccountSource` | agentic-harness cases 3, 19 (`openai`); the budgets of stage D; S64 (header part) |
+| A4 HTTPS streams, `openai` (step 11) | H3 (19.4) with the account `openai`; `AccountSource::openai_token`, `AccountError::Unavailable`; `Account`, `account_changed(&Account::OpenAi)`; debug-only `set_test_net` (19.9); the SSE parser of `https_stream.rs`; dev's `ScriptedResponses` | A3; app 19.1; dev 18 | a fake `AccountSource` | agentic-harness cases 3, 19 (`openai`); the budgets of stage D; S64 (header part) |
 | A5 Judge (step 11) | the account `judge` (19.4): binding, `no-account`, `judge_origin`, `account_changed(&Account::Judge { .. })` | A4; app 19.4; dev 18 judge origin | the same fakes | agentic-harness cases 19 (`judge`), 32, 33 (host parts); the budgets of stage E |
 
 Step 10 is done when J10 passes with `dev` and `app` (app 17).
@@ -2979,10 +2981,10 @@ one HTTPS connection per stream (hyper over rustls, section 1), the first item a
 64 KiB items, `idle-s`, the account `openai` with its consent (19.7) and token, and the table of
 live streams that ends them `gone` on a withdrawal, a sign-out (`Host::account_changed`), a
 revoked `Http` grant, a disabled, removed or updated side, and the host closing. The feature
-`test-net` and `Host::set_test_net` (19.9); `Account` and its re-export; the fixture `https`
+debug-only `Host::set_test_net` (19.9); `Account` and its re-export; the fixture `https`
 (`tests/fixtures/src/https`). Tests: `tests/it/https_stream.rs` with a TLS server of its own
 (rcgen certificates for `api.openai.com` and `second.test`, on 127.0.0.1) and a fake
-`AccountSource` and `Confirm`; the check that no normal build holds `test-net` is its slow test
+`AccountSource` and `Confirm`; the release cfg check is its slow test
 `ac8_...` (`cargo tree -e features -i watane-host --workspace --edges normal`). The tests run on
 Windows too, but the `tools/call` half of AC6, which needs the token that only a `claude` process
 reads on fd 3 (19.3), runs on Unix only. dev's `ScriptedResponses` meets the host in s111-3.
@@ -3065,7 +3067,7 @@ HOST-F-42 and HOST-F-43, which stages 5 and 8 meet.
 | `dev` | the program `watane` (12.2), `Ready`, `RunInfo::read`, the local API (11), `default_home`; `Harness`, `Fakes`, `Outcome`, `EventRecord` (2.6; `FunctionInfo` joins S5); `HOST_WIT` for `wit/deps/watane-host/`; `WATANE_JS`; the JSON encoding (6.9); the CSP rule that a page has no inline script (the template must load its script from a file). The S11 cut lists deferred Harness items. |
 | `pkg` (step 11) | the `watane:host` interfaces of 19.1 as imports and exports, for pkg's import check (pkg 4.5): imports `streams`, `claude-types`, `claude-code`, `claude-code-shell`, `claude-session`, `https-stream`, `agent-tools`, `timers`, `caller.identity`, and `host-info` from stage A2 (19.1, the row of pkg 4.5); exports `stream-sink`, `stream-producer`, `timer-sink`; the grants `ClaudeCode`, `ClaudeCodeShell` (the WIT `grant` variant of 6.4) |
 | `app` (step 11) | `Confirm::{accounts, consent}` (one consent method for the three consents), `AccountSource`, `JudgeAccount`, `AccountError::{NoAccount, Unavailable}`, `Account::{OpenAi, Judge}`, `Consent` (with its `what` text as the key), `ConsentRequest` (`origin`, `via`, `consent`, `profile`, `functions`), `ConsentAnswer`; `Host::{withdraw_consent, account_changed, profile_manager_leases, end_profile_manager}`; `judge_origin`; `InstalledMod.consents`; the reserved `<home>/app/accounts/` is the app's (3.1) |
-| `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; the feature `test-net` with `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
+| `dev` (step 11) | `Outcome.requests`, `RequestRecord`, the harness fakes of 19.1; `HOST_WIT` with the new interfaces; `watane.js` with the host-owned `/channel` connection; the `claude` argument and stdin rules of 19.3 for `fake-claude`; the account binding of 19.4 for `ScriptedResponses`; `Host::set_fake_claude`, `Host::set_fake_agent_access`, and the preview `--fake-profile-*-answer` flags; `watane --preview .. --fake-claude <path>`; debug-only `Host::set_test_net(TestNet { routes, root_pem })` (19.9) |
 | the agent layer mods (W38) | the interfaces of 19.1 to 19.8; `caller.identity()` values; the grants `claude-code`, `claude-code-shell` |
 
 The re-emit pattern for mods of other capabilities (C6 of the collective-stack
@@ -3533,7 +3535,7 @@ undo, and none changes a WIT signature):
   Cost to undo: a row each.
 - **Q45** (decided) How the A1 tests reach a host stream source, a consumer
   that never takes, a clock and the writer's numbers: the feature
-  `test-streams` (19.9), built like `test-net`, and the fixtures `latch` and
+  `test-streams` (19.9), and the fixtures `latch` and
   `relay` of 13.1 (a `trap-once` mode needs a memory that survives a
   rolled-back call, which only a nested call's committed write gives, Q3).
   Deliveries and timer firings run on host workers started by `Host::open`
@@ -3896,7 +3898,7 @@ interface accounts {                           // one Http grant per [http] host
   use claude-types.{progress};
   use wasi:http/types@0.3.0.{request, response, error-code};
   variant error { destination, forbidden-header(string), too-large, no-app, no-account,
-                  consent-refused(string), gone, failed(string), http(error-code) }
+                  consent-refused(string), gone, failed(string), http(error-code), refused(code) }
   record sending { progress: stream<progress>, response: future<result<response, error>> }
   send: func(account: string, request: request) -> result<sending, error>;
 }
@@ -3953,11 +3955,12 @@ its turn. The owner checks of today are kept for the host's own resources:
   result's hand-off is checked in the caller's import after the callee returns;
   a refused second hand-off leaves the callee's committed writes in place.
 
-When a poisoned async store is dropped, the actor closes v2 sessions and
-toolsets still owned by its mod identity. During an update, the old actor's
-trap cleanup can also close a new actor's sessions of that same identity;
-install already ends that mod's hub entries on update (S448 review r3,
-accepted limit).
+When a poisoned async store is dropped or its actor stops, the actor closes v2
+sessions and toolsets still owned by its mod identity. During an update, the
+old actor's teardown can run after the new actor has started a 0.2.0 session
+of that same identity and end that new session. This availability race gains
+no authority and is accepted (S449 review r2, R2.2). Install already ends
+that mod's hub entries on update (S448 review r3, accepted limit).
 
 Only host resources cross links. A resource a mod defines stays refused in a linked
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
@@ -4557,7 +4560,11 @@ checks of the table above are made at the call.
 
 ### 19.4 HTTPS streams and accounts (H3)
 
-> 0.1.0, removed in A4 (S434 1.1, C5): `https-stream` goes. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi's `p3` hook with these checks, as `https-stream` makes them today (`spec/design/A1.md`, hook row): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules); no redirect is followed; request and response size bounds hold, so a body over the bound is refused (`HttpRequestBodySize`, `HttpResponseBodySize`) also when it is streamed with no declared size; the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout move to the consumer and to the `wasi:http` request options. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). Until A4 the code runs the text below.
+> 0.1.0 compatibility: `https-stream` is available only to legacy mods. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks (`spec/design/A1.md`, hook row): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules); no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout are the consumer's and the `wasi:http` request options' responsibility. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). The rest of this section describes 0.1.0 compatibility.
+
+For `accounts.send`, sign-out, key removal or withdrawn consent resolves a pending response future with `gone`. Once that future has delivered a `wasi:http` response, cancellation ends its body with `ConnectionTerminated` from `wasi:http`; the completed future cannot change its result.
+
+A lost `Http` grant or a disabled, removed or updated sending mod or origin client cancels a live account request. A pending request is fenced before send. Started I/O or a delivered response body may still finish after `Http` revocation; bytes already sent cannot be undone.
 
 `https-stream.start(request)`; a request (19.6). The request is JSON: `url`,
 `method`, `headers`, `body`, `account?`, `idle-s?` (default 90, at most 300).
@@ -4621,7 +4628,7 @@ checks of the table above are made at the call.
   the stream or for the participant (19.7).
 - **The connection.** One connection per stream, `HTTP/1.1` over TLS 1.2 or 1.3 with the
   webpki roots and no client certificate (19.4); the name is the URL's host. Certificate and
-  name checks are never off, also under `test-net` (19.9: the test root is an added root).
+  name checks are never off, also under debug-only test routing (19.9: the test root is an added root).
   A connect, TLS or HTTP failure ends the stream `failed("<what>")` (a message that holds no
   token). A connection that the server resets or closes before the response head ends the stream
   `failed("HTTP: connection ended before the response head: <what>")`. A response
@@ -5066,7 +5073,7 @@ The request applies after a durable commit. It opens a host-produced stream
 consumed by the caller. Grant pushes one `{"type":"granted"}` item then ends
 `closed` for `allow`, `store` and `remove`. `manage` stays open until the
 participant chooses End in the app, its page channel closes, or 30 minutes
-after grant, then ends `closed`. Refusal or 600 seconds without an answer
+after grant, then ends `closed`. At the 30-minute deadline, the stream closes, though its access entry may remain listed until the guest drops the stream. Refusal or 600 seconds without an answer
 ends `consent-refused("manage")`, `("profile:<client>:<profile>")`,
 `("store:<profile>")` or `("remove:<profile>")`. Closing the page channel
 or changing an installation named by an open `allow` question refuses it.
@@ -5251,35 +5258,31 @@ impl Host {
 }
 ```
 
-- **Test routes** (feature `test-net`, off by default; host 1). With the
-  feature, `Host::set_test_net(TestNet)` makes `https-stream` connect a
+- **Test routes** (debug builds only; host 1). `Host::set_test_net(TestNet)` makes `https-stream` and account HTTP connect a
   request whose host equals a route's name to the route's local address,
   with TLS for that name, and trust `root_pem` besides the webpki roots.
   The route changes only where the TCP connection goes: the TLS name, the `Host` header and every
   check of 19.4 stay those of the URL. Every check of 19.4 runs on the URL as the mod wrote it,
   unchanged: the `Http` grants, the `openai` endpoints, the judge binding and its parse. With no
-  `set_test_net` (and in a build without the feature) a name connects to the real name, by the
+  `set_test_net` a name connects to the real name, by the
   system's resolver (a unit test of `https_stream.rs` shows it). `set_test_net` again replaces
   the routes. A route belongs to the streams that start after it.
   `ScriptedResponses` gives the addresses (`responses_addr`, `judge_addr`)
   and the root (`ca_pem`). `dev/tests/it/scripted_host.rs` is the example: a home with a `Confirm` whose
   `accounts()` is a fake `AccountSource`, `set_test_net` with both addresses, and the `https`
   fixture installed from `host/tests/fixtures/mods/https`; the first account request of an origin
-  client also records a `consent-pending` item (19.7) before the head. Another crate that tests with it enables the
-  feature in its `[dev-dependencies]` only, and host's own A4 tests run with
-  it (A4's brief names how); the release builds of `watane` and the app
-  never hold it (checked in A4: `cargo tree -e features -i watane-host
-  --workspace --edges normal` names no `test-net`; `-p watane-host` alone
-  does not resolve the features that `app` or `dev` turn on).
+  client also records a `consent-pending` item (19.7) before the head. Other test crates use a
+  debug build of the host. Release builds do not compile these hooks; the
+  `watane_dev_profile` and `debug_assertions` cfgs must both be true.
 
 ```rust
 impl Host {
     /// A preview only (else `bad_request`): the program run in place of `claude` (dev's `fake-claude`).
     pub fn set_fake_claude(&self, program: &Path) -> Result<(), HostError>;
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_test_net(&self, net: TestNet);
 }
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 /// Debug, Clone. `routes`: ("api.openai.com", 127.0.0.1:port) and the judge host; `root_pem`: one PEM certificate.
 pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }
 ```
@@ -5288,9 +5291,9 @@ pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String
   A1). The A1 tests (13.2) need a producer of host streams before H2 to H4
   exist, a consumer that takes nothing, a clock they control, and the
   writer's numbers for the budgets. The feature gives them; no mod, page or
-  tool reaches it, and the release builds never hold it (checked as for
-  `test-net`: `cargo tree -e features -i watane-host --workspace --edges normal` names no
-  `test-streams`). Host's own tests enable it, and `test-net` from A4, by a
+  tool reaches it, and the release builds never hold it (`cargo tree -e features -i
+  watane-host --workspace --edges normal` names no
+  `test-streams`). Host's own tests enable it by a
   dev-dependency of the crate on itself:
   `watane-host = { path = ".", features = ["test-streams"] }`.
   - `Host::test_stream(consumer)` opens a host stream as a host start does

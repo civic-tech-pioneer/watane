@@ -1,4 +1,4 @@
-//! A maker's scripted OpenAI and judge streams through the serve command (TECHNICAL 18.4).
+//! A maker's scripted OpenAI and judge responses through the serve command (TECHNICAL 18.4).
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use serde_json::{Value, json};
@@ -10,28 +10,45 @@ use std::time::{Duration, Instant};
 
 struct Preview(tempfile::TempDir);
 
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let destination = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &destination);
+        } else {
+            fs::copy(entry.path(), destination).unwrap();
+        }
+    }
+}
+
 impl Preview {
     fn new() -> Self {
+        Self::with_fixture("https")
+    }
+
+    fn with_fixture(fixture_name: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let fixture =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
-        for file in [
-            "mod.toml",
-            "logic.wasm",
-            "wit/world.wit",
-            "wit/deps/watane-host/host.wit",
-        ] {
-            let dest = temp.path().join("https").join(file);
-            fs::create_dir_all(dest.parent().unwrap()).unwrap();
-            fs::copy(fixture.join(file), dest).unwrap();
-        }
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../host/tests/fixtures/mods")
+            .join(fixture_name);
+        copy_tree(&fixture, &temp.path().join("https"));
         let tests = temp.path().join("https/tests");
-        fs::create_dir(&tests).unwrap();
-        fs::write(
-            tests.join("initial-state.json"),
-            br#"{"steps":[{"call":"api.ended","returns":[]}]}"#,
-        )
-        .unwrap();
+        fs::create_dir_all(&tests).unwrap();
+        if fixture_name == "https" {
+            fs::write(
+                tests.join("initial-state.json"),
+                br#"{"steps":[{"call":"api.ended","returns":[]}]}"#,
+            )
+            .unwrap();
+        } else if fixture_name == "accounts-v2" {
+            fs::write(
+                tests.join("bad-url.json"),
+                br#"{"steps":[{"call":"api.send","args":{"account":"openai","url":"bad","method":"POST","body":""},"returns":"bad-url"}]}"#,
+            )
+            .unwrap();
+        }
         Self(temp)
     }
 
@@ -762,6 +779,65 @@ fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
 }
 
 #[test]
+#[ignore = "slow: needs development WATANE_BIN; a 0.2.0 mod uses both preview accounts through accounts.send"]
+fn ac2_v2_preview_accounts_send_to_scripted_openai_and_judge() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::with_fixture("accounts-v2");
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_scripted-responses"),
+        preview.0.path().join("responses-bin"),
+    )
+    .unwrap();
+    let fake =
+        preview.host_stub(r#"dir=${0%/*}; exec "$dir/responses-bin" --log "$dir/calls" "$@""#);
+    fs::write(
+        preview.mod_dir().join("scripted-responses.json"),
+        br#"{"token":"preview-openai-token","judge_key":"preview-judge-key","replies":[{"status":{"code":200,"body":"openai-v2"}}],"plays":[{"raw":{"status":200,"headers":[["content-type","text/plain"]],"body":[106,117,100,103,101,45,118,50]}}]}"#,
+    )
+    .unwrap();
+    let served = preview.started(&[], false, &fake);
+    assert_eq!(served["judge_origin"], "https://judge.test");
+    assert!(served["mcp"]["url"].is_string());
+    assert!(served["mcp"]["token"].is_string());
+    assert!(!served.to_string().contains("preview-openai-token"));
+    assert!(!served.to_string().contains("preview-judge-key"));
+    let send = |account: &str, url: &str| {
+        let text = preview_call(
+            &served,
+            "api.send",
+            json!({"account":account,"url":url,"method":"POST","body":"{}"}),
+        );
+        serde_json::from_str::<Value>(text.as_str().unwrap()).unwrap()
+    };
+    let openai = send("openai", "https://api.openai.com/v1/responses");
+    assert_eq!(
+        openai,
+        json!({"status":200,"body":"openai-v2"}),
+        "{}",
+        fs::read_to_string(preview.0.path().join("calls/responses/1.json")).unwrap()
+    );
+    assert_eq!(
+        send("judge", "https://judge.test/verdict"),
+        json!({"status":200,"body":"judge-v2"})
+    );
+    let calls = preview.0.path().join("calls");
+    for (side, secret) in [
+        ("responses", "preview-openai-token"),
+        ("judge", "preview-judge-key"),
+    ] {
+        let recorded: Value =
+            serde_json::from_slice(&fs::read(calls.join(side).join("1.json")).unwrap()).unwrap();
+        assert!(recorded["headers"].as_array().unwrap().iter().any(|pair| {
+            pair[0]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("authorization"))
+                && pair[1] == format!("Bearer {secret}")
+        }));
+        assert_eq!(recorded["body_b64"], "e30=");
+    }
+}
+
+#[test]
 #[ignore = "slow: needs development WATANE_BIN; scripted judge through serve"]
 fn serve_binds_only_a_scripted_judge_with_plays_dev_f_26() {
     // DEV-F-26 (part): checks that the preview lets the mod reach an HTTP host that mod.toml
@@ -913,7 +989,7 @@ hosts = ["judge.test", "second.test"]
             "the preview judge is at https://judge.test, but no served mod has an HTTP grant for judge.test"
         );
         assert!(warning["fix"].as_str().unwrap().starts_with(
-            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/https-stream in wit/world.wit, then run: watane-dev serve --json --dir "
+            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 (or watane:host/https-stream@0.1.0 for a 0.1.0 mod) in wit/world.wit, then run: watane-dev serve --json --dir "
         ));
         assert_eq!(
             start(&envelope["result"], url, "POST", Value::Null),

@@ -374,7 +374,7 @@ mod tests {
         let guide = include_str!("../template/AGENTS.md");
         assert!(guide.contains("future payloads are `list<u8>`"));
         assert!(guide.contains("stream payloads are `u8` or `list<u8>`"));
-        assert!(guide.contains("`wasi:http/client` fakes wait for the A4 host import"));
+        assert!(guide.contains("`wasi:http/client` fakes return response bodies in parts"));
         assert!(!guide.contains("a missing `send` fake fails"));
     }
 

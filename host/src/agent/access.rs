@@ -4,7 +4,9 @@ use super::{Effect, ModRef};
 use crate::runtime::call::{Invocation, Who};
 use crate::{CallCode, CallError, Caller, Consent, ConsentAnswer, ConsentRequest, Host};
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::{mpsc, watch};
 use wasmtime::component::Val;
 
 #[derive(Clone, Debug)]
@@ -32,6 +34,47 @@ pub(crate) struct Open {
     pub granted: bool,
     pub manage: bool,
     pub refusal: String,
+}
+#[derive(Debug)]
+pub(crate) struct Direct {
+    send: Mutex<Option<mpsc::Sender<Vec<u8>>>>,
+    receive: Mutex<Option<mpsc::Receiver<Vec<u8>>>>,
+    stop: watch::Sender<bool>,
+}
+impl Direct {
+    fn new() -> Arc<Self> {
+        let (send, receive) = mpsc::channel(1);
+        let (stop, _) = watch::channel(false);
+        Arc::new(Self {
+            send: Mutex::new(Some(send)),
+            receive: Mutex::new(Some(receive)),
+            stop,
+        })
+    }
+    fn emit(&self, bytes: Vec<u8>) -> bool {
+        let Some(send) = self.send.lock().expect("direct access send lock").clone() else {
+            return false;
+        };
+        loop {
+            match send.try_send(bytes.clone()) {
+                Ok(()) => return true,
+                Err(mpsc::error::TrySendError::Closed(_)) => return false,
+                Err(mpsc::error::TrySendError::Full(_)) => {
+                    if *self.stop.borrow() {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+            }
+        }
+    }
+    fn close(&self) {
+        self.send.lock().expect("direct access send lock").take();
+    }
+    fn stop(&self) {
+        self.stop.send_replace(true);
+        self.close();
+    }
 }
 fn bad() -> CallError {
     CallError::new(CallCode::Trap, "agent-access.ask: bad question")
@@ -110,6 +153,34 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result
         }
         _ => return Err(bad()),
     };
+    if v2 {
+        let host = &inv.chain.host;
+        let open = host
+            .access
+            .lock()
+            .expect("access lock")
+            .values()
+            .filter(|value| value.owner == inv.identity)
+            .count();
+        if open >= 4 {
+            return Ok(json!({"err":"too-many"}));
+        }
+        let id = super::streams::random_id();
+        let owner = ModRef {
+            local: inv.local.clone(),
+            identity: inv.identity.clone(),
+        };
+        let owner_gen = inv.chain.snapshot.install_of(&inv.local);
+        let valid = {
+            let catalog = host.catalog.lock().expect("catalog lock");
+            super::live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
+                && host.page_connection_live(&connection, &owner.local)
+        };
+        host.access_start_v2(id.clone(), owner, owner_gen, connection, question, valid);
+        inv.chain
+            .immediate(crate::runtime::call::Immediate::Access { id: id.clone() });
+        return Ok(json!({"ok":id}));
+    }
     let gate = inv.gate();
     let mut pending = 0;
     gate.each(&mut |e: &Effect| {
@@ -146,7 +217,6 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result
         owner_gen: inv.chain.snapshot.install_of(&inv.local),
         connection,
         question,
-        v2,
     });
     Ok(json!({"ok": id}))
 }
@@ -170,10 +240,27 @@ impl Question {
     }
 }
 impl Host {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the access lease records its source and lifecycle context"
-    )]
+    pub(crate) fn page_connection_live(&self, id: &str, local: &crate::LocalName) -> bool {
+        self.page_connections
+            .lock()
+            .expect("page connections lock")
+            .get(id)
+            .is_some_and(|connection| &connection.local == local)
+            || self.hub.conn_live(id, local)
+    }
+    pub(crate) async fn push_page_message(&self, id: &str, message: String) -> bool {
+        let sender = self
+            .page_connections
+            .lock()
+            .expect("page connections lock")
+            .get(id)
+            .map(|connection| connection.sender.clone());
+        if let Some(sender) = sender {
+            sender.send(message).await.is_ok()
+        } else {
+            self.hub.push_async_message(id, message)
+        }
+    }
     pub(crate) fn access_start(
         &self,
         id: String,
@@ -181,7 +268,6 @@ impl Host {
         owner_gen: Option<u64>,
         connection: String,
         question: Question,
-        v2: bool,
         valid: bool,
     ) {
         let weak = std::sync::Weak::<Host>::clone(&self.weak);
@@ -191,21 +277,12 @@ impl Host {
                 host.access.lock().expect("access lock").remove(&ended);
             }
         });
-        if v2 {
-            self.hub.open_host_v2(
-                id.clone(),
-                owner.clone(),
-                (owner.identity.clone(), owner_gen),
-                on_end,
-            );
-        } else {
-            self.hub.open_host(
-                id.clone(),
-                owner.clone(),
-                (owner.identity.clone(), owner_gen),
-                on_end,
-            );
-        }
+        self.hub.open_host(
+            id.clone(),
+            owner.clone(),
+            (owner.identity.clone(), owner_gen),
+            on_end,
+        );
         if !valid || !self.client_current(&question) {
             self.hub
                 .finish(&id, json!({"consent-refused":question.refusal()}));
@@ -268,16 +345,6 @@ impl Host {
         let Some(host) = self.weak.upgrade() else {
             return;
         };
-        if v2 {
-            let _ = self.hub.host_push(
-                &id,
-                format!(
-                    "{{\"type\":\"consent-pending\",\"what\":{}}}",
-                    serde_json::to_string(&question.refusal()).unwrap_or_default()
-                )
-                .as_bytes(),
-            );
-        }
         std::thread::spawn(move || {
             let fake = host
                 .fake_access
@@ -328,13 +395,178 @@ impl Host {
                     host.hub.finish(&id, json!("closed"));
                 }
             } else {
-                if v2 {
-                    let _ = host.hub.host_push(&id, br#"{"type":"consent-refused"}"#);
-                }
                 host.hub
                     .finish(&id, json!({"consent-refused":question.refusal()}));
             }
         });
+    }
+
+    fn access_start_v2(
+        &self,
+        id: String,
+        owner: ModRef,
+        _owner_gen: Option<u64>,
+        connection: String,
+        question: Question,
+        valid: bool,
+    ) {
+        let direct = Direct::new();
+        self.v2_access
+            .lock()
+            .expect("direct access lock")
+            .insert(id.clone(), Arc::clone(&direct));
+        if !valid || !self.client_current(&question) {
+            direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+            direct.close();
+            return;
+        }
+        if self
+            .access
+            .lock()
+            .expect("access lock")
+            .values()
+            .filter(|v| v.owner == owner.identity)
+            .count()
+            >= 4
+        {
+            direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+            direct.close();
+            return;
+        }
+        let code = matches!(question, Question::Manage).then(|| pairing_code(&connection));
+        self.access.lock().expect("access lock").insert(
+            id.clone(),
+            Open {
+                owner: owner.identity.clone(),
+                connection: connection.clone(),
+                code: code.clone(),
+                granted: false,
+                manage: matches!(question, Question::Manage),
+                refusal: question.refusal(),
+            },
+        );
+        let request = ConsentRequest {
+            origin: owner.local.clone(),
+            via: owner.local.clone(),
+            consent: match &question {
+                Question::Manage => Consent::ProfileManager {
+                    code: code.unwrap_or_default(),
+                },
+                Question::Allow {
+                    client,
+                    profile,
+                    reach,
+                    ..
+                } => Consent::ProfileAccess {
+                    client: client.clone(),
+                    profile: profile.clone(),
+                    reach: reach.clone(),
+                },
+                Question::Store { profile, text } => Consent::ProfileChange {
+                    profile: profile.clone(),
+                    text: Some(text.clone()),
+                },
+                Question::Remove { profile } => Consent::ProfileChange {
+                    profile: profile.clone(),
+                    text: None,
+                },
+            },
+            profile: None,
+            functions: vec![],
+        };
+        let Some(host) = self.weak.upgrade() else {
+            direct.stop();
+            return;
+        };
+        let _ = direct.emit(
+            format!(
+                "{{\"type\":\"consent-pending\",\"what\":{}}}",
+                serde_json::to_string(&question.refusal()).unwrap_or_default()
+            )
+            .into_bytes(),
+        );
+        std::thread::spawn(move || {
+            let fake = host
+                .fake_access
+                .lock()
+                .expect("access lock")
+                .get(question.kind())
+                .copied();
+            let answer = fake
+                .map(|answer| {
+                    if answer == ConsentAnswer::Granted {
+                        super::consent::Asked::Granted
+                    } else {
+                        super::consent::Asked::Refused
+                    }
+                })
+                .unwrap_or_else(|| {
+                    super::consent::ask_direct(
+                        &host.home.mode,
+                        || {
+                            *direct.stop.borrow()
+                                || !host.client_current(&question)
+                                || !host.page_connection_live(&connection, &owner.local)
+                        },
+                        request,
+                    )
+                });
+            if *direct.stop.borrow()
+                || !host.client_current(&question)
+                || !host.page_connection_live(&connection, &owner.local)
+            {
+                direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+                direct.close();
+                return;
+            }
+            if matches!(answer, super::consent::Asked::Granted) {
+                if matches!(question, Question::Manage)
+                    && let Some(open) = host.access.lock().expect("access lock").get_mut(&id)
+                {
+                    open.granted = true;
+                }
+                direct.emit(br#"{"type":"granted"}"#.to_vec());
+                if matches!(question, Question::Manage) {
+                    let deadline = std::time::Instant::now() + Duration::from_secs(30 * 60);
+                    while !*direct.stop.borrow()
+                        && host.page_connection_live(&connection, &owner.local)
+                        && host.client_current(&question)
+                        && std::time::Instant::now() < deadline
+                    {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                }
+            } else {
+                direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
+            }
+            direct.close();
+        });
+    }
+
+    pub(crate) fn take_access_v2(&self, id: &str) -> Option<mpsc::Receiver<Vec<u8>>> {
+        self.v2_access
+            .lock()
+            .expect("direct access lock")
+            .get(id)?
+            .receive
+            .lock()
+            .expect("direct access receive lock")
+            .take()
+    }
+
+    pub(crate) fn finish_access_v2(&self, id: &str) -> bool {
+        let direct = self
+            .v2_access
+            .lock()
+            .expect("direct access lock")
+            .remove(id);
+        if let Some(direct) = direct {
+            direct.stop();
+            self.access.lock().expect("access lock").remove(id);
+            true
+        } else {
+            false
+        }
     }
     fn client_current(&self, question: &Question) -> bool {
         let Question::Allow {
@@ -364,7 +596,9 @@ impl Host {
             .map(|(id, _)| id.clone())
             .collect();
         for id in ids {
-            self.hub.finish(&id, json!("closed"));
+            if !self.finish_access_v2(&id) {
+                self.hub.finish(&id, json!("closed"));
+            }
         }
     }
     pub(crate) fn close_access_connection(&self, connection: &str) {
@@ -386,7 +620,9 @@ impl Host {
             })
             .collect();
         for (id, outcome) in ends {
-            self.hub.finish(&id, outcome);
+            if !self.finish_access_v2(&id) {
+                self.hub.finish(&id, outcome);
+            }
         }
     }
     pub fn profile_manager_leases(&self) -> Vec<(String, String)> {

@@ -609,7 +609,7 @@ pub(crate) fn serve_with_fixtures(
                     format!("the preview judge is at {origin}, but no served mod has an HTTP grant for {host}"),
                 )
                 .fix(format!(
-                    "In the mod that calls the judge, add {host} to [http].hosts in mod.toml and import watane:host/https-stream in wit/world.wit, then run: {rerun}"
+                    "In the mod that calls the judge, add {host} to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 (or watane:host/https-stream@0.1.0 for a 0.1.0 mod) in wit/world.wit, then run: {rerun}"
                 )),
             );
         }
@@ -1047,7 +1047,7 @@ mod tests {
             error["message"]
                 .as_str()
                 .unwrap()
-                .contains("watane:host/https-stream")
+                .contains("import an HTTP interface and list http.hosts together")
         );
         let rerun = format!(" --script '{}'", script.display());
         assert!(error["fix"].as_str().unwrap().ends_with(&rerun));

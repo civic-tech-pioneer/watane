@@ -2477,7 +2477,7 @@ Step 11, from **host** (`../host/TECHNICAL.md` 12.1, 19.4, 19.7), all there:
 |---|---|
 | `Confirm::accounts(&self) -> Option<Arc<dyn AccountSource>>` (default `None`), on the `Confirm` the app gives to `Host::open`; the trait `AccountSource` (`openai_token`, `judge(provider)` giving `JudgeAccount { key, origin }`, `claude_binary`) | 19.1, 19.3, 19.4 |
 | `AccountError { NoAccount, Unavailable(String) }`: `NoAccount` is no sign-in, no key, no program (the host's `no-account`); `Unavailable` is an entry that cannot be used now, such as a token whose refresh failed on the network (the stream ends `failed("account unavailable: <m>")`), never read as "not signed in" (host 19.4) | 19.1 Refresh |
-| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the live streams that used the account, outcome `gone` (host 19.4; 0.2.0, built in A4: it ends the pending `accounts.send` of the account, `spec/design/S434.md` 1.3) | 19.1 Sign out, 19.4 Removing, Uninstalling |
+| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the 0.1.0 streams and 0.2.0 pending `accounts.send` requests of that account with `gone` (host 19.4; `spec/design/S434.md` 1.3) | 19.1 Sign out, 19.4 Removing, Uninstalling |
 | `Confirm::consent(&self, ConsentRequest) -> Pin<Box<dyn Future<Output = ConsentAnswer> + Send>>`, one method for the three consents, default `Refused`; the host may drop the future (host 12.1, 19.7) | 19.2 |
 | `ConsentRequest { origin, via, consent, profile: Option<String>, functions }` and `ConsentAnswer { Granted, Refused }` (host 19.7) | 19.2 |
 | `Consent { Workspace { via, folder }, Account { via, account }, Toolset { toolset, functions } }` with its `what` text `workspace:<via>:<folder>`, `account:<via>:openai`, `toolset:<name>` (Display and `parse`), which is `ConsentLine.key`; `InstalledMod.consents` | 19.2 |
@@ -3005,7 +3005,7 @@ body or a header of the token endpoint (S111 adversary, RISK).
 **Sign out** (`chatgpt_sign_out`): the app writes the file with `tokens: null`
 (and deletes `openai.json.tmp`), then tells the host that the account changed with
 `Host::account_changed(&Account::OpenAi)` (host 19.4), and the host ends every
-live stream that used it. The refresh token is not revoked at OpenAI (no endpoint
+live request that used it. The refresh token is not revoked at OpenAI (no endpoint
 is called). A sign-in over a signed-in account replaces the file after the
 checks of steps 3 to 5.
 
@@ -3281,7 +3281,7 @@ N10).
   Commands and views keep the key private.
 - **Removing.** `judge_remove({local})` deletes the file, then tells the host
   that the account changed with `Host::account_changed(&Account::Judge {
-  provider })` (host 19.4). The host ends the provider's live judge streams.
+  provider })` (host 19.4). The host ends the provider's live judge requests.
   The notice is sent also when no file existed. A replacement sends the same
   notice after publishing the new key.
 
@@ -3453,6 +3453,6 @@ Stage L is listed in section 12; its row is repeated here for reference:
 | A sign-in is the participant's own | `state`, `nonce`, PKCE; a `127.0.0.1` listener on `/auth/callback` that closes after one request; the issued client id is kept per install and a callback for another is refused; the grant of `chatgpt.tokens.use.direct` and the ID token are checked before any file is written | S54, S68, `chatgpt::tests` |
 | A refresh token is used once | one `Mutex` and a re-read of the file after taking it | S56 |
 | A judge key is for one provider and one origin | the file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled, and the host adds the key only to it (host 19.4) | S63, S64, `accounts::tests` |
-| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end the judge streams (0.2.0, A4: the pending `accounts.send` of the account); start deletes strays | S65, S66 |
+| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end 0.1.0 judge streams and 0.2.0 pending `accounts.send` requests; start deletes strays | S65, S66 |
 | The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (0.2.0, A4: the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | S58 |
 | Files are private | accounts 0700/0600, atomic writes, mode checked at read | `accounts::tests` |

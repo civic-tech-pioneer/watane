@@ -8456,6 +8456,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasmtime-wasi-http"
+version = "51.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b954664125b88aa1f5f118ad785c22311d17377e1377a50ec628f8bff68bdf2c"
+dependencies = [
+ "async-trait",
+ "bytes",
+ "futures",
+ "http",
+ "http-body",
+ "http-body-util",
+ "hyper",
+ "pin-project-lite",
+ "rustix",
+ "rustls",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+ "wasmtime",
+ "wasmtime-wasi",
+ "wasmtime-wasi-io",
+ "webpki-roots",
+]
+
+[[package]]
 name = "wasmtime-wasi-io"
 version = "51.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8593,9 +8619,12 @@ version = "0.1.5-rc.4"
 dependencies = [
  "axum",
  "blake3",
+ "bytes",
  "ed25519-compact",
  "futures-util",
  "getrandom 0.3.4",
+ "http",
+ "http-body",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -8618,6 +8647,7 @@ dependencies = [
  "url",
  "wasmtime",
  "wasmtime-wasi",
+ "wasmtime-wasi-http",
  "watane-host",
  "watane-log",
  "watane-log-windows-fs",
@@ -9410,14 +9440,12 @@ dependencies = [
  "errno",
  "fastrand",
  "flate2",
- "fnv",
  "foldhash",
  "form_urlencoded",
  "futures",
  "futures-channel",
  "futures-executor",
  "futures-io",
- "futures-util",
  "getrandom 0.4.3",
  "gimli",
  "hashbrown 0.17.1",
@@ -9451,7 +9479,6 @@ dependencies = [
  "reqwest 0.12.28",
  "ring",
  "rustix",
- "rustls",
  "schemars 0.8.22",
  "security-framework-sys",
  "semver",
@@ -9462,7 +9489,6 @@ dependencies = [
  "simd-adler32",
  "simdutf8",
  "siphasher",
- "slab",
  "smallvec",
  "stable_deref_trait",
  "syn 2.0.119",

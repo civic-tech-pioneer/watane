@@ -655,29 +655,34 @@ fn drive(
             Ok::<_, wasmtime::Error>(())
         }));
         let error = match result {
-            Ok(Ok(())) => return, // Stop or sender closed.
+            Ok(Ok(())) => {
+                // Stop also drops the guest's owned resources. A kept session has
+                // no Wasmtime destructor on store teardown, so end it explicitly.
+                close_owned_v2(&host, &identity);
+                return;
+            }
             Ok(Err(error)) | Err(error) => limits::classify(error, &store.data().stderr),
         };
         for (_, reply) in pending.lock().expect("pending call lock poisoned").drain() {
             let _ = reply.send(Err(error.clone()));
         }
-        // Guest-owned host resources have no destructor when Wasmtime drops a
-        // poisoned store. The actor is the only store for this mod identity;
-        // close what it still owns, leaving handed-off sessions with their new
-        // owner. Do this once at store teardown, never per resource operation.
-        if let Some(host) = host.upgrade() {
-            for rep in host.v2_sessions.owned_by(&identity) {
-                if let Some(bridge) = host.v2_sessions.remove(rep) {
-                    host.hub.finish(&bridge.id, serde_json::json!("gone"));
-                }
-            }
-            for rep in host.v2_toolsets.owned_by(&identity) {
-                if let Some(bridge) = host.v2_toolsets.remove(rep) {
-                    host.close_handle(&bridge.id);
-                }
-            }
-        }
+        close_owned_v2(&host, &identity);
         // The poisoned store is gone. The next command starts a new instance.
+    }
+}
+
+/// A stopped or poisoned store leaves kept host resources without a guest
+/// destructor. Handed-off resources have another owner and stay live.
+fn close_owned_v2(host: &std::sync::Weak<Host>, identity: &str) {
+    let Some(host) = host.upgrade() else { return };
+    for bridge in host.v2_sessions.take_owned(identity) {
+        bridge.finish(serde_json::json!("gone"));
+        host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+    }
+    for rep in host.v2_toolsets.owned_by(identity) {
+        if let Some(bridge) = host.v2_toolsets.remove(rep) {
+            host.close_handle(&bridge.id);
+        }
     }
 }
 
