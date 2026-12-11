@@ -3,6 +3,9 @@ package mods:accounts-v2@0.1.0;
 interface api {
   send: async func(account: string, url: string, method: string, body: string) -> string;
   direct: async func(url: string, method: string, body: string) -> string;
+  begin: async func(account: string, url: string, method: string, body: string) -> string;
+  progress-count: async func() -> u32;
+  read-capped: async func(account: string, url: string, limit: u32) -> string;
 }
 world accounts-v2 {
   import watane:host/accounts@0.2.0;

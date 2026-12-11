@@ -18,7 +18,7 @@ pub(crate) struct HttpHooks {
     pub(crate) grants: Vec<String>,
     pub(crate) harness: bool,
     pub(crate) fake: Option<serde_json::Value>,
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     pub(crate) net: Option<super::https_stream::TestNet>,
 }
 
@@ -174,7 +174,7 @@ impl WasiHttpHooks for HttpHooks {
         let checked = checked_request(&request, &self.grants);
         let harness = self.harness;
         let fake = self.fake.clone();
-        #[cfg(feature = "test-net")]
+        #[cfg(all(watane_dev_profile, debug_assertions))]
         let net = self.net.clone();
         Box::new(async move {
             checked?;
@@ -192,7 +192,7 @@ impl WasiHttpHooks for HttpHooks {
                 ));
             }
             let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
-            #[cfg(feature = "test-net")]
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             let (response, io): (
                 Response<WasiBody>,
                 Box<dyn Future<Output = Result<(), Error>> + Send>,
@@ -202,7 +202,7 @@ impl WasiHttpHooks for HttpHooks {
                 let (res, io) = wasmtime_wasi_http::default_send_request(request, options).await?;
                 (res.map(BodyExt::boxed_unsync), Box::new(io))
             };
-            #[cfg(not(feature = "test-net"))]
+            #[cfg(not(all(watane_dev_profile, debug_assertions)))]
             let (response, io) = {
                 let (res, io) = wasmtime_wasi_http::default_send_request(request, options).await?;
                 (
@@ -272,7 +272,10 @@ fn fake_response(fake: &serde_json::Value) -> Result<Response<WasiBody>, Error> 
 
 /// Send a request whose destination and guest headers were checked before the host added a
 /// credential. It uses the same bounded body and fake TLS route as public `wasi:http`.
-pub(crate) async fn send_account(request: Request<WasiBody>) -> Result<Response<WasiBody>, Error> {
+pub(crate) async fn send_account(
+    request: Request<WasiBody>,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) -> Result<Response<WasiBody>, Error> {
     let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
     let (response, io) = wasmtime_wasi_http::default_send_request(request, None).await?;
     if response.status().is_redirection() {
@@ -284,15 +287,16 @@ pub(crate) async fn send_account(request: Request<WasiBody>) -> Result<Response<
         )));
     }
     tokio::spawn(async move {
-        let _ = io.await;
+        tokio::select! { _ = io => {}, _ = stop.changed() => {} }
     });
     Ok(response.map(|body| BoundedBody::new(body, true).boxed_unsync()))
 }
 
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 pub(crate) async fn send_account_test(
     request: Request<WasiBody>,
     net: super::https_stream::TestNet,
+    mut stop: tokio::sync::watch::Receiver<bool>,
 ) -> Result<Response<WasiBody>, Error> {
     let request = request.map(|body| BoundedBody::new(body, false).boxed_unsync());
     let (response, io) = send_test(request, net).await?;
@@ -305,7 +309,7 @@ pub(crate) async fn send_account_test(
         )));
     }
     tokio::spawn(async move {
-        let _ = Box::into_pin(io).await;
+        tokio::select! { _ = Box::into_pin(io) => {}, _ = stop.changed() => {} }
     });
     Ok(response.map(|body| BoundedBody::new(body, true).boxed_unsync()))
 }
@@ -315,6 +319,7 @@ pub(crate) async fn send_account_preview(
     mut request: Request<WasiBody>,
     address: std::net::SocketAddrV4,
     connector: tokio_rustls::TlsConnector,
+    mut stop: tokio::sync::watch::Receiver<bool>,
 ) -> Result<Response<WasiBody>, Error> {
     use hyper_util::rt::TokioIo;
     let name = request
@@ -335,9 +340,9 @@ pub(crate) async fn send_account_preview(
         hyper::client::conn::http1::handshake::<_, WasiBody>(TokioIo::new(tls))
             .await
             .map_err(Error::Hyper)?;
-    let driver = tokio::spawn(async move {
-        let _ = connection.await;
-    });
+    let driver = AbortDriver(tokio::spawn(async move {
+        connection.await.map_err(Error::Hyper)
+    }));
     let target = request
         .uri()
         .path_and_query()
@@ -353,12 +358,14 @@ pub(crate) async fn send_account_preview(
             response.body().size_hint().lower(),
         )));
     }
-    // The response body remains connected for as long as its guest reader exists.
-    _ = driver;
+    tokio::spawn(async move {
+        let mut driver = driver;
+        tokio::select! { _ = &mut driver.0 => {}, _ = stop.changed() => {} }
+    });
     Ok(response.map(|body| BoundedBody::new(body.map_err(Error::Hyper), true).boxed_unsync()))
 }
 
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 async fn send_test(
     mut request: Request<WasiBody>,
     net: super::https_stream::TestNet,
@@ -409,7 +416,9 @@ async fn send_test(
         hyper::client::conn::http1::handshake::<_, WasiBody>(TokioIo::new(tls))
             .await
             .map_err(Error::Hyper)?;
-    let driver = tokio::spawn(async move { connection.await.map_err(Error::Hyper) });
+    let driver = AbortDriver(tokio::spawn(async move {
+        connection.await.map_err(Error::Hyper)
+    }));
     // The test route is an origin server, not an HTTP proxy. Hyper's low-level
     // connection API otherwise writes an absolute-form target from this URI.
     let target = request
@@ -421,10 +430,22 @@ async fn send_test(
     Ok((
         response.map(|body| body.map_err(Error::Hyper).boxed_unsync()),
         Box::new(async move {
-            driver.await.map_err(|_| Error::ConnectionTerminated)??;
+            let mut driver = driver;
+            (&mut driver.0)
+                .await
+                .map_err(|_| Error::ConnectionTerminated)??;
             Ok(())
         }),
     ))
+}
+
+#[cfg(all(watane_dev_profile, debug_assertions))]
+struct AbortDriver(tokio::task::JoinHandle<Result<(), Error>>);
+#[cfg(all(watane_dev_profile, debug_assertions))]
+impl Drop for AbortDriver {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 #[cfg(test)]

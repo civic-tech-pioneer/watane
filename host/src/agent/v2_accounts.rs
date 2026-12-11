@@ -190,6 +190,18 @@ pub(crate) fn start(
         return Ok(Err(Error::NoApp));
     }
     let via = inv.me();
+    // Register before reading the judge key: AccountSource may report a concurrent
+    // removal while judge() is in progress.
+    let pending_account = if account_name == "judge" {
+        Account::Judge {
+            provider: via.identity.clone(),
+        }
+    } else {
+        Account::OpenAi
+    };
+    let (id, stop) =
+        host.v2_accounts
+            .register(pending_account, inv.origin.clone(), via.identity.clone());
     let judge = if account_name == "judge" {
         #[cfg(all(unix, watane_dev_profile, debug_assertions))]
         if let Some(preview) = &preview {
@@ -228,14 +240,24 @@ pub(crate) fn start(
     };
     let judge = match judge {
         Ok(judge) => judge,
-        Err(error) => return Ok(Err(error)),
+        Err(error) => {
+            host.v2_accounts.cancel(id);
+            return Ok(Err(error));
+        }
     };
+    if *stop.borrow() {
+        host.v2_accounts.cancel(id);
+        return Ok(Err(Error::Gone));
+    }
     let origin = judge
         .as_ref()
         .and_then(|judge| judge_origin(&judge.origin).ok());
     let mut account = match check_endpoint(account_name, &request, origin.as_deref()) {
         Ok(account) => account,
-        Err(error) => return Ok(Err(error)),
+        Err(error) => {
+            host.v2_accounts.cancel(id);
+            return Ok(Err(error));
+        }
     };
     if let Account::Judge { provider } = &mut account {
         *provider = via.identity.clone();
@@ -243,9 +265,6 @@ pub(crate) fn start(
     let origin_local = host
         .local_of(&inv.origin)
         .ok_or_else(|| wasmtime::Error::msg("missing account request origin"))?;
-    let (id, stop) =
-        host.v2_accounts
-            .register(account.clone(), inv.origin.clone(), via.identity.clone());
     let (progress_tx, progress_rx) = tokio::sync::mpsc::channel(1);
     let (response_tx, response_rx) = oneshot::channel();
     let live = Arc::clone(&host.v2_accounts);
@@ -551,22 +570,24 @@ async fn run(
         };
         (address, preview.connector)
     });
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     let net = host
         .test_net
         .lock()
         .expect("test network lock poisoned")
         .clone();
+    let transport_stop = stop.clone();
     let send = async {
         #[cfg(all(unix, watane_dev_profile, debug_assertions))]
         if let Some((address, connector)) = preview_route {
-            return super::http::send_account_preview(request, address, connector).await;
+            return super::http::send_account_preview(request, address, connector, transport_stop)
+                .await;
         }
-        #[cfg(feature = "test-net")]
+        #[cfg(all(watane_dev_profile, debug_assertions))]
         if let Some(net) = net {
-            return super::http::send_account_test(request, net).await;
+            return super::http::send_account_test(request, net, transport_stop).await;
         }
-        super::http::send_account(request).await
+        super::http::send_account(request, transport_stop).await
     };
     let response = tokio::select! {
         result = send => result.map_err(|error| Error::Failed(error.to_string()))?,

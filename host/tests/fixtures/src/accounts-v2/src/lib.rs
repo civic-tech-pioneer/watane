@@ -4,6 +4,9 @@ wit_bindgen::generate!({ path: "../../mods/accounts-v2/wit", world: "accounts-v2
 
 use wasi::http::types::{Fields, Method, Request, Response, Scheme};
 use wit_bindgen::rt::async_support::spawn_local;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static PROGRESS_COUNT: AtomicU32 = AtomicU32::new(0);
 
 struct Client;
 fn request(url: String, method: String, body: String) -> Result<Request, String> {
@@ -36,15 +39,57 @@ async fn read_response(response: Response) -> String {
         format!("{{\"status\":{status},\"body\":{}}}", serde_json::to_string(&String::from_utf8_lossy(&bytes)).unwrap())
 }
 impl exports::mods::accounts_v2::api::Guest for Client {
-    async fn send(account: String, url: String, method: String, body: String) -> String {
+    async fn begin(account: String, url: String, method: String, body: String) -> String {
+        PROGRESS_COUNT.store(0, Ordering::SeqCst);
         let request = match request(url, method, body) { Ok(request) => request, Err(error) => return error };
         let sending = match watane::host::accounts::send(&account, request) {
             Ok(sending) => sending,
             Err(error) => return format!("{error:?}"),
         };
-        let response = match sending.response.await {
-            Ok(response) => response,
-            Err(error) => return format!("{error:?}"),
+        drop(spawn_local(async move {
+            let mut progress = sending.progress;
+            if progress.next().await.is_some() { PROGRESS_COUNT.fetch_add(1, Ordering::SeqCst); }
+            if let Ok(response) = sending.response.await {
+                std::future::pending::<()>().await;
+                drop(response);
+            }
+        }));
+        "started".into()
+    }
+    async fn progress_count() -> u32 { PROGRESS_COUNT.load(Ordering::SeqCst) }
+    async fn read_capped(account: String, url: String, limit: u32) -> String {
+        let request = match request(url, "POST".into(), "".into()) { Ok(request) => request, Err(error) => return error };
+        let response = if account == "direct" {
+            match wasi::http::client::send(request).await { Ok(response) => response, Err(error) => return format!("{error:?}") }
+        } else {
+            let sending = match watane::host::accounts::send(&account, request) { Ok(sending) => sending, Err(error) => return format!("{error:?}") };
+            match sending.response.await { Ok(response) => response, Err(error) => return format!("{error:?}") }
+        };
+        let (done_writer, done) = wit_future::new(|| Ok(()));
+        drop(done_writer);
+        let (mut content, trailers) = Response::consume_body(response, done);
+        let mut count = 0;
+        while count < limit && content.next().await.is_some() { count += 1; }
+        drop(content);
+        drop(trailers);
+        format!("read:{count}")
+    }
+    async fn send(account: String, url: String, method: String, body: String) -> String {
+        let request = match request(url, method, body) { Ok(request) => request, Err(error) => return error };
+        let response = if account == "direct" {
+            match wasi::http::client::send(request).await {
+                Ok(response) => response,
+                Err(error) => return format!("{error:?}"),
+            }
+        } else {
+            let sending = match watane::host::accounts::send(&account, request) {
+                Ok(sending) => sending,
+                Err(error) => return format!("{error:?}"),
+            };
+            match sending.response.await {
+                Ok(response) => response,
+                Err(error) => return format!("{error:?}"),
+            }
         };
         read_response(response).await
     }

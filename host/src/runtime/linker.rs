@@ -242,7 +242,7 @@ impl wasmtime_wasi_http::WasiHttpView for Ctx {
             .and_then(|fakes| fakes.get("wasi:http/client"))
             .and_then(|interface| interface.get("send"))
             .cloned();
-        #[cfg(feature = "test-net")]
+        #[cfg(all(watane_dev_profile, debug_assertions))]
         if let Some(frame) = frame {
             self.http_hooks.net = frame
                 .invocation
@@ -550,7 +550,7 @@ pub(super) fn linker(
                                             row,
                                             path,
                                             std::time::Instant::now() + FOLLOWED_READ_FETCH_TIMEOUT,
-                                            #[cfg(feature = "test-net")]
+                                            #[cfg(all(watane_dev_profile, debug_assertions))]
                                             inv.chain
                                                 .host
                                                 .followed_read_net

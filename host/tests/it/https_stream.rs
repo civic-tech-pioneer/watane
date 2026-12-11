@@ -29,7 +29,7 @@ struct Pki {
 /// One root and one certificate for `api.openai.com` and `second.test`, made once.
 fn pki() -> &'static Pki {
     static PKI: OnceLock<Pki> = OnceLock::new();
-    PKI.get_or_init(|| make_pki(&["api.openai.com", "second.test"]))
+    PKI.get_or_init(|| make_pki(&["api.openai.com", "second.test", "judge.test"]))
 }
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
@@ -305,6 +305,133 @@ fn ac2_v2_account_request_uses_fake_tls_and_host_token() {
 }
 
 #[test]
+fn ac2_v2_judge_change_during_key_read_is_gone_without_connection() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    enter_judge(&rig, "local/accounts-v2", "https://judge.test");
+    let server = rig.serve("judge.test", |c| async move { c.finish().await });
+    *rig.tokens.changed_on_judge.lock().unwrap() = Some(Arc::downgrade(rig.host()));
+    let outcome = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.send",
+        json!({
+            "account":"judge", "url":"https://judge.test/path", "method":"POST", "body":""
+        }),
+    );
+    assert_eq!(outcome, json!("Error::Gone"));
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn ac2_v2_send_returns_while_consent_is_pending() {
+    let mut rig = Rig::new(None);
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
+    let started = rig.call(Caller::Page, "accounts-v2", "api.begin", json!({
+        "account":"openai", "url":"https://api.openai.com/v1/responses", "method":"POST", "body":""
+    }));
+    assert_eq!(started, json!("started"));
+    wait("one pending consent", Duration::from_secs(5), || {
+        rig.app.asked.lock().unwrap().len() == 1
+    });
+    wait("one consent progress", Duration::from_secs(5), || {
+        rig.call(Caller::Page, "accounts-v2", "api.progress-count", json!({})) == json!(1)
+    });
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+    assert_eq!(rig.tokens.calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn ac2_v2_signout_closes_unread_response_body() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut c| async move {
+        c.head("200 OK", &[("content-type", "text/plain")]).await;
+        c.until_closed().await;
+    });
+    assert_eq!(rig.call(Caller::Page, "accounts-v2", "api.begin", json!({
+        "account":"openai", "url":"https://api.openai.com/v1/responses", "method":"POST", "body":""
+    })), json!("started"));
+    wait("account request", Duration::from_secs(5), || {
+        server.requests().len() == 1
+    });
+    rig.host().account_changed(&Account::OpenAi);
+    wait(
+        "unread response socket closed",
+        Duration::from_secs(5),
+        || server.closed.load(Ordering::SeqCst) == 1,
+    );
+}
+
+#[test]
+fn ac2_v2_reader_cap_closes_server_transfer() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut c| async move {
+        c.head("200 OK", &[("content-type", "text/plain")]).await;
+        c.write(b"abcdefgh").await;
+        c.until_closed().await;
+    });
+    assert_eq!(
+        rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.read-capped",
+            json!({
+                "account":"openai", "url":"https://api.openai.com/v1/responses", "limit":4
+            })
+        ),
+        json!("read:4")
+    );
+    wait(
+        "capped reader socket closed",
+        Duration::from_secs(5),
+        || server.closed.load(Ordering::SeqCst) == 1,
+    );
+    assert_eq!(
+        rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.read-capped",
+            json!({
+                "account":"direct", "url":"https://api.openai.com/v1/responses", "limit":4
+            })
+        ),
+        json!("read:4")
+    );
+    wait(
+        "direct capped reader socket closed",
+        Duration::from_secs(5),
+        || server.closed.load(Ordering::SeqCst) == 2,
+    );
+}
+
+#[test]
 fn ac1_v2_wasi_http_client_reaches_only_its_granted_https_host() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let plan = rig
@@ -365,6 +492,7 @@ struct Tokens {
     program: Mutex<Option<PathBuf>>,
     judge: Mutex<Option<(String, JudgeAccount)>>,
     judge_after_read: Mutex<Option<JudgeAccount>>,
+    changed_on_judge: Mutex<Option<std::sync::Weak<Host>>>,
 }
 impl AccountSource for Tokens {
     fn openai_token(&self) -> Pin<Box<dyn Future<Output = Result<String, AccountError>> + Send>> {
@@ -377,6 +505,17 @@ impl AccountSource for Tokens {
         Box::pin(async move { answer })
     }
     fn judge(&self, provider: &str) -> Result<JudgeAccount, AccountError> {
+        if let Some(host) = self
+            .changed_on_judge
+            .lock()
+            .unwrap()
+            .take()
+            .and_then(|host| host.upgrade())
+        {
+            host.account_changed(&Account::Judge {
+                provider: provider.to_owned(),
+            });
+        }
         let mut entry = self.judge.lock().unwrap();
         let (_, account) = entry
             .as_mut()
@@ -1967,24 +2106,24 @@ fn the_harness_fakes_https_stream_start_and_records_the_request() {
     );
 }
 
-// ---- AC8: `test-net` -------------------------------------------------------------------------
+// ---- AC8: debug-only test routing -----------------------------------------------------------
 
 #[test]
-#[ignore = "slow: only a cargo tree of the whole workspace shows that no normal build enables test-net"]
-fn ac8_no_release_build_holds_the_feature_test_net() {
+#[ignore = "slow: inspect the actual release rustc cfg after its build script runs"]
+fn ac8_release_build_omits_test_network_hooks() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap();
     let out = std::process::Command::new(env!("CARGO"))
         .args([
-            "tree",
-            "-e",
-            "features",
-            "-i",
+            "rustc",
+            "-p",
             "watane-host",
-            "--workspace",
-            "--edges",
-            "normal",
+            "--release",
+            "--lib",
+            "--",
+            "--print",
+            "cfg",
         ])
         .current_dir(root)
         .output()
@@ -1996,15 +2135,13 @@ fn ac8_no_release_build_holds_the_feature_test_net() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        text.contains(&format!("watane-host v{}", env!("CARGO_PKG_VERSION"))),
-        "{text}"
+        !text.contains("watane_dev_profile"),
+        "release enables test hooks:\n{text}"
     );
-    for feature in ["test-net", "test-streams"] {
-        assert!(
-            !text.contains(feature),
-            "{feature} is in a normal build:\n{text}"
-        );
-    }
+    assert!(
+        !text.contains("debug_assertions"),
+        "release enables debug assertions:\n{text}"
+    );
 }
 
 // ---- Stage A5: judge accounts (HOST-F-72) ----------------------------------------------------

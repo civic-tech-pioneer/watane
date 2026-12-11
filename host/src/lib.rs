@@ -8,9 +8,9 @@ pub const WATANE_JS: &str = include_str!("watane.js");
 mod agent;
 pub use agent::accounts::{Account, AccountError, AccountSource, JudgeAccount, judge_origin};
 pub use agent::consent::{Consent, ConsentAnswer, ConsentRequest};
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 pub use agent::https_stream::TestNet;
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 pub use followed_read::FollowedReadTestNet;
 mod api;
 mod bus;
@@ -156,7 +156,7 @@ pub struct Host {
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
     followed_read_fixture: Mutex<Option<Vec<followed_read::FixtureRow>>>,
     env_fixture: Mutex<std::collections::BTreeMap<String, String>>,
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     followed_read_net: Mutex<Option<FollowedReadTestNet>>,
     /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
     fake_identity_asks: Mutex<Vec<IdentitySignAsk>>,
@@ -167,7 +167,7 @@ pub struct Host {
     /// Live 0.2.0 account requests, stopped when an account or consent changes.
     v2_accounts: Arc<agent::v2_accounts::Live>,
     /// Tests only: the names that `https-stream` connects to a local address (19.9).
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     test_net: Mutex<Option<TestNet>>,
     /// Tests only: holds the runs of agent tools just before their authority is read (19.9).
     #[cfg(feature = "test-streams")]
@@ -360,7 +360,7 @@ impl Host {
         *self.env_fixture.lock().expect("env fixture lock poisoned") = values;
         Ok(())
     }
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_followed_read_test_net(&self, net: FollowedReadTestNet) {
         *self
             .followed_read_net
@@ -452,7 +452,7 @@ impl Host {
             handles: Arc::default(),
             https: Arc::default(),
             v2_accounts: Arc::default(),
-            #[cfg(feature = "test-net")]
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             test_net: Mutex::new(None),
             #[cfg(feature = "test-streams")]
             agent_gate: agent::tools::AgentGate::default(),
@@ -460,7 +460,7 @@ impl Host {
             followed_keys_fixture: Mutex::new(None),
             followed_read_fixture: Mutex::new(None),
             env_fixture: Mutex::new(std::collections::BTreeMap::new()),
-            #[cfg(feature = "test-net")]
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             followed_read_net: Mutex::new(None),
             fake_identity_asks: Mutex::new(Vec::new()),
             tools: Mutex::new(tools),
