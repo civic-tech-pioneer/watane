@@ -133,7 +133,7 @@ pub(crate) fn read(dir: &Path) -> Result<Meta, ModError> {
         return Err(bad("request_scopes has more than 16 entries".into()));
     }
     for (key, scope) in &meta.request_scopes {
-        if !key.starts_with("mods:")
+        if !(key.starts_with("mods:") || key == "watane:workflow/workflow")
             || key.contains('@')
             || scope.is_empty()
             || scope.len() > 4096

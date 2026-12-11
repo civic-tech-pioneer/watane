@@ -131,6 +131,7 @@ pub(crate) fn base_wasi(text: &str) -> bool {
 /// A decoded import that selects the component-model async actor.
 pub(crate) fn async_model_interface(name: &str) -> bool {
     name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+        || name == "watane:workflow/workflow@0.1.0"
         || name.starts_with("wasi:") && name.ends_with("@0.3.0")
         || name.starts_with("wasi:http/")
             && name
@@ -218,6 +219,34 @@ fn top_level_pipe(resolve: &Resolve, ty: Type, depth: usize) -> bool {
     match &resolve.types[id].kind {
         TypeDefKind::Future(_) | TypeDefKind::Stream(_) => true,
         TypeDefKind::Type(inner) => top_level_pipe(resolve, *inner, depth + 1),
+        _ => false,
+    }
+}
+
+fn workflow_start_future(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => workflow_start_future(resolve, *inner, depth + 1),
+        TypeDefKind::Future(Some(Type::Id(result))) => {
+            match &resolve.types[*result].kind {
+                TypeDefKind::Result(result) => result
+                    .ok
+                    .is_some_and(|ok| byte_pipe_payload(resolve, ok, false, 0))
+                    && result.err.is_some_and(|err| match err {
+                        Type::Id(id) => {
+                            resolve.types[id].name.as_deref() == Some("failure")
+                                && matches!(resolve.types[id].owner, TypeOwner::Interface(interface)
+                                if resolve.id_of(interface).as_deref()
+                                    == Some("watane:workflow/workflow@0.1.0"))
+                        }
+                        _ => false,
+                    }),
+                _ => false,
+            }
+        }
         _ => false,
     }
 }
@@ -347,6 +376,7 @@ fn validate_mod_interface(
     rule: Rule,
     sync_only: bool,
     nested_result: bool,
+    workflow: bool,
     violations: &mut Vec<Violation>,
 ) {
     let interface = &resolve.interfaces[id];
@@ -447,7 +477,13 @@ fn validate_mod_interface(
                     "{label}: host resource may cross a link only as a provider result<session,E>"
                 ),
             );
-        } else if shape.bad_pipe_payload {
+        } else if shape.bad_pipe_payload
+            && !(workflow
+                && name == "start"
+                && function
+                    .result
+                    .is_some_and(|result| workflow_start_future(resolve, result, 0)))
+        {
             violation(
                 violations,
                 rule,
@@ -692,10 +728,14 @@ pub(crate) fn read(
             "mods" => name.name.parse::<Slug>().is_ok(),
             "wasi" => true,
             "watane" => {
-                name.name == "host"
-                    && version.as_ref().is_some_and(|v| {
-                        v.major == 0 && (v.minor == 1 || v.minor == 2) && v.patch == 0
-                    })
+                (name.name == "workflow"
+                    && version
+                        .as_ref()
+                        .is_some_and(|v| v.major == 0 && v.minor == 1 && v.patch == 0))
+                    || name.name == "host"
+                        && version.as_ref().is_some_and(|v| {
+                            v.major == 0 && (v.minor == 1 || v.minor == 2) && v.patch == 0
+                        })
             }
             _ => false,
         };
@@ -794,6 +834,23 @@ pub(crate) fn read(
                 }
             };
             let (ns, pkg) = (interface.namespace(), interface.package());
+            if text == "watane:workflow/workflow@0.1.0" {
+                validate_mod_interface(
+                    &resolve,
+                    *id,
+                    if import { Rule::Import } else { Rule::Export },
+                    false,
+                    import,
+                    true,
+                    violations,
+                );
+                if import {
+                    world.calls.push(interface);
+                } else {
+                    world.exports.push(interface);
+                }
+                continue;
+            }
             if ns == "mods" {
                 let sync_only = import == (pkg == slug.as_str());
                 // Own imports are outlets; exports of another mod's interface are subscriptions.
@@ -804,6 +861,7 @@ pub(crate) fn read(
                     if import { Rule::Import } else { Rule::Export },
                     sync_only,
                     import && pkg != slug.as_str(),
+                    false,
                     violations,
                 );
                 match (import, pkg == slug.as_str()) {
@@ -1014,7 +1072,10 @@ pub(crate) fn read(
                 // Mod::read's provider check verifies that its world exports it;
                 // the resolved interface identity is checked below.
                 for (function, is_async) in functions {
-                    if !is_async {
+                    if !is_async
+                        && !(call.to_string() == "watane:workflow/workflow@0.1.0"
+                            && function == "status")
+                    {
                         violation(
                             violations,
                             Rule::Import,
@@ -1029,7 +1090,9 @@ pub(crate) fn read(
         }
         for (interface, functions) in &export_functions {
             for (function, is_async) in functions {
-                if !is_async {
+                if !is_async
+                    && !(interface == "watane:workflow/workflow@0.1.0" && function == "status")
+                {
                     violation(
                         violations,
                         Rule::Export,

@@ -149,7 +149,7 @@ prefix = "WATANE_VAULT_"
 release = "<ReleaseRef>"               # the release this mod was made from
 ```
 
-`optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; it deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
+`optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; a workflow Call uses `call watane:workflow/workflow`. It deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
 
 `[env]` is present exactly when `watane:host/env@0.1.0` is imported. Its sole key is `prefix`: `[A-Z][A-Z0-9_]{2,}_`, at most 64 bytes. Refuse every prefix beginning `WATANE_` except `WATANE_VAULT_` itself or a prefix beneath that fixed subtree. Outside it, refuse a prefix that begins a protected exact name, or overlaps a protected family in either direction (host 6.15). `WATANE_DRIVER_`, `CLAUDE_CODE_`, `GITHUB_`, `GH_`, and `CARGO_` are refused; `WATANE_VAULT_` and `HOMEBREW_` are valid. `pkg::env::protected_name(name: &str) -> bool` and `pkg::env::prefix_overlaps_protected(prefix: &str) -> bool` own the shared exact-name and prefix-family registry; host and app call them, and a new host environment consumer updates them. An imported env without this table or a table without the import is rule `mod-toml`. `Mod::env_prefix() -> Option<&str>` exposes the checked value.
 
@@ -307,7 +307,7 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 
 From A3, the `wasm32-wasip3` guest's base WASI imports at `0.3.0` are accepted beside `0.2.x`, with no grant: `wasi:cli/{environment,exit,stderr,stdin,stdout,terminal-input,terminal-output,terminal-stderr,terminal-stdin,terminal-stdout,types}` and `wasi:clocks/{monotonic-clock,system-clock,types}`. This is the decoded import set of the S443 page and provider fixtures. A3 also accepts the `watane:host@0.2.0` interfaces implemented by A3. S448 adds the 0.2.0 Claude, agent-tools and agent-access rows; S449 adds `wasi:http@0.3` under `Http` grants and `accounts`. A6 adds `watane:workflow@0.1.0`.
 
-> A3 keeps the `@0.1.0` rows beside its `@0.2.0` rows. S449 builds the rows of `accounts`, `wasi:http@0.3` and the removals; A6 builds the rows of `watane:workflow`. R removes `@0.1.0` acceptance. Until A6, `watane:workflow` is refused at `Mod::read`.
+> The `watane:host@0.1.0` rows remain beside `@0.2.0`; `accounts`, `wasi:http@0.3` and `watane:workflow@0.1.0` are accepted. R removes `watane:host@0.1.0` acceptance.
 
 In `watane:host@0.2.0`, `session` and `toolset` are resources of `claude-session` and
 `agent-tools` that the host owns; they give no grant, because the host records the owner of each
@@ -681,7 +681,7 @@ pub enum Grant {
 
 - Invariant of `Call` and `Subscribe`: `interface.namespace() == "mods"`
   and `interface.package() == provider.slug`; a `Call` may also have the interface
-  `watane:workflow/workflow@0.1.0` with any provider (4.5; built in A6). `Deserialize` checks it
+  `watane:workflow/workflow@0.1.0` with any provider (4.5). `Deserialize` checks it
   (through a private `RawGrant`, whose `rename_all` is the same).
 - Order: `Storage`, `Http`, `Call`, `Subscribe`, `Manage`, `ClaudeCode`,
   `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`, `FollowedRead`, `Env`; then host or interface text; then publisher, with local
@@ -939,6 +939,7 @@ release = [ 1, slug: tstr, version: tstr, name: tstr, summary: tstr,
             request_scopes: [* [call-key: tstr, scope: tstr]] ]
 grant   = [0] / [1, host: tstr]
         / [2, interface: tstr, publisher: bstr .size 32 / null]
+        / [2, "watane:workflow/workflow@0.1.0", publisher: bstr .size 32, provider-slug: tstr]
         / [3, interface: tstr, publisher: bstr .size 32 / null]
         / [4]                                    ; step 10: Manage
         / [5]                                    ; step 11: ClaudeCode
@@ -954,13 +955,15 @@ grant   = [0] / [1, host: tstr]
 but an array of 12 with first item `1`, 13 with `2`, or 14 with `3`; a value that breaks its type in
 section 3 or 4.2; `offers`, `events` or `grants` not strictly ascending; an
 offer or event whose package is not `mods:<slug>@<version>` of the
-release; a grant whose interface is not `mods:` of another slug; a `null`
+release, except the exact offer `watane:workflow/workflow@0.1.0`; a grant whose interface is not `mods:` of another slug, except a four-item Call grant for exactly `watane:workflow/workflow@0.1.0` with an explicit provider slug; a `null`
 publisher in a grant (`ReleaseError::LocalProvider`); more than 32 offers,
 32 events or 89 grants (1 storage, 16 hosts, 32 calls, 32
 subscriptions, 1 manage, 1 each of `ClaudeCode` and `ClaudeCodeShell`,
 1 `FollowedKeys`, 1 `IdentitySign`, 1 `PickedFolder`, 1 `FollowedRead` and 1 `Env`); bytes that differ from `encode` of the result
 (`ReleaseError::NotCanonical`, which also covers trailing bytes,
 indefinite lengths and long heads). Version 1 has no optional marks. Version 2 requires a nonempty `optional_grants` array of bytewise strictly ascending mark keys, each matching exactly one grant of that release under 4.2; empty marks must use version 1. Readers before version 2 reject it. A mark mismatch between release and package is `Mismatch { field: "optional_grants" }`. Version 3 permits empty optional marks and is required when Env or a scope exists; v3 with neither is `NotCanonical`. Scope pairs must be bytewise strictly ascending and unique, use the unversioned key of a Call grant of this release, satisfy 4.2 size and character rules, and match the package; otherwise decode refuses (or `Mismatch { field: "request_scopes" }` at `check`). Env prefixes obey 4.2 and host 6.15, including protected-prefix overlap refusal. V1 and v2 have no scopes and no Env; their encoding is unchanged.
+
+A workflow Call is `[2, "watane:workflow/workflow@0.1.0", publisher, provider-slug]` in every release version; only that exact interface can use four fields. The provider slug is explicit because the interface package is `watane:workflow`, not the mod slug. Existing three-field grants and their bytes remain unchanged. A workflow export may appear in `offers` as that exact interface.
 
 `Release::new(m, package)`: build the fields from `m` and `package`; refuse
 a local provider (`LocalProvider { slug }`). `new` emits version 3 when Env or scopes exist, else version 1 when marks are empty and version 2 otherwise. It checks the encoded length against `MAX_RELEASE_BYTES` and returns `ReleaseError::TooLarge { size }` rather than emitting a release its decoder would refuse. The current 16 KiB `mod.toml` limit also bounds the mark list, but does not itself prove a 32 KiB release bound.

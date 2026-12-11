@@ -43,6 +43,49 @@ fn ac1_release_golden_pkg_f_20() {
     assert_eq!(RELEASE_KIND, "release");
     assert_eq!(MAX_RELEASE_BYTES, 32768);
 }
+
+#[test]
+fn s450_workflow_offer_and_provider_bound_call_vector() {
+    let interface: InterfaceName = "watane:workflow/workflow@0.1.0".parse().unwrap();
+    let mut r = literal();
+    r.offers = vec![interface.clone()];
+    r.grants = vec![Grant::Call {
+        interface,
+        provider: Provider {
+            slug: "provider0".parse().unwrap(),
+            publisher: Some(PublisherKey::from_bytes([1; 32])),
+        },
+    }];
+    let mut expected = hex(GOLDEN);
+    // Replace the three empty offers/events/grants arrays with a literal CBOR vector.
+    expected.splice(
+        69..72,
+        hex(concat!(
+            "81781e776174616e653a776f726b666c6f772f776f726b666c6f7740302e312e30",
+            "80818402781e776174616e653a776f726b666c6f772f776f726b666c6f7740302e312e30",
+            "5820",
+            "0101010101010101010101010101010101010101010101010101010101010101",
+            "6970726f766964657230"
+        )),
+    );
+    assert_eq!(r.encode(), expected);
+    assert_eq!(Release::decode(&expected).unwrap(), r);
+
+    let grant = expected.windows(2).position(|w| w == [0x84, 0x02]).unwrap();
+    let mut wrong_tag = expected.clone();
+    wrong_tag[grant + 1] = 3; // A four-field Subscribe is never a workflow call.
+    assert!(matches!(
+        Release::decode(&wrong_tag),
+        Err(ReleaseError::Malformed(_))
+    ));
+    let mut missing_provider = expected.clone();
+    missing_provider[grant] = 0x83;
+    missing_provider.drain(grant + 68..grant + 78);
+    assert!(matches!(
+        Release::decode(&missing_provider),
+        Err(ReleaseError::Malformed(_))
+    ));
+}
 #[test]
 fn s404_v2_optional_grant_vector() {
     let mut r = literal();

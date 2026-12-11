@@ -112,7 +112,11 @@ impl TryFrom<RawGrant> for Grant {
             interface,
             provider,
         } = &grant
-            && (interface.namespace() != "mods" || interface.package() != provider.slug.as_str())
+            && !((interface.namespace() == "mods" && interface.package() == provider.slug.as_str())
+                || matches!(
+                    (&grant, interface.to_string().as_str()),
+                    (Self::Call { .. }, "watane:workflow/workflow@0.1.0")
+                ))
         {
             return Err("grant interface must be mods:<provider slug>/interface@version");
         }
@@ -149,7 +153,8 @@ impl Grant {
     pub fn optional_mark(&self) -> String {
         match self {
             Self::Call { interface, .. } => format!(
-                "call mods:{}/{}",
+                "call {}:{}/{}",
+                interface.namespace(),
                 interface.package(),
                 interface.interface()
             ),
