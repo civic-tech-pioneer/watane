@@ -787,8 +787,9 @@ impl Job {
         self.sessions.remove(&id);
         if let Some(bridge) = &self.session.bridge {
             bridge.finish(outcome.clone());
+        } else {
+            self.hub.finish(&id, outcome);
         }
-        self.hub.finish(&id, outcome);
     }
 
     fn failed(message: impl std::fmt::Display) -> Value {

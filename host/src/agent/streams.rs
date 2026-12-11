@@ -267,7 +267,6 @@ impl TestClock {
 struct Inner {
     streams: HashMap<String, Stream>,
     /// A bridge takes this outcome after its final queued item.
-    ended_v2: HashMap<String, Value>,
     open: HashMap<String, usize>,
     origin_bytes: HashMap<String, usize>,
     host_bytes: usize,
@@ -426,6 +425,10 @@ impl Hub {
             .conns
             .get(id)
             .is_some_and(|c| &c.local == local && !c.ended)
+    }
+    #[cfg(feature = "test-streams")]
+    pub(crate) fn connection_count(&self) -> usize {
+        self.lock().conns.len()
     }
     /// The push check of a call: counts what the chain has queued already (`queued`: items and
     /// bytes of this stream in the chain, `origin_pending`, `host_pending`: bytes in the chain).
@@ -905,69 +908,6 @@ impl Hub {
         );
         inner.on_end.insert(id, on_end);
     }
-    /// Opens a host source for a 0.2.0 component stream without the legacy sink.
-    pub fn open_host_v2(
-        &self,
-        id: String,
-        consumer: ModRef,
-        origin: (String, Option<u64>),
-        on_end: Box<dyn FnOnce() + Send>,
-    ) {
-        let mut inner = self.lock();
-        inner.create(
-            id.clone(),
-            Consumer::V2(consumer),
-            (Producer::Host, origin, None),
-            false,
-        );
-        inner.on_end.insert(id, on_end);
-    }
-    /// Takes exactly one item. The old stream budget remains charged until this
-    /// read, so a paused component reader backpressures the Claude process.
-    #[cfg(test)]
-    pub fn next_v2(&self, id: &str) -> Option<Result<Vec<u8>, Value>> {
-        let mut inner = self.lock();
-        loop {
-            if let Some(s) = inner.streams.get(id) {
-                if !matches!(s.consumer, Consumer::V2(_)) {
-                    return None;
-                }
-                if let Some(item) = s.queue.front() {
-                    let body = item.body.clone();
-                    inner.pop(id, 1);
-                    drop(inner);
-                    self.cv.notify_all();
-                    return Some(Ok(body));
-                }
-            } else {
-                return inner.ended_v2.remove(id).map(Err);
-            }
-            inner = self.cv.wait(inner).expect("stream bridge lock poisoned");
-        }
-    }
-    /// Move the consumer of a host-owned 0.2.0 session to one linked mod.
-    pub(crate) fn hand_off_v2(&self, id: &str, to: ModRef) -> bool {
-        let mut inner = self.lock();
-        let Some(stream) = inner.streams.get_mut(id) else {
-            return false;
-        };
-        let Consumer::V2(_) = &stream.consumer else {
-            return false;
-        };
-        if stream.handed_off {
-            return false;
-        }
-        let old = stream.consumer.key();
-        stream.consumer = Consumer::V2(to.clone());
-        stream.handed_off = true;
-        stream.handoffs += 1;
-        if let Some(old) = old {
-            inner.dec_open(&old);
-        }
-        *inner.open.entry(to.identity.clone()).or_default() += 1;
-        self.cv.notify_all();
-        true
-    }
     /// The hub's clock: real, or the one a test moves (19.9).
     pub(crate) fn now(&self) -> Instant {
         self.lock().clock.now()
@@ -1133,20 +1073,10 @@ impl Hub {
     /// also after a deferral, and then gets `ended` (19.2, Deferred batch).
     pub fn finish(&self, id: &str, outcome: Value) {
         let mut inner = self.lock();
-        if let Some(stream) = inner.streams.get(id) {
-            // A gone v2 consumer has no reader left to drain queued items or
-            // collect ended_v2. Closing it at once also drops that terminal
-            // marker; its component future observes Gone on sender drop.
-            let unread_v2 =
-                matches!(stream.consumer, Consumer::V2(_)) && outcome == serde_json::json!("gone");
-            if stream.closing.is_none() {
-                inner.end(id, outcome, !unread_v2);
-            } else if unread_v2 {
-                inner.remove(id);
-            }
-            if unread_v2 {
-                inner.ended_v2.remove(id);
-            }
+        if let Some(stream) = inner.streams.get(id)
+            && stream.closing.is_none()
+        {
+            inner.end(id, outcome, true);
         }
         drop(inner);
         self.cv.notify_all();
@@ -1639,9 +1569,7 @@ impl Inner {
                 }
                 self.wake(&conn);
             }
-            Consumer::V2(_) => {
-                self.ended_v2.insert(id.to_owned(), outcome);
-            }
+            Consumer::V2(_) => {}
             Consumer::Held { .. } => {}
         }
         self.scan_ready();
@@ -1681,52 +1609,6 @@ impl std::fmt::Debug for ConnGuard {
 mod tests {
     // HOST-F-68 (part): a component reader gets queued bytes before a normal
     // end, while a withdrawal drops queued bytes and reports gone.
-    #[test]
-    fn s448_v2_reader_drains_and_withdrawal_fences_items() {
-        let hub = Hub::new();
-        let owner = modref("relay");
-        let id = random_id();
-        hub.open_host_v2(
-            id.clone(),
-            owner.clone(),
-            (owner.identity.clone(), None),
-            Box::new(|| {}),
-        );
-        hub.host_push(&id, b"one").unwrap();
-        hub.finish(&id, json!("closed"));
-        assert_eq!(hub.next_v2(&id), Some(Ok(b"one".to_vec())));
-        assert_eq!(hub.next_v2(&id), Some(Err(json!("closed"))));
-
-        let withdrawn = random_id();
-        hub.open_host_v2(
-            withdrawn.clone(),
-            owner.clone(),
-            (owner.identity.clone(), None),
-            Box::new(|| {}),
-        );
-        hub.host_push(&withdrawn, b"secret").unwrap();
-        hub.end_mod(&owner.identity);
-        assert_eq!(hub.next_v2(&withdrawn), Some(Err(json!("gone"))));
-    }
-
-    #[test]
-    fn s448_r1_gone_v2_reader_leaves_no_terminal_marker() {
-        let hub = Hub::new();
-        let owner = modref("relay");
-        let id = random_id();
-        hub.open_host_v2(
-            id.clone(),
-            owner.clone(),
-            (owner.identity.clone(), None),
-            Box::new(|| {}),
-        );
-        hub.host_push(&id, b"unread").unwrap();
-        hub.finish(&id, json!("gone"));
-        let inner = hub.lock();
-        assert!(!inner.streams.contains_key(&id));
-        assert!(!inner.ended_v2.contains_key(&id));
-    }
-
     use super::*;
     use crate::{Limits, Mode};
 

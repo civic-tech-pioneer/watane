@@ -38,6 +38,7 @@ fn checked_destination(uri: &Uri, grants: &[String]) -> Result<(), Error> {
     };
     let grant = url
         .port()
+        .filter(|port| *port != 443)
         .map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
     if name.is_empty() || !grants.contains(&grant) {
         return Err(Error::HttpRequestDenied);
@@ -181,6 +182,10 @@ impl WasiHttpHooks for HttpHooks {
             if harness {
                 let fake = fake.ok_or(Error::HttpRequestDenied)?;
                 let response = fake_response(&fake)?;
+                if response.status().is_redirection() {
+                    return Err(Error::HttpRequestDenied);
+                }
+                let response = response.map(|body| BoundedBody::new(body, true).boxed_unsync());
                 return Ok((
                     response,
                     Box::new(async { Ok(()) })
@@ -447,8 +452,8 @@ mod tests {
             .unwrap()
             .into_data()
             .unwrap();
-        assert_eq!(&first[..], b"ab");
-        assert_eq!(&second[..], b"cd");
+        assert_eq!(&*first, b"ab");
+        assert_eq!(&*second, b"cd");
         assert!(matches!(
             body.as_mut().frame().await,
             Some(Err(Error::ConnectionTerminated))
@@ -460,6 +465,7 @@ mod tests {
         let grants = vec!["a.example".to_owned(), "b.example:8443".to_owned()];
         for uri in [
             "https://a.example/x",
+            "https://a.example:443/x",
             "https://A.Example./x",
             "https://b.example:8443/",
         ] {

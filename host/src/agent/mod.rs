@@ -358,19 +358,34 @@ impl Invocation {
             _ => None,
         });
         if view.is_none() {
-            let info = if closing {
-                self.chain.host.hub.info_closing(id)?
+            if let Some(bridge) = self.chain.host.v2_sessions.by_id(id) {
+                view = Some(View {
+                    consumer: Consumer::V2(
+                        bridge.owner.lock().expect("session owner lock").clone(),
+                    ),
+                    producer: Producer::Host,
+                    origin: bridge.origin.clone(),
+                    handed_off: bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
+                    handoffs: u32::from(
+                        bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
+                    ),
+                    in_chain: false,
+                });
             } else {
-                self.chain.host.hub.info(id)?
-            };
-            view = Some(View {
-                consumer: info.consumer,
-                producer: info.producer,
-                origin: info.origin,
-                handed_off: info.handed_off,
-                handoffs: info.handoffs,
-                in_chain: false,
-            });
+                let info = if closing {
+                    self.chain.host.hub.info_closing(id)?
+                } else {
+                    self.chain.host.hub.info(id)?
+                };
+                view = Some(View {
+                    consumer: info.consumer,
+                    producer: info.producer,
+                    origin: info.origin,
+                    handed_off: info.handed_off,
+                    handoffs: info.handoffs,
+                    in_chain: false,
+                });
+            }
         }
         let mut view = view?;
         for e in log {

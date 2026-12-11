@@ -71,8 +71,8 @@ impl Chain {
         for effect in removed {
             match effect {
                 Immediate::Session { rep, id } => {
+                    self.host.stop_v2_session(&id, serde_json::json!("gone"));
                     self.host.v2_sessions.remove(rep);
-                    self.host.hub.finish(&id, serde_json::json!("gone"));
                 }
                 Immediate::Toolset { rep, id } => {
                     self.host.v2_toolsets.remove(rep);
@@ -90,53 +90,6 @@ pub(crate) struct LogGuard<'a> {
     entries: MutexGuard<'a, Vec<Effect>>,
 }
 impl LogGuard<'_> {
-    pub(crate) fn take_start_now(&mut self, id: &str, claude: bool) -> Option<Effect> {
-        let at = self.entries.iter().rposition(|effect| match effect {
-            Effect::ClaudeStart {
-                id: started,
-                v2: true,
-                ..
-            } if claude => started == id,
-            Effect::AgentOpen { id: opened, .. } if !claude => opened == id,
-            _ => false,
-        })?;
-        let effect = self.entries.remove(at);
-        self.chain.log_bytes.store(
-            self.entries
-                .iter()
-                .map(|e| format!("{e:?}").len().max(std::mem::size_of::<Effect>()))
-                .sum(),
-            Ordering::Relaxed,
-        );
-        Some(effect)
-    }
-    pub(crate) fn take_access_now(&mut self, id: &str) -> Option<Effect> {
-        let at = self.entries.iter().rposition(|effect| {
-            matches!(effect, Effect::AccessStart { id: opened, v2: true, .. } if opened == id)
-        })?;
-        Some(self.entries.remove(at))
-    }
-    pub(crate) fn take_write_now(&mut self, id: &str) -> Option<Effect> {
-        let at = self.entries.iter().rposition(
-            |effect| matches!(effect, Effect::ClaudeWrite { id: written, .. } if written == id),
-        )?;
-        Some(self.entries.remove(at))
-    }
-    pub(crate) fn bind_v2_session(
-        &mut self,
-        id: &str,
-        bridge: Arc<crate::agent::v2::SessionBridge>,
-    ) -> bool {
-        let found = self.entries.iter_mut().rev().find(|effect| {
-            matches!(effect, Effect::ClaudeStart { id: started, v2: true, .. } if started == id)
-        });
-        if let Some(Effect::ClaudeStart { bridge: slot, .. }) = found {
-            *slot = Some(bridge);
-            true
-        } else {
-            false
-        }
-    }
     pub(crate) fn push(&mut self, effect: Effect) {
         // Debug form includes the owned strings, payloads and shared launch/request data.
         // Charge at least the inline enum size as well as that representation.
@@ -562,12 +515,12 @@ impl Host {
                         let Some(chunk) = chunk else { break; };
                         let Some(host) = weak.upgrade() else { break; };
                         let message = serde_json::json!({"type":"stream","stream":handle_id,"seq":seq,"value":chunk}).to_string();
-                        if !host.hub.push_async_message(&connection, message) { cancel.stop(); break; }
+                        if !host.push_page_message(&connection, message).await { cancel.stop(); break; }
                         seq += 1;
                     }
                     if let Some(host) = weak.upgrade() {
                         let message = serde_json::json!({"type":"stream-end","stream":handle_id}).to_string();
-                        host.hub.push_async_message(&connection, message);
+                        host.push_page_message(&connection, message).await;
                         host.finish_page_handle(&connection, &handle_id);
                     }
                 });
@@ -600,7 +553,7 @@ impl Host {
                     if let Some(host) = weak.upgrade() {
                         if let Some(value) = value {
                             let message = serde_json::json!({"type":"future","future":handle_id,"value":value}).to_string();
-                            host.hub.push_async_message(&connection, message);
+                            host.push_page_message(&connection, message).await;
                         }
                         host.finish_page_handle(&connection, &handle_id);
                     }
@@ -878,8 +831,9 @@ fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInt
             .find(|m| m.identity == origin)
             .and_then(|m| snapshot.install_of(&m.local))
     });
-    let connection = connection
-        .filter(|c| matches!(who, Who::Caller(Caller::Page)) && host.hub.conn_live(c, &local));
+    let connection = connection.filter(|c| {
+        matches!(who, Who::Caller(Caller::Page)) && host.page_connection_live(c, &local)
+    });
     let link =
         !subscription && !internal && matches!(who, Who::Caller(Caller::Mod(_) | Caller::Page));
     let chain = Arc::new(Chain {

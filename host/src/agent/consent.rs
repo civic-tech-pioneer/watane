@@ -257,7 +257,13 @@ pub(crate) fn withdrawn(host: &Host, consent: &Consent, origin: &str) {
         | Consent::ProfileChange { .. } => (),
         Consent::Workspace { via, folder } => {
             let ids = host.sessions.depending(origin, via, folder);
-            host.hub.end_gone(&ids);
+            for id in ids {
+                if host.v2_sessions.by_id(&id).is_some() {
+                    host.stop_v2_session(&id, serde_json::json!("gone"));
+                } else {
+                    host.hub.end_gone(&[id]);
+                }
+            }
         }
         Consent::Toolset { toolset, .. } => host.close_handles_of_toolset(origin, toolset),
         Consent::Account { via, .. } => {

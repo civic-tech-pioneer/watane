@@ -1014,9 +1014,11 @@ pub(super) fn linker(
                                                     .identity
                                                     != identity
                                             {
+                                                host.stop_v2_session(
+                                                    &bridge.id,
+                                                    serde_json::json!("gone"),
+                                                );
                                                 host.v2_sessions.remove(rep);
-                                                host.hub
-                                                    .finish(&bridge.id, serde_json::json!("gone"));
                                                 return Err(CallError::new(
                                                     crate::CallCode::NotGranted,
                                                     "session cannot be handed off",
@@ -1027,16 +1029,6 @@ pub(super) fn linker(
                                                 local: consumer_local.clone(),
                                                 identity: consumer_identity.clone(),
                                             };
-                                            if !host.hub.hand_off_v2(&bridge.id, target.clone()) {
-                                                host.v2_sessions.remove(rep);
-                                                host.hub
-                                                    .finish(&bridge.id, serde_json::json!("gone"));
-                                                return Err(CallError::new(
-                                                    crate::CallCode::NotGranted,
-                                                    "session source cannot be handed off",
-                                                )
-                                                .into());
-                                            }
                                             *bridge.owner.lock().expect("session owner lock") =
                                                 target;
                                             accessor.with(|mut store| -> wasmtime::Result<_> {
@@ -1514,8 +1506,9 @@ fn link_agent_v2(
                 ResourceType::host::<SessionMarker>(),
                 |ctx, rep| {
                     let host = Arc::clone(&ctx.data().frame().invocation.chain.host);
-                    if let Some(bridge) = host.v2_sessions.remove(rep) {
-                        host.hub.finish(&bridge.id, serde_json::json!("gone"));
+                    if let Some(bridge) = host.v2_sessions.get(rep) {
+                        host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
+                        host.v2_sessions.remove(rep);
                     }
                     Ok(())
                 },
@@ -1600,12 +1593,17 @@ fn link_agent_v2(
                             } else {
                                 crate::agent::claude::launch::Kind::Code
                             };
-                            let answer = crate::agent::claude::start_v2(&inv, kind, values)?;
-                            let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str)
-                            else {
-                                return write_json_result(&ty, results, &answer);
-                            };
-                            let id = id.to_owned();
+                            let (id, launch, shell) =
+                                match crate::agent::claude::start_v2(&inv, kind, values)? {
+                                    crate::agent::claude::PreparedStart::Refused(answer) => {
+                                        return write_json_result(&ty, results, &answer);
+                                    }
+                                    crate::agent::claude::PreparedStart::Ready {
+                                        id,
+                                        launch,
+                                        shell,
+                                    } => (id, launch, shell),
+                                };
                             let rep = inv.chain.host.v2_sessions.next();
                             let (bridge, progress_rx, session_rx) = v2::SessionBridge::new(
                                 rep,
@@ -1613,12 +1611,9 @@ fn link_agent_v2(
                                 inv.me(),
                                 inv.origin.clone(),
                             );
-                            crate::agent::claude::bind_v2(&inv, &id, bridge)?;
-                            let effect =
-                                inv.chain.log_guard().take_start_now(&id, true).ok_or_else(
-                                    || CallError::internal("the 0.2.0 Claude start was lost"),
-                                )?;
-                            inv.chain.host.apply_effects(vec![effect]);
+                            inv.chain
+                                .host
+                                .apply_claude_v2(&inv, id.clone(), launch, shell, bridge);
                             inv.chain.immediate(super::call::Immediate::Session {
                                 rep,
                                 id: id.clone(),
@@ -1698,12 +1693,6 @@ fn link_agent_v2(
                                         let answer = crate::agent::claude::session_call(
                                             &inv, method, &args,
                                         )?;
-                                        if answer.get("ok").is_some()
-                                            && let Some(effect) =
-                                                inv.chain.log_guard().take_write_now(&bridge.id)
-                                        {
-                                            inv.chain.host.apply_effects(vec![effect]);
-                                        }
                                         let answer = if answer.get("err")
                                             == Some(&serde_json::json!("unknown-stream"))
                                         {
@@ -1782,7 +1771,7 @@ fn link_agent_v2(
                                 )
                                 .into());
                             }
-                            let answer = crate::agent::tools::call(&inv, "open", values)?;
+                            let answer = crate::agent::tools::open_v2(&inv, values)?;
                             let Some(id) = answer.get("ok").and_then(serde_json::Value::as_str)
                             else {
                                 return write_json_result(&ty, results, &answer);
@@ -1793,14 +1782,6 @@ fn link_agent_v2(
                                 inv.me(),
                                 inv.origin.clone(),
                             );
-                            let effect = inv
-                                .chain
-                                .log_guard()
-                                .take_start_now(&id, false)
-                                .ok_or_else(|| {
-                                    CallError::internal("the 0.2.0 toolset open was lost")
-                                })?;
-                            inv.chain.host.apply_effects(vec![effect]);
                             inv.chain.immediate(super::call::Immediate::Toolset {
                                 rep: bridge.rep,
                                 id: id.clone(),
@@ -2039,14 +2020,6 @@ fn link_agent_v2(
                                     };
                                     let id = id.to_owned();
                                     let host = Arc::clone(&inv.chain.host);
-                                    let effect =
-                                        inv.chain.log_guard().take_access_now(&id).ok_or_else(
-                                            || CallError::internal("the 0.2.0 access ask was lost"),
-                                        )?;
-                                    host.apply_effects(vec![effect]);
-                                    inv.chain.immediate(super::call::Immediate::Access {
-                                        id: id.clone(),
-                                    });
                                     let rx = host.take_access_v2(&id).ok_or_else(||
                                         CallError::internal("the 0.2.0 access stream was lost"))?;
                                     let stream = StreamReader::new(

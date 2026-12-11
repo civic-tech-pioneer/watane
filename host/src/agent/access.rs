@@ -153,6 +153,42 @@ pub(crate) fn ask(inv: &Invocation, who: &Who, args: &[Val], v2: bool) -> Result
         }
         _ => return Err(bad()),
     };
+    if v2 {
+        let host = &inv.chain.host;
+        let open = host
+            .access
+            .lock()
+            .expect("access lock")
+            .values()
+            .filter(|value| value.owner == inv.identity)
+            .count();
+        if open >= 4 {
+            return Ok(json!({"err":"too-many"}));
+        }
+        let id = super::streams::random_id();
+        let owner = ModRef {
+            local: inv.local.clone(),
+            identity: inv.identity.clone(),
+        };
+        let owner_gen = inv.chain.snapshot.install_of(&inv.local);
+        let valid = {
+            let catalog = host.catalog.lock().expect("catalog lock");
+            super::live_mod(&catalog, Some(&owner.local), &owner.identity, owner_gen)
+                && host.page_connection_live(&connection, &owner.local)
+        };
+        host.access_start(
+            id.clone(),
+            owner,
+            owner_gen,
+            connection,
+            question,
+            true,
+            valid,
+        );
+        inv.chain
+            .immediate(crate::runtime::call::Immediate::Access { id: id.clone() });
+        return Ok(json!({"ok":id}));
+    }
     let gate = inv.gate();
     let mut pending = 0;
     gate.each(&mut |e: &Effect| {
@@ -213,6 +249,27 @@ impl Question {
     }
 }
 impl Host {
+    pub(crate) fn page_connection_live(&self, id: &str, local: &crate::LocalName) -> bool {
+        self.page_connections
+            .lock()
+            .expect("page connections lock")
+            .get(id)
+            .is_some_and(|connection| &connection.local == local)
+            || self.hub.conn_live(id, local)
+    }
+    pub(crate) async fn push_page_message(&self, id: &str, message: String) -> bool {
+        let sender = self
+            .page_connections
+            .lock()
+            .expect("page connections lock")
+            .get(id)
+            .map(|connection| connection.sender.clone());
+        if let Some(sender) = sender {
+            sender.send(message).await.is_ok()
+        } else {
+            self.hub.push_async_message(id, message)
+        }
+    }
     #[expect(
         clippy::too_many_arguments,
         reason = "the access lease records its source and lifecycle context"
@@ -238,21 +295,12 @@ impl Host {
                 host.access.lock().expect("access lock").remove(&ended);
             }
         });
-        if v2 {
-            self.hub.open_host_v2(
-                id.clone(),
-                owner.clone(),
-                (owner.identity.clone(), owner_gen),
-                on_end,
-            );
-        } else {
-            self.hub.open_host(
-                id.clone(),
-                owner.clone(),
-                (owner.identity.clone(), owner_gen),
-                on_end,
-            );
-        }
+        self.hub.open_host(
+            id.clone(),
+            owner.clone(),
+            (owner.identity.clone(), owner_gen),
+            on_end,
+        );
         if !valid || !self.client_current(&question) {
             self.hub
                 .finish(&id, json!({"consent-refused":question.refusal()}));
@@ -489,14 +537,14 @@ impl Host {
                         || {
                             *direct.stop.borrow()
                                 || !host.client_current(&question)
-                                || !host.hub.conn_live(&connection, &owner.local)
+                                || !host.page_connection_live(&connection, &owner.local)
                         },
                         request,
                     )
                 });
             if *direct.stop.borrow()
                 || !host.client_current(&question)
-                || !host.hub.conn_live(&connection, &owner.local)
+                || !host.page_connection_live(&connection, &owner.local)
             {
                 direct.emit(br#"{"type":"consent-refused"}"#.to_vec());
                 direct.close();
@@ -512,7 +560,7 @@ impl Host {
                 if matches!(question, Question::Manage) {
                     let deadline = std::time::Instant::now() + Duration::from_secs(30 * 60);
                     while !*direct.stop.borrow()
-                        && host.hub.conn_live(&connection, &owner.local)
+                        && host.page_connection_live(&connection, &owner.local)
                         && host.client_current(&question)
                         && std::time::Instant::now() < deadline
                     {

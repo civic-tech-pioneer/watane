@@ -84,6 +84,12 @@ impl Mode {
 }
 
 #[derive(Debug)]
+pub(crate) struct PageConnection {
+    local: LocalName,
+    sender: tokio::sync::mpsc::Sender<String>,
+}
+
+#[derive(Debug)]
 pub struct Host {
     catalog: Mutex<catalog::Catalog>,
     serving: AtomicBool,
@@ -103,6 +109,7 @@ pub struct Host {
     /// Calls launched by a page channel before they return a page handle. Closing the channel
     /// signals these tasks as well as the handles they may later return (6.6 step 7).
     page_calls: Mutex<std::collections::HashMap<String, Vec<Arc<CallInterrupt>>>>,
+    page_connections: Mutex<std::collections::HashMap<String, PageConnection>>,
     /// Active byte pipes keyed by the consumer's Call link for withdrawal fences.
     async_pipes: Mutex<
         Vec<(
@@ -290,6 +297,10 @@ impl Drop for ResetCallInterrupt<'_> {
 }
 
 impl Host {
+    #[cfg(feature = "test-streams")]
+    pub fn test_legacy_page_connection_count(&self) -> usize {
+        self.hub.connection_count()
+    }
     pub fn env_names(&self, prefix: &str) -> Vec<String> {
         let names: Vec<String> = if self.is_preview() {
             self.env_fixture
@@ -427,6 +438,7 @@ impl Host {
             hub: agent::streams::Hub::new(),
             page_handles: Mutex::new(std::collections::HashMap::new()),
             page_calls: Mutex::new(std::collections::HashMap::new()),
+            page_connections: Mutex::new(std::collections::HashMap::new()),
             async_pipes: Mutex::new(Vec::new()),
             inbound: Arc::default(),
             access: Mutex::new(std::collections::HashMap::new()),

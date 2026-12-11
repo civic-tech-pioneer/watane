@@ -496,6 +496,7 @@ async fn s448_agent_access_stream_holds_and_releases_manage_lease() {
     w.host()
         .set_fake_agent_access("profile-manager", watane_host::ConsentAnswer::Granted);
     let mut page = Channel::open(&w).await;
+    assert_eq!(w.host().test_legacy_page_connection_count(), 0);
     page.send_call("api.ask-manage", Value::Null).await;
     // The stream's first items may reach the channel before the call reply.
     // Keep them while learning its handle rather than discarding them in call().

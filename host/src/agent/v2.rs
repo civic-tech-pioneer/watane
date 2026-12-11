@@ -3,10 +3,10 @@
 use super::ModRef;
 use crate::Host;
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll};
 use wasmtime::StoreContextMut;
 use wasmtime::component::{Destination, FutureProducer, Resource, StreamProducer, StreamResult};
@@ -370,6 +370,22 @@ impl Sessions {
     pub(crate) fn remove(&self, rep: u32) -> Option<Arc<SessionBridge>> {
         self.live.lock().expect("v2 sessions lock").remove(&rep)
     }
+    pub(crate) fn by_id(&self, id: &str) -> Option<Arc<SessionBridge>> {
+        self.live
+            .lock()
+            .expect("v2 sessions lock")
+            .values()
+            .find(|bridge| bridge.id == id)
+            .cloned()
+    }
+    pub(crate) fn open_count(&self, owner: &str) -> usize {
+        self.live
+            .lock()
+            .expect("v2 sessions lock")
+            .values()
+            .filter(|bridge| bridge.owner.lock().expect("session owner lock").identity == owner)
+            .count()
+    }
     pub(crate) fn owned_by(&self, identity: &str) -> Vec<u32> {
         self.live
             .lock()
@@ -397,9 +413,15 @@ pub(crate) struct SessionBridge {
     events_rx: Mutex<Option<tokio::sync::mpsc::Receiver<Vec<u8>>>>,
     ended: Mutex<Option<tokio::sync::oneshot::Sender<Result<(), End>>>>,
     ended_rx: Mutex<Option<tokio::sync::oneshot::Receiver<Result<(), End>>>>,
-    direct_tx: std::sync::mpsc::SyncSender<Vec<u8>>,
-    direct_rx: Mutex<Option<std::sync::mpsc::Receiver<Vec<u8>>>>,
-    outcome: Mutex<Option<Value>>,
+    direct: Mutex<DirectQueue>,
+    ready: Condvar,
+}
+#[derive(Debug, Default)]
+struct DirectQueue {
+    items: VecDeque<(Vec<u8>, bool)>,
+    normal_bytes: usize,
+    total_bytes: usize,
+    outcome: Option<Value>,
 }
 impl SessionBridge {
     pub(crate) fn new(
@@ -416,7 +438,6 @@ impl SessionBridge {
         let (session, session_rx) = tokio::sync::oneshot::channel();
         let (events, events_rx) = tokio::sync::mpsc::channel(1);
         let (ended, ended_rx) = tokio::sync::oneshot::channel();
-        let (direct_tx, direct_rx) = std::sync::mpsc::sync_channel(1);
         (
             Arc::new(Self {
                 rep,
@@ -431,33 +452,68 @@ impl SessionBridge {
                 events_rx: Mutex::new(Some(events_rx)),
                 ended: Mutex::new(Some(ended)),
                 ended_rx: Mutex::new(Some(ended_rx)),
-                direct_tx,
-                direct_rx: Mutex::new(Some(direct_rx)),
-                outcome: Mutex::new(None),
+                direct: Mutex::new(DirectQueue::default()),
+                ready: Condvar::new(),
             }),
             progress_rx,
             session_rx,
         )
     }
     pub(crate) fn push(&self, bytes: &[u8]) -> Result<(), super::streams::StreamError> {
+        self.push_kind(bytes, false)
+    }
+    pub(crate) fn push_close(&self, bytes: &[u8]) -> Result<(), super::streams::StreamError> {
+        self.push_kind(bytes, true)
+    }
+    fn push_kind(&self, bytes: &[u8], close: bool) -> Result<(), super::streams::StreamError> {
         use super::streams::{MAX_ITEM, StreamError};
         if bytes.len() > MAX_ITEM {
             return Err(StreamError::TooLarge);
         }
-        if self.outcome.lock().expect("v2 outcome lock").is_some() {
+        let mut direct = self.direct.lock().expect("v2 direct lock");
+        if direct.outcome.is_some() {
             return Err(StreamError::UnknownStream);
         }
-        match self.direct_tx.try_send(bytes.to_vec()) {
-            Ok(()) => Ok(()),
-            Err(std::sync::mpsc::TrySendError::Full(_)) => Err(StreamError::Full),
-            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => Err(StreamError::UnknownStream),
+        // Two ordinary in-flight items bound backpressure. Sixty-four small
+        // ask closes have reserved room even if the reader pauses at that point.
+        if (!close
+            && (direct.items.iter().filter(|(_, c)| !c).count() >= 2
+                || direct.normal_bytes + bytes.len() > MAX_ITEM))
+            || direct.total_bytes + bytes.len() > MAX_ITEM + (64 * 4096)
+        {
+            return Err(StreamError::Full);
         }
+        direct.items.push_back((bytes.to_vec(), close));
+        direct.total_bytes += bytes.len();
+        if !close {
+            direct.normal_bytes += bytes.len();
+        }
+        self.ready.notify_one();
+        Ok(())
     }
     pub(crate) fn finish(&self, value: Value) {
-        self.outcome
+        self.direct
             .lock()
-            .expect("v2 outcome lock")
+            .expect("v2 direct lock")
+            .outcome
             .get_or_insert(value);
+        self.ready.notify_all();
+    }
+    fn next_direct(&self) -> Result<Vec<u8>, Value> {
+        let mut direct = self.direct.lock().expect("v2 direct lock");
+        loop {
+            if let Some((bytes, close)) = direct.items.pop_front() {
+                direct.total_bytes -= bytes.len();
+                if !close {
+                    direct.normal_bytes -= bytes.len();
+                }
+                return Ok(bytes);
+            }
+            if let Some(outcome) = &direct.outcome {
+                return Err(outcome.clone());
+            }
+            direct = self.ready.wait(direct).expect("v2 direct wait lock");
+        }
     }
     #[expect(
         clippy::type_complexity,
@@ -487,34 +543,13 @@ impl SessionBridge {
     /// Bounded direct delivery; the legacy hub carries no 0.2.0 event items.
     pub(crate) fn drive(self: Arc<Self>, host: Arc<Host>) {
         let id = self.id.clone();
-        let Some(rx) = self.direct_rx.lock().expect("v2 direct receiver").take() else {
-            return;
-        };
         let _ = std::thread::Builder::new()
             .name("watane-session-v2".into())
             .spawn(move || {
                 let mut ready = false;
                 let mut reported = HashSet::new();
                 loop {
-                    let next = match rx.recv_timeout(std::time::Duration::from_millis(10)) {
-                        Ok(bytes) => Ok(bytes),
-                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-                            let outcome = self.outcome.lock().expect("v2 outcome lock").clone();
-                            if let Some(outcome) = outcome {
-                                Err(outcome)
-                            } else if host.hub.info(&id).is_none() {
-                                Err(serde_json::json!("gone"))
-                            } else {
-                                continue;
-                            }
-                        }
-                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(self
-                            .outcome
-                            .lock()
-                            .expect("v2 outcome lock")
-                            .clone()
-                            .unwrap_or_else(|| serde_json::json!("gone"))),
-                    };
+                    let next = self.next_direct();
                     match next {
                         Ok(bytes) => {
                             let pending =
@@ -537,7 +572,7 @@ impl SessionBridge {
                             }
                             let sender = self.events.lock().expect("v2 events lock").clone();
                             if sender.is_none_or(|sender| sender.blocking_send(bytes).is_err()) {
-                                host.hub.finish(&id, serde_json::json!("gone"));
+                                host.stop_v2_session(&id, serde_json::json!("gone"));
                                 break;
                             }
                         }
@@ -609,8 +644,9 @@ impl Drop for ProgressStream {
     fn drop(&mut self) {
         if !self.rx.is_closed() {
             if let Some(rep) = self.session_rep {
+                self.host
+                    .stop_v2_session(&self.id, serde_json::json!("gone"));
                 self.host.v2_sessions.remove(rep);
-                self.host.hub.finish(&self.id, serde_json::json!("gone"));
             } else {
                 self.host.close_handle(&self.id);
             }
@@ -685,9 +721,11 @@ pub(crate) struct SessionFuture {
 impl Drop for SessionFuture {
     fn drop(&mut self) {
         if !self.delivered
-            && let Some(bridge) = self.host.v2_sessions.remove(self.rep)
+            && let Some(bridge) = self.host.v2_sessions.get(self.rep)
         {
-            self.host.hub.finish(&bridge.id, serde_json::json!("gone"));
+            self.host
+                .stop_v2_session(&bridge.id, serde_json::json!("gone"));
+            self.host.v2_sessions.remove(self.rep);
         }
     }
 }
@@ -738,6 +776,21 @@ impl FutureProducer<crate::runtime::Ctx> for EndFuture {
 mod tests {
     use super::*;
     use crate::LocalName;
+
+    #[test]
+    fn direct_claude_events_keep_order_and_end_without_hub() {
+        let owner = ModRef {
+            local: LocalName::parse("owner").unwrap(),
+            identity: "owner-id".into(),
+        };
+        let (bridge, _, _) = SessionBridge::new(1, "id".into(), owner, "origin".into());
+        bridge.push(b"event").unwrap();
+        bridge.push_close(b"ask-resolved").unwrap();
+        bridge.finish(serde_json::json!("closed"));
+        assert_eq!(bridge.next_direct(), Ok(b"event".to_vec()));
+        assert_eq!(bridge.next_direct(), Ok(b"ask-resolved".to_vec()));
+        assert_eq!(bridge.next_direct(), Err(serde_json::json!("closed")));
+    }
 
     #[test]
     fn foreign_mod_and_origin_cannot_use_a_session_rep() {

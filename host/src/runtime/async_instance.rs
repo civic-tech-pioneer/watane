@@ -668,7 +668,7 @@ fn drive(
         if let Some(host) = host.upgrade() {
             for rep in host.v2_sessions.owned_by(&identity) {
                 if let Some(bridge) = host.v2_sessions.remove(rep) {
-                    host.hub.finish(&bridge.id, serde_json::json!("gone"));
+                    host.stop_v2_session(&bridge.id, serde_json::json!("gone"));
                 }
             }
             for rep in host.v2_toolsets.owned_by(&identity) {

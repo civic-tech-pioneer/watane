@@ -46,7 +46,6 @@ impl PageBus {
     pub fn send(&self, local: &LocalName, message: impl Into<Arc<str>>) {
         let _ = self.publication().send((local.clone(), message.into()));
     }
-    #[cfg(test)]
     pub fn response(
         &self,
         local: LocalName,
@@ -74,6 +73,15 @@ impl PageBus {
     ) -> impl Stream<Item = String> + use<> {
         self.page_stream(local, shutdown, Some(connection))
             .map(Result::unwrap)
+    }
+    /// Async 0.2.0 pages use only the ordinary broadcast bus and a direct
+    /// connection ID. They have no legacy host-stream queue to poll.
+    pub fn channel_without_connection(
+        &self,
+        local: LocalName,
+        shutdown: watch::Receiver<bool>,
+    ) -> impl Stream<Item = String> + use<> {
+        self.page_stream(local, shutdown, None).map(Result::unwrap)
     }
     fn page_response(
         &self,

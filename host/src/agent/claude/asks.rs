@@ -90,6 +90,13 @@ fn parsed(input: &[u8]) -> Value {
 }
 
 impl Session {
+    fn now(&self, hub: &Hub) -> Instant {
+        if self.bridge.is_some() {
+            Instant::now()
+        } else {
+            hub.now()
+        }
+    }
     fn asks(&self) -> std::sync::MutexGuard<'_, Asks> {
         self.asks
             .lock()
@@ -109,7 +116,7 @@ impl Session {
         while let Some((id, body)) = asks.pending.front() {
             let kept = asks.kept.get(id).copied().unwrap_or(0);
             if let Some(bridge) = &self.bridge {
-                bridge.push(body)?;
+                bridge.push_close(body)?;
             } else {
                 hub.host_close_keeping(&self.id, body, kept)?;
             }
@@ -189,7 +196,7 @@ impl Session {
         );
         // The deadline is taken first and less the ms part `expires-at` drops, so an answer at
         // `expires-at` never finds the ask open (19.3, step 5).
-        let start = hub.now();
+        let start = self.now(hub);
         let (ms, dropped) = now_ms();
         let expires_at = ms.saturating_add(u64::try_from(ttl.as_millis()).unwrap_or(0));
         // What the host keeps of the ask counts in the budgets while it is open.
@@ -219,7 +226,7 @@ impl Session {
     /// The checks of an `answer`, made at the call against the asks open then (19.3, step 5).
     pub(crate) fn check_answer(&self, hub: &Hub, ask: &str, d: &Decision) -> Result<(), Refused> {
         let asks = self.asks();
-        let now = hub.now();
+        let now = self.now(hub);
         // An ask whose `expires-at` has come is closed, whether or not the sweep has run.
         let Some(open) = asks.open.iter().find(|o| o.id == ask && o.deadline > now) else {
             return Err(Refused::UnknownAsk);
@@ -335,7 +342,7 @@ impl Session {
     /// Closes what is due at the hub's now: an ask is denied, a check closes with nothing
     /// written.
     fn expire(&self, hub: &Hub, asks: &mut Asks) {
-        let now = hub.now();
+        let now = self.now(hub);
         let due: Vec<usize> = (0..asks.open.len())
             .filter(|i| asks.open[*i].deadline <= now)
             .collect();
