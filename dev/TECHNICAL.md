@@ -983,8 +983,9 @@ parts change; nothing else does.
 
 `wit/world.wit` imports `watane:host/state@0.2.0` and exports `api` with two
 async functions. The package line, `get` and the unit tests stay. The old
-`changes` event outlet is omitted: S443's async world validation refuses
-event and collect outlets because they cannot return a refusal:
+`changes` remains omitted from the template. An async maker may add an own
+outlet using the S452 error-bearing form (pkg 4.7), and contract fakes for
+its collects still provide the joined list (8.1).
 
 Host version selection scans `import` and `use` lines in `wit/world.wit`;
 nested block comments are not parsed.

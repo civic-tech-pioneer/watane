@@ -166,7 +166,7 @@ fn s449_wasi_http_patch_version_selects_async_model() {
     assert!(
         v.iter().any(|v| v.rule == Rule::Import
             && v.message
-                .contains("an event or collect outlet in the async model")),
+                .contains("an outlet in the async model returns result<_, code>")),
         "{v:?}"
     );
 }

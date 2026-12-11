@@ -145,8 +145,11 @@ The 0.2.0 rows accept `wasi:http@0.3` and `accounts`, and the workflow Call row 
 `watane:workflow/workflow@0.1.0` with its named provider. The 0.1.0 rows remain until R.
 
 **Events and collects.** A function of an interface that a mod imports from
-its own package is an **event** when it has no result, and a **collect**
-when its result is `list<T>` (step 9). Any other result is refused. One
+its own package is an **event** when it returns nothing (0.1.0 sync) or
+`result<_, watane:host/refusal@0.2.0.code>` (async model), and a **collect**
+when it returns `list<T>` (0.1.0 sync) or
+`result<list<T>, watane:host/refusal@0.2.0.code>` (async model). Any other
+result is refused (pkg 4.7). One
 interface may hold both. A subscriber exports the interface and so answers
 both; one subscription grant covers them.
 
@@ -289,9 +292,10 @@ the errors are in `host/TECHNICAL.md` 19.
   subscribers. A collect link is an edge from the collector to the
   subscriber, so a subscriber of a collect cannot also call its collector
   (no cycles, as for calls).
-- A subscription function and a collect function are sync, and their types carry no `future`,
-  `stream` or resource (C10): one value is copied to many subscribers. pkg refuses a function
-  that is async or carries one (pkg 4.7).
+- A subscription function and a collect function are sync, and their payloads carry no `future`,
+  `stream` or resource (C10): one value is copied to many subscribers. An async-model outlet
+  returns a typed result with the host refusal code; it remains a sync call into the host.
+  pkg refuses a function that is async or carries a future or stream (pkg 4.7).
   > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
   > function at load (A0).
 - A future or stream that crosses a link or reaches a page (C8) is

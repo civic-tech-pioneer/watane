@@ -78,7 +78,7 @@ What `pkg` does, free of implementation. `TECHNICAL.md` says how. Ids in
   Traces: F-INST-7, J4.
 - **PKG-F-25** (step 5) pkg shall read and keep the origin of a derived mod, and carry it in the release body.
   Traces: F-BUILD-1, F-BUILD-4, J5.
-- **PKG-F-26** (step 9) pkg shall tell each function of an interface that a mod imports from its own package as an event (no result) or a collect (a `list` result), and refuse any other result, naming the function. From `watane:host@0.2.0`, pkg shall also refuse an outlet function that is async or whose types carry a future, stream or resource, naming the function (built in A3).
+- **PKG-F-26** (step 9) pkg shall tell each function of an interface that a mod imports from its own package as an event or a collect, and refuse any other result, naming the function. A legacy sync world uses no result for an event and a `list` result for a collect. An async-model world uses `result<_, watane:host/refusal@0.2.0.code>` for an event and `result<list<T>, watane:host/refusal@0.2.0.code>` for a collect (S452). Pkg shall refuse an outlet function that is async or whose types carry a future, stream or resource, naming the function.
   Traces: F-RUN-6, F-RUN-9, J9.
 - **PKG-F-27** pkg shall read whether a mod with a page proposes itself as the main mod, and refuse the proposal from a mod with no page.
   Traces: F-APP-7, J10.

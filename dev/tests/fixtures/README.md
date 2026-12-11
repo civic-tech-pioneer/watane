@@ -42,6 +42,15 @@ fixtures with their committed `logic.wasm` (`item` renamed from `item-a` in `mod
 tells it, and keeps what its stream delivers. The test writes it into a new mod
 named `hello` (the word `probe` becomes the slug).
 
+# Async offers fixture (S452)
+
+The host fixture `../../../host/tests/fixtures/mods/s452-kernel/` is a built-only
+`mods:agent@0.2.0` mod. Its `offers.profiles`
+collect uses the S452 error-bearing outlet ABI. The contract test supplies
+the joined list through a Harness fake at `mods:agent/offers`; the absent
+fake answers an empty list. Rebuild it with
+`../../../host/tests/fixtures/build.sh`.
+
 # Reproducible builds (S181)
 
 The builder maps the cache, vendor and toolchain paths (`--remap-path-prefix`), sets

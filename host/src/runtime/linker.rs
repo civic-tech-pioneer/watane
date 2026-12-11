@@ -69,6 +69,29 @@ fn refusal_case(code: crate::CallCode) -> &'static str {
         CallCode::Limit(Limit::ToolCalls) => "limit-tool-calls",
     }
 }
+fn outlet_refusal_type(ty: &wasmtime::component::types::Type) -> bool {
+    const CASES: [&str; 17] = [
+        "bad-request",
+        "no-mod",
+        "no-function",
+        "disabled",
+        "not-granted",
+        "conflict",
+        "cancelled",
+        "trap",
+        "internal",
+        "limit-memory",
+        "limit-handles",
+        "limit-inbound",
+        "limit-depth",
+        "limit-state-size",
+        "limit-state-quota",
+        "limit-call-buffer",
+        "limit-tool-calls",
+    ];
+    matches!(ty, wasmtime::component::types::Type::Enum(enumeration)
+        if enumeration.names().eq(CASES))
+}
 fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime::Result<Val> {
     use wasmtime::component::Type;
     let Type::Result(result) = ty else {
@@ -709,14 +732,44 @@ pub(super) fn linker(
         let mut interface = linker.instance(&outlet.to_string())?;
         for (name, item) in instance.exports(engine) {
             if let ComponentItem::ComponentFunc(func) = item.ty {
-                if func.results().len() != 0 {
+                let result_type = func.results().next();
+                let collect = if v2 {
+                    match result_type {
+                        Some(wasmtime::component::types::Type::Result(result))
+                            if func.results().len() == 1
+                                && result.err().as_ref().is_some_and(outlet_refusal_type) =>
+                        {
+                            match result.ok() {
+                                None => false,
+                                Some(wasmtime::component::types::Type::List(_)) => true,
+                                _ => {
+                                    return Err(HostError::Internal(format!(
+                                        "outlet {outlet}.{name} has an invalid result"
+                                    ))
+                                    .into());
+                                }
+                            }
+                        }
+                        _ => {
+                            return Err(HostError::Internal(format!(
+                                "outlet {outlet}.{name} must return a result"
+                            ))
+                            .into());
+                        }
+                    }
+                } else {
+                    result_type.is_some()
+                };
+                if collect {
                     // A collect (9.4). The host checks the compiled type
                     // itself (5.3): one result, a list.
                     let mut results = func.results();
-                    if !matches!(
-                        (results.next(), results.next()),
-                        (Some(wasmtime::component::types::Type::List(_)), None)
-                    ) {
+                    if !v2
+                        && !matches!(
+                            (results.next(), results.next()),
+                            (Some(wasmtime::component::types::Type::List(_)), None)
+                        )
+                    {
                         return Err(HostError::Internal(format!(
                             "outlet {outlet}.{name} must return nothing or a list"
                         ))
@@ -724,7 +777,92 @@ pub(super) fn linker(
                     }
                     let collect_interface = outlet.clone();
                     let collect_function = name.to_owned();
-                    link_host_fn(&mut interface, name, v2, move |ctx, ty, values, results| {
+                    if v2 {
+                        interface.func_new_async(name, move |mut cx, ty, values, results| {
+                            let result_type = ty.results().next().expect("checked collect result");
+                            let invocation = cx.data().frame().invocation.clone();
+                            let refusal = Arc::clone(&cx.data().frame().refusal);
+                            let active = cx.data().frame().ensure_active();
+                            let args = ty
+                                .params()
+                                .zip(values)
+                                .map(|((name, _), value)| {
+                                    Ok((name.to_owned(), super::json::encode(value)?))
+                                })
+                                .collect::<Result<serde_json::Map<_, _>, CallError>>();
+                            let collect_interface = collect_interface.clone();
+                            let collect_function = collect_function.clone();
+                            Box::new(async move {
+                                let answer = match active.and(args) {
+                                    Ok(args) => tokio::task::spawn_blocking(move || {
+                                        invocation.collect(
+                                            &collect_interface,
+                                            &collect_function,
+                                            args.into(),
+                                        )
+                                    })
+                                    .await
+                                    .map_err(CallError::internal)
+                                    .and_then(std::convert::identity),
+                                    Err(error) => Err(error),
+                                };
+                                match answer {
+                                    Ok(value) => {
+                                        results[0] = super::json::decode(
+                                            &result_type,
+                                            &serde_json::json!({"ok": value}),
+                                            "$",
+                                        )?;
+                                    }
+                                    Err(error) => {
+                                        super::call::abort_refused_frame(cx.data_mut().frame_mut());
+                                        refusal.reject(error.clone());
+                                        results[0] = refused_result(&result_type, &error)?;
+                                    }
+                                }
+                                Ok(())
+                            })
+                        })?;
+                    } else {
+                        link_host_fn(
+                            &mut interface,
+                            name,
+                            false,
+                            move |ctx, ty, values, results| {
+                                let args = ty
+                                    .params()
+                                    .zip(values)
+                                    .map(|((name, _), value)| {
+                                        Ok((name.to_owned(), super::json::encode(value)?))
+                                    })
+                                    .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                                let invocation = ctx.data().frame().invocation.clone();
+                                let value = invocation.collect(
+                                    &collect_interface,
+                                    &collect_function,
+                                    args.into(),
+                                )?;
+                                for (ty, result) in ty.results().zip(results) {
+                                    *result = super::json::decode(&ty, &value, "$").map_err(|error| {
+                                    CallError::new(
+                                        crate::CallCode::Trap,
+                                        format!("{collect_interface}.{collect_function}: {error}"),
+                                    )
+                                })?;
+                                }
+                                Ok(())
+                            },
+                        )?;
+                    }
+                    continue;
+                }
+                let event_interface = outlet.to_string();
+                let event_function = name.to_owned();
+                link_host_fn(
+                    &mut interface,
+                    name,
+                    v2,
+                    move |mut ctx, ty, values, results| {
                         let args = ty
                             .params()
                             .zip(values)
@@ -732,61 +870,43 @@ pub(super) fn linker(
                                 Ok((name.to_owned(), super::json::encode(value)?))
                             })
                             .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                        let invocation = ctx.data().frame().invocation.clone();
-                        let value = invocation.collect(
-                            &collect_interface,
-                            &collect_function,
-                            args.into(),
-                        )?;
-                        for (ty, result) in ty.results().zip(results) {
-                            *result = super::json::decode(&ty, &value, "$").map_err(|error| {
-                                CallError::new(
-                                    crate::CallCode::Trap,
-                                    format!("{collect_interface}.{collect_function}: {error}"),
-                                )
-                            })?;
+                        let args = serde_json::Value::Object(args);
+                        let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
+                            + event_interface.len()
+                            + event_function.len()
+                            + serde_json::to_vec(&args)
+                                .map_err(CallError::internal)?
+                                .len();
+                        let data = ctx.data_mut();
+                        let limits = &data.frame().invocation.chain.host.limits;
+                        if data.frame().outbox.len() >= limits.outbox_events
+                            || data.frame().outbox_bytes.saturating_add(entry_bytes)
+                                > limits.outbox_bytes
+                        {
+                            return Err(CallError::limit(
+                                crate::Limit::CallBuffer,
+                                "call event outbox limit exceeded",
+                            )
+                            .into());
+                        }
+                        data.frame_mut().outbox_bytes += entry_bytes;
+                        data.frame_mut().outbox.push(crate::bus::Emission {
+                            interface: event_interface.clone(),
+                            function: event_function.clone(),
+                            args,
+                        });
+                        if v2 {
+                            for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+                                *slot = super::json::decode(
+                                    &result_ty,
+                                    &serde_json::json!({"ok": null}),
+                                    "$",
+                                )?;
+                            }
                         }
                         Ok(())
-                    })?;
-                    continue;
-                }
-                let event_interface = outlet.to_string();
-                let event_function = name.to_owned();
-                link_host_fn(&mut interface, name, v2, move |mut ctx, ty, values, _| {
-                    let args = ty
-                        .params()
-                        .zip(values)
-                        .map(|((name, _), value)| {
-                            Ok((name.to_owned(), super::json::encode(value)?))
-                        })
-                        .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                    let args = serde_json::Value::Object(args);
-                    let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
-                        + event_interface.len()
-                        + event_function.len()
-                        + serde_json::to_vec(&args)
-                            .map_err(CallError::internal)?
-                            .len();
-                    let data = ctx.data_mut();
-                    let limits = &data.frame().invocation.chain.host.limits;
-                    if data.frame().outbox.len() >= limits.outbox_events
-                        || data.frame().outbox_bytes.saturating_add(entry_bytes)
-                            > limits.outbox_bytes
-                    {
-                        return Err(CallError::limit(
-                            crate::Limit::CallBuffer,
-                            "call event outbox limit exceeded",
-                        )
-                        .into());
-                    }
-                    data.frame_mut().outbox_bytes += entry_bytes;
-                    data.frame_mut().outbox.push(crate::bus::Emission {
-                        interface: event_interface.clone(),
-                        function: event_function.clone(),
-                        args,
-                    });
-                    Ok(())
-                })?;
+                    },
+                )?;
             }
         }
     }

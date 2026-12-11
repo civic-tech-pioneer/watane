@@ -910,6 +910,17 @@ async fn call_one(
         let stderr = accessor.with(|mut store| store.data_mut().stderr.clone());
         return Err(limits::classify(error, &stderr));
     }
+    if function.subscription && matches!(results.first(), Some(Val::Result(Err(_)))) {
+        accessor.with(|mut store| {
+            if let Some(frame) = store.data_mut().groups.get_mut(&group) {
+                super::call::abort_refused_frame(frame);
+            }
+        });
+        return Err(CallError::new(
+            CallCode::Trap,
+            "subscription returned a refusal",
+        ));
+    }
     // The value remains in the actor until the commit succeeds. `task.return`
     // does not imply the guest's later subtasks have finished, so the frame
     // itself stays installed under the group for `state.commit` and cancellation.
