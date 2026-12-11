@@ -212,6 +212,21 @@ fn regress_s446_f1_3_check_keeps_0_2_host_wit_without_state_import() {
 }
 
 #[test]
+fn regress_s450_workflow_only_consumer_gets_host_0_2_0() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("wf-user");
+    watane_dev::template::new_mod(&dir, "wf-user").unwrap();
+    fs::write(
+        dir.join("wit/world.wit"),
+        "package mods:wf-user@0.1.0;\n\ninterface api {\n  run: async func(id: string) -> string;\n}\n\nworld wf-user {\n  import watane:workflow/workflow@0.1.0;\n  export api;\n}\n",
+    )
+    .unwrap();
+    let _ = watane_dev::check::check(&dir);
+    let host = fs::read_to_string(dir.join("wit/deps/watane-host/host.wit")).unwrap();
+    assert_eq!(host.lines().next().unwrap(), "package watane:host@0.2.0;");
+}
+
+#[test]
 fn regress_s446_f1_3_comment_does_not_select_async_host() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("c");
