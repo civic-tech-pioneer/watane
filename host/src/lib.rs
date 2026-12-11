@@ -156,6 +156,8 @@ pub struct Host {
     handles: Arc<agent::tools::Handles>,
     /// The live streams of `https-stream` (19.4).
     https: Arc<agent::https_stream::Live>,
+    /// Live 0.2.0 account requests, stopped when an account or consent changes.
+    v2_accounts: Arc<agent::v2_accounts::Live>,
     /// Tests only: the names that `https-stream` connects to a local address (19.9).
     #[cfg(feature = "test-net")]
     test_net: Mutex<Option<TestNet>>,
@@ -435,6 +437,7 @@ impl Host {
             v2_toolsets: agent::v2::Toolsets::default(),
             handles: Arc::default(),
             https: Arc::default(),
+            v2_accounts: Arc::default(),
             #[cfg(feature = "test-net")]
             test_net: Mutex::new(None),
             #[cfg(feature = "test-streams")]

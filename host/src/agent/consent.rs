@@ -227,6 +227,7 @@ pub(crate) fn withdrawn(host: &Host, consent: &Consent, origin: &str) {
         Consent::Toolset { toolset, .. } => host.close_handles_of_toolset(origin, toolset),
         Consent::Account { via, .. } => {
             host.hub.end_gone(&host.https.of_account(origin, via));
+            host.v2_accounts.stop_consent(origin, via);
         }
     }
 }

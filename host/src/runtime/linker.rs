@@ -25,13 +25,14 @@ pub(super) const AGENT_IMPORTS: [&str; 10] = [
     "watane:host/host-info@0.1.0",
     "watane:host/agent-access@0.1.0",
 ];
-pub(super) const AGENT_IMPORTS_V2: [&str; 6] = [
+pub(super) const AGENT_IMPORTS_V2: [&str; 7] = [
     "watane:host/claude-types@0.2.0",
     "watane:host/claude-session@0.2.0",
     "watane:host/claude-code@0.2.0",
     "watane:host/claude-code-shell@0.2.0",
     "watane:host/agent-tools@0.2.0",
     "watane:host/agent-access@0.2.0",
+    "watane:host/accounts@0.2.0",
 ];
 const FOLLOWED_READ_FETCH_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 async fn answer_or_park<T: Send>(
@@ -222,6 +223,25 @@ impl WasiView for Ctx {
         }
     }
 }
+impl wasmtime_wasi_http::WasiHttpView for Ctx {
+    fn http(&mut self) -> wasmtime_wasi_http::WasiHttpCtxView<'_> {
+        let current = *self.current_group.lock().expect("task group lock poisoned");
+        let frame = current.and_then(|id| self.groups.get(&id)).or(self.legacy.as_ref());
+        self.http_hooks.grants = frame.map_or_else(Vec::new, |frame| {
+            frame.invocation.chain.host.http_grants(&frame.invocation.local)
+        });
+        #[cfg(feature = "test-net")]
+        if let Some(frame) = frame {
+            self.http_hooks.net = frame.invocation.chain.host.test_net
+                .lock().expect("test network lock poisoned").clone();
+        }
+        wasmtime_wasi_http::WasiHttpCtxView {
+            ctx: &mut self.http,
+            table: &mut self.table,
+            hooks: &mut self.http_hooks,
+        }
+    }
+}
 pub(super) fn linker(
     engine: &Engine,
     component: &Component,
@@ -235,6 +255,7 @@ pub(super) fn linker(
         wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     }
     wasmtime_wasi::p3::add_to_linker(&mut linker)?;
+    wasmtime_wasi_http::p3::add_to_linker(&mut linker)?;
     // A WASI poll can wait inside the host, where an epoch interrupt cannot
     // run. Shadow its blocking operations so disable/remove wakes the store.
     if async_model {
@@ -1445,7 +1466,7 @@ fn link_agent_v2(
     engine: &Engine,
     component: &Component,
 ) -> wasmtime::Result<()> {
-    use crate::agent::v2::{self, SessionMarker, ToolsetMarker};
+    use crate::agent::{v2::{self, SessionMarker, ToolsetMarker}, v2_accounts};
     use wasmtime::component::{FutureReader, ResourceType, StreamReader};
 
     let ty = component.component_type();
@@ -1497,6 +1518,28 @@ fn link_agent_v2(
                 continue;
             }
             match short {
+                "accounts" if function == "send" => {
+                    link_host_fn(&mut interface, function, true, move |mut ctx, ty, values, results| {
+                        let inv = ctx.data().frame().invocation.clone();
+                        let started = match v2_accounts::start(ctx.as_context_mut(), inv, values)? {
+                            Ok(started) => started,
+                            Err(error) => return write_json_result(&ty, results, &error.value()),
+                        };
+                        let progress = StreamReader::new(&mut ctx, v2::ChannelStream(started.progress))?
+                            .try_into_stream_any(&mut ctx)?;
+                        let response = FutureReader::new(&mut ctx, v2_accounts::ResponseFuture {
+                            rx: started.response,
+                            live: started.live,
+                            id: started.id,
+                            delivered: false,
+                        })?.try_into_future_any(&mut ctx)?;
+                        results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                            ("progress".into(), Val::Stream(progress)),
+                            ("response".into(), Val::Future(response)),
+                        ])))));
+                        Ok(())
+                    })?;
+                }
                 "claude-code" | "claude-code-shell" if function == "start" => {
                     let shell = short == "claude-code-shell";
                     link_host_fn(
@@ -2045,6 +2088,8 @@ pub(super) fn store(
     };
     let ctx = Ctx {
         wasi: builder.build(),
+        http: wasmtime_wasi_http::WasiHttpCtx::new(),
+        http_hooks: crate::agent::http::HttpHooks::default(),
         table: wasmtime::component::ResourceTable::new(),
         limiter: Limiter::new(limits.memory),
         stderr,
@@ -2085,6 +2130,8 @@ pub(super) fn async_store(
         engine,
         Ctx {
             wasi: builder.build(),
+            http: wasmtime_wasi_http::WasiHttpCtx::new(),
+            http_hooks: crate::agent::http::HttpHooks::default(),
             table: wasmtime::component::ResourceTable::new(),
             limiter: Limiter::new(limits.memory),
             stderr,

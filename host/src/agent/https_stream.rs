@@ -1094,6 +1094,7 @@ impl Host {
     /// An account entry changed (19.4, Lifetime): the live streams that used it end `gone`.
     pub fn account_changed(&self, account: &Account) {
         self.hub.end_gone(&self.https.using(account));
+        self.v2_accounts.stop_account(account);
     }
 
     /// Ends the streams whose consumer lost the `Http` grant of their host (19.2, Ends). Called

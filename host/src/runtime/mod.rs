@@ -16,6 +16,8 @@ use watane_pkg::Mod;
 
 pub(crate) struct Ctx {
     wasi: wasmtime_wasi::WasiCtx,
+    http: wasmtime_wasi_http::WasiHttpCtx,
+    http_hooks: crate::agent::http::HttpHooks,
     table: wasmtime::component::ResourceTable,
     limiter: limits::Limiter,
     stderr: wasmtime_wasi::p2::pipe::MemoryOutputPipe,
@@ -486,8 +488,11 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                 | "wasi:clocks/system-clock@0.3.0"
                 | "wasi:clocks/types@0.3.0"
         );
+        let p3_http = matches!(name, "wasi:http/client@0.3.0" | "wasi:http/types@0.3.0")
+            && m.world().http;
         let allowed = base
             || p3_base
+            || p3_http
             || name == "watane:host/caller@0.1.0"
             || name == "watane:host/caller@0.2.0"
             || (name == "watane:host/refusal@0.2.0"
@@ -523,6 +528,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                 && (name != "watane:host/claude-code-shell@0.1.0"
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCodeShell)))
             || (linker::AGENT_IMPORTS_V2.contains(&name)
+                && (name != "watane:host/accounts@0.2.0" || m.world().http)
                 && (name != "watane:host/agent-access@0.2.0" || m.slug().as_str() == "agent")
                 && (name != "watane:host/claude-code@0.2.0"
                     || m.grants().contains(&watane_pkg::Grant::ClaudeCode))

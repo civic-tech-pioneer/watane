@@ -7,10 +7,12 @@ pub(crate) mod accounts;
 pub(crate) mod claude;
 pub(crate) mod consent;
 pub(crate) mod https_stream;
+pub(crate) mod http;
 pub(crate) mod streams;
 pub(crate) mod timers;
 pub(crate) mod tools;
 pub(crate) mod v2;
+pub(crate) mod v2_accounts;
 
 use crate::runtime::call::{Chain, Invocation, LogGuard, Who};
 use crate::runtime::json;
