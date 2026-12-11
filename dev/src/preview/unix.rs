@@ -12,6 +12,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use watane_host::{Ready, RunInfo};
@@ -52,6 +53,59 @@ fn folder(dir: &Path, env: &Env, slug: &str) -> PathBuf {
     env.cache
         .join("previews")
         .join(format!("{slug}-{}", &hash[..8]))
+}
+/// A private, immutable copy of the validated fixture bytes. Replace a partial or unsafe
+/// cache entry without following it, so an interrupted earlier serve cannot wedge this one.
+fn env_snapshot(folder: &Path, hash: &str, bytes: &[u8]) -> Result<PathBuf, Problem> {
+    let path = folder.join(format!("env-snapshot-{hash}.json"));
+    let valid = fs::symlink_metadata(&path).is_ok_and(|metadata| {
+        metadata.file_type().is_file()
+            && metadata.permissions().mode() & 0o777 == 0o600
+            && fs::read(&path).is_ok_and(|existing| existing == bytes)
+    });
+    if !valid {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let (temp, mut file) = loop {
+            let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = folder.join(format!(".env-snapshot-{}-{sequence}", std::process::id()));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+            {
+                Ok(file) => break (TempSnapshot(path), file),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(error) => return Err(Problem::internal(error)),
+            }
+        };
+        file.write_all(bytes).map_err(Problem::internal)?;
+        fs::rename(&temp.0, &path).map_err(Problem::internal)?;
+    }
+    Ok(path)
+}
+
+struct TempSnapshot(PathBuf);
+impl Drop for TempSnapshot {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn remove_old_env_snapshots(folder: &Path, keep: Option<&Path>) -> Result<(), Problem> {
+    for entry in fs::read_dir(folder).map_err(Problem::internal)? {
+        let entry = entry.map_err(Problem::internal)?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with("env-snapshot-")
+            && name.ends_with(".json")
+            && keep != Some(entry.path().as_path())
+            && !entry.file_type().map_err(Problem::internal)?.is_dir()
+        {
+            fs::remove_file(entry.path()).map_err(Problem::internal)?;
+        }
+    }
+    Ok(())
 }
 fn answers_match(folder: &Path, answers: &[Option<String>; 3]) -> bool {
     fs::read(folder.join("profile-answers.json"))
@@ -499,25 +553,7 @@ pub(crate) fn serve_with_fixtures(
             let env_snapshot =
                 if let (Some((_, hash)), Some(bytes)) = (&env_fixture, &env_fixture_bytes) {
                     fs::create_dir_all(&folder).map_err(Problem::internal)?;
-                    let path = folder.join(format!("env-snapshot-{hash}.json"));
-                    match fs::OpenOptions::new()
-                        .write(true)
-                        .create_new(true)
-                        .mode(0o600)
-                        .open(&path)
-                    {
-                        Ok(mut file) => file.write_all(bytes).map_err(Problem::internal)?,
-                        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                            if fs::read(&path).map_err(Problem::internal)? != *bytes {
-                                return Err(Problem::new(
-                                    Code::EnvPreviewStart,
-                                    "the cached environment snapshot differs from its hash",
-                                ));
-                            }
-                        }
-                        Err(error) => return Err(Problem::internal(error)),
-                    }
-                    Some(path)
+                    Some(env_snapshot(&folder, hash, bytes)?)
                 } else {
                     None
                 };
@@ -621,6 +657,13 @@ pub(crate) fn serve_with_fixtures(
             })
             .collect();
         save_ready(&folder, &ready)?;
+        remove_old_env_snapshots(
+            &folder,
+            env_fixture
+                .as_ref()
+                .map(|(_, hash)| folder.join(format!("env-snapshot-{hash}.json")))
+                .as_deref(),
+        )?;
         let pages = installed
             .into_iter()
             .map(|m| json!({"slug":m.slug,"local":m.local,"url":m.page}))
@@ -770,6 +813,57 @@ pub fn stop(dir: &Path, env: &Env) -> Result<Value, Vec<Problem>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn damaged_env_snapshot_is_repaired_privately_and_old_copies_are_removed() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path();
+        let source = folder.join("source.json");
+        let bytes = br#"{"WATANE_VAULT_A":"fixture"}"#;
+        std::fs::write(&source, bytes).unwrap();
+        let hash = blake3::hash(bytes).to_hex();
+        let path = folder.join(format!("env-snapshot-{hash}.json"));
+
+        std::fs::write(&path, &bytes[..5]).unwrap();
+        let saved = super::env_snapshot(folder, hash.as_str(), bytes).unwrap();
+        assert_eq!(saved, path);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        super::env_snapshot(folder, hash.as_str(), bytes).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        let outside = folder.join("outside");
+        std::fs::write(&outside, b"maker bytes").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        symlink(&outside, &path).unwrap();
+        super::env_snapshot(folder, hash.as_str(), bytes).unwrap();
+        assert_eq!(std::fs::read(&outside).unwrap(), b"maker bytes");
+        assert!(
+            std::fs::symlink_metadata(&path)
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+
+        // The source is not the snapshot. A later source edit cannot change a running host's input.
+        std::fs::write(&source, b"changed").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let old = folder.join("env-snapshot-old.json");
+        std::fs::write(&old, b"old secret").unwrap();
+        super::remove_old_env_snapshots(folder, Some(&path)).unwrap();
+        assert!(!old.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
     #[test]
     fn followed_read_fixture_refuses_invalid_input_before_serve() {
         let temp = tempfile::tempdir().unwrap();

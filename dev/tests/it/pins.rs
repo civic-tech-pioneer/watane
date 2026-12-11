@@ -1563,14 +1563,26 @@ fn fix5_sync_never_replaces_a_gitignore_it_cannot_read() {
 fn fix6_ac2_non_ascii_and_case_variants_under_wit_are_refused_by_sync_and_check() {
     let p = simple();
     p.warm(0);
+    // Parallel pin tests can briefly inherit the release-input store lock through a
+    // forked helper. A lock says nothing about whether this path is valid.
+    let run = |args: &[&str]| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let result = p.run(args, None);
+            if code(&result.1) != "env.deps_cache_locked" || std::time::Instant::now() >= deadline {
+                break result;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    };
     for name in ["wit/deps/réading-list", "wit/Deps", "wit/deps/ändern"] {
         let folder = p.dir.join(name);
         variant_folder(&folder);
-        let (status, v) = p.run(&["deps", "sync", "--offline", "--json"], None);
+        let (status, v) = run(&["deps", "sync", "--offline", "--json"]);
         assert_ne!(status, 0, "{name}: {v}");
         assert_eq!(code(&v), "deps.lock_invalid", "{name}: {v}");
         assert!(v.to_string().contains(name), "{name}: {v}");
-        let (_, v) = p.run(&["check", "--json"], None);
+        let (_, v) = run(&["check", "--json"]);
         assert_eq!(code(&v), "deps.lock_invalid", "{name}: {v}");
         assert!(v.to_string().contains(name), "{name}: {v}");
         assert!(!p.dir.join("deps.json").exists());
