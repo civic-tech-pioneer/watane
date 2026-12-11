@@ -225,7 +225,7 @@ class ControllerProof(unittest.TestCase):
             self.assertEqual(controller.artifact_package(archive, digest[7:]), b'exact package')
             with self.assertRaisesRegex(ValueError, 'digest differs'):
                 controller.artifact_package(archive, 'sha256:'+'0'*64)
-            for bad in (digest + '0', 'SHA256:' + digest[7:], 'sha256:' + digest, 'not-a-digest'):
+            for bad in (digest + '0', 'SHA256:' + digest[7:], 'sha256:' + digest, 'not-a-digest', None):
                 with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'digest differs'):
                     controller.artifact_package(archive, bad)
 
@@ -472,6 +472,36 @@ class DeploymentResumeProof(unittest.TestCase):
             finally: os.chdir(old)
 
 class StateTransitionProof(unittest.TestCase):
+    def test_regress_S455_reserve_saves_github_digest_spelling(self):
+        # dist TECHNICAL 5.2.1: the signer reads `sha256:` plus lowercase hex.
+        from types import SimpleNamespace
+        request, digest = 'r-' + 'a'*24, 'B'*64
+        state = {'mode': {'kind': 'unattended'}, 'pending': None, 'head': None,
+                 'site': 'https://example.test/', 'revision': 1}
+        args = SimpleNamespace(request_id=request, resume=False, source_repo='o/source',
+            source_commit='a'*40, mod_path='provider', version='1.0.0', artifact_id=42,
+            artifact_digest=digest, artifact_name='package')
+        class API:
+            def content(self, repo, path, tip, missing_ok=False): return None
+            def api(self, method, path):
+                return {'workflow_run': {'id': 100}, 'expired': False,
+                        'digest': 'sha256:' + digest.lower(), 'name': 'package'}
+        with tempfile.TemporaryDirectory() as folder:
+            old = os.getcwd(); os.chdir(folder)
+            try:
+                with patch.dict(os.environ, {'GITHUB_RUN_ID':'100', 'GITHUB_RUN_ATTEMPT':'1'}), \
+                    patch.object(controller, 'verify_tools'), patch.object(controller, 'protected_admission'), \
+                    patch.object(controller, 'load_state', return_value=('tip', state)), \
+                    patch.object(controller, 'download_artifact', side_effect=lambda a, r, i, o: o.write_bytes(b'zip')), \
+                    patch.object(controller, 'artifact_package', return_value=b'package'), \
+                    patch.object(controller, 'history_at', return_value=[]), \
+                    patch.object(controller, 'source_pins', return_value=[]), \
+                    patch.object(controller, 'inspect_package', return_value={'package_digest':'c'*64,'body_hex':'ab'}), \
+                    patch.object(controller, 'write_state', return_value='new-tip') as write_mock:
+                    controller.process_reserve({'controller_repo': 'o/controller'}, API(), args)
+                self.assertEqual(write_mock.call_args.args[4]['pending']['artifact_digest'], 'sha256:' + 'b'*64)
+            finally: os.chdir(old)
+
     def test_new_reserve_accepts_upload_digest_and_refuses_mismatch(self):
         from types import SimpleNamespace
         request = 'r-' + 'a'*24
@@ -501,12 +531,20 @@ class StateTransitionProof(unittest.TestCase):
                     patch.object(controller, 'inspect_package', return_value={'package_digest':'c'*64,'body_hex':'ab'}), \
                     patch.object(controller, 'write_state', return_value='new-tip') as write_mock:
                     controller.process_reserve(cfg, API(), args)
-                    self.assertEqual(write_mock.call_args.args[4]['pending']['artifact_digest'], digest)
+                    self.assertEqual(write_mock.call_args.args[4]['pending']['artifact_digest'], 'sha256:' + digest)
                     self.assertEqual(json.loads((pathlib.Path('.release-work')/request/'handoff.json').read_text())['mode'], 'sign')
                     download_mock.reset_mock()
                     args.artifact_digest = 'c'*64
                     with self.assertRaisesRegex(ValueError, 'artifact provenance or digest differs'):
                         controller.process_reserve(cfg, API(), args)
+                    download_mock.assert_not_called()
+                    args.artifact_digest = 'not-a-digest'
+                    class Malformed(API):
+                        def api(self, method, path):
+                            return {'workflow_run': {'id': 100}, 'expired': False,
+                                    'digest': 'not-a-digest', 'name': 'package'}
+                    with self.assertRaisesRegex(ValueError, 'artifact provenance or digest differs'):
+                        controller.process_reserve(cfg, Malformed(), args)
                     download_mock.assert_not_called()
             finally: os.chdir(old)
 
@@ -547,26 +585,24 @@ class StateTransitionProof(unittest.TestCase):
         args = SimpleNamespace(request_id=request, resume=True, source_repo='o/source',
             source_commit='a'*40, mod_path='provider', version='1.0.0', artifact_id=None,
             artifact_digest=None, artifact_name=None)
-        for saved_digest in ('sha256:'+'b'*64, 'b'*64):
-            with self.subTest(saved_digest=saved_digest), tempfile.TemporaryDirectory() as folder:
-                pending['artifact_digest'] = saved_digest
-                old = os.getcwd(); os.chdir(folder)
-                try:
-                    def download(api, repo, artifact_id, output): output.write_bytes(b'zip')
-                    with patch.dict(os.environ, {'GITHUB_RUN_ID':'200', 'GITHUB_RUN_ATTEMPT':'1'}), \
-                        patch.object(controller, 'verify_tools'), patch.object(controller, 'protected_admission'), \
-                        patch.object(controller, 'load_state', return_value=('tip', state)), \
-                        patch.object(controller, 'download_artifact', side_effect=download), \
-                        patch.object(controller, 'artifact_package', return_value=b'package'), \
-                        patch.object(controller, 'history_at', return_value=[]), \
-                        patch.object(controller, 'source_pins', return_value=[]), \
-                        patch.object(controller, 'inspect_package', return_value={'package_digest':'c'*64,'body_hex':'ab'}):
-                        controller.process_reserve(cfg, API(), args)
-                        handoff = json.loads((pathlib.Path('.release-work')/request/'handoff.json').read_text())
-                        self.assertEqual(handoff['mode'], 'signed')
-                        self.assertEqual(handoff['artifact_digest'], saved_digest)
-                        self.assertEqual((pathlib.Path('.release-work')/request/'entry.bin').read_bytes(), bytes.fromhex('beef'))
-                finally: os.chdir(old)
+        with tempfile.TemporaryDirectory() as folder:
+            old = os.getcwd(); os.chdir(folder)
+            try:
+                def download(api, repo, artifact_id, output): output.write_bytes(b'zip')
+                with patch.dict(os.environ, {'GITHUB_RUN_ID':'200', 'GITHUB_RUN_ATTEMPT':'1'}), \
+                    patch.object(controller, 'verify_tools'), patch.object(controller, 'protected_admission'), \
+                    patch.object(controller, 'load_state', return_value=('tip', state)), \
+                    patch.object(controller, 'download_artifact', side_effect=download), \
+                    patch.object(controller, 'artifact_package', return_value=b'package'), \
+                    patch.object(controller, 'history_at', return_value=[]), \
+                    patch.object(controller, 'source_pins', return_value=[]), \
+                    patch.object(controller, 'inspect_package', return_value={'package_digest':'c'*64,'body_hex':'ab'}):
+                    controller.process_reserve(cfg, API(), args)
+                    handoff = json.loads((pathlib.Path('.release-work')/request/'handoff.json').read_text())
+                    self.assertEqual(handoff['mode'], 'signed')
+                    self.assertEqual(handoff['artifact_digest'], pending['artifact_digest'])
+                    self.assertEqual((pathlib.Path('.release-work')/request/'entry.bin').read_bytes(), bytes.fromhex('beef'))
+            finally: os.chdir(old)
 
     def test_control_pause_requires_participant_and_advances_once(self):
         cfg = {'controller_repo':'o/controller', 'state_ref':'refs/heads/state',

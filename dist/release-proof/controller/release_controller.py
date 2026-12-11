@@ -415,6 +415,8 @@ def process_reserve(config, api, args):
             or artifact_digest_hex(artifact['digest']) != digest_hex \
             or (pending is None and artifact['name'] != args.artifact_name):
         raise ValueError('artifact provenance or digest differs')
+    if pending is None:
+        artifact_digest = 'sha256:' + digest_hex
     archive = root/'artifact.zip'
     download_artifact(api, config['controller_repo'], artifact_id, archive)
     package_bytes = artifact_package(archive, artifact_digest)
