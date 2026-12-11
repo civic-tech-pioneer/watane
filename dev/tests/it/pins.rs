@@ -26,10 +26,15 @@ fn options() -> Options {
 }
 
 /// The real helper, built once per run with the loopback feature used by these fixtures.
-/// Building only this binary avoids recompiling the integration target from inside itself.
+/// CI passes the binary from its preceding workspace build to avoid a nested Cargo build.
 fn helper() -> &'static Path {
     static HELPER: OnceLock<PathBuf> = OnceLock::new();
     HELPER.get_or_init(|| {
+        if let Some(prebuilt) = std::env::var_os("WATANE_FETCH_CI_BIN") {
+            let path = PathBuf::from(prebuilt);
+            assert!(path.is_file(), "{}", path.display());
+            return path;
+        }
         let mut build = std::process::Command::new(env!("CARGO"));
         build.args([
             "build",
