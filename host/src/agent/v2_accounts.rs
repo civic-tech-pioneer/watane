@@ -582,7 +582,7 @@ async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use http_body_util::Empty;
+    use http_body_util::{Empty, StreamBody};
 
     fn req(uri: &str, method: Method) -> Request<WasiBody> {
         Request::builder()
@@ -669,5 +669,35 @@ mod tests {
         live.cancel(id);
         assert!(*stopped.borrow());
         assert!(!live.entries.lock().unwrap().contains_key(&id));
+    }
+
+    #[tokio::test]
+    async fn ac3_account_change_terminates_a_delivered_response_body() {
+        for account in [
+            Account::OpenAi,
+            Account::Judge {
+                provider: "judge".into(),
+            },
+        ] {
+            let live = Arc::new(Live::default());
+            let (id, stop) = live.register(account.clone(), "client".into(), "via".into());
+            let chunks = futures_util::stream::iter([
+                Ok::<_, wasmtime_wasi_http::Error>(http_body::Frame::data(
+                    bytes::Bytes::from_static(b"first"),
+                )),
+                Ok(http_body::Frame::data(bytes::Bytes::from_static(b"second"))),
+            ]);
+            let source = StreamBody::new(chunks).boxed_unsync();
+            let mut body = LiveBody::new(source, Arc::clone(&live), id, stop);
+            assert_eq!(
+                body.frame().await.unwrap().unwrap().into_data().unwrap(),
+                "first"
+            );
+            live.stop_account(&account);
+            assert!(matches!(
+                body.frame().await,
+                Some(Err(wasmtime_wasi_http::Error::ConnectionTerminated))
+            ));
+        }
     }
 }

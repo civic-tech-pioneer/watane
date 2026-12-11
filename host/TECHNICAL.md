@@ -4562,6 +4562,8 @@ checks of the table above are made at the call.
 
 > 0.1.0, removed in A4 (S434 1.1, C5): `https-stream` goes. 0.2.0: a granted host is reached with `wasi:http@0.3` `send`, linked through wasmtime-wasi-http's `p3` hook with these checks, as `https-stream` makes them today (`spec/design/A1.md`, hook row): the URL is HTTPS; its host is exactly one of the mod's `Http` grants (same reading, port and trailing-dot rules); no redirect is followed; request and response bodies are each bounded to 1 MiB, also when streamed with no declared size (`HttpRequestBodySize`, `HttpResponseBodySize`); the body is read in parts, and a reader that stops early stops the transfer. The forbidden headers below apply. SSE parsing and the idle timeout move to the consumer and to the `wasi:http` request options. An account-bound request uses `accounts.send(account, request)` (19.1): the host checks the account's destination rules below, adds the credential itself, and returns `sending` with `progress` and a `future` of the response, so no mod sees a credential that the host holds. `wasi:http` is behind `p3`, which is experimental; the host follows its advisories (S434 7, H1). Until A4 the code runs the text below.
 
+For `accounts.send`, sign-out, key removal or withdrawn consent resolves a pending response future with `gone`. Once that future has delivered a `wasi:http` response, cancellation ends its body with `ConnectionTerminated` from `wasi:http`; the completed future cannot change its result.
+
 `https-stream.start(request)`; a request (19.6). The request is JSON: `url`,
 `method`, `headers`, `body`, `account?`, `idle-s?` (default 90, at most 300).
 (agentic-harness TECHNICAL 5.) Stage A4 builds all of it but the account `judge`.
