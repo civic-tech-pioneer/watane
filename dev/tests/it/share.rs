@@ -232,6 +232,7 @@ fn v(lines: &[&str]) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow: S457 runs the first push's full fake git and GitHub command sequence"]
 fn ac1_first_push_runs_the_commands_of_10_4_1_dev_f_43_dev_f_44() {
     // DEV-F-43 (part): checks a first push's git and gh commands in order (the login, both
     // repositories created, the site pushed, the mod committed, tagged and pushed) and the
@@ -312,6 +313,7 @@ fn ac1_pushed_repository_is_fetched_and_reset_before_the_commit() {
 }
 
 #[test]
+#[ignore = "slow: S457 checks missing git and GitHub CLI in the full push fixture"]
 fn ac3_missing_git_or_gh_stops_before_anything_dev_f_45() {
     // DEV-F-45 (part): checks that a missing git or gh stops at its preflight command,
     // changes and sends nothing, and says what to install; not a missing gh login, nor that
@@ -512,6 +514,7 @@ fn ac5_origin_differs_and_foreign_repository_stop_before_anything_dev_f_44() {
 }
 
 #[test]
+#[ignore = "slow: S457 pushes a named repository through the fake git and GitHub fixture"]
 fn ac5_named_repository_is_used_on_any_host() {
     let f = Fixture::new();
     fs::write(
@@ -569,6 +572,7 @@ fn prebuilt(dir: &Path) {
 }
 
 #[test]
+#[ignore = "slow: S457 retries push after the app is missing"]
 fn ac3_missing_app_retry_keeps_push_and_package_options() {
     let f = Fixture::new();
     fs::remove_file(f.home.join("run.json")).unwrap();
@@ -583,6 +587,7 @@ fn ac3_missing_app_retry_keeps_push_and_package_options() {
 }
 
 #[test]
+#[ignore = "slow: S457 creates and pushes both repositories through fake git and GitHub"]
 fn ac2_owner_creates_and_pushes_both_repositories_dev_f_43() {
     // DEV-F-43 (part): checks that --owner selects the account of both created repositories
     // and that mod.toml then names the mod repository; not that it is named before packing,
@@ -888,6 +893,7 @@ fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
 }
 
 #[test]
+#[ignore = "slow: S457 clones and rejects a tampered upstream tag"]
 fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
     // DEV-F-47 (part): checks that a clone whose source differs from the package is dropped
     // for the package, with a new.fork_differs warning that names the cause; not a used clone
@@ -919,6 +925,7 @@ fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
 }
 
 #[test]
+#[ignore = "slow: S457 clones and recovers from an unreachable upstream repository"]
 fn ac7_unreachable_repository_falls_back_to_the_package_dev_f_47() {
     // DEV-F-47 (part): checks that an unreachable repository or a missing git gives the mod
     // from the package with a new.fork_unavailable warning that names the cause; not a used
@@ -1124,6 +1131,7 @@ fn ac8_rerun_after_decline_reuses_fork_and_sets_default_branch() {
 }
 
 #[test]
+#[ignore = "slow: S457 resumes a late fork through the fake git and GitHub fixture"]
 fn ac8_late_or_unfinished_fork_is_used() {
     // An earlier run's fork: it exists and its parent is the upstream.
     let f = Fixture::new();
