@@ -1160,6 +1160,14 @@ async fn s448_toolset_withdrawal_closes_held_resource() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
+    fn alive(pid: u32) -> bool {
+        // A zombie is gone for this purpose. `ps` works on Linux and macOS.
+        let out = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().starts_with('Z')
+    }
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
     let program = fake.path().join("claude");
@@ -1241,9 +1249,7 @@ async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     let adverse = tokio::time::timeout(Duration::from_secs(1), async {
         loop {
             let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap_or_default();
-            if log.contains("POST-CANCEL")
-                || !std::path::Path::new(&format!("/proc/{pid}")).exists()
-            {
+            if log.contains("POST-CANCEL") || !alive(pid) {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
@@ -1251,7 +1257,7 @@ async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     })
     .await;
     let log = std::fs::read_to_string(fake.path().join("claude.log")).unwrap();
-    let pid_alive = std::path::Path::new(&format!("/proc/{pid}")).exists();
+    let pid_alive = alive(pid);
     let awoke = host
         .call_async(
             Caller::Page,
@@ -1381,6 +1387,45 @@ async fn s448_cancelled_task_cannot_call_a_held_toolset() {
         )
         .await
         .unwrap();
+    assert!(ran.is_err(), "cancelled task ran tool: {ran:?}");
+    assert_eq!(
+        awoke,
+        json!(true),
+        "post-cancel toolset import was not attempted"
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if host
+                .call_async(
+                    Caller::Page,
+                    local("s448-toolbox"),
+                    "api.post-cancel-done".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap()
+                == json!(true)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("post-cancel toolset call did not complete");
+    let result = host
+        .call_async(
+            Caller::Page,
+            local("s448-toolbox"),
+            "api.post-cancel-result".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    assert!(
+        result.as_str().is_some_and(|text| text.starts_with("Err(")),
+        "cancelled toolset call succeeded: {result:?}"
+    );
     let _ = host
         .call_async(
             Caller::Page,
@@ -1389,12 +1434,6 @@ async fn s448_cancelled_task_cannot_call_a_held_toolset() {
             json!(null),
         )
         .await;
-    assert!(ran.is_err(), "cancelled task ran tool: {ran:?}");
-    assert_eq!(
-        awoke,
-        json!(true),
-        "post-cancel toolset import was not attempted"
-    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1437,6 +1476,39 @@ async fn s448_cancelled_task_cannot_ask_agent_access() {
         awoke,
         json!(true),
         "post-cancel access import was not attempted"
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if host
+                .call_async(
+                    Caller::Page,
+                    local("agent"),
+                    "api.post-cancel-done".into(),
+                    json!(null),
+                )
+                .await
+                .unwrap()
+                == json!(true)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("post-cancel access ask did not complete");
+    let result = host
+        .call_async(
+            Caller::Page,
+            local("agent"),
+            "api.post-cancel-result".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    assert!(
+        result.as_str().is_some_and(|text| text.starts_with("Err(")),
+        "cancelled access ask succeeded: {result:?}"
     );
     assert!(
         host.profile_manager_leases().is_empty(),

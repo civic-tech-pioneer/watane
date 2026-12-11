@@ -3953,6 +3953,12 @@ its turn. The owner checks of today are kept for the host's own resources:
   result's hand-off is checked in the caller's import after the callee returns;
   a refused second hand-off leaves the callee's committed writes in place.
 
+When a poisoned async store is dropped, the actor closes v2 sessions and
+toolsets still owned by its mod identity. During an update, the old actor's
+trap cleanup can also close a new actor's sessions of that same identity;
+install already ends that mod's hub entries on update (S448 review r3,
+accepted limit).
+
 Only host resources cross links. A resource a mod defines stays refused in a linked
 interface (6.6 step 5). `progress` carries `consent-pending(what)` at most once
 while a consent waits (19.7). Checks that need nothing outside (`bad-launch`, a

@@ -112,14 +112,9 @@ fn refuse_inactive_concurrent(
     let Err(cause) = frame.ensure_active() else {
         return Ok(false);
     };
-    // A cancelled task has already been stopped and its frame aborted by
-    // call_one. Rejecting that task again while a resource borrow is active
-    // can poison the instance before Wasmtime lowers this WIT refusal.
-    if cause.code != crate::CallCode::Cancelled {
-        let refusal = Arc::clone(&frame.refusal);
-        super::call::abort_refused_frame(frame);
-        refusal.reject(cause.clone());
-    }
+    let refusal = Arc::clone(&frame.refusal);
+    super::call::abort_refused_frame(frame);
+    refusal.reject(cause.clone());
     for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
         *slot = refused_result(&result_ty, &cause)?;
     }
@@ -169,10 +164,18 @@ fn link_host_fn(
     + 'static,
 ) -> wasmtime::Result<()> {
     if v2 {
+        // A lifted resource borrow must be consumed before a cancellation
+        // refusal. These two methods perform their fence check in `run`, just
+        // after converting the borrow and before doing anything with its rep.
+        let borrowed_method = matches!(name, "[method]session.events" | "[method]toolset.describe");
         interface.func_new_async(name, move |mut cx, ty, values, results| {
             let refusal = Arc::clone(&cx.data_mut().frame().refusal);
             let result_types: Vec<_> = ty.results().collect();
-            let active = cx.data().frame().ensure_active();
+            let active = if borrowed_method {
+                Ok(())
+            } else {
+                cx.data().frame().ensure_active()
+            };
             let answer = match active {
                 Ok(()) => run(cx.as_context_mut(), ty, values, results),
                 Err(error) => Err(error.into()),
@@ -1650,6 +1653,7 @@ fn link_agent_v2(
                                 );
                             };
                             let rep = resource.try_into_resource::<SessionMarker>(&mut ctx)?.rep();
+                            ctx.data().frame().ensure_active()?;
                             let bridge = match inv.chain.host.v2_sessions.get_owned(
                                 rep,
                                 &inv.me(),
@@ -1899,6 +1903,7 @@ fn link_agent_v2(
                                 );
                             };
                             let rep = resource.try_into_resource::<ToolsetMarker>(&mut ctx)?.rep();
+                            ctx.data().frame().ensure_active()?;
                             let Some(bridge) = inv.chain.host.v2_toolsets.get(rep) else {
                                 return write_json_result(
                                     &ty,

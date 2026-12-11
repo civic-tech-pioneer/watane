@@ -11,6 +11,7 @@ interface api {
   drop-session: async func(launch: string) -> string;
   hold: async func(launch: string) -> string;
   post-cancel: async func() -> stream<list<u8>>;
+  post-cancel-events: async func() -> stream<list<u8>>;
   post-cancel-direct: async func() -> string;
   post-cancel-done: async func() -> bool;
   post-cancel-awoke: async func() -> bool;

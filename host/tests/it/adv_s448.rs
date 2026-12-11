@@ -1,12 +1,15 @@
 //! S448 adversary: 0.2.0 session and toolset resources across links, futures and consent.
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 use crate::streams::{fixture, local};
+use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::os::unix::fs::PermissionsExt;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use watane_host::{
     Answer, CallError, Caller, Confirm, ConsentAnswer, ConsentRequest, Host, InstallRequest,
     Limits, Mode, Requester, Source, ToolsetName,
@@ -54,7 +57,164 @@ fn pids(fake: &std::path::Path) -> Vec<String> {
         .collect()
 }
 fn alive(pid: &str) -> bool {
-    std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+    let out = std::process::Command::new("ps")
+        .args(["-o", "stat=", "-p", pid])
+        .output()
+        .unwrap();
+    out.status.success() && !String::from_utf8_lossy(&out.stdout).trim().starts_with('Z')
+}
+
+async fn adv_cancel_stream(host: &Arc<Host>, mod_name: &str, function: &str) {
+    let served = host.serve(0, axum::Router::new()).await.unwrap();
+    let origin = format!("http://{mod_name}.localhost:{}", served.port);
+    let url = format!("ws://127.0.0.1:{}/channel", served.port);
+    let mut request = url.into_client_request().unwrap();
+    request.headers_mut().insert(
+        "Host",
+        origin.trim_start_matches("http://").parse().unwrap(),
+    );
+    request
+        .headers_mut()
+        .insert("Origin", origin.parse().unwrap());
+    let (mut socket, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+    let _ = socket.next().await.unwrap().unwrap();
+    socket
+        .send(Message::Text(
+            json!({"id":"1","fn":function,"args":null})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    for _ in 0..2 {
+        let _ = socket.next().await.unwrap().unwrap();
+    }
+    socket.close(None).await.unwrap();
+    drop(socket);
+}
+
+// Host 6.7 rule 3: a cancelled events borrow must not trap the instance or
+// close a session that the mod kept in an earlier call.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_post_cancel_events_traps_and_ends_held_session() {
+    let (_home, fake, host) = rig(&["s448-provider"]);
+    assert_eq!(
+        call(
+            &host,
+            "s448-provider",
+            "api.hold",
+            json!({"launch": LAUNCH})
+        )
+        .await
+        .unwrap(),
+        json!("held")
+    );
+    let pid = pids(fake.path()).pop().expect("claude started");
+    adv_cancel_stream(&host, "s448-provider", "api.post-cancel-events").await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if call(&host, "s448-provider", "api.post-cancel-done", json!(null))
+                .await
+                .unwrap()
+                == json!(true)
+            {
+                break;
+            }
+            assert!(
+                alive(&pid),
+                "a cancelled events import ended the held session"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("cancelled events call did not finish");
+    assert!(
+        alive(&pid),
+        "a cancelled events import ended the held session"
+    );
+    assert_eq!(
+        call(&host, "s448-provider", "api.post-cancel-done", json!(null))
+            .await
+            .unwrap(),
+        json!(true),
+        "the instance that ran the cancelled task was replaced"
+    );
+}
+
+struct AdvGrant;
+impl Confirm for AdvGrant {
+    fn install(
+        &self,
+        request: InstallRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = Answer> + Send>> {
+        Box::pin(async move {
+            Answer::Approve {
+                digest: request.digest,
+                withhold: vec![],
+            }
+        })
+    }
+    fn consent(
+        &self,
+        _: ConsentRequest,
+    ) -> Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+        Box::pin(async { ConsentAnswer::Granted })
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn adv_s448_post_cancel_describe_traps_and_ends_held_toolset() {
+    let home = tempfile::tempdir().unwrap();
+    let app: Arc<dyn Confirm> = Arc::new(AdvGrant);
+    let host = Host::open(
+        home.path(),
+        Mode::Home { app: Some(app) },
+        Limits::default(),
+    )
+    .unwrap();
+    let plan = host
+        .plan(
+            ["s448-toolbox", "s448-tool-fence"]
+                .iter()
+                .map(|n| Source::Folder(fixture(n)))
+                .collect(),
+        )
+        .unwrap();
+    host.install(plan, Requester::App).await.unwrap();
+    host.set_toolset(
+        &ToolsetName::parse("t").unwrap(),
+        vec!["s448-tool-fence:api".into()],
+    )
+    .unwrap();
+    assert_eq!(
+        call(&host, "s448-toolbox", "api.hold-toolset", json!(null))
+            .await
+            .unwrap(),
+        json!("held")
+    );
+    adv_cancel_stream(&host, "s448-toolbox", "api.post-cancel-describe").await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            if call(&host, "s448-toolbox", "api.post-cancel-done", json!(null))
+                .await
+                .unwrap()
+                == json!(true)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("cancelled describe call did not finish");
+    assert_eq!(
+        call(&host, "s448-toolbox", "api.post-cancel-done", json!(null))
+            .await
+            .unwrap(),
+        json!(true),
+        "a cancelled describe import trapped the instance and closed its held toolset"
+    );
 }
 
 // Spec 6 Sandbox, host 6.7 rule 3 and 19.1: a provider that returns a session

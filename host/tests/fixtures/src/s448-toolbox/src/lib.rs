@@ -105,7 +105,23 @@ impl exports::mods::s448_toolbox::api::Guest for Toolbox {
             watane::host::caller::on_cancel().await;
             POST_CANCEL_AWOKE.store(true, std::sync::atomic::Ordering::SeqCst);
             let toolset = HELD_TOOLSET.lock().expect("toolset lock").take().expect("held toolset");
-            let answer = toolset.call("fence".into(), "s448_tool_fence_api_mark".into(), "{}".into()).await;
+            let answer = toolset.call("fence".into(), "s448-tool-fence_api_mark".into(), "{}".into()).await;
+            *POST_CANCEL_RESULT.lock().expect("result lock") = format!("{answer:?}");
+            *HELD_TOOLSET.lock().expect("toolset lock") = Some(toolset);
+            POST_CANCEL_DONE.store(true, std::sync::atomic::Ordering::SeqCst);
+        }));
+        reader
+    }
+    async fn post_cancel_describe() -> wit_bindgen::rt::async_support::StreamReader<Vec<u8>> {
+        let (writer, reader) = wit_stream::new();
+        drop(wit_bindgen::rt::async_support::spawn_local(async move {
+            let mut writer = writer;
+            let _ = writer.write_one(vec![1]).await;
+            POST_CANCEL_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+            watane::host::caller::on_cancel().await;
+            POST_CANCEL_AWOKE.store(true, std::sync::atomic::Ordering::SeqCst);
+            let toolset = HELD_TOOLSET.lock().expect("toolset lock").take().expect("held toolset");
+            let answer = toolset.describe();
             *POST_CANCEL_RESULT.lock().expect("result lock") = format!("{answer:?}");
             *HELD_TOOLSET.lock().expect("toolset lock") = Some(toolset);
             POST_CANCEL_DONE.store(true, std::sync::atomic::Ordering::SeqCst);

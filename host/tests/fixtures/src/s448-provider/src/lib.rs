@@ -112,6 +112,22 @@ impl exports::mods::s448_provider::api::Guest for Provider {
         }));
         reader
     }
+    async fn post_cancel_events() -> wit_bindgen::rt::async_support::StreamReader<Vec<u8>> {
+        let (writer, reader) = wit_stream::new();
+        drop(wit_bindgen::rt::async_support::spawn_local(async move {
+            let mut writer = writer;
+            let _ = writer.write_one(vec![1]).await;
+            POST_CANCEL_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
+            watane::host::caller::on_cancel().await;
+            POST_CANCEL_AWOKE.store(true, std::sync::atomic::Ordering::SeqCst);
+            let session = HELD.lock().expect("held session lock").take().expect("held session");
+            let answer = session.events();
+            drop(answer);
+            *HELD.lock().expect("held session lock") = Some(session);
+            POST_CANCEL_DONE.store(true, std::sync::atomic::Ordering::SeqCst);
+        }));
+        reader
+    }
     async fn post_cancel_direct() -> String {
         POST_CANCEL_STARTED.store(true, std::sync::atomic::Ordering::SeqCst);
         watane::host::caller::on_cancel().await;
