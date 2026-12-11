@@ -1,0 +1,2 @@
+name = "S452 agent kernel"
+summary = "An async kernel fixture that collects offers."

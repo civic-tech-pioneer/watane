@@ -1282,6 +1282,15 @@ impl Invocation {
                     Ok(Value::Array(list)) => {
                         answers.extend(list);
                     }
+                    Ok(Value::Object(mut result)) if result.len() == 1 => {
+                        match result.remove("ok") {
+                            Some(Value::Array(list)) => answers.extend(list),
+                            _ => eprintln!(
+                                "watane: collect {interface}.{function} of {} from {} failed: not an ok list",
+                                self.local, m.local
+                            ),
+                        }
+                    }
                     Ok(_) => eprintln!(
                         "watane: collect {interface}.{function} of {} from {} failed: not a list",
                         self.local, m.local

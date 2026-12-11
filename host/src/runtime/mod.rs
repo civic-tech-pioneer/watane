@@ -667,11 +667,6 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         .collect();
     let async_model = ty.imports(engine).any(|(name, _)| async_import(name))
         || functions.values().any(|f| f.ty.async_());
-    if async_model && !m.world().events.is_empty() {
-        return Err(invalid(
-            "0.2.0 async mod-owned event or collect outlets have no refusal result".into(),
-        ));
-    }
     if async_model && !m.world().calls.is_empty() {
         if let Some((name, _)) = functions.iter().find(|(_, function)| {
             !function.ty.async_()

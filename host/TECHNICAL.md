@@ -920,11 +920,11 @@ component against `mod.world()`. Allowed imports:
   `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
   `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
   `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
-- for 0.1.0, an interface in `world().events` whose functions each return
-  nothing (an event) or a `list` (a collect, step 9; pkg 4.5). An A3
-  async-model world with an own `mods:*` outlet import is refused at pkg
-  admission and host load: its sync void or list return cannot report a
-  `limit`/`call_buffer` refusal as a WIT error (6.7);
+- an interface in `world().events` whose functions each return nothing or a
+  `list` in the legacy sync world, or a `result<_, code>` (event) or
+  `result<list<T>, code>` (collect) in the async model (pkg 4.5, 4.7).
+  Here `code` is `watane:host/refusal@0.2.0.code`; the host checks the
+  compiled result shape again at load;
 - an interface in `world().calls`;
 - for 0.2.0, each function of a `mods:*` Call import is `async`, and the matching
   provider export is `async`. A world with a `mods:*` Call import has no
@@ -1223,7 +1223,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | for 0.1.0, `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4). A3 async-model outlets are refused at admission/load (5.3) |
+| outlet | `func_new` for legacy sync, `func_new_async` for the async model: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
 | in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
@@ -2271,12 +2271,14 @@ C's invoke, from the `func_new` of the outlet:
    nested in it run with S as origin client, never C's (19, Terms); C's
    origin client is back when the collect returns.
    - On success: append
-     S's list to the answer. S's writes commit and its events join the
+     S's list to the answer. For an S452 outlet, unwrap the subscription's
+     `ok(list)` first. S's writes commit and its events join the
      chain effects, as for a nested call.
-   - On any other error: S's writes and events are dropped (6.6 step 5).
+   - On any other error, including an S452 subscription's `err(code)`: S's
+     writes and events are dropped (6.6 step 5).
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
      <code>: <message>`, and go on. No retry.
-3. Return the joined list to C. Lowering it into C counts against C's
+3. Return the joined list to C, as `ok(list)` for an S452 outlet. Lowering it into C counts against C's
    memory limit (6.2).
 
 C learns nothing of who answered: the list has no source, and the order

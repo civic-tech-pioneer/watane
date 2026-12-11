@@ -1,0 +1,11 @@
+package mods:s452-listener@0.1.0;
+
+interface api {
+  received: async func() -> option<string>;
+}
+
+world s452-listener {
+  import watane:host/state@0.2.0;
+  export mods:s452-offers/offers@0.1.0;
+  export api;
+}

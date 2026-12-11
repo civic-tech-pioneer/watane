@@ -99,7 +99,7 @@ fn ac1_new_counter_template_envelope_dev_f_1_dev_f_6() {
     );
     let world = fs::read_to_string(root.join("wit/world.wit")).unwrap();
     assert!(world.starts_with("package mods:hello@0.1.0;"));
-    // DEV-F-6: the async call interface is exported; async worlds cannot import event outlets.
+    // DEV-F-6: the async call interface is exported; this fixture has no outlet.
     assert_eq!(
         world
             .lines()

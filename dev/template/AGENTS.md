@@ -29,7 +29,7 @@ Edit wit/world.wit, then logic/src/lib.rs, then ui/. Run `watane-dev test --json
 Keep `package mods:{{slug}}@<version>;`; the package version is the mod version.
 If an interface of the mod is named like the slug, rename the world (`world {{slug}}-mod`), then change `world: "{{slug}}"` in the `generate!` of logic/src/lib.rs to the new name.
 Import only what the mod calls: each import asks for a grant that the participant approves.
-An answer that comes later uses `async func`, `future<T>` or `stream<T>` in WIT. On the A3 async host, event and collect outlets are unavailable.
+An answer that comes later uses `async func`, `future<T>` or `stream<T>` in WIT. An event or collect outlet in an async mod is a sync function that returns `result<_, code>` or `result<list<T>, code>`; import `code` with `use watane:host/refusal@0.2.0.{code};` in the outlet interface. A contract fake for a collect supplies its joined list.
 WIT names use kebab-case; a keyword used as a name needs `%`.
 
 ## The logic part
