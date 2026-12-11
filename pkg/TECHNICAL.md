@@ -300,7 +300,7 @@ rule `wit`. Type items are allowed and ignored.
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
 | export | `watane:workflow/workflow@0.1.0` (F-RUN-16) | the mod's durable workflows, offered to other mods (`World::exports`) | none |
 | export | `watane:host/timer-sink@0.2.0` (step 11) | the host calls the mod with the fired timers of host 19.6; `fired` is an `async func`; host-only: no other mod calls it | none |
-| export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0` (step 11) | 0.1.0, removed in A4 (S434 1.1): the host calls the mod with the items and the producer signals of host 19.2; host-only | none |
+| export | `watane:host/stream-sink@0.1.0`, `watane:host/stream-producer@0.1.0`, `watane:host/timer-sink@0.1.0` (step 11) | 0.1.0, refused in an async-model world: the host calls a synchronous legacy mod with items, producer signals and timers; host-only | none |
 | export | `mods:<other slug>/*` | a subscription (`World::subscriptions`) | `Subscribe { interface, provider }` |
 | export | any other | — | rule `export` |
 
@@ -432,7 +432,12 @@ An async-model world cannot import the 0.1.0 agent interfaces `streams`,
 `agent-tools`, `agent-access`, `https-stream`, `timers` or `host-info`.
 `Mod::read` refuses each such import with rule `import` and the message
 `<interface>: a 0.1.0 agent import cannot be used in the async model`.
+It also refuses the legacy exports `stream-sink`, `stream-producer` and
+`timer-sink` with rule `export` and the message
+`<interface>: a 0.1.0 sink export cannot be used in the async model`.
 An otherwise synchronous 0.1.0 world keeps these imports until release R.
+The async-model check uses the decoded component's imports too, so an
+undeclared base WASI 0.3 import cannot bypass these refusals.
 
 **Async outlet fence (D006).** An async-model world cannot import its own
 `mods:*` event or collect outlet: its required synchronous void or list
@@ -641,7 +646,11 @@ Needed only when the mod has a logic part; otherwise it returns `Ok`.
 5. Every export comes from one instance (4.7, One instance).
 6. For an async-model component, the decoded async import and export ABI
    agrees with the declared WIT. A nested-call caller has no synchronous
-   callable export (4.7, Nested calls in the async model).
+   callable export (4.7, Nested calls in the async model). A decoded component
+   whose imports or exports select the async model is refused with rule
+   `component` when its declared or decoded world carries a 0.1.0 agent
+   import or a 0.1.0 sink export, even when the async trigger is an undeclared
+   base WASI 0.3 import. The async-model trigger includes `wasi:http/*@0.3.x`.
 
 ## 5. Grants, providers and the version rule
 

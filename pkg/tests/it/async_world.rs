@@ -72,6 +72,8 @@ fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
         ("streams", "open: func() -> u32;"),
         ("claude-session", "say: func(text: string);"),
         ("claude-types", "type id = u32;"),
+        ("claude-code", "run: func();"),
+        ("claude-code-shell", "run: func();"),
         ("agent-tools", "open: func() -> u32;"),
         ("timers", "after: func() -> u32;"),
         ("host-info", "generation: func() -> u64;"),
@@ -93,6 +95,21 @@ fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
                 && v.message == format!("watane:host/{name}@0.1.0: a 0.1.0 agent import cannot be used in the async model")),
             "{name}: {v:?}"
         );
+    }
+}
+
+#[test]
+fn s449_async_model_refuses_legacy_host_sink_exports() {
+    for sink in ["stream-sink", "stream-producer", "timer-sink"] {
+        let host = format!("package watane:host@0.1.0; interface {sink} {{ f: func(); }}");
+        let main = format!(
+            "package mods:asyncmod@0.1.0; interface api {{ run: async func(); }} world asyncmod {{ export watane:host/{sink}@0.1.0; export api; }}"
+        );
+        let Err(ModError::Invalid(v)) = read_with_host(&main, Some(&host), None) else {
+            panic!("expected a refusal for {sink}")
+        };
+        assert!(v.iter().any(|v| v.rule == Rule::Export
+            && v.message == format!("watane:host/{sink}@0.1.0: a 0.1.0 sink export cannot be used in the async model")), "{sink}: {v:?}");
     }
 }
 
