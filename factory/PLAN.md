@@ -30,6 +30,14 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
+### S479 watane: main's lint job green again (guard)
+Sketched 2026-12-12 by Deputy Paper. Fix lane (*guard*: main's `lint` has failed on every push since f5651246, S468; PRs pass). Size exempt: a fix that guards main. Builder Codex, reviewer Claude.
+1. `lint` passes on a push to main as on a PR: the flaky-script self-tests (`.github/scripts/test-test-flaky.py`, about line 30) run with an environment that cannot reach `test-cost.py`'s main-only issue reconcile (`on_main()` reads `GITHUB_REF`); today they inherit `GITHUB_REF=refs/heads/main` and fail with "could not reconcile test-cost issues" (run 49024092024, job 150792409782).
+2. A regression test fails if a CI-script self-test inherits the runner's `GITHUB_REF`, `GH_TOKEN` or `GITHUB_REPOSITORY` again.
+3. On main, `test-cost.py` still reconciles test-cost issues as before; only the self-tests are isolated.
+- Touches: `.github/scripts/` only. Interfaces: none.
+- Constraints: no weakening of the test-cost or flaky guards; no change to which jobs run on main. Root cause, not symptom: no `continue-on-error`, no skip on main.
+
 ### S464 watane: a mod's own page can start its durable workflow (watane#667; unblocks deliberation M4)
 Sketched 2026-12-12 by Deputy Paper. Main line: deliberation's S463 (async-first M4, AF3 rank 3) builds on C-wf and is held at its real-stack run by this gap in A6 (S450). Builder Codex, reviewer Claude. Hand out once S452 merges (both edit `dev/TECHNICAL.md` and `host/TECHNICAL.md`). Issue: watane#667 (`Fixes`).
 1. A run that a mod's own page starts with `watane:workflow@0.1.0` `start` runs its steps, survives a quit of watane between steps, and resumes from its last finished step; the page learns the result by `start` again or `status` (F-RUN-16, C-wf).
