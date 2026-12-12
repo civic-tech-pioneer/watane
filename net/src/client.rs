@@ -141,7 +141,9 @@ pub(crate) async fn call_async(
         let result = request_on(&connection, node, &bytes, cap).await;
         // A path may become selected only after the request begins. Learn the
         // authenticated path that carried the answer, not an earlier candidate.
-        if result.is_ok() && let Some(addr) = ip_of(&connection) {
+        if result.is_ok()
+            && let Some(addr) = ip_of(&connection)
+        {
             core.learn_addr(node, addr);
         }
         connection.close(0u32.into(), b"done");
