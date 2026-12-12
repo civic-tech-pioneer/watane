@@ -172,7 +172,6 @@ fn ac2_ac3_ac4_ac5_ac6_ac7_page_rendering_and_commands_app_f_3_app_f_63_app_f_67
 use crate::support;
 #[cfg(feature = "driver")]
 #[test]
-#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac3_channel_site_holds_a_real_read_until_released() {
     use support::publish::Site;
     let dir = tempfile::tempdir().unwrap();
