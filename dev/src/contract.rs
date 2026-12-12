@@ -411,6 +411,15 @@ fn unknown_fake(
     interfaces: &std::collections::BTreeMap<String, Vec<String>>,
 ) -> Option<String> {
     fakes.iter().find_map(|(interface, answers)| {
+        if interface == "watane:host/reader-stream"
+            && let Some(function) = answers
+                .keys()
+                .find(|function| !matches!(function.as_str(), "write" | "reader-ended"))
+        {
+            return Some(format!(
+                "{file}: fakes {interface} has no fakeable function {function}; fakeable functions: reader-ended, write"
+            ));
+        }
         let functions = interfaces.get(interface)?;
         let function = answers.keys().find(|f| !functions.contains(f))?;
         Some(format!(
@@ -948,6 +957,35 @@ mod tests {
             r#"{"fakes":{"mods:menu/menu":{"ask":["x"]},"mods:other/o":{"z":1}},"steps":[{"call":"a.b"}]}"#,
         );
         assert!(unknown_fake("tests/x.json", &good, &interfaces).is_none());
+    }
+
+    #[test]
+    fn s460_reader_stream_only_accepts_result_fakes() {
+        let interfaces = std::collections::BTreeMap::from([(
+            "watane:host/reader-stream".to_string(),
+            ["open", "attach", "write", "reader-ended", "close"]
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+        )]);
+        for function in ["open", "attach", "close"] {
+            let fakes = std::collections::BTreeMap::from([(
+                "watane:host/reader-stream".to_string(),
+                std::collections::BTreeMap::from([(function.to_string(), Value::Null)]),
+            )]);
+            assert_eq!(
+                unknown_fake("tests/reader.json", &fakes, &interfaces).as_deref(),
+                Some(format!("tests/reader.json: fakes watane:host/reader-stream has no fakeable function {function}; fakeable functions: reader-ended, write").as_str())
+            );
+        }
+        let valid = std::collections::BTreeMap::from([(
+            "watane:host/reader-stream".to_string(),
+            std::collections::BTreeMap::from([
+                ("reader-ended".to_string(), json!({"ok":"reader-gone"})),
+                ("write".to_string(), json!({"err":"timed-out"})),
+            ]),
+        )]);
+        assert!(unknown_fake("tests/reader.json", &valid, &interfaces).is_none());
     }
 
     #[test]
