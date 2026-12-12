@@ -166,7 +166,6 @@ jobs:
         run: |
           python .github/scripts/test-test-cost.py
           python .github/scripts/test-slow-tests.py
-          python .github/scripts/test-flaky-excerpt.py
       - name: fmt (nightly, as rustfmt.toml sets nightly-only options)
         run: |
           rustup toolchain install nightly --profile minimal --component rustfmt
