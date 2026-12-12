@@ -144,8 +144,8 @@ pub struct Dist {
     /// work the failed call left (4.4, `follow::Unsynced`). Never held while taking `follows`.
     unsynced: Mutex<follow::Unsynced>,
     read_mutex: Mutex<()>,
-    /// Serializes replacement of the package-cache name. Windows readers do not share delete
-    /// access, so concurrent checked reads and renames of that name can race.
+    /// Serializes writers of a package-cache name, so one writer's checked read cannot meet
+    /// another writer's rename on Windows (`site::replace_equal`).
     cache_write_mutex: Mutex<()>,
     /// Never follows a redirect; `http::follow_hops` does, checking each target.
     agent: ureq::Agent,
