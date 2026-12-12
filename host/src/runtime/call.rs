@@ -1223,7 +1223,8 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
-    ) -> Result<Value, CallError> {
+        expected: Option<&wasmtime::component::Type>,
+    ) -> Result<(Value, Vec<super::limits::InboundGuard>), CallError> {
         if let Some(fakes) = &self.chain.fakes {
             let key = format!(
                 "{}:{}/{}",
@@ -1236,7 +1237,7 @@ impl Invocation {
                 .and_then(|functions| functions.get(function))
                 .cloned()
                 .unwrap_or_else(|| Value::Array(Vec::new()));
-            return Ok(value);
+            return Ok((value, Vec::new()));
         }
         let current = self
             .chain
@@ -1252,6 +1253,9 @@ impl Invocation {
             .collect();
         subscribers.sort_by(|a, b| a.local.cmp(&b.local));
         let mut answers = Vec::new();
+        // Keep reverse-direction charges until the linker has converted the
+        // joined answer. The inbound meter checks both this pair and C's total.
+        let mut answer_inbound = Vec::new();
         for m in subscribers {
             for link in m.links.iter().filter(|l| {
                 matches!(l.kind, LinkKind::Subscribe)
@@ -1272,6 +1276,50 @@ impl Invocation {
                     origin_gen: self.chain.snapshot.install_of(&m.local),
                     via: None,
                 };
+                let mut append = |list: Vec<Value>| -> Result<(), CallError> {
+                    if let Some(expected) = expected {
+                        let answer = match json::decode(
+                            expected,
+                            &serde_json::json!({"ok": list}),
+                            "$",
+                        ) {
+                            Ok(answer) => answer,
+                            Err(error) => {
+                                eprintln!(
+                                    "watane: collect {interface}.{function} of {} from {} failed: {}: {}",
+                                    self.local,
+                                    m.local,
+                                    super::linker::refusal_case(error.code),
+                                    error.message
+                                );
+                                return Ok(());
+                            }
+                        };
+                        // A typed collect returns bytes from S to C. Reserve
+                        // before those bytes are lowered into C's store.
+                        answer_inbound.push(
+                            self.chain
+                                .host
+                                .inbound
+                                .reserve_value(
+                                    m.identity.clone(),
+                                    self.identity.clone(),
+                                    &answer,
+                                    expected,
+                                    &self.chain.host.limits,
+                                )
+                                .map_err(|mut error| {
+                                    error.message = format!(
+                                        "collect {interface}.{function}: {}",
+                                        error.message
+                                    );
+                                    error
+                                })?,
+                        );
+                    }
+                    answers.extend(list);
+                    Ok(())
+                };
                 match nested.invoke(
                     &Who::Caller(Caller::Mod(self.local.clone())),
                     &format!("{}.{function}", link.interface),
@@ -1279,23 +1327,35 @@ impl Invocation {
                     true,
                     false,
                 ) {
-                    Ok(Value::Array(list)) => {
-                        answers.extend(list);
+                    Ok(Value::Array(list)) => append(list)?,
+                    Ok(Value::Object(mut result)) if result.len() == 1 => {
+                        match result.remove("ok") {
+                            Some(Value::Array(list)) => append(list)?,
+                            _ => eprintln!(
+                                "watane: collect {interface}.{function} of {} from {} failed: not an ok list",
+                                self.local, m.local
+                            ),
+                        }
                     }
                     Ok(_) => eprintln!(
                         "watane: collect {interface}.{function} of {} from {} failed: not a list",
                         self.local, m.local
                     ),
                     Err(error) => {
+                        let code = if expected.is_some() {
+                            super::linker::refusal_case(error.code).to_owned()
+                        } else {
+                            format!("{:?}", error.code)
+                        };
                         eprintln!(
-                            "watane: collect {interface}.{function} of {} from {} failed: {:?}: {}",
-                            self.local, m.local, error.code, error.message
+                            "watane: collect {interface}.{function} of {} from {} failed: {code}: {}",
+                            self.local, m.local, error.message
                         );
                     }
                 }
             }
         }
-        Ok(Value::Array(answers))
+        Ok((Value::Array(answers), answer_inbound))
     }
 
     /// Runs one invoke; a failure cuts the chain's log back to where it began (19.6).
@@ -1686,11 +1746,13 @@ impl Invocation {
         };
         if compiled.async_model {
             let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
+            let param_types: Vec<_> = function.ty.params().map(|(_, ty)| ty).collect();
             let inbound = match caller {
                 Who::Caller(Caller::Mod(local)) => Some(host.inbound.reserve(
                     identity_of(&chain.snapshot, local),
                     m.identity.clone(),
                     &params,
+                    &param_types,
                     &host.limits,
                 )?),
                 _ => None,
@@ -2153,9 +2215,14 @@ fn process(delivery: &Delivery) {
             // Nested calls have also released their locks before these events run.
             host.events.ready(&subscriber);
             if let Err(error) = result {
+                let code = if error.message.starts_with("subscription returned ") {
+                    super::linker::refusal_case(error.code).to_owned()
+                } else {
+                    format!("{:?}", error.code)
+                };
                 eprintln!(
-                    "watane: event {}.{} from {emitter} to {} failed: {:?}: {}",
-                    event.interface, event.function, m.local, error.code, error.message
+                    "watane: event {}.{} from {emitter} to {} failed: {code}: {}",
+                    event.interface, event.function, m.local, error.message
                 );
             }
         }

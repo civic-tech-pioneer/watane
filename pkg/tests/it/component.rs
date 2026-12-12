@@ -82,6 +82,28 @@ fn violations(m: &Mod) -> Vec<Violation> {
 }
 
 #[test]
+fn s452_component_refuses_legacy_outlet_after_undeclared_wasi_makes_it_async() {
+    let stdout = "package wasi:cli@0.3.0; interface stdout { f: func(); }";
+    let declared = "import changes; export api;";
+    let dir = folder(declared);
+    put(
+        dir.path(),
+        "logic.wasm",
+        component(
+            &format!("import wasi:cli/stdout@0.3.0; {declared}"),
+            &[stdout],
+        ),
+    );
+    let m = Mod::read(dir.path()).unwrap();
+    let v = violations(&m);
+    assert!(
+        v.iter().any(|v| v.message
+            == "logic.wasm uses the async model with legacy outlet `mods:hello/changes@0.1.0`"),
+        "{v:?}"
+    );
+}
+
+#[test]
 fn ac1_page_only_passes() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/hello");
     Mod::read(&path).unwrap().check_component().unwrap();

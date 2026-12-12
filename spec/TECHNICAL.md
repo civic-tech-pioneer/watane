@@ -145,8 +145,11 @@ The 0.2.0 rows accept `wasi:http@0.3` and `accounts`, and the workflow Call row 
 `watane:workflow/workflow@0.1.0` with its named provider. The 0.1.0 rows remain until R.
 
 **Events and collects.** A function of an interface that a mod imports from
-its own package is an **event** when it has no result, and a **collect**
-when its result is `list<T>` (step 9). Any other result is refused. One
+its own package is an **event** when it returns nothing (0.1.0 sync) or
+`result<_, watane:host/refusal@0.2.0.code>` (async model), and a **collect**
+when it returns `list<T>` (0.1.0 sync) or
+`result<list<T>, watane:host/refusal@0.2.0.code>` (async model). Any other
+result is refused (pkg 4.7). One
 interface may hold both. A subscriber exports the interface and so answers
 both; one subscription grant covers them.
 
@@ -289,9 +292,10 @@ the errors are in `host/TECHNICAL.md` 19.
   subscribers. A collect link is an edge from the collector to the
   subscriber, so a subscriber of a collect cannot also call its collector
   (no cycles, as for calls).
-- A subscription function and a collect function are sync, and their types carry no `future`,
-  `stream` or resource (C10): one value is copied to many subscribers. pkg refuses a function
-  that is async or carries one (pkg 4.7).
+- A subscription function and a collect function are sync, and their payloads carry no `future`,
+  `stream` or resource (C10): one value is copied to many subscribers. An async-model outlet
+  returns a typed result with the host refusal code; it remains a sync call into the host.
+  pkg refuses a function that is async or carries a future, stream or resource (pkg 4.7).
   > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
   > function at load (A0).
 - A future or stream that crosses a link or reaches a page (C8) is
@@ -357,7 +361,7 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 
 | Boundary | Protects | How |
 |---|---|---|
-| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); an inbound allowance for each pair of mods, at most 100 tasks, 1 000 handles and 16 MiB in flight from one caller into one callee, and 1 000 tasks, 5 000 handles and 32 MiB for each callee from all callers, checked before anything is lowered (the allowance runs both ways: what a provider lowers into its caller counts against the same pair and mod bounds), past which a new call fails in the caller with `limit`, `inbound` (host 6.2; A3 builds it); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
+| Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); an inbound allowance for each pair of mods, at most 100 tasks, 1 000 handles and 16 MiB in flight from one caller into one callee, and 1 000 tasks, 5 000 handles and 32 MiB for each callee from all callers, checked before anything is lowered (the allowance runs both ways: a nested result charges the caller-provider pair, and a typed collect answer charges the subscriber-collector pair and the collector's total, using at least the receiver's canonical flat size), past which a new call fails in the caller with `limit`, `inbound` (host 6.2; A3 builds it); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
 | Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `wasi:http@0.3` `send`, linked with the host's checks: HTTPS, the exact granted hostnames, no redirect, and size bounds on the request and the response (`spec/design/A1.md`, the `wasi:http` hook row); `https-stream` (host 19.4) is marked for removal in A4 |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
@@ -432,7 +436,7 @@ Not protected in the first version:
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
   is device use, which V5 leaves to quitting watane and removing the mod.
-- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log can fail the collector's whole call. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
+- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log or answers a legacy collect with the wrong element type can fail the collector's whole call. A collect's answers can occupy unbounded host memory before lowering; a typed answer reaches the inbound check only after it has been built there. The inbound charge counts at least the receiver's canonical flat size, including a conservative floor for tiny elements; the guest's own lift overhead remains unmetered under V5. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
 - P22: the protected environment registry lists names the host and app code read and Claude receives; a library's non-secret tuning variable is not listed. Names added after consent opens may be read under an approved prefix. A granted mod may retain or relay a returned value. Displayed control and backslash escapes still leave lookalike escape sequences, combining marks, and Unicode normalization forms that can make different scopes look alike; the provider may disregard the scope. A different folder mod installed later under the same `local/<slug>` receives that caller identity's approved scope, as with the existing local-identity limit.
 - P22 scope relay: an intermediate caller may forward an unscoped request using its own approved Call scope; the provider sees the intermediate caller and that caller's scope.
 - P22 consent races: a manager re-grant checks the displayed Call and scope before granting, but the check and grant are not atomic; an update can commit between them. A Call withdrawn while an update consent is open may be checked in that consent and granted again when the participant approves it.

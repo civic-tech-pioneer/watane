@@ -737,11 +737,10 @@ fn drive(
                                 accessor, instance, function, params, *frame, finished, commit,
                             )
                             .await;
-                            let trapped = outcome
-                                .as_ref()
-                                .err()
-                                .is_some_and(|e| e.code == CallCode::Trap);
-                            let trap_message = outcome.as_ref().err().map(|e| e.message.clone());
+                            let trapped = outcome.as_ref().err().is_some_and(|(_, trap)| *trap);
+                            let trap_message =
+                                outcome.as_ref().err().map(|(e, _)| e.message.clone());
+                            let outcome = outcome.map_err(|(error, _)| error);
                             if let Some(reply) = pending_call
                                 .lock()
                                 .expect("pending call lock poisoned")
@@ -848,29 +847,33 @@ async fn call_one(
     frame: CallFrame,
     finished: Arc<Mutex<Vec<TaskGroupId>>>,
     commit: Commit,
-) -> Result<AsyncReturn, CallError> {
+) -> Result<AsyncReturn, (CallError, bool)> {
     let mut results = vec![Val::Bool(false); function.ty.results().len()];
-    let func = accessor.with(|mut store| -> Result<_, CallError> {
-        // A finished task's frame is kept until the next call begins: its guest
-        // subtasks may outlive task.return and still need that same context.
-        for id in finished.lock().expect("task group lock poisoned").drain(..) {
-            store.data_mut().groups.remove(&id);
-        }
-        let (_, interface) = instance
-            .get_export(&mut store, None, &function.interface)
-            .ok_or_else(|| CallError::internal("compiled interface disappeared"))?;
-        let (_, export) = instance
-            .get_export(&mut store, Some(&interface), &function.name)
-            .ok_or_else(|| CallError::internal("compiled function disappeared"))?;
-        instance
-            .get_func(&mut store, export)
-            .ok_or_else(|| CallError::internal("compiled export is not a function"))
-    })?;
+    let func = accessor
+        .with(|mut store| -> Result<_, CallError> {
+            // A finished task's frame is kept until the next call begins: its guest
+            // subtasks may outlive task.return and still need that same context.
+            for id in finished.lock().expect("task group lock poisoned").drain(..) {
+                store.data_mut().groups.remove(&id);
+            }
+            let (_, interface) = instance
+                .get_export(&mut store, None, &function.interface)
+                .ok_or_else(|| CallError::internal("compiled interface disappeared"))?;
+            let (_, export) = instance
+                .get_export(&mut store, Some(&interface), &function.name)
+                .ok_or_else(|| CallError::internal("compiled function disappeared"))?;
+            instance
+                .get_func(&mut store, export)
+                .ok_or_else(|| CallError::internal("compiled export is not a function"))
+        })
+        .map_err(|error| (error, false))?;
     let call = accessor
         .with(|mut store| func.start_call_concurrent(&mut store, &params, &mut results))
         .map_err(|e| {
             let stderr = accessor.with(|mut store| store.data_mut().stderr.clone());
-            limits::classify(e, &stderr)
+            let error = limits::classify(e, &stderr);
+            let trap = error.code == CallCode::Trap;
+            (error, trap)
         })?;
     let group = call.group();
     let refusal = Arc::clone(&frame.refusal);
@@ -886,7 +889,7 @@ async fn call_one(
                     super::call::abort_refused_frame(frame);
                 }
             });
-            return Err(error);
+            return Err((error, false));
         },
         outcome = func.finish_call_concurrent(accessor, call) => outcome,
         () = cancel.cancelled() => {
@@ -895,7 +898,7 @@ async fn call_one(
                     super::call::abort_refused_frame(frame);
                 }
             });
-            return Err(CallError::new(CallCode::Cancelled, "caller cancelled the call"));
+            return Err((CallError::new(CallCode::Cancelled, "caller cancelled the call"), false));
         },
     };
     if let Some(error) = refusal.current() {
@@ -904,26 +907,49 @@ async fn call_one(
                 super::call::abort_refused_frame(frame);
             }
         });
-        return Err(error);
+        return Err((error, false));
     }
     if let Err(error) = outcome {
         let stderr = accessor.with(|mut store| store.data_mut().stderr.clone());
-        return Err(limits::classify(error, &stderr));
+        let error = limits::classify(error, &stderr);
+        let trap = error.code == CallCode::Trap;
+        return Err((error, trap));
+    }
+    if function.subscription && matches!(results.first(), Some(Val::Result(Err(_)))) {
+        accessor.with(|mut store| {
+            if let Some(frame) = store.data_mut().groups.get_mut(&group) {
+                super::call::abort_refused_frame(frame);
+            }
+        });
+        let code = match results.first() {
+            Some(Val::Result(Err(Some(value)))) => match value.as_ref() {
+                Val::Enum(code) => code.as_str(),
+                _ => "internal",
+            },
+            _ => "internal",
+        };
+        let call_code = super::linker::refusal_code(code).unwrap_or(CallCode::Internal);
+        return Err((
+            CallError::new(call_code, format!("subscription returned {code}")),
+            false,
+        ));
     }
     // The value remains in the actor until the commit succeeds. `task.return`
     // does not imply the guest's later subtasks have finished, so the frame
     // itself stays installed under the group for `state.commit` and cancellation.
-    let timer_requested = accessor.with(|mut store| {
-        let frame = store
-            .data_mut()
-            .groups
-            .get_mut(&group)
-            .expect("call frame exists until its commit");
-        frame._inbound = None;
-        let timer_requested = frame.timer_requested;
-        commit(frame)?;
-        Ok::<_, CallError>(timer_requested)
-    })?;
+    let timer_requested = accessor
+        .with(|mut store| {
+            let frame = store
+                .data_mut()
+                .groups
+                .get_mut(&group)
+                .expect("call frame exists until its commit");
+            frame._inbound = None;
+            let timer_requested = frame.timer_requested;
+            commit(frame)?;
+            Ok::<_, CallError>(timer_requested)
+        })
+        .map_err(|error| (error, false))?;
     Ok(AsyncReturn {
         values: results,
         timer_requested,

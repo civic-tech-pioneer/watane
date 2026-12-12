@@ -93,6 +93,60 @@ fn is_list(resolve: &Resolve, t: &Type) -> bool {
     false
 }
 
+fn refusal_code(resolve: &Resolve, ty: Type) -> bool {
+    const CASES: [&str; 17] = [
+        "bad-request",
+        "no-mod",
+        "no-function",
+        "disabled",
+        "not-granted",
+        "conflict",
+        "cancelled",
+        "trap",
+        "internal",
+        "limit-memory",
+        "limit-handles",
+        "limit-inbound",
+        "limit-depth",
+        "limit-state-size",
+        "limit-state-quota",
+        "limit-call-buffer",
+        "limit-tool-calls",
+    ];
+    let Type::Id(id) = ty else { return false };
+    let def = &resolve.types[id];
+    match &def.kind {
+        TypeDefKind::Type(inner) => refusal_code(resolve, *inner),
+        TypeDefKind::Enum(enumeration) => {
+            def.name.as_deref() == Some("code")
+                && matches!(def.owner, TypeOwner::Interface(interface)
+                    if resolve.id_of(interface).as_deref()
+                        == Some("watane:host/refusal@0.2.0"))
+                && enumeration
+                    .cases
+                    .iter()
+                    .map(|case| case.name.as_str())
+                    .eq(CASES)
+        }
+        _ => false,
+    }
+}
+
+fn typed_outlet_result(resolve: &Resolve, ty: Type) -> Option<bool> {
+    let Type::Id(id) = ty else { return None };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => typed_outlet_result(resolve, *inner),
+        TypeDefKind::Result(result) if result.err.is_some_and(|err| refusal_code(resolve, err)) => {
+            match result.ok {
+                None => Some(false),
+                Some(ok) if is_list(resolve, &ok) => Some(true),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// Base WASI that a 0.2 or `wasm32-wasip3` guest may import without a grant.
 /// The 0.3 list is the actual decoded import set of S443's p3 test mods.
 pub(crate) fn base_wasi(text: &str) -> bool {
@@ -983,19 +1037,13 @@ pub(crate) fn read(
                 match (import, pkg == slug.as_str()) {
                     (true, true) => {
                         let mut collect = false;
-                        for (fname, f) in &resolve.interfaces[*id].functions {
+                        for f in resolve.interfaces[*id].functions.values() {
                             match &f.result {
                                 None => {}
                                 Some(t) if is_list(&resolve, t) => collect = true,
-                                Some(_) => violation(
-                                    violations,
-                                    Rule::Import,
-                                    "wit/world.wit",
-                                    format!(
-                                        "{}.{fname}: a function of an own interface that the world imports returns nothing (an event) or a list (a collect)",
-                                        interface.interface()
-                                    ),
-                                ),
+                                Some(t) => {
+                                    collect |= typed_outlet_result(&resolve, *t).unwrap_or(false);
+                                }
                             }
                         }
                         if collect {
@@ -1171,15 +1219,42 @@ pub(crate) fn read(
                 );
             }
         }
-        for outlet in &world.events {
-            violation(
-                violations,
-                Rule::Import,
-                "wit/world.wit",
-                format!(
-                    "{outlet}: an event or collect outlet in the async model cannot return a refusal; remove this import"
-                ),
-            );
+    }
+    for (key, item) in &wit_world.imports {
+        let (WorldKey::Interface(_), WorldItem::Interface { id, .. }) = (key, item) else {
+            continue;
+        };
+        let Some(name) = resolve.id_of(*id) else {
+            continue;
+        };
+        if !name.starts_with(&format!("mods:{slug}/")) {
+            continue;
+        }
+        for (function, f) in &resolve.interfaces[*id].functions {
+            let valid = if async_model {
+                f.result
+                    .and_then(|ty| typed_outlet_result(&resolve, ty))
+                    .is_some()
+            } else {
+                // Defensive for a malformed mixed world: importing the
+                // refusal enum of a typed outlet already selects async.
+                f.result.as_ref().is_none_or(|ty| is_list(&resolve, ty))
+            };
+            if !valid {
+                violation(
+                    violations,
+                    Rule::Import,
+                    "wit/world.wit",
+                    format!(
+                        "{name}.{function}: {}",
+                        if async_model {
+                            "an outlet in the async model returns result<_, code> or result<list<T>, code>"
+                        } else {
+                            "a legacy outlet returns nothing or a list"
+                        }
+                    ),
+                );
+            }
         }
     }
     if async_model && nested_calls {

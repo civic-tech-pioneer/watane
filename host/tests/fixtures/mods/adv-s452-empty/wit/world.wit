@@ -1,0 +1,13 @@
+package mods:adv-s452-empty@0.1.0;
+
+interface api {
+  received: async func() -> option<string>;
+  bump: async func() -> u32;
+  refuse-collect: async func(value: bool);
+}
+
+world adv-s452-empty {
+  import watane:host/state@0.2.0;
+  export mods:s452-offers/offers@0.1.0;
+  export api;
+}

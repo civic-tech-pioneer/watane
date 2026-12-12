@@ -485,7 +485,9 @@ recorded in `Outcome.manages`.
 
 Step 9: a collect of the mod under test returns the JSON of its fake as
 the whole joined list, converted like a call fake; with no fake it returns
-the empty list, because a home with no subscriber answers so too. `deliver`
+the empty list, because a home with no subscriber answers so too. In an
+async-model world the fake is still the bare joined list; the guest receives
+`ok(list)`, or `ok([])` when no fake is present. `deliver`
 of a collect function (a subscription export) returns the mod's own answer
 in `Outcome.value`.
 
@@ -920,11 +922,12 @@ component against `mod.world()`. Allowed imports:
   `watane:host/followed-read@0.1.0` only if `world()` holds `Grant::FollowedRead` (6.14);
   `watane:host/env@0.1.0` only if `world()` holds `Grant::Env` (6.15);
   `watane:host/identity-sign@0.1.0` only if `world()` holds `Grant::IdentitySign` (6.12);
-- for 0.1.0, an interface in `world().events` whose functions each return
-  nothing (an event) or a `list` (a collect, step 9; pkg 4.5). An A3
-  async-model world with an own `mods:*` outlet import is refused at pkg
-  admission and host load: its sync void or list return cannot report a
-  `limit`/`call_buffer` refusal as a WIT error (6.7);
+- an interface in `world().events` whose functions each return nothing or a
+  `list` in the legacy sync world, or a `result<_, code>` (event) or
+  `result<list<T>, code>` (collect) in the async model (pkg 4.5, 4.7).
+  Here `code` is `watane:host/refusal@0.2.0.code`; the host checks the
+  compiled result shape and refusal code again at load, also when pkg
+  admitted the folder: pkg compares only the async flag (R1.3);
 - an interface in `world().calls`;
 - for 0.2.0, each function of a `mods:*` Call import is `async`, and the matching
   provider export is `async`. A world with a `mods:*` Call import has no
@@ -1012,8 +1015,11 @@ pending and the task's call fails with that code, 6.7 rules 2 and 3). A handle t
 rule applies (6.6 step 8). `inbound` is the allowance of callers into a callee: at most 100 tasks, 1 000 handles
 and 16 MiB for each (caller mod, callee mod) pair, and 1 000 tasks, 5 000 handles and
 32 MiB for each callee from all callers together. A task's lowered argument bytes and
-handles count from lowering until that task returns. A zero-size list or tuple
-element is charged at least one byte for Wasmtime's value-lifting work. A handle moved into the callee counts
+handles count from lowering until that task returns. Each value costs at least
+its canonical flat size in the receiver: a string has a conservative 16-byte
+floor, a list has an 8-byte header and each non-byte element costs at least
+8 bytes, and an option or variant includes its discriminator. The guest's
+own lift overhead is not fully metered. A handle moved into the callee counts
 until it leaves the callee's handle table, dropped or moved on. A pipe item counts until the callee reads it. A pipe item past a
 limit waits (backpressure) and fails nothing, while room can free for it. An item that
 can never fit, larger than the pair's byte or handle allowance (16 MiB, 1 000 handles), is
@@ -1033,7 +1039,11 @@ its charge ends once the host has the result, so sequential results do not accum
 through the caller's task. When lifting reaches the inbound check, a result
 past the bounds fails the caller's nested-call import with `limit`/`inbound`
 under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
-calls between mods only. A tool call into a mod (`toolset.call`, a `/mcp` `tools/call`)
+calls between mods, including each validated answer to a typed collect: the host
+charges the (subscriber, collector) pair and the collector's total before
+converting the joined answer, and a failed reservation
+returns `limit`/`inbound` to C without ending C's instance. A tool call into a
+mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
 `tool_calls` limit, 32 calls in flight per toolset token on `/mcp` and per `toolset`
 resource (10.3, Tool calls in flight), beside the 32 calls in flight per `/channel`
@@ -1223,8 +1233,8 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | for 0.1.0, `func_new`: an event function appends the event to the store's outbox (section 9); a collect function runs the collect (9.4). A3 async-model outlets are refused at admission/load (5.3) |
-| in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
+| outlet | `func_new` for legacy sync, `func_new_async` for the async model: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
+| in a `Harness`, a collect | `func_new` in a legacy world or `func_new_async` in an async-model world: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
 For 0.2.0, the linker returns a real WIT error from every host-owned import
@@ -2218,7 +2228,10 @@ returns its result:
    pages get each event message; the subscriber's pages do not get the
    provider's event. On failure, log
    `watane: event <interface>.<function> from <emitter> to <subscriber> failed: <code>: <message>`
-   and go on. No retry.
+   and go on. For an S452 subscription's `err(code)`, `<code>` uses the WIT
+   spelling (for example `conflict`). The host drops only that delivery's
+   writes and events; even `err(trap)` does not end the
+   subscriber's instance. No retry.
 6. When the queue is empty, send `{"type":"changed"}` to each mod whose
    state changed in the top-level call or any delivery, in local-name
    order.
@@ -2271,21 +2284,34 @@ C's invoke, from the `func_new` of the outlet:
    nested in it run with S as origin client, never C's (19, Terms); C's
    origin client is back when the collect returns.
    - On success: append
-     S's list to the answer. S's writes commit and its events join the
+     S's list to the answer. For an S452 outlet, unwrap the subscription's
+     `ok(list)` first. S's writes commit and its events join the
      chain effects, as for a nested call.
-   - On any other error: S's writes and events are dropped (6.6 step 5).
+   - On any other error, including an S452 subscription's `err(code)`: S's
+     writes and events are dropped (6.6 step 5).
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
-     <code>: <message>`, and go on. No retry.
-3. Return the joined list to C. Lowering it into C counts against C's
-   memory limit (6.2).
+     <code>: <message>`, and go on. For an S452 `err(code)`, `<code>` uses the
+     WIT spelling; legacy failures keep their Rust Debug spelling. An
+     `err(code)`, including `err(trap)`,
+     does not end S's instance. For an S452 outlet, an answer whose elements
+     do not match C's compiled outlet type is left out and logged; S's call
+     succeeded, so its writes and events stand. In a legacy world the wrong
+     element type fails C's call (spec 6, S433). No retry.
+3. Before lowering an S452 joined answer into C, charge each validated
+   answer from S to C against the existing inbound allowance (6.2). If the
+   pair or C's total is full, return `err(limit-inbound)` and fail C's call;
+   C's instance survives. Return the joined list as `ok(list)` otherwise.
+   Lowering still counts against C's memory limit (6.2).
 
 C learns nothing of who answered: the list has no source, and the order
-is the subscribers' local-name order. No new limit: the subscribers are
+is the subscribers' local-name order. No new numeric limit: the subscribers are
 bounded by the catalog, and their nested calls by depth. A collect is not an event: it is never queued, never counts as a
 hop or a delivery, and sends no page bus message. A subscriber cannot call
 C (4.2 step 8), so C's held lock is never awaited inside the collect.
 
 Known limit: a subscriber that loops can hold its collector indefinitely.
+In the async model, a slow collect subscriber holds the collector's store
+across the blocking collect and stalls its other concurrent tasks.
 
 ## 10. Tools and MCP
 

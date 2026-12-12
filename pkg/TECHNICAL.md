@@ -295,7 +295,7 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | `wasi:http/*@0.2.x` | not built; refused at `Mod::read` | rule `import` |
 | import | `wasi:http/*@0.3.x` (`spec/design/S434.md` 1.3) | an HTTP client; the host links `send` with its checks, to the exact hosts of the grants only (spec 6, Network grant); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
 | import | other `wasi:*` | — | rule `import` |
-| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; below); the A3 async model refuses this sync import until an error-bearing outlet ABI is decided (4.7) | none |
+| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; 4.7). A 0.1.0 sync world uses the legacy void/list form. An async-model world uses the error-bearing form (4.7). | none |
 | import | `mods:<other slug>/*` | a call (`World::calls`) | `Call { interface, provider }` |
 | import | any other namespace | — | rule `import` |
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
@@ -343,11 +343,14 @@ kernel `mods:agent`, is a mod with a logic part whose only exports are these. An
 any other `watane:host` interface is rule `export`. Importing an interface
 of this step does not need any other import.
 
-**Outlet functions** (step 9, W34). Each function of an outlet has no
-result (an event) or a result `list<T>` for any `T` (a collect). Any other
-result is rule `import`, with the message `<interface>.<function>: a
-function of an own interface that the world imports returns nothing (an
-event) or a list (a collect)`. `World::collects` lists the outlets that
+**Outlet functions** (step 9, W34). In a legacy world each function of an
+outlet has no result (an event) or a result `list<T>` for any `T` (a collect).
+In an async-model world it has the result form of 4.7. A wrong result is
+rule `import`, with one message naming the form required by that world:
+`<interface>.<function>: an outlet in the async model returns result<_, code> or result<list<T>, code>`
+or `<interface>.<function>: a legacy outlet returns nothing or a list`.
+`<interface>` is the full versioned interface name.
+`World::collects` lists the outlets that
 hold at least one collect; it is a subset of `World::events`. A
 subscription to an outlet takes its collects with its events: the
 subscriber exports the whole interface, so it answers both. From 0.2.0 each outlet function and
@@ -409,10 +412,21 @@ From A3, `0.2.0` is accepted beside `0.1.0` in builds of main (`spec/design/S434
 `component`, message `logic.wasm exports come from more than one instance; build one component
 with wit-bindgen`. `check_component` traces each callable export through component instances and canonical lifts to its originating core instance. Wit-bindgen's interface wrapper instances inherit the origin of the core functions passed to them. An opaque nested instance cannot prove one origin and is refused.
 
-**Sync outlet and subscription functions (C10).** A function of an outlet (an event or a
-collect, 4.5), and a function of an interface that the mod exports as a subscription, must be
-sync, and its parameter and result types must contain no `future`, `stream` or resource. A
-function of an outlet that breaks this is rule `import`; one of a subscription is rule `export`.
+**Outlet ABI (S452, C10).** A function of an own-package outlet and a function
+exported as a subscription is sync; its parameters and payload contain no
+`future`, `stream` or resource. In a legacy 0.1.0 sync world an event returns
+nothing and a collect returns `list<T>`. In an async-model world an event
+returns `result<_, watane:host/refusal@0.2.0.code>` and a collect returns
+`result<list<T>, watane:host/refusal@0.2.0.code>`. The outlet interface imports
+the code from `watane:host/refusal@0.2.0`, commonly with
+`use watane:host/refusal@0.2.0.{code};`. Any alias that resolves to that
+enum is accepted; an ad hoc enum or another error type is refused. Importing
+this type selects the async model. No grant follows from the type-only import.
+The host maps a failed outlet operation to its matching refusal code; it
+also records the failure on the invocation, so a guest that ignores `err`
+cannot turn a refused call into a successful commit. A successful event
+answers `ok`, and a successful collect answers `ok` with the joined list.
+A function of an outlet that breaks this is rule `import`; one of a subscription is rule `export`.
 The message is `<interface>.<function>: an event, a collect or a subscription is a sync
 function with no future, stream or resource`.
 
@@ -442,12 +456,12 @@ An otherwise synchronous 0.1.0 world keeps these imports until release R.
 The async-model check uses the decoded component's imports too, so an
 undeclared base WASI 0.3 import cannot bypass these refusals.
 
-**Async outlet fence (D006).** An async-model world cannot import its own
-`mods:*` event or collect outlet: its required synchronous void or list
-return (C10) has no WIT error for `limit`/`call_buffer`. `Mod::read` refuses
-that shape under rule `import` before it reaches the linker. The admitted
-0.1.0 synchronous outlet remains available. The A3 fence leaves the
-error-bearing 0.2.0 outlet ABI for a later decision.
+**Async outlet rule (S452).** An async-model world may import its own
+`mods:*` event or collect outlet only in the error-bearing C10 form. The
+legacy form in that world is rule `import`; the admitted 0.1.0 synchronous
+outlet remains available. If an undeclared compiled import selects the async
+model while WIT declares a legacy outlet, `check_component` refuses it under
+rule `component`: `` logic.wasm uses the async model with legacy outlet `<interface>` ``.
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
 linked interface, or of an interface a page may call, is `future<list<u8>>`,

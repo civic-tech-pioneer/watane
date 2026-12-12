@@ -47,7 +47,7 @@ fn ac2_non_list_result_is_refused() {
     let msg = refusal("ask: func() -> string;");
     assert_eq!(
         msg,
-        "menu.ask: a function of an own interface that the world imports returns nothing (an event) or a list (a collect)"
+        "mods:shell/menu@0.1.0.ask: a legacy outlet returns nothing or a list"
     );
 }
 
@@ -65,6 +65,9 @@ fn ac3_kinds_of_result() {
         "a: func() -> option<list<u8>>;",
         "a: func() -> tuple<u8, u8>;",
     ] {
-        assert!(refusal(bad).starts_with("menu.a:"), "{bad}");
+        assert!(
+            refusal(bad).starts_with("mods:shell/menu@0.1.0.a:"),
+            "{bad}"
+        );
     }
 }

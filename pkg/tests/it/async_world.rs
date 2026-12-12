@@ -4,7 +4,7 @@ use std::fs;
 use watane_pkg::{Mod, ModError, Rule};
 
 const HOST: &str = "package watane:host@0.2.0;
-interface refusal { variant code { denied } }
+interface refusal { enum code { bad-request, no-mod, no-function, disabled, not-granted, conflict, cancelled, trap, internal, limit-memory, limit-handles, limit-inbound, limit-depth, limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls } }
 interface state { use refusal.{code}; type label = string; get: func(key: string) -> option<list<u8>>; commit: func() -> result<_, code>; }
 interface caller { cancelled: func() -> bool; on-cancel: async func(); }
 interface timer-sink { fired: async func(id: string); }
@@ -309,7 +309,7 @@ world asyncmod { import mods:provider/api@0.1.0; export local; }";
 }
 
 #[test]
-fn s443_async_model_refuses_own_outlets_but_legacy_accepts_them() {
+fn s452_async_model_refuses_legacy_outlets_but_legacy_accepts_them() {
     let main = "package mods:asyncmod@0.1.0;
 interface events { tick: func(); }
 interface api { run: async func(); }
@@ -319,7 +319,7 @@ world asyncmod { import watane:host/caller@0.2.0; import events; export api; }";
         true,
         None,
         Rule::Import,
-        "mods:asyncmod/events@0.1.0: an event or collect outlet in the async model cannot return a refusal; remove this import",
+        "mods:asyncmod/events@0.1.0.tick: an outlet in the async model returns result<_, code> or result<list<T>, code>",
     );
 
     let main = "package mods:asyncmod@0.1.0;
@@ -331,7 +331,7 @@ world asyncmod { import collects; export api; }";
         false,
         None,
         Rule::Import,
-        "mods:asyncmod/collects@0.1.0: an event or collect outlet in the async model cannot return a refusal; remove this import",
+        "mods:asyncmod/collects@0.1.0.take: an outlet in the async model returns result<_, code> or result<list<T>, code>",
     );
 
     let main = "package mods:asyncmod@0.1.0;
@@ -339,6 +339,70 @@ interface events { tick: func(); }
 interface api { run: func(); }
 world asyncmod { import events; export api; }";
     read(main, false, None).unwrap();
+}
+
+#[test]
+fn s452_async_outlet_result_forms_are_admitted() {
+    let main = "package mods:asyncmod@0.1.0;
+interface offers {
+  use watane:host/refusal@0.2.0.{code};
+  proposed: func(id: string) -> result<_, code>;
+  collect: func() -> result<list<string>, code>;
+}
+interface api { run: async func(); }
+world asyncmod { import watane:host/caller@0.2.0; import offers; export api; }";
+    let m = read(main, true, None).unwrap();
+    assert_eq!(
+        m.world().events[0].to_string(),
+        "mods:asyncmod/offers@0.1.0"
+    );
+    assert_eq!(m.world().collects, m.world().events);
+    assert!(m.grants().is_empty());
+
+    let events_only = main.replace("  collect: func() -> result<list<string>, code>;\n", "");
+    let m = read(&events_only, true, None).unwrap();
+    assert_eq!(m.world().events.len(), 1);
+    assert!(m.world().collects.is_empty(), "{:?}", m.world().collects);
+
+    let alias = main.replace(
+        "proposed: func(id: string) -> result<_, code>;",
+        "type r = result<_, code>; proposed: func(id: string) -> r;",
+    );
+    read(&alias, true, None).unwrap();
+
+    let bad_ok = main.replace("result<list<string>, code>", "result<string, code>");
+    refused(
+        &bad_ok,
+        true,
+        None,
+        Rule::Import,
+        "mods:asyncmod/offers@0.1.0.collect: an outlet in the async model returns result<_, code> or result<list<T>, code>",
+    );
+
+    let bad = main.replace("result<list<string>, code>", "result<list<string>, string>");
+    refused(
+        &bad,
+        true,
+        None,
+        Rule::Import,
+        "mods:asyncmod/offers@0.1.0.collect: an outlet in the async model returns result<_, code> or result<list<T>, code>",
+    );
+    let local_code = main.replace(
+        "use watane:host/refusal@0.2.0.{code};",
+        "enum code { bad-request, no-mod, no-function, disabled, not-granted, conflict, cancelled, trap, internal, limit-memory, limit-handles, limit-inbound, limit-depth, limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls }",
+    );
+    refused(
+        &local_code,
+        true,
+        None,
+        Rule::Import,
+        "mods:asyncmod/offers@0.1.0.proposed: an outlet in the async model returns result<_, code> or result<list<T>, code>",
+    );
+    let changed_host = HOST.replace("limit-call-buffer", "limit-other");
+    let Err(ModError::Invalid(violations)) = read_with_host(main, Some(&changed_host), None) else {
+        panic!("a changed refusal code must be refused")
+    };
+    assert!(violations.iter().any(|v| v.rule == Rule::Import && v.message == "mods:asyncmod/offers@0.1.0.proposed: an outlet in the async model returns result<_, code> or result<list<T>, code>"), "{violations:?}");
 }
 
 #[test]
