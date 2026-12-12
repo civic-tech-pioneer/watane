@@ -1597,6 +1597,8 @@ Each is one JSON object. Unknown fields are errors.
 For `watane:host/reader-stream` (S460), `fakes` may give `write` a WIT
 result such as `{"err":"timed-out"}` and `reader-ended` a result such as
 `{"ok":"reader-gone"}`. The key omits `@0.2.0` as every fake key does.
+An actual page detach or drop maps to `reader-gone` in `reader-ended` and
+`write`; `detached` is not a WIT case and is refused in a fake result.
 Only `write` and `reader-ended` are fakeable; naming `open`, `attach`, `close`
 or another function in that key is `test.contract_file` and lists the two
 fakeable names. With that key, even an empty object, the host Harness gives
@@ -1606,7 +1608,9 @@ has read that body, an unfaked `reader-ended` returns `reader-gone`, and an
 unfaked `write` returns `reader-gone`. Without the key there is no synthetic
 page: `attach` returns `not-page`. An absent fake for a write before `open`
 returns `unknown`. A malformed result fails the contract and lists the
-possible WIT variant cases. Contract fakes have no effect on a normal preview.
+possible WIT variant cases. A malformed `write` fake is refused as a one-line
+`bad_request` in `test.contract_file`, before the guest runs. Contract fakes
+have no effect on a normal preview.
 
 Exactly one of `call` and `deliver`; at most one of `returns` and `fails`.
 Values use the JSON encoding of host `TECHNICAL.md` 6.9.

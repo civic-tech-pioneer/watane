@@ -79,6 +79,55 @@ fn no_unknown(map: &Map<String, Value>) -> Result<(), String> {
     }
 }
 
+/// The two forms of the host's `reader-stream.write` result (host WIT 0.2.0).
+/// Reject bad contract data before a Wasm import produces a trap backtrace.
+fn valid_reader_write_fake(value: &Value) -> bool {
+    let Some(result) = value.as_object().filter(|result| result.len() == 1) else {
+        return false;
+    };
+    if result.get("ok") == Some(&Value::Null) {
+        return true;
+    }
+    match result.get("err") {
+        Some(Value::String(case)) => matches!(
+            case.as_str(),
+            "bad-key"
+                | "unknown"
+                | "not-page"
+                | "too-large"
+                | "timed-out"
+                | "reader-gone"
+                | "replaced"
+        ),
+        Some(Value::Object(case)) if case.len() == 1 => case
+            .get("refused")
+            .and_then(Value::as_str)
+            .is_some_and(|code| {
+                matches!(
+                    code,
+                    "bad-request"
+                        | "no-mod"
+                        | "no-function"
+                        | "disabled"
+                        | "not-granted"
+                        | "conflict"
+                        | "cancelled"
+                        | "trap"
+                        | "internal"
+                        | "limit-memory"
+                        | "limit-handles"
+                        | "limit-inbound"
+                        | "limit-depth"
+                        | "limit-state-size"
+                        | "limit-state-quota"
+                        | "limit-call-buffer"
+                        | "limit-tool-calls"
+                )
+            }),
+        _ => false,
+    }
+}
+
 pub fn parse(text: &str) -> Result<ContractFile, String> {
     let mut file = object(serde_json::from_str(text).map_err(|e| e.to_string())?)?;
     let fakes: watane_host::Fakes = match file.remove("fakes") {
@@ -87,6 +136,13 @@ pub fn parse(text: &str) -> Result<ContractFile, String> {
     };
     if let Some(key) = fakes.keys().find(|key| key.contains('@')) {
         return Err(format!("fakes key `{key}` must have no @version"));
+    }
+    if let Some(write) = fakes
+        .get("watane:host/reader-stream")
+        .and_then(|functions| functions.get("write"))
+        && !valid_reader_write_fake(write)
+    {
+        return Err("bad_request: watane:host/reader-stream.write fake: expected variant { bad-key, unknown, not-page, too-large, timed-out, reader-gone, replaced, refused(code) }".into());
     }
     let steps = match file.remove("steps") {
         Some(Value::Array(steps)) if !steps.is_empty() => steps,
