@@ -3508,6 +3508,17 @@ mod tests {
             host.call_async(
                 Caller::Page,
                 local.clone(),
+                "api.reader-write".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("Err(Error::Unknown)")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
                 "api.reader-open".into(),
                 Value::Null
             )
@@ -3522,6 +3533,21 @@ mod tests {
                 "api.reader-attach-without-page".into(),
                 Value::Null,
                 Some("forged-connection".into()),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        let foreign = host
+            .hub
+            .open_conn(&LocalName::parse("async-provider").unwrap());
+        assert_eq!(
+            host.call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach-without-page".into(),
+                Value::Null,
+                Some(foreign.id().to_owned()),
             )
             .await
             .unwrap(),
@@ -3543,26 +3569,16 @@ mod tests {
             .as_str()
             .expect("attached page stream")
             .to_owned();
-        let mut wrote = false;
-        for _ in 0..200 {
-            let result = host
-                .call_async(
-                    Caller::Page,
-                    local.clone(),
-                    "api.reader-write".into(),
-                    Value::Null,
-                )
-                .await
-                .unwrap();
-            if result == serde_json::json!("Ok(())") {
-                wrote = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        assert!(
-            wrote,
-            "the page adapter must begin reading the attached stream"
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-write".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("Ok(())")
         );
         let mut received = false;
         for _ in 0..200 {
@@ -3587,9 +3603,13 @@ mod tests {
         assert!(received, "page must receive the later call's item");
         host.close_page_handles(&id);
         assert_eq!(
-            host.call_async(Caller::Page, local, "api.reader-ended".into(), Value::Null)
-                .await
-                .unwrap(),
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                host.call_async(Caller::Page, local, "api.reader-ended".into(), Value::Null)
+            )
+            .await
+            .expect("detached reader must end")
+            .unwrap(),
             serde_json::json!("Ok(End::ReaderGone)")
         );
     }
