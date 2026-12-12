@@ -311,6 +311,20 @@ class ReviewRoundOne(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'refused'):
             controller.wait_for_public(Site(), config, 'site-tip', record,
                 fetch=lambda command: Result(4, 'watane-fetch: package hash differs'), sleep=lambda seconds: None, attempts=3)
+        class WrongBuild:
+            def api(self, method, path, missing_ok=False):
+                return {'status': 'built', 'commit': 'other-tip'}
+        with self.assertRaisesRegex(ValueError, 'did not reach the pushed commit'):
+            controller.wait_for_public(WrongBuild(), config, 'site-tip', record,
+                fetch=lambda command: self.fail('must not fetch wrong Pages commit'),
+                sleep=lambda seconds: None, attempts=1)
+        class ErroredBuild:
+            def api(self, method, path, missing_ok=False):
+                return {'status': 'errored', 'commit': 'site-tip'}
+        with self.assertRaisesRegex(ValueError, 'Pages build failed'):
+            controller.wait_for_public(ErroredBuild(), config, 'site-tip', record,
+                fetch=lambda command: self.fail('must not fetch failed Pages build'),
+                sleep=lambda seconds: None, attempts=1)
 
     def test_protected_admission_compares_source_tip_sha_not_branch_name(self):
         policy = {'source_repo': 'o/source', 'mod_path': 'provider', 'protected_branch': 'main',
@@ -370,6 +384,14 @@ class ReviewRoundOne(unittest.TestCase):
                             return value
                     with self.assertRaisesRegex(ValueError, 'actor not authorized'):
                         controller.protected_admission(WrongActor(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
+                    class WrongTrigger(API):
+                        def api(self, method, path):
+                            value = super().api(method, path)
+                            if 'actions/runs/' in path:
+                                value['triggering_actor'] = {'id': 8}
+                            return value
+                    with self.assertRaisesRegex(ValueError, 'actor not authorized'):
+                        controller.protected_admission(WrongTrigger(), config, 'o/source', 'a'*40, 'provider', '1.0.0')
                     class UnprotectedSource(API):
                         def api(self, method, path):
                             value = super().api(method, path)
@@ -538,14 +560,26 @@ class StateTransitionProof(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, 'artifact provenance or digest differs'):
                         controller.process_reserve(cfg, API(), args)
                     download_mock.assert_not_called()
-                    args.artifact_digest = 'not-a-digest'
-                    class Malformed(API):
-                        def api(self, method, path):
-                            return {'workflow_run': {'id': 100}, 'expired': False,
-                                    'digest': 'not-a-digest', 'name': 'package'}
-                    with self.assertRaisesRegex(ValueError, 'artifact provenance or digest differs'):
-                        controller.process_reserve(cfg, Malformed(), args)
-                    download_mock.assert_not_called()
+                    args.artifact_digest = digest
+                    for change in ({'workflow_run': {'id': 101}}, {'expired': True}):
+                        with self.subTest(artifact_change=change):
+                            class WrongArtifact(API):
+                                def api(self, method, path):
+                                    return {**super().api(method, path), **change}
+                            with self.assertRaisesRegex(ValueError, 'artifact provenance or digest differs'):
+                                controller.process_reserve(cfg, WrongArtifact(), args)
+                            download_mock.assert_not_called()
+                    for malformed in ('SHA256:' + digest, 'md5:xyz' + digest,
+                                      'sha256:' + digest + 'a', None, digest,
+                                      'sha256:' + digest.upper()):
+                        with self.subTest(api_digest=malformed):
+                            class Malformed(API):
+                                def api(self, method, path):
+                                    return {'workflow_run': {'id': 100}, 'expired': False,
+                                            'digest': malformed, 'name': 'package'}
+                            with self.assertRaisesRegex(ValueError, 'artifact provenance or digest differs'):
+                                controller.process_reserve(cfg, Malformed(), args)
+                            download_mock.assert_not_called()
             finally: os.chdir(old)
 
     def test_committed_resume_skips_artifact_and_signer(self):
@@ -627,6 +661,16 @@ class StateTransitionProof(unittest.TestCase):
         cfg['participant_actor_id'] = 43
         with patch.object(controller, 'verify_tools'), patch.object(controller, 'control_context', return_value=('control-tip',42,42)):
             with self.assertRaisesRegex(ValueError, 'enrolled participant'):
+                controller.process_control(cfg, api, {})
+        cfg['participant_actor_id'] = 42
+        request['expected_revision'] = 2
+        with patch.object(controller, 'verify_tools'), patch.object(controller, 'control_context', return_value=('control-tip',42,42)):
+            with self.assertRaisesRegex(ValueError, 'stale state revision'):
+                controller.process_control(cfg, api, {})
+        request['expected_revision'] = 3
+        state['pending'] = {'request_id': 'r-existing'}
+        with patch.object(controller, 'verify_tools'), patch.object(controller, 'control_context', return_value=('control-tip',42,42)):
+            with self.assertRaisesRegex(ValueError, 'cannot supersede pending release'):
                 controller.process_control(cfg, api, {})
 
 class CommitProof(unittest.TestCase):

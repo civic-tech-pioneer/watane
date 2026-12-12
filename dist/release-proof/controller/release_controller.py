@@ -412,7 +412,7 @@ def process_reserve(config, api, args):
     artifact = api.api('GET', f'repos/{config["controller_repo"]}/actions/artifacts/{artifact_id}')
     digest_hex = artifact_digest_hex(artifact_digest)
     if artifact['workflow_run']['id'] != artifact_run_id or artifact['expired'] or digest_hex is None \
-            or artifact_digest_hex(artifact['digest']) != digest_hex \
+            or artifact.get('digest') != 'sha256:' + digest_hex \
             or (pending is None and artifact['name'] != args.artifact_name):
         raise ValueError('artifact provenance or digest differs')
     if pending is None:

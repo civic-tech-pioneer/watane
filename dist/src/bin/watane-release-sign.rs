@@ -232,6 +232,14 @@ impl ArtifactProvenance for GithubProvenance {
             self.workflow_id,
             &artifact_run,
         )?;
+        producing_head_on_protected_main(
+            &self.repo,
+            &self.default_branch,
+            artifact_run["head_sha"].as_str().unwrap_or(""),
+            &self.token,
+            github_get_json,
+        )
+        .map_err(SignError::Provenance)?;
         let run_url = format!(
             "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
             self.repo, self.run_id, self.run_attempt
@@ -398,11 +406,79 @@ fn protected_workflow_ref(
         && workflow_ref.ends_with(&format!("@{protected_ref}"))
 }
 
+fn protected_workflow_id(
+    repo: &str,
+    workflow_sha: &str,
+    token: &str,
+    fetch: impl Fn(&str, &str) -> Result<serde_json::Value, String>,
+) -> Result<u64, String> {
+    let content = fetch(
+        &format!("https://api.github.com/repos/{repo}/contents/config.json?ref={workflow_sha}"),
+        token,
+    )?;
+    if content["encoding"] != "base64" {
+        return Err("protected controller config is not base64 content".into());
+    }
+    let encoded = content["content"]
+        .as_str()
+        .ok_or("protected controller config missing")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(
+            encoded
+                .chars()
+                .filter(|c| !c.is_ascii_whitespace())
+                .collect::<String>(),
+        )
+        .map_err(|_| "invalid protected controller config encoding")?;
+    let config: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_| "invalid protected controller config")?;
+    config["workflow_id"]
+        .as_u64()
+        .filter(|id| *id != 0)
+        .ok_or("invalid protected release workflow id".into())
+}
+
+fn producing_head_on_protected_main(
+    repo: &str,
+    branch: &str,
+    head_sha: &str,
+    token: &str,
+    fetch: impl Fn(&str, &str) -> Result<serde_json::Value, String>,
+) -> Result<(), String> {
+    if head_sha.len() != 40 || !head_sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err("artifact producing run has invalid commit".into());
+    }
+    let branch_path: String = url::form_urlencoded::byte_serialize(branch.as_bytes()).collect();
+    let protected = fetch(
+        &format!("https://api.github.com/repos/{repo}/branches/{branch_path}"),
+        token,
+    )?;
+    require_protected_branch(&protected)?;
+    let tip = protected["commit"]["sha"]
+        .as_str()
+        .ok_or("protected branch tip missing")?;
+    let comparison = fetch(
+        &format!("https://api.github.com/repos/{repo}/compare/{head_sha}...{tip}"),
+        token,
+    )?;
+    require_commit_ancestor(&comparison)
+}
+
 fn protected_source_check(
     repo: &str,
     workflow_sha: &str,
     token: &str,
     pending: &PendingRelease,
+) -> Result<Vec<u64>, String> {
+    protected_source_check_with_fetch(repo, workflow_sha, token, pending, github_get_json)
+}
+
+fn protected_source_check_with_fetch(
+    repo: &str,
+    workflow_sha: &str,
+    token: &str,
+    pending: &PendingRelease,
+    fetch: impl Fn(&str, &str) -> Result<serde_json::Value, String>,
 ) -> Result<Vec<u64>, String> {
     let component = |s: &str| {
         !s.is_empty()
@@ -430,7 +506,7 @@ fn protected_source_check(
     let config_url = format!(
         "https://api.github.com/repos/{repo}/contents/.github/watane-release-allowlist.json?ref={workflow_sha}"
     );
-    let content = github_get_json(&config_url, token)?;
+    let content = fetch(&config_url, token)?;
     let allowed = parse_allowlist_content(&content)?;
     let source = allowed_source(&allowed, pending)?;
     if source.dispatch_actor_ids.is_empty() || source.dispatch_actor_ids.contains(&0) {
@@ -445,7 +521,7 @@ fn protected_source_check(
     }
     let branch_path: String =
         url::form_urlencoded::byte_serialize(protected_branch.as_bytes()).collect();
-    let source_branch = github_get_json(
+    let source_branch = fetch(
         &format!(
             "https://api.github.com/repos/{}/branches/{}",
             pending.source_repo, branch_path
@@ -454,9 +530,9 @@ fn protected_source_check(
     )?;
     let compare_url =
         source_compare_url(&pending.source_repo, &pending.source_commit, &source_branch)?;
-    let comparison = github_get_json(&compare_url, token)?;
+    let comparison = fetch(&compare_url, token)?;
     require_commit_ancestor(&comparison)?;
-    let checks = github_get_json(
+    let checks = fetch(
         &format!(
             "https://api.github.com/repos/{}/commits/{}/check-runs?per_page=100&filter=latest",
             pending.source_repo, pending.source_commit
@@ -612,13 +688,7 @@ fn run() -> Result<(), String> {
         .map_err(|_| "bad GITHUB_RUN_ATTEMPT")?;
     let workflow_sha = std::env::var("GITHUB_SHA").map_err(|_| "GITHUB_SHA is required")?;
     let default_branch = controller_default_branch(repo, &token)?;
-    let workflow_id: u64 = std::env::var("WATANE_RELEASE_WORKFLOW_ID")
-        .map_err(|_| "protected release workflow id is required")?
-        .parse()
-        .map_err(|_| "invalid protected release workflow id")?;
-    if workflow_id == 0 {
-        return Err("invalid protected release workflow id".into());
-    }
+    let workflow_id = protected_workflow_id(repo, &workflow_sha, &token, github_get_json)?;
     let branch_path: String =
         url::form_urlencoded::byte_serialize(default_branch.as_bytes()).collect();
     let protected_tip = github_get_json(
@@ -847,6 +917,126 @@ mod tests {
         changed["head_repository"]["full_name"] = serde_json::json!("attacker/fork");
         artifact_run_matches(&r, "o/controller", "main", 7, &changed).unwrap_err();
     }
+    #[test]
+    fn protected_source_check_fetches_protected_branch_and_exact_checks() {
+        let pending = reservation();
+        let source = serde_json::json!([{"source_repo":"o/source","mod_path":".",
+            "protected_branch":"main","required_checks":[{"name":"test","app_id":42}],
+            "dispatch_actor_ids":[7]}]);
+        let content = serde_json::json!({"encoding":"base64","content":
+            base64::engine::general_purpose::STANDARD.encode(source.to_string())});
+        let branch = serde_json::json!({"protected":true,"commit":{"sha":"b".repeat(40)}});
+        let comparison = serde_json::json!({"status":"ahead"});
+        let checks = serde_json::json!({"total_count":1,"check_runs":[{"name":"test",
+            "app":{"id":42},"head_sha":pending.source_commit,
+            "status":"completed","conclusion":"success"}]});
+        let fetch = |branch: &serde_json::Value,
+                     comparison: &serde_json::Value,
+                     checks: &serde_json::Value| {
+            let branch = branch.clone();
+            let comparison = comparison.clone();
+            let checks = checks.clone();
+            let content = content.clone();
+            move |url: &str, _: &str| {
+                if url.contains("/contents/.github/watane-release-allowlist.json?") {
+                    Ok(content.clone())
+                } else if url.contains("/branches/main") {
+                    Ok(branch.clone())
+                } else if url.contains("/compare/") {
+                    Ok(comparison.clone())
+                } else if url.contains("/check-runs?") {
+                    Ok(checks.clone())
+                } else {
+                    Err(format!("unexpected URL: {url}"))
+                }
+            }
+        };
+        assert_eq!(
+            protected_source_check_with_fetch(
+                "o/controller",
+                &"c".repeat(40),
+                "token",
+                &pending,
+                fetch(&branch, &comparison, &checks)
+            )
+            .unwrap(),
+            vec![7]
+        );
+        let mut bad = branch.clone();
+        bad["protected"] = serde_json::json!(false);
+        assert!(
+            protected_source_check_with_fetch(
+                "o/controller",
+                &"c".repeat(40),
+                "token",
+                &pending,
+                fetch(&bad, &comparison, &checks)
+            )
+            .is_err()
+        );
+        let mut bad = checks.clone();
+        bad["check_runs"][0]["head_sha"] = serde_json::json!("other");
+        assert!(
+            protected_source_check_with_fetch(
+                "o/controller",
+                &"c".repeat(40),
+                "token",
+                &pending,
+                fetch(&branch, &comparison, &bad)
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn protected_controller_config_and_producing_head_are_checked() {
+        let content = serde_json::json!({"encoding":"base64","content":
+            base64::engine::general_purpose::STANDARD.encode(r#"{"workflow_id":7}"#)});
+        assert_eq!(
+            protected_workflow_id("o/controller", &"a".repeat(40), "token", |url, _| {
+                assert!(url.ends_with(&format!("config.json?ref={}", "a".repeat(40))));
+                Ok(content.clone())
+            })
+            .unwrap(),
+            7
+        );
+        let wrong = serde_json::json!({"encoding":"base64","content":
+            base64::engine::general_purpose::STANDARD.encode(r#"{"workflow_id":0}"#)});
+        assert!(
+            protected_workflow_id("o/controller", &"a".repeat(40), "token", |_, _| Ok(
+                wrong.clone()
+            ))
+            .is_err()
+        );
+        let check = |protected: bool, status: &str| {
+            producing_head_on_protected_main(
+                "o/controller",
+                "main",
+                &"a".repeat(40),
+                "token",
+                |url, _| {
+                    if url.contains("/branches/main") {
+                        Ok(
+                            serde_json::json!({"protected":protected,"commit":{"sha":"b".repeat(40)}}),
+                        )
+                    } else if url.contains("/compare/") {
+                        assert!(url.ends_with(&format!("{}...{}", "a".repeat(40), "b".repeat(40))));
+                        Ok(serde_json::json!({"status":status}))
+                    } else {
+                        Err(format!("unexpected URL: {url}"))
+                    }
+                },
+            )
+        };
+        check(true, "ahead").unwrap();
+        check(false, "ahead").unwrap_err();
+        check(true, "diverged").unwrap_err();
+        producing_head_on_protected_main("o/controller", "main", "invalid", "token", |_, _| {
+            panic!("invalid SHA must not reach network")
+        })
+        .unwrap_err();
+    }
+
     #[test]
     fn protected_source_decisions_refuse_wrong_json() {
         controller_branch_name(&serde_json::json!({"default_branch":"main"})).unwrap();
