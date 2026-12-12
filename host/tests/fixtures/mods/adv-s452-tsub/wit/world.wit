@@ -1,0 +1,4 @@
+package mods:adv-s452-tsub@0.1.0;
+world adv-s452-tsub {
+  export mods:adv-s452-tvic/offers@0.1.0;
+}

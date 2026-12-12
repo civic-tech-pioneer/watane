@@ -180,7 +180,7 @@ async fn adv_s452_empty_strings_keep_collector_usable() {
 
 #[tokio::test]
 async fn adv_s452_collect_answers_hold_collector_total_until_joined() {
-    // The first answer is 20 MiB plus 332 flat-size bytes. It fits alone,
+    // The first answer is 20 MiB plus 328 flat-size bytes. It fits alone,
     // while the following two short strings take C past this total allowance.
     let big = 20 << 20;
     let limits = Limits {
@@ -204,6 +204,43 @@ async fn adv_s452_collect_answers_hold_collector_total_until_joined() {
         Ok(_) => panic!("joined answers past C's inbound total were lowered"),
     };
     assert_eq!(error.code, CallCode::Limit(Limit::Inbound), "{error:?}");
+}
+
+#[tokio::test]
+async fn adv_s452_none_elements_of_a_wide_type_keep_collector_usable() {
+    // Three 110,000-element answers of option<big> (32 u64s) occupy over
+    // 87 MiB when lowered into the collector's 64 MiB store.
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("adv-s452-tvic"),
+            fixture("adv-s452-tsua"),
+            fixture("adv-s452-tsub"),
+            fixture("adv-s452-tsuc"),
+        ],
+        0,
+    )
+    .unwrap();
+    let vic = || LocalName::parse("adv-s452-tvic").unwrap();
+    assert_eq!(
+        host.call_async(Caller::Page, vic(), "api.bump".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(1)
+    );
+    if let Err(error) = host
+        .call_async(Caller::Page, vic(), "api.count".into(), json!(null))
+        .await
+    {
+        assert_eq!(error.code, CallCode::Limit(Limit::Inbound), "{error:?}");
+    }
+    assert_eq!(
+        host.call_async(Caller::Page, vic(), "api.bump".into(), json!(null))
+            .await
+            .unwrap(),
+        json!(2)
+    );
 }
 
 #[test]
