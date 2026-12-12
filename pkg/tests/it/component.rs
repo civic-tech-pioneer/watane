@@ -97,8 +97,8 @@ fn s452_component_refuses_legacy_outlet_after_undeclared_wasi_makes_it_async() {
     let m = Mod::read(dir.path()).unwrap();
     let v = violations(&m);
     assert!(
-        v.iter()
-            .any(|v| v.message.contains("mods:hello/changes@0.1.0")),
+        v.iter().any(|v| v.message
+            == "logic.wasm uses the async model with legacy outlet `mods:hello/changes@0.1.0`"),
         "{v:?}"
     );
 }

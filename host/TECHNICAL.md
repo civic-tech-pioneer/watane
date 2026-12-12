@@ -913,10 +913,6 @@ The host checks the component itself, also when pkg did, because it is the
 security core. It reads the import and export names of the compiled
 component against `mod.world()`. Allowed imports:
 
-Pkg compares the compiled component's async flag with `wit/world.wit`, but
-does not compare compiled outlet types. The host checks the compiled outlet
-result and refusal code shape at load, even when pkg admitted the folder.
-
 - `wasi:cli`, `wasi:io`, `wasi:clocks`, `wasi:random`, `wasi:filesystem`,
   `wasi:sockets` interfaces at `0.2.x`;
 - `wasi:http/*@0.2.x` is not linked; pkg refuses the import at `Mod::read`;
@@ -930,7 +926,8 @@ result and refusal code shape at load, even when pkg admitted the folder.
   `list` in the legacy sync world, or a `result<_, code>` (event) or
   `result<list<T>, code>` (collect) in the async model (pkg 4.5, 4.7).
   Here `code` is `watane:host/refusal@0.2.0.code`; the host checks the
-  compiled result shape again at load;
+  compiled result shape and refusal code again at load, also when pkg
+  admitted the folder: pkg compares only the async flag (R1.3);
 - an interface in `world().calls`;
 - for 0.2.0, each function of a `mods:*` Call import is `async`, and the matching
   provider export is `async`. A world with a `mods:*` Call import has no
@@ -1039,7 +1036,10 @@ its charge ends once the host has the result, so sequential results do not accum
 through the caller's task. When lifting reaches the inbound check, a result
 past the bounds fails the caller's nested-call import with `limit`/`inbound`
 under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
-calls between mods only. A tool call into a mod (`toolset.call`, a `/mcp` `tools/call`)
+calls between mods, including each validated answer to a typed collect: the host
+reserves S-to-C bytes before lowering the joined answer, and a failed reservation
+returns `limit`/`inbound` to C without ending C's instance. A tool call into a
+mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
 `tool_calls` limit, 32 calls in flight per toolset token on `/mcp` and per `toolset`
 resource (10.3, Tool calls in flight), beside the 32 calls in flight per `/channel`
@@ -2224,8 +2224,9 @@ returns its result:
    pages get each event message; the subscriber's pages do not get the
    provider's event. On failure, log
    `watane: event <interface>.<function> from <emitter> to <subscriber> failed: <code>: <message>`
-   and go on. An S452 subscription's `err(code)` names that code and drops
-   only that delivery's writes and events; even `err(trap)` does not end the
+   and go on. For an S452 subscription's `err(code)`, `<code>` uses the WIT
+   spelling (for example `conflict`). The host drops only that delivery's
+   writes and events; even `err(trap)` does not end the
    subscriber's instance. No retry.
 6. When the queue is empty, send `{"type":"changed"}` to each mod whose
    state changed in the top-level call or any delivery, in local-name
@@ -2285,14 +2286,21 @@ C's invoke, from the `func_new` of the outlet:
    - On any other error, including an S452 subscription's `err(code)`: S's
      writes and events are dropped (6.6 step 5).
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
-     <code>: <message>`, and go on. An `err(code)`, including `err(trap)`,
-     does not end S's instance. An answer whose elements do not match C's
-     compiled outlet type is likewise skipped and logged. No retry.
-3. Return the joined list to C, as `ok(list)` for an S452 outlet. Lowering it into C counts against C's
-   memory limit (6.2).
+     <code>: <message>`, and go on. For an S452 `err(code)`, `<code>` uses the
+     WIT spelling; legacy failures keep their Rust Debug spelling. An
+     `err(code)`, including `err(trap)`,
+     does not end S's instance. For an S452 outlet, an answer whose elements
+     do not match C's compiled outlet type is left out and logged; S's call
+     succeeded, so its writes and events stand. In a legacy world the wrong
+     element type fails C's call (spec 6, S433). No retry.
+3. Before lowering an S452 joined answer into C, charge each validated
+   answer from S to C against the existing inbound allowance (6.2). If the
+   pair or C's total is full, return `err(limit-inbound)` and fail C's call;
+   C's instance survives. Return the joined list as `ok(list)` otherwise.
+   Lowering still counts against C's memory limit (6.2).
 
 C learns nothing of who answered: the list has no source, and the order
-is the subscribers' local-name order. No new limit: the subscribers are
+is the subscribers' local-name order. No new numeric limit: the subscribers are
 bounded by the catalog, and their nested calls by depth. A collect is not an event: it is never queued, never counts as a
 hop or a delivery, and sends no page bus message. A subscriber cannot call
 C (4.2 step 8), so C's held lock is never awaited inside the collect.

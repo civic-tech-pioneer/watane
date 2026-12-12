@@ -22,7 +22,7 @@ impl exports::mods::s452_offers::api::Guest for Guest {
     }
 
     async fn list() -> Vec<String> {
-        mods::s452_offers::offers::collect().expect("collect was refused")
+        mods::s452_offers::offers::collect().unwrap_or_default()
     }
 }
 

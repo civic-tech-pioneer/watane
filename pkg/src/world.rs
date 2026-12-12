@@ -1220,8 +1220,6 @@ pub(crate) fn read(
             }
         }
     }
-    // Defensive check for a malformed or mixed world: importing the refusal
-    // enum used by a typed outlet already selects the async model.
     for (key, item) in &wit_world.imports {
         let (WorldKey::Interface(_), WorldItem::Interface { id, .. }) = (key, item) else {
             continue;
@@ -1238,6 +1236,8 @@ pub(crate) fn read(
                     .and_then(|ty| typed_outlet_result(&resolve, ty))
                     .is_some()
             } else {
+                // Defensive for a malformed mixed world: importing the
+                // refusal enum of a typed outlet already selects async.
                 f.result.as_ref().is_none_or(|ty| is_list(&resolve, ty))
             };
             if !valid {

@@ -359,6 +359,11 @@ world asyncmod { import watane:host/caller@0.2.0; import offers; export api; }";
     assert_eq!(m.world().collects, m.world().events);
     assert!(m.grants().is_empty());
 
+    let events_only = main.replace("  collect: func() -> result<list<string>, code>;\n", "");
+    let m = read(&events_only, true, None).unwrap();
+    assert_eq!(m.world().events.len(), 1);
+    assert!(m.world().collects.is_empty(), "{:?}", m.world().collects);
+
     let alias = main.replace(
         "proposed: func(id: string) -> result<_, code>;",
         "type r = result<_, code>; proposed: func(id: string) -> r;",
