@@ -11,6 +11,21 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+#[test]
+fn s466_subscription_async_abi_must_match_provider_outlet() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let error = host
+        .install_folders(&[fixture("s466-sync-source"), fixture("s466-listener")], 0)
+        .unwrap_err();
+    let message = format!("{error:?}");
+    assert!(
+        message.contains("mods:s466-source/changes@0.1.0"),
+        "{message}"
+    );
+    assert!(message.contains("type mismatch"), "{message}");
+}
+
 #[tokio::test]
 async fn s466_async_subscriber_calls_provider_and_hears_commits() {
     let home = tempfile::tempdir().unwrap();

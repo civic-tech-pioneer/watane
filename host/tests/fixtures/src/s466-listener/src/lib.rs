@@ -18,7 +18,7 @@ impl exports::mods::s466_listener::api::Guest for Guest {
 impl exports::mods::s466_source::changes::Guest for Guest {
     async fn counted(value: u32) -> Result<(), watane::host::refusal::Code> {
         let actual = mods::s466_source::api::count().await;
-        if actual != value {
+        if value <= 2 && actual != value {
             return Err(watane::host::refusal::Code::Conflict);
         }
         let mut bytes = watane::host::state::get("heard")

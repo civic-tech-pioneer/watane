@@ -409,7 +409,7 @@ async fn ac1_ac2_s12b_subscriber_changed_and_emitter_event_then_changed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "slow: S466 real host event streams"]
+#[ignore = "slow: listener page hears changed after an async subscription commits over /events"]
 async fn s466_async_subscription_pages_hear_commits_in_order() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -460,6 +460,41 @@ async fn s466_async_subscription_pages_hear_commits_in_order() {
         assert_eq!(source_events.message().await, json!({"type":"changed"}));
         assert_eq!(listener_events.message().await, json!({"type":"changed"}));
     }
+    let emit = |value| {
+        client
+            .post(format!("{source}/call"))
+            .header("Origin", &source)
+            .json(&json!({"fn":"api.emit","args":{"value":value}}))
+            .send()
+    };
+    let (a, b) = tokio::join!(emit(10), emit(11));
+    assert_eq!(a.unwrap().status(), 200);
+    assert_eq!(b.unwrap().status(), 200);
+    let first = source_events.message().await;
+    let second = source_events.message().await;
+    let committed = [
+        first["args"]["value"].as_u64().unwrap(),
+        second["args"]["value"].as_u64().unwrap(),
+    ];
+    assert_eq!(
+        committed
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>(),
+        [10, 11].into()
+    );
+    assert_eq!(listener_events.message().await, json!({"type":"changed"}));
+    assert_eq!(listener_events.message().await, json!({"type":"changed"}));
+    let heard = host
+        .call_async(
+            Caller::Page,
+            LocalName::parse("s466-listener").unwrap(),
+            "api.heard".into(),
+            json!(null),
+        )
+        .await
+        .unwrap();
+    assert_eq!(heard, json!([1, 2, committed[0], committed[1]]));
     served.shutdown().await;
 }
 

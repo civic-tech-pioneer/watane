@@ -292,12 +292,13 @@ the errors are in `host/TECHNICAL.md` 19.
   subscribers. A collect link is an edge from the collector to the
   subscriber, so a subscriber of a collect cannot also call its collector
   (no cycles, as for calls).
-- A subscription function and a collect function are sync, and their payloads carry no `future`,
-  `stream` or resource (C10): one value is copied to many subscribers. An async-model outlet
-  returns a typed result with the host refusal code; it remains a sync call into the host.
-  pkg refuses a function that is async or carries a future, stream or resource (pkg 4.7).
-  > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
-  > function at load (A0).
+- An own outlet and its matching subscription may be async in 0.2.0 (A7,
+  S466). Their payloads carry no `future`, `stream` or resource (C10): one
+  completed value is copied to many subscribers. An async-model outlet returns
+  a typed result with the host refusal code. A mod with a nested call or an
+  async own outlet exposes only async entry functions (pkg 4.7).
+  > 0.2.0: async admission was built in A3 and amended by A7 (S466); before
+  > A3 the host refused every async function at load (A0).
 - A future or stream that crosses a link or reaches a page (C8) is
   `future<list<u8>>`, `stream<u8>` or `stream<list<u8>>`. Wasmtime 51 has no public reader for a payload type
   known only at run time, so a pipe for another type is not available

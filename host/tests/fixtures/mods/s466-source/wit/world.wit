@@ -7,6 +7,7 @@ interface changes {
 interface api {
   add: async func() -> u32;
   count: async func() -> u32;
+  emit: async func(value: u32) -> u32;
 }
 world s466-source {
   import watane:host/state@0.2.0;

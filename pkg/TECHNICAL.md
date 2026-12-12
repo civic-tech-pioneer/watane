@@ -441,10 +441,13 @@ Because WIT cannot prove which exported entry reaches an import, such a
 caller has only async functions, including subscription and host-only exports. `Mod::read`
 also requires async entries when an own outlet import is async: an async collect
 can wait for a subscriber, so it has the same pending-call risk.
-refuses a sync nested function under rule `import` with
+`Mod::read` refuses a sync nested function under rule `import` with
 `<call>.<function>: a nested call in the async model must import an async function targeting an async provider export`.
 It refuses a sync caller entry under rule `export` with
 `<interface>.<function>: a nested-call caller in the async model must expose only async entry functions`.
+When a mod has both a nested call and an async own outlet, this nested-caller
+message applies. Otherwise an async outlet with a sync entry is refused with
+`<interface>.<function>: a mod with an async outlet must expose only async entry functions`.
 `check_component` checks the decoded import and export async ABI against the
 WIT, and also applies the rule when the component uses WASI 0.3. Existing
 0.1.0 synchronous nested calls remain accepted.
