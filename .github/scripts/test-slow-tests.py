@@ -44,11 +44,15 @@ fn ac2_focus() {}
 #[test]
 #[ignore]
 fn ac3_manual() {}
+#[test]
+#[cfg_attr(windows, ignore = "slow: S457 Windows fixture")]
+fn ac4_windows() {}
 '''
         self.assertEqual(module.ignored_functions(source), [
             ("ac1_builds", "slow: S457 cold build"),
             ("ac2_focus", "front: takes the screen"),
             ("ac3_manual", ""),
+            ("ac4_windows", "slow: S457 Windows fixture"),
         ])
 
 
