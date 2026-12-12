@@ -23,6 +23,24 @@ fn lines(text: &str) -> String {
         .join("\n")
 }
 
+// Package-job commands may start with a shell environment assignment or YAML's
+// `run:` key. Treat every other cargo invocation as a build for this line rule.
+fn cargo_build_command(line: &str) -> bool {
+    let command = line.strip_prefix("run: ").unwrap_or(line);
+    let mut words = command.split_whitespace().peekable();
+    while words.peek().is_some_and(|word| word.contains('=')) {
+        words.next();
+    }
+    if words.next() != Some("cargo") {
+        return false;
+    }
+    let rest: Vec<_> = words.collect();
+    !matches!(
+        rest.as_slice(),
+        ["--version"] | ["install", "tauri-cli", ..] | ["tauri", "build", ..]
+    )
+}
+
 const TOP: &[&str] = &[
     "on:",
     "push:",
@@ -338,11 +356,21 @@ fn violations(text: &str) -> Vec<String> {
             continue;
         }
         let normalized = lines(body);
+        for variable in [
+            "CARGO_TARGET_DIR",
+            "CARGO_BUILD_TARGET_DIR",
+            "RUSTFLAGS",
+            "CARGO_ENCODED_RUSTFLAGS",
+        ] {
+            if normalized.contains(variable) {
+                errors.push(format!("{name}: {variable} is forbidden in a package job"));
+            }
+        }
         let commands: Vec<_> = normalized.lines().collect();
         let builds: Vec<_> = commands
             .iter()
             .enumerate()
-            .filter(|(_, line)| line.contains("cargo build "))
+            .filter(|(_, line)| cargo_build_command(line))
             .collect();
         let prefix = if *name == "package-macos" {
             "MACOSX_DEPLOYMENT_TARGET=14.0 "
@@ -498,6 +526,47 @@ fn adv_s462_release_dev_build_cannot_bring_fake_host_back() {
         }
     }
     assert!(accepted.is_empty(), "accepted {}", accepted.join(", "));
+}
+
+#[test]
+fn s468_package_jobs_reject_other_cargo_commands_and_build_redirects() {
+    let original = read(".github/workflows/release.yml");
+    let guard = "python3 .github/scripts/release-dev-features.py\n";
+    for command in [
+        "cargo +stable build --release -p watane-dev",
+        "cargo b --release -p watane-dev",
+        "cargo rustc --bin watane-dev",
+        "cargo --locked build -p watane-dev",
+        "cargo  build -p watane-dev",
+    ] {
+        let broken = original.replacen(guard, &format!("{guard}          {command}\n"), 1);
+        assert_ne!(broken, original, "{command}: no mutation made");
+        let errors = violations(&broken);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.contains("watane-dev build")),
+            "accepted {command}: {errors:?}"
+        );
+    }
+    for variable in [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+    ] {
+        let broken = original.replacen(
+            guard,
+            &format!("          {variable}: /tmp/other\n{guard}"),
+            1,
+        );
+        assert_ne!(broken, original, "{variable}: no mutation made");
+        let errors = violations(&broken);
+        assert!(
+            errors.iter().any(|error| error.contains(variable)),
+            "accepted {variable}: {errors:?}"
+        );
+    }
 }
 
 #[cfg(unix)] // Runs the POSIX publisher script with an executable sh fixture.
