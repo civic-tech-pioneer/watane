@@ -336,24 +336,34 @@ impl InboundMeter {
 }
 fn val_charge(value: &Val) -> (usize, usize) {
     match value {
-        Val::Future(_) | Val::Stream(_) | Val::Resource(_) | Val::ErrorContext(_) => (0, 1),
-        Val::String(s) | Val::Enum(s) => (s.len(), 0),
-        Val::List(xs) | Val::Tuple(xs) | Val::FixedLengthList(xs) => {
+        Val::Future(_) | Val::Stream(_) | Val::Resource(_) | Val::ErrorContext(_) => (4, 1),
+        // The canonical string is a pointer/length pair. Reserve an extra
+        // flat slot so a list of tiny strings cannot exhaust the receiver's
+        // store while appearing cheap to the inbound meter.
+        Val::String(s) => (s.len().saturating_add(16), 0),
+        Val::Enum(s) => (s.len().max(4), 0),
+        Val::List(xs) => {
             if xs.iter().all(|v| matches!(v, Val::U8(_))) {
-                return (xs.len(), 0);
+                return (xs.len().saturating_add(8), 0);
             }
             xs.iter()
                 .map(val_charge)
-                .fold((0, 0), |(b, h), (next_b, next_h)| {
-                    // A zero-size element still costs a Wasmtime `Val` on lift.
-                    (b.saturating_add(next_b.max(1)), h.saturating_add(next_h))
+                .fold((8usize, 0usize), |(b, h), (next_b, next_h)| {
+                    // A list element needs at least one canonical flat slot.
+                    (b.saturating_add(next_b.max(8)), h.saturating_add(next_h))
                 })
         }
+        Val::Tuple(xs) | Val::FixedLengthList(xs) => xs
+            .iter()
+            .map(val_charge)
+            .fold((0, 0), |(b, h), (next_b, next_h)| {
+                (b.saturating_add(next_b), h.saturating_add(next_h))
+            }),
         Val::Map(xs) => xs
             .iter()
             .flat_map(|(key, value)| [key, value])
             .map(val_charge)
-            .fold((0, 0), |(b, h), (next_b, next_h)| {
+            .fold((8usize, 0usize), |(b, h), (next_b, next_h)| {
                 (b.saturating_add(next_b), h.saturating_add(next_h))
             }),
         Val::Record(xs) => xs
@@ -365,18 +375,24 @@ fn val_charge(value: &Val) -> (usize, usize) {
             .fold((0, 0), |(b, h), (next_b, next_h)| {
                 (b.saturating_add(next_b), h.saturating_add(next_h))
             }),
-        Val::Variant(name, inner) => {
+        Val::Variant(_, inner) => {
             let (bytes, handles) = inner.as_ref().map_or((0, 0), |value| val_charge(value));
-            (bytes.saturating_add(name.len()), handles)
+            (bytes.saturating_add(4), handles)
         }
-        Val::Option(inner) => inner.as_ref().map_or((0, 0), |value| val_charge(value)),
+        Val::Option(inner) => {
+            let (bytes, handles) = inner.as_ref().map_or((0, 0), |value| val_charge(value));
+            (bytes.saturating_add(4), handles)
+        }
         Val::Result(inner) => inner
             .as_ref()
             .ok()
             .and_then(Option::as_ref)
             .or_else(|| inner.as_ref().err().and_then(Option::as_ref))
-            .map_or((0, 0), |value| val_charge(value)),
-        Val::Flags(names) => (names.iter().map(String::len).sum(), 0),
+            .map_or((4, 0), |value| {
+                let (bytes, handles) = val_charge(value);
+                (bytes.saturating_add(4), handles)
+            }),
+        Val::Flags(names) => (names.iter().map(String::len).sum::<usize>().max(4), 0),
         _ => (8, 0),
     }
 }
@@ -458,7 +474,9 @@ mod s443_tests {
     #[test]
     fn s443_inbound_zero_size_list_elements_still_cost_a_val() {
         let empty = Val::List((0..4).map(|_| Val::Option(None)).collect());
-        assert_eq!(val_charge(&empty), (4, 0));
+        assert_eq!(val_charge(&empty), (40, 0));
+        assert_eq!(val_charge(&Val::String(String::new())), (16, 0));
+        assert_eq!(val_charge(&Val::List(Vec::new())), (8, 0));
     }
 
     // HOST-F-6/HOST-F-7: a feasible pipe item waits for released bytes;

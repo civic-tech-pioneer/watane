@@ -1297,12 +1297,24 @@ impl Invocation {
                         };
                         // A typed collect returns bytes from S to C. Reserve
                         // before those bytes are lowered into C's store.
-                        answer_inbound.push(self.chain.host.inbound.reserve_value(
-                            m.identity.clone(),
-                            self.identity.clone(),
-                            &answer,
-                            &self.chain.host.limits,
-                        )?);
+                        answer_inbound.push(
+                            self.chain
+                                .host
+                                .inbound
+                                .reserve_value(
+                                    m.identity.clone(),
+                                    self.identity.clone(),
+                                    &answer,
+                                    &self.chain.host.limits,
+                                )
+                                .map_err(|mut error| {
+                                    error.message = format!(
+                                        "collect {interface}.{function}: {}",
+                                        error.message
+                                    );
+                                    error
+                                })?,
+                        );
                     }
                     answers.extend(list);
                     Ok(())

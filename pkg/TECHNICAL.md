@@ -461,7 +461,7 @@ undeclared base WASI 0.3 import cannot bypass these refusals.
 legacy form in that world is rule `import`; the admitted 0.1.0 synchronous
 outlet remains available. If an undeclared compiled import selects the async
 model while WIT declares a legacy outlet, `check_component` refuses it under
-rule `component`: ``logic.wasm uses the async model with legacy outlet `<interface>```.
+rule `component`: `` logic.wasm uses the async model with legacy outlet `<interface>` ``.
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
 linked interface, or of an interface a page may call, is `future<list<u8>>`,
