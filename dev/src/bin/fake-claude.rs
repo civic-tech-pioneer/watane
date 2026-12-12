@@ -164,6 +164,15 @@ fn result_line(subtype: &str, text: &str, usage: &Value) -> Value {
         "duration_ms":1,"duration_api_ms":1,"num_turns":1,"result":text,
         "session_id":SESSION,"total_cost_usd":0,"usage":usage})
 }
+/// Real `claude` reports itself idle only when asked to (host 19.3 step 6).
+fn idle_events() -> bool {
+    std::env::var("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS").as_deref() == Ok("1")
+}
+fn emit_idle() {
+    if idle_events() {
+        emit(&idle_line());
+    }
+}
 fn idle_line() -> Value {
     json!({"type":"system","subtype":"session_state_changed","state":"idle"})
 }
@@ -238,7 +247,7 @@ impl Fake {
             "",
             &json!({"input_tokens":1,"output_tokens":1}),
         ));
-        emit(&idle_line());
+        emit_idle();
     }
     /// `load` with `rate`: each second `deltas` text deltas and `entries` finished entries,
     /// spread evenly; an `interrupt` ends it (TECHNICAL 18.2).
@@ -442,7 +451,7 @@ impl Fake {
                 emit(&result_line(subtype, text, &usage));
             }
             "idle" => {
-                emit(&idle_line());
+                emit_idle();
             }
             "ask" => {
                 let request =
@@ -679,6 +688,10 @@ fn main() {
         &json!({"type":"control_response","response":{"subtype":"success",
         "request_id":request["request_id"],"response":answer}}),
     );
+    // Real `claude`, asked for its state lines, says it is running before its `init`.
+    if idle_events() {
+        emit(&json!({"type":"system","subtype":"session_state_changed","state":"running"}));
+    }
     emit(&init_line(&args, &version, &script["init"]));
 
     let callback = request["request"]["hooks"]["PreToolUse"][0]["hookCallbackIds"][0]

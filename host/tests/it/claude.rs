@@ -288,6 +288,7 @@ fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment_h
                     | "SHLVL"
                     | "_"
                     | "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH"
+                    | "CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS"
                     | "CLAUDE_CODE_OAUTH_TOKEN"
             ) || name.starts_with("LC_"),
             "the environment holds {name}"
@@ -297,6 +298,7 @@ fn ac5_a_scratch_launch_runs_the_fake_with_the_fixed_arguments_and_environment_h
         &"PATH=/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin".to_owned()
     ));
     assert!(env.contains(&"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH=1".to_owned()));
+    assert!(env.contains(&"CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1".to_owned()));
     assert!(!names.contains(&"CARGO_MANIFEST_DIR"));
 }
 

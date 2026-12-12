@@ -4311,7 +4311,9 @@ not keep a credential from a mod on their own. Three rules do:
 - Process: its own process group; the pid is recorded in `<home>/runs/pids` with the boot id and its start time (3.1 step 3); the record is removed when the run ends.
   The consent of 19.7 is held first: the host starts the process only then.
 - Environment: only `HOME`, `USER`, `LOGNAME`, `LANG`, `LC_*`, `TMPDIR`,
-  `SHELL`, a fixed `PATH` (`/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`), `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`, and
+  `SHELL`, a fixed `PATH` (`/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin`), `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`,
+  `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` (without it `claude` writes no `session_state_changed`
+  line, so no turn would end, step 6), and
   `CLAUDE_CODE_OAUTH_TOKEN` when the participant set it. The host never reads
   that token. A shell-grant start omits `CLAUDE_CODE_OAUTH_TOKEN` from both
   the version probe and the session process (Q39 b).
@@ -4495,7 +4497,10 @@ not keep a credential from a mod on their own. Three rules do:
 6. A turn is over when `claude` reports itself idle, not at the first
    `result`.
    That line is `{"type":"system","subtype":"session_state_changed","state":"idle"}`;
-   the host passes it unchanged.
+   the host passes it unchanged, as it does the `session_state_changed` lines `claude` writes
+   before its `init` (state `running`), which are no init mismatch. `claude` writes them only with
+   `CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS=1` in its environment (Environment, above), and dev's
+   `fake-claude` likewise.
 
 **Wire shapes** (Claude Code's stream-json, as S99 builds them; dev's
 `fake-claude` checks the same). `initialize`:
