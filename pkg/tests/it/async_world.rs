@@ -212,18 +212,42 @@ interface reader-stream {
   close: func(key: string) -> result<_, error>;
 }";
     let main = "package mods:asyncmod@0.1.0;
-interface api { attach: async func() -> stream<list<u8>>; }
+interface api {
+  use watane:host/reader-stream@0.2.0.{attachment, error};
+  record owned-attachment { reader: u64, body: stream<list<u8>> }
+  attach: async func() -> result<attachment, error>;
+  attach-owned: async func() -> owned-attachment;
+}
 world asyncmod { import watane:host/reader-stream@0.2.0; export api; }";
     let mod_ = read_with_host(main, Some(host), None).unwrap();
     assert!(mod_.grants().is_empty());
+    assert_eq!(mod_.world().exports.len(), 1);
 
-    for (version, rule) in [("0.1.0", Rule::Import), ("0.3.0", Rule::Wit)] {
+    for (version, rule, file, message) in [
+        (
+            "0.1.0",
+            Rule::Import,
+            "wit/world.wit",
+            "remove the unsupported interface watane:host/reader-stream@0.1.0",
+        ),
+        (
+            "0.3.0",
+            Rule::Wit,
+            "wit/deps/watane-host/host.wit",
+            "invalid, unversioned or repeated package watane:host@0.3.0",
+        ),
+    ] {
         let host = host.replace("@0.2.0", &format!("@{version}"));
         let main = main.replace("@0.2.0", &format!("@{version}"));
         let Err(ModError::Invalid(violations)) = read_with_host(&main, Some(&host), None) else {
             panic!("expected import refusal for {version}")
         };
-        assert!(violations.iter().any(|v| v.rule == rule), "{violations:?}");
+        assert!(
+            violations
+                .iter()
+                .any(|v| v.rule == rule && v.file == file && v.message == message),
+            "{violations:?}"
+        );
     }
 }
 
