@@ -9,15 +9,29 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 IGNORE = re.compile(r'^\s*#\[ignore(?:\s*=\s*"([^"]*)")?\]\s*$')
-WINDOWS_IGNORE = re.compile(r'^\s*#\[cfg_attr\(windows,\s*ignore\s*=\s*"([^"]*)"\)\]\s*$')
+WINDOWS_IGNORE = re.compile(r'^\s*#\[cfg_attr\(\s*windows,\s*ignore\s*=\s*"([^"]*)"\s*\)\]\s*$')
 FUNCTION = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*\(')
 
 
 def ignored_functions(source):
     pending = None
     found = []
+    windows_attribute = None
     for line in source.splitlines():
-        ignore = IGNORE.match(line) or WINDOWS_IGNORE.match(line)
+        stripped = line.strip()
+        if windows_attribute is not None:
+            windows_attribute += " " + stripped
+            if not stripped.endswith(")]"):
+                continue
+            ignore = WINDOWS_IGNORE.match(windows_attribute)
+            windows_attribute = None
+        elif stripped.startswith("#[cfg_attr("):
+            if not stripped.endswith(")]"):
+                windows_attribute = stripped
+                continue
+            ignore = WINDOWS_IGNORE.match(stripped)
+        else:
+            ignore = IGNORE.match(line)
         if ignore:
             pending = ignore.group(1) or ""
         function = FUNCTION.match(line)
