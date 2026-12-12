@@ -1713,16 +1713,18 @@ as today. No holder method takes it, nor the own-channel mutex. A holder
 method holds only `log`'s mutex (one SQLite statement or transaction),
 the `follows` mutex (the in-memory map and one atomic write of
 `follows.json`), or the package-cache write mutex while replacing one
-verified package name. The package-cache mutex is taken last, with no
-other mutex held, and held only across the checked read and replacement.
-Cache readers and removal paths do not take it; a race with them can affect
-availability, but readers re-hash cached bytes before use. A holder method
-holds no mutex across a request or a call to `Confirm`. Every
-source only raises a stored head (PEERS A2), so a holder `ingest` during a
-web read needs no coordination: the web read's own `log.ingest` reports a
-gap or a duplicate as 5.4 step 5 already handles. A record that a holder
-method adds while a refresh runs is never removed by that refresh: the
-removal rule of 4.4 keeps every kept record.
+verified package name. The package-cache mutex is held only across the
+checked read and replacement; no mutex is acquired while it is held.
+`publish` may hold `own_mutex` and a web read may hold `read_mutex` when
+it takes the cache mutex. Cache readers and removal paths do not take it;
+a race with them can affect availability, but replacement atomically renames
+verified bytes into place. `package_file` returns a path without re-hashing
+it. A holder method holds no mutex across a request or a call to
+`Confirm`. Every source only raises a stored head (PEERS A2), so a holder
+`ingest` during a web read needs no coordination: the web read's own
+`log.ingest` reports a gap or a duplicate as 5.4 step 5 already handles.
+A record that a holder method adds while a refresh runs is never removed
+by that refresh: the removal rule of 4.4 keeps every kept record.
 
 **The holder methods.** None makes a request.
 
