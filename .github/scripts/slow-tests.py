@@ -69,7 +69,7 @@ def main():
     if not slow:
         raise SystemExit("no #[ignore = \"slow: S457 ...\"] tests found")
     print(f"Running S457 ignored slow tests ({len(slow)} function names); excluding {len(skipped)} other ignored tests", flush=True)
-    command = ["cargo", "test", "--workspace", "--locked", "--no-fail-fast", "--features", sys.argv[1], "--", "--ignored"]
+    command = ["cargo", "test", "--workspace", "--locked", "--no-fail-fast", "--features", sys.argv[1], "--", "--ignored", "--exact"]
     for name in skipped:
         command.extend(("--skip", name))
     return subprocess.call(command, cwd=ROOT, env=os.environ.copy())

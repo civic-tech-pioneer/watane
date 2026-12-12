@@ -5,6 +5,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("slow_tests", Path(__file__).with_name("slow-tests.py"))
 module = importlib.util.module_from_spec(spec)
@@ -12,6 +13,15 @@ spec.loader.exec_module(module)
 
 
 class SlowTests(unittest.TestCase):
+    def test_skip_arguments_match_only_the_named_test(self):
+        with patch.object(module, "skip_names", return_value=(["slow_case"], ["other_case"])), \
+             patch.object(module.subprocess, "call", return_value=0) as call, \
+             patch.object(module.sys, "argv", ["slow-tests.py", "test-loopback"]):
+            self.assertEqual(module.main(), 0)
+        command = call.call_args.args[0]
+        self.assertIn("--exact", command)
+        self.assertEqual(command[command.index("--exact") + 1:], ["--skip", "other_case"])
+
     def test_skip_names_splits_s457_and_rejects_ambiguous_names(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
