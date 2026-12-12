@@ -928,25 +928,7 @@ async fn call_one(
             },
             _ => "internal",
         };
-        let call_code = match code {
-            "bad-request" => CallCode::BadRequest,
-            "no-mod" => CallCode::NoMod,
-            "no-function" => CallCode::NoFunction,
-            "disabled" => CallCode::Disabled,
-            "not-granted" => CallCode::NotGranted,
-            "conflict" => CallCode::Conflict,
-            "cancelled" => CallCode::Cancelled,
-            "trap" => CallCode::Trap,
-            "limit-memory" => CallCode::Limit(crate::Limit::Memory),
-            "limit-handles" => CallCode::Limit(crate::Limit::Handles),
-            "limit-inbound" => CallCode::Limit(crate::Limit::Inbound),
-            "limit-depth" => CallCode::Limit(crate::Limit::Depth),
-            "limit-state-size" => CallCode::Limit(crate::Limit::StateSize),
-            "limit-state-quota" => CallCode::Limit(crate::Limit::StateQuota),
-            "limit-call-buffer" => CallCode::Limit(crate::Limit::CallBuffer),
-            "limit-tool-calls" => CallCode::Limit(crate::Limit::ToolCalls),
-            _ => CallCode::Internal,
-        };
+        let call_code = super::linker::refusal_code(code).unwrap_or(CallCode::Internal);
         return Err((
             CallError::new(call_code, format!("subscription returned {code}")),
             false,

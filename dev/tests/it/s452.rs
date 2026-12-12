@@ -50,4 +50,11 @@ fn dev_f_48_async_agent_collects_offered_profiles_from_contract_fake() {
         assert_eq!(code, 0, "{result}");
         assert_eq!(result["result"]["contract"]["passed"], 1, "{result}");
     }
+    let (code, result) = run(
+        &kernel,
+        json!({"fakes":{"mods:agent/offers":{"profiles":{"ok":[offer]}}},
+               "steps":[{"call":"api.profiles","fails":"$.ok: expected list"}]}),
+    );
+    assert_eq!(code, 0, "{result}");
+    assert_eq!(result["result"]["contract"]["passed"], 1, "{result}");
 }

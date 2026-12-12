@@ -346,7 +346,10 @@ of this step does not need any other import.
 **Outlet functions** (step 9, W34). In a legacy world each function of an
 outlet has no result (an event) or a result `list<T>` for any `T` (a collect).
 In an async-model world it has the result form of 4.7. A wrong result is
-rule `import`, with one message naming the form required by that world.
+rule `import`, with one message naming the form required by that world:
+`<interface>.<function>: an outlet in the async model returns result<_, code> or result<list<T>, code>`
+or `<interface>.<function>: a legacy outlet returns nothing or a list`.
+`<interface>` is the full versioned interface name.
 `World::collects` lists the outlets that
 hold at least one collect; it is a subset of `World::events`. A
 subscription to an outlet takes its collects with its events: the
@@ -456,7 +459,9 @@ undeclared base WASI 0.3 import cannot bypass these refusals.
 **Async outlet rule (S452).** An async-model world may import its own
 `mods:*` event or collect outlet only in the error-bearing C10 form. The
 legacy form in that world is rule `import`; the admitted 0.1.0 synchronous
-outlet remains available.
+outlet remains available. If an undeclared compiled import selects the async
+model while WIT declares a legacy outlet, `check_component` refuses it under
+rule `component`: ``logic.wasm uses the async model with legacy outlet `<interface>```.
 
 **Payloads across a link (spec 4; `spec/design/S434.md`, "The model", item 1).** A future or a stream in a function of a
 linked interface, or of an interface a page may call, is `future<list<u8>>`,

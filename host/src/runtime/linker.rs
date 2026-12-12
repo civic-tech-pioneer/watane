@@ -47,7 +47,7 @@ async fn answer_or_park<T: Send>(
         }
     }
 }
-fn refusal_case(code: crate::CallCode) -> &'static str {
+pub(super) fn refusal_case(code: crate::CallCode) -> &'static str {
     use crate::{CallCode, Limit};
     match code {
         CallCode::BadRequest => "bad-request",
@@ -67,6 +67,38 @@ fn refusal_case(code: crate::CallCode) -> &'static str {
         CallCode::Limit(Limit::StateQuota) => "limit-state-quota",
         CallCode::Limit(Limit::CallBuffer) => "limit-call-buffer",
         CallCode::Limit(Limit::ToolCalls) => "limit-tool-calls",
+    }
+}
+pub(super) fn refusal_code(name: &str) -> Option<crate::CallCode> {
+    use crate::{CallCode, Limit};
+    Some(match name {
+        "bad-request" => CallCode::BadRequest,
+        "no-mod" => CallCode::NoMod,
+        "no-function" => CallCode::NoFunction,
+        "disabled" => CallCode::Disabled,
+        "not-granted" => CallCode::NotGranted,
+        "conflict" => CallCode::Conflict,
+        "cancelled" => CallCode::Cancelled,
+        "trap" => CallCode::Trap,
+        "internal" => CallCode::Internal,
+        "limit-memory" => CallCode::Limit(Limit::Memory),
+        "limit-handles" => CallCode::Limit(Limit::Handles),
+        "limit-inbound" => CallCode::Limit(Limit::Inbound),
+        "limit-depth" => CallCode::Limit(Limit::Depth),
+        "limit-state-size" => CallCode::Limit(Limit::StateSize),
+        "limit-state-quota" => CallCode::Limit(Limit::StateQuota),
+        "limit-call-buffer" => CallCode::Limit(Limit::CallBuffer),
+        "limit-tool-calls" => CallCode::Limit(Limit::ToolCalls),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn s452_refusal_code_round_trips() {
+    for name in super::REFUSAL_CASES {
+        let code = refusal_code(name).expect("every host refusal case has a call code");
+        assert_eq!(refusal_case(code), name);
     }
 }
 fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime::Result<Val> {
@@ -729,7 +761,7 @@ pub(super) fn linker(
                         }
                         _ => {
                             return Err(HostError::Internal(format!(
-                                "outlet {outlet}.{name} must return a result"
+                                "outlet {outlet}.{name} must return result<_, code> or result<list<T>, code>"
                             ))
                             .into());
                         }
@@ -786,7 +818,7 @@ pub(super) fn linker(
                                     Err(error) => Err(error),
                                 };
                                 match answer {
-                                    Ok(value) => {
+                                    Ok((value, _answer_inbound)) => {
                                         results[0] = super::json::decode(
                                             &result_type,
                                             &serde_json::json!({"ok": value}),
@@ -816,7 +848,7 @@ pub(super) fn linker(
                                     })
                                     .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
                                 let invocation = ctx.data().frame().invocation.clone();
-                                let value = invocation.collect(
+                                let (value, _answer_inbound) = invocation.collect(
                                     &collect_interface,
                                     &collect_function,
                                     args.into(),

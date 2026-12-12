@@ -57,6 +57,10 @@ async fn s452_a_subscriber_refusal_keeps_its_instance() {
         json!(true)
     );
     assert_eq!(
+        listener_call(&host, "api.received", json!(null)).await,
+        json!(null)
+    );
+    assert_eq!(
         call(&host, "api.offer", json!({"id":"x"})).await.unwrap(),
         json!(true)
     );
@@ -123,6 +127,27 @@ async fn adv_s452_collect_mismatched_answer_keeps_collector_instance() {
     );
 }
 
+#[tokio::test]
+async fn adv_s452_oversized_answer_keeps_collector_usable() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s452-offers"), fixture("adv-s452-big")], 0)
+        .unwrap();
+    assert_eq!(
+        call(&host, "api.bump", json!(null)).await.unwrap(),
+        json!(1)
+    );
+    let error = match call(&host, "api.list", json!(null)).await {
+        Err(error) => error,
+        Ok(_) => panic!("oversized collect was not refused"),
+    };
+    assert_eq!(error.code, CallCode::Limit(Limit::Inbound), "{error:?}");
+    assert_eq!(
+        call(&host, "api.bump", json!(null)).await.unwrap(),
+        json!(2)
+    );
+}
+
 #[test]
 fn s452_host_rechecks_compiled_outlet_error_type_at_load() {
     let folder = tempfile::tempdir().unwrap();
@@ -144,7 +169,12 @@ fn s452_host_rechecks_compiled_outlet_error_type_at_load() {
     let error = host
         .install_folders(&[folder.path().to_path_buf()], 0)
         .unwrap_err();
-    assert!(error.to_string().contains("outlet"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("outlet mods:s452-offers/offers@0.1.0.collect must return"),
+        "{error}"
+    );
 }
 
 #[tokio::test]
