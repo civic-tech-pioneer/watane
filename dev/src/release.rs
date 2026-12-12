@@ -1013,6 +1013,42 @@ mod tests {
     }
     #[cfg(unix)]
     #[test]
+    fn invalid_nested_mod_path_stops_before_github() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let dir = root.join("bad!name");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            root.join("watane.release.toml"),
+            "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n",
+        )
+        .unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        with_runner(
+            Box::new(move |program, args| {
+                assert_eq!(program, "git", "invalid source path must not reach GitHub");
+                let body = if args.contains(&"--show-toplevel".to_owned()) {
+                    root_text.clone()
+                } else if args.contains(&"status".to_owned()) {
+                    String::new()
+                } else if args.contains(&"get-url".to_owned()) {
+                    "https://github.com/o/source.git".into()
+                } else if args.contains(&"show".to_owned()) {
+                    "package mods:bad@1.2.3;".into()
+                } else {
+                    "a".repeat(40)
+                };
+                Ok(answer(&body))
+            }),
+            || {
+                let out = release_poll(&dir, None, 1);
+                assert_eq!(out.errors[0].code, Code::ReleaseTarget);
+                assert!(out.errors[0].message.contains("invalid mod path"));
+            },
+        );
+    }
+    #[cfg(unix)]
+    #[test]
     fn listed_result_run_is_bound_to_request_branch_event_and_workflow() {
         let id = "r-0123456789abcdef01234567";
         let base = json!({"databaseId": 1, "displayTitle": format!("release {id}"),
