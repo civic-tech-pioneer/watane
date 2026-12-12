@@ -337,7 +337,7 @@ impl StreamProducer<super::Ctx> for ReaderSource {
 mod tests {
     use super::*;
 
-    // HOST-F-81 (part): cross-call reader state, replacement and detach.
+    // HOST-F-84 (part): cross-call reader state, replacement and detach.
     #[tokio::test]
     async fn s460_reader_replacement_and_drop_are_events() {
         let streams = ReaderStreams::default();
@@ -364,7 +364,7 @@ mod tests {
         drop(source);
     }
 
-    // HOST-F-82 (part): a one-item queue stalls the second write until its bound.
+    // HOST-F-85 (part): a one-item queue stalls the second write until its bound.
     #[tokio::test]
     #[ignore = "timing: run on a quiescent machine to measure a write timeout"]
     async fn s460_stalled_writer_times_out_and_owner_is_scoped() {
@@ -392,7 +392,7 @@ mod tests {
         );
     }
 
-    // HOST-F-81 (part): replacing the page reader wakes a blocked writer.
+    // HOST-F-84 (part): replacing the page reader wakes a blocked writer.
     #[tokio::test]
     async fn s460_replacement_wakes_blocked_write() {
         let streams = ReaderStreams::default();
@@ -422,7 +422,7 @@ mod tests {
         );
     }
 
-    // HOST-F-81 (part): another owner or connection cannot activate a reader.
+    // HOST-F-84 (part): another owner or connection cannot activate a reader.
     #[tokio::test]
     async fn s460_reader_activation_checks_owner_and_connection() {
         let streams = ReaderStreams::default();
@@ -445,7 +445,7 @@ mod tests {
         );
     }
 
-    // HOST-F-81 (part): the one-second wall-clock bound on detach and replacement notices.
+    // HOST-F-84 (part): the one-second wall-clock bound on detach and replacement notices.
     #[tokio::test]
     #[ignore = "timing: run on a quiescent machine to measure the one-second reader notice bound"]
     async fn s460_reader_notices_within_one_second() {

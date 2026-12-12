@@ -3491,8 +3491,8 @@ mod tests {
         panic!("withdrawal did not signal the provider");
     }
 
-    // HOST-F-81 (part): real page attachment, detach, and forged connection refusal.
-    // HOST-F-82 (part): a later call writes to the attached page stream; not its timeout.
+    // HOST-F-84 (part): real page attachment, detach, and forged connection refusal.
+    // HOST-F-85 (part): a later call writes to the attached page stream; not its timeout.
     #[tokio::test]
     async fn s460_page_reader_across_calls_and_detach() {
         let home = tempfile::tempdir().unwrap();

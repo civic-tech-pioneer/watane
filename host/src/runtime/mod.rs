@@ -1010,8 +1010,8 @@ mod tests {
 
     // HOST-F-79 (part): the agent-access import has the async stream ABI.
     // HOST-F-80 (part): identity-sign.sign is async; behavior is checked separately.
-    // HOST-F-81 (part): reader-ended has the declared async ABI, not lifecycle behavior.
-    // HOST-F-82 (part): write has the declared async ABI, not its bound.
+    // HOST-F-84 (part): reader-ended has the declared async ABI, not lifecycle behavior.
+    // HOST-F-85 (part): write has the declared async ABI, not its bound.
     #[test]
     fn s448_host_f_79_v2_agent_wit_parses() {
         let mut resolve = wit_parser::Resolve::default();
