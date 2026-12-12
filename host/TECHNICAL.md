@@ -1268,6 +1268,7 @@ above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 The shared workflow import has one exact synchronous exception: `status` uses
 `func_new_async` so it can wait for the provider's store. A synchronous caller
 awaiting that status still holds its own instance until the answer arrives.
+A sync `status` that waits on an async collect or nested call traps.
 `start` returns `future<result<list<u8>,failure>>`; its
 payload is piped as that fixed WIT type between stores. A future consumer waits
 when no item is available and takes the item only when the writer supplies it.
@@ -1833,7 +1834,7 @@ The host implements dist 4.5's address predicate locally, without a new crate or
 
 The single pkg 4.2/host rule refuses every prefix beginning `WATANE_` except `WATANE_VAULT_` and prefixes beneath that fixed subtree. Protected exact names are `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `SHELL`, `PATH`, `CLAUDE_CODE_OAUTH_TOKEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, their lowercase proxy spellings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE`; protected families include `LC_*`, `XDG_*`, `GITHUB_*`, `GH_*`, and `CARGO_*`. The registry also covers every other app/host-consumed or Claude-passed name. Outside the fixed `WATANE_VAULT_` subtree, a prefix that begins a protected exact name, or overlaps a protected family in either direction, is refused at parse time. A protected name inside the fixed subtree is excluded at read time. `CLAUDE_CODE_` and `WATANE_DRIVER_` are refused at parse time; even a legacy grant cannot read `CLAUDE_CODE_OAUTH_TOKEN`. The registry is owned by pkg 4.2, shared with the app's filtered inventory and updated with new host environment consumers. Values never enter errors or logs; WASI environment remains empty (6.5).
 
-`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope.
+`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope. The async collect refusal path aborts the current frame after awaiting a blocking task; concurrent frame changes remain an unproven limit of this pattern, also used by nested calls since A3.
 
 ## 7. State
 
@@ -2275,6 +2276,11 @@ export may be async in 0.2.0, including collect. A mod importing an async own ou
 stream or resource: one completed value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
+The host awaits the subscriber's task before a delivery or collect counts as
+done. One emitter's deliveries run one at a time in commit order, without
+polling or a timeout. A nested call does not drain deliveries of its own events;
+this prevents a subscription that emits to the same emitter from forming a
+wait cycle (S434 2.2).
 
 ### 9.3 Page bus
 
@@ -2313,10 +2319,11 @@ C's invoke, from the `func_new` of the outlet:
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
      <code>: <message>`, and go on. For an S452 `err(code)`, `<code>` uses the
      WIT spelling; legacy failures keep their Rust Debug spelling. An
-     `err(code)`, including `err(trap)`,
-     does not end S's instance. For an S452 outlet, an answer whose elements
-     do not match C's compiled outlet type is left out and logged; S's call
-     succeeded, so its writes and events stand. In a legacy world the wrong
+   `err(code)`, including `err(trap)`,
+     does not end S's instance. A subscription whose compiled function types
+     differ from C's outlet is refused at install or link, naming C's interface.
+     For an S452 outlet, a malformed answer that survives that check is left
+     out and logged; S's call succeeded, so its writes and events stand. In a legacy world the wrong
      element type fails C's call (spec 6, S433). No retry.
 3. Before lowering an S452 joined answer into C, charge each validated
    answer from S to C against the existing inbound allowance (6.2). If the

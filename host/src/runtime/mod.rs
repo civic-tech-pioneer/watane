@@ -740,20 +740,48 @@ impl Compiled {
         provider: &Self,
         export: &str,
     ) -> Option<String> {
-        incompatible_call_export_components(
+        incompatible_link_export_components(
             self.pre.component(),
             import,
             provider.pre.component(),
             export,
+            true,
+        )
+    }
+
+    /// Compare the provider's compiled outlet import with the subscriber's export.
+    pub(crate) fn incompatible_subscription_export(
+        &self,
+        outlet: &str,
+        subscriber: &Self,
+        subscription: &str,
+    ) -> Option<String> {
+        incompatible_link_export_components(
+            self.pre.component(),
+            outlet,
+            subscriber.pre.component(),
+            subscription,
+            false,
         )
     }
 }
 
+#[cfg(test)]
 fn incompatible_call_export_components(
     caller_component: &Component,
     import: &str,
     provider_component: &Component,
     export: &str,
+) -> Option<String> {
+    incompatible_link_export_components(caller_component, import, provider_component, export, true)
+}
+
+fn incompatible_link_export_components(
+    caller_component: &Component,
+    import: &str,
+    provider_component: &Component,
+    export: &str,
+    require_async: bool,
 ) -> Option<String> {
     let engine = caller_component.engine();
     let Some(ComponentItem::ComponentInstance(caller_interface)) = caller_component
@@ -819,7 +847,10 @@ fn incompatible_call_export_components(
         else {
             return Some(format!("missing provider export {export}.{name}"));
         };
-        if !actual.async_() && !(import == "watane:workflow/workflow@0.1.0" && name == "status") {
+        if require_async
+            && !actual.async_()
+            && !(import == "watane:workflow/workflow@0.1.0" && name == "status")
+        {
             return Some(format!("synchronous provider export {export}.{name}"));
         }
         if !linked_resource_shape_is_valid(&expected, &actual, caller_component, provider_component)

@@ -29,7 +29,7 @@ Edit wit/world.wit, then logic/src/lib.rs, then ui/. Run `watane-dev test --json
 Keep `package mods:{{slug}}@<version>;`; the package version is the mod version.
 If an interface of the mod is named like the slug, rename the world (`world {{slug}}-mod`), then change `world: "{{slug}}"` in the `generate!` of logic/src/lib.rs to the new name.
 Import only what the mod calls: each import asks for a grant that the participant approves.
-An answer that comes later uses `async func`, `future<T>` or `stream<T>` in WIT. An event or collect outlet in an async mod returns `result<_, code>` or `result<list<T>, code>`; import `code` with `use watane:host/refusal@0.2.0.{code};` in the outlet interface. If the mod calls another mod, make every outlet function async so a subscriber can export that same interface and await a nested call. A contract fake for a collect supplies its joined list.
+An answer that comes later uses `async func`, `future<T>` or `stream<T>` in WIT. An event or collect outlet in an async mod returns `result<_, code>` or `result<list<T>, code>`; import `code` with `use watane:host/refusal@0.2.0.{code};` in the outlet interface. In 0.2.0 an outlet function may be `async func`. Make it async when a subscriber may call another mod: the subscriber exports this same interface, and a mod that calls another mod exports only async functions, its subscriptions included. A mod with an async outlet also exports only async functions. A contract fake for a collect supplies its joined list.
 WIT names use kebab-case; a keyword used as a name needs `%`.
 
 ## The logic part

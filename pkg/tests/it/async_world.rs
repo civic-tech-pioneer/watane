@@ -54,6 +54,36 @@ fn refused(main: &str, host: bool, provider: Option<&str>, rule: Rule, message: 
     );
 }
 
+#[test]
+fn s466_async_outlet_and_subscription_payloads_refuse_pipes() {
+    let main = "package mods:asyncmod@0.1.0;
+interface events { use watane:host/refusal@0.2.0.{code};
+  tick: async func(x: future<list<u8>>) -> result<_, code>; }
+interface api { run: async func(); }
+world asyncmod { import watane:host/state@0.2.0; import events; export api; }";
+    refused(
+        main,
+        true,
+        None,
+        Rule::Import,
+        "events.tick: an event or a collect has no future, stream or resource",
+    );
+    let provider = "package mods:provider@0.1.0;
+interface events { use watane:host/refusal@0.2.0.{code};
+  tick: async func(x: stream<u8>) -> result<_, code>; }
+world provider { import watane:host/state@0.2.0; import events; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { run: async func(); }
+world asyncmod { export api; export mods:provider/events@0.1.0; }";
+    refused(
+        main,
+        true,
+        Some(provider),
+        Rule::Export,
+        "events.tick: a subscription has no future, stream or resource",
+    );
+}
+
 const WORKFLOW: &str = include_str!("../../wit/workflow.wit");
 
 fn workflow_mod(import: bool, providers: usize, workflow: &str) -> Result<Mod, ModError> {

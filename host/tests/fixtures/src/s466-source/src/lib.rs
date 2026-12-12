@@ -3,6 +3,12 @@ wit_bindgen::generate!({ path: "../../mods/s466-source/wit", world: "s466-source
 
 struct Guest;
 impl exports::mods::s466_source::api::Guest for Guest {
+    async fn emit(value: u32) -> u32 {
+        mods::s466_source::changes::counted(value)
+            .await
+            .expect("source event");
+        value
+    }
     async fn add() -> u32 {
         let n = Self::count().await + 1;
         watane::host::state::put("n", &n.to_le_bytes()).expect("source put");
