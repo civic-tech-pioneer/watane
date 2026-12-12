@@ -103,6 +103,20 @@ impl Mod {
                 .chain(actual_import_functions.values())
                 .any(|functions| functions.values().any(|is_async| *is_async));
         if async_model {
+            // A sync WIT world can declare only legacy void/list outlets. A
+            // compiled component can still select the async model through an
+            // undeclared base WASI 0.3 import, so reject those outlets here.
+            if !contract.async_model {
+                for outlet in &contract.world.events {
+                    violations.push(Violation {
+                        rule: Rule::Component,
+                        file: FILE.into(),
+                        message: format!(
+                            "logic.wasm uses the async model with legacy outlet `{outlet}`"
+                        ),
+                    });
+                }
+            }
             for name in contract
                 .import_functions
                 .keys()

@@ -1037,22 +1037,13 @@ pub(crate) fn read(
                 match (import, pkg == slug.as_str()) {
                     (true, true) => {
                         let mut collect = false;
-                        for (fname, f) in &resolve.interfaces[*id].functions {
+                        for f in resolve.interfaces[*id].functions.values() {
                             match &f.result {
                                 None => {}
                                 Some(t) if is_list(&resolve, t) => collect = true,
-                                Some(t) if typed_outlet_result(&resolve, *t).is_some() => {
+                                Some(t) => {
                                     collect |= typed_outlet_result(&resolve, *t).unwrap_or(false);
                                 }
-                                Some(_) => violation(
-                                    violations,
-                                    Rule::Import,
-                                    "wit/world.wit",
-                                    format!(
-                                        "{}.{fname}: a function of an own interface that the world imports returns nothing (an event) or a list (a collect)",
-                                        interface.interface()
-                                    ),
-                                ),
                             }
                         }
                         if collect {
@@ -1229,6 +1220,8 @@ pub(crate) fn read(
             }
         }
     }
+    // Defensive check for a malformed or mixed world: importing the refusal
+    // enum used by a typed outlet already selects the async model.
     for (key, item) in &wit_world.imports {
         let (WorldKey::Interface(_), WorldItem::Interface { id, .. }) = (key, item) else {
             continue;
@@ -1240,17 +1233,25 @@ pub(crate) fn read(
             continue;
         }
         for (function, f) in &resolve.interfaces[*id].functions {
-            let typed = f
-                .result
-                .and_then(|ty| typed_outlet_result(&resolve, ty))
-                .is_some();
-            if typed != async_model {
+            let valid = if async_model {
+                f.result
+                    .and_then(|ty| typed_outlet_result(&resolve, ty))
+                    .is_some()
+            } else {
+                f.result.as_ref().is_none_or(|ty| is_list(&resolve, ty))
+            };
+            if !valid {
                 violation(
                     violations,
                     Rule::Import,
                     "wit/world.wit",
                     format!(
-                        "{name}.{function}: an outlet in the async model returns result<_, code> or result<list<T>, code>; a legacy outlet returns nothing or a list"
+                        "{name}.{function}: {}",
+                        if async_model {
+                            "an outlet in the async model returns result<_, code> or result<list<T>, code>"
+                        } else {
+                            "a legacy outlet returns nothing or a list"
+                        }
                     ),
                 );
             }

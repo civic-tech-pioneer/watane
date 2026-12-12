@@ -17,7 +17,7 @@ test; `TECHNICAL.md` section 15 names its oracle.
 
 ### 2.1 Create
 
-- **DEV-F-6** When the maker runs `new <slug>`, dev shall create a mod folder from the template: a page, a logic part, a WIT world with an interface of async calls, unit tests, a contract test and a guide for the coding agent. The world imports `watane:host@0.2.0`; an async mod may add an event or collect outlet in the S452 error-bearing form, and contract fakes supply joined collect lists. Traces: F-MAKE-1, J1.
+- **DEV-F-6** When the maker runs `new <slug>`, dev shall create a mod folder from the template: a page, a logic part, a WIT world with an interface of async calls, unit tests, a contract test and a guide for the coding agent. The world imports `watane:host@0.2.0`; an async mod may add an event or collect outlet in the S452 error-bearing form. Traces: F-MAKE-1, J1.
 - **DEV-F-7** If the slug is not valid, or the target folder exists, then dev shall create nothing and name the cause. Traces: F-MAKE-5.
 - **DEV-F-8** The template mod shall pass `test` with no change. Traces: F-MAKE-1, F-MAKE-2.
 
@@ -97,7 +97,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 
 ## 5b. Extension points (step 9)
 
-- **DEV-F-48** A contract test shall fake a collect of the mod under test with the whole list of answers, and use the empty list when the file gives no fake. A `deliver` step to a collect that the mod answers shall check its answer. Traces: F-MAKE-3, F-RUN-9, J9.
+- **DEV-F-48** A contract test shall fake a collect of the mod under test with the whole list of answers, and use the empty list when the file gives no fake. In an async-model world the fake remains a bare list and the guest gets `ok(list)` or `ok([])`; a refusal cannot be faked. A `deliver` step to a collect that the mod answers shall check its answer. Traces: F-MAKE-3, F-RUN-9, J9.
 
 ## 5c. Own manager (step 10)
 

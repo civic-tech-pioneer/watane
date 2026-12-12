@@ -1223,6 +1223,7 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
+        expected: Option<&wasmtime::component::Type>,
     ) -> Result<Value, CallError> {
         if let Some(fakes) = &self.chain.fakes {
             let key = format!(
@@ -1272,6 +1273,19 @@ impl Invocation {
                     origin_gen: self.chain.snapshot.install_of(&m.local),
                     via: None,
                 };
+                let mut append = |list: Vec<Value>| {
+                    if let Some(expected) = expected
+                        && let Err(error) =
+                            json::decode(expected, &serde_json::json!({"ok": list}), "$")
+                    {
+                        eprintln!(
+                            "watane: collect {interface}.{function} of {} from {} failed: {:?}: {}",
+                            self.local, m.local, error.code, error.message
+                        );
+                        return;
+                    }
+                    answers.extend(list);
+                };
                 match nested.invoke(
                     &Who::Caller(Caller::Mod(self.local.clone())),
                     &format!("{}.{function}", link.interface),
@@ -1279,12 +1293,10 @@ impl Invocation {
                     true,
                     false,
                 ) {
-                    Ok(Value::Array(list)) => {
-                        answers.extend(list);
-                    }
+                    Ok(Value::Array(list)) => append(list),
                     Ok(Value::Object(mut result)) if result.len() == 1 => {
                         match result.remove("ok") {
-                            Some(Value::Array(list)) => answers.extend(list),
+                            Some(Value::Array(list)) => append(list),
                             _ => eprintln!(
                                 "watane: collect {interface}.{function} of {} from {} failed: not an ok list",
                                 self.local, m.local

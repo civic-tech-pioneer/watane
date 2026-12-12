@@ -2,6 +2,7 @@
 #![allow(clippy::unwrap_used, reason = "test fixtures may panic")]
 
 use serde_json::json;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use watane_host::{CallCode, Caller, Host, Limit, Limits, LocalName, Mode};
@@ -24,6 +25,126 @@ async fn call(
         args,
     )
     .await
+}
+
+async fn listener_call(
+    host: &Arc<Host>,
+    function: &str,
+    args: serde_json::Value,
+) -> serde_json::Value {
+    host.call_async(
+        Caller::Page,
+        LocalName::parse("s452-listener").unwrap(),
+        function.into(),
+        args,
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn s452_a_subscriber_refusal_keeps_its_instance() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s452-offers"), fixture("s452-listener")], 0)
+        .unwrap();
+    assert_eq!(
+        listener_call(&host, "api.bump", json!(null)).await,
+        json!(1)
+    );
+    assert_eq!(
+        call(&host, "api.offer", json!({"id":"no"})).await.unwrap(),
+        json!(true)
+    );
+    assert_eq!(
+        call(&host, "api.offer", json!({"id":"x"})).await.unwrap(),
+        json!(true)
+    );
+    assert_eq!(
+        listener_call(&host, "api.bump", json!(null)).await,
+        json!(2)
+    );
+}
+
+#[tokio::test]
+async fn s452_a_collect_subscriber_refusal_keeps_its_instance() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s452-offers"), fixture("s452-listener")], 0)
+        .unwrap();
+    assert_eq!(
+        listener_call(&host, "api.bump", json!(null)).await,
+        json!(1)
+    );
+    listener_call(&host, "api.refuse-collect", json!({"value":true})).await;
+    assert_eq!(
+        call(&host, "api.list", json!(null)).await.unwrap(),
+        json!([])
+    );
+    assert_eq!(
+        listener_call(&host, "api.bump", json!(null)).await,
+        json!(2)
+    );
+}
+
+#[tokio::test]
+async fn adv_s452_collect_mismatched_answer_is_skipped() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s452-offers"),
+            fixture("s452-listener"),
+            fixture("s452-evil"),
+        ],
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        call(&host, "api.list", json!(null)).await.unwrap(),
+        json!(["a", "b"])
+    );
+}
+
+#[tokio::test]
+async fn adv_s452_collect_mismatched_answer_keeps_collector_instance() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s452-offers"), fixture("s452-evil")], 0)
+        .unwrap();
+    assert_eq!(
+        call(&host, "api.bump", json!(null)).await.unwrap(),
+        json!(1)
+    );
+    let _ = call(&host, "api.list", json!(null)).await;
+    assert_eq!(
+        call(&host, "api.bump", json!(null)).await.unwrap(),
+        json!(2)
+    );
+}
+
+#[test]
+fn s452_host_rechecks_compiled_outlet_error_type_at_load() {
+    let folder = tempfile::tempdir().unwrap();
+    let source = fixture("s452-offers");
+    fs::create_dir_all(folder.path().join("wit/deps/watane-host")).unwrap();
+    for file in ["mod.toml", "wit/world.wit", "wit/deps/watane-host/host.wit"] {
+        fs::copy(source.join(file), folder.path().join(file)).unwrap();
+    }
+    fs::copy(
+        fixture("s452-bad-type").join("logic.wasm"),
+        folder.path().join("logic.wasm"),
+    )
+    .unwrap();
+    let mod_folder = watane_pkg::Mod::read(folder.path()).unwrap();
+    mod_folder.check_component().unwrap(); // pkg compares only the async flag.
+
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    let error = host
+        .install_folders(&[folder.path().to_path_buf()], 0)
+        .unwrap_err();
+    assert!(error.to_string().contains("outlet"), "{error}");
 }
 
 #[tokio::test]

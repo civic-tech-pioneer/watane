@@ -295,7 +295,7 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | `wasi:http/*@0.2.x` | not built; refused at `Mod::read` | rule `import` |
 | import | `wasi:http/*@0.3.x` (`spec/design/S434.md` 1.3) | an HTTP client; the host links `send` with its checks, to the exact hosts of the grants only (spec 6, Network grant); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
 | import | other `wasi:*` | — | rule `import` |
-| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; below). A 0.1.0 sync world uses the legacy void/list form. An async-model world uses the error-bearing form below. | none |
+| import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; 4.7). A 0.1.0 sync world uses the legacy void/list form. An async-model world uses the error-bearing form (4.7). | none |
 | import | `mods:<other slug>/*` | a call (`World::calls`) | `Call { interface, provider }` |
 | import | any other namespace | — | rule `import` |
 | export | `mods:<own slug>/*` | an offered interface (`World::exports`) | none |
@@ -343,11 +343,11 @@ kernel `mods:agent`, is a mod with a logic part whose only exports are these. An
 any other `watane:host` interface is rule `export`. Importing an interface
 of this step does not need any other import.
 
-**Outlet functions** (step 9, W34). Each function of an outlet has no
-result (an event) or a result `list<T>` for any `T` (a collect). Any other
-result is rule `import`, with the message `<interface>.<function>: a
-function of an own interface that the world imports returns nothing (an
-event) or a list (a collect)`. `World::collects` lists the outlets that
+**Outlet functions** (step 9, W34). In a legacy world each function of an
+outlet has no result (an event) or a result `list<T>` for any `T` (a collect).
+In an async-model world it has the result form of 4.7. A wrong result is
+rule `import`, with one message naming the form required by that world.
+`World::collects` lists the outlets that
 hold at least one collect; it is a subset of `World::events`. A
 subscription to an outlet takes its collects with its events: the
 subscriber exports the whole interface, so it answers both. From 0.2.0 each outlet function and
@@ -415,8 +415,10 @@ exported as a subscription is sync; its parameters and payload contain no
 nothing and a collect returns `list<T>`. In an async-model world an event
 returns `result<_, watane:host/refusal@0.2.0.code>` and a collect returns
 `result<list<T>, watane:host/refusal@0.2.0.code>`. The outlet interface imports
-the code with `use watane:host/refusal@0.2.0.{code};`; an ad hoc enum or
-another error type is refused. No grant follows from the type-only import.
+the code from `watane:host/refusal@0.2.0`, commonly with
+`use watane:host/refusal@0.2.0.{code};`. Any alias that resolves to that
+enum is accepted; an ad hoc enum or another error type is refused. Importing
+this type selects the async model. No grant follows from the type-only import.
 The host maps a failed outlet operation to its matching refusal code; it
 also records the failure on the invocation, so a guest that ignores `err`
 cannot turn a refused call into a successful commit. A successful event

@@ -1,0 +1,19 @@
+package mods:s452-offers@0.1.0;
+
+interface offers {
+  use watane:host/refusal@0.2.0.{code};
+  proposed: func(id: string) -> result<_, code>;
+  collect: func() -> result<list<u32>, code>;
+}
+
+interface api {
+  offer: async func(id: string) -> bool;
+  refusal-seen: async func() -> bool;
+  %list: async func() -> list<string>;
+}
+
+world s452-offers {
+  import watane:host/caller@0.2.0;
+  import offers;
+  export api;
+}

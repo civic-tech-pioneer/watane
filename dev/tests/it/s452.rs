@@ -1,4 +1,4 @@
-//! Kernel-shaped async offers contract through Harness fakes (TECHNICAL 8.1).
+//! DEV-F-48: kernel-shaped async offers contract through Harness fakes (TECHNICAL 8.1).
 #![allow(clippy::unwrap_used, reason = "test fixtures may panic")]
 
 use crate::{in_process, support};
@@ -33,7 +33,8 @@ fn run(dir: &Path, contract: Value) -> (i32, Value) {
 }
 
 #[test]
-fn async_agent_collects_offered_profiles_from_contract_fake() {
+fn dev_f_48_async_agent_collects_offered_profiles_from_contract_fake() {
+    // DEV-F-48 (part): the fake is a bare list and no fake gives an empty list.
     let temp = tempfile::tempdir().unwrap();
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/s452-kernel");
