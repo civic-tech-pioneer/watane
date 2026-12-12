@@ -111,7 +111,7 @@ fn ac1_template_counts_and_component_export() {
 #[test]
 #[cfg_attr(
     windows,
-    ignore = "slow: full pipeline repairs changed logic after unit and contract failures"
+    ignore = "slow: S457 full pipeline repairs changed logic after unit and contract failures"
 )]
 fn ac2_broken_add_reports_step_and_can_be_fixed_dev_f_18() {
     // DEV-F-18 (part): checks that one `test` run reports both the failing unit test (in

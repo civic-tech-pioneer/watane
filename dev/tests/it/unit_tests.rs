@@ -277,7 +277,7 @@ fn sandbox() {{
 #[test]
 #[cfg_attr(
     windows,
-    ignore = "slow: full Rust allocation pipeline reports a mod memory failure"
+    ignore = "slow: S457 full Rust allocation pipeline reports a mod memory failure"
 )]
 fn ac3_memory_growth_above_limit_is_a_mod_failure_dev_f_19() {
     // DEV-F-19 (part): checks the memory limit (a 600 MiB allocation fails as
