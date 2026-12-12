@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           python3 - <<'PY'
           import json, os, re, tomllib
-          paths = ['host/Cargo.toml', 'dev/Cargo.toml', 'node/Cargo.toml', 'app/Cargo.toml']
+          paths = ['host/Cargo.toml', 'dev/Cargo.toml', 'node/Cargo.toml', 'dist/Cargo.toml', 'app/Cargo.toml']
           versions = [tomllib.loads(open(path).read())['package']['version'] for path in paths]
           versions.append(json.load(open('app/tauri.conf.json'))['version'])
           tag_run = os.environ['GITHUB_REF'].startswith('refs/tags/')
@@ -53,7 +53,10 @@ jobs:
           rustc --version
           cargo --version
       - name: Build programs
-        run: MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-dev -p watane-node
+        run: |
+          MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-node -p watane-dist
+          MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-dev --no-default-features --features fake-claude
+          python3 .github/scripts/release-dev-features.py
       - name: Install pinned Tauri CLI
         run: cargo install tauri-cli --version '=2.12.4' --locked
       - name: Bundle app
@@ -87,7 +90,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Build programs
-        run: cargo build --release --locked -p watane-host -p watane-dev -p watane-node
+        run: |
+          cargo build --release --locked -p watane-host -p watane-node -p watane-dist
+          cargo build --release --locked -p watane-dev --no-default-features --features fake-claude
+          python3 .github/scripts/release-dev-features.py
       - name: Package Linux archive
         shell: bash
         run: |
@@ -178,4 +184,7 @@ jobs:
             "dist-out/watane-$version-aarch64-apple-darwin.tar.gz" \
             "dist-linux/watane-$version-x86_64-unknown-linux-gnu.tar.gz" \
             dist-out/SHA256SUMS dist-out/install.sh
-          gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft=false
+          release_id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            | jq -er --arg tag "$GITHUB_REF_NAME" \
+              '[.[] | select(.tag_name == $tag and .draft) | .id] | if length == 1 then .[0] else error("expected exactly one draft for \($tag), found \(length)") end')
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$release_id" -F draft=false

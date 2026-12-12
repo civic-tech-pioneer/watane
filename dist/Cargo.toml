@@ -1,6 +1,6 @@
 [package]
 name = "watane-dist"
-version = "0.1.5-rc.2"
+version = "0.1.5-rc.5"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -11,6 +11,11 @@ name = "watane_dist"
 # No doc examples: skip the rustdoc pass of every `cargo test`.
 doctest = false
 
+[features]
+# A test-only opt-in of `watane-fetch` for loopback fixtures. No release build enables it:
+# only the dev-dependency of `watane-dev` does, which cargo builds for tests alone.
+test-loopback = []
+
 [dependencies]
 watane-log = { path = "../log" }
 watane-pkg = { path = "../pkg" }
@@ -20,6 +25,11 @@ minicbor = { version = "2.3", default-features = false, features = ["alloc"] }
 thiserror = "2.0"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+base64 = "0.23"
+ring = "0.17"
+zeroize = "1.9"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+sha2 = "0.10"
 
 tempfile = "3.27"
 blake3 = "1.8"

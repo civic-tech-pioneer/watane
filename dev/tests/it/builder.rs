@@ -34,6 +34,7 @@ impl Fixture {
         let path = self.temp.path().join("toolchain");
         fs::create_dir_all(path.join("bin")).unwrap();
         if target {
+            fs::create_dir_all(path.join("lib/rustlib/wasm32-wasip3/lib")).unwrap();
             fs::create_dir_all(path.join("lib/rustlib/wasm32-wasip2/lib")).unwrap();
         }
         executable(
@@ -99,18 +100,33 @@ fn ac4_serve_rejects_before_cargo() {
 }
 
 #[test]
+fn regress_s446_p1_3_unit_target_is_checked_before_cargo() {
+    let f = Fixture::new();
+    let toolchain = f.fake_toolchain(true);
+    fs::remove_dir_all(toolchain.join("lib/rustlib/wasm32-wasip2")).unwrap();
+    let (status, report) = output(f.command().env("WATANE_DEV_TOOLCHAIN", &toolchain));
+    assert_eq!(status, 3, "{report}");
+    assert_eq!(report["errors"][0]["code"], "env.no_wasm_target");
+    assert_eq!(
+        report["errors"][0]["fix"],
+        "rustup target add wasm32-wasip2"
+    );
+    assert!(!f.temp.path().join("cargo-ran").exists());
+}
+
+#[test]
 fn ac5_missing_target_stops_before_cargo_dev_f_13_inst_f_13() {
     // DEV-F-13 (part): checks that `serve` stops before cargo runs, with
-    // `rustup target add wasm32-wasip2` as the fix, and that the toolchain gains no
-    // wasm32-wasip2 folder; not that no other installer runs.
+    // `rustup target add wasm32-wasip3` as the fix, and that the toolchain gains no
+    // wasm32-wasip3 folder; not that no other installer runs.
     let f = Fixture::new();
     let toolchain = f.fake_toolchain(false);
     let (status, v) = output(f.command().env("WATANE_DEV_TOOLCHAIN", &toolchain));
     assert_eq!(status, 3, "{v}");
     assert_eq!(v["errors"][0]["code"], "env.no_wasm_target");
-    assert_eq!(v["errors"][0]["fix"], "rustup target add wasm32-wasip2");
+    assert_eq!(v["errors"][0]["fix"], "rustup target add wasm32-wasip3");
     assert!(!f.temp.path().join("cargo-ran").exists());
-    assert!(!toolchain.join("lib/rustlib/wasm32-wasip2").exists());
+    assert!(!toolchain.join("lib/rustlib/wasm32-wasip3").exists());
 }
 
 #[test]
@@ -134,7 +150,33 @@ fn ac6_build_counter_component() {
         .check_component()
         .unwrap();
     assert!(f.dir.join("logic/Cargo.lock").is_file());
+    let lock = fs::read_to_string(f.dir.join("logic/Cargo.lock")).unwrap();
+    assert!(!lock.contains("[[patch.unused]]"));
     assert!(!f.dir.join("logic/target").exists());
+}
+
+// DEV-F-12 (part): an opted-in mod resolves the embedded local crate offline.
+#[test]
+#[ignore = "slow: builds an opted-in Wasm mod with the durable crate"]
+fn dev_f_12_s450_durable_crate_builds_offline() {
+    let f = Fixture::new();
+    let manifest = f.dir.join("logic/Cargo.toml");
+    let base = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        base.replace("[workspace]", "watane-durable = \"=0.1.0\"\n\n[workspace]"),
+    )
+    .unwrap();
+    let (status, report) = output(&mut f.command());
+    assert_eq!(status, 3, "{report}");
+    assert_eq!(
+        report["errors"][0]["code"], "env.watane_missing",
+        "{report}"
+    );
+    assert!(f.dir.join("logic.wasm").is_file());
+    let lock = fs::read_to_string(f.dir.join("logic/Cargo.lock")).unwrap();
+    assert!(lock.contains("name = \"watane-durable\""));
+    assert!(!lock.contains("[[patch.unused]]"));
 }
 
 #[test]
@@ -264,7 +306,7 @@ fn component_importing_an_undeclared_interface_is_refused() {
     assert_eq!(original.matches(generate).count(), 1);
     // The logic is built against a wider world than wit/world.wit and calls the extra import.
     let wider = "wit_bindgen::generate!({ path: \"../wit\", inline: \"package mods:extra@0.1.0; interface ping { ping: func(); } world wider { include mods:hello/hello@0.1.0; import ping; }\", world: \"mods:extra/wider\", generate_all });";
-    let call = "        changes::counted(count);\n";
+    let call = "        state::put(\"count\", &encode(count)).expect(\"state put\");\n";
     assert_eq!(original.matches(call).count(), 1);
     fs::write(
         &path,

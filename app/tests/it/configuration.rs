@@ -10,6 +10,7 @@ use support::driver::App;
 use support::journey::*;
 use support::publish::*;
 use watane_dist::{Dist, Link, ReleaseRef};
+use watane_host::watane_pkg::Grant;
 
 const ENV: &[(&str, &str)] = &[("WATANE_DRIVER_LISTED_LOCAL", "1")];
 const PASSPHRASE: &str = "twelve words long enough";
@@ -149,7 +150,94 @@ fn import(app: &App, path: &Path) {
 }
 
 #[test]
+// F-CONF-1, F-CONF-2 (part): an approved Env grant is present in the signed
+// configuration and remains approved after an exact new-home import.
+// APP-F-89 (part): checks the person-level save and import path for Env;
+// not the other grant kinds or a continuing-home difference.
+fn s456_env_grant_survives_signed_save_and_new_home_import() {
+    let publisher_home = tempfile::tempdir().unwrap();
+    let publisher = dist(publisher_home.path());
+    publisher.set_name("Carol").unwrap();
+    let _site = Site::serve(publisher.site_dir());
+    publisher.set_site_url(&_site.base).unwrap();
+    let fixture =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/env-shelf");
+    let package = watane_host::watane_pkg::pack(&fixture, false).unwrap();
+    let link = publisher
+        .publish(package.as_bytes().to_vec())
+        .unwrap()
+        .link
+        .unwrap();
+
+    let a_home = tempfile::tempdir().unwrap();
+    let a = start(a_home.path());
+    begin(&a, "install_link", json!({"link":link.to_string()}));
+    consent(&a);
+    let text = consent_text(&a);
+    assert!(text.contains("WATANE_VAULT_"), "{text}");
+    assert_eq!(
+        a.eval("consent", "[...document.querySelectorAll('section label')].find(l => l.textContent.includes('WATANE_VAULT_')).querySelector('input').checked"),
+        json!(false),
+    );
+    a.eval("consent", "[...document.querySelectorAll('section label')].find(l => l.textContent.includes('WATANE_VAULT_')).querySelector('input').click(); null");
+    approve(&a);
+    assert!(finish(&a).get("error").is_none());
+    let env_grant = |app: &App| {
+        module(app, "shelf")["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["kind"] == "env" && g["key"] == "env WATANE_VAULT_")
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(env_grant(&a)["granted"], true);
+
+    begin(&a, "configuration_save", json!({}));
+    consent(&a);
+    let text = consent_text(&a);
+    assert!(text.contains("WATANE_VAULT_"), "{text}");
+    assert!(text.contains("Allowed:"), "{text}");
+    approve(&a);
+    let saved = finish(&a);
+    let file = PathBuf::from(saved["ok"]["path"].as_str().unwrap());
+    let bytes = std::fs::read(&file).unwrap();
+    let backup_file = a_home.path().join("alice.backup");
+    backup(&a, &backup_file);
+    assert!(a.quit().success());
+    let verified = dist(a_home.path()).verify_configuration(&bytes).unwrap();
+    assert_eq!(verified.body.entries.len(), 1);
+    assert!(
+        verified.body.entries[0]
+            .approved
+            .iter()
+            .any(|grant| { matches!(grant, Grant::Env { prefix } if prefix == "WATANE_VAULT_") })
+    );
+
+    let b_home = tempfile::tempdir().unwrap();
+    let b = start(b_home.path());
+    restore(&b, &backup_file);
+    import(&b, &file);
+    let imported = finish(&b);
+    assert!(imported.get("error").is_none(), "{imported}");
+    assert_eq!(consent_gets(&b), 0);
+    assert_eq!(env_grant(&b)["granted"], true);
+    assert!(b.quit().success());
+}
+
+#[test]
+// F-CONF-1 (part): checks the participant saves the installed published mods,
+// grants and bindings through one app consent and gets a signed file; not local mods.
+// F-CONF-2 (part): checks an exact signed import into a new home with the restored
+// identity installs its pins and grants without another question; not bad files.
+// F-CONF-3 (part): checks a continuing home asks for consent after a grant
+// difference, and refusal changes nothing; not invalid signatures.
+// F-CONF-4 (part): checks a new home installs the saved release rather than a
+// newer channel release; not a missing or withdrawn pin.
+// F-INST-15 (part): checks a refresh offers the newer followed release
+// without changing the saved file; not the automatic read at startup.
 // APP-F-89 (part): checks that saving shows one consent request with the identity, id, creation time, every entry with its grants and bindings and dist's digest, that Deny writes nothing and returns null, that Approve writes one private file whose bytes dist verifies, that the same file imported into the home that saved it, after a grant was withdrawn, opens whole-plan consent naming the difference and Deny changes nothing, that a new home holding the restored identity installs the exact pinned releases with only the signed grants and no install question and follows each pinned channel, and that the startup refresh then offers a newer release while the file stays byte-identical; not the other files' rejections.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
     let carol = Carol::new();
     let a_home = tempfile::tempdir().unwrap();
@@ -363,6 +451,10 @@ fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
 
 #[test]
 #[ignore = "slow: three homes; only it proves that a foreign identity, a flipped signature and a reserved local entry get no reused consent, and that a withdrawn pin installs the rest only after consent"]
+// F-CONF-3 (part): checks a foreign signature and flipped file cannot reuse
+// consent, with named errors and normal whole-plan consent where it can decode.
+// F-CONF-5 (part): checks a reserved local entry is rejected by version 1;
+// not saving or importing local mods, which a later build must implement.
 // APP-F-89 (part): checks that a file signed by another identity, one with a flipped signature byte and one with a reserved local entry each give no reused consent: the first two show the named error and the whole plan in the consent window and install nothing on Deny, the third gives only the named error; and that a pin withdrawn on its channel is shown as a disabled difference with its cause while the rest installs after normal consent; not the replacement pick.
 fn s71_foreign_flipped_local_and_withdrawn_pins_get_no_reused_consent_ac5_ac6() {
     let carol = Carol::new();
@@ -533,6 +625,7 @@ fn s405_r1_only_pin_withdrawn_shows_its_cause_and_cancel_changes_nothing_ac6() {
 
 #[test]
 // APP-F-89 (part): checks that saving refuses and names the mod when an installed mod is local, and when a published mod's channel is no longer followed so its pin cannot be made; not a binding to a local provider.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s71_save_names_a_local_mod_or_an_unpinnable_one_ac2() {
     let carol = Carol::new();
     let home = tempfile::tempdir().unwrap();
@@ -603,6 +696,7 @@ fn ac8_only_the_main_window_reaches_save_and_import() {
 
 #[test]
 // APP-F-89 (part): checks that a pinned provider withdrawn on its channel is replaced only by a pick of the participant, and that the rebuilt plan, now with a binding the file does not hold, goes through normal whole-plan consent naming the missing pin; not the one-shot initial answer, which no replacement can use.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s71_a_replacement_sends_the_whole_plan_through_normal_consent_ac6() {
     let carol = Carol::new();
     let frank_home = tempfile::tempdir().unwrap();

@@ -77,18 +77,35 @@ pub fn fast_options() -> watane_dist::Options {
         ..Default::default()
     }
 }
+#[allow(dead_code, reason = "used by down-host integration tests")]
+pub fn down_host_options() -> watane_dist::Options {
+    watane_dist::Options {
+        // A stopped TestHost may reuse an idle socket; bound both connection and whole GET.
+        // Production retains its 10 s connect and 30 s entry defaults.
+        connect_timeout: std::time::Duration::from_secs(2),
+        entry_timeout: std::time::Duration::from_secs(2),
+        ..fast_options()
+    }
+}
 #[allow(
     dead_code,
     reason = "shared by several test binaries, each using only part of it"
 )]
 pub fn open(home: &std::path::Path) -> watane_dist::Dist {
+    open_with_options(home, fast_options())
+}
+#[allow(dead_code, reason = "used by down-host integration tests")]
+pub fn open_with_options(
+    home: &std::path::Path,
+    options: watane_dist::Options,
+) -> watane_dist::Dist {
     watane_dist::Dist::open(
         home,
         std::sync::Arc::new(RecordingConfirm::new(std::iter::repeat_n(
             Decision::Approve,
             20,
         ))),
-        fast_options(),
+        options,
     )
     .unwrap()
 }
@@ -213,13 +230,19 @@ pub struct SearchHome {
 )]
 impl SearchHome {
     pub fn new(name: &str) -> Self {
-        let mut home = Self::offline(name);
+        Self::new_with_options(name, fast_options())
+    }
+    pub fn new_with_options(name: &str, options: watane_dist::Options) -> Self {
+        let mut home = Self::offline_with_options(name, options);
         let host = TestHost::serve(&home.dist.site_dir());
         home.url = host.url.clone();
         home.host = Some(host);
         home
     }
     pub fn offline(name: &str) -> Self {
+        Self::offline_with_options(name, fast_options())
+    }
+    pub fn offline_with_options(name: &str, options: watane_dist::Options) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let dist = watane_dist::Dist::open(
             dir.path(),
@@ -229,7 +252,7 @@ impl SearchHome {
             ))),
             watane_dist::Options {
                 listed_local: true,
-                ..fast_options()
+                ..options
             },
         )
         .unwrap();

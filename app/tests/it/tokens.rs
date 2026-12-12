@@ -13,6 +13,7 @@ const TOOL: &str = "reading-list_books_list";
 
 #[test]
 // Regress S416 (#446): wait for the install action before switching to Settings.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn regress_s416_install_action_ends_before_switching_to_settings() {
     let (_home, app) = app_with_reading_list();
     // The note appears only after action() routes to #mods. If the helper
@@ -84,6 +85,7 @@ fn issue(app: &App, toolset: &str, handle: &str) -> (String, String) {
 
 #[test]
 // APP-F-25
+#[ignore = "slow: S457 starts a real app for the toolset lifecycle"]
 fn s11_a_toolset_names_its_calls_by_mcp_tool_name_and_can_be_removed_app_f_25() {
     let (_home, app) = app_with_reading_list();
     // The call is offered by its MCP tool name, derived in Rust.

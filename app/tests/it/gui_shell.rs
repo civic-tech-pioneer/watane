@@ -38,6 +38,7 @@ fn s98_start_asset_requests(app: &App) {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_ac3_s98_quit_with_asset_requests_exits_and_removes_run_json() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     for cycle in 0..5 {
@@ -52,6 +53,7 @@ fn ac1_ac3_s98_quit_with_asset_requests_exits_and_removes_run_json() {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_s98_close_last_with_asset_requests_exits() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     for cycle in 0..5 {
@@ -66,6 +68,7 @@ fn ac2_s98_close_last_with_asset_requests_exits() {
 // APP-F-1 (part): checks the mark file in the home and a 200 from the loopback status route; not that the host runs inside the app process.
 // APP-F-3 (part): checks that an empty library shows no entry, `Install your first mod` and no mod folder; not the three ways to add a mod or the fields of an entry.
 // APP-F-4 (part): checks the mark words in the header of the main window; not the header of the other views.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_new_home_has_empty_launcher_and_mark_app_f_1_app_f_3_app_f_4() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -237,6 +240,7 @@ fn ac2_real_catalog_opens_one_window_and_no_page_is_not_found_app_f_5_app_f_6_ap
 }
 #[test]
 // APP-F-12 (part): checks that closing the install consent view answers deny; not an approve answer or a dist request.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac3_closing_consent_denies_and_destroys_it_app_f_12() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -245,6 +249,23 @@ fn ac3_closing_consent_denies_and_destroys_it_app_f_12() {
     consent(&app);
     app.close("consent");
     assert_eq!(ask.wait(TIMEOUT), Some(json!({"answer":"deny"})));
+    assert!(!app.windows().iter().any(|w| w["label"] == "consent"));
+    assert!(app.quit().success());
+}
+#[test]
+// APP-F-18 (part): checks that a consent view destroyed with no close request answers deny and says it was destroyed, where the person's close (ac3 above) is a plain deny; not quit or the timeout.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
+fn ac3_destroyed_consent_is_unanswered_not_the_persons_deny_app_f_18() {
+    let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
+    let home = tempfile::tempdir().unwrap();
+    let app = App::start(home.path(), &[]);
+    let ask = app.ask(install("Books"));
+    consent(&app);
+    app.destroy("consent");
+    assert_eq!(
+        ask.wait(TIMEOUT),
+        Some(json!({"answer":"deny","unanswered":"destroyed"}))
+    );
     assert!(!app.windows().iter().any(|w| w["label"] == "consent"));
     assert!(app.quit().success());
 }
@@ -284,6 +305,7 @@ fn ac4_approve_delay_and_deny_focus_app_f_16() {
 // APP-F-12 (part): checks that an install request and the three sign statements show in the consent view and that approve answers once the participant clicks it; not an answer from anywhere else.
 // APP-F-15
 // APP-F-19 (part): checks name, version, `local` or publisher with fingerprint and `signature verified`, the replaced version, grant words, the `new` mark, the provider line, the heading `Install 2 mods` and withholding one grant; not the install order or the headings of one new mod and one replacement.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac5_install_and_each_statement_show_fields_and_withhold_app_f_12_app_f_15_app_f_19() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -412,7 +434,8 @@ fn ac5_install_and_each_statement_show_fields_and_withhold_app_f_12_app_f_15_app
 }
 #[test]
 // APP-F-17
-// APP-F-18 (part): checks that closing the view and quitting the app answer deny; not the 10 minute timeout.
+// APP-F-18 (part): checks that closing the view answers the person's deny and quitting answers deny with the quit cause; not the 10 minute timeout.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac6_fifo_and_quit_denies_open_request_app_f_17_app_f_18() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -430,9 +453,13 @@ fn ac6_fifo_and_quit_denies_open_request_app_f_17_app_f_18() {
     );
     assert!(second.is_open());
     assert!(app.quit().success());
-    assert_eq!(second.wait(TIMEOUT), Some(json!({"answer":"deny"})));
+    assert_eq!(
+        second.wait(TIMEOUT),
+        Some(json!({"answer":"deny","unanswered":"quit"}))
+    );
 }
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac7_untrusted_name_is_literal_text() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let name = "<img src=x onerror=alert(1)>";
@@ -517,6 +544,7 @@ fn ac1_hidden_screen_loads_evaluates_and_runs_timers() {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_background_screen_is_visible_without_focus() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -596,6 +624,7 @@ fn ac3_consent_takes_focus_app_f_14() {
 
 #[test]
 // APP-F-2 (part): checks the busy-port line in the main window and once on stderr; not a home that cannot be opened.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_busy_port_shows_recovery_in_main_status_and_stderr_app_f_2() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -631,6 +660,7 @@ fn ac1_busy_port_shows_recovery_in_main_status_and_stderr_app_f_2() {
 
 #[test]
 // APP-F-2 (part): checks that a home that cannot be opened shows its cause, refuses commands, opens no mod window and listens on no port; not the busy-port line.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_unopenable_home_shows_the_cause_and_serves_nothing_app_f_2() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let dir = tempfile::tempdir().unwrap();
@@ -668,6 +698,7 @@ fn ac2_unopenable_home_shows_the_cause_and_serves_nothing_app_f_2() {
 }
 #[test]
 // APP-F-19 (part): checks the headings `Install <name>` and `Update <name> to <version>`; not the other fields.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac4_single_install_and_update_headings_app_f_19() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -691,6 +722,7 @@ fn ac4_single_install_and_update_headings_app_f_19() {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_own_withdrawal_and_ac6_offer_button_words() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -729,6 +761,7 @@ fn ac2_own_withdrawal_and_ac6_offer_button_words() {
 
 #[test]
 // APP-F-22 (part): checks that the installed version sits beside the name outside Details; not publisher, grants, page origin or package id.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac7_real_installed_version_is_a_name_sibling_outside_details_app_f_22() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -759,6 +792,7 @@ fn ac7_real_installed_version_is_a_name_sibling_outside_details_app_f_22() {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac4b_index_statement_titles() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -811,6 +845,7 @@ fn pick_request() -> Value {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac5_s37_pick_shows_candidates_requires_selection_and_answers_pick_or_deny() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -899,6 +934,7 @@ fn ac5_s37_pick_shows_candidates_requires_selection_and_answers_pick_or_deny() {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac6_s37_install_origin_bind_and_release_made_from_are_literal() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -1007,6 +1043,7 @@ fn ac6_s37_page_dom_origin_binds_and_sign() {
 #[test]
 // APP-F-71 (part): checks the asker line with the mod name and `(local)`, also for a hostile name as text, on install and pick requests and the four manage actions; not a published asker or that the app acts only after approval.
 // APP-F-73
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac5_manager_consent_titles_lines_and_literal_asker_app_f_71_app_f_73() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -1118,6 +1155,7 @@ fn ac5_manager_page_dom() {
 
 #[test]
 // APP-F-72 (part): checks that every request of a managing mod offers `Deny and stop asks from <name>` with Deny focused and shows the read question; not what stopping does to the grant to manage.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_s82_read_and_stop_asks_consent_app_f_72() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();

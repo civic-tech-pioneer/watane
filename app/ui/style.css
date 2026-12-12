@@ -192,6 +192,7 @@ button.sw { min-height: 32px; padding: 4px; gap: 8px; border: 0; background: non
 .judge .btn { align-self: flex-start; justify-self: start; }
 .grant-row { padding: 10px 0; margin: 0; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 12px; line-height: 1.4; }
 .grant-row .grant-text { flex: 1; }
+.request-scope { white-space: pre-wrap; overflow-wrap: anywhere; unicode-bidi: isolate; }
 .grant-row.denied { color: var(--muted); }
 .grant-icon { color: var(--muted); font-size: 14px; width: 32px; height: 32px; border-radius: var(--r-sm); background: var(--surface-2); display: inline-flex; justify-content: center; align-items: center; }
 .connection-row { display: flex; gap: 12px; align-items: flex-start; margin: 12px 0; }
@@ -359,3 +360,4 @@ label:not(:has(p)):is(:has(input:is([type=checkbox], [type=radio])), :has(+ inpu
   .card, button.tile, #mod-details, article.result, .update-card, .channel-card, .toast, .start-row, #update-done:has(.done-row), header { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; }
   #drop-target { background: var(--bg); }
 }
+#handoff-result { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }

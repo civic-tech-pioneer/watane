@@ -34,7 +34,7 @@ const FILES: &[(&str, &str)] = &[
         include_str!("../template/ui/fonts/SpaceMono-OFL.txt"),
     ),
     ("ui/index.html", include_str!("../template/ui/index.html")),
-    ("wit/deps/watane-host/host.wit", watane_host::HOST_WIT),
+    ("wit/deps/watane-host/host.wit", watane_host::ASYNC_HOST_WIT),
     ("wit/world.wit", include_str!("../template/wit/world.wit")),
 ];
 /// The house style's fonts, copied byte for byte (TECHNICAL 4.2).
@@ -328,6 +328,15 @@ mod tests {
         assert!(guide.lines().count() <= 150);
         assert!(guide.contains("commit `wit/deps/watane-host/host.wit`"));
         assert!(guide.contains("`check` and `serve` rewrite it to the host's copy"));
+        // S427-fix7: the release-managed paragraph (10.3.1).
+        for text in [
+            "in a project without `watane.lock` commit",
+            "committed `watane.lock`",
+            "`watane-dev deps sync` (online once, then `--offline`)",
+            "are git-ignored: do not commit or edit them",
+        ] {
+            assert!(guide.contains(text), "missing {text}");
+        }
         let sections: Vec<_> = guide
             .lines()
             .filter(|line| line.starts_with("## "))
@@ -358,6 +367,15 @@ mod tests {
                     && v["steps"][0]["deliver"] == "events.added"
                     && v["steps"][0]["args"] == serde_json::json!({"title": "Emma"}))
         );
+    }
+
+    #[test]
+    fn regress_s446_f1_5_guide_names_available_async_fakes() {
+        let guide = include_str!("../template/AGENTS.md");
+        assert!(guide.contains("future payloads are `list<u8>`"));
+        assert!(guide.contains("stream payloads are `u8` or `list<u8>`"));
+        assert!(guide.contains("`wasi:http/client` fakes return response bodies in parts"));
+        assert!(!guide.contains("a missing `send` fake fails"));
     }
 
     #[test]

@@ -7,6 +7,7 @@ use crate::{
 };
 use minicbor::data::Type;
 use minicbor::{Decoder, Encoder};
+use std::collections::BTreeMap;
 use std::convert::Infallible;
 
 pub const RELEASE_KIND: &str = "release";
@@ -26,6 +27,7 @@ pub struct Release {
     pub grants: Vec<Grant>,
     pub origin: Option<ReleaseRef>,
     pub optional_grants: Vec<String>,
+    pub request_scopes: BTreeMap<String, String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -67,6 +69,7 @@ impl Release {
             grants,
             origin: m.origin().cloned(),
             optional_grants: m.optional_grants().to_vec(),
+            request_scopes: m.request_scopes().clone(),
         };
         let size = release.encode().len();
         if size > MAX_RELEASE_BYTES {
@@ -86,12 +89,18 @@ impl Release {
         &self,
         e: &mut Encoder<Vec<u8>>,
     ) -> Result<(), minicbor::encode::Error<Infallible>> {
-        e.array(if self.optional_grants.is_empty() {
+        let v3 = !self.request_scopes.is_empty()
+            || self.grants.iter().any(|g| matches!(g, Grant::Env { .. }));
+        e.array(if v3 {
+            14
+        } else if self.optional_grants.is_empty() {
             12
         } else {
             13
         })?
-        .u8(if self.optional_grants.is_empty() {
+        .u8(if v3 {
+            3
+        } else if self.optional_grants.is_empty() {
             1
         } else {
             2
@@ -136,6 +145,9 @@ impl Release {
                 Grant::FollowedRead => {
                     e.array(1)?.u8(10)?;
                 }
+                Grant::Env { prefix } => {
+                    e.array(2)?.u8(11)?.str(prefix)?;
+                }
                 Grant::Http { host } => {
                     e.array(2)?.u8(1)?.str(host.as_str())?;
                 }
@@ -147,7 +159,9 @@ impl Release {
                     interface,
                     provider,
                 } => {
-                    e.array(3)?
+                    let workflow = matches!(grant, Grant::Call { .. })
+                        && interface.to_string() == "watane:workflow/workflow@0.1.0";
+                    e.array(if workflow { 4 } else { 3 })?
                         .u8(if matches!(grant, Grant::Call { .. }) {
                             2
                         } else {
@@ -161,6 +175,9 @@ impl Release {
                         None => {
                             e.null()?;
                         }
+                    }
+                    if workflow {
+                        e.str(provider.slug.as_str())?;
                     }
                 }
             }
@@ -176,10 +193,16 @@ impl Release {
                 e.null()?;
             }
         }
-        if !self.optional_grants.is_empty() {
+        if v3 || !self.optional_grants.is_empty() {
             e.array(self.optional_grants.len() as u64)?;
             for key in &self.optional_grants {
                 e.str(key)?;
+            }
+        }
+        if v3 {
+            e.array(self.request_scopes.len() as u64)?;
+            for (key, value) in &self.request_scopes {
+                e.array(2)?.str(key)?.str(value)?;
             }
         }
         Ok(())
@@ -190,19 +213,19 @@ impl Release {
             return Err(ReleaseError::TooLarge { size: bytes.len() });
         }
         let mut r = Reader(Decoder::new(bytes));
-        let len = r.array_len("", "an array of 12 or 13 items")?;
-        if !matches!(len, 12 | 13) {
+        let len = r.array_len("", "an array of 12, 13 or 14 items")?;
+        if !matches!(len, 12..=14) {
             return Err(expected(
                 "",
-                "an array of 12 or 13 items",
+                "an array of 12, 13 or 14 items",
                 format!("an array of {len} items"),
             ));
         }
         let format = r.read("format", "an unsigned integer", |d| d.u64())?;
-        if !matches!((len, format), (12, 1) | (13, 2)) {
+        if !matches!((len, format), (12, 1) | (13, 2) | (14, 3)) {
             return Err(expected(
                 "format",
-                "12 fields with version 1 or 13 fields with version 2",
+                "12 fields with version 1, 13 with version 2 or 14 with version 3",
                 format!("{len} fields with version {format}"),
             ));
         }
@@ -220,22 +243,19 @@ impl Release {
         let source = r.read("source", "a boolean", |d| d.bool())?;
         let offers = r.interfaces("offers", "offer", &slug, &version)?;
         let events = r.interfaces("events", "event", &slug, &version)?;
-        let count = r.array(88, "grants")?;
+        let count = r.array(if format == 3 { 89 } else { 88 }, "grants")?;
         let mut grants = Vec::new();
         for _ in 0..count {
-            let len = r.array(3, "grant")?;
+            let len = r.array(4, "grant")?;
             let tag = r.read("grant kind", "an unsigned integer", |d| d.u64())?;
             let want = match tag {
                 0 => 1,
-                1 => 2,
+                1 | 11 => 2,
+                2 if len == 4 => 4,
                 2 | 3 => 3,
                 4..=10 => 1,
                 _ => {
-                    return Err(expected(
-                        "grant kind",
-                        "0, 1, 2, 3, 4, 5, 6, 7, 8, 9 or 10",
-                        tag.to_string(),
-                    ));
+                    return Err(expected("grant kind", "0 through 11", tag.to_string()));
                 }
             };
             if len != want {
@@ -254,26 +274,55 @@ impl Release {
                 8 => Grant::IdentitySign,
                 9 => Grant::PickedFolder,
                 10 => Grant::FollowedRead,
+                11 => {
+                    if format != 3 {
+                        return Err(malformed("Env requires version 3"));
+                    }
+                    let prefix = r.text("env prefix")?.to_owned();
+                    if !crate::env::valid_prefix(&prefix) {
+                        return Err(malformed("invalid env prefix"));
+                    }
+                    Grant::Env { prefix }
+                }
                 1 => Grant::Http {
                     host: r.name("host")?,
                 },
                 _ => {
                     let interface: InterfaceName = r.name("interface")?;
-                    if interface.namespace() != "mods" || interface.package() == slug.as_str() {
+                    let workflow = tag == 2
+                        && len == 4
+                        && interface.to_string() == "watane:workflow/workflow@0.1.0";
+                    if !workflow
+                        && (interface.namespace() != "mods" || interface.package() == slug.as_str())
+                    {
                         return Err(malformed("grant interface must be mods: of another slug"));
                     }
-                    let provider_slug: Slug = interface
-                        .package()
-                        .parse()
-                        .map_err(|e: NameError| malformed(e.to_string()))?;
-                    if r.is_null("grant publisher", "a 32-byte key")? {
+                    if len == 4 && !workflow {
+                        return Err(malformed(
+                            "four-item Call grant must be watane:workflow/workflow@0.1.0",
+                        ));
+                    }
+                    let publisher = if r.is_null("grant publisher", "a 32-byte key")? {
+                        None
+                    } else {
+                        Some(PublisherKey::from_bytes(r.key("grant publisher")?))
+                    };
+                    let provider_slug: Slug = if workflow {
+                        r.name("workflow provider slug")?
+                    } else {
+                        interface
+                            .package()
+                            .parse()
+                            .map_err(|e: NameError| malformed(e.to_string()))?
+                    };
+                    if publisher.is_none() {
                         return Err(ReleaseError::LocalProvider {
                             slug: provider_slug,
                         });
                     }
                     let provider = Provider {
                         slug: provider_slug,
-                        publisher: Some(PublisherKey::from_bytes(r.key("grant publisher")?)),
+                        publisher,
                     };
                     if tag == 2 {
                         Grant::Call {
@@ -302,9 +351,9 @@ impl Release {
                 version: r.name("origin version")?,
             })
         };
-        let optional_grants = if format == 2 {
+        let optional_grants = if format >= 2 {
             let count = r.array(88, "optional_grants")?;
-            if count == 0 {
+            if count == 0 && format == 2 {
                 return Err(malformed("optional_grants must not be empty in version 2"));
             }
             let mut keys = Vec::new();
@@ -328,6 +377,40 @@ impl Release {
         } else {
             Vec::new()
         };
+        let mut request_scopes = BTreeMap::new();
+        if format == 3 {
+            let count = r.array(16, "request_scopes")?;
+            let mut last = String::new();
+            for _ in 0..count {
+                r.exact_array(2, "request scope")?;
+                let key = r.text("request scope key")?.to_owned();
+                let value = r.text("request scope text")?.to_owned();
+                if key <= last
+                    || !(key.starts_with("mods:") || key == "watane:workflow/workflow")
+                    || key.contains('@')
+                    || value.is_empty()
+                    || value.len() > 4096
+                    || value.chars().any(|c| {
+                        (c.is_control() && c != '\n' && c != '\t') || crate::world::is_invisible(c)
+                    })
+                    || grants
+                        .iter()
+                        .filter(|g| {
+                            matches!(g, Grant::Call { .. })
+                                && g.optional_mark().strip_prefix("call ") == Some(&key)
+                        })
+                        .count()
+                        != 1
+                {
+                    return Err(malformed("invalid request scope"));
+                }
+                last = key.clone();
+                request_scopes.insert(key, value);
+            }
+            if request_scopes.is_empty() && !grants.iter().any(|g| matches!(g, Grant::Env { .. })) {
+                return Err(ReleaseError::NotCanonical);
+            }
+        }
         let result = Self {
             slug,
             version,
@@ -341,6 +424,7 @@ impl Release {
             grants,
             origin,
             optional_grants,
+            request_scopes,
         };
         if result.encode() != bytes {
             return Err(ReleaseError::NotCanonical);
@@ -365,7 +449,8 @@ impl Release {
             events,
             grants,
             origin,
-            optional_grants
+            optional_grants,
+            request_scopes
         );
         Ok(())
     }
@@ -417,9 +502,10 @@ impl<'a> Reader<'a> {
         let mut list: Vec<InterfaceName> = Vec::new();
         for _ in 0..count {
             let interface: InterfaceName = self.name(item)?;
-            if interface.namespace() != "mods"
-                || interface.package() != slug.as_str()
-                || interface.version() != *version
+            if !(field == "offers" && interface.to_string() == "watane:workflow/workflow@0.1.0")
+                && (interface.namespace() != "mods"
+                    || interface.package() != slug.as_str()
+                    || interface.version() != *version)
             {
                 return Err(malformed(format!(
                     "{field} must belong to mods:{slug}@{version}"

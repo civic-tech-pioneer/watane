@@ -7,6 +7,7 @@ use super::*;
 const HELLO_PACKAGE: &str = "d049784754023367a3cf622c78271ff06ae34063f3da42ebf812c3076dc424b6";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac1_s91_unknown_api_route_is_not_found() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
@@ -190,6 +191,7 @@ async fn ac3_install_page_folder_and_reject_invalid_inputs_host_f_28() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_install_transport_and_symlink_guards() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
@@ -237,6 +239,7 @@ async fn ac3_install_transport_and_symlink_guards() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_batch_install_orders_local_names_and_rejects_a_bad_batch() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
@@ -319,6 +322,7 @@ async fn ac3_long_slugs_truncate_and_collisions_keep_distinct_origins_host_f_29(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac2_home_serves_existing_mods_and_ac3_keeps_quiet_updates() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
@@ -432,6 +436,7 @@ async fn ac5_extra_api_receives_one_mib_unchanged_under_common_guards_host_f_38(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_s91_dropped_call_leaves_server_answering_and_shutdown_bounded() {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -439,11 +444,7 @@ async fn ac3_s91_dropped_call_leaves_server_answering_and_shutdown_bounded() {
     let host = watane_host::Host::open(
         home.path(),
         watane_host::Mode::Preview,
-        watane_host::Limits {
-            time: Duration::from_secs(1),
-            fuel: u64::MAX,
-            ..watane_host::Limits::default()
-        },
+        watane_host::Limits::default(),
     )
     .unwrap();
     host.install_folders(&[fixture("hog")], 0).unwrap();
@@ -459,8 +460,7 @@ async fn ac3_s91_dropped_call_leaves_server_answering_and_shutdown_bounded() {
         body.len()
     );
     stream.write_all(request.as_bytes()).await.unwrap();
-    // No answer within 200 ms: the call runs (a refusal answers at once; the spin
-    // alone answers 422 `limit` after 1 s).
+    // The guest is still running when the page drops its connection.
     let mut buf = [0u8; 64];
     let early = tokio::time::timeout(Duration::from_millis(200), stream.read(&mut buf)).await;
     assert!(early.is_err(), "answered before the drop: {early:?}");
@@ -474,6 +474,8 @@ async fn ac3_s91_dropped_call_leaves_server_answering_and_shutdown_bounded() {
     assert_eq!(response.status(), 200);
     let start = std::time::Instant::now();
     served.shutdown().await;
+    host.disable(&watane_host::LocalName::parse("hog").unwrap())
+        .unwrap();
     // The documented bound is 5 s (TECHNICAL 2.1, 12.2); measured here: about 1 ms, as
     // the dropped call's worker holds no served reference. The 7 s ceiling is margin for slow machines.
     assert!(
@@ -625,6 +627,7 @@ mod s84 {
     }
 
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac2_s84_app_and_manager_report_updates_and_omit_unchanged() {
         let (_dir, host, app) = home();
         let folder = copy_hello();

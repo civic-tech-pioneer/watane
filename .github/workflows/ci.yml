@@ -76,7 +76,8 @@ jobs:
           - os: macos-26  # nearest to the Mac (macOS 27): macos-15 lacks /dev/full and signs differently
             features: watane-app/driver,watane-dev/fake-host
           - os: windows-latest
-            features: watane-dev/fake-host
+            # pins integration tests use the test-loopback watane-fetch binary built below.
+            features: watane-dev/fake-host,watane-dist/test-loopback
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -104,6 +105,7 @@ jobs:
         # --keep-going: every crate that does not compile shows up in one run (Windows).
         run: cargo build --workspace --locked --keep-going --features "${{ matrix.features }}"
       - name: Test
+        id: test
         if: needs.scope.outputs.code != 'false'
         shell: bash
         env:
@@ -113,6 +115,9 @@ jobs:
           WATANE_BIN="$PWD/target/debug/watane"
           if [ "$RUNNER_OS" = "Windows" ]; then
             WATANE_BIN="$WATANE_BIN.exe"
+            # The Build step compiled this exact helper with test-loopback. Reusing it keeps
+            # the pins tests from rebuilding Wasmtime inside the dev integration binary.
+            export WATANE_FETCH_CI_BIN="$(cygpath -m "$PWD/target/debug/watane-fetch.exe")"
             export WATANE_TEST_BASH="$(cygpath -m "$(command -v bash)")"
             export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="pwsh -NoProfile -File $(cygpath -m "$PWD/.github/scripts/windows-test.ps1")"
           fi
@@ -122,6 +127,21 @@ jobs:
           # copy made 129 install tests fail. It is never worth caching.
           rm -rf target/tmp
           .github/scripts/test-flaky.sh "${{ matrix.features }}" ${{ matrix.skip }}
+      # #584: an abnormal Windows app-lib exit has no failing test name for
+      # test-flaky.sh to rerun. A serial, uncaptured run records the last test
+      # started when that failure occurs; it costs nothing on green jobs.
+      - name: Diagnose Windows app lib abort
+        if: failure() && steps.test.outcome == 'failure' && runner.os == 'Windows'
+        shell: bash
+        run: |
+          export WATANE_BIN="$PWD/target/debug/watane.exe"
+          export WATANE_TEST_BASH="$(cygpath -m "$(command -v bash)")"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="pwsh -NoProfile -File $(cygpath -m "$PWD/.github/scripts/windows-test.ps1")"
+          export WATANE_HOME="$RUNNER_TEMP/watane-home-app-lib-diagnostic"; mkdir -p "$WATANE_HOME"
+          cargo test -p watane-app --locked --features "${{ matrix.features }}" --lib -- --nocapture --test-threads=1
+      - name: Disposable release controller policy tests
+        if: runner.os == 'Linux' && needs.scope.outputs.code != 'false'
+        run: python3 -m unittest discover -s dist/release-proof/tests -v
       # S103: the agent consent view and its withdrawal on the real app (app S58, S60) need a GUI
       # session; the cloud build team has no Mac, so this job is where they are checked.
       - name: App window tests of the agent consent (S58, S60)
@@ -142,6 +162,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Test CI cost scripts
+        run: |
+          python .github/scripts/test-test-cost.py
+          python .github/scripts/test-slow-tests.py
+          python .github/scripts/test-release-dev-features.py
       - name: fmt (nightly, as rustfmt.toml sets nightly-only options)
         run: |
           rustup toolchain install nightly --profile minimal --component rustfmt

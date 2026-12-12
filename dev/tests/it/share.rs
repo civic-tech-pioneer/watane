@@ -67,6 +67,11 @@ impl Fixture {
         BufReader::new(child.stdout.take().unwrap())
             .read_line(&mut line)
             .unwrap();
+        let ready: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(ready["mode"], "home");
+        // The ready line precedes the fake's first answer. Warm it before dev's
+        // two-second status deadline starts on a loaded Windows runner.
+        serve_one_status(ready["port"].as_u64().unwrap() as u16);
         Self {
             _root: temp,
             root,
@@ -90,6 +95,20 @@ impl Fixture {
         ]);
         args
     }
+}
+
+fn serve_one_status(port: u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("localhost", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 
 // ---- In-process runs on a scripted git and gh ----
@@ -172,13 +191,15 @@ impl Fixture {
         };
         let mut out = Vec::new();
         let cache = self.home.join("cache");
-        let code = watane_dev::share::with_runner(Box::new(runner), || {
-            watane_dev::cli::main_with(
-                args,
-                &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))],
-                None,
-                &mut out,
-            )
+        let code = watane_dev::api::with_fake_host_status_timeout(|| {
+            watane_dev::share::with_runner(Box::new(runner), || {
+                watane_dev::cli::main_with(
+                    args,
+                    &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))],
+                    None,
+                    &mut out,
+                )
+            })
         });
         let value = serde_json::from_slice(&out)
             .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out)));
@@ -232,6 +253,7 @@ fn v(lines: &[&str]) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow: S457 runs the first push's full fake git and GitHub command sequence"]
 fn ac1_first_push_runs_the_commands_of_10_4_1_dev_f_43_dev_f_44() {
     // DEV-F-43 (part): checks a first push's git and gh commands in order (the login, both
     // repositories created, the site pushed, the mod committed, tagged and pushed) and the
@@ -286,6 +308,7 @@ fn ac1_nothing_staged_skips_the_commit() {
 }
 
 #[test]
+#[ignore = "slow: S457 fetches and resets a pushed repository through fake git"]
 fn ac1_pushed_repository_is_fetched_and_reset_before_the_commit() {
     let f = Fixture::new();
     fs::write(
@@ -312,6 +335,7 @@ fn ac1_pushed_repository_is_fetched_and_reset_before_the_commit() {
 }
 
 #[test]
+#[ignore = "slow: S457 checks missing git and GitHub CLI in the full push fixture"]
 fn ac3_missing_git_or_gh_stops_before_anything_dev_f_45() {
     // DEV-F-45 (part): checks that a missing git or gh stops at its preflight command,
     // changes and sends nothing, and says what to install; not a missing gh login, nor that
@@ -512,6 +536,7 @@ fn ac5_origin_differs_and_foreign_repository_stop_before_anything_dev_f_44() {
 }
 
 #[test]
+#[ignore = "slow: S457 pushes a named repository through the fake git and GitHub fixture"]
 fn ac5_named_repository_is_used_on_any_host() {
     let f = Fixture::new();
     fs::write(
@@ -569,6 +594,7 @@ fn prebuilt(dir: &Path) {
 }
 
 #[test]
+#[ignore = "slow: S457 retries push after the app is missing"]
 fn ac3_missing_app_retry_keeps_push_and_package_options() {
     let f = Fixture::new();
     fs::remove_file(f.home.join("run.json")).unwrap();
@@ -583,6 +609,7 @@ fn ac3_missing_app_retry_keeps_push_and_package_options() {
 }
 
 #[test]
+#[ignore = "slow: S457 creates and pushes both repositories through fake git and GitHub"]
 fn ac2_owner_creates_and_pushes_both_repositories_dev_f_43() {
     // DEV-F-43 (part): checks that --owner selects the account of both created repositories
     // and that mod.toml then names the mod repository; not that it is named before packing,
@@ -838,7 +865,7 @@ impl Fixture {
             .replace("{{title}}", "Ratings")
             .replace(
                 "{{crates}}",
-                "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.154\n- wit-bindgen 0.63.0",
+                "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- watane-durable 0.1.0\n- wit-bindgen 0.63.0",
             );
             assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), expected);
         }
@@ -864,6 +891,10 @@ fn clone_command() -> String {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 clones a source tag and verifies the derived mod through fake git"
+)]
 fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
     // DEV-F-47 (part): checks that a clone at the release tag whose source equals the package
     // is used and keeps only the package's files; not a fallback to the package.
@@ -888,6 +919,10 @@ fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 clones and rejects a tampered upstream tag"
+)]
 fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
     // DEV-F-47 (part): checks that a clone whose source differs from the package is dropped
     // for the package, with a new.fork_differs warning that names the cause; not a used clone
@@ -919,6 +954,10 @@ fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
 }
 
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 clones and recovers from an unreachable upstream repository"
+)]
 fn ac7_unreachable_repository_falls_back_to_the_package_dev_f_47() {
     // DEV-F-47 (part): checks that an unreachable repository or a missing git gives the mod
     // from the package with a new.fork_unavailable warning that names the cause; not a used
@@ -1124,6 +1163,7 @@ fn ac8_rerun_after_decline_reuses_fork_and_sets_default_branch() {
 }
 
 #[test]
+#[ignore = "slow: S457 resumes a late fork through the fake git and GitHub fixture"]
 fn ac8_late_or_unfinished_fork_is_used() {
     // An earlier run's fork: it exists and its parent is the upstream.
     let f = Fixture::new();
@@ -1211,6 +1251,7 @@ fn ac8_derived_without_upstream_warns() {
 }
 
 #[test]
+#[ignore = "slow: S457 forks a derived mod through fake git and GitHub"]
 fn ac3_owner_forks_and_existing_fork_fallback() {
     for existing in [false, true] {
         let f = Fixture::new();

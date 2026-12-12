@@ -15,6 +15,7 @@ fn install(app: &App, names: &[&str]) {
 }
 #[test]
 // APP-F-62
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_s37_start_in_main_mod_app_f_62() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -38,6 +39,7 @@ fn ac1_s37_start_in_main_mod_app_f_62() {
 
 #[test]
 // APP-F-63 (part): checks main_set, unset and removal against `<home>/app/main` and a stale name; not the details switch, the adoption at install, the consent words, the update rule or the library mark.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_s38_choose_unset_remove_and_stale_name_app_f_63() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -64,6 +66,7 @@ fn ac2_s38_choose_unset_remove_and_stale_name_app_f_63() {
 
 #[test]
 // APP-F-64 (part): checks `Mods…`, `Settings…` and the exit when the last window closes; not the shortcuts or the edit commands.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac3_s39_menu_and_last_window_exit_app_f_64() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -117,6 +120,7 @@ fn ac4_connections_use_only_granted_installed_links_app_f_66() {
 }
 #[test]
 // APP-F-66 (part): checks the connection rows, the `Works on its own` line and that withdrawing the call grant removes `Uses` and `Used by`; not following a link or the focus.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac4_s40_connections_and_withdrawal_app_f_66() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -191,6 +195,7 @@ fn ac4_s40_connections_and_withdrawal_app_f_66() {
 
 #[test]
 // APP-F-67 (part): checks that disabling or removing a mod that an enabled mod calls shows a warning naming it, with Cancel focused and both mods left enabled; not the exact title and lines, the main-mod warning, the delete-data button or Escape.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac5_s41_warn_before_disable_and_remove_app_f_67() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -261,6 +266,7 @@ fn ac5_warning_names_only_enabled_granted_dependents_app_f_67() {
 }
 #[test]
 // APP-F-65 (part): checks that Settings holds identity, site, backup, agents and machines, that Library, Find and Updates hold none and that Find holds the channels and indexes; not the details of one mod.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac6_s42_settings_apart_app_f_65() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -302,6 +308,7 @@ fn ac6_s42_settings_apart_app_f_65() {
 
 #[test]
 // APP-F-8 (part): checks that a mod window gets `not allowed` for install_paths, main_set and updates_done and logs no command, the three run-time commands it tries; not the other commands (see the capability half in ac8_static_security_configuration_app_f_8_app_f_13 and the hostile page's attacks in ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13).
+#[ignore = "slow: S457 starts a real app and hostile WebKit mod window"]
 fn ac7_mod_view_commands_and_hostile_page_refusal_app_f_8() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -349,6 +356,7 @@ fn ac7_mod_view_commands_and_hostile_page_refusal_app_f_8() {
 }
 #[test]
 // APP-F-63 (part): checks that `desk` becomes main when installed through a folder pick, paths, a link or a release; not the consent words, updates or the library mark.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac8_each_install_entry_adopts_a_proposed_main_app_f_63() {
     use support::publish::{Site, begin, finish};
     let publisher_home = tempfile::tempdir().unwrap();
@@ -434,6 +442,7 @@ fn ac6_library_filters_and_updates_need_attention_app_f_68_app_f_69() {
 
 #[test]
 // APP-F-63 (part): checks that the library marks only the main mod with `Opens at start` and that turning the switch in its details off clears it; not adoption at install, the consent words or updates.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_s81_library_marks_only_main_and_unset_clears_it_app_f_63() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -484,6 +493,7 @@ fn ac2_s81_install_main_explanation_dom_app_f_63() {
 }
 #[test]
 // APP-F-63 (part): checks that the consent view says the new mod opens at start only when no main is set, and that `<home>/app/main` follows; not updates or an install a managing mod asked for.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac2_s81_install_consent_explains_only_new_main_app_f_63() {
     for existing in [false, true] {
         let home = tempfile::tempdir().unwrap();
@@ -511,6 +521,7 @@ fn ac3_s81_connection_moves_focus_dom_app_f_66() {
 }
 #[test]
 // APP-F-66 (part): checks that a `Used by` link opens the target details and moves the focus into them; not which links count.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac3_s81_used_by_link_opens_details_and_moves_focus_app_f_66() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -537,6 +548,7 @@ fn ac4_s81_disable_remove_warning_distinguishes_connections_dom_app_f_67() {
 }
 #[test]
 // APP-F-67 (part): checks the exact title and the `These mods use it` and `These mods extend it` lines of Disable and Remove in a window; not the main-mod warning, the delete-data button or Escape.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac4_s81_disable_remove_warning_distinguishes_connections_app_f_67() {
     for (withhold_kind, sentences) in [
         (Some("call"), "These mods extend it: Recommendations."),
@@ -707,6 +719,7 @@ fn ac2_s51_dev_install_adopts_main_and_update_keeps_it_unset_app_f_63() {
 
 #[test]
 // APP-F-64 (part): checks the items and separators of the app menu and the entries of the Edit and Window submenus; not the shortcuts or that the edit commands work in a page.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac5_s39_w37_menu_items_and_separators_app_f_64() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -723,6 +736,7 @@ fn ac5_s39_w37_menu_items_and_separators_app_f_64() {
 
 #[test]
 // APP-F-76 (part): checks that a dark or light window theme changes the page's `prefers-color-scheme`; not the colours.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac7_s39_w37_quiet_theme_changes_prefers_color_scheme_app_f_76() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);

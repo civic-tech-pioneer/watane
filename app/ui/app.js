@@ -2,7 +2,7 @@ import { call } from './ipc.js';
 import { setupAgentSettings, agentSettingsView } from './settings-agents.js';
 import {setupMachines, machinesView} from './machines.js';
 import {connections, dependents, matchesLibrary, updateOffers, libraryOrder, badge, problem} from './manager.js';
-import { ownWithdrawal, offerLabel, offerNotice, channelCompromise, partyLabel, modCount, viaLabels, derivedAction, actionErrors, visibleIndexes, monogram, searchWords, ago, when, foundCount } from './words.js';
+import { ownWithdrawal, offerLabel, offerNotice, channelCompromise, partyLabel, modCount, viaLabels, derivedAction, actionErrors, visibleIndexes, monogram, searchWords, ago, when, foundCount, visibleScope } from './words.js';
 const launcher = document.querySelector('#launcher');
 const error = document.querySelector('#error');
 const $ = selector => document.querySelector(selector);
@@ -198,6 +198,25 @@ function judgeView(mod, entry) {
     }
   });
 }
+function callAuthorityKey(key) {
+  const parsed = /^call (mods:[^@ ]+)@[^ ]+ from ([^ ]+)$/.exec(key);
+  return parsed ? `call ${parsed[1]} from ${parsed[2]}` : key;
+}
+function scopeChange(mod, grant) {
+  return grant.kind === 'call' && (mod.grants || []).some(current => current.kind === 'call' && callAuthorityKey(current.key) === callAuthorityKey(grant.key))
+    && grant.request_scope !== grant.approved_request_scope;
+}
+function scopeComparison(parent, grant, changed) {
+  if (changed) {
+    element('div', 'Approved request scope', parent, 'hint');
+    if (grant.approved_request_scope == null) element('p', 'None approved.', parent, 'hint');
+    else { const approved = element('pre', visibleScope(grant.approved_request_scope), parent, 'request-scope'); approved.dir = 'ltr'; }
+  }
+  element('div', 'Proposed request scope', parent, 'hint');
+  if (grant.request_scope == null) element('p', 'None requested.', parent, 'hint');
+  else { const proposed = element('pre', visibleScope(grant.request_scope), parent, 'request-scope'); proposed.dir = 'ltr'; }
+  element('p', 'The provider may choose whether to honour it.', parent, 'hint');
+}
 export function modsView(mods) {
   currentMods = mods;
   const signature = JSON.stringify(mods);
@@ -251,12 +270,24 @@ export function modsView(mods) {
     for (const grant of mod.grants) {
       const row = element('p', '', grants, `grant-row${grant.granted ? '' : ' denied'}`); row.dataset.key = grant.key;
       grantIcon(grant, element('span', '', row, 'grant-icon'), 14);
-      const text = grant.short || grant.text; element('span', text, row, 'grant-text').title = grant.text;
+      const text = grant.kind === 'env' ? grant.text : grant.short || grant.text; element('span', text, row, 'grant-text').title = grant.text;
       makeSwitch(row, text, grant.granted, grant.granted ? 'withdraw' : 'give', () => action(grant.granted ? 'grant_withdraw' : 'grant_give', {local:mod.local,key:grant.key}));
+      if (grant.request_scope != null) {
+        element('div', `${grant.granted ? 'Approved request scope' : 'Request scope shown when you allow this Call'}. The provider may choose whether to honour it.`, grants, 'hint');
+        const scope = element('pre', visibleScope(grant.request_scope), grants, 'request-scope'); scope.dir = 'ltr';
+      }
+      if (grant.kind === 'env') {
+        element('div', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`, grants, 'hint');
+      }
       if (grant.kind === 'picked-folder') {
         const detail = element('div', grant.picked_folder ? `Folder on this device: ${grant.picked_folder}` : 'Watane will make a new empty folder when you allow access.', grants, 'hint');
         if (grant.picked_folder) detail.dataset.folderPath = grant.picked_folder;
       }
+    }
+    if (mod.offer) for (const grant of mod.offerGrants || []) {
+      if (!scopeChange(mod, grant)) continue;
+      element('div', `Update asks for a scope change: ${grant.short || grant.text}`, grants, 'hint scope-change');
+      scopeComparison(grants, grant, true);
     }
     if (mod.pickedFolder && !mod.grants.some(grant => grant.kind === 'picked-folder')) {
       const detail = element('div', `Folder on this device: ${mod.pickedFolder}`, grants, 'hint');
@@ -648,6 +679,29 @@ $('#configuration-import').onclick = async () => {
     configurationNote(lines.join(' '));
   } catch (e) { showError(e); }
 };
+function handoffResult(value) { $('#handoff-result').textContent = JSON.stringify(value, null, 2); }
+$('#handoff-configure').onclick = async () => {
+  errors.begin(); handoffResult('');
+  const readToken = $('#handoff-token').value;
+  $('#handoff-token').value = '';
+  try {
+    const result = await action('channel_handoff_configure', {
+      controllerRepo: $('#handoff-repo').value.trim(), stateRef: $('#handoff-ref').value.trim(),
+      holder: $('#handoff-holder').value.trim(), readToken
+    });
+    handoffResult({configured: true, revision: result.revision});
+  } catch (e) { showError(e); }
+};
+for (const [button, command] of [
+  ['handoff-enroll', 'channel_handoff_enroll'],
+  ['handoff-take', 'channel_handoff_take'],
+  ['handoff-return', 'channel_handoff_return']
+]) {
+  $(`#${button}`).onclick = async () => {
+    errors.begin(); handoffResult('');
+    try { handoffResult(await action(command)); } catch (e) { showError(e); }
+  };
+}
 $('#confirm-identity').onclick = () => {
   errors.begin();
   if (!$('#never-published').checked && !$('#own-channel').value) {showError({message:'Enter your channel link or state that this identity never published'});return;}
@@ -729,7 +783,15 @@ export function renderUpdates(mods, done, channels, indexes) {
       const grants = element('div','Asks for something new:',body,'grant-chips hint');
       for (const grant of mod.offerGrants) {
         const chip = element('span','',grants,'newgrant'); chip.title=grant.text;
-        grantIcon(grant, chip, 13); element('span',grant.short || grant.text,chip);
+        grantIcon(grant, chip, 13);
+        const changed = scopeChange(mod, grant);
+        element('span', `${changed ? 'Scope change: ' : ''}${grant.short || grant.text}`, chip);
+      }
+      for (const grant of mod.offerGrants) {
+        const changed = scopeChange(mod, grant);
+        if (grant.kind !== 'call' || (grant.request_scope == null && !changed)) continue;
+        const comparison = element('div', '', body, 'scope-comparison');
+        scopeComparison(comparison, grant, changed);
       }
       element('p',`Not now keeps ${mod.version} and hides this until the offer changes or watane restarts.`,body,'later-hint');
     }

@@ -39,6 +39,19 @@
 <label>Passphrase <input id="passphrase" type="password" autocomplete="new-password"></label><label>Repeat passphrase for backup <input id="passphrase-repeat" type="password" autocomplete="new-password"></label>
 <button class="btn primary" id="identity-backup">Save backup</button><button class="btn" id="identity-restore">Restore backup</button></div></details></div>
 <div id="configuration"><h2>Saved configuration</h2><p class="hint">A signed list of your installed published mods, with the grants and connections you allowed. Importing one into a new home that holds your identity installs it without asking again; every other import asks first.</p><button class="btn" id="configuration-save">Save my configuration</button><button class="btn" id="configuration-import">Import a configuration</button><p id="configuration-note" class="hint" role="status"></p></div>
+<details id="channel-handoff"><summary>Release workflow handoff</summary><div class="settings-fields">
+<p class="hint">Configure a protected controller before handing over this channel. Enrollment fences app publication until you take an authenticated app slot.</p>
+<label>Controller repository <input id="handoff-repo" placeholder="owner/repository" autocomplete="off"></label>
+<label>Protected state ref <input id="handoff-ref" value="refs/heads/state" autocomplete="off"></label>
+<label>This app holder <input id="handoff-holder" autocomplete="off"></label>
+<label>Read-only GitHub token <input id="handoff-token" type="password" autocomplete="off"></label>
+<button class="btn" id="handoff-configure">Save controller</button>
+<button class="btn" id="handoff-enroll">Fence and export enrollment</button>
+<button class="btn" id="handoff-take">Take app slot</button>
+<p class="hint">Closing this app slot is final for its generation. Return it to the controller before unattended releases can resume.</p>
+<button class="btn" id="handoff-return">Close and export app slot</button>
+<pre id="handoff-result" role="status"></pre>
+</div></details>
 <div id="confirm-own" hidden><p>Confirm your restored identity before signing. A wrong “never published” answer forks your channel.</p>
 <label>Link to your published channel <input id="own-channel"></label><label><input id="never-published" type="checkbox">This identity never published</label><button class="btn" id="confirm-identity">Confirm identity</button><h3>From your machines</h3><p>A machine’s answer is its claim. watane checks every statement it reads.</p><div id="own-hints"></div></div>
 </section><section id="site"><h2>Site</h2><p id="site-dir"></p><label>Site URL <input id="site-url" type="url"></label><button class="btn primary" id="set-site">Set site URL</button>

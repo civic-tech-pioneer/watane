@@ -1,4 +1,4 @@
-//! A maker's scripted OpenAI and judge streams through the serve command (TECHNICAL 18.4).
+//! A maker's scripted OpenAI and judge responses through the serve command (TECHNICAL 18.4).
 #![allow(clippy::unwrap_used, reason = "tests may panic")]
 
 use serde_json::{Value, json};
@@ -10,28 +10,45 @@ use std::time::{Duration, Instant};
 
 struct Preview(tempfile::TempDir);
 
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let destination = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &destination);
+        } else {
+            fs::copy(entry.path(), destination).unwrap();
+        }
+    }
+}
+
 impl Preview {
     fn new() -> Self {
+        Self::with_fixture("https")
+    }
+
+    fn with_fixture(fixture_name: &str) -> Self {
         let temp = tempfile::tempdir().unwrap();
-        let fixture =
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/https");
-        for file in [
-            "mod.toml",
-            "logic.wasm",
-            "wit/world.wit",
-            "wit/deps/watane-host/host.wit",
-        ] {
-            let dest = temp.path().join("https").join(file);
-            fs::create_dir_all(dest.parent().unwrap()).unwrap();
-            fs::copy(fixture.join(file), dest).unwrap();
-        }
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../host/tests/fixtures/mods")
+            .join(fixture_name);
+        copy_tree(&fixture, &temp.path().join("https"));
         let tests = temp.path().join("https/tests");
-        fs::create_dir(&tests).unwrap();
-        fs::write(
-            tests.join("initial-state.json"),
-            br#"{"steps":[{"call":"api.ended","returns":[]}]}"#,
-        )
-        .unwrap();
+        fs::create_dir_all(&tests).unwrap();
+        if fixture_name == "https" {
+            fs::write(
+                tests.join("initial-state.json"),
+                br#"{"steps":[{"call":"api.ended","returns":[]}]}"#,
+            )
+            .unwrap();
+        } else if fixture_name == "accounts-v2" {
+            fs::write(
+                tests.join("bad-url.json"),
+                br#"{"steps":[{"call":"api.send","args":{"account":"openai","url":"bad","method":"POST","body":""},"returns":"bad-url"}]}"#,
+            )
+            .unwrap();
+        }
         Self(temp)
     }
 
@@ -161,6 +178,166 @@ fn followed_read_fixture() {
 }
 
 #[test]
+#[ignore = "slow: needs development WATANE_BIN; environment preview lifecycle"]
+fn env_preview_fixture() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::new();
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods/env-shelf");
+    for file in [
+        "mod.toml",
+        "logic.wasm",
+        "wit/world.wit",
+        "wit/deps/watane-host/host.wit",
+    ] {
+        fs::copy(source.join(file), preview.mod_dir().join(file)).unwrap();
+    }
+    fs::write(preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"fakes":{"watane:host/env":{"get":"fixture","names":["WATANE_VAULT_JEV_KEY"]}},"steps":[{"call":"items.env-get","args":{"name":"WATANE_VAULT_JEV_KEY"},"returns":"fixture"}]}"#).unwrap();
+    let fixture = preview.0.path().join("env.json");
+    fs::write(&fixture, br#"{"WATANE_VAULT_JEV_KEY":"fixture"}"#).unwrap();
+    let fake = preview.host_stub("exit 1");
+    let args = ["--env-fixture", "env.json"];
+    let started = preview.started(&args, false, &fake);
+    assert_eq!(started["env_fixture"], fixture.display().to_string());
+    let snapshots: Vec<_> = fs::read_dir(preview.0.path().join("cache/previews"))
+        .unwrap()
+        .flat_map(|preview_dir| fs::read_dir(preview_dir.unwrap().path()).unwrap())
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with("env-snapshot-")
+        })
+        .collect();
+    assert_eq!(snapshots.len(), 1);
+    assert_eq!(
+        fs::read(&snapshots[0]).unwrap(),
+        br#"{"WATANE_VAULT_JEV_KEY":"fixture"}"#
+    );
+    assert_eq!(
+        fs::metadata(&snapshots[0]).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(
+        preview_call(
+            &started,
+            "items.env-get",
+            json!({"name":"WATANE_VAULT_JEV_KEY"})
+        ),
+        json!("fixture")
+    );
+    preview.started(&args, true, &fake);
+    fs::write(&fixture, br#"{"WATANE_VAULT_JEV_KEY":"changed"}"#).unwrap();
+    assert_eq!(
+        fs::read(&snapshots[0]).unwrap(),
+        br#"{"WATANE_VAULT_JEV_KEY":"fixture"}"#
+    );
+    let changed = preview.started(&args, false, &fake);
+    assert_eq!(
+        preview_call(
+            &changed,
+            "items.env-get",
+            json!({"name":"WATANE_VAULT_JEV_KEY"})
+        ),
+        json!("changed")
+    );
+    let moved = preview.0.path().join("env2.json");
+    fs::copy(&fixture, &moved).unwrap();
+    let moved_run = preview.started(&["--env-fixture", "env2.json"], false, &fake);
+    assert_eq!(moved_run["env_fixture"], moved.display().to_string());
+    let out = preview
+        .command(&[])
+        .env("WATANE_SCRIPTED_RESPONSES", &fake)
+        .env("WATANE_VAULT_JEV_KEY", "from-process")
+        .output()
+        .unwrap();
+    let none: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(none["result"]["reused"], false, "{}", none["errors"]);
+    assert_eq!(none["result"]["env_fixture"], Value::Null);
+    assert_eq!(
+        preview_call(
+            &none["result"],
+            "items.env-get",
+            json!({"name":"WATANE_VAULT_JEV_KEY"})
+        ),
+        json!(null)
+    );
+}
+
+#[test]
+#[ignore = "slow: needs development WATANE_BIN; caller scope through serve"]
+fn scope_preview_approved_only() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::new();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../host/tests/fixtures/mods");
+    for (name, destination, files) in [
+        (
+            "scope-recs",
+            preview.mod_dir(),
+            vec![
+                "mod.toml",
+                "logic.wasm",
+                "deps.json",
+                "wit/world.wit",
+                "wit/deps/watane-host/host.wit",
+                "wit/deps/shelf/world.wit",
+            ],
+        ),
+        (
+            "scope-shelf",
+            preview.0.path().join("shelf"),
+            vec![
+                "mod.toml",
+                "logic.wasm",
+                "wit/world.wit",
+                "wit/deps/watane-host/host.wit",
+            ],
+        ),
+    ] {
+        for file in files {
+            let dest = destination.join(file);
+            fs::create_dir_all(dest.parent().unwrap()).unwrap();
+            fs::copy(source.join(name).join(file), dest).unwrap();
+        }
+    }
+    fs::write(
+        preview.mod_dir().join(".watane-dev.json"),
+        br#"{"local_providers":{"shelf":"../shelf"}}"#,
+    )
+    .unwrap();
+    fs::create_dir_all(preview.0.path().join("shelf/tests")).unwrap();
+    fs::write(
+        preview.0.path().join("shelf/tests/initial-state.json"),
+        br#"{"steps":[{"call":"items.scope","returns":null}]}"#,
+    )
+    .unwrap();
+    let scoped = "name = 'recs'\nsummary = 'Scope consumer.'\n[request_scopes]\n'mods:shelf/items' = 'jev.key'\n";
+    fs::write(preview.mod_dir().join("mod.toml"), scoped).unwrap();
+    fs::write(preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"fakes":{"mods:shelf/items":{"scope":"jev.key"}},"steps":[{"call":"api.scope-of-shelf","returns":"jev.key"}]}"#).unwrap();
+    let fake = preview.host_stub("exit 1");
+    let started = preview.started(&[], false, &fake);
+    assert_eq!(
+        preview_call_slug(&started, "recs", "api.scope-of-shelf", json!(null)),
+        json!("jev.key")
+    );
+    fs::write(
+        preview.mod_dir().join("mod.toml"),
+        "name = 'recs'\nsummary = 'Scope consumer.'\n",
+    )
+    .unwrap();
+    fs::write(preview.mod_dir().join("tests/initial-state.json"),
+        br#"{"fakes":{"mods:shelf/items":{"scope":null}},"steps":[{"call":"api.scope-of-shelf","returns":null}]}"#).unwrap();
+    let next = preview.started(&[], true, &fake);
+    assert_eq!(
+        preview_call_slug(&next, "recs", "api.scope-of-shelf", json!(null)),
+        json!(null)
+    );
+}
+
+#[test]
 fn s209_failed_restart_removes_the_old_answer_record() {
     let preview = Preview::new();
     let host = preview.host_stub("exit 1");
@@ -219,9 +396,21 @@ fn s209_restart_refuses_an_unremovable_answer_record() {
 }
 
 fn preview_call(result: &Value, function: &str, args: Value) -> Value {
+    let local = result["pages"][0]["slug"].as_str().unwrap();
+    preview_call_slug(result, local, function, args)
+}
+
+fn preview_call_slug(result: &Value, slug: &str, function: &str, args: Value) -> Value {
     let url = reqwest::Url::parse(result["api"].as_str().unwrap()).unwrap();
     let port = url.port().unwrap();
-    let local = result["pages"][0]["local"].as_str().unwrap();
+    let local = result["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|page| page["slug"] == slug)
+        .unwrap()["local"]
+        .as_str()
+        .unwrap();
     let host = format!("{local}.localhost:{port}");
     let client = reqwest::blocking::Client::builder()
         .no_proxy()
@@ -590,6 +779,65 @@ fn serve_delivers_default_folder_and_explicit_script_responses_dev_f_53() {
 }
 
 #[test]
+#[ignore = "slow: needs development WATANE_BIN; a 0.2.0 mod uses both preview accounts through accounts.send"]
+fn ac2_v2_preview_accounts_send_to_scripted_openai_and_judge() {
+    assert!(std::env::var_os("WATANE_BIN").is_some());
+    let preview = Preview::with_fixture("accounts-v2");
+    std::os::unix::fs::symlink(
+        env!("CARGO_BIN_EXE_scripted-responses"),
+        preview.0.path().join("responses-bin"),
+    )
+    .unwrap();
+    let fake =
+        preview.host_stub(r#"dir=${0%/*}; exec "$dir/responses-bin" --log "$dir/calls" "$@""#);
+    fs::write(
+        preview.mod_dir().join("scripted-responses.json"),
+        br#"{"token":"preview-openai-token","judge_key":"preview-judge-key","replies":[{"status":{"code":200,"body":"openai-v2"}}],"plays":[{"raw":{"status":200,"headers":[["content-type","text/plain"]],"body":[106,117,100,103,101,45,118,50]}}]}"#,
+    )
+    .unwrap();
+    let served = preview.started(&[], false, &fake);
+    assert_eq!(served["judge_origin"], "https://judge.test");
+    assert!(served["mcp"]["url"].is_string());
+    assert!(served["mcp"]["token"].is_string());
+    assert!(!served.to_string().contains("preview-openai-token"));
+    assert!(!served.to_string().contains("preview-judge-key"));
+    let send = |account: &str, url: &str| {
+        let text = preview_call(
+            &served,
+            "api.send",
+            json!({"account":account,"url":url,"method":"POST","body":"{}"}),
+        );
+        serde_json::from_str::<Value>(text.as_str().unwrap()).unwrap()
+    };
+    let openai = send("openai", "https://api.openai.com/v1/responses");
+    assert_eq!(
+        openai,
+        json!({"status":200,"body":"openai-v2"}),
+        "{}",
+        fs::read_to_string(preview.0.path().join("calls/responses/1.json")).unwrap()
+    );
+    assert_eq!(
+        send("judge", "https://judge.test/verdict"),
+        json!({"status":200,"body":"judge-v2"})
+    );
+    let calls = preview.0.path().join("calls");
+    for (side, secret) in [
+        ("responses", "preview-openai-token"),
+        ("judge", "preview-judge-key"),
+    ] {
+        let recorded: Value =
+            serde_json::from_slice(&fs::read(calls.join(side).join("1.json")).unwrap()).unwrap();
+        assert!(recorded["headers"].as_array().unwrap().iter().any(|pair| {
+            pair[0]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("authorization"))
+                && pair[1] == format!("Bearer {secret}")
+        }));
+        assert_eq!(recorded["body_b64"], "e30=");
+    }
+}
+
+#[test]
 #[ignore = "slow: needs development WATANE_BIN; scripted judge through serve"]
 fn serve_binds_only_a_scripted_judge_with_plays_dev_f_26() {
     // DEV-F-26 (part): checks that the preview lets the mod reach an HTTP host that mod.toml
@@ -741,7 +989,7 @@ hosts = ["judge.test", "second.test"]
             "the preview judge is at https://judge.test, but no served mod has an HTTP grant for judge.test"
         );
         assert!(warning["fix"].as_str().unwrap().starts_with(
-            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/https-stream in wit/world.wit, then run: watane-dev serve --json --dir "
+            "In the mod that calls the judge, add judge.test to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 (or watane:host/https-stream@0.1.0 for a 0.1.0 mod) in wit/world.wit, then run: watane-dev serve --json --dir "
         ));
         assert_eq!(
             start(&envelope["result"], url, "POST", Value::Null),

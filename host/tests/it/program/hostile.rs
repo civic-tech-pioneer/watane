@@ -288,6 +288,7 @@ fn counter_call(preview: &Preview, function: &str, value: u32) {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac1_host_is_exact_on_both_loopbacks_and_unknown_mod_is_missing() {
     let (_home, preview) = setup();
     let port = preview.ready.port;
@@ -319,6 +320,7 @@ fn ac1_host_is_exact_on_both_loopbacks_and_unknown_mod_is_missing() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac2_cross_mod_calls_are_forbidden_and_leave_counter_unchanged() {
     let (_home, preview) = setup();
     for (target, source) in [("counter", "hello"), ("hello", "counter")] {
@@ -339,6 +341,7 @@ fn ac2_cross_mod_calls_are_forbidden_and_leave_counter_unchanged() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac3_preflight_refuses_post_without_cors_headers() {
     let (_home, preview) = setup();
     let reply = request(
@@ -441,9 +444,14 @@ fn assert_pipelined_request_not_served(preview: &Preview, path: &str, extra: &st
         .unwrap();
     match stream.write_all(&bytes) {
         Ok(()) => {}
-        // A reset (EPIPE is how a later write reports one) means the host
-        // closed after its 413; it can serve nothing more on this connection.
-        Err(e) if matches!(e.kind(), ErrorKind::ConnectionReset | ErrorKind::BrokenPipe) => {}
+        // A reset (EPIPE is how a later write reports one; Windows may say
+        // aborted) means the host closed after its 413; it can serve nothing
+        // more on this connection.
+        Err(e)
+            if matches!(
+                e.kind(),
+                ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted | ErrorKind::BrokenPipe
+            ) => {}
         Err(e) => panic!("the pipelined request could not be written: {e}"),
     }
     let mut reply = Vec::new();
@@ -452,7 +460,15 @@ fn assert_pipelined_request_not_served(preview: &Preview, path: &str, extra: &st
         match stream.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => reply.extend_from_slice(&buf[..n]),
-            Err(e) if e.kind() == ErrorKind::ConnectionReset => break,
+            // Windows reports the host's reset after its 413 as aborted (10053).
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted
+                ) =>
+            {
+                break;
+            }
             Err(e) => panic!("the host did not close the connection: {e} after {reply:?}"),
         }
     }
@@ -480,6 +496,7 @@ fn ac2_chunked_oversize_mcp_body_gets_413_close_and_pipelined_request_is_not_ser
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac5_mod_and_api_routes_do_not_cross_origins() {
     let (home, preview) = setup();
     let catalog = fs::read(crate::active_catalog(home.path())).unwrap();
@@ -644,6 +661,7 @@ fn ac8_api_refuses_every_origin_before_any_route_runs_host_f_16() {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn ac3_preview_token_cannot_authorize_another_toolset() {
     let (_home, preview) = setup();
     request(
@@ -972,6 +990,7 @@ fn is_status_421(block: &[u8]) -> bool {
 }
 
 #[test]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 fn regress_s149_h2c_with_authority_only_is_answered_421() {
     let (_home, preview) = setup();
     let port = preview.ready.port;

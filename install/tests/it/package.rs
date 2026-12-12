@@ -8,6 +8,31 @@ use std::process::Command;
 use crate::support::*;
 
 const V: &str = "0.1.0";
+const ALL_PROGRAMS: [&str; 7] = [
+    "watane",
+    "watane-dev",
+    "watane-node",
+    "watane-fetch",
+    "watane-release-inspect",
+    "watane-release-sign",
+    "watane-release-control",
+];
+
+/// AC4: the release tools are in the archive but not in `~/.local/bin` nor the receipt.
+fn assert_no_release_tools(fx: &Fx) {
+    let mut bin: Vec<String> = fs::read_dir(fx.bin("watane").parent().expect("bin dir"))
+        .expect("bin")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    bin.sort();
+    assert_eq!(
+        bin,
+        ["watane", "watane-dev", "watane-fetch", "watane-node"],
+        "only the four programs are installed"
+    );
+    let receipt = fx.read(&fx.receipt());
+    assert!(!receipt.contains("release"), "{receipt}");
+}
 
 fn top(v: &str) -> String {
     format!("watane-{v}-{TARGET}")
@@ -40,6 +65,10 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
         "/bin/watane",
         "/bin/watane-dev",
         "/bin/watane-node",
+        "/bin/watane-fetch",
+        "/bin/watane-release-inspect",
+        "/bin/watane-release-sign",
+        "/bin/watane-release-control",
         "/share",
         "/share/watane-dev",
         "/share/watane-dev/vendor",
@@ -60,9 +89,9 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
     .iter()
     .map(|s| format!("{t}{s}"))
     .collect();
-    if std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-        .any(|dir| dir.join("codesign").is_file())
-    {
+    let signed = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .any(|dir| dir.join("codesign").is_file());
+    if signed {
         for name in [
             "",
             "/CodeDirectory",
@@ -92,17 +121,21 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
     let baked = fs::read_to_string(tree.join("share/watane/install.sh")).expect("script");
     assert_eq!(baked, baked_script(V));
     assert!(!baked.contains("@RELEASE@"));
-    for n in [
-        "watane",
-        "watane-dev",
-        "watane-node",
-        "../share/watane/install.sh",
-    ] {
-        let mode = fs::metadata(tree.join("bin").join(n))
-            .expect("md")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o111, 0o111, "{n} is executable");
+    // modes from the archive's headers: extraction applies the caller's umask
+    let mode = member_mode(&archive, &format!("{t}/share/watane/install.sh"));
+    assert_eq!(mode & 0o111, 0o111, "install.sh is executable");
+    for n in ALL_PROGRAMS {
+        let shipped = tree.join("bin").join(n);
+        let mode = member_mode(&archive, &format!("{t}/bin/{n}"));
+        assert_eq!(mode, 0o755, "{n} is mode 755");
+        if !signed {
+            let input = fs::read(co.path(&format!("target/release/{n}"))).expect("input");
+            assert_eq!(
+                fs::read(&shipped).expect("shipped"),
+                input,
+                "{n} is its input"
+            );
+        }
     }
     // the third asset is the same bytes, and the sum line is the bare name, two spaces
     assert_eq!(
@@ -117,7 +150,7 @@ fn ac1_the_archive_has_the_tree_of_4_2_inst_f_2() {
 #[test]
 fn ac2_a_missing_part_is_refused_and_named() {
     type Spoil = fn(&Checkout);
-    let parts: [(&str, &str, Spoil); 7] = [
+    let parts: [(&str, &str, Spoil); 12] = [
         ("watane", "target/release/watane", |c| {
             fs::remove_file(c.path("target/release/watane")).expect("rm");
         }),
@@ -127,6 +160,38 @@ fn ac2_a_missing_part_is_refused_and_named() {
         ("watane-node", "target/release/watane-node", |c| {
             fs::remove_file(c.path("target/release/watane-node")).expect("rm");
         }),
+        ("watane-fetch", "target/release/watane-fetch", |c| {
+            fs::remove_file(c.path("target/release/watane-fetch")).expect("rm");
+        }),
+        (
+            "watane-release-inspect",
+            "target/release/watane-release-inspect",
+            |c| {
+                fs::remove_file(c.path("target/release/watane-release-inspect")).expect("rm");
+            },
+        ),
+        (
+            "watane-release-sign",
+            "target/release/watane-release-sign",
+            |c| {
+                fs::remove_file(c.path("target/release/watane-release-sign")).expect("rm");
+            },
+        ),
+        (
+            "watane-release-control",
+            "target/release/watane-release-control",
+            |c| {
+                fs::remove_file(c.path("target/release/watane-release-control")).expect("rm");
+            },
+        ),
+        (
+            "a release tool that is not executable",
+            "target/release/watane-release-sign",
+            |c| {
+                let p = c.path("target/release/watane-release-sign");
+                fs::set_permissions(p, fs::Permissions::from_mode(0o644)).expect("chmod");
+            },
+        ),
         ("the app", "watane.app", |c| {
             fs::remove_dir_all(c.path("target/release/bundle")).expect("rm");
         }),
@@ -153,6 +218,14 @@ fn ac2_a_missing_part_is_refused_and_named() {
         assert_ne!(out.code, 0, "{what}: {out:?}");
         assert!(out.stderr.contains("missing part"), "{what}: {out:?}");
         assert!(out.stderr.contains(named), "{what}: {out:?}");
+        if named.starts_with("target/release/") {
+            // AC2: the exact diagnostic, as for every program
+            let want = format!(
+                "package.sh: missing part: the program {}",
+                co.path(named).display()
+            );
+            assert!(out.stderr.lines().any(|l| l == want), "{what}: {out:?}");
+        }
         assert!(
             !out_dir.path().join("o").exists(),
             "{what}: nothing was written"
@@ -179,7 +252,7 @@ fn ac3_signing_runs_only_where_the_tools_are() {
     assert_eq!(out.code, 0, "{out:?}");
     let calls = fs::read_to_string(&log).expect("log");
     let lines: Vec<&str> = calls.lines().collect();
-    for p in ["watane", "watane-dev", "watane-node"] {
+    for p in ALL_PROGRAMS {
         assert!(
             lines
                 .iter()
@@ -192,6 +265,12 @@ fn ac3_signing_runs_only_where_the_tools_are() {
                 .iter()
                 .any(|l| l.starts_with("codesign --verify --deep --strict ")
                     && l.ends_with(&format!("/bin/{p}"))),
+            "{calls}"
+        );
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("otool -L ") && l.ends_with(&format!("/bin/{p}"))),
             "{calls}"
         );
     }
@@ -232,7 +311,7 @@ fn ac3_without_the_tools_the_pack_goes_on() {
 #[cfg(target_os = "macos")]
 fn ac3_the_programs_carry_a_valid_ad_hoc_signature() {
     let co = Checkout::new(V, &["serde-1.0.0"]);
-    for n in ["watane", "watane-dev", "watane-node"] {
+    for n in ALL_PROGRAMS {
         fs::copy("/bin/echo", co.path(&format!("target/release/{n}"))).expect("copy");
     }
     let out_dir = tempfile::tempdir().expect("out");
@@ -240,7 +319,7 @@ fn ac3_the_programs_carry_a_valid_ad_hoc_signature() {
     assert_eq!(out.code, 0, "{out:?}");
     let x = tempfile::tempdir().expect("x");
     extract(&out_dir.path().join(archive_name(V)), x.path());
-    for n in ["watane", "watane-dev", "watane-node"] {
+    for n in ALL_PROGRAMS {
         let st = Command::new("codesign")
             .args(["--verify", "--deep", "--strict"])
             .arg(x.path().join(top(V)).join("bin").join(n))
@@ -292,6 +371,7 @@ fn ac4_install_upgrade_uninstall_of_packed_archives() {
     let out = fx.run(&[]);
     assert_eq!(out.code, 0, "{out:?}");
     fx.assert_installed("0.1.0");
+    assert_no_release_tools(&fx);
     assert!(fx.share("watane-dev/vendor/old-crate-1.0.0").is_dir());
 
     // the upgrade runs the installed copy, which says 0.1.0 and is told which release to take
@@ -300,6 +380,7 @@ fn ac4_install_upgrade_uninstall_of_packed_archives() {
     assert_eq!(out.code, 0, "{out:?}");
     assert!(out.has_line("upgrading watane 0.1.0 to 0.2.0"));
     fx.assert_installed("0.2.0");
+    assert_no_release_tools(&fx);
     assert!(!fx.share("watane-dev/vendor/old-crate-1.0.0").exists());
     assert!(fx.share("watane-dev/vendor/new-crate-1.0.0").is_dir());
 
@@ -311,6 +392,7 @@ fn ac4_install_upgrade_uninstall_of_packed_archives() {
         fx.bin("watane"),
         fx.bin("watane-dev"),
         fx.bin("watane-node"),
+        fx.bin("watane-fetch"),
         fx.share("watane"),
         fx.share("watane-dev"),
         fx.app(),
@@ -362,6 +444,10 @@ fn ac1_linux_archive_contains_cli_without_app() {
         "/bin/watane",
         "/bin/watane-dev",
         "/bin/watane-node",
+        "/bin/watane-fetch",
+        "/bin/watane-release-inspect",
+        "/bin/watane-release-sign",
+        "/bin/watane-release-control",
         "/share",
         "/share/watane",
         "/share/watane/VERSION",
@@ -378,7 +464,7 @@ fn ac1_linux_archive_contains_cli_without_app() {
     assert_eq!(listing(&archive), expected);
     let extracted = tempfile::tempdir().expect("extracted");
     extract(&archive, extracted.path());
-    let tree = extracted.path().join(top);
+    let tree = extracted.path().join(&top);
     assert_eq!(
         fs::read_to_string(tree.join("VERSION")).expect("top version"),
         format!("{V}\n")
@@ -387,12 +473,17 @@ fn ac1_linux_archive_contains_cli_without_app() {
         fs::read_to_string(tree.join("share/watane/VERSION")).expect("share version"),
         format!("{V}\n")
     );
-    for name in ["watane", "watane-dev", "watane-node"] {
-        let mode = fs::metadata(tree.join("bin").join(name))
-            .expect("binary")
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o111, 0o111, "{name} is executable");
+    for name in ALL_PROGRAMS {
+        let shipped = tree.join("bin").join(name);
+        // from the archive's header: extraction applies the caller's umask
+        let mode = member_mode(&archive, &format!("{top}/bin/{name}"));
+        assert_eq!(mode, 0o755, "{name} is mode 755");
+        let input = fs::read(co.path(&format!("target/release/{name}"))).expect("input");
+        assert_eq!(
+            fs::read(&shipped).expect("shipped"),
+            input,
+            "{name} is its input"
+        );
     }
     let sums = fs::read_to_string(out.path().join("SHA256SUMS")).expect("sums");
     assert_eq!(

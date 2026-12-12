@@ -1,6 +1,6 @@
 [package]
 name = "watane-app"
-version = "0.1.5-rc.2"
+version = "0.1.5-rc.5"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 publish = false
@@ -40,7 +40,7 @@ workspace-hack = { version = "0.1", path = "../workspace-hack" }
 watane-log-windows-fs = { path = "../log/windows-fs" }
 
 [dev-dependencies]
-watane-host = { path = "../host", features = ["test-net"] }
+watane-host = { path = "../host" }
 watane-dev = { path = "../dev", default-features = false, features = ["fake-claude"] }
 redb = "4.5" # J9: read the command mod's persisted click, as host/tests/it/collect.rs does.
 tokio = { version = "1", features = ["test-util"] }

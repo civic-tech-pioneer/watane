@@ -10,8 +10,8 @@ of 2026-11-10; section 14 lists every item.
 ## 1. Crate and layout
 
 One crate at the root of this folder: package `watane-dev`, lib
-`watane_dev`, binary `watane-dev`. Rust edition 2024, Rust 1.95 or newer
-(the `rust-version` of `wasmtime-wasi` 48).
+`watane_dev`, binary `watane-dev`. Rust edition 2024, Rust 1.100 or newer
+(the 0.2.0 async guest target and Wasmtime 51).
 
 ```text
 dev/
@@ -31,6 +31,7 @@ dev/
   src/contract.rs       the contract test file; run it on the host Harness
   src/json_eq.rs        equality of two JSON values for tests
   src/deps.rs           `add <mod folder>`; .watane-dev.json; local and released providers in order
+  src/pins.rs           `watane.lock`, the keyless helper, the stage of a managed project, `deps sync` (10.3.1)
   src/build_on.rs       step 5: `new --from`, `add --release`, released providers in the cache (10.1)
   src/share.rs          step 6: git and gh child processes; `publish --push`; the fork of `new --from` (10.4)
   src/api.rs            the local API client; find a running host
@@ -83,8 +84,8 @@ toml = "1"
 semver = "1"
 blake3 = "1.8"
 ureq = { version = "3", default-features = false, features = ["json"] }
-wasmtime = { version = "=48.0.11", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
-wasmtime-wasi = { version = "=48.0.11", default-features = false, features = ["p2"] }
+wasmtime = { version = "=51.0.1", default-features = false, features = ["component-model", "component-model-async", "cranelift", "runtime", "std", "threads", "wat"] }
+wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
 base64 = { version = "0.22", optional = true }
@@ -98,7 +99,7 @@ tempfile = "3"
 # the https client of the tests of 18.3; the system roots of DEV-S-61
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-manual-roots"] }
 rustls-native-certs = "0.8"
-watane-host = { path = "../host", features = ["test-net"] }   # scripted_host.rs: a host that routes api.openai.com to ScriptedResponses (host 19.9); a dev-dependency only
+watane-host = { path = "../host" }   # scripted_host.rs: debug-only test routing to ScriptedResponses (host 19.9)
 tokio = { version = "1", default-features = false, features = ["rt"] }   # a runtime for Host::install, which is async
 # the oracle of fake-claude's tests: the kernel's own types read every line it writes (18.1)
 claude-codes = { version = "=2.1.330", default-features = false, features = ["types"] }
@@ -140,12 +141,13 @@ fakes (18.1). Default builds include it so integration tests need no feature fla
 Version notes:
 - S2 adds `toml` and `semver` to the S1 manifest. S4-2 adds direct `wasmtime`
   dependencies to run unit tests as Wasm.
-- `wasmtime` and `wasmtime-wasi` are the versions of `watane-host` (48,
-  the long-term-support line). The APIs used in section 7
+- `wasmtime` and `wasmtime-wasi` are the versions of `watane-host` (51).
+  The APIs used in section 7
   (`component::Linker::define_unknown_imports_as_traps`,
-  `wasmtime_wasi::p2::add_to_linker_sync`, `p2::pipe::MemoryOutputPipe`,
+  `wasmtime_wasi::p2::add_to_linker_async`, `p2::pipe::MemoryOutputPipe`,
   `WasiCtx::builder`, `Store::epoch_deadline_trap`, `StoreLimitsBuilder`)
-  exist in 48.0.11.
+  exist in 51.0.1; the unit runner enables component-model async so it can
+  load tests generated from a 0.2.0 async world.
 - `ureq` without default features has no TLS. dev's own client speaks only
   to loopback over plain HTTP and needs none; the https tests of the fakes
   (15.5) use a TLS client in `[dev-dependencies]`, and `scripted-responses`
@@ -159,7 +161,7 @@ watane-dev [--json] [--dir <path>] <command>
   new <slug>                 --dir is the new folder; default ./<slug>
   check
   test [--home <path>]
-  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>]
+  serve [--stop | --script <file>] [--home <path>] [--followed-keys-fixture <file>] [--followed-read-fixture <file>] [--env-fixture <file>]
     [--profile-manager-answer allow|deny] [--profile-access-answer allow|deny]
     [--profile-change-answer allow|deny]
   doctor
@@ -169,7 +171,12 @@ watane-dev [--json] [--dir <path>] <command>
   search [<text>...] [--publisher <key>] [--interface <name>] [--home <path>]   (step 4)
   new [<slug>] --from <link> [--home <path>]                (step 5)
   add --release <link or release> [--home <path>]           (step 5)
+  deps sync [--offline]                                              (S425)
+  deps init [--offline] [--provider <ReleaseRef> <channel-link>]...  (S425; not built yet)
+  deps update <ReleaseRef> [--channel <link>] [--offline]            (S425; not built yet)
+  deps update --watane <version> [--offline]                        (S425; S427-3)
   publish --push [--owner <account>] [--no-source] [--home <path>] [--wait <seconds>]  (step 6)
+  release [--resume <request-id>]                                   (S425)
 ```
 
 - `--help` describes every command, positional argument and option. `serve --stop`
@@ -247,7 +254,7 @@ The exit status is the class of the first error; 0 when there is none.
 
 | Code | Class | When | Message (template) | Fix |
 |---|---|---|---|---|
-| `usage.args` | 2 | clap rejects the arguments, or a template destination has no parent folder | clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, `no command given: watane-dev needs one of new, check, test, serve, doctor, add, install, publish, search` | `watane-dev --help` for clap failures; `next` is the same text. For the missing parent, see 2.4. |
+| `usage.args` | 2 | clap rejects the arguments, or a template destination has no parent folder | clap's error text without its leading `error: ` and without its usage and help lines, on one line (`the following required arguments were not provided: <PROVIDER>`); with no command, `no command given: watane-dev needs one of new, check, test, serve, doctor, add, install, publish, search, deps, release` | `watane-dev --help` for clap failures; `next` is the same text. For the missing parent, see 2.4. |
 | `usage.not_a_mod` | 2 | the folder has no `mod.toml` | `<dir> is not a mod folder: it has no mod.toml` | `Run the command in a mod folder, or pass --dir <folder>. Create a mod with: watane-dev new <slug>` |
 | `usage.slug` | 2 | `watane_pkg::Slug::from_str` refuses it | `"<s>" is not a valid slug: <pkg reason>` | `Use lowercase words of letters and digits joined by "-", each starting with a letter, at most 40 bytes, not a WIT keyword. Example: reading-list` |
 | `usage.exists` | 2 | `new` into an existing path | `<path> exists` | `Choose another slug, or pass --dir <new folder>` |
@@ -259,6 +266,7 @@ The exit status is the class of the first error; 0 when there is none.
 | `env.preview_start` | 3 | the preview host printed an error, exited, or gave no ready line in 30 s | `the preview did not start: <host error or last 20 log lines>` | `Read <log path>` |
 | `env.preview_start` | 3 | `serve` or `serve --stop` on Windows | `preview is unavailable on Windows because it requires Unix process-group controls` | `Run watane-dev serve on Linux or macOS; on Windows, watane-dev test still builds and tests the mod` |
 | `preview.followed_keys_fixture` | 2 | `serve --followed-keys-fixture` names a missing, invalid, empty-key or duplicate-key JSON file | `<absolute file>: <reason>` | `Correct <file>: a JSON array of {key, location?, compromised} with unique non-empty keys, then run: <rerun>` |
+| `preview.env_fixture` | 2 | `serve --env-fixture` names a missing or invalid JSON object, including invalid or duplicate names | `<absolute file>: <reason>` | `Correct <file>: a JSON object of valid environment names to string values with no duplicate names, then run: <rerun>` |
 | `env.host_not_running` | 3 | no `run.json`, no answer, a preview in that home, or a home host with no app | `no watane app runs for the home <home>` (or the specific cause) | `Start the watane app, then run: <rerun>`; for a home with a missing ancestor, `Pass --home the folder that the watane app uses (<missing> does not exist), then run: <rerun with its --home value replaced by the literal <folder>>`. `<rerun>` is the command's own rerun (2.4), for publish too; `next` is `<rerun>` for every command that needs the app (install, publish, search, `add --release`, `new --from`), and for `test` and `serve` the command of the fix without its `Start the watane app, then run: ` |
 | `mod.invalid` | 1 | each `pkg` `Violation`, or a visible name that vanishes during dev's file scan (5.1) | `[<rule>] <message>`, with the violation's `file`; preserve wit-parser `--> <file>:<line>:<col>` locations when present, using the more specific WIT file relative to the mod | — |
 | `mod.cargo_key` | 1 | a key of `logic/Cargo.toml` outside 5.2 | ``logic/Cargo.toml: `<key>` is not allowed`` | `Remove it. Allowed: <list>` |
@@ -280,10 +288,18 @@ The exit status is the class of the first error; 0 when there is none.
 | `publish.version_exists` | 1 | the app already published this slug and WIT package version, or POST races with another publish (409 `version_exists`) | `<slug> <version> is already published as <release>; its link is <link>`; if null: `...; it has no link yet: set your site's URL in the watane app`; for POST: the app's message unchanged | `This version is already published. To publish changes, raise the version in wit/world.wit, then run: <rerun>` (file `wit/world.wit`) |
 | `publish.provider_version` | 1 | 9.7.1: a user of a local provider in the publish order names, in `wit/deps/<slug>/`, another version than the provider folder holds | `<user slug> depends on <slug> <deps version>, and the folder <absolute provider folder> holds <slug> <folder version>` | `Run: watane-dev add <provider folder> --dir <user folder>, then run: <rerun>` |
 | `usage.no_source` | 2 | `new --from` of a release whose package holds no source (step 5) | `the release <ReleaseRef> holds no source (no logic/Cargo.toml, logic/src/ or tests/)` | `Build on a release that includes its source, or make a new mod that depends on this one: watane-dev new <slug, or my-<release slug> when none given or it equals the release slug> --dir <canonical destination folder, quoted> && watane-dev add --release <link or ReleaseRef as the maker passed it, quoted> --dir <same folder>[ --home <resolved home>]` |
-| `mod.release_provider_missing` | 1 | a provider in `deps.json` with a publisher has no package in the cache (step 5, 10.1) | `the provider <ReleaseRef> is not in the cache of watane-dev` | `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
+| `mod.release_provider_missing` | 1 | a provider named with a publisher in legacy `deps.json` (10.1) has no cached package, or a locked provider package or its evidence is absent from the cache (10.3.1) | `the provider <ReleaseRef> is not in the cache of watane-dev` | With `watane.lock`: `Run: watane-dev deps sync --dir <canonical mod folder>`. For the legacy flow in 10.1: `Start the watane app, then run: watane-dev add --release <ReleaseRef>`, plus ` --dir <canonical mod folder>` when `serve` was given `--dir` and ` --home <resolved home>` when given `--home` |
+| `deps.lock_invalid` | 1 | bad lock, a locked graph that disagrees with the verified packages or with the maker's world, or an unresolved WIT import (10.3.1) | `cannot use <path>: <cause>`; the cause names the field or the pin | `Correct the named pin in watane.lock (or restore it from version control), then run the command again` |
+| `env.deps_platform` | 3 | the running dev version or actual host WIT does not match the applicable pin, or the helper `watane-fetch` is missing (3) | `watane-dev <actual-version> supplies host WIT sha256 <actual-digest>, expected watane-dev <required-version> with host WIT sha256 <required-digest>` (omit both digest clauses if no digest has been pinned yet) | give the runnable setup and retry command of 10.3.1 for the platform and required version |
+| `env.deps_cache_locked` | 3 | helper returns `Locked` (dist 5.7.1) | `the release-input cache at <path> is locked` | retry after its owner exits, or use a separate cache root |
+| `deps.unavailable` | 3 | a requested online channel or package cannot be read and no verified cache can satisfy it; not produced yet: the helper does not tell unreachable from invalid, so its exit 3 is `deps.verification_refused` (10.3.1) | `cannot read provider <ReleaseRef>: <cause>` | restore the site or populate the verified cache and retry |
+| `deps.verification_refused` | 4 | helper exits 3: it rejects signature, identity, release, withdrawal, fork or package evidence, or cannot read the channel; or the package bytes it returns do not have the locked package id | `cannot verify provider <ReleaseRef>: <cause>` (the helper's stderr) | verify the source or explicitly select a usable published release |
+| `release.target` | 1 | invalid or missing local controller or source selection | `cannot release <mod>: invalid <field>: <cause>` | select the configured controller or a valid source revision |
+| `release.denied` | 4 | controller refused dispatch or release | `release request <request-id> was refused: <cause>` (use `release request was refused: <cause>` without an id) | correct the reported cause before retrying |
+| `release.incomplete` | 4 | run or public read-back stopped with a resumable request | `release request <request-id> stopped at <stage>: <cause>` | `Run: watane-dev release --resume <request-id> --dir <canonical mod folder>` |
 | `env.git_missing` | 3 | step 6: `publish --push` finds no `git` on `PATH` (10.4) | `the program git was not found on PATH` | `Install git, then run: <rerun>` |
-| `env.gh_missing` | 3 | step 6: `publish --push` finds no `gh` on `PATH` | `the GitHub CLI gh was not found on PATH; publish --push creates repositories with it` | `Install the GitHub CLI (gh), ask the person to run: gh auth login, then run: <rerun>` |
-| `env.gh_auth` | 3 | step 6: `gh api user` answers 401 or asks for a login | `gh is not logged in: <gh's last stderr line>` | `Ask the person to run: gh auth login (dev never logs in for them), then run: <rerun>` |
+| `env.gh_missing` | 3 | `publish --push` or `release` finds no `gh` on `PATH` | `the GitHub CLI gh was not found on PATH`, followed for `publish --push` by `; publish --push creates repositories with it` | `Install the GitHub CLI (gh), ask the person to run: gh auth login, then run: <rerun>` |
+| `env.gh_auth` | 3 | `gh` authentication for `publish --push` or `release` is absent or expired | `gh is not logged in: <gh's last stderr line>` | `Ask the person to run: gh auth login (dev never logs in for them), then run: <rerun>` |
 | `env.git_identity` | 3 | step 6: `git var GIT_COMMITTER_IDENT` fails in the mod folder | `git has no name and email for commits: <git's last stderr line, without its guess (got 'user@host...')>` (no colon when stderr is empty) | `Ask the person to run: git config --global user.name "<name>" and git config --global user.email "<email>", then run: <rerun>` |
 | `publish.origin_differs` | 1 | step 6: the mod folder's git remote `origin` is not the `repository` of `mod.toml`, or there is no `repository` | `the mod folder's git remote origin is <url>, and mod.toml names <repository, or no repository>` (file `mod.toml`) | `Set repository in mod.toml to the https URL of the origin repository, or change the origin with: git -C '<dir>' remote set-url origin <repository>; then run: <rerun>` |
 | `publish.repository_exists` | 1 | step 6: `<owner>/<slug>` exists on GitHub, is not empty, and `mod.toml` names no repository | `https://github.com/<owner>/<slug> exists and holds commits that watane-dev did not push for this mod` (file `mod.toml`) | `Set repository in mod.toml to the https URL of an empty or new repository for this mod, then run: <rerun>` |
@@ -494,7 +510,7 @@ dev preserves the line, column and the specific WIT file.
  "mcp": {"url": "http://localhost:52011/mcp/preview", "toolset": "preview", "token": "wt_..."},
  "log": "/abs/cache/previews/reading-list-1a2b3c4d/watane.log"}
 ```
-P16: `serve` also returns `"followed_keys_fixture": "<absolute file>"` when supplied, or `null` when omitted; the same path is reused on preview restart.
+P16: `serve` also returns `"followed_keys_fixture": "<absolute file>"` when supplied, or `null` when omitted; the same path is reused on preview restart. P22 adds `"env_fixture": "<absolute file>"` or `null` with the same restart rule.
 
 `pages` lists the mod and its local providers, in install order (providers
 first); `url` is null for a mod with no page. A preview with a scripted judge
@@ -525,7 +541,7 @@ that is not an error. When `stopped` is true, `next` is
 **doctor**
 ```json
 {"toolchain": {"cargo": "/abs", "rustc": "/abs", "sysroot": "/abs", "version": "rustc 1.97.1 ...", "wasm32_wasip2": true},
- "allowlist": {"vendor": "/abs", "direct": ["ed25519-compact 2.6.1", "serde 1.0.229", "serde_json 1.0.154", "wit-bindgen 0.63.0"], "crates": 34},
+ "allowlist": {"vendor": "/abs", "direct": ["ed25519-compact 2.6.1", "serde 1.0.229", "serde_json 1.0.157", "wit-bindgen 0.63.0"], "crates": 34},
  "watane": "/abs/watane",
  "fake_claude": "/abs/fake-claude",
  "home": {"path": "/abs/.watane", "running": false, "app": false}}
@@ -663,6 +679,39 @@ with one word or none, show a different, runnable example query that keeps the s
 The search command is the one built for `env.host_not_running` below.
 When any word starts with `-`, the filters and `--home` come before the words and ` --` precedes the words, so the rerun does not read a word as a flag.
 
+**deps init**, **deps sync**, **deps update**
+
+`result` holds `lock` (canonical path), `watane` (the version and host-WIT
+digest), `providers` (sorted records of `release`, `base`, `entry` and
+`package`), and `channels` (sorted publisher records with `head` and
+`freshness`, one of `current`, `behind`, `unavailable` or `offline`).
+`changes` holds old and new pins, changed WIT paths and declarations, grant
+changes and added, removed or changed transitive pins for a successful
+init or update. Sync gives `changes: null`. Failure before a usable plan
+gives a null `result`.
+
+`deps update --watane <version>` (S427-3) gives `changes` as
+`{"watane": {"changed": bool, "old": {"version", "host_wit_sha256", "wit"}, "new": {"version",
+"host_wit_sha256", "declarations"}, "declarations": null | {"added": [name], "removed": [name],
+"changed": [{"name", "old", "new"}]}}}`. `old.wit` is `present` when the verified old host WIT
+is in the cache, else `absent`. `declarations` is the sorted line-level diff of the interface
+and function declarations (`interface <i>`, `<i>.<function>`, `<i>.<kind> <name>`) when `wit` is
+`present` and the pin moved. With `wit` `absent` it is null and `new.declarations` lists every
+declaration name of the new host WIT, sorted; otherwise `new.declarations` is null.
+`channels` is `[]` and `providers` the lock's. `changed` is false (no write) when the lock
+already holds the running version and digest. After a success its `next` is `Run: watane-dev deps
+sync --dir <dir> --json, then run: watane-dev test --json --dir <dir>`, since a fresh machine has
+an empty provider cache.
+
+**release**
+
+`result` holds `request_id`, `run_url`, `release`, `package`, `link` and
+`stage`. `stage` is one of `dispatched`, `reserved`, `signed`,
+`site_pushed`, `public_verified`, `tagged` or `complete`. Fields whose
+values are not yet known are null. A failure before admission gives a
+null `result`. A partial release gives the last verified stage alongside
+its error. `next` for a resumable result gives the complete resume command.
+
 ### 2.5 One run in-process (tests)
 
 `main` is `cli::main_with` on the process's own arguments, environment,
@@ -695,8 +744,9 @@ folder, so a test of those starts the program.
 | `WATANE_DEV_UNIT_SECONDS` | the time limit of one unit test binary | 60 |
 | `WATANE_DEV_PUBLISH_TIMING` | test diagnostics: after an accepted publish POST, write phase durations here on a best-effort basis without changing the outcome. `preflight+test` includes the release-list GET; `fake-host` labels the phase even for a real host | unset: write nothing |
 | `WATANE_BIN` | the program `watane` | 9.1 |
+| `WATANE_FETCH` | the keyless helper `watane-fetch` for `watane.lock` projects (10.3.1); set and missing is `env.deps_platform` | `watane-fetch` beside the running `watane-dev`; no `PATH` search |
 | `WATANE_HOME` | the home of the participant | read through `watane_host::default_home()` |
-| `PATH` | step 6: where dev finds `git` and `gh` | the process `PATH`; git and gh keep the whole environment (10.4) |
+| `PATH` | where dev finds `git` and `gh` for `publish --push` and `gh` for `release` | the process `PATH`. Git and gh keep the whole environment (10.4). |
 
 Home resolution uses `--home`, else `watane_host::default_home()` (which
 reads `WATANE_HOME`, else `$HOME/.watane`). Resolve symlinks for both
@@ -719,6 +769,9 @@ The cache folder (dev creates and canonicalizes it):
   target/                the shared cargo target folder of all mods
   packages/<id>          step 5: verified released packages; <id> = PackageId::of(bytes), computed by dev
   providers/<id>/        step 5: Package::unpack of packages/<id>, for previews
+  release-inputs/        keyless helper store owned by dist 5.7.1 (S425)
+  stages/<h16>/          the stage of a managed project: h16 is the first 16 hex characters of BLAKE3(canonical mod path); `stages/<h16>.lock` is held while a command uses it; `stages/<h16>.providers/<id>/` are its unpacked providers, rebuilt on every preparation (10.3.1)
+  host-wit/<sha256>.wit  optional verified old host WIT for a declaration diff (S425)
   previews/<slug>-<h8>/  h8: the first 8 hex characters of BLAKE3(canonical mod path)
     home/                the preview home
     ready.json           the ready line of the preview host (mode 0600)
@@ -736,16 +789,24 @@ The cache folder (dev creates and canonicalizes it):
   },
   "release_providers": {
     "tags": {"release": "<key>/tags@0.2.0", "package": "<64 hex>", "link": null}
+  },
+  "generated_view": {
+    "deps.json": "<64 lowercase hex>",
+    "wit/deps/watane-host/host.wit": "<64 lowercase hex>"
   }
 }
 ```
+`generated_view` is written by `deps sync` of a release-managed project (10.3.1): each file it
+wrote into the project view and the SHA-256 of its bytes, sorted by path. Dev replaces or removes a
+file there only when its bytes still hash to the record.
 
 Keys are slugs; `local_providers` values are paths relative to the mod
 folder, with `/`. `release_providers` (step 5, default `{}`) names the
 released providers of this mod and of its providers, with the package id
 of each in the cache (10.1), and the link that `add --release` was given
 (null for a ReleaseRef or a provider of a provider); `add --release` and
-`new --from` write it.
+`new --from` write it. An entry's optional `folder` is written only into a
+managed stage (10.3.1): it must be `<cache>/stages/<name>.providers/<package>/`.
 dev writes it with sorted keys, two-space indent and a final newline.
 
 ## 4. The template
@@ -767,10 +828,10 @@ After the replacement no `{{` may remain; a unit test checks this.
 |---|---|
 | `AGENTS.md` | `template/AGENTS.md` |
 | `CLAUDE.md` | one line: `@AGENTS.md` |
-| `.gitignore` | `logic.wasm` and `logic/target/` |
+| `.gitignore` | `logic.wasm`, `logic/target/` and `/.watane-dev.json` (the managed-project record never travels in a clone) |
 | `mod.toml` | `template/mod.toml` |
 | `wit/world.wit` | `template/wit/world.wit` |
-| `wit/deps/watane-host/host.wit` | `watane_host::HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it |
+| `wit/deps/watane-host/host.wit` | `watane_host::HOST_WIT`; dev's file, rewritten by every stage run when it differs (5.1 step 2); the template's AGENTS.md tells the maker to commit it in a project without `watane.lock` (in a release-managed project it is generated and git-ignored, 10.3.1) |
 | `logic/Cargo.toml` | `template/logic/Cargo.toml.tmpl` (`.tmpl` keeps cargo away from it) |
 | `logic/src/lib.rs` | `template/logic/src/lib.rs` |
 | `ui/index.html` | `template/ui/index.html` |
@@ -782,6 +843,13 @@ After the replacement no `{{` may remain; a unit test checks this.
 `new` writes no `deps.json` (absent means no provider) and no
 `logic/Cargo.lock` (the first build writes it, 6.4). If a write fails,
 dev removes the new folder.
+
+For 0.2.0 the file `wit/deps/watane-host/host.wit` holds `watane:host@0.2.0`
+(`spec/design/S434.md` 1.3; host 6.4 and 19 own the signatures), and the world and
+the logic part of the template use it, with async exports (4.1, "The 0.2.0
+template").
+
+`watane_host::ASYNC_HOST_WIT` holds the 0.2.0 WIT; the template below uses it.
 
 ### 4.1 Contents
 
@@ -910,6 +978,64 @@ mod tests {
 }
 ```
 
+**The 0.2.0 template** (A5). The files and the order of 4.1 stay. These
+parts change; nothing else does.
+
+`wit/world.wit` imports `watane:host/state@0.2.0` and exports `api` with two
+async functions. The package line, `get` and the unit tests stay. The old
+`changes` remains omitted from the template. An async maker may add an own
+outlet using the S452 error-bearing form (pkg 4.7), and contract fakes for
+its collects still provide the joined list (8.1).
+
+Host version selection scans `import` and `use` lines in `wit/world.wit`;
+nested block comments are not parsed.
+```wit
+interface api {
+  /// Adds one to the count and returns the new count. It is async to
+  /// show the form: an answer that may come later is an `async func` (4.2).
+  add: async func() -> u32;
+  /// Returns the count.
+  get: async func() -> u32;
+}
+
+world {{slug}} {
+  import watane:host/state@0.2.0;
+  export api;
+}
+```
+`logic/Cargo.toml.tmpl` has `wit-bindgen = { version = "0.63", features =
+["async-spawn"] }` (6.2) and `serde_json = "1"`. In `logic/src/lib.rs` the
+`Guest` trait has `async fn add() -> u32`, which reads, increments and writes
+as the sync body does today, and `async fn get() -> u32`. A call's writes commit when it returns; work after the
+return commits only with `state.commit` (`spec/design/S434.md` 1.3, 2.3).
+`tests/counter.json` has the same calls and return assertions, without the
+old event assertion: a `call` of an async export needs nothing more in the
+file (8.1). The template's own unit tests stay the pure
+functions `decode` and `next`, which run on `wasm32-wasip2` (6.1).
+
+`template/tests/counter.json`:
+```json
+{
+  "steps": [
+    {"call": "api.get", "returns": 0},
+    {"call": "api.add", "returns": 1},
+    {"call": "api.add", "returns": 2},
+    {"call": "api.get", "returns": 2}
+  ]
+}
+```
+
+The template's `AGENTS.md` gains, within its 150 lines: in section 3, that
+an answer that comes later is an `async func`, a `future<T>` or a
+`stream<T>`; in section 4, the Rust forms (`async fn` in `Guest`, and
+`spawn_local` (feature `async-spawn`) for work after the return, as in
+`spec/design/A1.md`) and that a handle is the component model's own, so
+a mod never numbers or guesses one; in section 5, the allowlist of 6.2 with
+its features; in section 9, the contract steps of 8.1 for async functions,
+futures and streams.
+
+`watane-dev new` writes this async 0.2.0 template.
+
 `template/ui/index.html`: about 15 lines; `<meta charset>`, a viewport
 meta, a title `{{title}}`, a count, an "Add" button, an element with
 `role="alert"`, then `<script src="/watane.js"></script>` and
@@ -938,7 +1064,10 @@ read is needed (host 8.4–8.5).
 with these sections in this order (section 10 joins with its slice):
 1. **This folder**: a table of the files above and who edits each.
    `wit/deps/`, `deps.json` and `.watane-dev.json` are written by
-   `watane-dev`; do not edit them.
+   `watane-dev`; do not edit them. A paragraph below it: a release-managed
+   project commits `watane.lock` and runs `watane-dev deps sync` (online
+   once, then `--offline`); the generated view of 10.3.1 is git-ignored and
+   never committed or edited; the lock is written by hand until `deps init`.
 2. **Order of work**: first `watane-dev doctor --json`; run each error's
    `fix` before going on; for `env.allowlist`, run it as given: dev finds
    the filled folder without an exported variable, including in a sandbox
@@ -1030,6 +1159,23 @@ the first line of the template's `AGENTS.md` section The page points to it, with
 when the person asks for another look, one primary button per view, undo
 over a confirmation, the person's words, never colour alone (F-LOOK-2),
 32 px targets, numbers in the mono face, no consent look (F-LOOK-4).
+
+The same house has a style for the logic part (TC-8, `spec/TECHNICAL.md` 1):
+use the component model's own forms. Where an answer comes later, the
+function is an `async func`, or it returns a `future<T>`; a sequence is a
+`stream<T>`. The mod invents no poll function, no id for an operation in
+flight and no cancel call where a handle already does that job: the holder of
+a handle is the only one who can use it, an unread stream holds its producer
+(backpressure), and dropping a handle ends it. The one limit is the payload
+rule of `spec/TECHNICAL.md` 4 (`spec/design/S434.md`, the model, item 1;
+`spec/design/A1.md`, the pipe row): a future or stream that crosses a link or reaches a page is
+a stream of `u8` or `list<u8>`, a future of `list<u8>`, or a type, named or anonymous, in a signature of watane's own packages (`watane:host@0.2.0`, `watane:workflow@0.1.0`). pkg refuses any
+other payload type in a linked interface or a page-callable function at
+`Mod::read`, as `invalid_mod` (pkg 4.7); inside one mod's store any payload
+is fine. A resource that the mod defines never crosses a link. The
+template's `AGENTS.md` says all this in two or three lines (4.1).
+
+The async template and its guide follow the pkg 4.7 payload rule.
 
 `tests/it/drift.rs` parses both token blocks and checks each text pair at
 4.5:1 and each control edge at 3:1, and the secondary text on a glass card
@@ -1131,17 +1277,69 @@ The shared pipeline order and prebuilt exception are in 7.1.
 5. `<rustc> --version` gives the version for `doctor`, including when
    step 4 found no Wasm target. Build and test still stop before cargo.
 
+`check` writes `watane:host@0.2.0` and the build uses `wasm32-wasip3` when `wit/world.wit`, outside comments, imports or uses `watane:host/*@0.2.0` or imports, uses, or exports `watane:workflow/*`; otherwise `check` writes host 0.1.0 and the build uses `wasm32-wasip2`.
+
+The guest target of a mod for `watane:host@0.2.0` is `wasm32-wasip3`
+(`spec/design/S434.md` 6, A5; `spec/design/A1.md`: with Rust 1.100,
+`rustup target add wasm32-wasip3` succeeded, and the offline build of an
+async guest succeeded for it). It is the direct target of `wasi:http@0.3`,
+which the 0.2.0 host links through wasmtime-wasi's `p3` (`spec/TECHNICAL.md`
+2). For such a mod, step 4 also checks `<sysroot>/lib/rustlib/wasm32-wasip3/lib`,
+and `env.no_wasm_target` names `wasm32-wasip3` and the fix `rustup target add
+wasm32-wasip3`; the release build (6.4 step 5) uses `--target wasm32-wasip3`,
+with the rustflags of 6.4 under `target.wasm32-wasip3` too.
+
+What stays on `wasm32-wasip2`: the build of a mod whose world imports
+`watane:host@0.1.0`, until R; and the unit tests of every mod (7.1, a
+`wasi:cli/command` run with `wasmtime_wasi::p2`; they call pure functions
+and no host import, and A1 built and ran an async guest on `wasm32-wasip2`).
+So `doctor` keeps its `wasm32_wasip2` field (2.4) and gains `wasm32_wasip3`.
+
+The release build of a 0.2.0 host guest uses `wasm32-wasip3`; unit tests
+still use `wasm32-wasip2`.
+
 ### 6.2 Allowlist
 
 The allowlist is the closed set of crates that a logic part may use.
 
 - `allowlist/Cargo.toml` names the direct crates with exact versions:
   `wit-bindgen = "=0.63.0"`, `serde = { version = "=1.0.229", features =
-  ["derive"] }`, `serde_json = "=1.0.154"`, `ed25519-compact = { version =
+  ["derive"] }`, `serde_json = "=1.0.157"`, `ed25519-compact = { version =
   "=2.6.1", default-features = false }` (a mod verifies signatures with it;
   its default features pull `getrandom` and `ct-codecs`, which are not on the
   allowlist, so a mod writes `default-features = false` too). It has `[workspace]` and
   `[lib] path = "lib.rs"`.
+- 0.2.0: the list changes in three ways, each with the part that adds it:
+  - `wit-bindgen = "=0.63.0"` takes the features `async-spawn` and
+    `inter-task-wakeup`, plus the default `async` (A5, A6). `async-spawn` gives `spawn_local`, which an async export
+    needs to return early and keep working, as `timer-sink.fired` and a
+    durable run do (`spec/design/S434.md` 1.3, 4.2; `spec/design/A1.md`,
+    row "Async export and async `timer-sink.fired` return early").
+    `inter-task-wakeup` lets a timer runner wake a returned future's
+    background writer through the durable crate's Rust oneshot channel.
+  - `futures` (A5), the dependency of `wit-bindgen`'s `async-spawn`. Without
+    it in the allowlist the offline build fails: `error: no matching package
+    named futures found; location searched: directory source
+    .../dev/allowlist/vendor; required by package wit-bindgen v0.63.0`
+    (`spec/design/A1.md`, row "Wit-bindgen async guest, offline build"). A
+    mod may name `futures` for `join`, `select` and stream helpers; the
+    lock records the version, and the review of 6.2's last bullet covers it.
+  - `watane-durable = "=0.1.0"` (A6, C7 of `spec/design/S434.md` 7), the crate of
+    F-RUN-16 (`spec/design/S434.md` 4.1): plain Rust, no procedural macro and
+    no build script of its own. Its source is embedded in watane-dev and staged
+    under each mod's isolated build copy as a trusted local Cargo patch. Its only
+    dependencies are already pinned in this allowlist; staging removes the
+    workspace-only lint inheritance and Hakari `workspace-hack` row. The builder accepts
+    this one local lock row only. A maker cannot supply a patch or path.
+  The mod's own `Cargo.toml` names the same features (5.2 allows `features`);
+  a feature that needs a crate outside the lock fails as `build.resolve`.
+  `wit-bindgen` with `async-spawn` and `inter-task-wakeup`, and `futures`, are in the allowlist.
+  The maker opts into `watane-durable` in `logic/Cargo.toml` when it needs a
+  journaled workflow; the default template does not name it.
+  Its export adapter holds memory-only waiters, check timers, active runs and
+  sleepers in an instance-global `OnceLock<Shared>` with short Mutex guards.
+  WASI guest `thread_local!` storage is task scoped here, so separate start
+  and timer exports cannot share those tables through a thread local.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
 - Both files enter the binary with `include_str!` (`allowlist::MANIFEST`,
@@ -1149,9 +1347,11 @@ The allowlist is the closed set of crates that a logic part may use.
 - `scripts/vendor.sh [<out>]` writes the vendor directory to `<out>`, relative
   to the caller's folder when relative, or to `dev/allowlist/vendor` with
   no argument. It copies the allowlist manifest, lock and empty library to
-  a temporary workspace, writes nothing else in the checkout, and tries
-  `cargo vendor --offline --locked --versioned-dirs` there first, falling
-  back to normal registry access only if needed. The packager installs it
+  a temporary workspace, stages a fresh vendor tree beside `<out>`, and
+  replaces `<out>` after a successful vendor run. A killed run may leave an
+  ignored `.vendor-*` staging folder. It tries `cargo vendor --offline
+  --locked --versioned-dirs` first, falling back to normal registry access
+  only if needed. The packager installs it
   as `<prefix>/share/watane-dev/vendor`.
 - dev selects `WATANE_DEV_VENDOR` when set (even if absent); otherwise the
   first existing folder of `<folder of executable>/../share/watane-dev/vendor`,
@@ -1171,7 +1371,7 @@ The allowlist is the closed set of crates that a logic part may use.
 
 ### 6.3 The copy
 
-The build never runs in the mod folder. Under the lock
+The build never runs in the mod folder. A project with `watane.lock` builds in its stage (10.3.1), and this copy is taken from the stage. Under the lock
 `<cache>/build/<slug>.lock` (`File::lock`), dev deletes
 `<cache>/build/<slug>/` and copies into it only `wit/**`,
 `logic/Cargo.toml` and `logic/src/**/*.rs`. The mod's `Cargo.lock` is not
@@ -1213,6 +1413,7 @@ All cargo runs use one command builder, `builder::cargo(...)`:
 --config build.target-dir="<cache>/target"
 --config source.crates-io.replace-with="watane-allowlist"
 --config source.watane-allowlist.directory="<vendor>"
+--config patch.crates-io.watane-durable.path="<cache>/build/<slug>/watane-durable"
 --config target.wasm32-wasip2.rustflags=["--remap-path-prefix=<cache>=/watane-dev","--remap-path-prefix=<vendor>=/vendor","--remap-path-prefix=<sysroot>=/toolchain"]
 --config profile.release.debug=false
 --config profile.release.codegen-units=1
@@ -1220,6 +1421,9 @@ All cargo runs use one command builder, `builder::cargo(...)`:
 
 `build.target-dir` is a config value shared by both runs;
 `generate-lockfile` does not accept a `--target-dir` argument.
+The `watane-durable` patch is passed only when the maker's `logic/Cargo.toml`
+names it in `dependencies` or `dev-dependencies`, so an ordinary mod's lockfile
+has no unused patch entry.
 
 The rustflags are under `[target.wasm32-wasip2]`, because target
 rustflags elsewhere would hide `build.rustflags` (colos commit 33d5fb6).
@@ -1230,8 +1434,10 @@ warm.
 The runs, in order:
 
 1. `cargo generate-lockfile <common>`. Failure: `build.resolve`.
-2. Every package of the new `Cargo.lock`, except the mod itself, must be
-   in `allowlist::LOCK` with the same version and checksum. Else
+2. Every registry package of the new `Cargo.lock` must be in
+   `allowlist::LOCK` with the same version and checksum. The mod itself and
+   the one embedded `watane-durable 0.1.0` local package are the only
+   source-less rows accepted. Else
    `env.allowlist`.
 3. If the new lock differs from `<mod>/logic/Cargo.lock`, dev writes it
    there; `lock_updated` is true.
@@ -1310,7 +1516,7 @@ then runs contract tests (8). A mod with `logic.wasm` and no
      `WATANE_DEV_UNIT_SECONDS × 10` ticks, with `epoch_deadline_trap()`.
    - `Store` limiter: `StoreLimitsBuilder::new().memory_size(512 << 20)`
      with `trap_on_grow_failure(true)`; shared Wasm memories are disabled.
-   - `Linker`: `wasmtime_wasi::p2::add_to_linker_sync`, then register
+   - `Linker`: `wasmtime_wasi::p2::add_to_linker_async`, then register
      trapping functions for non-WASI imports, so a call to `watane:host`
      or to a provider traps instead of failing to link. In 48.0.11,
      `define_unknown_imports_as_traps(&component)` also stubs resource
@@ -1322,8 +1528,8 @@ then runs contract tests (8). A mod with `logic.wasm` and no
      stderr each a `MemoryOutputPipe::new(1 << 20)`, no environment, no
      preopened folder, no network (the default denies every address),
      empty stdin. TCP, UDP and IP name lookup are explicitly disabled.
-   - `p2::bindings::sync::Command::instantiate` then
-     `wasi_cli_run().call_run(&mut store)`.
+   - `p2::bindings::Command::instantiate_async` then
+     `wasi_cli_run().call_run(&mut store).await`.
 
 ### 7.2 Reading the output
 
@@ -1377,7 +1583,7 @@ Each is one JSON object. Unknown fields are errors.
 
 | Field | Meaning |
 |---|---|
-| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. A collect with no fake returns `[]`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
+| `fakes` | Optional. Key: an interface of another package without version (`mods:<slug>/<iface>`); a key with `@` is `test.contract_file`. Value: function name → the JSON value that the fake returns, always. This is `watane_host::Fakes` as it is. Step 9: the key may also be an outlet of the mod's own package, for its collects; the value is the whole joined list, as the host would return it. In an async-model world that fake is still a bare list: the guest gets `ok(list)` or `ok([])` with no fake. A refusal cannot be faked; `{"ok":[...]}` or `{"err":...}` fails as `$.ok: expected list`. Step 10: the key may also be `watane:host/manage`, the management interface of the host (host 6.10); with no fake its reads return `[]` and `pending`, and its reductions, `open-page` (S82) and requests succeed (a request with the ids `r1`, `r2`, ... in call order). The key may also be `watane:host/followed-keys`: fake `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`, with `{"ok":[]}` when absent (host Harness 2.6). The key may also be `watane:host/picked-folder`: fake `list`, `read`, `write`, `remove` or `rename`; without a fake the preview uses a disposable root. The key may also be `watane:host/followed-read`: fake `get` as `{"ok":{"status":200,"body":[...]}}` or a 6.14 error, with `not-eligible` when absent. The key may also be `watane:host/env`: fake `get` and `names` as fixed JSON answers; `get` returns the same fake value for every requested name, while absent fakes see an empty environment. The key may also be `watane:host/timers`; without a fake, `firing-origin` returns `none` (host 19.6). The key may also be `watane:host/agent-access`; fake `ask` to answer a profile question in a contract test (host 19.7), while an unfaked `ask` fails with `no fake` (the trap of host 19.1). The `wasi:http/client` fake waits for the A4 host import. The values of any other fake may hold `{"future": ...}` and `{"stream": [...]}` (below). A fake of a function that an imported interface does not have is `test.contract_file`, naming the function, the interface and its functions (read from the built component's imports). |
 | `steps` | Required, at least one. Run in order, on one host, so state carries from step to step. |
 | `call` | An export function as `watane.js` names it (`<iface>.<fn>`). Runs as the page. |
 | `deliver` | Instead of `call`: a subscription export (`<iface>.<fn>`, the short name of the provider's interface), called as the host calls it for an event. Use the function names in the provider's WIT. A missing function reports `no_function` and lists the subscription functions exported by `logic.wasm`. Step 9: for a collect, its `returns` checks the mod's own answer. |
@@ -1389,8 +1595,53 @@ Each is one JSON object. Unknown fields are errors.
 | `manages` | Optional (step 10). The call must make exactly these reductions, `open-page` calls and requests of `watane:host/manage`, in this order: `[{"fn": "disable", "args": {"local": "weather"}}]`, with `fn` the WIT function name and `args` by parameter name; reads are not listed. A failed call makes none. It is `watane_host::Outcome.manages` (host 2.6), each `ManageRecord { function, args }` written `{"fn": function, "args": args}`, compared with `json_eq`. |
 
 Exactly one of `call` and `deliver`; at most one of `returns` and `fails`.
-Values use the JSON encoding of host `TECHNICAL.md` 6.9. Two values are
-equal when `json_eq` holds: the same type and members, object members in
+Values use the JSON encoding of host `TECHNICAL.md` 6.9.
+
+**Async functions, futures and streams (0.2.0).** The file format gets no new
+step field. It gets three forms of value, which `returns` and the values of
+`fakes` may hold at any depth (a record, tuple, `variant`, `result`, `option`
+or list), as the page adapter finds them (`spec/design/S434.md` 1.4):
+- `call` of an `async func` is a step like any other. The step ends when the
+  export returns, and `returns` is its value. A task that the mod spawned
+  goes on after that; a later step sees what it did, as a later page call
+  would.
+- A `future<T>` in a result is written `{"future": <value>}`. The runner
+  awaits the future, and the step passes when its resolved value equals
+  `<value>`. On A3, cross-boundary future payloads are `list<u8>`.
+- A `stream<T>` in a result is written `{"stream": [<item>, ...]}`. The runner
+  reads it to its end, and the step passes when the items, in order, equal the
+  array. A stream of `u8` is read as chunks: an item is a string, or
+  `{"hex": "<bytes>"}` for bytes that are not UTF-8, and each read is one
+  item, so a producer that writes in parts is asserted in parts. A future
+  returned beside a stream for its end (host 19) is its own `{"future": ...}`
+  in the same result.
+
+A step that holds a future or stream in a result is not complete until
+every one of them has resolved or ended; a failure of one is the failure of
+the step, with the step's `fails` form. A fake that returns a future or
+stream is written the same way and is finite, so every handle of a test
+ends. The `wasi:http/client` fake is a response record such as
+`{"status":200,"headers":{"content-type":"text/plain"},"body":["ab","cd"]}`.
+`"read-error":true` makes the read after those body parts fail. With no fake,
+the Harness refuses before sending a request.
+A contract step sees only the payloads that pkg 4.7 allows in a page-callable
+function. The `{"future": v}` and `{"stream": [...]}` forms here are the
+contract-test file's own, not the page wire (host `TECHNICAL.md` 6.9, which
+writes `{"future": <id>}`). These forms are what dev needs from the Harness
+(14); host `TECHNICAL.md` 2.6 owns the Harness and its fakes, 6.9 the JSON
+encoding, and their text wins.
+For `future<list<u8>>`, `v` is an array of byte numbers; stream chunks accept text or `{"hex":"..."}`.
+
+> 0.2.0: A5 runs async exports and finite future and stream fakes through the
+> host Harness (host `TECHNICAL.md` 2.6). The `wasi:http/client` fake uses the
+> response form above.
+
+Known limits: Harness reads a mod's own future or stream without a bound if
+the mod never resolves or closes it; dev's runner deadline covers a test run.
+S449 covers the `wasi:http/client` fake's body parts and failed subsequent
+read. The Harness time limit keeps #587 open.
+
+Two values are equal when `json_eq` holds: the same type and members, object members in
 any order, numbers by value (`1` equals `1.0`).
 
 ### 8.2 The run
@@ -1413,6 +1664,11 @@ into `warnings` (a local provider's prefixed with `<slug>: `): `ok`, the exit
 status and `next` do not change. There is no warning when a file failed to
 parse or to open its harness (the step set is then unknown) or when
 `logic.wasm` cannot be read.
+
+For an async step, `contract::run_steps` still takes the call function as a
+closure; the closure returns the value with each future and stream already
+read to its end, in the forms of 8.1, so the unit tests of the comparison need
+no host and no runtime.
 
 Call imports are answered by the file's fakes; a missing fake fails the
 step with `trap` and `no fake`. Delivery invokes only subscription exports;
@@ -1440,10 +1696,20 @@ given (2.4).
 
 ## 9. Preview and the home host
 
+Once A3 and A4 land, `serve` starts a preview of the 0.2.0 host, and a mod
+built for `watane:host@0.2.0` runs in it, async exports and all
+(`spec/design/S434.md` 5.1: mods move against preview builds). Until R a
+preview also serves 0.1.0 mods, and dev builds them as before (6.1).
+
+> 0.2.0: the preview host is built in A3 and A4; dev's part (the target, the
+> template, the fakes) in A5.
+
 The fixture and `--stop` are mutually exclusive. In home mode `--followed-keys` is `bad_request`; a missing, invalid or duplicate-key file makes `Host::set_followed_keys_fixture` return `HostError::BadRequest`. A contract fake for `list` is `{"ok":[...]}` or `{"err":"no-app"}` / `{"err":"unavailable"}`. The serve fixture itself remains a bare array. Preview reuse compares the fixture's absolute path and content hash, or the absence of one. A content change restarts the preview.
 
 P21: `serve --followed-read-fixture <file>` takes a JSON array of `{key,base,explicit_followed,compromised,files:{path:base64}}` rows for preview only; omitted means none. Non-explicit and compromised rows exist only to test refusal; they never serve files. Invalid or duplicate keys fail before serving. It passes `--followed-read <file>` to preview; the host answers from decoded bytes without opening a socket; a missing path is 404 with an empty body. There are no preview trust roots or loopback exemptions in a normal build. Home never uses this fixture. Contract fake `watane:host/followed-read.get` supplies `{"ok":{"status":200,"body":[...]}}` or a 6.14 error; absent fake gives `not-eligible`. `tests/it/scripted_preview.rs::followed_read_fixture` proves no home graph or real member host is used.
 P16: `serve --followed-keys-fixture <file>` takes a local UTF-8 JSON file, passes its absolute path as `--followed-keys <file>` to `watane --preview`, and starts a fixture-only `FollowedKeySource` through `Host::set_followed_keys_fixture`. The array contains `{key, location?, compromised}`; absent fixture means `[]`, not `no-app`. Bad JSON, duplicate keys or a missing file is `preview.followed_keys_fixture` before serving. The fixture file is read again on a preview restart; it is not copied into the preview home. Network grants still make real requests to declared hosts.
+
+P22: `serve --env-fixture <file>` takes a local UTF-8 JSON object mapping valid environment names to string values. It rejects duplicate or invalid names before starting a preview (`preview.env_fixture`), then passes a mode-0600 snapshot of the exact validated bytes to `watane --preview --env-fixture`; the source path stays in the result and reuse record. With no file, the preview has an empty environment fixture; it never reads the `watane-dev` process environment for mod variables. Reuse compares the file's absolute path and content hash; changing either restarts the preview. The `serve --json` result names the absolute path or `null` as `env_fixture`. A local consumer and provider served together can exercise request scope: the provider reads the consumer's approved scope for each call and receives none for a consumer with no scope key, or one whose Call was withdrawn. Harness has no caller-scope step fake; its `watane:host/env` fake returns one value for every `get` name, so present and absent keys need `serve --env-fixture`. Without that fake the Harness environment is empty.
 
 P17: a mod that imports `watane:host/identity-sign` reaches no real identity in a preview, in `test` or in `serve`: with no fake both functions give `no-identity`, even when `WATANE_HOME` holds one, and only a fake of the contract file (`own-public-key`, `sign`; host 2.6) gives a signature. The fixture `tests/fixtures/signer-holder` is a copy of the host fixture of that name; `tests/it/p17.rs` pins both cases.
 
@@ -1477,7 +1743,8 @@ publisher, through the folder that `.watane-dev.json` names for its slug
 first, and returns the folders with providers before their users and `dir`
 last. A folder seen twice on one path is `mod.dependency_cycle`. Step 5:
 a provider with a publisher is the folder `<cache>/providers/<id>/` of its
-`release_providers` entry, whose ReleaseRef must equal
+`release_providers` entry, or its `folder` when that is exactly
+`<cache>/stages/<name>.providers/<id>/` (any other `folder` is refused), whose ReleaseRef must equal
 `<publisher>/<slug>@<version in wit/deps/<slug>/>`; else
 `mod.release_provider_missing`. Its own providers follow the same rule,
 and it runs no test pipeline (it is a built package). Each
@@ -1508,14 +1775,14 @@ and the command's `next` are
 2. Preview folder `P = <cache>/previews/<slug>-<h8>/`, home `P/home`.
    If the host of `P/home` runs (9.1) and `P/ready.json` exists: reuse it
    (`reused` true) when the scripted Responses selection and the three
-   profile answers, including absent answers, and the followed-keys fixture's
-   absolute path and content hash (or its absence) still match (18.4, P16).
+   profile answers, including absent answers, and the followed-keys, followed-read and env fixtures'
+   absolute paths and content hashes (or their absence) still match (18.4, P16).
    If the ready line is missing, the selection changed, a profile answer
-   changed, or the followed-keys fixture's path or hash changed, stop the
+   changed, or any fixture's path or hash changed, stop the
    running host (9.4 steps 1 to 3), then start it. Before the restart,
-   remove `P/profile-answers.json` and `P/followed-keys-fixture.json`.
+   remove `P/profile-answers.json`, `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, and `P/env-fixture.json`.
    `P/profile-answers.json` records the answers;
-   `P/followed-keys-fixture.json` records the fixture path and hash.
+   `P/followed-keys-fixture.json`, `P/followed-read-fixture.json`, and `P/env-fixture.json` record each fixture path and hash.
    Step 11: find `fake-claude` (9.1). If found, link it as
    `<P>/claude/fake-claude` (a symbolic link, replaced at each `serve`) and, if
    `<P>/claude/fake-claude.json` does not exist, write the default script of
@@ -1525,6 +1792,7 @@ and the command's `next` are
    <P>/claude/fake-claude` when step 2 linked it; host 12.2, 19.9) with stdin null, stdout
    piped, stderr appended to `P/watane.log`, and on Unix
    `process_group(0)`, so the preview outlives dev and the agent's shell.
+   For an environment fixture, pass `--env-fixture <absolute file>`; when omitted, the host preview starts with an empty fixture.
    For scripted Responses, pass `--scripted-openai <program>` and, when a
    script was supplied, `--openai-script <snapshot>` (18.4). A
    thread reads one line of stdout and ends. dev waits up to 30 s:
@@ -1632,8 +1900,11 @@ watane app (from its link), then run: <rerun>`. When
 A home installs a release only through the app. dev reports the `installed` answer.
 Pipeline failures send no install request and retain the provider-specific
 next command and fixes of `serve`.
+A project with `watane.lock` runs all of this on its stage (10.3.1).
 
 ### 9.7 `publish` (step 3)
+
+A project with `watane.lock` runs steps 1 to 4 on its stage and packs the stage (10.3.1).
 
 1. Before validating the mod or contacting a host, read `Deps::read(dir)`. If a
    provider has no publisher, walk the local providers as 9.2 does (folders from
@@ -1885,6 +2156,229 @@ No consent: the app fetches and follows, and installs nothing (app 8.3).
 Contract tests fake the provider (section 8), so `test` needs no network
 and no app. `serve` installs the cached folders in the preview (9.2, 9.3).
 `install` in a home needs the provider installed from the app (9.6).
+
+#### 10.3.1 Release-managed projects (S425)
+
+Realises: F-BUILD-5, DEV-F-56.
+
+`watane.lock` opts in to release-managed preparation. Its first format is a
+JSON object of at most 128 KiB with `format` (integer `1`), `watane`,
+`direct` (the sorted set of direct `ReleaseRef` strings) and `providers`
+(records sorted by `release`). `watane` has `version` (an exact distribution
+version, in semver grammar: any other text is refused when the lock is read, since a fix pastes it into a shell command) and `host_wit_sha256` (64 lowercase hexadecimal characters from
+SHA-256 of the exact host WIT bytes). Each
+provider record contains `release`, `base` (a dist channel link with no
+slug whose key equals the publisher in `release`), `entry` (`EntryId` text)
+and `package` (`PackageId` text). Reject unknown or
+duplicate fields, duplicate references and inconsistent slot ownership. The
+closure is limited to 32 packages, as in 10.1. Edges come from the verified
+packages' provider requirements. Newly discovered bases come from the
+maker's explicit link or the signed provider hints of dist 5.11.
+
+`deps init [--offline] [--provider <ReleaseRef> <channel-link>]...` (not built yet: the helper needs the entry and package pins, so it cannot discover them) verifies
+the given direct releases, resolves their closure, and writes the running
+dev version and its host WIT digest to the initial lock. It reports legacy copies to remove
+after comparing them to the staged WIT, before the maker commits the
+migration.
+
+`deps sync [--offline]` resolves the locked graph through dist 5.7.1 and
+materializes a replaceable project view for the existing tools. `check`,
+`test`, `serve`, `install` and release packaging use the same offline
+preparation for managed projects. `install` passes the staged files to the
+9.6 test and pack path, then requests installation and its usual app
+confirmation. Providers still need to be installed in the home as in 9.6.
+Call `watane-fetch`, outside the builder sandbox, with `<cache>/release-inputs/`
+as its cache root (dist 5.7.1). The helper is `WATANE_FETCH` when set (a missing file is `env.deps_platform`), else
+`watane-fetch` (`.exe` on Windows) beside the running executable: no `PATH` search, because the helper
+belongs to the pinned distribution. A missing one is `env.deps_platform` naming the path looked at. The helper owns that store's internal layout
+and its protocol. Map a busy store to `env.deps_cache_locked` (2.2).
+The cache is separate from a participant home. An unpacked directory
+alone never satisfies a pin.
+Missing or invalid inputs stop the build and name the pin and remedy.
+
+##### What dev builds (S427)
+
+`src/pins.rs` holds the lock and the preparation. `Lock` is read by `read_lock(dir)` (`None` when
+the project has no `watane.lock`): every refusal of the format above is `deps.lock_invalid`,
+`cannot use <lock path>: <cause>`, the cause naming the field or the pin. Beyond the format:
+`format` is `1`; `direct` and `providers` are strictly sorted by the `Display` text of the
+release; every `direct` has a record; two records never share a slug; at most 32 records; `base`
+is `watane:<key>@<location>` with the key of its release's publisher and no `#slug`; `entry` and
+`package` are 64 lowercase hex characters. `write_lock` writes it sorted, as indented JSON with a
+final newline, through a temporary file and a rename.
+
+`prepare(dir, lock, env, offline)` runs these steps, and a failure of one stops the rest:
+
+1. The platform pin, before any helper call and with a warm cache too: `watane.version` against
+   `CARGO_PKG_VERSION`, then `host_wit_sha256` against the SHA-256 of the host WIT selected for the project's world. Either
+   is `env.deps_platform` (2.2) with the setup block below for the required version, ending in
+   the command that was run.
+2. Offline only: a locked package absent from `<cache>/release-inputs/dist/packages/<package id>` is
+   `mod.release_provider_missing` for the first such record, without a helper call.
+3. For each record in order, one helper call with `--cache <cache>/release-inputs`, the record's
+   `--reference`, `--link <base>`, `--entry`, `--package`, and `--offline` when `offline`. An
+   unpacked folder never satisfies a pin: the helper is always called. Exit 0 gives the JSON of dist
+   5.7.1; exit 4 is `env.deps_cache_locked`; exit 3 is `deps.verification_refused` with the helper's
+   stderr as the cause (the helper does not tell an unreachable site from an invalid input, so
+   `deps.unavailable` stays unused until dist separates them); any other exit is `internal`. Dev
+   rechecks the result: `reference`, `entry` and `package` are the pin's, and the bytes of the
+   returned `path` read as a package whose id is the locked `package`; else
+   `deps.verification_refused`. The package is stored by `build_on::store` (legacy
+   10.1 folders, never read back for a pin) and, with the stage lock held, unpacked into
+   `<cache>/stages/<h16>.providers/<id>/`; that folder is removed and recreated from the verified
+   bytes on every preparation, so an edited or planted file there never reaches a stage. Its mod
+   must have the record's slug and version.
+4. The closure is checked against the verified packages: for each provider and each provider its
+   `deps.json` names, the `<ReleaseRef>` its `wit/deps/<slug>/` declares must be a record, and that
+   record's `wit/*.wit` must equal the snapshot; a record not reachable from `direct` is refused.
+   Each refusal is `deps.lock_invalid` naming the pin.
+
+`stage(dir, lock, prepared, env)` makes `<cache>/stages/<h16>/` (3), under its lock, new on every
+run: a copy of the maker's mod (every file but `.git`, `logic/target`, `watane.lock` and
+`.watane-dev.json`; a symbolic link is `mod.symlink`) except the generated slots, which are
+never taken from the project: `deps.json`, `wit/deps/watane-host` and `wit/deps/<slug>` for each locked slug. A
+stage writes nothing in the project; it refuses (`deps.lock_invalid` naming the entry) a generated
+folder that holds a subfolder not on the way to a generated file, a link or a non-regular file. A
+`wit/deps/<E>` that equals a generated slot name ignoring ASCII case but not exactly (`Reading-List`
+for `reading-list`) is `deps.lock_invalid` naming it, in `deps sync` and in a stage, since a
+case-insensitive file system would merge the two. `deps sync` also refuses a maker folder of
+`wit/deps` whose WIT does not parse as one package; it never removes one. Every other
+project-owned `wit/deps/*` is copied. The lock file `<cache>/stages/<h16>.lock` is created when
+absent, never truncated, and a link at that path is `internal` naming it: it is never followed. Dev then writes the stage's `.watane-dev.json` (`release_providers` for
+every locked provider, each with `folder` set to its unpacked `<h16>.providers/<id>/`, so `deps::local_order` and the preview find the verified folders) and calls
+`watane_pkg::materialize_inputs(stage, direct, closure, HOST_WIT)`. A refusal of pkg is reported as
+`mod.invalid` with its file. Last, when the stage reads as a mod, the `mods:*` interfaces its world
+calls, collects or subscribes to must be exactly `direct` by slug and version, else
+`deps.lock_invalid`.
+
+Limit: during a run, the per-stage provider folders are protected only by the stage lock against
+cooperating dev processes. A program of the same user that ignores the lock can change them while a
+build or preview reads them; spec/TECHNICAL.md section 6 does not protect against another program
+of the same user.
+
+`check`, `test`, `serve`, `install` and `publish` of a project with a `mod.toml` and a
+`watane.lock` run `prepare` with `offline: true`, then the existing command on the stage. The
+outcome then names the maker's folder: `dir` is the canonical mod folder, a relative `file` is
+joined to it and a stage path in a message, fix or `next` is replaced by it. `serve --stop` and
+the preview key use the stage path, which is the same for every run. A project with no
+`watane.lock` never calls the helper and never creates `<cache>/release-inputs/`.
+`publish --push` of a managed project is `usage.args` (it needs the maker's git folder; not built
+yet). `install` and `publish` pack the stage and keep the consent and home checks of 9.6 and 9.7.
+
+`deps sync [--offline]` runs `prepare` with the given `offline` (no `--offline` argument to the
+helper otherwise), makes the stage, and writes the project view: `deps.json` and each file of
+`wit/deps/watane-host/` and `wit/deps/<slug>/` (`<slug>` each locked slug), and records each in
+`.watane-dev.json` as `generated_view` (a sorted map of relative path to the lowercase SHA-256 hex
+of the bytes written). Dev removes or replaces in the project only what it can prove it wrote,
+never by guessing from content: before any write, for every path of the new view and every path of
+the old record, a file present is replaced or removed only when its bytes hash to the recorded
+digest or equal the bytes about to be written. Any other entry (an unrecorded or changed file, a
+subfolder, a link, a non-regular file) inside a folder the view writes is `deps.lock_invalid`
+naming `wit/deps/<E> holds <entry>`, nothing is removed, and the fix says to move it (a maker
+migrating from tracked copies removes them first). With no record (a first sync, or the record
+cleared) the same rule applies, so existing files must equal the bytes to be written. A folder is
+removed only when it is empty after the recorded files are removed. A file in no generated folder
+is never touched, including a `wit/deps/<E>` declaring `mods:<E>` that is not locked. `deps.json`
+is dev's whole file: it is replaced without comparison (in a managed project it is dev's own
+generated file; a tracked copy from before the migration is in git). A recorded path is used only when every `/`-separated part matches `[a-z0-9._-]+` and is not `.` or `..`
+(so `\`, `:`, absolute or drive paths, uppercase and non-ASCII are dropped on every OS); any other names
+nothing dev wrote and is ignored. In `deps sync` and every stage, an entry on the way to a generated path
+is refused with `deps.lock_invalid` naming it when a case-insensitive or Unicode-folding file system could
+merge it with a generated name: under `wit/` and `wit/deps/` any non-ASCII name, and a name equal to
+`deps` (under `wit/`) or to `watane-host` or a locked slug (under `wit/deps/`) only ignoring ASCII case;
+at the top, a `wit`, `deps.json` or `.gitignore` spelled with other case. `wit` and `wit/deps` must be
+spelled exactly in lowercase. An existing `deps.json` is replaced only when its bytes hash to its record in
+`.watane-dev.json` or equal the bytes to be written; any other `deps.json` (a maker's, or one edited since) is
+refused with `deps.lock_invalid` before any write. `deps.json`,
+`.watane-dev.json` and `.gitignore` are written by a temp file of the process's own name, created
+new (an existing file is never removed for it), and a rename, never through an existing link or
+hard link. A `.gitignore` dev cannot read is refused before any write, never replaced. It adds `/deps.json`, `/.watane-dev.json`, `/wit/deps/watane-host/` and `/wit/deps/<slug>/` for each written
+slot to `.gitignore` when a line is absent. Its result is 2.4's, with `changes: null` and
+`channels[].freshness` from the helper's `freshness` (`current` is `current`, `cached` is
+`unavailable`, `offline` is `offline`) and `head` from its `head`. A project with no `watane.lock`
+is `usage.args`.
+
+The running dev version must equal `watane.version`. Hash the exact host
+WIT bytes that dev will stage against `host_wit_sha256`, including when
+using a restored cache or generated view. The distribution still uses
+install 5 checks. Dev needs no copy of its archive. A release-managed checkout keeps
+its own WIT, any project-owned non-mod WIT, and the lock in source
+control. Dev produces stage-local
+`wit/deps/` and `deps.json` for pkg, bindgen and the preview. Outside the
+staging area, generated views for repository tests are ignored. Legacy
+local `add` and the existing app-dependent forms of `add --release` and
+`new --from` continue to work on their existing inputs.
+
+`deps update <ReleaseRef> [--channel <link>] [--offline]` (not built yet, as `deps init`) and
+`deps update --watane <version> [--offline]` (S427-3, built) verify the candidate inputs
+before committing changes. With `--offline`, provider reads use only the
+verified cache. Provider updates report old and new pins, changed WIT
+paths and declarations, grant changes and changes to the transitive closure.
+
+Run the Watane update with the chosen version of `watane-dev`. It hashes
+the WIT that binary stages and reports the old and new version and digest.
+A `--watane` version other than the running one is `env.deps_platform` with the setup block
+for that version ending in `deps update --watane <version> [--offline] [--json] --dir <canonical mod folder>` (as given), and
+no write. The setup block of `deps sync` ends with that command as given (`--offline`, `--json`,
+`--dir <canonical mod folder>`). `--offline` is accepted: the platform pin never reads the network.
+Dev keeps each host WIT it stages (every `prepare` and every update) at
+`<cache>/host-wit/<sha256>.wit`, through a temporary file and a rename.
+Recheck that file against the old digest before showing a declaration diff.
+When old WIT is absent or invalid, report its digest and show the new
+host declarations. This still updates the pin on a fresh machine. At the
+same version a different WIT digest is a refusal, with no pin rewrite.
+Update the lock and affected WIT imports as a single recoverable operation.
+Report any unresolved import or graph conflict before writing, leaving the
+old project inputs usable.
+
+##### Platform setup and retry
+
+Use the existing pinned installer on an Apple silicon (aarch64) Mac, or the Linux CLI
+archive of install 4.1 and 5 on a fresh CI runner. For an upgrade, choose
+`WATANE_VERSION` and run the matching block from the mod folder. The
+final command is the one lock update. For an `env.deps_platform` fix, dev
+prints the matching block with the required version assigned instead of
+reading `WATANE_VERSION`, and substitutes the original command and
+arguments at the end, using the installed binary and canonical mod path
+(quoted for the shell as `next` quotes it, without Windows' verbatim
+`\\?\` prefix). The Mac block is for macOS aarch64, the Linux block for x86_64
+Linux. A release ships no archive for any other platform (install 4), so
+there the fix prints no block: `No watane <version> release archive exists
+for <os> <arch>: a release ships macOS (aarch64) and Linux (x86_64)
+archives only. Build watane-dev <version> from its tagged source for this
+machine, then run:`, a newline, and `"watane-dev" <original command and
+arguments>`.
+
+Desktop Mac (aarch64):
+
+```sh
+v=${WATANE_VERSION:?set WATANE_VERSION to the version without v}
+curl -fsSL "https://github.com/civic-tech-pioneer/watane/releases/download/v$v/install.sh" |
+  sh -s -- --release "$v" --no-toolchain &&
+  "$HOME/.local/bin/watane-dev" deps update --watane "$v"
+```
+
+Fresh Linux CI:
+
+```sh
+v=${WATANE_VERSION:?set WATANE_VERSION to the version without v}
+archive="watane-$v-x86_64-unknown-linux-gnu.tar.gz"
+base="https://github.com/civic-tech-pioneer/watane/releases/download/v$v"
+stage=$(mktemp -d) && (
+  cd "$stage" &&
+  curl -fsSLO "$base/SHA256SUMS" &&
+  curl -fsSLO "$base/$archive" &&
+  awk -v file="$archive" '$2 == file { print; n++ } END { if (n != 1) exit 1 }' \
+    SHA256SUMS > archive.sha256 &&
+  sha256sum --strict --check archive.sha256 &&
+  tar -xzf "$archive"
+) && "$stage/watane-$v-x86_64-unknown-linux-gnu/bin/watane-dev" deps update --watane "$v"
+```
+
+Use a trusted exact version under install 3.2 and its release checks.
+Fresh CI can discard the staging archive once extracted. A normal CI
+build of an unchanged lock uses the version in the lock and runs
+`deps sync`, then `test`, in place of `deps update --watane`.
 
 ### 10.4 Step 6: share on GitHub (W29, W30; designed in S40)
 
@@ -2145,6 +2639,40 @@ Warnings (they never change `ok`):
 |---|---|---|
 | `publish.fork_unavailable` | `could not fork <upstream, or "no upstream repository"> as <owner>/<slug> (<gh's last stderr line, or "the account already has a fork of it">); https://github.com/<owner>/<slug> was created without GitHub's fork link` | — (the release and the push are complete; the signed `[origin]` still names the origin) |
 
+#### 10.4.3 Unattended release and resume (S425)
+
+Realises: F-PUB-10, DEV-F-55.
+
+`release --dir <mod> [--resume <request-id>]` dispatches the enrolled
+channel's protected controller workflow using the caller's `gh`
+authorization. A new request identifies the configured source repo, exact
+commit and mod path, and the version from `wit/world.wit`. A resumed
+request names the existing immutable release intent. Dev holds no key.
+The source checkout's `watane.release.toml` names `controller_repo`,
+`workflow` and `ref_name`; the protected controller validates them again.
+The controller's keyless preparation job uses the internal
+`release --dir <mod> --package-output <file>` form to run the test pipeline
+and write a package with `create_new`; `--no-source` is available for a
+multi-mod source repository. This form does not dispatch or read an identity.
+Report the request id and run URL promptly, then report completed stages
+and the exact release and link when available. A dispatch denial names
+the caller or repo configuration to correct. `publish` continues to use
+the app, including for participants who use their own static host.
+
+The controller accepts enrolled repo and mod paths from protected source
+branches after the required check runs from the configured named apps on
+that exact commit. A read-only preparation job tests and packs the
+selected revision. It passes an immutable package artifact to the signer.
+The signer uses dist 5.2.1 to recheck the package, its canonical release
+body, source provenance, exact provider availability and live foreign
+provider listings before signing.
+The deployment job pushes the signed files to the configured GitHub
+Pages destination, verifies them online via dist 5.7.1 and coordinates
+source tags under W29. A missing provider or listing, changed content for
+an existing version, withdrawn release or conflicting tag or site stops
+with the cause. Resume from the authoritative release record without
+changing the entry or signing it again after commit. [S425 workflow](../spec/design/S425.md#unattended-publishing)
+
 ## 11. Security properties
 
 | Property | How it is enforced |
@@ -2152,6 +2680,7 @@ Warnings (they never change `ok`):
 | No code of the mod runs natively | No build script, procedural macro, cargo config or toolchain file in the mod (5.2, 5.3); the copy holds only sources (6.3); unit tests run in Wasmtime (7); contract tests run in the host sandbox (8). |
 | Allowlisted crates are fixed | The lock is compiled in; the vendor folder is verified against it before each build (6.2); cargo resolves only from it (6.4). Their build scripts and procedural macros run natively: they are reviewed when the allowlist changes. |
 | The build is offline | `--offline`; the only source is a local folder; no proxy and no network setting reach cargo (`env_clear`). |
+| Release preparation delegates public reads | The verified distribution supplies the keyless dist helper. Build processes read verified inputs offline. Dev dispatches release requests without access to the release signing environment (10.3.1, 10.4.3). |
 | No secret enters the output | `env_clear` (DEV-F-15); the dep-info check refuses any file read outside the mod, the allowlist, the sysroot and the target folder (6.4 step 6, 7.1). |
 | No path of the device in the output | The remaps of 6.5. |
 | Unit tests are sandboxed | No folder, environment or network; fixed args; time, memory and output limits (7.1). |
@@ -2441,10 +2970,20 @@ headers (app 8.3); `/api/publish` adds `providers` (app 8.1).
 
 **host** (step 11; host 19.9, 12.2):
 - `watane --preview <dir> ... --fake-claude <path>`, which calls `Host::set_fake_claude(&self, program: &Path)` (a preview only): `serve` passes the `fake-claude` it linked (9.3, 18.4). Tests in a participant home give the path through their fake `AccountSource::claude_binary()` (host 19.4).
-- The Cargo feature `test-net` of `watane-host`, with `Host::set_test_net(&self, TestNet)` and `pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }`: a host test spawns `scripted-responses`, reads its addresses and `ca_pem` from its first line (18.3) and passes `routes` for `api.openai.com` and the judge host with that root. It is never in a release.
+- The debug-only host hook `Host::set_test_net(&self, TestNet)` and `pub struct TestNet { pub routes: Vec<(String, SocketAddr)>, pub root_pem: String }`: a host test spawns `scripted-responses`, reads its addresses and `ca_pem` from its first line (18.3) and passes `routes` for `api.openai.com` and the judge host with that root. Both `watane_dev_profile` and `debug_assertions` must be set; the hook is absent in release.
 - A preview refuses the two Claude Code grants and participant accounts
   (W5; F-MAKE-4). It offers fake Claude Code and, in development builds,
   scripted OpenAI (18.4; host 19.9).
+
+**host** (0.2.0; host 6.6 and 2.6): `ASYNC_HOST_WIT` holds `watane:host@0.2.0`; the
+Harness runs an async export to its return, reads each future and stream of
+the result to its end into the forms of 8.1, and fakes finite byte-list
+futures and byte or byte-list streams. The `wasi:http/client` fake waits for A4.
+**pkg** (0.2.0; pkg 4.7): `Mod::read` accepts `watane:host@0.2.0`,
+and refuses a payload type that `spec/TECHNICAL.md` 4 does not allow in a linked interface or a
+page-callable function as `invalid_mod`. dev only reports it.
+
+The 0.2.0 host and guest path is built in A3 to A5.
 
 **install** (step 11): the distribution of `watane-dev` must pack `fake-claude` and `scripted-responses` beside `watane-dev` (9.1 finds `fake-claude` there), built with `--features fake-claude` (1.1). This is a need of `install/`, which dev does not edit: question 14.
 
@@ -2488,6 +3027,8 @@ stop before compilation need no warmed cache. No product code changes.
 | unit | existing `ac1_parse_*`, `ac2_parse_*`; `ac3_panic_classification_counts_location_and_fix`, `ac3_wasm_exit_trap_and_limit_classifications`, `ac3_unit_host_imports_are_unknown_import_traps` | unit: literal libtest output; tiny literal WASI commands prove unsuccessful exit, interrupt, memory limit and trap classifications without Cargo |
 | contract | existing parse/run_steps tests, `ac3_single_event_equality_and_failure_payloads` | unit: literal returns, failures, events, short/full names, order, numeric equality, delivery and fakes |
 | preview | `followed_read_fixture` (`tests/it/scripted_preview.rs`): explicit-follow fixture and in-memory base64 files only; missing file is 404 empty; invalid/duplicate rows refused; no participant graph or socket | literal fixture bytes, no-socket assertion and errors |
+| preview | `env_fixture_refuses_invalid_input_before_serve`: missing, malformed, invalid-name and duplicate-name fixture errors precede serving | unit: literal JSON and error code |
+| preview | `scripted_preview::env_preview_fixture`, `scripted_preview::scope_preview_approved_only`: fixture bytes reach only the preview host; path and content control reuse; a provider sees the approved caller scope, then none when absent | slow integration: real preview host and two committed Wasm mods |
 | preview | `followed_keys_fixture_refuses_invalid_input_before_serve`: missing and duplicate fixture keys fail before serving; preview reuse compares path and bytes | unit: literal JSON and error code |
 | preview | `ac4_mcp_from_literal_ready`, `ac6_serve_posts_all_folders_once_in_provider_order_dev_f_25`, `ac7_previous_warning_requires_answering_preview_and_names_page` | unit: literal Ready/JSON, loopback server; no real host |
 | cli | existing provider-failure and next-page tests; `ac4_install_next_uses_last_available_page`, `ac7_install_help_and_default_wait`, `ac8_template_explains_home_install` | unit: absolute next/fixes, first failing provider, consumer page, install follow-up/help/guide |
@@ -2498,6 +3039,10 @@ stop before compilation need no warmed cache. No product code changes.
 | share (step 6) | `tests/it/share.rs` asserts whole command lists on the scripted runner (15.4); here: the command lists of 10.4.1 steps 5 and 6 for a new and an existing `.git`; the `push_failed` fix from the failed index (quoting as 2.4); URL equality (trailing `/`, `.git`); `raw` from stored origin URLs (`https://github.com/o/r`, `.../r.git`, `git@github.com:o/r`, another host); the gh stderr classes (404, 401, `gh auth login`, other); stage 11: first differing path of two packages (missing, extra, different, byte order), GitHub upstream parsing, and the watane branch list ending in repo edit | unit: literal argument vectors and texts; packages built by `watane_pkg::pack` from literal folders, no git run |
 
 ### 15.2 Scenario proofs (`tests/` unless qualified)
+
+S427 proofs (`pins::` in `src/pins.rs` and `tests/it/pins.rs`, 10.3.1): `pins::tests::ac1_the_lock_format_is_accepted_and_each_violation_names_its_cause`; `ac2_platform_pin_is_checked_before_any_helper_call`; `ac3_cold_cache_names_the_first_missing_provider`; `ac4_warm_cache_syncs_checks_and_tests_with_no_request` (the real `watane-fetch`, offline, against a cache filled with `watane_dist`'s `fetch_exact`); `ac5_a_newer_upstream_release_never_changes_the_staged_bytes`; `ac6_a_lock_that_disagrees_with_its_closure_is_refused_by_pin`; `ac7_helper_results_map_to_codes_and_the_helper_is_always_called` and `ac7_package_bytes_are_rechecked_against_the_locked_id` (fake helper scripts); `ac8_sync_writes_the_generated_view_and_a_stage_never_takes_it_from_the_project`; `ac9_problems_name_the_makers_files` and `ac9_install_and_publish_send_the_stage_and_keep_the_apps_consent` (`fake-watane`); `pins::tests::write_lock_is_sorted_indented_json_that_reads_back`; `ac10_a_project_without_a_lock_never_calls_the_helper`; `publish_push_is_refused_for_a_managed_project`; `serve_stop_of_a_managed_project_stops_the_preview_of_its_stage`; `fix5_ac3a_...` to `fix5_ac3d_...` (the recorded view, a kept unlocked folder, case-only slot names, a hard-linked `deps.json`), `fix5_a_record_path_outside_wit_deps_is_never_removed`, `fix5_sync_never_removes_a_maker_file_named_like_its_temp_file`, `fix5_sync_never_replaces_a_gitignore_it_cannot_read`; `regress_s427_sync_never_replaces_a_deps_json_it_did_not_write`, `regress_s427_a_lock_version_with_shell_text_never_reaches_a_fix`; `fix6_ac1_...` (unit, plain record keys), `fix6_ac2_...` (non-ASCII and case variants under `wit/`).
+
+S427-3 proofs (`deps update --watane`): `update_ac1_moves_the_platform_pin_and_nothing_else`, `update_ac2_another_version_is_a_setup_block_and_no_write` and `pins::tests::update_ac2_the_setup_block_retry_keeps_a_hostile_folder_one_argument`, `pins::tests::update_ac3_declarations_cover_every_interface_of_the_host_wit`, `update_ac3_a_verified_old_host_wit_gives_a_declaration_diff`, `update_ac4_a_fresh_machine_still_updates_and_lists_the_new_declarations`, `update_ac5_same_version_other_digest_is_refused_and_same_digest_is_a_no_op`, `pins::tests::update_ac6_a_failed_write_leaves_the_old_lock`, `update_ac7_sync_offline_and_test_pass_after_the_update`, `update_ac2_next_syncs_the_providers_before_the_test`, `regress_s427_platform_retry_of_deps_sync_keeps_offline_and_json`.
 
 S39 cleanup proofs: `publish::ac1_default_home_and_publish_retry_paths_are_canonical`
 sets HOME through a symlink and clears WATANE_HOME, checking install, publish
@@ -2816,6 +3361,29 @@ lines and bytes written in the test.
 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix) | the startup line's exact key set, both TLS origins and logs, a supplied script, one unknown-field refusal (exit 1, empty stdout, the stderr text; the nesting is `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`), and termination | child process |
 | `scripted_host::ac1_case_3_a_scripted_turn_streams_into_the_mod_with_the_accounts_token`, `scripted_host::ac2_case_19_*`, `scripted_host::ac3_*` | the first consent notice and later streams under a saved consent, account binding and stream outcomes | real host and scripted Responses origin |
 
+**0.2.0 fakes for futures and streams** (A4 removes the fakes of the host-stream
+hub and of `https-stream`; A5 builds the new fakes in the host Harness, host 2.6,
+and surfaces them in the contract file, 8.1). They replace the fakes
+of the host-stream hub and of `https-stream` that the rows above and 18.3
+test through `scripted_host::*`:
+- a fake function may return a future or a stream, written
+  `{"future": ...}` or `{"stream": [...]}`; both are finite, so a test never
+  waits for an item that nothing will send;
+- a `wasi:http` body arrives in parts, and `"read-error":true` makes the
+  read after the last part fail (D-AF4: the Harness fake of `wasi:http/client`);
+- no host-stream fake remains: `stream-sink`, `stream-producer` and the
+  `streams` fake of the hub have nothing left to feed.
+
+A5 proves the generic forms: a unit test of 8.2 (a step with an `async func`, a
+`{"future": ...}` and a `{"stream": [...]}` of three items passes; a changed
+item fails it). S449 proves the HTTP fake with a contract test of a mod whose
+`wasi:http/client` fake has body `["ab", "cd"]` and `"read-error":true`:
+the exact bytes, then the fake's error.
+
+> A5 built generic future and stream fakes. S449 adds the `wasi:http` fake and
+> its contract test. The `scripted_host::*` tests keep 0.1.0 compatibility
+> coverage.
+
 Other tests that need the host or app are in their own suites (host 19,
 app 19) and in agentic-harness TECHNICAL 17 B, D and E.
 
@@ -2845,7 +3413,7 @@ app 19) and in agentic-harness TECHNICAL 17 B, D and E.
 | 12 (step 9) | collect fakes and answers in contract tests (8.1); template `AGENTS.md` lines: an own-interface function with a `list` result is a collect, and how to fake it and answer one | host stage 10: collect fakes in `Harness` | none; the stage waits for host | S-52 passes; dev's part of J9 |
 | 13 (step 10) | the `watane:host/manage` fake key and the `manages` step field (8.1), with `manages` in the step failure report as `emits` is; the template `AGENTS.md` lines of section 9 for a manager; `check` copies the new `HOST_WIT` (4.1, 5.1) | host stage 11: manage fakes and `Outcome.manages` in `Harness` | none; the stage waits for host | S-53 passes; dev's part of J10 |
 | 14 (step 11, stage B) | the feature `fake-claude` and its manifest (1.1); `src/bin/fake-claude.rs` (18.2); the preview part of 18.4: `serve` steps of 9.3, the warning and the `doctor` field of 2.2 and 9.1 | host A2: `claude-code` start, the control protocol (host 19.3), `--fake-claude` (host 19.9); pkg stage 12 (grants) | none; the stage waits for host | DEV-S-54 to DEV-S-57 and DEV-S-64 pass; agentic-harness stage B uses it |
-| 15 (step 11, stage D, built in S111) | `src/scripted.rs` (18.3): the Responses routes, usage limits, errors, tool calls, models; the test authority; the program `scripted-responses` | host A4: `https-stream`, the account `openai` (host 19.4), `test-net` (host 19.9) | real host with `test-net` for `scripted_host`; HTTP clients exercise the fake directly | DEV-S-58 to DEV-S-61 and DEV-S-65; agentic-harness stage D uses it |
+| 15 (step 11, stage D, built in S111) | `src/scripted.rs` (18.3): the Responses routes, usage limits, errors, tool calls, models; the test authority; the program `scripted-responses` | host A4: `https-stream`, the account `openai` (host 19.4), debug-only test routing (host 19.9) | real debug host with `set_test_net` for `scripted_host`; HTTP clients exercise the fake directly | DEV-S-58 to DEV-S-61 and DEV-S-65; agentic-harness stage D uses it |
 | 16 (step 11, stage E) | the judge origin of `scripted.rs` and of the program (18.3) | host A5: the account `judge` (host 19.4); stage 15 | none; the stage waits for host | DEV-S-62 and DEV-S-63 pass; agentic-harness stage E uses it |
 
 ## 17. Questions for spec/
@@ -2913,11 +3481,11 @@ Each has a proposed answer, which this specification uses.
     `serve` starts the S111 `scripted-responses` program through the host's
     separate preview setting (host 19.9). Release hosts and the app's real
     home have no access to the setting. Tests can still spawn the standalone
-    program and use `test-net`. Subsystems do not link `watane-dev`.
+    program and use the debug-only test routing hook. Subsystems do not link `watane-dev`.
 16. **How the host trusts the fake** (step 11): `https-stream` connects to
     `api.openai.com` and to the judge's origin over TLS, and a preview must
     run `fake-claude` in place of `claude`. Decided in host 19.9: the host's
-    feature `test-net` (`Host::set_test_net`, never in a release) maps the
+    debug-only `Host::set_test_net` hook (never in a release) maps the
     two names to the addresses of `scripted-responses` and trusts its
     `ca_pem`; `Host::set_fake_claude` (`--fake-claude`) names the preview's
     program. dev holds no seam in the host's production path (14).
@@ -2944,6 +3512,15 @@ real `claude`, the real OpenAI endpoint and a real judge. The fakes follow
 the rules of host 19, which owns the real behaviour (agentic-harness
 TECHNICAL 4.4, 4.5, 5, 12, 15, 16); this section says only what each fake
 speaks and records.
+
+> 0.2.0: built in A4. Both programs stay; what they feed changes. The
+> stream hub (`stream-sink`, `stream-producer`) and `https-stream` are
+> 0.1.0 only after A4 (S434 1.1); a 0.2.0 mod reaches `scripted-responses`
+> through `accounts.send` or `wasi:http@0.3` and reads the answer as a body
+> in parts. `scripted-responses` already sends each event as its own write
+> (18.3), so the fake needs no change. The Harness fakes (15.5, 8.1) cover
+> futures, streams, a body in parts and a failed read. References to
+> `https-stream` below describe 0.1.0 compatibility.
 
 ### 18.1 Build
 
@@ -3191,7 +3768,7 @@ judge_addr)], root_pem: ca_pem })`, `expect_token` set to the fake's token, and 
 `https` installed. A mod's `https-stream.start` of `POST https://api.openai.com/v1/responses` with
 `account: "openai"` then reaches the fake with `Authorization: Bearer <token>`; every refused
 request leaves `requests()` and `judge().count()` at 0. The crate's `[dev-dependencies]` enable
-`watane-host`'s `test-net` and `tokio` (`rt`, for the async `Host::install`).
+`watane-host` in a debug profile and `tokio` (`rt`, for the async `Host::install`).
 
 ### 18.4 In a preview (W5, F-MAKE-4)
 
@@ -3233,7 +3810,7 @@ once. The maker tools offer the fake `claude` instead:
   results carry only the origin. If none of the served mods has a granted
   HTTP entry for the judge host, `serve` gives `preview.judge_grant_missing`
   and tells the maker to add the host to `[http].hosts` in the judge client's
-  `mod.toml`, import `watane:host/https-stream` in `wit/world.wit`, and rerun
+  `mod.toml`, import `watane:host/accounts@0.2.0` (or `watane:host/https-stream@0.1.0` for a 0.1.0 mod) in `wit/world.wit`, and rerun
   `serve` with its original options. A script without plays, including one with only
   `judge_key` or an empty `plays` list, leaves the judge account unavailable
   and omits `judge_origin`. Dev passes the same arguments and snapshot in either
@@ -3262,3 +3839,7 @@ once. The maker tools offer the fake `claude` instead:
 
 The fake's replies are scripts, never the output of a model, so a preview
 shows how a mod handles a stream, not what an agent would say.
+
+> The preview host supports both interface versions. A 0.2.0 mod sends
+> account requests through `accounts.send`; an ordinary granted host uses
+> `wasi:http@0.3`. `fake-claude` is started as today.

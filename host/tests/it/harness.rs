@@ -8,6 +8,147 @@ fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
+// HOST-F-82 (part): the Harness reopens the same durable state after a test restart.
+#[test]
+fn s450_host_f_82_harness_restart_keeps_state() {
+    let harness = Harness::open(&fixture("counter"), Fakes::new()).unwrap();
+    assert_eq!(harness.call("api.add", json!({})).unwrap().value, json!(1));
+    let home = harness.home().to_path_buf();
+    let harness = harness.restart().unwrap();
+    assert_eq!(harness.home(), home);
+    assert_eq!(harness.call("api.get", json!({})).unwrap().value, json!(1));
+}
+
+#[test]
+fn s449_harness_wasi_http_returns_chunks_and_failed_read() {
+    let absent = Harness::open(&fixture("accounts-v2"), Fakes::new()).unwrap();
+    assert_eq!(
+        absent
+            .call(
+                "api.direct",
+                json!({
+                    "url":"https://api.openai.com/v1/responses", "method":"GET", "body":""
+                })
+            )
+            .unwrap()
+            .value,
+        json!("ErrorCode::HttpRequestDenied")
+    );
+    let fakes = serde_json::from_value(json!({"wasi:http/client": {"send": {
+        "status": 200, "body": ["ab", "cd"]
+    }}}))
+    .unwrap();
+    let harness = Harness::open(&fixture("accounts-v2"), fakes).unwrap();
+    assert_eq!(
+        harness
+            .call(
+                "api.direct",
+                json!({
+                    "url":"https://api.openai.com/v1/responses", "method":"GET", "body":""
+                })
+            )
+            .unwrap()
+            .value,
+        json!(r#"{"status":200,"body":"abcd"}"#)
+    );
+
+    let fakes = serde_json::from_value(json!({"wasi:http/client": {"send": {
+        "status": 200, "body": ["ab", "cd"], "read-error": true
+    }}}))
+    .unwrap();
+    let harness = Harness::open(&fixture("accounts-v2"), fakes).unwrap();
+    let error = harness
+        .call(
+            "api.direct",
+            json!({
+                "url":"https://api.openai.com/v1/responses", "method":"GET", "body":""
+            }),
+        )
+        .unwrap_err();
+    assert!(
+        matches!(error.code, watane_host::CallCode::Trap),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn s446_harness_reads_async_stream_to_its_end() {
+    let harness = Harness::open(&fixture("async-provider"), Fakes::new()).unwrap();
+    assert_eq!(
+        harness.call("api.bytes-two", json!({})).unwrap().value,
+        json!({"stream": ["first", "second"]})
+    );
+    assert_eq!(
+        harness
+            .call("api.cancelled-count", json!({}))
+            .unwrap()
+            .value,
+        json!(0)
+    );
+}
+
+#[test]
+#[ignore = "slow: S457 finite async import fixture and host lifecycle"]
+fn s446_harness_uses_finite_async_import_fakes() {
+    let fakes = serde_json::from_value(json!({
+        "mods:async-provider/api": {
+            "bytes-two": {"stream": ["data: a\n\n", {"hex": "ff00"}]},
+            "future-hold": {"future": [1, 2, 3]}
+        }
+    }))
+    .unwrap();
+    let harness = Harness::open(&fixture("async-page"), fakes).unwrap();
+    assert_eq!(
+        harness.call("api.read", json!({})).unwrap().value,
+        json!({"stream": ["data: a\n\n", {"hex": "ff00"}]})
+    );
+    assert_eq!(
+        harness.call("api.future-hold", json!({})).unwrap().value,
+        json!({"future": [1, 2, 3]})
+    );
+    let missing = Harness::open(&fixture("async-page"), Fakes::new()).unwrap();
+    let error = missing.call("api.read", json!({})).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("no fake for mods:async-provider/api.bytes-two"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn regress_s446_f1_6_fake_byte_stream() {
+    let fakes = serde_json::from_value(json!({
+        "mods:async-provider/api": {"words": {"stream": ["part"]}}
+    }))
+    .unwrap();
+    let harness = Harness::open(&fixture("async-page"), fakes).unwrap();
+    assert_eq!(
+        harness.call("api.read-words", json!({})).unwrap().value,
+        json!({"stream": ["part"]})
+    );
+    assert_eq!(
+        harness.call("api.count-words", json!({})).unwrap().value,
+        json!(4)
+    );
+}
+
+#[test]
+fn regress_s446_p2_4_empty_fake_chunk_is_refused() {
+    let fakes = serde_json::from_value(json!({
+        "mods:async-provider/api": {"words": {"stream": [""]}}
+    }))
+    .unwrap();
+    let harness = Harness::open(&fixture("async-page"), fakes).unwrap();
+    let error = harness.call("api.count-words", json!({})).unwrap_err();
+    assert!(
+        error
+            .message
+            .contains("fake stream chunk must not be empty"),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn ac1_counter_returns_values_and_exact_events_for_each_call() {
     let harness = Harness::open(&fixture("counter"), Fakes::new()).unwrap();
@@ -258,5 +399,20 @@ fn ac10_s11_delivery_records_its_outbox_and_commits_state() {
     assert_eq!(
         harness.call("api.count", json!(null)).unwrap().value,
         json!(1)
+    );
+}
+#[test]
+fn regress_s449_account_send_plain_http_is_destination_not_trap() {
+    let harness = Harness::open(&fixture("accounts-v2"), Fakes::new()).unwrap();
+    let result = harness.call(
+        "api.send",
+        json!({"account":"openai","url":"http://api.openai.com/v1/responses",
+            "method":"POST","body":""}),
+    );
+    assert_eq!(
+        result
+            .map(|outcome| outcome.value)
+            .map_err(|error| format!("{error:?}")),
+        Ok(json!("Error::Destination"))
     );
 }

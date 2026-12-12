@@ -169,7 +169,8 @@ impl App {
     }
 
     fn spawn(home: &Path, env: &[(&str, &str)], screen: &str, port: u16) -> App {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_watane-app"));
+        let mut command =
+            Command::new(std::env::var("CARGO_BIN_EXE_watane-app").expect("Cargo app binary"));
         command
             .args([
                 "--home",
@@ -255,9 +256,9 @@ impl App {
         }
     }
     fn call(&self, v: Value) -> Value {
-        self.send(v)
-            .wait(TIMEOUT + Duration::from_secs(5))
-            .expect("driver response timed out")
+        let ask = self.send(v);
+        ask.wait(TIMEOUT + Duration::from_secs(5))
+            .unwrap_or_else(|| panic!("driver response timed out: {}", ask.request))
     }
     /// The raw eval result: "" when WebKit failed the eval (for example between documents).
     pub fn eval_raw(&self, label: &str, js: &str) -> Value {
@@ -315,6 +316,11 @@ impl App {
             true
         );
     }
+    /// Destroy a window without a close request, as nobody asking to close it.
+    pub fn destroy(&self, label: &str) {
+        self.call(json!({"op":"destroy","label":label}));
+    }
+
     pub fn close(&self, label: &str) {
         self.call(json!({"op":"close","label":label}));
     }

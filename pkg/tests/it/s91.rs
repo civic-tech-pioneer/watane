@@ -69,7 +69,7 @@ fn regress_s91_add_provider_wit_file_swapped_for_directory() {
     let mut bad = None;
     while bad.is_none() && start.elapsed() < Duration::from_secs(5) {
         match add_provider(c.path(), &provider, None) {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(ModError::Invalid(v)) => {
                 if let Some(v) = v.into_iter().find(|v| v.rule != Rule::Path) {
                     bad = Some(format!("{:?} {} {}", v.rule, v.file, v.message));

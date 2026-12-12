@@ -27,8 +27,9 @@ verified package to the caller.
 
 - **Never a server.** `dist` never listens on a socket and never uploads.
   The maker copies the folder to a host with their own tools.
-- **Never a signer without consent.** `dist` signs nothing that the app did
-  not confirm, statement by statement (F-AGENT-4, W13).
+- **Never a signer without authority.** Each signature requires app
+  confirmation except an authorized unattended `release` entry signed
+  with the participant's own identity on their own channel (F-AGENT-4, W13).
 - **Never a runtime or installer.** `dist` does not unpack, plan, install or
   run a mod (`host` does).
 - **Never a trust authority.** No ranking, no curation, no global index, no

@@ -74,6 +74,32 @@ impl Drop for Mod {
         }
     }
 }
+fn legacy(dir: &std::path::Path) {
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        world,
+        text.replace("state@0.2.0", "state@0.1.0")
+            .replace("add: async func", "add: func")
+            .replace("get: async func", "get: func"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("wit/deps/watane-host/host.wit"),
+        watane_host::HOST_WIT,
+    )
+    .unwrap();
+    let logic = dir.join("logic/src/lib.rs");
+    let text = fs::read_to_string(&logic).unwrap();
+    fs::write(
+        logic,
+        text.replace("async fn add()", "fn add()")
+            .replace("async fn get()", "fn get()")
+            .replace(".expect(\"state get\")", "")
+            .replace(".expect(\"state put\")", ""),
+    )
+    .unwrap();
+}
 fn port(v: &Value) -> u16 {
     v["api"]
         .as_str()
@@ -569,9 +595,11 @@ fn ac3_failed_contract_reports_test_next() {
 #[ignore = "slow: failed serve keeps a provider's uncovered warning"]
 fn regress_s419_failed_serve_keeps_provider_uncovered_warning() {
     let mut m = Mod::new(false);
+    legacy(&m.dir);
     m.cache = support::cache().to_path_buf();
     let provider = m.temp.path().join("provider");
     watane_dev::template::new_mod(&provider, "provider").unwrap();
+    legacy(&provider);
     watane_dev::deps::add_local(&m.dir, &provider).unwrap();
     let world = m.dir.join("wit/world.wit");
     fs::write(
@@ -833,6 +861,7 @@ fn regress_s11_provider_failure_next_reproduces_it_dev_f_25() {
     // DEV-F-25 (part): checks that `serve` tests a local provider and refuses on its failure;
     // not a started preview or its report.
     let mut m = Mod::new(false);
+    legacy(&m.dir);
     m.cache = support::cache().to_path_buf();
     let out = Command::new(env!("CARGO_BIN_EXE_watane-dev"))
         .current_dir(m.temp.path())
@@ -840,24 +869,15 @@ fn regress_s11_provider_failure_next_reproduces_it_dev_f_25() {
         .output()
         .unwrap();
     assert!(out.status.success());
+    legacy(&m.temp.path().join("provider"));
     let (code, v) = m.run(&["add", "../provider", "--json"]);
     assert_eq!(code, 0, "{v}");
-    // Paste the subscription line that `add` reported, as its `next` says.
     let world = m.dir.join("wit/world.wit");
     let text = fs::read_to_string(&world).unwrap().replace(
         "world hello {",
-        &format!(
-            "world hello {{\n  {}",
-            v["result"]["subscriptions"][0].as_str().unwrap()
-        ),
+        "world hello {\n  import mods:provider/api@0.1.0;",
     );
-    fs::write(&world, text).unwrap();
-    let lib = m.dir.join("logic/src/lib.rs");
-    let text = fs::read_to_string(&lib).unwrap().replace(
-        "export!(Mod);",
-        "impl exports::mods::provider::changes::Guest for Mod {\n    fn counted(_count: u32) {}\n}\n\nexport!(Mod);",
-    );
-    fs::write(&lib, text).unwrap();
+    fs::write(world, text).unwrap();
     let (code, v) = m.run(&["test", "--json"]);
     assert_eq!(code, 0, "the consumer alone passes: {v}");
     fs::write(

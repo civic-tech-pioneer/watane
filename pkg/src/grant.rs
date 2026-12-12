@@ -40,6 +40,9 @@ pub enum Grant {
     IdentitySign,
     PickedFolder,
     FollowedRead,
+    Env {
+        prefix: String,
+    },
 }
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
@@ -63,6 +66,9 @@ enum RawGrant {
     IdentitySign,
     PickedFolder,
     FollowedRead,
+    Env {
+        prefix: String,
+    },
 }
 impl TryFrom<RawGrant> for Grant {
     type Error = &'static str;
@@ -76,6 +82,12 @@ impl TryFrom<RawGrant> for Grant {
             RawGrant::IdentitySign => Self::IdentitySign,
             RawGrant::PickedFolder => Self::PickedFolder,
             RawGrant::FollowedRead => Self::FollowedRead,
+            RawGrant::Env { prefix } => {
+                if !crate::env::valid_prefix(&prefix) {
+                    return Err("invalid env prefix");
+                }
+                Self::Env { prefix }
+            }
             RawGrant::Http { host } => Self::Http { host },
             RawGrant::Call {
                 interface,
@@ -100,7 +112,11 @@ impl TryFrom<RawGrant> for Grant {
             interface,
             provider,
         } = &grant
-            && (interface.namespace() != "mods" || interface.package() != provider.slug.as_str())
+            && !((interface.namespace() == "mods" && interface.package() == provider.slug.as_str())
+                || matches!(
+                    (&grant, interface.to_string().as_str()),
+                    (Self::Call { .. }, "watane:workflow/workflow@0.1.0")
+                ))
         {
             return Err("grant interface must be mods:<provider slug>/interface@version");
         }
@@ -118,6 +134,7 @@ impl fmt::Display for Grant {
             Self::IdentitySign => f.write_str("identity-sign"),
             Self::PickedFolder => f.write_str("picked-folder"),
             Self::FollowedRead => f.write_str("followed-read"),
+            Self::Env { prefix } => write!(f, "env {prefix}"),
             Self::Http { host } => write!(f, "http {host}"),
             Self::Call {
                 interface,
@@ -136,7 +153,8 @@ impl Grant {
     pub fn optional_mark(&self) -> String {
         match self {
             Self::Call { interface, .. } => format!(
-                "call mods:{}/{}",
+                "call {}:{}/{}",
+                interface.namespace(),
                 interface.package(),
                 interface.interface()
             ),
@@ -178,6 +196,9 @@ impl Grant {
             _ => self == other,
         }
     }
+}
+pub fn same_consent(old: (&Grant, Option<&str>), new: (&Grant, Option<&str>)) -> bool {
+    old.0.same_authority(new.0) && old.1 == new.1
 }
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Requirement {

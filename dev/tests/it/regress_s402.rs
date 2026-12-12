@@ -32,7 +32,25 @@ fn start(home: &Path) -> Host {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    Host(child)
+    let ready = serde_json::from_str::<Value>(&line).unwrap();
+    assert_eq!(ready["mode"], "home");
+    let host = Host(child);
+    serve_one_status(ready["port"].as_u64().unwrap() as u16);
+    host
+}
+/// Complete the fake host's first status answer before exercising dev (#594-#596).
+fn serve_one_status(port: u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("localhost", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 fn dev(cwd: &Path, args: &[&str], home: &Path) -> (i32, Value) {
     let cache = home.join("build-cache");
@@ -75,10 +93,37 @@ fn bump(dir: &Path, slug: &str) {
     )
     .unwrap();
 }
+fn legacy_template(dir: &Path) {
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        world,
+        text.replace("state@0.2.0", "state@0.1.0")
+            .replace("add: async func", "add: func")
+            .replace("get: async func", "get: func"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("wit/deps/watane-host/host.wit"),
+        watane_host::HOST_WIT,
+    )
+    .unwrap();
+    let logic = dir.join("logic/src/lib.rs");
+    let text = fs::read_to_string(&logic).unwrap();
+    fs::write(
+        logic,
+        text.replace("async fn add()", "fn add()")
+            .replace("async fn get()", "fn get()")
+            .replace(".expect(\"state get\")", "")
+            .replace(".expect(\"state put\")", ""),
+    )
+    .unwrap();
+}
 /// `c` needs local `b`, `b` needs local `a`, all made with `new` and `add` as a maker does.
 fn three(root: &Path, home: &Path) -> [PathBuf; 3] {
     for slug in ["a", "b", "c"] {
         ok(dev(root, &["new", slug, "--json"], home));
+        legacy_template(&root.join(slug));
     }
     let [a, b, c] = ["a", "b", "c"].map(|s| root.join(s).canonicalize().unwrap());
     let path = |d: &PathBuf| d.to_str().unwrap().to_owned();
@@ -107,6 +152,7 @@ fn regress_s419_three_provider_publish_order_and_test_rerun_dev_f_54() {
     let [_a, b, c] = three(root.path(), &home);
     ok(dev(root.path(), &["new", "d", "--json"], &home));
     let d = root.path().join("d").canonicalize().unwrap();
+    legacy_template(&d);
     ok(dev(
         root.path(),
         &[

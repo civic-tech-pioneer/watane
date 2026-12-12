@@ -227,7 +227,7 @@ fn ac2_reinstall_drops_creation_records_for_relinked_folders() {
     symlink(&apps, fx.home.join("Applications")).expect("relink applications");
 
     // Leave the recorded inode in place under a different physical path.
-    for entry in ["watane", "watane-dev", "watane-node"] {
+    for entry in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         fs::remove_file(fx.bin(entry)).expect("empty bin");
     }
     for entry in ["watane", "watane-dev"] {
@@ -493,10 +493,7 @@ fn ac2_int_after_the_answer_prints_no_install_it_later_lines() {
 }
 
 #[test]
-#[cfg_attr(
-    not(target_os = "linux"),
-    ignore = "needs /dev/full, which only Linux has"
-)]
+#[cfg(target_os = "linux")]
 fn fix1_say_to_a_full_disk_ends_the_run_with_exit_1() {
     let fx = Fx::installed();
     let mut c = fx.cmd(&["--status"]);

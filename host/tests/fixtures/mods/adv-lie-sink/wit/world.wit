@@ -1,0 +1,6 @@
+package mods:adv-sink-big@0.1.0;
+interface api {
+  big: async func() -> option<stream<list<u8>>>;
+  bump: async func() -> u32;
+}
+world adv-sink-big { import watane:host/caller@0.2.0; export api; }

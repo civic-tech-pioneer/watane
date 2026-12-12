@@ -11,6 +11,202 @@ use tempfile::TempDir;
 const MAX_PROVIDER_BASES: usize = 4;
 
 impl Dist {
+    /// Read one pinned release through the same verifier as app fetches (TECHNICAL 5.7.1).
+    pub fn fetch_exact(
+        &self,
+        reference: &ReleaseRef,
+        link: &Link,
+        expected_entry: crate::EntryId,
+        expected_package: &PackageId,
+        offline: bool,
+    ) -> Result<crate::ExactFetched, DistError> {
+        self.fetch_exact_mode(
+            reference,
+            link,
+            expected_entry,
+            expected_package,
+            offline,
+            false,
+        )
+    }
+    /// Require the site to serve the verified release, current head, and package (TECHNICAL 5.7.1).
+    pub fn fetch_exact_live(
+        &self,
+        reference: &ReleaseRef,
+        link: &Link,
+        expected_entry: crate::EntryId,
+        expected_package: &PackageId,
+    ) -> Result<crate::ExactFetched, DistError> {
+        self.fetch_exact_mode(
+            reference,
+            link,
+            expected_entry,
+            expected_package,
+            false,
+            true,
+        )
+    }
+    fn fetch_exact_mode(
+        &self,
+        reference: &ReleaseRef,
+        link: &Link,
+        expected_entry: crate::EntryId,
+        expected_package: &PackageId,
+        offline: bool,
+        require_live: bool,
+    ) -> Result<crate::ExactFetched, DistError> {
+        let key = PublicKey::from_bytes(reference.publisher.as_bytes()).map_err(|cause| {
+            DistError::BadKey {
+                key: reference.publisher.clone(),
+                cause,
+            }
+        })?;
+        if link.channel() != key {
+            return Err(DistError::BadLink {
+                cause: "link and release publisher differ",
+            });
+        }
+        if link.slug().is_some_and(|slug| *slug != reference.slug) {
+            return Err(DistError::BadLink {
+                cause: "link and release slug differ",
+            });
+        }
+        let _guard = self.read_mutex.lock().expect("lock poisoned");
+        self.settle(true)?;
+        let mut freshness = crate::ExactFreshness::Offline;
+        if !offline {
+            match self.read_channel_entries(key, link.base(), true) {
+                Ok(crate::RefreshReport {
+                    outcome: Outcome::Current { .. },
+                    ..
+                }) => {
+                    freshness = crate::ExactFreshness::Current;
+                }
+                Ok(crate::RefreshReport {
+                    outcome: Outcome::Behind { .. },
+                    ..
+                }) => {
+                    freshness = crate::ExactFreshness::Cached;
+                }
+                Ok(crate::RefreshReport {
+                    outcome: Outcome::Compromised { seq },
+                    ..
+                }) => {
+                    return Err(DistError::Compromised { channel: key, seq });
+                }
+                Ok(crate::RefreshReport {
+                    outcome: Outcome::Failed { cause },
+                    ..
+                })
+                | Err(cause) => {
+                    // Only transport failure permits a verified offline fallback.
+                    if !require_live
+                        && matches!(
+                            cause,
+                            DistError::Network { .. }
+                                | DistError::Timeout { .. }
+                                | DistError::NotFound { .. }
+                                | DistError::Http {
+                                    status: 500..=599,
+                                    ..
+                                }
+                        )
+                    {
+                        freshness = crate::ExactFreshness::Cached;
+                    } else {
+                        return Err(cause);
+                    }
+                }
+            }
+        }
+        let view = self.channel(&key)?;
+        Self::check_channel(&view)?;
+        let info = view
+            .releases
+            .iter()
+            .find(|r| r.reference == *reference)
+            .ok_or_else(|| DistError::UnknownRelease {
+                release: reference.clone(),
+            })?;
+        if info.entry != expected_entry || info.release.package != *expected_package {
+            return Err(DistError::BadLink {
+                cause: "pinned entry or package differs",
+            });
+        }
+        if require_live && freshness != crate::ExactFreshness::Current {
+            return Err(DistError::BadLink {
+                cause: "site does not serve the current head",
+            });
+        }
+        if require_live {
+            for seq in [info.seq, view.head.expect("current read has a head")]
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+            {
+                let url = http::file_url(link.base(), &format!("entries/{seq}"));
+                let served = self.read_entry(key, &url, Some(seq), true)?;
+                let stored = self.log.entries(&key, seq, 1)?.remove(0);
+                if served.bytes() != stored.bytes() {
+                    return Err(DistError::SiteEntryMismatch { url });
+                }
+            }
+        }
+        let wanted: std::collections::BTreeSet<_> =
+            info.release
+                .grants
+                .iter()
+                .filter_map(|grant| match grant {
+                    crate::Grant::Call { provider, .. }
+                    | crate::Grant::Subscribe { provider, .. } => provider
+                        .publisher
+                        .as_ref()
+                        .map(|publisher| (publisher.clone(), provider.slug.clone())),
+                    _ => None,
+                })
+                .collect();
+        let mut provider_hints = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for listing in &view.listings {
+            let hint = &listing.listing.link;
+            let publisher = crate::PublisherKey::from_bytes(*hint.channel().as_bytes());
+            if listing.unlisted.is_none()
+                && wanted
+                    .iter()
+                    .any(|(key, slug)| *key == publisher && hint.slug().is_none_or(|s| s == slug))
+                && self.check_listed_base(hint.base()).is_ok()
+                && seen.insert(hint.to_string())
+            {
+                provider_hints.push(hint.clone());
+            }
+        }
+        let cache_url = format!("cache:{expected_package}");
+        if offline && let Some(bytes) = site::read_plain(&self.cache_path(expected_package))? {
+            let found = PackageId::of(&bytes);
+            if found != *expected_package {
+                return Err(DistError::HashMismatch {
+                    url: cache_url,
+                    expected: expected_package.clone(),
+                    found,
+                });
+            }
+        }
+        let fetched = self.fetched_mode(
+            reference,
+            if freshness == crate::ExactFreshness::Current {
+                Some(link.base())
+            } else {
+                None
+            },
+            true,
+            require_live,
+        )?;
+        Ok(crate::ExactFetched {
+            fetched,
+            head: view.head,
+            freshness,
+            provider_hints,
+        })
+    }
     pub(crate) fn unpacked(
         &self,
         package: &Package,
@@ -353,6 +549,15 @@ impl Dist {
         base: Option<&str>,
         listed: bool,
     ) -> Result<Fetched, DistError> {
+        self.fetched_mode(reference, base, listed, false)
+    }
+    fn fetched_mode(
+        &self,
+        reference: &ReleaseRef,
+        base: Option<&str>,
+        listed: bool,
+        force_network: bool,
+    ) -> Result<Fetched, DistError> {
         let key = PublicKey::from_bytes(reference.publisher.as_bytes()).map_err(|cause| {
             DistError::BadKey {
                 key: reference.publisher.clone(),
@@ -374,7 +579,7 @@ impl Dist {
                 reason: withdrawn.reason.clone(),
             });
         }
-        let package = self.fetch_package(&info, base, listed)?;
+        let package = self.fetch_package_mode(&info, base, listed, force_network)?;
         let entry = self.log.entries(&key, info.seq, 1)?.remove(0);
         Ok(Fetched {
             link: base
@@ -393,6 +598,15 @@ impl Dist {
         base: Option<&str>,
         listed: bool,
     ) -> Result<Package, DistError> {
+        self.fetch_package_mode(info, base, listed, false)
+    }
+    fn fetch_package_mode(
+        &self,
+        info: &ReleaseInfo,
+        base: Option<&str>,
+        listed: bool,
+        force_network: bool,
+    ) -> Result<Package, DistError> {
         let id = &info.release.package;
         let path = self.cache_path(id);
         let cached = site::read_plain(&path)?;
@@ -408,8 +622,8 @@ impl Dist {
             .map(|b| http::file_url(b, &format!("packages/{id}")))
             .unwrap_or_else(|| format!("cache:{id}"));
         let bytes = match bytes {
-            Some(bytes) => bytes,
-            None => {
+            Some(bytes) if !force_network => bytes,
+            _ => {
                 if base.is_none() {
                     return Err(DistError::NotFollowed {
                         channel: info.channel,

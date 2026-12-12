@@ -35,7 +35,7 @@ is the product that answers each confirmation. Ids of `spec/` are cited in
 
 ### 2.2 Statements and the confirmation floor (step 3)
 
-- **DIST-F-5** dist shall sign a statement only after the app approved exactly that statement.
+- **DIST-F-5** dist shall sign exactly the statement approved in the app, or append the exact reserved release through the participant-authorized unattended release signer on the participant's own channel (F-PUB-10).
   Traces: F-AGENT-4, J3.
 - **DIST-F-6** If the app refuses a statement, then dist shall sign nothing and change no file.
   Traces: F-AGENT-4.

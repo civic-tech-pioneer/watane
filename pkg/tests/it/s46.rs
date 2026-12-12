@@ -136,7 +136,7 @@ fn ac4_s46_release_errors_say_what_was_expected() {
     }
     assert_eq!(
         decode_error(&[]),
-        "bad release body: expected an array of 12 or 13 items, found end of input"
+        "bad release body: expected an array of 12, 13 or 14 items, found end of input"
     );
     assert_eq!(
         decode_error(&[0x8c]),

@@ -7,6 +7,34 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use watane_host::{InstalledMod, RunInfo};
+#[cfg(feature = "fake-host")]
+thread_local! {
+    static FAKE_HOST_STATUS_TIMEOUT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+/// A loaded test runner can delay the fake host past the real app's two-second
+/// status deadline.
+///
+/// This `fake-host`-only seam scopes the longer deadline to the current thread
+/// and one in-process fake-host call; production keeps 2 s.
+#[cfg(feature = "fake-host")]
+pub fn with_fake_host_status_timeout<T>(f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<Duration>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAKE_HOST_STATUS_TIMEOUT.set(self.0);
+        }
+    }
+    let previous = FAKE_HOST_STATUS_TIMEOUT.replace(Some(Duration::from_secs(10)));
+    let _reset = Reset(previous);
+    f()
+}
+fn status_timeout() -> Duration {
+    #[cfg(feature = "fake-host")]
+    if let Some(timeout) = FAKE_HOST_STATUS_TIMEOUT.get() {
+        return timeout;
+    }
+    Duration::from_secs(2)
+}
 const FETCH_FIX: &str =
     "Pass a mod link watane:<key>@<url>#<slug> or a release <key>/<slug>@<version>";
 /// A fix that ends in the command's rerun: `<step>, then run: <rerun>`. A client
@@ -54,7 +82,7 @@ impl Client {
             longer_wait: None,
         };
         let status = client
-            .request("status", None, Duration::from_secs(2))
+            .request("status", None, status_timeout())
             .map_err(|_| absent())?;
         if run.watane != 1
             || status["watane"] != 1
@@ -251,6 +279,9 @@ impl Client {
             )
             .fix(if path == "search" && status.as_u16() == 400 {
                 "Check --publisher (a 52-character key) and --interface (for example mods:reading-list/books or mods:reading-list/books@0.1.0)".into()
+            } else if code == Code::HostDeclined && path == "publish" {
+                // `refused` also covers a request nobody could answer: the message names which.
+                self.then("Ask the person to approve in the app")
             } else if code == Code::HostDeclined {
                 self.then("The person declined in the app. Ask them")
             } else {
@@ -511,6 +542,19 @@ mod tests {
     use super::*;
     use std::io::{Read, Write};
     use std::net::TcpListener;
+
+    #[cfg(feature = "fake-host")]
+    #[test]
+    fn regress_s459_fake_host_status_timeout_is_scoped_and_reset() {
+        assert_eq!(status_timeout(), Duration::from_secs(2));
+        with_fake_host_status_timeout(|| {
+            assert_eq!(status_timeout(), Duration::from_secs(10));
+            std::thread::spawn(|| assert_eq!(status_timeout(), Duration::from_secs(2)))
+                .join()
+                .unwrap();
+        });
+        assert_eq!(status_timeout(), Duration::from_secs(2));
+    }
 
     fn client(port: u16) -> Client {
         Client {
@@ -1216,7 +1260,7 @@ mod tests {
                 Duration::ZERO,
                 Code::HostDeclined,
                 "declined",
-                "The person declined in the app. Ask them, then run: watane-dev cmd --json",
+                "Ask the person to approve in the app, then run: watane-dev cmd --json",
             ),
             (
                 409,

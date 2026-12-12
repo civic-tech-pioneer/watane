@@ -1,6 +1,6 @@
 [package]
 name = "watane-dev"
-version = "0.1.5-rc.2"
+version = "0.1.5-rc.5"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 rust-version = "1.95"
@@ -25,24 +25,26 @@ serde_json = "1"
 toml = "1"
 semver = "1"
 blake3 = "1.8"
+sha2 = "0.10"
 ureq = { version = "3", default-features = false, features = ["json"] }
-wasmtime = { version = "=48.0.11", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
-wasmtime-wasi = { version = "=48.0.11", default-features = false, features = ["p2"] }
+wasmtime = { version = "=51.0.1", default-features = false, features = ["component-model", "component-model-async", "cranelift", "runtime", "std", "threads", "wat"] }
+wasmtime-wasi = { version = "=51.0.1", default-features = false, features = ["p2"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"], optional = true }
 base64 = { version = "0.22", optional = true }
 workspace-hack = { version = "0.1", path = "../workspace-hack" }
+tokio = { version = "1", default-features = false, features = ["rt"] }
 
 [target.'cfg(windows)'.dependencies]
 find-msvc-tools = "0.1.15"
 
 [dev-dependencies]
 tempfile = "3"
+watane-dist = { path = "../dist", features = ["test-loopback"] }   # pins.rs tests: publish signed fixtures and warm a release-inputs cache; a dev-dependency only
 # the https client of the tests of 18.3; the system roots of DEV-S-61
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls-manual-roots"] }
 rustls-native-certs = "0.8"
-watane-host = { path = "../host", features = ["test-net"] }   # scripted_host.rs: a host that routes api.openai.com to ScriptedResponses (host 19.9); a dev-dependency only
-tokio = { version = "1", default-features = false, features = ["rt"] }   # a runtime for Host::install, which is async
+watane-host = { path = "../host" }   # scripted_host.rs: a host that routes api.openai.com to ScriptedResponses (host 19.9); a dev-dependency only
 # the oracle of fake-claude's tests: the kernel's own types read every line it writes (18.1)
 claude-codes = { version = "=2.1.330", default-features = false, features = ["types"] }
 

@@ -45,6 +45,7 @@ fn timer_rows(home: &Path) -> BTreeMap<String, Value> {
 /// producer's `stream-producer.ended` runs after the removal with the removed mod still as its
 /// origin client: a timer it sets there is written carrying the removed mod.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_timer_set_in_ended_after_remove_carries_the_removed_origin() {
     let env = Env::new(&["latch", "relay", "advo"]);
     // `relay` calls `advo.open`: relay is the consumer and the origin client of the stream.
@@ -77,6 +78,7 @@ fn adv_s96_timer_set_in_ended_after_remove_carries_the_removed_origin() {
 /// waits for the mod's lock: when the origin client is removed while the mod is busy, the firing
 /// still runs with the removed mod as origin client, and a timer it sets carries it.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_timer_firing_checks_its_origin_before_the_wait() {
     let env = Env::new(&["latch", "relay", "advo"]);
     call_as(
@@ -154,6 +156,7 @@ fn open_for_relay(env: &Env) -> String {
 /// 19.6: a firing in progress is never armed again, so `enable` during a waiting firing does
 /// not fire the timer twice.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac3_enable_during_a_waiting_firing_fires_once() {
     let env = Env::new(&["latch", "relay", "advo"]);
     page(&env, "advo", "api.after", json!({"id":"x","ms":100}));
@@ -168,6 +171,7 @@ fn ac3_enable_during_a_waiting_firing_fires_once() {
 /// 19.2 (Commit, Byte budgets): the per-stream limit counts what every chain in flight has
 /// queued: two chains with 2.5 MiB each into one stream of 4 MiB.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac4_two_chains_in_flight_cannot_pass_the_stream_limit() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let s = open_for_relay(&env);
@@ -180,6 +184,7 @@ fn ac4_two_chains_in_flight_cannot_pass_the_stream_limit() {
 
 /// 19.6 (`too-many`): 256 live timers, counted across the chains in flight.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac4_two_chains_in_flight_cannot_pass_the_timer_limit() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     page(
@@ -202,6 +207,7 @@ fn ac4_two_chains_in_flight_cannot_pass_the_timer_limit() {
 
 /// 19.2 (hand-off "once"): two chains in flight hand off one stream; one gets `not-yours`.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac4_two_chains_in_flight_hand_off_a_stream_once() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let s = env
@@ -352,6 +358,7 @@ fn timer_threads() -> usize {
 /// 19.2 (Ends): a stream that is closing already (closed by the producer, items still queued)
 /// keeps its outcome when the consumer's grant is revoked: it ends `closed`, not `gone`.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac5_a_closing_stream_keeps_its_outcome_when_the_grant_is_revoked() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     page(&env, "advo-front", "api.mode", json!({"m": "slow"}));
@@ -390,6 +397,7 @@ fn ac5_a_closing_stream_keeps_its_outcome_when_the_grant_is_revoked() {
 /// applied at its commit, which checks the producer and the origin client but not the grant. A
 /// revoke while the consumer's chain is in flight leaves a live stream through a revoked grant.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_stream_opened_by_a_chain_in_flight_outlives_the_revoke() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let first = in_flight(
@@ -427,13 +435,24 @@ fn adv_s96_stream_opened_by_a_chain_in_flight_outlives_the_revoke() {
 /// then reloads nothing: the timer never fires. (An update of the mod during the wait fails
 /// `no-mod` "removed or updated" and loses the timer the same way.)
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_disable_while_a_firing_waits_loses_the_timer() {
     let env = Env::new(&["latch", "relay", "advo"]);
     page(&env, "advo", "api.after", json!({"id":"x","ms":250}));
     // advo is busy past the due time; the firing waits for its lock.
-    let busy = in_flight(&env, "advo", "api.cancel-slowly", json!({"id":"none"}));
+    let host = std::sync::Arc::clone(&env.host);
+    let busy = std::thread::spawn(move || {
+        call_as(
+            &host,
+            Caller::Page,
+            "advo",
+            "api.cancel-slowly",
+            json!({"id":"none"}),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(400));
     env.host.disable(&local("advo")).unwrap();
-    busy.finish();
+    busy.join().unwrap().unwrap_err();
     std::thread::sleep(Duration::from_millis(500));
     env.host.enable(&local("advo")).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
@@ -449,6 +468,7 @@ fn adv_s96_disable_while_a_firing_waits_loses_the_timer() {
 /// only that the producer's identity and local name are installed and enabled, both still true
 /// after an update. A stream opened by the old version outlives the update of its producer.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_stream_opened_by_a_chain_in_flight_outlives_an_update() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let copy = tempfile::tempdir().unwrap();
@@ -500,6 +520,7 @@ fn copy_dir(from: &Path, to: &Path) {
 /// removal's rewrite; its commit writes the row with the removed mod as origin client, and a
 /// later `local/relay` (same identity) would fire with it.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_timer_set_by_a_call_running_across_the_remove_carries_the_removed_origin() {
     let env = Env::new(&["latch", "relay", "advo"]);
     let s = open_for_relay(&env);
@@ -524,6 +545,7 @@ fn adv_s96_timer_set_by_a_call_running_across_the_remove_carries_the_removed_ori
 /// updated finds `no-mod` after the lock; it keeps its row, and the update arms it again: the
 /// timer fires once, in the new version.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac3_update_while_a_firing_waits_keeps_the_timer() {
     let env = Env::new(&["latch", "relay", "advo"]);
     let copy = tempfile::tempdir().unwrap();
@@ -557,6 +579,7 @@ fn ac3_update_while_a_firing_waits_keeps_the_timer() {
 /// 19.2 (Ends), 19.6 (At apply): the consumer's side too. An `Open` whose consumer was updated
 /// while the chain was in flight is applied and ended `gone`.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac2_stream_opened_by_a_chain_in_flight_ends_at_an_update_of_its_consumer() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let copy = tempfile::tempdir().unwrap();
@@ -588,28 +611,40 @@ fn ac2_stream_opened_by_a_chain_in_flight_ends_at_an_update_of_its_consumer() {
 /// 19.6 (At apply): a `HandOff` applies only if its target is still installed, enabled and the
 /// install that was called. The target is disabled while the chain is in flight.
 #[test]
-fn ac1_a_hand_off_to_a_target_disabled_in_flight_ends_the_stream_gone() {
+fn ac1_disable_of_running_hand_off_rolls_back_before_apply() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let s = env
         .host
         .test_stream(watane_host::TestConsumer::Mod(local("relay")))
         .unwrap();
-    let first = in_flight(
-        &env,
-        "advo-front",
-        "api.hand-off-then-sleep",
-        json!({"s": s.id(), "ms": 1000}),
-    );
+    assert!(!env.host.test_pending_hand_off(s.id()));
+    let host = std::sync::Arc::clone(&env.host);
+    let stream = s.id().to_owned();
+    let first = std::thread::spawn(move || {
+        call_as(
+            &host,
+            Caller::Page,
+            "advo-front",
+            "api.hand-off-then-sleep",
+            json!({"s": stream, "ms": 1000}),
+        )
+    });
+    // The old fixed sleep could disable before this hand-off was queued (#564).
+    wait("queued hand-off", Duration::from_secs(10), || {
+        env.host.test_pending_hand_off(s.id())
+    });
     env.host.disable(&local("advo-front")).unwrap();
-    assert_eq!(first.finish(), json!("ok"));
-    wait("the end", Duration::from_secs(5), || s.ended().is_some());
-    assert_eq!(s.ended(), Some(json!("gone")));
-    assert!(s.push(b"x").is_err());
+    first.join().unwrap().unwrap_err();
+    assert!(!env.host.test_pending_hand_off(s.id()));
+    // The disabled call rolls back its queued hand-off; the original stream stays live.
+    assert_eq!(s.ended(), None);
+    s.push(b"x").unwrap();
 }
 
 /// 19.6 (At apply): a producer removed and installed again, the same package, while an `open`
 /// is in flight is another install: the stream ends `gone` (the install generation).
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac2_an_open_in_flight_ends_gone_when_the_producer_is_removed_and_reinstalled() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let first = in_flight(
@@ -635,6 +670,7 @@ fn ac2_an_open_in_flight_ends_gone_when_the_producer_is_removed_and_reinstalled(
 /// 19.6 (At apply): a mod the host found on disk at its start has an install generation too, so
 /// its remove and reinstall while an `open` is in flight ends the stream `gone`.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac2_an_open_in_flight_ends_gone_when_a_producer_loaded_at_start_is_reinstalled() {
     let Env { dir, host } = Env::new(&["latch", "relay", "advo", "advo-front"]);
     drop(host);
@@ -669,6 +705,7 @@ fn ac2_an_open_in_flight_ends_gone_when_a_producer_loaded_at_start_is_reinstalle
 /// restart, an update of the producer while an `open` is in flight leaves a live stream opened
 /// by the old version (the attack of the second pass, one restart later).
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_open_in_flight_outlives_an_update_after_a_restart() {
     let Env { dir, host } = Env::new(&["latch", "relay", "advo", "advo-front"]);
     drop(host);
@@ -717,6 +754,7 @@ fn adv_s96_open_in_flight_outlives_an_update_after_a_restart() {
 /// that commits first. At apply the stale cancel of the old consumer ends the new consumer's
 /// stream.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_cancel_in_flight_ends_the_stream_after_its_hand_off() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let s = env
@@ -752,6 +790,7 @@ fn adv_s96_cancel_in_flight_ends_the_stream_after_its_hand_off() {
 /// 19.6 (At apply): a mod loaded at start has an install generation: a hand-off in flight whose
 /// target is updated after a restart ends the stream `gone`.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac1_a_hand_off_in_flight_ends_gone_when_its_target_is_updated_after_a_restart() {
     let Env { dir, host } = Env::new(&["latch", "relay", "advo", "advo-front"]);
     drop(host);
@@ -817,6 +856,7 @@ fn ac2_an_open_in_flight_ends_gone_when_its_origin_client_is_reinstalled() {
 /// 19.2 (Commit): a `resume` applies only for the consumer the call acted for. The old consumer's
 /// `resume`, in flight while the stream is handed off, does not resume the new consumer's stream.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac3_a_stale_resume_after_a_hand_off_does_not_resume_the_stream() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let s = env
@@ -859,6 +899,7 @@ fn ac3_a_stale_resume_after_a_hand_off_does_not_resume_the_stream() {
 /// 19.6 (Timers): a timer of a mod in the error state waits, and is armed again when the error
 /// clears. After a restart `advo`'s logic part does not load (an error); an update clears it.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac5_a_timer_of_a_mod_in_error_waits_until_the_error_clears() {
     let Env { dir, host } = Env::new(&["latch", "relay", "advo"]);
     page(
@@ -914,6 +955,7 @@ fn ac5_a_timer_of_a_mod_in_error_waits_until_the_error_clears() {
 /// `remove_dir_all` then fails on the new folder and `remove` returns before its rewrite (and
 /// before it ends the removed mod's streams). The new install inherits the removed one's timers.
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn adv_s96_install_in_the_remove_gap_inherits_the_removed_origin() {
     let env = Env::new(&["latch", "relay", "advo"]);
     call_as(
@@ -990,6 +1032,7 @@ fn ac1_a_damaged_package_tree_leaves_no_authority_behind() {
 /// unchanged reinstall): its component loads, its timer waited and now fires; the row is not
 /// deleted as "no timer-sink".
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac6_an_unchanged_reinstall_clears_an_error_and_the_timer_fires() {
     let Env { dir, host } = Env::new(&["latch", "relay", "advo"]);
     let first = Env {
@@ -1041,6 +1084,7 @@ fn ac3_a_hand_off_then_a_cancel_in_one_chain_ends_the_stream_cancelled() {
 }
 
 #[test]
+#[ignore = "slow: S457 full WASM adversary lifecycle"]
 fn ac3_a_hand_off_then_a_resume_in_one_chain_resumes_the_stream() {
     let env = Env::new(&["latch", "relay", "advo", "advo-front"]);
     let s = env

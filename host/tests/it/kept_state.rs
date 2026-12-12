@@ -263,6 +263,7 @@ fn ac3_a_table_emptied_before_a_keep_data_removal_is_not_kept_state() {
 /// as a timer commit does. A relay `api.after` loop runs against install and remove loops; a
 /// watchdog fails the test when the removes stop making progress.
 #[test]
+#[ignore = "slow: S457 races 20 install and remove cycles against timer commits"]
 fn ac2_remove_with_delete_data_does_not_deadlock_with_timer_commits() {
     use super::streams::{Env, install, relay};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};

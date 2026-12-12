@@ -7,10 +7,43 @@ use crate::agent::tools::{AgentFailure, AgentRun, Denied};
 use crate::{CallCode, CallError, Caller, EventRecord, Host, Limit, LinkKind, LocalName, Outcome};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+#[cfg(test)]
 use std::time::Instant;
 use watane_pkg::{Grant, InterfaceName};
+
+/// A live Call grant must authorize the selected provider, including a participant's binding.
+pub(super) fn call_granted_for(
+    consumer: &crate::catalog::InstalledMod,
+    interface: &InterfaceName,
+    selected_identity: &str,
+    preview: bool,
+) -> bool {
+    consumer.grants.iter().any(|state| {
+        if !state.granted {
+            return false;
+        }
+        let Grant::Call {
+            interface: granted,
+            provider,
+        } = &state.grant
+        else {
+            return false;
+        };
+        granted == interface
+            && (crate::catalog::parse_identity(selected_identity).as_ref() == Some(provider)
+                || (preview
+                    && crate::catalog::parse_identity(selected_identity)
+                        .is_some_and(|selected| selected.slug == provider.slug))
+                || consumer
+                    .binds
+                    .iter()
+                    .any(|bind| bind.provider == *provider && bind.to == selected_identity))
+    })
+}
+
+mod harness_value;
 
 #[derive(Default)]
 struct Effects {
@@ -21,17 +54,16 @@ pub(crate) struct Chain {
     pub(crate) host: Arc<Host>,
     pub(crate) snapshot: Arc<crate::catalog::Catalog>,
     pub(crate) fakes: Option<crate::Fakes>,
-    pub(crate) deadline: Deadline,
     effects: Mutex<Effects>,
     publish: bool,
     ready: AtomicBool,
     job: Arc<Job>,
-    // Lowest fuel left by an invoke that failed in the current answer of a
-    // collect; the collect resets it before each answer (9.4).
-    failed_fuel: AtomicU64,
     /// The requests and stream effects of the chain in call order (19.6). An invoke that fails
     /// cuts the log back to where it was when the invoke began.
     pub(crate) log: Mutex<Vec<Effect>>,
+    immediate: Mutex<Vec<Immediate>>,
+    log_bytes: AtomicUsize,
+    log_overflow: AtomicBool,
     /// The live `/events` connection that a page call named (8.2).
     pub(crate) connection: Option<String>,
     /// The top-level call is an `items` call: a `defer` answer rolls it back (19.2).
@@ -46,6 +78,79 @@ pub(crate) struct Chain {
     pub(crate) agent: Option<AgentRun>,
     /// Why the host did not start that tool.
     denied: Mutex<Option<Denied>>,
+}
+#[derive(Clone, Debug)]
+pub(crate) enum Immediate {
+    Session { rep: u32, id: String },
+    Toolset { rep: u32, id: String },
+    Access { id: String },
+}
+impl Chain {
+    pub(crate) fn immediate(&self, effect: Immediate) {
+        self.immediate
+            .lock()
+            .expect("immediate effects lock")
+            .push(effect);
+    }
+    fn rollback_immediate(&self, from: usize) {
+        let removed = self
+            .immediate
+            .lock()
+            .expect("immediate effects lock")
+            .split_off(from);
+        for effect in removed {
+            match effect {
+                Immediate::Session { rep, id } => {
+                    self.host.stop_v2_session(&id, serde_json::json!("gone"));
+                    self.host.v2_sessions.remove(rep);
+                }
+                Immediate::Toolset { rep, id } => {
+                    self.host.v2_toolsets.remove(rep);
+                    self.host.close_handle(&id);
+                }
+                Immediate::Access { id } => {
+                    self.host.finish_access_v2(&id);
+                }
+            }
+        }
+    }
+}
+pub(crate) struct LogGuard<'a> {
+    chain: &'a Chain,
+    entries: MutexGuard<'a, Vec<Effect>>,
+}
+impl LogGuard<'_> {
+    pub(crate) fn push(&mut self, effect: Effect) {
+        // Debug form includes the owned strings, payloads and shared launch/request data.
+        // Charge at least the inline enum size as well as that representation.
+        let bytes = format!("{effect:?}")
+            .len()
+            .max(std::mem::size_of::<Effect>());
+        let limits = &self.chain.host.limits;
+        let used = self.chain.log_bytes.load(Ordering::Relaxed);
+        if self.entries.len() >= limits.effect_entries
+            || used.saturating_add(bytes) > limits.effect_bytes
+        {
+            self.chain.log_overflow.store(true, Ordering::Release);
+        } else {
+            self.chain.log_bytes.store(used + bytes, Ordering::Relaxed);
+            self.entries.push(effect);
+        }
+    }
+}
+impl std::ops::Deref for LogGuard<'_> {
+    type Target = Vec<Effect>;
+    fn deref(&self) -> &Self::Target {
+        &self.entries
+    }
+}
+impl Chain {
+    pub(crate) fn log_guard(&self) -> LogGuard<'_> {
+        LogGuard {
+            chain: self,
+            entries: self.log.lock().expect("chain log lock poisoned"),
+        }
+    }
 }
 #[derive(Clone)]
 pub(crate) struct Invocation {
@@ -84,6 +189,15 @@ impl Who {
 pub(crate) enum Args {
     Json(Value),
     Vals(Vec<wasmtime::component::Val>),
+}
+enum InvokeValue {
+    Json(Value),
+    Async {
+        identity: String,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+        timer_requested: bool,
+    },
 }
 /// A top-level call.
 pub(crate) struct Start {
@@ -145,77 +259,6 @@ pub(crate) struct Done {
 const DEFERRED: &str = "the consumer deferred the batch";
 const IGNORED: &str = "the timer was cancelled or replaced while its firing waited";
 
-/// The wall-clock deadline of a chain (6.3). Every store of the chain reads it from here, so a
-/// consent wait that extends it reaches the top-level store, each nested call and each collect
-/// subscriber at once.
-pub(crate) struct Deadline(Mutex<Instant>);
-impl Deadline {
-    pub(crate) fn new(at: Instant) -> Self {
-        Self(Mutex::new(at))
-    }
-    pub(crate) fn get(&self) -> Instant {
-        *self
-            .0
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
-    }
-    fn extend(&self, by: std::time::Duration) {
-        let mut at = self
-            .0
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
-        *at = at.checked_add(by).unwrap_or(*at);
-    }
-}
-/// Pauses the chain's clock while the host waits for the person (6.3, P17): when it drops, on
-/// any answer, error or panic, it adds the elapsed time to the chain's deadline.
-pub(crate) struct ConsentWaitGuard {
-    chain: Arc<Chain>,
-    started: Instant,
-}
-impl ConsentWaitGuard {
-    pub(crate) fn new(chain: &Arc<Chain>) -> Self {
-        Self {
-            chain: Arc::clone(chain),
-            started: Instant::now(),
-        }
-    }
-}
-impl Drop for ConsentWaitGuard {
-    fn drop(&mut self) {
-        self.chain.deadline.extend(self.started.elapsed());
-    }
-}
-
-pub(crate) fn lock_until<T>(
-    lock: &Mutex<T>,
-    deadline: Instant,
-) -> Result<MutexGuard<'_, T>, CallError> {
-    loop {
-        let now = Instant::now();
-        if now >= deadline {
-            return Err(CallError::limit(
-                Limit::Time,
-                "call exceeded wall time while waiting for its mod",
-            ));
-        }
-        match lock.try_lock() {
-            Ok(guard) => return Ok(guard),
-            Err(std::sync::TryLockError::Poisoned(_)) => {
-                panic!("mod lock poisoned: another thread panicked while holding it")
-            }
-            Err(std::sync::TryLockError::WouldBlock) => {
-                std::thread::sleep((deadline - now).min(std::time::Duration::from_millis(1)))
-            }
-        }
-    }
-}
-pub(crate) fn deadline(host: &Host) -> Result<Instant, CallError> {
-    Instant::now()
-        .checked_add(host.limits.time)
-        .ok_or_else(|| CallError::internal("time limit is too large"))
-}
-
 fn timer_ops(catalog: &crate::catalog::Catalog, log: &[Effect]) -> Vec<crate::state::TimerOp> {
     crate::agent::timer_ops(log, |origin, generation| {
         catalog.mods.iter().any(|m| {
@@ -225,6 +268,339 @@ fn timer_ops(catalog: &crate::catalog::Catalog, log: &[Effect]) -> Vec<crate::st
                 && generation.is_some_and(|g| catalog.install_of(&m.local) == Some(g))
         })
     })
+}
+
+/// Commit one segment of an async task before its value or a `state.commit`
+/// answer becomes visible. The frame stays in the instance for work that the
+/// guest keeps running after an async export returns (TECHNICAL 6.6, 7).
+pub(super) fn commit_async_frame(frame: &mut super::CallFrame) -> Result<bool, CallError> {
+    frame.ensure_active()?;
+    let inv = &frame.invocation;
+    let chain = &inv.chain;
+    let host = &chain.host;
+    let events = std::mem::take(&mut frame.outbox)
+        .into_iter()
+        .map(|event| {
+            Ok(EventRecord {
+                interface: event.interface.parse().map_err(CallError::internal)?,
+                function: event.function,
+                args: event.args,
+            })
+        })
+        .collect::<Result<Vec<_>, CallError>>()?;
+    frame.outbox_bytes = 0;
+    let manages = std::mem::take(&mut frame.manages);
+    let effects = std::mem::take(&mut frame.timer_effects);
+    // A Harness with an explicit firing-origin fake opts into running 0.2
+    // timers. Other Harness calls continue recording timer requests without
+    // scheduling them, as 19.6's fake contract requires.
+    let run_harness_timers = chain.fakes.as_ref().is_none_or(|fakes| {
+        fakes
+            .get("watane:host/timers")
+            .is_some_and(|functions| functions.contains_key("firing-origin"))
+    });
+    let has_timers = run_harness_timers && (chain.timer.is_some() || !effects.is_empty());
+    let timer_changes = |catalog: &crate::catalog::Catalog| {
+        if !has_timers {
+            return Vec::new();
+        }
+        let mut ops: Vec<_> = chain
+            .timer
+            .iter()
+            .map(|(key, due)| crate::state::TimerOp::DeleteIfDue {
+                key: key.clone(),
+                due: *due,
+            })
+            .collect();
+        ops.extend(timer_ops(catalog, &effects));
+        ops
+    };
+    let next = frame.state.renew();
+    let transaction = std::mem::replace(&mut frame.state, next);
+    let changed = transaction.commit_fenced(
+        &host.catalog,
+        &|catalog| {
+            inv.fence_catalog(catalog)?;
+            if frame.cancel.load() {
+                return Err(CallError::new(
+                    crate::CallCode::Cancelled,
+                    "call cancelled before commit",
+                ));
+            }
+            Ok(())
+        },
+        &timer_changes,
+        has_timers,
+    )?;
+    if has_timers {
+        host.timers.reload(host);
+    }
+    let mut queued = chain.effects.lock().expect("chain effects lock poisoned");
+    queued.manages.extend(manages);
+    if chain.publish {
+        host.events.enqueue(inv, &events, changed);
+    }
+    queued.events.extend(
+        events
+            .into_iter()
+            .map(|event| (inv.local.clone(), event, inv.hop)),
+    );
+    Ok(changed)
+}
+
+/// A refused host import cannot leave its task's staged writes or effects
+/// available to guest work that ignores the cancellation signal (6.7).
+pub(super) fn abort_refused_frame(frame: &mut super::CallFrame) {
+    let next = frame.state.renew();
+    drop(std::mem::replace(&mut frame.state, next));
+    frame.outbox.clear();
+    frame.outbox_bytes = 0;
+    frame.manages.clear();
+    frame.timer_effects.clear();
+    frame.cancel.stop();
+}
+
+impl Host {
+    fn tool_value(
+        &self,
+        identity: &str,
+        value: wasmtime::component::Val,
+    ) -> Result<Value, CallError> {
+        use wasmtime::component::Val;
+        match value {
+            Val::Future(value) => {
+                let future = self
+                    .async_instances
+                    .take_byte_future(identity, Val::Future(value))?;
+                let bytes = future
+                    .receiver
+                    .blocking_recv()
+                    .map_err(CallError::internal)?;
+                Ok(serde_json::json!(bytes))
+            }
+            Val::Stream(_) => Err(CallError::new(
+                CallCode::NoFunction,
+                "stream result is not tool-callable",
+            )),
+            Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| self.tool_value(identity, value))
+                    .collect::<Result<_, _>>()?,
+            )),
+            Val::Record(values) => Ok(Value::Object(
+                values
+                    .into_iter()
+                    .map(|(key, value)| Ok((key, self.tool_value(identity, value)?)))
+                    .collect::<Result<_, CallError>>()?,
+            )),
+            Val::Option(None) => Ok(Value::Null),
+            Val::Option(Some(value)) => self.tool_value(identity, *value),
+            Val::Variant(name, None) => Ok(serde_json::json!(name)),
+            Val::Variant(name, Some(value)) => {
+                Ok(serde_json::json!({name:self.tool_value(identity, *value)?}))
+            }
+            Val::Result(result) => {
+                let (name, value) = match result {
+                    Ok(value) => ("ok", value),
+                    Err(value) => ("err", value),
+                };
+                let payload = match value {
+                    Some(value) => self.tool_value(identity, *value)?,
+                    None => Value::Null,
+                };
+                Ok(serde_json::json!({name:payload}))
+            }
+            value => json::encode(&value),
+        }
+    }
+
+    fn page_value(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        use wasmtime::component::Val;
+        match value {
+            Val::Stream(value) => {
+                self.page_stream_result(connection, identity, Val::Stream(value), cancel)
+            }
+            Val::Future(value) => {
+                self.page_future_result(connection, identity, Val::Future(value), cancel)
+            }
+            Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| self.page_value(connection, identity, value, Arc::clone(&cancel)))
+                    .collect::<Result<_, _>>()?,
+            )),
+            Val::Record(values) => Ok(Value::Object(
+                values
+                    .into_iter()
+                    .map(|(key, value)| {
+                        Ok((
+                            key,
+                            self.page_value(connection, identity, value, Arc::clone(&cancel))?,
+                        ))
+                    })
+                    .collect::<Result<_, CallError>>()?,
+            )),
+            Val::Option(None) => Ok(Value::Null),
+            Val::Option(Some(value)) => self.page_value(connection, identity, *value, cancel),
+            Val::Variant(name, None) => Ok(serde_json::json!(name)),
+            Val::Variant(name, Some(value)) => {
+                Ok(serde_json::json!({name:self.page_value(connection, identity, *value, cancel)?}))
+            }
+            Val::Result(result) => {
+                let (name, value) = match result {
+                    Ok(value) => ("ok", value),
+                    Err(value) => ("err", value),
+                };
+                let payload = match value {
+                    Some(value) => self.page_value(connection, identity, *value, cancel)?,
+                    None => Value::Null,
+                };
+                Ok(serde_json::json!({name:payload}))
+            }
+            value => json::encode(&value),
+        }
+    }
+
+    pub(crate) fn register_async_pipe(
+        &self,
+        consumer: LocalName,
+        interface: InterfaceName,
+        cancel: &Arc<crate::CallInterrupt>,
+    ) {
+        let mut pipes = self.async_pipes.lock().expect("async pipes lock poisoned");
+        pipes.retain(|(_, _, signal)| signal.strong_count() > 0);
+        pipes.push((consumer, interface, Arc::downgrade(cancel)));
+    }
+
+    pub(crate) fn fence_async_pipes(&self, consumer: &LocalName, interface: &InterfaceName) {
+        let mut pipes = self.async_pipes.lock().expect("async pipes lock poisoned");
+        pipes.retain(|(owner, link, signal)| {
+            if let Some(cancel) = signal.upgrade() {
+                if owner == consumer && link == interface {
+                    cancel.stop();
+                }
+                true
+            } else {
+                false
+            }
+        });
+    }
+
+    pub(crate) fn close_page_handles(&self, connection: &str) {
+        if let Some(handles) = self
+            .page_handles
+            .lock()
+            .expect("page handles lock poisoned")
+            .remove(connection)
+        {
+            for (_, signal) in handles {
+                signal.stop();
+            }
+        }
+    }
+
+    fn register_page_handle(&self, connection: &str, id: &str, cancel: Arc<crate::CallInterrupt>) {
+        self.page_handles
+            .lock()
+            .expect("page handles lock poisoned")
+            .entry(connection.to_owned())
+            .or_default()
+            .insert(id.to_owned(), cancel);
+    }
+
+    fn finish_page_handle(&self, connection: &str, id: &str) {
+        let mut pages = self
+            .page_handles
+            .lock()
+            .expect("page handles lock poisoned");
+        if let Some(handles) = pages.get_mut(connection) {
+            handles.remove(id);
+            if handles.is_empty() {
+                pages.remove(connection);
+            }
+        }
+    }
+
+    fn page_stream_result(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        let mut stream = self.async_instances.take_byte_stream(identity, value)?;
+        let id = crate::agent::streams::random_id();
+        self.register_page_handle(connection, &id, Arc::clone(&cancel));
+        let connection = connection.to_owned();
+        let weak = Arc::downgrade(self);
+        let handle_id = id.clone();
+        std::thread::Builder::new().name("watane-page-stream".into()).spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            if let Ok(runtime) = runtime {
+                runtime.block_on(async {
+                    let mut seq = 0_u64;
+                    loop {
+                        let chunk = tokio::select! {
+                            chunk = stream.receiver.recv() => chunk,
+                            _ = cancel.cancelled() => { stream.close(); None },
+                        };
+                        let Some(chunk) = chunk else { break; };
+                        let Some(host) = weak.upgrade() else { break; };
+                        let message = serde_json::json!({"type":"stream","stream":handle_id,"seq":seq,"value":chunk}).to_string();
+                        if !host.push_page_message(&connection, message).await { cancel.stop(); break; }
+                        seq += 1;
+                    }
+                    if let Some(host) = weak.upgrade() {
+                        let message = serde_json::json!({"type":"stream-end","stream":handle_id}).to_string();
+                        host.push_page_message(&connection, message).await;
+                        host.finish_page_handle(&connection, &handle_id);
+                    }
+                });
+            }
+        }).map_err(CallError::internal)?;
+        Ok(serde_json::json!({"stream":id}))
+    }
+
+    fn page_future_result(
+        self: &Arc<Self>,
+        connection: &str,
+        identity: &str,
+        value: wasmtime::component::Val,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<Value, CallError> {
+        let future = self.async_instances.take_byte_future(identity, value)?;
+        let id = crate::agent::streams::random_id();
+        self.register_page_handle(connection, &id, Arc::clone(&cancel));
+        let connection = connection.to_owned();
+        let weak = Arc::downgrade(self);
+        let handle_id = id.clone();
+        std::thread::Builder::new().name("watane-page-future".into()).spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
+            if let Ok(runtime) = runtime {
+                runtime.block_on(async {
+                    let value = tokio::select! {
+                        value = future.receiver => value.ok(),
+                        _ = cancel.cancelled() => None,
+                    };
+                    if let Some(host) = weak.upgrade() {
+                        if let Some(value) = value {
+                            let message = serde_json::json!({"type":"future","future":handle_id,"value":value}).to_string();
+                            host.push_page_message(&connection, message).await;
+                        }
+                        host.finish_page_handle(&connection, &handle_id);
+                    }
+                });
+            }
+        }).map_err(CallError::internal)?;
+        Ok(serde_json::json!({"future":id}))
+    }
 }
 
 pub(crate) fn run(
@@ -262,7 +638,35 @@ pub(crate) fn run_connection(
     subscription: bool,
     connection: Option<String>,
 ) -> Result<Outcome, CallError> {
-    let done = run_start(
+    run_connection_cancel(
+        host,
+        caller,
+        local,
+        function,
+        args,
+        publish,
+        subscription,
+        connection,
+        None,
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the page call carries its own cancellation signal"
+)]
+pub(crate) fn run_connection_cancel(
+    host: &Host,
+    caller: &Caller,
+    local: &LocalName,
+    function: &str,
+    args: Value,
+    publish: bool,
+    subscription: bool,
+    connection: Option<String>,
+    cancel: Option<Arc<crate::CallInterrupt>>,
+) -> Result<Outcome, CallError> {
+    let done = run_start_cancel(
         host,
         Start {
             who: Who::Caller(caller.clone()),
@@ -280,6 +684,7 @@ pub(crate) fn run_connection(
             timer: None,
             agent: None,
         },
+        cancel,
     );
     done.result.map(|value| {
         let mut outcome = done.outcome.expect("a succeeded call has an outcome");
@@ -348,6 +753,9 @@ fn register(host: &Host, chain: &Arc<Chain>) {
 /// chain succeeded; else they are given back (a harness) or dropped. Either way the chain's
 /// reservation ends.
 fn take_and_apply(host: &Host, chain: &Chain, apply: bool) -> Vec<Effect> {
+    if !apply {
+        chain.rollback_immediate(0);
+    }
     let log = {
         let _gate = host
             .chains
@@ -359,6 +767,7 @@ fn take_and_apply(host: &Host, chain: &Chain, apply: bool) -> Vec<Effect> {
                 .lock()
                 .expect("lock poisoned: another thread panicked while holding it"),
         );
+        chain.log_bytes.store(0, Ordering::Relaxed);
         if apply {
             host.apply_effects(log);
             Vec::new()
@@ -389,13 +798,14 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
                 .clone(),
         ),
         fakes: None,
-        deadline: Deadline::new(Instant::now() + std::time::Duration::from_secs(60)),
         effects: Mutex::new(Effects::default()),
         publish: false,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
-        failed_fuel: AtomicU64::new(0),
         log: Mutex::new(effects),
+        immediate: Mutex::new(Vec::new()),
+        log_bytes: AtomicUsize::new(0),
+        log_overflow: AtomicBool::new(false),
         connection: None,
         defers: false,
         deferred: AtomicBool::new(false),
@@ -409,16 +819,16 @@ pub(crate) fn test_chain(host: &Host, effects: Vec<Effect>) -> Arc<Chain> {
 }
 
 pub(crate) fn run_start(host: &Host, start: Start) -> Done {
+    run_start_cancel(host, start, None)
+}
+
+fn run_start_cancel(host: &Host, start: Start, cancel: Option<Arc<crate::CallInterrupt>>) -> Done {
     let failed = |error: CallError| Done {
         result: Err(error),
         deferred: false,
         unavailable: false,
         outcome: None,
         denied: None,
-    };
-    let deadline = match deadline(host) {
-        Ok(d) => d,
-        Err(e) => return failed(e),
     };
     let snapshot = Arc::new(
         host.catalog
@@ -460,8 +870,9 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
             .find(|m| m.identity == origin)
             .and_then(|m| snapshot.install_of(&m.local))
     });
-    let connection = connection
-        .filter(|c| matches!(who, Who::Caller(Caller::Page)) && host.hub.conn_live(c, &local));
+    let connection = connection.filter(|c| {
+        matches!(who, Who::Caller(Caller::Page)) && host.page_connection_live(c, &local)
+    });
     let link =
         !subscription && !internal && matches!(who, Who::Caller(Caller::Mod(_) | Caller::Page));
     let chain = Arc::new(Chain {
@@ -472,13 +883,14 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .clone(),
-        deadline: Deadline::new(deadline),
         effects: Mutex::new(Effects::default()),
         publish,
         ready: AtomicBool::new(false),
         job: Arc::new(Job::new()),
-        failed_fuel: AtomicU64::new(0),
         log: Mutex::new(Vec::new()),
+        immediate: Mutex::new(Vec::new()),
+        log_bytes: AtomicUsize::new(0),
+        log_overflow: AtomicBool::new(false),
         connection,
         defers,
         deferred: AtomicBool::new(false),
@@ -499,14 +911,8 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         origin_gen,
         via: None,
     };
-    let result = invocation.invoke(
-        &who,
-        &function,
-        args,
-        host.limits.fuel,
-        subscription,
-        internal,
-    );
+    let result =
+        invocation.invoke_with_cancel(&who, &function, args, subscription, internal, cancel);
     let effects = std::mem::take(
         &mut *chain
             .effects
@@ -545,7 +951,7 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
         host.agent_gate.finish();
     }
     match result {
-        Ok((value, _)) => Done {
+        Ok(value) => Done {
             outcome: Some(Outcome {
                 value: Value::Null,
                 events,
@@ -571,6 +977,43 @@ pub(crate) fn run_start(host: &Host, start: Start) -> Done {
 }
 
 impl Invocation {
+    pub(super) fn fence_catalog(&self, catalog: &crate::catalog::Catalog) -> Result<(), CallError> {
+        // The per-task generation fence belongs to persistent 0.2.0 instances.
+        // Legacy host-only callbacks may finish after their mod is removed.
+        if !self
+            .chain
+            .snapshot
+            .components
+            .get(&self.local)
+            .is_some_and(|component| component.async_model)
+        {
+            return Ok(());
+        }
+        let callee_live = catalog.mods.iter().any(|m| {
+            m.local == self.local
+                && m.identity == self.identity
+                && m.enabled
+                && m.error.is_none()
+                && catalog.install_of(&m.local) == self.chain.snapshot.install_of(&m.local)
+        });
+        let origin_live = (self.depth == 0 && self.chain.timer.is_some())
+            || catalog.mods.iter().any(|m| {
+                m.identity == self.origin
+                    && m.enabled
+                    && m.error.is_none()
+                    && self
+                        .origin_gen
+                        .is_none_or(|generation| catalog.install_of(&m.local) == Some(generation))
+            });
+        if callee_live && origin_live {
+            Ok(())
+        } else {
+            Err(CallError::new(
+                CallCode::Cancelled,
+                "call origin or mod install changed",
+            ))
+        }
+    }
     /// The resolved origin is visible only in the timer owner's top-level firing (19.6).
     pub(crate) fn firing_origin(&self) -> Option<&str> {
         (self.depth == 0 && self.chain.timer.is_some()).then_some(self.origin.as_str())
@@ -588,6 +1031,7 @@ impl Invocation {
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        self.fence_catalog(&catalog)?;
         if catalog.mods.iter().any(|m| {
             m.local == self.local
                 && m.grants
@@ -610,6 +1054,7 @@ impl Invocation {
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        self.fence_catalog(&catalog)?;
         if catalog.mods.iter().any(|m| {
             m.local == self.local && m.grants.iter().any(|g| g.granted && &g.grant == grant)
         }) {
@@ -656,8 +1101,7 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
-        fuel: u64,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
         let fake_key = format!(
             "{}:{}/{}",
             interface.namespace(),
@@ -672,8 +1116,34 @@ impl Invocation {
                 .ok_or_else(|| {
                     CallError::new(CallCode::Trap, format!("no fake for {fake_key}.{function}"))
                 })?;
-            return Ok((value, fuel));
+            return Ok(value);
         }
+        let (nested, linked_interface) = self.nested_target(interface)?;
+        nested.invoke(
+            &Who::Caller(Caller::Mod(self.local.clone())),
+            &format!("{}.{function}", linked_interface.interface()),
+            Args::Json(args),
+            false,
+            false,
+        )
+    }
+
+    pub(super) fn nested_values(
+        &self,
+        interface: &InterfaceName,
+        function: &str,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
+        let (nested, linked_interface) = self.nested_target(interface)?;
+        nested.invoke_values(
+            &Who::Caller(Caller::Mod(self.local.clone())),
+            &format!("{}.{function}", linked_interface.interface()),
+            values,
+            cancel,
+        )
+    }
+    fn nested_target(&self, interface: &InterfaceName) -> Result<(Self, InterfaceName), CallError> {
         let current = self
             .chain
             .host
@@ -686,15 +1156,12 @@ impl Invocation {
             .iter()
             .find(|m| m.local == self.local)
             .ok_or_else(|| CallError::new(CallCode::NotGranted, "consumer was removed"))?;
-        let granted = consumer.grants.iter().any(|g| {
-            g.granted && matches!(&g.grant, Grant::Call { interface: i, .. } if i == interface)
-        });
         let link = consumer
             .links
             .iter()
             .find(|l| matches!(l.kind, LinkKind::Call) && &l.interface == interface);
         let provider = link.and_then(|l| l.provider.as_ref());
-        if !granted || provider.is_none() {
+        if provider.is_none() {
             return Err(CallError::new(
                 CallCode::NotGranted,
                 format!(
@@ -715,6 +1182,22 @@ impl Invocation {
                 format!("provider {provider} is disabled or unavailable"),
             ));
         }
+        if !target.is_some_and(|target| {
+            call_granted_for(
+                consumer,
+                interface,
+                &target.identity,
+                self.chain.host.is_preview(),
+            )
+        }) {
+            return Err(CallError::new(
+                CallCode::NotGranted,
+                format!(
+                    "{} may not call {interface}: selected provider is not granted",
+                    self.local
+                ),
+            ));
+        }
         let linked_interface = link
             .and_then(|l| l.provider_interface.as_ref())
             .ok_or_else(|| {
@@ -731,14 +1214,7 @@ impl Invocation {
             origin_gen: self.origin_gen,
             via: Some(interface.clone()),
         };
-        nested.invoke(
-            &Who::Caller(Caller::Mod(self.local.clone())),
-            &format!("{}.{function}", linked_interface.interface()),
-            Args::Json(args),
-            fuel,
-            false,
-            false,
-        )
+        Ok((nested, linked_interface.clone()))
     }
 
     /// A collect of the collector's own outlet (9.4): the joined answers.
@@ -747,8 +1223,8 @@ impl Invocation {
         interface: &InterfaceName,
         function: &str,
         args: Value,
-        mut fuel: u64,
-    ) -> Result<(Value, u64), CallError> {
+        expected: Option<&wasmtime::component::Type>,
+    ) -> Result<(Value, Vec<super::limits::InboundGuard>), CallError> {
         if let Some(fakes) = &self.chain.fakes {
             let key = format!(
                 "{}:{}/{}",
@@ -761,7 +1237,7 @@ impl Invocation {
                 .and_then(|functions| functions.get(function))
                 .cloned()
                 .unwrap_or_else(|| Value::Array(Vec::new()));
-            return Ok((value, fuel));
+            return Ok((value, Vec::new()));
         }
         let current = self
             .chain
@@ -777,6 +1253,9 @@ impl Invocation {
             .collect();
         subscribers.sort_by(|a, b| a.local.cmp(&b.local));
         let mut answers = Vec::new();
+        // Keep reverse-direction charges until the linker has converted the
+        // joined answer. The inbound meter checks both this pair and C's total.
+        let mut answer_inbound = Vec::new();
         for m in subscribers {
             for link in m.links.iter().filter(|l| {
                 matches!(l.kind, LinkKind::Subscribe)
@@ -797,40 +1276,86 @@ impl Invocation {
                     origin_gen: self.chain.snapshot.install_of(&m.local),
                     via: None,
                 };
-                self.chain.failed_fuel.store(fuel, Ordering::Release);
+                let mut append = |list: Vec<Value>| -> Result<(), CallError> {
+                    if let Some(expected) = expected {
+                        let answer = match json::decode(
+                            expected,
+                            &serde_json::json!({"ok": list}),
+                            "$",
+                        ) {
+                            Ok(answer) => answer,
+                            Err(error) => {
+                                eprintln!(
+                                    "watane: collect {interface}.{function} of {} from {} failed: {}: {}",
+                                    self.local,
+                                    m.local,
+                                    super::linker::refusal_case(error.code),
+                                    error.message
+                                );
+                                return Ok(());
+                            }
+                        };
+                        // A typed collect returns bytes from S to C. Reserve
+                        // before those bytes are lowered into C's store.
+                        answer_inbound.push(
+                            self.chain
+                                .host
+                                .inbound
+                                .reserve_value(
+                                    m.identity.clone(),
+                                    self.identity.clone(),
+                                    &answer,
+                                    expected,
+                                    &self.chain.host.limits,
+                                )
+                                .map_err(|mut error| {
+                                    error.message = format!(
+                                        "collect {interface}.{function}: {}",
+                                        error.message
+                                    );
+                                    error
+                                })?,
+                        );
+                    }
+                    answers.extend(list);
+                    Ok(())
+                };
                 match nested.invoke(
                     &Who::Caller(Caller::Mod(self.local.clone())),
                     &format!("{}.{function}", link.interface),
                     Args::Json(args.clone()),
-                    fuel,
                     true,
                     false,
                 ) {
-                    Ok((Value::Array(list), left)) => {
-                        fuel = left;
-                        answers.extend(list);
+                    Ok(Value::Array(list)) => append(list)?,
+                    Ok(Value::Object(mut result)) if result.len() == 1 => {
+                        match result.remove("ok") {
+                            Some(Value::Array(list)) => append(list)?,
+                            _ => eprintln!(
+                                "watane: collect {interface}.{function} of {} from {} failed: not an ok list",
+                                self.local, m.local
+                            ),
+                        }
                     }
                     Ok(_) => eprintln!(
                         "watane: collect {interface}.{function} of {} from {} failed: not a list",
                         self.local, m.local
                     ),
-                    Err(error)
-                        if matches!(error.code, CallCode::Limit(Limit::Time | Limit::Fuel)) =>
-                    {
-                        return Err(error);
-                    }
                     Err(error) => {
-                        // What the failed answer burned stays spent.
-                        fuel = self.chain.failed_fuel.load(Ordering::Acquire).min(fuel);
+                        let code = if expected.is_some() {
+                            super::linker::refusal_case(error.code).to_owned()
+                        } else {
+                            format!("{:?}", error.code)
+                        };
                         eprintln!(
-                            "watane: collect {interface}.{function} of {} from {} failed: {:?}: {}",
-                            self.local, m.local, error.code, error.message
+                            "watane: collect {interface}.{function} of {} from {} failed: {code}: {}",
+                            self.local, m.local, error.message
                         );
                     }
                 }
             }
         }
-        Ok((Value::Array(answers), fuel))
+        Ok((Value::Array(answers), answer_inbound))
     }
 
     /// Runs one invoke; a failure cuts the chain's log back to where it began (19.6).
@@ -839,35 +1364,163 @@ impl Invocation {
         caller: &Who,
         name: &str,
         args: Args,
-        fuel: u64,
         subscription: bool,
         internal: bool,
-    ) -> Result<(Value, u64), CallError> {
+    ) -> Result<Value, CallError> {
+        self.invoke_with_cancel(caller, name, args, subscription, internal, None)
+    }
+
+    fn invoke_with_cancel(
+        &self,
+        caller: &Who,
+        name: &str,
+        args: Args,
+        subscription: bool,
+        internal: bool,
+        call_cancel: Option<Arc<crate::CallInterrupt>>,
+    ) -> Result<Value, CallError> {
         let mark = self
             .chain
             .log
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .len();
-        let result = self.invoke_inner(caller, name, args, fuel, subscription, internal);
+        let immediate_mark = self
+            .chain
+            .immediate
+            .lock()
+            .expect("immediate effects lock")
+            .len();
+        if call_cancel.as_ref().is_some_and(|cancel| cancel.load()) {
+            return Err(CallError::new(
+                CallCode::Cancelled,
+                "page connection closed",
+            ));
+        }
+        let result = self.invoke_inner(caller, name, args, subscription, internal, call_cancel);
         if result.is_err() {
-            self.chain
+            self.chain.rollback_immediate(immediate_mark);
+            let mut log = self
+                .chain
                 .log
                 .lock()
-                .expect("lock poisoned: another thread panicked while holding it")
-                .truncate(mark);
+                .expect("lock poisoned: another thread panicked while holding it");
+            log.truncate(mark);
+            self.chain.log_bytes.store(
+                log.iter()
+                    .map(|e| format!("{e:?}").len().max(std::mem::size_of::<Effect>()))
+                    .sum(),
+                Ordering::Relaxed,
+            );
         }
-        result
+        match result? {
+            InvokeValue::Json(value) => Ok(value),
+            InvokeValue::Async {
+                identity,
+                mut values,
+                cancel,
+                timer_requested,
+            } => {
+                if self.chain.fakes.is_some() {
+                    return match values.pop() {
+                        Some(value) => harness_value::read(
+                            &self.chain.host,
+                            &identity,
+                            value,
+                            name == "workflow.start",
+                            timer_requested,
+                        ),
+                        None => Ok(Value::Null),
+                    };
+                }
+                match values.pop() {
+                    None => Ok(Value::Null),
+                    Some(wasmtime::component::Val::Stream(value)) => {
+                        let Some(connection) = self.chain.connection.as_deref() else {
+                            cancel.stop();
+                            self.chain
+                                .host
+                                .async_instances
+                                .close_value(&identity, wasmtime::component::Val::Stream(value))?;
+                            return Err(CallError::new(
+                                CallCode::NoFunction,
+                                "stream result requires a page channel",
+                            ));
+                        };
+                        self.chain.host.page_stream_result(
+                            connection,
+                            &identity,
+                            wasmtime::component::Val::Stream(value),
+                            cancel,
+                        )
+                    }
+                    Some(wasmtime::component::Val::Future(value)) => {
+                        if self.chain.connection.is_none()
+                            && matches!(caller, Who::Caller(Caller::Agent(_)))
+                        {
+                            return self
+                                .chain
+                                .host
+                                .tool_value(&identity, wasmtime::component::Val::Future(value));
+                        }
+                        let Some(connection) = self.chain.connection.as_deref() else {
+                            cancel.stop();
+                            self.chain
+                                .host
+                                .async_instances
+                                .close_value(&identity, wasmtime::component::Val::Future(value))?;
+                            return Err(CallError::new(
+                                CallCode::NoFunction,
+                                "future result requires a page channel",
+                            ));
+                        };
+                        self.chain.host.page_future_result(
+                            connection,
+                            &identity,
+                            wasmtime::component::Val::Future(value),
+                            cancel,
+                        )
+                    }
+                    Some(value) => match self.chain.connection.as_deref() {
+                        Some(connection) => self
+                            .chain
+                            .host
+                            .page_value(connection, &identity, value, cancel),
+                        None if matches!(caller, Who::Caller(Caller::Agent(_))) => {
+                            self.chain.host.tool_value(&identity, value)
+                        }
+                        None => json::encode(&value),
+                    },
+                }
+            }
+        }
+    }
+    fn invoke_values(
+        &self,
+        caller: &Who,
+        name: &str,
+        values: Vec<wasmtime::component::Val>,
+        cancel: Arc<crate::CallInterrupt>,
+    ) -> Result<(String, Vec<wasmtime::component::Val>), CallError> {
+        match self.invoke_inner(caller, name, Args::Vals(values), false, false, Some(cancel))? {
+            InvokeValue::Async {
+                identity, values, ..
+            } => Ok((identity, values)),
+            InvokeValue::Json(_) => Err(CallError::new(
+                CallCode::NoFunction,
+                "nested async call requires an async provider",
+            )),
+        }
     }
     fn invoke_inner(
         &self,
         caller: &Who,
         name: &str,
         args: Args,
-        fuel: u64,
         subscription: bool,
         internal: bool,
-    ) -> Result<(Value, u64), CallError> {
+        call_cancel: Option<Arc<crate::CallInterrupt>>,
+    ) -> Result<InvokeValue, CallError> {
         let chain = &self.chain;
         let host = &chain.host;
         if self.depth > host.limits.depth {
@@ -909,6 +1562,44 @@ impl Invocation {
         } else {
             compiled.find(name, subscription)?
         };
+        let workflow_status =
+            function.interface == "watane:workflow/workflow@0.1.0" && function.name == "status";
+        if self.depth > 0
+            && matches!(&args, Args::Vals(_))
+            && !function.ty.async_()
+            && !workflow_status
+        {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "linked 0.2.0 provider function is not async",
+            ));
+        }
+        // An own export may return a host resource to a linked mod. The page
+        // protocol cannot hold that resource, so do not run it from a page.
+        if self.depth == 0
+            && !internal
+            && matches!(caller, Who::Caller(Caller::Page))
+            && (!function.ty.params().all(|(_, ty)| json::callable(&ty))
+                || !function.ty.results().all(|ty| json::page_result(&ty)))
+        {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "function shape is unavailable to a page",
+            ));
+        }
+        if self.depth == 0
+            && !internal
+            && chain.connection.is_none()
+            && chain.fakes.is_none()
+            && function.ty.results().any(|ty| json::has_async_result(&ty))
+            && (!matches!(caller, Who::Caller(Caller::Agent(_)))
+                || function.ty.results().any(|ty| json::has_stream_result(&ty)))
+        {
+            return Err(CallError::new(
+                CallCode::NoFunction,
+                "async result is unavailable on this call surface",
+            ));
+        }
         let params = match args {
             Args::Json(args) => json::arguments(&function.ty, args)?,
             Args::Vals(values) => values,
@@ -917,6 +1608,7 @@ impl Invocation {
         if self.depth == 0 && matches!(caller, Who::Caller(Caller::Agent(_))) {
             host.agent_gate.pass();
         }
+        let interrupt = host.call_token(&m.identity);
         let lock = Arc::clone(
             host.call_locks
                 .lock()
@@ -924,7 +1616,11 @@ impl Invocation {
                 .entry(m.identity.clone())
                 .or_default(),
         );
-        let _guard = lock_until(&lock, chain.deadline.get())?;
+        let _guard = if compiled.async_model {
+            None
+        } else {
+            Some(lock.lock(&interrupt).map_err(unavailable)?)
+        };
         let (origin, origin_gen);
         {
             let current = host
@@ -945,6 +1641,7 @@ impl Invocation {
                         "mod was removed or updated",
                     ))
                 })?;
+            self.fence_catalog(&current).map_err(unavailable)?;
             if !active.enabled {
                 return Err(unavailable(CallError::new(
                     CallCode::Disabled,
@@ -1003,14 +1700,26 @@ impl Invocation {
                                 && active.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Subscribe { interface, .. } if interface == &link.interface))
                         })
                 } else if self.depth > 0 {
-                    current.mods.iter().filter(|m| &m.local == other && m.enabled).any(|consumer| {
-                        consumer.links.iter().any(|link| {
-                            matches!(link.kind, LinkKind::Call)
-                                && link.provider.as_ref() == Some(&self.local)
-                                && link.provider_interface.as_ref().is_some_and(|i| i.to_string() == function.interface)
-                                && consumer.grants.iter().any(|g| g.granted && matches!(&g.grant, Grant::Call { interface, .. } if interface == &link.interface))
+                    current
+                        .mods
+                        .iter()
+                        .filter(|m| &m.local == other && m.enabled)
+                        .any(|consumer| {
+                            consumer.links.iter().any(|link| {
+                                matches!(link.kind, LinkKind::Call)
+                                    && link.provider.as_ref() == Some(&self.local)
+                                    && link
+                                        .provider_interface
+                                        .as_ref()
+                                        .is_some_and(|i| i.to_string() == function.interface)
+                                    && call_granted_for(
+                                        consumer,
+                                        &link.interface,
+                                        &active.identity,
+                                        self.chain.host.is_preview(),
+                                    )
+                            })
                         })
-                    })
                 } else {
                     true
                 };
@@ -1030,18 +1739,72 @@ impl Invocation {
             Who::Caller(Caller::Mod(l)) => identity_of(&chain.snapshot, l),
             Who::Host => "host".to_owned(),
         };
+        let invocation = Self {
+            origin: origin.clone(),
+            origin_gen,
+            ..self.clone()
+        };
+        if compiled.async_model {
+            let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
+            let param_types: Vec<_> = function.ty.params().map(|(_, ty)| ty).collect();
+            let inbound = match caller {
+                Who::Caller(Caller::Mod(local)) => Some(host.inbound.reserve(
+                    identity_of(&chain.snapshot, local),
+                    m.identity.clone(),
+                    &params,
+                    &param_types,
+                    &host.limits,
+                )?),
+                _ => None,
+            };
+            let frame = super::CallFrame {
+                _inbound: inbound,
+                state: transaction,
+                caller: caller.who(),
+                who: caller.clone(),
+                identity,
+                outbox: Vec::new(),
+                outbox_bytes: 0,
+                manages: Vec::new(),
+                timer_effects: Vec::new(),
+                timer_requested: false,
+                invocation,
+                folder_budget: crate::picked_folder::OperationBudget::default(),
+                cancel: Arc::clone(&frame_cancel),
+                refusal: super::Refusal::new(Arc::clone(&frame_cancel)),
+            };
+            let result = host.async_instances.invoke(
+                host.engine.as_ref().clone(),
+                Arc::clone(compiled),
+                host.limits.clone(),
+                m.identity.clone(),
+                Arc::clone(&interrupt),
+                function.clone(),
+                params,
+                frame,
+                commit_async_frame,
+            )?;
+            return Ok(InvokeValue::Async {
+                identity: m.identity.clone(),
+                values: result.values,
+                cancel: frame_cancel,
+                timer_requested: result.timer_requested,
+            });
+        }
         let mut store = super::linker::store(
             &host.engine,
             transaction,
             (caller.clone(), identity),
             &host.limits,
-            Self {
-                origin,
-                origin_gen,
-                ..self.clone()
-            },
+            invocation,
+            Arc::clone(&interrupt),
         )?;
-        store.set_fuel(fuel).map_err(CallError::internal)?;
+        if interrupt.load() {
+            return Err(CallError::new(
+                CallCode::Trap,
+                "mod disabled or removed during call",
+            ));
+        }
         let stderr = store.data().stderr.clone();
         let result = (|| -> wasmtime::Result<Value> {
             let instance = compiled.pre.instantiate(&mut store)?;
@@ -1057,29 +1820,30 @@ impl Invocation {
             let mut results =
                 vec![wasmtime::component::Val::Bool(false); function.ty.results().len()];
             func.call(&mut store, &params, &mut results)?;
-            if Instant::now() >= chain.deadline.get() {
-                return Err(CallError::limit(Limit::Time, "call exceeded wall time").into());
+            if interrupt.load() {
+                return Err(
+                    CallError::new(CallCode::Trap, "mod disabled or removed during call").into(),
+                );
+            }
+            if chain.log_overflow.load(Ordering::Acquire) {
+                return Err(
+                    CallError::limit(Limit::CallBuffer, "call effect log limit exceeded").into(),
+                );
             }
             Ok(match results.first() {
                 Some(value) => json::encode(value)?,
                 None => Value::Null,
             })
         })();
-        if result.is_err() {
-            // The minimum keeps the burn of a failed nested call of this mod.
-            chain
-                .failed_fuel
-                .fetch_min(store.get_fuel().unwrap_or(0), Ordering::AcqRel);
-        }
         let value = result.map_err(|e| limits::classify(e, &stderr))?;
         if self.depth == 0 && chain.defers && value == Value::String("defer".into()) {
             // A deferred call is rolled back like a failed one, but it is no failure (19.2).
             chain.deferred.store(true, Ordering::Release);
             return Err(CallError::internal(DEFERRED));
         }
-        let fuel = store.get_fuel().map_err(CallError::internal)?;
         let ctx = store.into_data();
-        let events = ctx
+        let frame = ctx.legacy.expect("a 0.1.0 call has its own frame");
+        let events = frame
             .outbox
             .into_iter()
             .map(|event| {
@@ -1090,7 +1854,7 @@ impl Invocation {
                 })
             })
             .collect::<Result<Vec<_>, CallError>>()?;
-        let manages = ctx.manages;
+        let manages = frame.manages;
         // The rows are built inside the write transaction (`State::commit`): the catalog is
         // read for a moment there. Removal changes the catalog before it opens the timer
         // rewrite transaction (19.6, Timers).
@@ -1126,7 +1890,13 @@ impl Invocation {
             ops.extend(timer_ops(&catalog, &log));
             ops
         };
-        let changed = ctx.state.commit(&timers, has_timers)?;
+        if interrupt.load() {
+            return Err(CallError::new(
+                CallCode::Trap,
+                "mod disabled or removed during call",
+            ));
+        }
+        let changed = frame.state.commit(&timers, has_timers)?;
         let mut effects = chain
             .effects
             .lock()
@@ -1141,7 +1911,7 @@ impl Invocation {
                 .into_iter()
                 .map(|e| (self.local.clone(), e, self.hop)),
         );
-        Ok((value, fuel))
+        Ok(InvokeValue::Json(value))
     }
 }
 
@@ -1264,14 +2034,26 @@ impl Deliveries {
         chain.job.pending.fetch_sub(1, Ordering::Release);
         self.wake.notify_all();
         loop {
-            // A later commit cannot overtake an earlier page batch of this mod.
-            // Read-only calls with no effects do not wait for another job.
+            // Event batches keep commit order; changed-only batches can pass an
+            // unfinished changed-only batch. Read-only calls need not wait.
             for (local, emitter) in &mut pending.emitters {
-                while emitter.pages.front().is_some_and(|p| p.job.complete()) {
+                while let Some(index) = emitter
+                    .pages
+                    .front()
+                    .is_some_and(|p| p.job.complete())
+                    .then_some(0)
+                    .or_else(|| {
+                        emitter
+                            .pages
+                            .iter()
+                            .take_while(|p| p.messages.is_empty())
+                            .position(|p| p.job.complete())
+                    })
+                {
                     let publication = emitter
                         .pages
-                        .pop_front()
-                        .expect("the loop checked the front page");
+                        .remove(index)
+                        .expect("the loop found a completed page batch");
                     // Coalesce changed at the last commit of this mod in the
                     // original call's completed event chain (9.2 step 6).
                     let changed = !emitter
@@ -1298,6 +2080,12 @@ impl Deliveries {
             }
             self.wake.notify_all();
             if chain.job.published() {
+                return;
+            }
+            // This chain's deliveries are done, but an earlier call of the same mod
+            // still owns the queue head. Its unfinished event batch must not hold
+            // this call's reply; a changed-only batch can publish out of order.
+            if chain.job.complete() {
                 return;
             }
             let next = pending.emitters.values_mut().find_map(|emitter| {
@@ -1375,20 +2163,18 @@ fn process(delivery: &Delivery) {
                 return;
             }
             job.deliveries.store(count + 1, Ordering::Relaxed);
-            let Ok(deadline) = deadline(host) else {
-                continue;
-            };
             let subscriber = Arc::new(Chain {
                 host: Arc::clone(host),
                 snapshot: Arc::new(current.clone()),
                 fakes: None,
-                deadline: Deadline::new(deadline),
                 effects: Mutex::new(Effects::default()),
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::clone(job),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
+                immediate: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1413,7 +2199,6 @@ fn process(delivery: &Delivery) {
                 &Who::Caller(Caller::Mod(emitter.clone())),
                 &format!("{}.{}", link.interface, event.function),
                 Args::Json(event.args.clone()),
-                host.limits.fuel,
                 true,
                 false,
             );
@@ -1430,9 +2215,14 @@ fn process(delivery: &Delivery) {
             // Nested calls have also released their locks before these events run.
             host.events.ready(&subscriber);
             if let Err(error) = result {
+                let code = if error.message.starts_with("subscription returned ") {
+                    super::linker::refusal_case(error.code).to_owned()
+                } else {
+                    format!("{:?}", error.code)
+                };
                 eprintln!(
-                    "watane: event {}.{} from {emitter} to {} failed: {:?}: {}",
-                    event.interface, event.function, m.local, error.code, error.message
+                    "watane: event {}.{} from {emitter} to {} failed: {code}: {}",
+                    event.interface, event.function, m.local, error.message
                 );
             }
         }
@@ -1446,6 +2236,1242 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
+    // HOST-F-81: own identity is available in an ordinary call and timer firing;
+    // the caller and firing origin remain separate values.
+    #[tokio::test]
+    async fn s450_host_f_81_self_identity_in_call_and_timer() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let call = |name| host.call_async(Caller::Page, local.clone(), name, Value::Null);
+        assert_eq!(
+            call("api.self-identity".into()).await.unwrap(),
+            serde_json::json!("page|local/async-page")
+        );
+        assert_eq!(
+            call("api.arm-self".into()).await.unwrap(),
+            serde_json::json!(1)
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let got = call("api.timer-identity".into()).await.unwrap();
+                if got == serde_json::json!("host|local/async-page|local/async-page") {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("timer did not expose separate identities");
+    }
+
+    // HOST-F-82 (part): the real compiled maker library exports the shared
+    // workflow interface and its timer sink on one provider mod.
+    #[tokio::test]
+    async fn s450_host_f_82_durable_provider_loads() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([0, 0]),
+        );
+    }
+
+    // HOST-F-82 (part): the shared interface starts a provider through a real
+    // Call link, the result can be rejoined, and named steps run once.
+    #[tokio::test]
+    async fn s450_host_f_82_first_workflow_completes() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-middle").unwrap(),
+                "api.run".into(),
+                serde_json::json!({"id":"fresh","input":10}),
+            ),
+        )
+        .await
+        .expect("workflow did not finish")
+        .unwrap();
+        assert_eq!(result, serde_json::json!("12"));
+    }
+
+    #[tokio::test]
+    async fn s450_origin_clients_link_through_middle() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+                fixtures.join("wf-y"),
+            ],
+            0,
+        )
+        .unwrap();
+        for client in ["wf-x", "wf-y"] {
+            assert_eq!(
+                host.call_async(
+                    Caller::Page,
+                    LocalName::parse(client).unwrap(),
+                    "api.status".into(),
+                    serde_json::json!({"id":"absent"}),
+                )
+                .await
+                .unwrap(),
+                serde_json::json!("None"),
+            );
+        }
+    }
+
+    // A6: two X callers join one run; Y through the same M has the same
+    // immediate owner but a different captured origin and cannot steer it.
+    #[tokio::test]
+    async fn s450_two_callers_and_cross_origin_refusal() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+                fixtures.join("wf-y"),
+            ],
+            0,
+        )
+        .unwrap();
+        let x = LocalName::parse("wf-x").unwrap();
+        let y = LocalName::parse("wf-y").unwrap();
+        let args = serde_json::json!({"id":"shared","input":10});
+        let (first, second) = tokio::time::timeout(Duration::from_secs(8), async {
+            tokio::join!(
+                host.call_async(Caller::Page, x.clone(), "api.run".into(), args.clone()),
+                host.call_async(Caller::Page, x.clone(), "api.run".into(), args.clone()),
+            )
+        })
+        .await
+        .expect("joined callers did not finish");
+        assert_eq!(first.unwrap(), serde_json::json!("12"));
+        assert_eq!(second.unwrap(), serde_json::json!("12"));
+        assert_eq!(
+            host.call_async(Caller::Page, y.clone(), "api.run".into(), args.clone(),)
+                .await
+                .unwrap(),
+            serde_json::json!("ERR:Failure::NotYours"),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                y,
+                "api.cancel".into(),
+                serde_json::json!({"id":"shared"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::NotYours"),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                x,
+                "api.run".into(),
+                serde_json::json!({"id":"shared","input":11}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::IdReused"),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([1, 1]),
+        );
+    }
+
+    // The host rewrites a removed origin to the timer owner's identity. A6
+    // must refuse both the first capture and a later resume under that fallback.
+    #[tokio::test]
+    async fn s450_removed_origin_before_first_firing_never_runs() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+            ],
+            0,
+        )
+        .unwrap();
+        let paused = host.timers.pause_for_test();
+        let x = LocalName::parse("wf-x").unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                x.clone(),
+                "api.kick".into(),
+                serde_json::json!({"id":"removed-before","input":10}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("recorded"),
+        );
+        assert!(
+            host.state
+                .timer_rows()
+                .unwrap()
+                .iter()
+                .any(|(_, _, origin)| origin == "local/wf-x")
+        );
+        host.remove(&x, false).unwrap();
+        drop(paused);
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !host.state.timer_rows().unwrap().is_empty() && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(host.state.timer_rows().unwrap().is_empty());
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([0, 0]),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-middle").unwrap(),
+                "api.status".into(),
+                serde_json::json!({"id":"removed-before"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None"),
+        );
+    }
+
+    #[tokio::test]
+    async fn s450_removed_origin_after_capture_waits_for_owner() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+            ],
+            0,
+        )
+        .unwrap();
+        let x = LocalName::parse("wf-x").unwrap();
+        host.call_async(
+            Caller::Page,
+            x.clone(),
+            "api.kick".into(),
+            serde_json::json!({"id":"removed-after","input":99}),
+        )
+        .await
+        .unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while std::time::Instant::now() < deadline {
+            if host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!([1, 0])
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "api.counts".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([1, 0]),
+        );
+        host.remove(&x, false).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(4);
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let mut status = Value::Null;
+        while std::time::Instant::now() < deadline {
+            status = host
+                .call_async(
+                    Caller::Page,
+                    middle.clone(),
+                    "api.status".into(),
+                    serde_json::json!({"id":"removed-after"}),
+                )
+                .await
+                .unwrap();
+            if status == serde_json::json!("Some(RunStatus::WaitingForOwner)") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            status,
+            serde_json::json!("Some(RunStatus::WaitingForOwner)")
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([1, 0]),
+        );
+        assert!(host.state.timer_rows().unwrap().is_empty());
+    }
+
+    // The link reverses over time, so there is no Call cycle: initial W -> M
+    // arms M's timer under W's origin; final M -> W starts W's workflow from
+    // that firing. W is genuinely the origin, yet looks like timer fallback.
+    #[tokio::test]
+    async fn s450_genuine_w_m_w_origin_is_ambiguous() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-w-initial"), fixtures.join("wf-m-initial")],
+            0,
+        )
+        .unwrap();
+        let paused = host.timers.pause_for_test();
+        let w = LocalName::parse("wf-provider").unwrap();
+        let m = LocalName::parse("wf-middle").unwrap();
+        assert_eq!(
+            host.call_async(Caller::Page, w.clone(), "api.arm".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!("armed"),
+        );
+        assert!(
+            host.state
+                .timer_rows()
+                .unwrap()
+                .iter()
+                .any(|(key, _, origin)| key.ends_with("/to-w") && origin == "local/wf-provider")
+        );
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-m-final")],
+            0,
+        )
+        .unwrap();
+        assert!(
+            host.state
+                .timer_rows()
+                .unwrap()
+                .iter()
+                .any(|(key, _, origin)| key.ends_with("/to-w") && origin == "local/wf-provider")
+        );
+        drop(paused);
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut outcome = Value::Null;
+        while std::time::Instant::now() < deadline {
+            outcome = host
+                .call_async(Caller::Page, m.clone(), "api.outcome".into(), Value::Null)
+                .await
+                .unwrap();
+            if outcome != serde_json::json!("waiting") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            outcome,
+            serde_json::json!("Err(Failure::Failed(\"origin ambiguous\"))")
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, w, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([0, 0]),
+        );
+        assert!(host.state.timer_rows().unwrap().is_empty());
+    }
+
+    // A6: the first step is journaled once, while a second step interrupted
+    // before its journal commit runs again after the host reopens the same home.
+    #[tokio::test]
+    async fn s450_restart_mid_step_replays_only_unfinished_step() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        host.call_async(
+            Caller::Page,
+            middle.clone(),
+            "api.kick".into(),
+            serde_json::json!({"id":"interrupted","input":100}),
+        )
+        .await
+        .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        let mut counts = Value::Null;
+        while std::time::Instant::now() < deadline {
+            counts = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if counts == serde_json::json!([1, 1]) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(counts, serde_json::json!([1, 1]));
+        assert!(!host.state.timer_rows().unwrap().is_empty());
+        // The last actor may own the final Arc. Weak::upgrade becomes None
+        // before that thread finishes dropping Host and its home lock.
+        let lock_released = host.home.on_lock_released();
+        host.async_instances.stop_all();
+        drop(host);
+        tokio::time::timeout(Duration::from_secs(3), lock_released)
+            .await
+            .expect("old host kept its home lock")
+            .expect("home lock release signal was lost");
+
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(
+                Caller::Page,
+                middle,
+                "api.run".into(),
+                serde_json::json!({"id":"interrupted","input":100}),
+            ),
+        )
+        .await
+        .expect("replayed workflow did not finish")
+        .unwrap();
+        assert_eq!(result, serde_json::json!("102"));
+        assert_eq!(
+            host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([1, 2]),
+        );
+    }
+
+    // A6: a first step that traps after a visible side effect but before its
+    // journal commit is retried, then bounded to failed("recovery").
+    #[tokio::test]
+    async fn s450_precommit_trap_retries_then_fails_recovery() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let started = host
+            .call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.kick".into(),
+                serde_json::json!({"id":"trap-before-commit","input":500}),
+            )
+            .await;
+        // The deliberately crashing first replay may win the race with the
+        // in-memory future attachment; the committed head still persists.
+        if let Err(error) = started {
+            assert_eq!(error.code, CallCode::Trap);
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut status = Value::Null;
+        while std::time::Instant::now() < deadline {
+            status = host
+                .call_async(
+                    Caller::Page,
+                    middle.clone(),
+                    "api.status".into(),
+                    serde_json::json!({"id":"trap-before-commit"}),
+                )
+                .await
+                .unwrap();
+            if status == serde_json::json!("Some(RunStatus::Failed(\"recovery\"))") {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            status,
+            serde_json::json!("Some(RunStatus::Failed(\"recovery\"))")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("wf-provider").unwrap(),
+                "api.counts".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!([2, 0]),
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                middle,
+                "api.run".into(),
+                serde_json::json!({"id":"trap-before-commit","input":500})
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::Failed(\"recovery\")"),
+        );
+    }
+
+    #[tokio::test]
+    async fn s450_host_f_82_real_workflow_call_and_join() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("wf-provider"), fixtures.join("wf-middle")],
+            0,
+        )
+        .unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let kick = host
+            .call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.kick".into(),
+                serde_json::json!({"id":"one","input":10}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(kick, serde_json::json!("recorded"));
+        let got = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.run".into(),
+                serde_json::json!({"id":"one","input":10}),
+            ),
+        )
+        .await
+        .expect("workflow did not finish")
+        .unwrap();
+        assert_eq!(got, serde_json::json!("12"));
+        let status = host
+            .call_async(
+                Caller::Page,
+                middle,
+                "api.status".into(),
+                serde_json::json!({"id":"one"}),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status, serde_json::json!("Some(RunStatus::Done)"));
+        let counts = host
+            .call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+            .await
+            .unwrap();
+        assert_eq!(counts, serde_json::json!([1, 1]));
+    }
+
+    // HOST-F-6/HOST-F-7: one async task remains in this component instance
+    // while a sync call observes its guest global; a guest trap resets it.
+    #[tokio::test]
+    async fn s443_host_f_6_host_f_7_async_overlap_and_trap_restart() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let waiter = {
+            let host = Arc::clone(&host);
+            let local = local.clone();
+            tokio::spawn(async move {
+                host.call_async(Caller::Page, local, "api.wait".into(), Value::Null)
+                    .await
+            })
+        };
+        let overlap = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                if host
+                    .call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.active-count".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap()
+                    == serde_json::json!(1)
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await;
+        assert!(
+            overlap.is_ok(),
+            "a second call could not enter the waiting instance"
+        );
+        assert!(
+            !waiter.is_finished(),
+            "the async export did not remain pending"
+        );
+        let trap = tokio::time::timeout(
+            Duration::from_secs(5),
+            host.call_async(Caller::Page, local.clone(), "api.trap".into(), Value::Null),
+        )
+        .await
+        .unwrap()
+        .unwrap_err();
+        assert_eq!(trap.code, CallCode::Trap);
+        tokio::time::timeout(Duration::from_secs(5), waiter)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.active-count".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(0)
+        );
+    }
+
+    // HOST-F-8/HOST-F-31: state.commit exposes this task's first segment
+    // before its async export returns; a later uncommitted segment is lost on trap.
+    #[tokio::test]
+    async fn s443_host_f_8_host_f_31_state_commit_is_visible_before_async_return() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let pending = {
+            let host = Arc::clone(&host);
+            let local = local.clone();
+            tokio::spawn(async move {
+                host.call_async(
+                    Caller::Page,
+                    local,
+                    "api.commit-then-wait".into(),
+                    Value::Null,
+                )
+                .await
+            })
+        };
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let flags = host
+                    .call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.commit-flags".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap();
+                if flags == serde_json::json!(1) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("explicit commit was not visible while the writer waited");
+        assert!(!pending.is_finished());
+        assert_eq!(
+            host.call_async(Caller::Page, local.clone(), "api.trap".into(), Value::Null)
+                .await
+                .unwrap_err()
+                .code,
+            CallCode::Trap
+        );
+        tokio::time::timeout(Duration::from_secs(5), pending)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.commit-flags".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(1)
+        );
+    }
+
+    #[tokio::test]
+    async fn s443_host_6_7_inbound_refusal_keeps_page_instance() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            inbound_pair_tasks: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let error = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Inbound));
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "exploratory handle-cap probe for S443 adversarial test"]
+    async fn adv_s443_probe_handle_cap() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        for cap in 0..=8 {
+            let home = tempfile::tempdir().unwrap();
+            let limits = Limits {
+                handles: cap,
+                ..Limits::default()
+            };
+            let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+            let installed = host.install_folders(
+                &[fixtures.join("async-provider"), fixtures.join("async-page")],
+                0,
+            );
+            if installed.is_err() {
+                eprintln!("cap {cap}: install {installed:?}");
+                continue;
+            }
+            let local = LocalName::parse("async-page").unwrap();
+            let conn = host.hub.open_conn(&local);
+            let result = host
+                .call_connection(
+                    Caller::Page,
+                    local,
+                    "api.read".into(),
+                    Value::Null,
+                    Some(conn.id().into()),
+                )
+                .await;
+            eprintln!("cap {cap}: {result:?}");
+        }
+    }
+
+    // HOST-F-62 (part): reverse-direction inbound handle and byte charges.
+    #[tokio::test]
+    async fn adv_s443_inbound_returned_stream_handle_is_charged() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            inbound_pair_handles: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let error = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Inbound));
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    // HOST-F-62 (part): a stream item counts against the inbound byte allowance.
+    #[tokio::test]
+    async fn adv_s443_inbound_stream_item_is_charged() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            inbound_pair_bytes: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.read".into(),
+                Value::Null,
+                Some(conn.id().into()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["stream"].as_str().unwrap();
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["stream"] == stream && message["type"] == "stream" {
+                        panic!("stream item crossed a zero-byte inbound allowance: {message}");
+                    }
+                    if message["stream"] == stream && message["type"] == "stream-end" {
+                        return;
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => break,
+            }
+        }
+        panic!("stream was not fenced by the inbound byte allowance");
+    }
+
+    // Host TECHNICAL 6.7: refusal ends one call, signals the guest and keeps the instance.
+    #[tokio::test]
+    async fn adv_s443_host_refusal_signals_guest_without_trapping_instance() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            value_bytes: 1,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let error = host
+            .call_async(
+                Caller::Page,
+                local.clone(),
+                "api.refuse-state".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::StateSize));
+        for _ in 0..200 {
+            let count = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.refusal-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            let after = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.after-refusal-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if count == serde_json::json!(1) && after == serde_json::json!(15) {
+                assert_eq!(
+                    host.call_async(
+                        Caller::Page,
+                        local.clone(),
+                        "api.staged-count".into(),
+                        Value::Null,
+                    )
+                    .await
+                    .unwrap(),
+                    serde_json::json!(0),
+                    "the refused task's earlier staged write was committed",
+                );
+                assert_eq!(
+                    host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                        .await
+                        .unwrap(),
+                    serde_json::json!(42)
+                );
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("refused task did not receive exact WIT error, fenced commit, and cancellation");
+    }
+
+    // D006: nested Call imports are async-only. Refusal before provider entry
+    // fails the caller with the exact code, fences its transaction and leaves
+    // the same page instance callable.
+    #[tokio::test]
+    async fn adv_s443_nested_async_call_refusal_fences_and_recovers() {
+        let home = tempfile::tempdir().unwrap();
+        let limits = Limits {
+            depth: 0,
+            ..Limits::default()
+        };
+        let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let error = host
+            .call_async(
+                Caller::Page,
+                local.clone(),
+                "api.probe-nested".into(),
+                Value::Null,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, CallCode::Limit(Limit::Depth), "{error:?}");
+        let mut flags = 0;
+        for _ in 0..200 {
+            flags = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.probe-flags".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                .as_u64()
+                .unwrap();
+            if flags & 1 != 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            flags, 1,
+            "caller must observe cancellation without continuing or committing its pending write",
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!(42)
+        );
+    }
+
+    // HOST-F-62 (part), host 6.6 step 9: closing a pending page future
+    // signals the linked provider and leaves its instance available.
+    #[tokio::test]
+    async fn s450_probe_immediate_future_across_link() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.future-ready".into(),
+                Value::Null,
+                Some(id),
+            )
+            .await
+            .unwrap();
+        assert!(answer["future"].is_string(), "{answer}");
+    }
+
+    #[tokio::test]
+    async fn adv_s443_page_future_close_signals_linked_provider() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.future-hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(answer["future"].is_string(), "{answer}");
+        host.close_page_handles(&id);
+        drop(conn);
+        let provider = LocalName::parse("async-provider").unwrap();
+        for _ in 0..200 {
+            let count = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if count == serde_json::json!(1) {
+                assert_eq!(
+                    host.call_async(Caller::Page, local, "api.quick".into(), Value::Null)
+                        .await
+                        .unwrap(),
+                    serde_json::json!(42)
+                );
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("provider did not observe closure of the page future");
+    }
+
+    #[tokio::test]
+    async fn s443_host_f_62_real_page_provider_stream_and_cancel() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.read".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["stream"].as_str().unwrap().to_owned();
+        let mut chunks = Vec::new();
+        let mut ended = false;
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["stream"] != stream {
+                        continue;
+                    }
+                    match message["type"].as_str() {
+                        Some("stream") => chunks.push(
+                            message["value"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .map(|n| n.as_u64().unwrap() as u8)
+                                .collect::<Vec<_>>(),
+                        ),
+                        Some("stream-end") => {
+                            ended = true;
+                            break;
+                        }
+                        _ => {}
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => panic!("page connection closed"),
+            }
+        }
+        assert_eq!(chunks, [b"first".to_vec(), b"second".to_vec()]);
+        assert!(ended);
+
+        let hold = host
+            .call_connection(
+                Caller::Page,
+                local,
+                "api.hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(hold["stream"].is_string());
+        host.close_page_handles(&id);
+        for _ in 0..200 {
+            if host
+                .call_async(
+                    Caller::Page,
+                    LocalName::parse("async-provider").unwrap(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!(1)
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                LocalName::parse("async-provider").unwrap(),
+                "api.cancelled-count".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(1)
+        );
+
+        let hold = host
+            .call_connection(
+                Caller::Page,
+                LocalName::parse("async-page").unwrap(),
+                "api.hold".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        assert!(hold["stream"].is_string());
+        let grant = host
+            .get(&LocalName::parse("async-page").unwrap())
+            .unwrap()
+            .grants
+            .into_iter()
+            .find(|state| matches!(state.grant, Grant::Call { .. }))
+            .unwrap()
+            .grant;
+        host.revoke(&LocalName::parse("async-page").unwrap(), &grant)
+            .unwrap();
+        for _ in 0..200 {
+            if host
+                .call_async(
+                    Caller::Page,
+                    LocalName::parse("async-provider").unwrap(),
+                    "api.cancelled-count".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap()
+                == serde_json::json!(2)
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("withdrawal did not signal the provider");
+    }
+
     #[test]
     fn a_nested_invocation_of_the_timer_owner_cannot_read_the_firing_origin() {
         let dir = tempfile::tempdir().unwrap();
@@ -1453,7 +3479,6 @@ mod tests {
         let snapshot = Arc::new(host.catalog.lock().unwrap().clone());
         let top = Invocation {
             chain: Arc::new(Chain {
-                deadline: Deadline::new(deadline(&host).unwrap()),
                 host,
                 snapshot,
                 fakes: None,
@@ -1461,8 +3486,10 @@ mod tests {
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
+                immediate: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1493,7 +3520,6 @@ mod tests {
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         let chain = |agent: Option<AgentRun>| {
             Arc::new(Chain {
-                deadline: Deadline::new(deadline(&host).unwrap()),
                 host: Arc::clone(&host),
                 snapshot: Arc::new(host.catalog.lock().unwrap().clone()),
                 fakes: None,
@@ -1501,8 +3527,10 @@ mod tests {
                 publish: true,
                 ready: AtomicBool::new(false),
                 job: Arc::new(Job::new()),
-                failed_fuel: AtomicU64::new(0),
                 log: Mutex::new(Vec::new()),
+                immediate: Mutex::new(Vec::new()),
+                log_bytes: AtomicUsize::new(0),
+                log_overflow: AtomicBool::new(false),
                 connection: None,
                 defers: false,
                 deferred: AtomicBool::new(false),
@@ -1600,14 +3628,12 @@ mod tests {
             .find(|g| matches!(g.grant, Grant::Subscribe { .. }))
             .unwrap()
             .grant;
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(crate::CallLock::default());
         host.call_locks
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .insert("local/recs".into(), Arc::clone(&lock));
-        let guard = lock
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
+        let guard = lock.hold();
         let emitter = Arc::clone(&host);
         let thread = std::thread::Builder::new()
             .stack_size(16 << 20)
@@ -1622,7 +3648,7 @@ mod tests {
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         // The map and this test own two references. The third is the
-        // subscriber invocation waiting in lock_until, after grant selection.
+        // subscriber invocation waiting at its call lock, after grant selection.
         while Arc::strong_count(&lock) < 3 {
             assert!(Instant::now() < deadline, "delivery did not start");
             std::thread::sleep(Duration::from_millis(1));
@@ -1641,6 +3667,131 @@ mod tests {
         assert_eq!(received, serde_json::json!([]));
     }
 
+    #[test]
+    fn adv_r2_disable_and_remove_end_a_call_parked_in_a_wasi_sleep() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &["latch", "relay", "advo", "advo-front"].map(|n| fixtures.join(n)),
+            0,
+        )
+        .unwrap();
+        let caller = Arc::clone(&host);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                let _ = tx.send(
+                    caller
+                        .call(
+                            &Caller::Page,
+                            &LocalName::parse("advo-front").unwrap(),
+                            "api.cancel-then-sleep",
+                            serde_json::json!({"s": "x", "ms": 1_000_000_000u64}),
+                        )
+                        .map_err(|e| e.code),
+                );
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        host.disable(&LocalName::parse("advo-front").unwrap())
+            .unwrap();
+        assert!(
+            rx.recv_timeout(Duration::from_secs(5)).is_ok(),
+            "the sleeping call survives its mod's disable"
+        );
+        host.enable(&LocalName::parse("advo-front").unwrap())
+            .unwrap();
+        let caller = Arc::clone(&host);
+        let (call_tx, call_rx) = std::sync::mpsc::channel();
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                call_tx
+                    .send(
+                        caller
+                            .call(
+                                &Caller::Page,
+                                &LocalName::parse("advo-front").unwrap(),
+                                "api.cancel-then-sleep",
+                                serde_json::json!({"s":"x", "ms":1_000_000_000u64}),
+                            )
+                            .map_err(|e| e.code),
+                    )
+                    .unwrap();
+            })
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let remover = Arc::clone(&host);
+        let (remove_tx, remove_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            remove_tx
+                .send(remover.remove(&LocalName::parse("advo-front").unwrap(), true))
+                .unwrap()
+        });
+        remove_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("remove stayed blocked in WASI sleep")
+            .unwrap();
+        assert_eq!(
+            call_rx
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap_err(),
+            crate::CallCode::Trap
+        );
+    }
+
+    #[test]
+    fn adv_s433_stuck_subscriber_freezes_its_emitter_after_disable() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixture = |name| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures/mods")
+                .join(name)
+        };
+        host.install_folders(&[fixture("shelf"), fixture("recs")], 0)
+            .unwrap();
+        let lock = Arc::new(crate::CallLock::default());
+        host.call_locks
+            .lock()
+            .unwrap()
+            .insert("local/recs".into(), Arc::clone(&lock));
+        let held = lock.hold();
+        let add = |title: &'static str| {
+            let host = Arc::clone(&host);
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::Builder::new()
+                .stack_size(16 << 20)
+                .spawn(move || {
+                    tx.send(host.call(
+                        &Caller::Page,
+                        &LocalName::parse("shelf").unwrap(),
+                        "items.add",
+                        serde_json::json!({"title":title}),
+                    ))
+                    .unwrap();
+                })
+                .unwrap();
+            rx
+        };
+        let first = add("X");
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Arc::strong_count(&lock) < 3 {
+            assert!(Instant::now() < deadline, "delivery did not start");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        host.disable(&LocalName::parse("recs").unwrap()).unwrap();
+        first.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+        add("Y")
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        drop(held);
+    }
+
     /// 19.6 (Timers): `Done.unavailable` says the call's own mod was disabled while it waited,
     /// not a nested call's: a firing keeps its row for the first only.
     #[test]
@@ -1653,14 +3804,12 @@ mod tests {
             .unwrap();
         // Each case: the mod whose lock is held while the call waits, then disabled.
         for (waits, own) in [("relay", false), ("advo-front", true)] {
-            let lock = Arc::new(Mutex::new(()));
+            let lock = Arc::new(crate::CallLock::default());
             host.call_locks
                 .lock()
                 .expect("lock poisoned: another thread panicked while holding it")
                 .insert(format!("local/{waits}"), Arc::clone(&lock));
-            let guard = lock
-                .lock()
-                .expect("lock poisoned: another thread panicked while holding it");
+            let guard = lock.hold();
             let caller = Arc::clone(&host);
             let thread = std::thread::Builder::new()
                 .stack_size(16 << 20)

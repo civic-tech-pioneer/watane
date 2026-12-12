@@ -1,0 +1,15 @@
+package mods:wf-provider@0.1.0;
+
+interface api {
+  counts: async func() -> tuple<u32, u32>;
+  kick: async func(id: string, input: u32) -> string;
+}
+
+world wf-provider {
+  import watane:host/state@0.2.0;
+  import watane:host/caller@0.2.0;
+  import watane:host/timers@0.2.0;
+  export watane:workflow/workflow@0.1.0;
+  export watane:host/timer-sink@0.2.0;
+  export api;
+}

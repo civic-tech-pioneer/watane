@@ -369,6 +369,8 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
         "wit/deps",
         "wit/deps/watane-host",
         "wit/deps/watane-host/host.wit",
+        "wit/deps/watane-workflow",
+        "wit/deps/watane-workflow/workflow.wit",
     ] {
         if fs::symlink_metadata(dir.join(path)).is_ok_and(|m| m.file_type().is_symlink()) {
             return Err(vec![
@@ -379,10 +381,26 @@ pub fn check(dir: &Path) -> Result<(Mod, CheckReport), Vec<Problem>> {
         }
     }
     let host_wit = dir.join("wit/deps/watane-host/host.wit");
-    if fs::read(&host_wit).ok().as_deref() != Some(watane_host::HOST_WIT.as_bytes()) {
+    let expected_wit = crate::builder::host_wit(dir);
+    if fs::read(&host_wit).ok().as_deref() != Some(expected_wit.as_bytes()) {
         fs::create_dir_all(host_wit.parent().expect("the host WIT path has a parent"))
             .map_err(|e| vec![Problem::internal(e)])?;
-        fs::write(host_wit, watane_host::HOST_WIT).map_err(|e| vec![Problem::internal(e)])?;
+        fs::write(host_wit, expected_wit).map_err(|e| vec![Problem::internal(e)])?;
+    }
+    if read_regular(&dir.join("wit/world.wit")).is_some_and(|world| {
+        world
+            .as_bytes()
+            .windows(b"watane:workflow/".len())
+            .any(|w| w == b"watane:workflow/")
+    }) {
+        let workflow_wit = dir.join("wit/deps/watane-workflow/workflow.wit");
+        if fs::read(&workflow_wit).ok().as_deref() != Some(crate::builder::WORKFLOW_WIT.as_bytes())
+        {
+            fs::create_dir_all(workflow_wit.parent().expect("workflow WIT has a parent"))
+                .map_err(|e| vec![Problem::internal(e)])?;
+            fs::write(workflow_wit, crate::builder::WORKFLOW_WIT)
+                .map_err(|e| vec![Problem::internal(e)])?;
+        }
     }
     // dev's own scan (links, logic files) and pkg's rules both run: the maker sees every finding.
     let scanned = files(dir).map_err(|e| vec![e])?;
@@ -662,7 +680,7 @@ pub fn check_manifest(text: &str, allow: &Allowlist) -> Vec<Problem> {
 }
 
 /// Reads a regular file, never a link or a pipe (checked before opening and on the handle).
-fn read_regular(path: &Path) -> Option<String> {
+pub(crate) fn read_regular(path: &Path) -> Option<String> {
     use std::io::Read;
     if !fs::symlink_metadata(path).ok()?.is_file() {
         return None;
@@ -1462,7 +1480,7 @@ mod tests {
                 "mod.dependency",
                 5,
                 "dependency `rand` is not in the allowlist",
-                "Use only: ed25519-compact 2.6.1, serde 1.0.229, serde_json 1.0.154, wit-bindgen 0.63.0",
+                "Use only: ed25519-compact 2.6.1, futures 0.3.31, serde 1.0.229, serde_json 1.0.157, watane-durable 0.1.0, wit-bindgen 0.63.0",
             ),
             (
                 "[build-dependencies]\n",
@@ -1510,7 +1528,7 @@ mod tests {
         check(temp.as_path()).unwrap();
         assert_eq!(
             fs::read_to_string(temp.as_path().join("wit/deps/watane-host/host.wit")).unwrap(),
-            watane_host::HOST_WIT
+            watane_host::ASYNC_HOST_WIT
         );
     }
 

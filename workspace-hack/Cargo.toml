@@ -31,37 +31,40 @@ crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", d
 curve25519-dalek = { version = "5", features = ["rand_core", "serde"] }
 data-encoding = { version = "2" }
 derive_more = { version = "2", features = ["add", "add_assign", "debug", "deref", "deref_mut", "display", "from", "from_str", "into", "into_iterator", "try_from", "try_into"] }
-digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["std"] }
-digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
+digest = { version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
 ed25519 = { version = "3", default-features = false, features = ["pem", "serde"] }
+ed25519-compact = { version = "2" }
 ed25519-dalek = { version = "3", features = ["pem", "rand_core", "serde"] }
 fastrand = { version = "2" }
-fnv = { version = "1" }
+flate2 = { version = "1", features = ["zlib-rs"] }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
 futures = { version = "0.3" }
+futures-channel = { version = "0.3", features = ["sink"] }
+futures-core = { version = "0.3" }
 futures-io = { version = "0.3" }
+futures-sink = { version = "0.3" }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 gimli = { version = "0.33", default-features = false, features = ["read", "std", "write"] }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more", "serde"] }
 http = { version = "1" }
 httparse = { version = "1" }
-hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio"] }
 icu_properties = { version = "2" }
 indexmap = { version = "2", features = ["serde"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
 num-traits = { version = "0.2", features = ["i128"] }
-object = { version = "0.39", default-features = false, features = ["read_core", "unaligned", "write"] }
+object = { version = "0.40", default-features = false, features = ["read_core", "unaligned", "write"] }
 once_cell = { version = "1", features = ["critical-section"] }
 percent-encoding = { version = "2" }
 phf_shared = { version = "0.13" }
 portable-atomic = { version = "1", features = ["serde"] }
 postcard = { version = "1", features = ["experimental-derive", "use-std"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
-pulley-interpreter = { version = "48", default-features = false, features = ["disas", "interp", "std"] }
+pulley-interpreter = { version = "51", default-features = false, features = ["disas", "interp", "std"] }
 rand = { version = "0.10" }
 rcgen = { version = "0.14", features = ["x509-parser"] }
 regex-automata = { version = "0.4", default-features = false, features = ["dfa-build", "dfa-onepass", "hybrid", "meta", "nfa-backtrack", "perf-inline", "perf-literal", "std", "unicode"] }
@@ -69,13 +72,11 @@ regex-syntax = { version = "0.8" }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-manual-roots", "stream"] }
 ring = { version = "0.17", features = ["std"] }
 rustix = { version = "1", features = ["event", "fs", "process"] }
-rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 schemars = { version = "0.8", features = ["preserve_order", "url", "uuid1"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["alloc", "raw_value", "unbounded_depth"] }
-sha2 = { version = "0.10" }
 signature = { version = "3", default-features = false, features = ["alloc", "rand_core"] }
 simd-adler32 = { version = "0.3" }
 siphasher = { version = "1" }
@@ -87,7 +88,6 @@ tauri-utils = { version = "2", default-features = false, features = ["build-2", 
 thiserror = { version = "2" }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "test-util"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = { version = "0.7", features = ["codec", "io-util", "rt"] }
 toml_datetime = { version = "1", features = ["serde"] }
@@ -98,14 +98,11 @@ typenum = { version = "1", default-features = false, features = ["const-generics
 ureq = { version = "3", features = ["json"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
-wasm-encoder = { version = "0.254", features = ["wasmparser"] }
-wasmparser = { version = "0.254", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
-wasmtime-environ = { version = "48", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
-wasmtime-internal-core = { version = "48", default-features = false, features = ["anyhow", "backtrace", "serde"] }
-wast = { version = "254", default-features = false, features = ["component-model"] }
-wat = { version = "1" }
+wasm-encoder = { version = "0.263", features = ["wasmparser"] }
+wasmparser = { version = "0.263", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
+wasmtime-environ = { version = "51", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
+wasmtime-internal-core = { version = "51", default-features = false, features = ["anyhow", "backtrace", "serde"] }
 winnow = { version = "1" }
-wit-component = { version = "0.254", default-features = false, features = ["dummy-module"] }
 zeroize = { version = "1", features = ["derive"] }
 
 [build-dependencies]
@@ -126,38 +123,41 @@ crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", d
 curve25519-dalek = { version = "5", features = ["rand_core", "serde"] }
 data-encoding = { version = "2" }
 derive_more = { version = "2", features = ["add", "add_assign", "debug", "deref", "deref_mut", "display", "from", "from_str", "into", "into_iterator", "try_from", "try_into"] }
-digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["std"] }
-digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
+digest = { version = "0.11", features = ["alloc", "mac", "oid", "rand_core"] }
 displaydoc = { version = "0.2" }
 ed25519 = { version = "3", default-features = false, features = ["pem", "serde"] }
+ed25519-compact = { version = "2" }
 ed25519-dalek = { version = "3", features = ["pem", "rand_core", "serde"] }
 fastrand = { version = "2" }
-fnv = { version = "1" }
+flate2 = { version = "1", features = ["zlib-rs"] }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
 futures = { version = "0.3" }
+futures-channel = { version = "0.3", features = ["sink"] }
+futures-core = { version = "0.3" }
 futures-io = { version = "0.3" }
+futures-sink = { version = "0.3" }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom = { version = "0.4", default-features = false, features = ["std", "sys_rng", "wasm_js"] }
 gimli = { version = "0.33", default-features = false, features = ["read", "std", "write"] }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher", "inline-more", "serde"] }
 http = { version = "1" }
 httparse = { version = "1" }
-hyper = { version = "1", features = ["client", "http1", "server"] }
+hyper = { version = "1", features = ["full"] }
 hyper-util = { version = "0.1", features = ["http1", "server", "service", "tokio"] }
 icu_properties = { version = "2" }
 indexmap = { version = "2", features = ["serde"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
 num-traits = { version = "0.2", features = ["i128"] }
-object = { version = "0.39", default-features = false, features = ["read_core", "unaligned", "write"] }
+object = { version = "0.40", default-features = false, features = ["read_core", "unaligned", "write"] }
 once_cell = { version = "1", features = ["critical-section"] }
 percent-encoding = { version = "2" }
 phf_shared = { version = "0.13" }
 portable-atomic = { version = "1", features = ["serde"] }
 postcard = { version = "1", features = ["experimental-derive", "use-std"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
-pulley-interpreter = { version = "48", default-features = false, features = ["disas", "interp", "std"] }
+pulley-interpreter = { version = "51", default-features = false, features = ["disas", "interp", "std"] }
 rand = { version = "0.10" }
 rcgen = { version = "0.14", features = ["x509-parser"] }
 regex-automata = { version = "0.4", default-features = false, features = ["dfa-build", "dfa-onepass", "hybrid", "meta", "nfa-backtrack", "perf-inline", "perf-literal", "std", "unicode"] }
@@ -165,13 +165,11 @@ regex-syntax = { version = "0.8" }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls-manual-roots", "stream"] }
 ring = { version = "0.17", features = ["std"] }
 rustix = { version = "1", features = ["event", "fs", "process"] }
-rustls = { version = "0.23", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 schemars = { version = "0.8", features = ["preserve_order", "url", "uuid1"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["alloc", "raw_value", "unbounded_depth"] }
-sha2 = { version = "0.10" }
 signature = { version = "3", default-features = false, features = ["alloc", "rand_core"] }
 simd-adler32 = { version = "0.3" }
 siphasher = { version = "1" }
@@ -185,7 +183,6 @@ tauri-utils = { version = "2", default-features = false, features = ["build-2", 
 thiserror = { version = "2" }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "rt-multi-thread", "signal", "test-util"] }
-tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 tokio-util = { version = "0.7", features = ["codec", "io-util", "rt"] }
 toml_datetime = { version = "1", features = ["serde"] }
@@ -196,42 +193,37 @@ typenum = { version = "1", default-features = false, features = ["const-generics
 ureq = { version = "3", features = ["json"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
-wasm-encoder = { version = "0.254", features = ["wasmparser"] }
-wasmparser = { version = "0.254", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
-wasmtime-environ = { version = "48", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
-wasmtime-internal-core = { version = "48", default-features = false, features = ["anyhow", "backtrace", "serde"] }
-wast = { version = "254", default-features = false, features = ["component-model"] }
-wat = { version = "1" }
+wasm-encoder = { version = "0.263", features = ["wasmparser"] }
+wasmparser = { version = "0.263", default-features = false, features = ["component-model", "features", "hash-collections", "serde", "simd", "std", "validate"] }
+wasmtime-environ = { version = "51", default-features = false, features = ["anyhow", "backtrace", "compile", "component-model", "demangle", "gc-copying", "gc-drc", "gc-null", "stack-switching", "threads"] }
+wasmtime-internal-core = { version = "51", default-features = false, features = ["anyhow", "backtrace", "serde"] }
 winnow = { version = "1" }
-wit-component = { version = "0.254", default-features = false, features = ["dummy-module"] }
 zeroize = { version = "1", features = ["derive"] }
 
 [target.x86_64-unknown-linux-gnu.dependencies]
 bitflags = { version = "2", default-features = false, features = ["serde"] }
-futures-channel = { version = "0.3", features = ["sink"] }
 futures-executor = { version = "0.3" }
-hyper = { version = "1", default-features = false, features = ["http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "http2"] }
 libc = { version = "0.2" }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
-rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "termios", "thread", "time"] }
+rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "thread", "time"] }
 simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tower = { version = "0.5", default-features = false, features = ["log", "make", "retry", "timeout"] }
 tower-http = { version = "0.6", features = ["follow-redirect", "fs", "set-header"] }
 zerocopy = { version = "0.8", default-features = false, features = ["derive", "simd"] }
 
 [target.x86_64-unknown-linux-gnu.build-dependencies]
 bitflags = { version = "2", default-features = false, features = ["serde"] }
-futures-channel = { version = "0.3", features = ["sink"] }
 futures-executor = { version = "0.3" }
-hyper = { version = "1", default-features = false, features = ["http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "http2"] }
 libc = { version = "0.2" }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
-rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "termios", "thread", "time"] }
+rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "thread", "time"] }
 simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tower = { version = "0.5", default-features = false, features = ["log", "make", "retry", "timeout"] }
 tower-http = { version = "0.6", features = ["follow-redirect", "fs", "set-header"] }
 zerocopy = { version = "0.8", default-features = false, features = ["derive", "simd"] }
@@ -241,17 +233,16 @@ bitflags = { version = "2", default-features = false, features = ["serde"] }
 block2 = { version = "0.6" }
 dispatch2 = { version = "0.3" }
 errno = { version = "0.3" }
-futures-channel = { version = "0.3", features = ["sink"] }
-hyper = { version = "1", default-features = false, features = ["http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "http2"] }
-libc = { version = "0.2" }
+libc = { version = "0.2", features = ["extra_traits"] }
 objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
 objc2-core-foundation = { version = "0.3", features = ["CFBase"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSAffineTransform", "NSArray", "NSAttributedString", "NSAutoreleasePool", "NSBundle", "NSCharacterSet", "NSCoder", "NSData", "NSDate", "NSDictionary", "NSDistributedNotificationCenter", "NSEnumerator", "NSError", "NSException", "NSFileWrapper", "NSFormatter", "NSGeometry", "NSHTTPCookie", "NSItemProvider", "NSJSONSerialization", "NSKeyValueCoding", "NSKeyValueObserving", "NSLocale", "NSNotification", "NSNull", "NSObjCRuntime", "NSObject", "NSOrthography", "NSPathUtilities", "NSProcessInfo", "NSProgress", "NSRange", "NSRunLoop", "NSScriptCommand", "NSScriptStandardSuiteCommands", "NSSet", "NSStream", "NSString", "NSTextCheckingResult", "NSThread", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSUUID", "NSUndoManager", "NSUserActivity", "NSValue", "NSZone", "block2", "objc2-core-foundation", "std"] }
-rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "termios", "thread", "time"] }
+rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "thread", "time"] }
 security-framework-sys = { version = "2" }
 simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tower = { version = "0.5", default-features = false, features = ["log", "make", "retry", "timeout"] }
 tower-http = { version = "0.6", features = ["follow-redirect", "fs", "set-header"] }
 
@@ -260,17 +251,16 @@ bitflags = { version = "2", default-features = false, features = ["serde"] }
 block2 = { version = "0.6" }
 dispatch2 = { version = "0.3" }
 errno = { version = "0.3" }
-futures-channel = { version = "0.3", features = ["sink"] }
-hyper = { version = "1", default-features = false, features = ["http2"] }
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "tls12"] }
 hyper-util = { version = "0.1", default-features = false, features = ["client-legacy", "client-proxy", "http2"] }
-libc = { version = "0.2" }
+libc = { version = "0.2", features = ["extra_traits"] }
 objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
 objc2-core-foundation = { version = "0.3", features = ["CFBase"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSAffineTransform", "NSArray", "NSAttributedString", "NSAutoreleasePool", "NSBundle", "NSCharacterSet", "NSCoder", "NSData", "NSDate", "NSDictionary", "NSDistributedNotificationCenter", "NSEnumerator", "NSError", "NSException", "NSFileWrapper", "NSFormatter", "NSGeometry", "NSHTTPCookie", "NSItemProvider", "NSJSONSerialization", "NSKeyValueCoding", "NSKeyValueObserving", "NSLocale", "NSNotification", "NSNull", "NSObjCRuntime", "NSObject", "NSOrthography", "NSPathUtilities", "NSProcessInfo", "NSProgress", "NSRange", "NSRunLoop", "NSScriptCommand", "NSScriptStandardSuiteCommands", "NSSet", "NSStream", "NSString", "NSTextCheckingResult", "NSThread", "NSURL", "NSURLAuthenticationChallenge", "NSURLCredential", "NSURLRequest", "NSURLResponse", "NSURLSession", "NSUUID", "NSUndoManager", "NSUserActivity", "NSValue", "NSZone", "block2", "objc2-core-foundation", "std"] }
-rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "termios", "thread", "time"] }
+rustix = { version = "1", default-features = false, features = ["mm", "net", "param", "thread", "time"] }
 security-framework-sys = { version = "2" }
 simdutf8 = { version = "0.1", features = ["aarch64_neon", "public_imp"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["logging", "ring", "tls12"] }
 tower = { version = "0.5", default-features = false, features = ["log", "make", "retry", "timeout"] }
 tower-http = { version = "0.6", features = ["follow-redirect", "fs", "set-header"] }
 

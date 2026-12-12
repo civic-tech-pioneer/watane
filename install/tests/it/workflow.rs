@@ -45,7 +45,7 @@ const PACKAGE: &[&str] = &[
     "shell: bash",
     "set -euo pipefail",
     "import json, os, re, tomllib",
-    "paths = ['host/Cargo.toml', 'dev/Cargo.toml', 'node/Cargo.toml', 'app/Cargo.toml']",
+    "paths = ['host/Cargo.toml', 'dev/Cargo.toml', 'node/Cargo.toml', 'dist/Cargo.toml', 'app/Cargo.toml']",
     "versions = [tomllib.loads(open(path).read())['package']['version'] for path in paths]",
     "versions.append(json.load(open('app/tauri.conf.json'))['version'])",
     "tag_run = os.environ['GITHUB_REF'].startswith('refs/tags/')",
@@ -58,7 +58,9 @@ const PACKAGE: &[&str] = &[
     "git merge-base --is-ancestor \"$GITHUB_SHA\" refs/remotes/origin/main",
     "rustc --version",
     "cargo --version",
-    "MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-dev -p watane-node",
+    "MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-node -p watane-dist",
+    "MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-dev --no-default-features --features fake-claude",
+    "python3 .github/scripts/release-dev-features.py",
     "cargo install tauri-cli --version '=2.12.4' --locked",
     "working-directory: app",
     "MACOSX_DEPLOYMENT_TARGET: '14.0'",
@@ -76,7 +78,9 @@ const LINUX: &[&str] = &[
     "contents: read",
     "RUSTUP_TOOLCHAIN: stable",
     "persist-credentials: false",
-    "cargo build --release --locked -p watane-host -p watane-dev -p watane-node",
+    "cargo build --release --locked -p watane-host -p watane-node -p watane-dist",
+    "cargo build --release --locked -p watane-dev --no-default-features --features fake-claude",
+    "python3 .github/scripts/release-dev-features.py",
     "install/package.sh x86_64-unknown-linux-gnu",
     "name: linux-release",
     "path: dist-linux/",
@@ -121,7 +125,9 @@ const RELEASE: &[&str] = &[
     "\"dist-out/watane-$version-aarch64-apple-darwin.tar.gz\"",
     "\"dist-linux/watane-$version-x86_64-unknown-linux-gnu.tar.gz\"",
     "dist-out/SHA256SUMS dist-out/install.sh",
-    "gh release edit \"$GITHUB_REF_NAME\" --repo \"$GITHUB_REPOSITORY\" --draft=false",
+    "gh api \"repos/$GITHUB_REPOSITORY/releases?per_page=100\"",
+    "jq -er --arg tag \"$GITHUB_REF_NAME\"",
+    "gh api -X PATCH \"repos/$GITHUB_REPOSITORY/releases/$release_id\" -F draft=false",
 ];
 
 fn sections(text: &str) -> (&str, Vec<(&str, &str)>) {
@@ -327,6 +333,47 @@ fn violations(text: &str) -> Vec<String> {
             }
         }
     }
+    for (name, body) in &jobs {
+        if !matches!(*name, "package-macos" | "package-linux") {
+            continue;
+        }
+        let normalized = lines(body);
+        let commands: Vec<_> = normalized.lines().collect();
+        let builds: Vec<_> = commands
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.contains("cargo build "))
+            .collect();
+        let prefix = if *name == "package-macos" {
+            "MACOSX_DEPLOYMENT_TARGET=14.0 "
+        } else {
+            ""
+        };
+        let expected_dev = format!(
+            "{prefix}cargo build --release --locked -p watane-dev --no-default-features --features fake-claude"
+        );
+        let dev_builds: Vec<_> = builds
+            .iter()
+            .filter(|(_, line)| line.split_whitespace().any(|word| word == "watane-dev"))
+            .collect();
+        if dev_builds.len() != 1 || *dev_builds[0].1 != expected_dev {
+            errors.push(format!(
+                "{name}: exactly one canonical watane-dev build required"
+            ));
+        }
+        if let Some((last_build, _)) = builds.last() {
+            if commands.get(*last_build) != Some(&expected_dev.as_str())
+                || commands.get(last_build + 1)
+                    != Some(&"python3 .github/scripts/release-dev-features.py")
+            {
+                errors.push(format!(
+                    "{name}: watane-dev build must be last and followed by guard"
+                ));
+            }
+        } else {
+            errors.push(format!("{name}: no cargo build"));
+        }
+    }
     let mac = jobs
         .iter()
         .find(|(n, _)| *n == "package-macos")
@@ -417,6 +464,42 @@ fn ac1_inst_s29_release_workflow_obeys_contract() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 }
 
+#[test]
+fn adv_s462_release_dev_build_cannot_bring_fake_host_back() {
+    let original = read(".github/workflows/release.yml");
+    let line =
+        "cargo build --release --locked -p watane-dev --no-default-features --features fake-claude";
+    let guard = "python3 .github/scripts/release-dev-features.py\n";
+    let cases = [
+        (
+            "fake-host added",
+            original.replace(line, &format!("{line},fake-host")),
+        ),
+        (
+            "default rebuild after guard",
+            original.replace(
+                guard,
+                &format!("{guard}          cargo build --release --locked -p watane-dev\n"),
+            ),
+        ),
+        (
+            "dev back on the first line",
+            original.replace(
+                "-p watane-host -p watane-node -p watane-dist\n",
+                "-p watane-host -p watane-node -p watane-dist -p watane-dev\n",
+            ),
+        ),
+    ];
+    let mut accepted = Vec::new();
+    for (name, broken) in cases {
+        assert_ne!(broken, original, "{name}: no change made");
+        if violations(&broken).is_empty() {
+            accepted.push(name);
+        }
+    }
+    assert!(accepted.is_empty(), "accepted {}", accepted.join(", "));
+}
+
 #[cfg(unix)] // Runs the POSIX publisher script with an executable sh fixture.
 #[test]
 fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
@@ -437,7 +520,7 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
     let gh = fixture.path().join("gh");
     fs::write(
         &gh,
-        "#!/bin/sh\nprintf 'CALL\\n' >> calls\nprintf '<%s>\\n' \"$@\" >> calls\n",
+        "#!/bin/sh\nprintf 'CALL\\n' >> calls\nprintf '<%s>\\n' \"$@\" >> calls\nif [ \"$1\" = api ] && [ \"$2\" = \"repos/$GITHUB_REPOSITORY/releases?per_page=100\" ]; then\n  printf '%s\\n' \"$RELEASE_LIST\"\nfi\n",
     )
     .expect("fake gh");
     fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).expect("chmod");
@@ -468,6 +551,12 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
             )
             .env("GITHUB_REF_NAME", format!("v{version}"))
             .env("GITHUB_REPOSITORY", "civic-tech-pioneer/watane")
+            .env(
+                "RELEASE_LIST",
+                format!(
+                    "[{{\"id\":42,\"tag_name\":\"v0.0.1\",\"draft\":true}},{{\"id\":73,\"tag_name\":\"v{version}\",\"draft\":true}}]"
+                ),
+            )
             .output()
             .expect("publisher fixture");
         assert!(
@@ -475,12 +564,12 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        let calls = fs::read_to_string(calls).expect("calls");
+        let recorded_calls = fs::read_to_string(&calls).expect("calls");
         let expected = format!(
-            "CALL\n<release>\n<create>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft>\n<--title>\n<watane {version}>\n<--notes-file>\n<release-notes.md>\n<--prerelease={}>\n<dist-out/watane-{version}-aarch64-apple-darwin.tar.gz>\n<dist-linux/watane-{version}-x86_64-unknown-linux-gnu.tar.gz>\n<dist-out/SHA256SUMS>\n<dist-out/install.sh>\nCALL\n<release>\n<edit>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft=false>\n",
+            "CALL\n<release>\n<create>\n<v{version}>\n<--repo>\n<civic-tech-pioneer/watane>\n<--draft>\n<--title>\n<watane {version}>\n<--notes-file>\n<release-notes.md>\n<--prerelease={}>\n<dist-out/watane-{version}-aarch64-apple-darwin.tar.gz>\n<dist-linux/watane-{version}-x86_64-unknown-linux-gnu.tar.gz>\n<dist-out/SHA256SUMS>\n<dist-out/install.sh>\nCALL\n<api>\n<repos/civic-tech-pioneer/watane/releases?per_page=100>\nCALL\n<api>\n<-X>\n<PATCH>\n<repos/civic-tech-pioneer/watane/releases/73>\n<-F>\n<draft=false>\n",
             version.contains('-')
         );
-        assert_eq!(calls, expected);
+        assert_eq!(recorded_calls, expected);
         assert_eq!(
             fs::read_to_string(fixture.path().join("dist-out/SHA256SUMS")).expect("published sums"),
             format!(
@@ -495,6 +584,55 @@ fn ac1_publisher_uploads_a_draft_then_publishes_stable_and_prerelease() {
         );
         assert!(notes.contains("```sh\n"));
         assert!(notes.contains("#62-the-text"));
+
+        // A published release for the tag does not count as a draft candidate.
+        fs::remove_file(&calls).expect("clear calls");
+        let output = Command::new("/bin/bash")
+            .args(["-c", &script])
+            .current_dir(fixture.path())
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", fixture.path().display()))
+            .env("GITHUB_REF_NAME", format!("v{version}"))
+            .env("GITHUB_REPOSITORY", "civic-tech-pioneer/watane")
+            .env(
+                "RELEASE_LIST",
+                format!(
+                    "[{{\"id\":42,\"tag_name\":\"v{version}\",\"draft\":false}},{{\"id\":73,\"tag_name\":\"v{version}\",\"draft\":true}}]"
+                ),
+            )
+            .output()
+            .expect("publisher fixture with published release");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(fs::read_to_string(&calls).expect("calls"), expected);
+
+        // Two matching drafts are ambiguous: fail closed before any PATCH.
+        fs::remove_file(&calls).expect("clear calls");
+        let output = Command::new("/bin/bash")
+            .args(["-c", &script])
+            .current_dir(fixture.path())
+            .env_clear()
+            .env("PATH", format!("{}:/usr/bin:/bin", fixture.path().display()))
+            .env("GITHUB_REF_NAME", format!("v{version}"))
+            .env("GITHUB_REPOSITORY", "civic-tech-pioneer/watane")
+            .env(
+                "RELEASE_LIST",
+                format!(
+                    "[{{\"id\":42,\"tag_name\":\"v{version}\",\"draft\":true}},{{\"id\":73,\"tag_name\":\"v{version}\",\"draft\":true}}]"
+                ),
+            )
+            .output()
+            .expect("publisher fixture with duplicate drafts");
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("expected exactly one draft"));
+        assert!(
+            !fs::read_to_string(&calls)
+                .expect("calls")
+                .contains("<PATCH>")
+        );
     }
 }
 
@@ -736,4 +874,84 @@ fn ac4_readme_shows_install_and_no_toolchain_commands() {
     assert!(readme.contains(command));
     assert!(readme.contains(&format!("{command} -s -- --no-toolchain")));
     assert!(readme.contains("](install/FUNCTIONAL.md)"));
+}
+
+#[test]
+fn s429_disposable_controller_keeps_credentials_out_of_prep() {
+    let release = read("dist/release-proof/controller/.github/workflows/watane-release.yml");
+    let manage = read("dist/release-proof/controller/.github/workflows/watane-control-manage.yml");
+    assert!(release.contains("permissions: {}"));
+    for workflow in [&release, &manage] {
+        assert!(workflow.contains("group: watane-release-${{ github.repository }}"));
+        assert!(workflow.contains("cancel-in-progress: false"));
+        assert!(!workflow.contains("actions/cache"));
+    }
+    let admit = release
+        .split("  admit:\n")
+        .nth(1)
+        .unwrap()
+        .split("  prep:\n")
+        .next()
+        .unwrap();
+    assert!(admit.contains("permissions: {contents: read, actions: read, checks: read}"));
+    assert!(!admit.contains("write-all"));
+    let prep = release
+        .split("  prep:\n")
+        .nth(1)
+        .unwrap()
+        .split("  sign:\n")
+        .next()
+        .unwrap();
+    assert!(prep.contains("permissions: {contents: read}"));
+    assert!(!prep.contains("environment:"));
+    assert!(!prep.contains("secrets."));
+    assert!(prep.contains("controller/tools/vendor"));
+    assert!(!prep.contains("source/tools/vendor"));
+    let publish = release
+        .split("  sign:\n")
+        .nth(1)
+        .unwrap()
+        .split("  deploy:\n")
+        .next()
+        .unwrap();
+    assert!(publish.contains("!cancelled() && needs.admit.result == 'success' && (needs.prep.result == 'success' || inputs.resume)"));
+    assert!(publish.contains("environment: watane-release"));
+    assert_eq!(
+        publish
+            .matches("secrets.WATANE_RELEASE_IDENTITY_B64")
+            .count(),
+        1
+    );
+    assert!(publish.contains("Sign only the durable reservation"));
+    let reserve = publish
+        .split("      - name: Reserve exact release\n")
+        .nth(1)
+        .unwrap()
+        .split("      - name: Sign only the durable reservation\n")
+        .next()
+        .unwrap();
+    let sign = publish
+        .split("      - name: Sign only the durable reservation\n")
+        .nth(1)
+        .unwrap()
+        .split("      - name: Commit signed entry and package\n")
+        .next()
+        .unwrap();
+    let commit = publish
+        .split("      - name: Commit signed entry and package\n")
+        .nth(1)
+        .unwrap();
+    assert!(!reserve.contains("WATANE_RELEASE_IDENTITY_B64"));
+    assert!(
+        sign.contains("WATANE_RELEASE_IDENTITY_B64: ${{ secrets.WATANE_RELEASE_IDENTITY_B64 }}")
+    );
+    assert!(!commit.contains("WATANE_RELEASE_IDENTITY_B64"));
+    let deploy = release.split("  deploy:\n").nth(1).unwrap();
+    assert!(!deploy.contains("environment:"));
+    assert!(deploy.contains("permissions: {contents: write, actions: read, pages: write}"));
+    assert!(!deploy.contains("WATANE_RELEASE_IDENTITY_B64"));
+    let dispatch = read("dist/release-proof/controller/.github/workflows/dispatch-proof.yml");
+    assert!(!dispatch.contains("environment:"));
+    assert!(!dispatch.contains("secrets."));
+    assert!(dispatch.contains("permissions: {contents: read, actions: write}"));
 }

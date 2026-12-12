@@ -2,5 +2,5 @@
 # Upgrade on purpose, then re-check that seed.
 [toolchain]
 channel = "1.100.0"
-targets = ["wasm32-wasip2"]
+targets = ["wasm32-wasip2", "wasm32-wasip3"]
 components = ["clippy"]  # CI and cloud containers lacked it (PLAN friction, S91, S92)

@@ -1,0 +1,4 @@
+logic.wasm
+logic/target/
+/.watane-dev.json
+/wit/deps/

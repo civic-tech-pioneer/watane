@@ -1,0 +1,18 @@
+package mods:agent@0.2.0;
+
+interface offers {
+  use watane:host/refusal@0.2.0.{code};
+  record offered-profile { name: string, description: string, profile: string }
+  profiles: func() -> result<list<offered-profile>, code>;
+}
+
+interface api {
+  use offers.{offered-profile};
+  profiles: async func() -> list<offered-profile>;
+}
+
+world agent {
+  import watane:host/caller@0.2.0;
+  import offers;
+  export api;
+}

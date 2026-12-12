@@ -2,7 +2,7 @@
 //! The consent window's `Destroyed` handler is one of the two callers of
 //! `Broker::answer`.
 
-use crate::consent::Answer;
+use crate::consent::{Answer, Unanswered};
 use crate::{AppState, CmdError};
 use tauri::webview::{DownloadEvent, NewWindowResponse};
 use tauri::{Manager, WebviewUrl, WebviewWindowBuilder, WindowEvent};
@@ -177,7 +177,7 @@ pub(crate) fn close_mod(app: &tauri::AppHandle, local: &str) -> Result<(), CmdEr
 pub(crate) fn sync_consent(app: &tauri::AppHandle) {
     let state = app.state::<AppState>();
     if state.failed.get().is_some() {
-        state.broker.deny_all();
+        state.broker.end_all(Unanswered::NotShown);
         return;
     }
     let current = state.broker.current().map(|p| p.0);
@@ -213,8 +213,15 @@ pub(crate) fn sync_consent(app: &tauri::AppHandle) {
     match result {
         Ok(w) => {
             let h = app.clone();
+            // Only a close the person asked for (its CloseRequested) is their
+            // answer; a window that goes without one never asked them.
+            let asked_to_close = std::sync::atomic::AtomicBool::new(false);
             w.on_window_event(move |event| {
+                if matches!(event, WindowEvent::CloseRequested { .. }) {
+                    asked_to_close.store(true, std::sync::atomic::Ordering::SeqCst);
+                }
                 if matches!(event, WindowEvent::Destroyed) {
+                    let person_closed = asked_to_close.load(std::sync::atomic::Ordering::SeqCst);
                     unloaded(&h, "consent");
                     *h.state::<AppState>()
                         .consent_id
@@ -226,7 +233,12 @@ pub(crate) fn sync_consent(app: &tauri::AppHandle) {
                     let h = h.clone();
                     let id = id.clone();
                     std::thread::spawn(move || {
-                        let _ = h.state::<AppState>().broker.answer(&id, Answer::Deny);
+                        let broker = &h.state::<AppState>().broker;
+                        let _ = if person_closed {
+                            broker.answer(&id, Answer::Deny)
+                        } else {
+                            broker.end(&id, Unanswered::Destroyed)
+                        };
                         let handle = h.clone();
                         let _ = h.run_on_main_thread(move || sync_consent(&handle));
                     });
@@ -236,7 +248,7 @@ pub(crate) fn sync_consent(app: &tauri::AppHandle) {
         }
         Err(e) => {
             eprintln!("cannot open consent: {e}");
-            state.broker.deny_all();
+            state.broker.end_all(Unanswered::NotShown);
         }
     }
 }

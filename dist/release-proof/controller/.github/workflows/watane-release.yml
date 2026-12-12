@@ -1,0 +1,173 @@
+name: Watane release proof
+run-name: release ${{ inputs.request_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      request_id: {required: true, type: string}
+      source_repo: {required: false, type: string}
+      source_commit: {required: false, type: string}
+      mod_path: {required: false, type: string}
+      version: {required: false, type: string}
+      resume: {required: true, type: boolean, default: false}
+permissions: {}
+concurrency:
+  group: watane-release-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  admit:
+    runs-on: ubuntu-latest
+    permissions: {contents: read, actions: read, checks: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Admit exact source and actor
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          SOURCE_REPO: ${{ inputs.source_repo }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          MOD_PATH: ${{ inputs.mod_path }}
+          VERSION: ${{ inputs.version }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          set -euo pipefail
+          arguments=(admit --config config.json --request-id "$REQUEST_ID")
+          if [[ "$RESUME" == true ]]; then arguments+=(--resume); else
+            arguments+=(--source-repo "$SOURCE_REPO" --source-commit "$SOURCE_COMMIT" --mod-path "$MOD_PATH" --version "$VERSION")
+          fi
+          python3 release_controller.py "${arguments[@]}"
+  prep:
+    if: ${{ !inputs.resume }}
+    needs: admit
+    runs-on: ubuntu-latest
+    env:
+      WATANE_DEV_VENDOR: ${{ github.workspace }}/controller/tools/vendor
+    permissions: {contents: read}
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
+      artifact_name: ${{ steps.name.outputs.name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: controller
+          ref: ${{ github.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: source
+          repository: ${{ inputs.source_repo }}
+          ref: ${{ inputs.source_commit }}
+      - name: Fetch digest-pinned release tools
+        working-directory: controller
+        run: python3 download_tools.py dev fetch inspect
+      - run: rustup target add wasm32-wasip2
+      - name: Prepare and test keylessly
+        env:
+          MOD_PATH: ${{ inputs.mod_path }}
+        run: |
+          set -euo pipefail
+          if [[ -f "source/$MOD_PATH/watane.lock" ]]; then
+            controller/tools/watane-dev deps sync --dir "source/$MOD_PATH" --json
+          fi
+          controller/tools/watane-dev release --dir "source/$MOD_PATH" --package-output "$PWD/package.watane" --json
+      - name: Bind artifact name to package and source
+        id: name
+        env:
+          SOURCE_REPO: ${{ inputs.source_repo }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          MOD_PATH: ${{ inputs.mod_path }}
+        run: |
+          set -euo pipefail
+          report=$(controller/tools/watane-release-inspect --artifact-name "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$SOURCE_REPO" "$SOURCE_COMMIT" "$MOD_PATH" package.watane)
+          echo "name=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["artifact_name"])' <<<"$report")" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: ${{ steps.name.outputs.name }}
+          path: package.watane
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+  sign:
+    if: ${{ !cancelled() && needs.admit.result == 'success' && (needs.prep.result == 'success' || inputs.resume) }}
+    needs: [admit, prep]
+    runs-on: ubuntu-latest
+    environment: watane-release
+    permissions: {contents: write, actions: read, checks: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Fetch digest-pinned release tools
+        run: python3 download_tools.py inspect sign fetch control
+      - name: Reserve exact release
+        id: reserve
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          SOURCE_REPO: ${{ inputs.source_repo }}
+          SOURCE_COMMIT: ${{ inputs.source_commit }}
+          MOD_PATH: ${{ inputs.mod_path }}
+          VERSION: ${{ inputs.version }}
+          RESUME: ${{ inputs.resume }}
+          ARTIFACT_ID: ${{ needs.prep.outputs.artifact_id }}
+          ARTIFACT_DIGEST: ${{ needs.prep.outputs.artifact_digest }}
+          ARTIFACT_NAME: ${{ needs.prep.outputs.artifact_name }}
+        run: |
+          set -euo pipefail
+          arguments=(reserve --config config.json --request-id "$REQUEST_ID")
+          if [[ "$RESUME" == true ]]; then arguments+=(--resume); else
+            arguments+=(--source-repo "$SOURCE_REPO" --source-commit "$SOURCE_COMMIT" --mod-path "$MOD_PATH" --version "$VERSION")
+            arguments+=(--artifact-id "$ARTIFACT_ID" --artifact-digest "$ARTIFACT_DIGEST" --artifact-name "$ARTIFACT_NAME")
+          fi
+          python3 release_controller.py "${arguments[@]}"
+      - name: Sign only the durable reservation
+        if: ${{ steps.reserve.outputs.mode == 'sign' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WATANE_RELEASE_IDENTITY_B64: ${{ secrets.WATANE_RELEASE_IDENTITY_B64 }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          STATE_TIP: ${{ steps.reserve.outputs.tip }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json
+          c=json.load(open('config.json'))
+          p=c['sign_binary']
+          assert hashlib.sha256(open(p,'rb').read()).hexdigest()==c['binary_sha256']['sign']
+          PY
+          root=".release-work/$REQUEST_ID"
+          state_ref=$(python3 -c 'import json; print(json.load(open("config.json"))["state_ref"])')
+          tools/watane-release-sign "$GITHUB_REPOSITORY" "$state_ref" "$STATE_TIP" \
+            "$root/history.json" "$root/artifact.zip" "$root/providers.json" "$root/entry.bin"
+      - name: Commit signed entry and package
+        if: ${{ steps.reserve.outputs.mode != 'committed' }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: python3 release_controller.py commit --config config.json --request-id "$REQUEST_ID"
+  deploy:
+    needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions: {contents: write, actions: read, pages: write}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Fetch digest-pinned release tool
+        run: python3 download_tools.py fetch inspect sign control
+      - name: Push signed files and verify public bytes
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          REQUEST_ID: ${{ inputs.request_id }}
+        run: python3 release_controller.py deploy --config config.json --request-id "$REQUEST_ID"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-result-${{ inputs.request_id }}
+          path: release-result.json
+          if-no-files-found: error

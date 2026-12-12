@@ -15,6 +15,9 @@ pub struct ReleaseProvider {
     pub release: ReleaseRef,
     pub package: PackageId,
     pub link: Option<String>,
+    /// A managed stage's own unpacked copy of the package (10.3.1); `None` is `<cache>/providers/<id>/`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
 }
 
 /// Read a dependency's version from its copied WIT package declaration.
@@ -239,6 +242,7 @@ pub fn fetch_providers(
                     release: fetched,
                     package: package.id(),
                     link: None,
+                    folder: None,
                 }
             };
             let folder = env.cache.join("providers").join(record.package.to_string());
@@ -302,6 +306,7 @@ pub fn add_release(
             release: release.clone(),
             package: package.id(),
             link: link.clone(),
+            folder: None,
         },
     );
     deps::write_config(dir, &config).map_err(|e| vec![e])?;

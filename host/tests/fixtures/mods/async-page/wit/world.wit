@@ -1,0 +1,37 @@
+package mods:async-page@0.1.0;
+
+interface api {
+  read: async func() -> stream<list<u8>>;
+  read-words: async func() -> stream<u8>;
+  count-words: async func() -> u32;
+  hold: async func() -> stream<list<u8>>;
+  future-hold: async func() -> future<list<u8>>;
+  future-ready: async func() -> future<list<u8>>;
+  wait: async func() -> u32;
+  active-count: async func() -> u32;
+  trap: async func() -> u32;
+  commit-then-wait: async func() -> u32;
+  commit-flags: async func() -> u32;
+  arm-timer: async func(id: string) -> u32;
+  arm-then-trap: async func(id: string) -> u32;
+  quick: async func() -> u32;
+  refuse-state: async func() -> u32;
+  refusal-count: async func() -> u32;
+  after-refusal-count: async func() -> u32;
+  staged-count: async func() -> u32;
+  probe-nested: async func() -> u32;
+  probe-recover: async func() -> u32;
+  probe-flags: async func() -> u32;
+  self-identity: async func() -> string;
+  arm-self: async func() -> u32;
+  timer-identity: async func() -> string;
+}
+
+world async-page {
+  import mods:async-provider/api@0.1.0;
+  import watane:host/state@0.2.0;
+  import watane:host/caller@0.2.0;
+  import watane:host/timers@0.2.0;
+  export api;
+  export watane:host/timer-sink@0.2.0;
+}

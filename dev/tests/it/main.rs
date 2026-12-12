@@ -55,7 +55,12 @@ mod publish;
 #[cfg(unix)]
 mod regress_s172;
 mod regress_s402;
+#[cfg(unix)]
+mod regress_s429;
 mod regress_s78;
+mod s446;
+mod s449;
+mod s452;
 mod scripted;
 mod scripted_host;
 #[cfg(all(unix, debug_assertions, feature = "fake-claude"))]
@@ -71,3 +76,4 @@ mod vendor;
 mod version;
 
 mod folder;
+mod pins;

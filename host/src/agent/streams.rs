@@ -169,6 +169,8 @@ pub(crate) struct Info {
 #[derive(Debug)]
 struct Conn {
     local: LocalName,
+    async_messages: VecDeque<String>,
+    async_bytes: usize,
     streams: Vec<String>,
     ends: VecDeque<(String, Value)>,
     written: Option<(String, usize)>,
@@ -262,6 +264,7 @@ impl TestClock {
 #[derive(Default)]
 struct Inner {
     streams: HashMap<String, Stream>,
+    /// A bridge takes this outcome after its final queued item.
     open: HashMap<String, usize>,
     origin_bytes: HashMap<String, usize>,
     host_bytes: usize,
@@ -420,6 +423,10 @@ impl Hub {
             .conns
             .get(id)
             .is_some_and(|c| &c.local == local && !c.ended)
+    }
+    #[cfg(feature = "test-streams")]
+    pub(crate) fn connection_count(&self) -> usize {
+        self.lock().conns.len()
     }
     /// The push check of a call: counts what the chain has queued already (`queued`: items and
     /// bytes of this stream in the chain, `origin_pending`, `host_pending`: bytes in the chain).
@@ -593,6 +600,8 @@ impl Hub {
             id.clone(),
             Conn {
                 local: local.clone(),
+                async_messages: VecDeque::new(),
+                async_bytes: 0,
                 streams: vec![],
                 ends: VecDeque::new(),
                 written: None,
@@ -618,6 +627,25 @@ impl Hub {
         drop(inner);
         self.cv.notify_all();
     }
+    /// Queue a component-model async result for exactly this page connection.
+    pub(crate) fn push_async_message(&self, id: &str, message: String) -> bool {
+        let mut inner = self.lock();
+        let Some(conn) = inner.conns.get_mut(id) else {
+            return false;
+        };
+        if conn.ended {
+            return false;
+        }
+        if conn.async_bytes.saturating_add(message.len()) > CONN_BUDGET {
+            conn.ended = true;
+            inner.wake(id);
+            return false;
+        }
+        conn.async_bytes += message.len();
+        conn.async_messages.push_back(message);
+        inner.wake(id);
+        true
+    }
     /// The next message of a connection: a batch of items, or the end of a stream.
     pub fn poll_conn(&self, id: &str, waker: &Waker) -> ConnPoll {
         let mut inner = self.lock();
@@ -626,6 +654,10 @@ impl Hub {
         };
         if conn.ended {
             return ConnPoll::Closed;
+        }
+        if let Some(message) = conn.async_messages.pop_front() {
+            conn.async_bytes -= message.len();
+            return ConnPoll::Message(message);
         }
         // The previous batch's write completed: it is taken.
         if let Some((sid, n)) = conn.written.take() {
@@ -1039,7 +1071,9 @@ impl Hub {
     /// also after a deferral, and then gets `ended` (19.2, Deferred batch).
     pub fn finish(&self, id: &str, outcome: Value) {
         let mut inner = self.lock();
-        if inner.streams.get(id).is_some_and(|s| s.closing.is_none()) {
+        if let Some(stream) = inner.streams.get(id)
+            && stream.closing.is_none()
+        {
             inner.end(id, outcome, true);
         }
         drop(inner);
@@ -1570,6 +1604,8 @@ impl std::fmt::Debug for ConnGuard {
 
 #[cfg(test)]
 mod tests {
+    // HOST-F-68 (part): a component reader gets queued bytes before a normal
+    // end, while a withdrawal drops queued bytes and reports gone.
     use super::*;
     use crate::{Limits, Mode};
 
@@ -1577,6 +1613,41 @@ mod tests {
         ModRef {
             local: LocalName::parse(name).unwrap(),
             identity: format!("local/{name}"),
+        }
+    }
+
+    #[test]
+    fn adv_r2_hand_off_to_a_target_disabled_before_apply_ends_the_stream() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &["latch", "relay", "advo", "advo-front"].map(|n| fixtures.join(n)),
+            0,
+        )
+        .unwrap();
+        let front = LocalName::parse("advo-front").unwrap();
+        let to_gen = host.catalog.lock().unwrap().install_of(&front);
+        for disabled in [false, true] {
+            let id = host
+                .hub
+                .test_open(Consumer::Mod(modref("relay")), "local/relay".into())
+                .unwrap();
+            if disabled {
+                host.disable(&front).unwrap();
+            }
+            let _gate = host.chains.lock().unwrap();
+            host.apply_effects(vec![crate::agent::Effect::HandOff {
+                id: id.clone(),
+                to: modref("advo-front"),
+                to_gen,
+            }]);
+            let consumer = host.hub.info(&id).map(|i| i.consumer);
+            if disabled {
+                assert_eq!(consumer, None, "a hand-off to a disabled target applied");
+            } else {
+                assert_eq!(consumer, Some(Consumer::Mod(modref("advo-front"))));
+            }
         }
     }
 

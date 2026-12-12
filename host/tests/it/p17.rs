@@ -1,4 +1,4 @@
-//! P17 identity signing (TECHNICAL 6.12) and the consent wait (6.3). The test signer signs with
+//! P17 identity signing (TECHNICAL 6.12) and consent outcomes. The test signer signs with
 //! a real `watane_log::Log` on a temporary home, which holds the RFC 8032 test-1 key, so the
 //! signature of the golden vector of log 4.4 is a literal. `ed25519-compact` verifies the
 //! returned signature over the hand-built message and rejects it for each changed field.
@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use watane_host::watane_log::{Log, PublicKey};
 use watane_host::watane_pkg::Grant;
 use watane_host::{
     Answer, CallCode, Caller, Confirm, Fakes, Harness, Host, IdentitySignAsk, IdentitySignError,
-    IdentitySignResult, IdentitySigner, InstallRequest, Limit, Limits, LocalName, Mode, Requester,
+    IdentitySignResult, IdentitySigner, InstallRequest, Limits, LocalName, Mode, Requester,
 };
 
 const SEED: [u8; 32] = [
@@ -25,13 +25,6 @@ const SEED: [u8; 32] = [
 const GOLDEN: &str = "b353eb5916f8cfff29fa0c8035106194995fa34ede47f94cbbc829b1c05fbb75916c2fe1a5a5f7d79bb5bb32c122c7ef078bd88b2a0533fdfe130c142bd08c00";
 const MESSAGE: &str = "776174616e652f6d6f642d7369676e2f310000136c6f63616c2f7369676e65722d686f6c646572000e6174746974756465732f766f746500000003796573";
 const HOLDER: &str = "local/signer-holder";
-// The fixtures are written for a 10 s limit with waits of 11 s and 12 s; the tests keep their
-// ratios at a tenth of the time.
-const LIMIT: Duration = Duration::from_secs(1);
-const TWELVE: Duration = Duration::from_millis(1200);
-const ELEVEN: Duration = Duration::from_millis(1100);
-const ONE: Duration = Duration::from_millis(100);
-
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/mods")
@@ -232,6 +225,58 @@ fn vote(host: &Arc<Host>) -> Result<Value, CallCode> {
     sign(host, "signer-holder", "attitudes/vote", b"yes")
 }
 
+// HOST-F-80 (part): a held 0.2 identity-sign.sign leaves the same long-lived
+// instance free to answer another call before the participant decides.
+#[test]
+fn s448_async_identity_sign_does_not_block_another_call() {
+    let signer = Signer::new();
+    signer.script(Script {
+        block: Duration::from_millis(500),
+        ..Script::default()
+    });
+    let (_dir, host) = open(Some(&signer), Limits::default(), &["s448-signer"]);
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        let signing_host = Arc::clone(&host);
+        let pending = tokio::spawn(async move {
+            signing_host
+                .call_async(
+                    Caller::Page,
+                    local("s448-signer"),
+                    "api.sign".into(),
+                    json!(null),
+                )
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while signer.asks.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let quick = tokio::time::timeout(
+            Duration::from_millis(200),
+            host.call_async(
+                Caller::Page,
+                local("s448-signer"),
+                "api.quick".into(),
+                json!(null),
+            ),
+        )
+        .await
+        .expect("another call waited for the signature")
+        .unwrap();
+        assert_eq!(quick, json!(42));
+        let signed = pending.await.unwrap().unwrap();
+        assert!(signed.as_str().unwrap().contains("signature"), "{signed:?}");
+    });
+}
+
 #[test]
 fn p17_two_fixture_contract() {
     let signer = Signer::new();
@@ -353,40 +398,29 @@ fn p17_two_fixture_contract() {
 }
 
 fn limits() -> Limits {
-    Limits {
-        time: LIMIT,
-        fuel: u64::MAX / 4,
-        ..Limits::default()
-    }
+    Limits::default()
 }
 fn is_signed(value: &Value, asker: &str) -> bool {
     value["ok"]["asker"] == json!(asker) && value["ok"]["signature"].as_array().unwrap().len() == 64
 }
 
 #[test]
-fn ac2_a_yes_after_a_long_wait_reaches_the_guest() {
+fn ac2_a_yes_reaches_the_guest() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["signer-holder"]);
-    signer.script(Script {
-        block: TWELVE,
-        think: ONE,
-        ..Script::default()
-    });
-    let started = Instant::now();
+    signer.script(Script::default());
     let answer = vote(&host).unwrap();
-    assert!(started.elapsed() > LIMIT);
     assert!(is_signed(&answer, HOLDER), "{answer}");
-    // The extended clock is the chain's: a later call has its own full limit again.
+    // A later call also succeeds.
     signer.script(Script::default());
     assert!(is_signed(&vote(&host).unwrap(), HOLDER));
 }
 
 #[test]
-fn ac2_a_denial_after_a_long_wait_returns_refused() {
+fn ac2_a_denial_returns_refused() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["signer-holder"]);
     signer.script(Script {
-        block: ELEVEN,
         yes: false,
         ..Script::default()
     });
@@ -398,55 +432,22 @@ fn ac2_a_denial_after_a_long_wait_returns_refused() {
 fn ac2_a_nested_caller_returns_the_holders_signature() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["signer-holder", "signer-caller"]);
-    signer.script(Script {
-        block: TWELVE,
-        ..Script::default()
-    });
+    signer.script(Script::default());
     let answer = call(&host, "signer-caller", "api.run", json!({})).unwrap();
     let answer: Value = serde_json::from_str(answer.as_str().unwrap()).unwrap();
     assert!(is_signed(&answer, HOLDER), "{answer}");
 }
 
 #[test]
-fn ac2_a_collect_subscriber_that_signs_late_is_in_the_list() {
+fn ac2_a_collect_subscriber_is_in_the_list() {
     let signer = Signer::new();
     let (_dir, host) = open(Some(&signer), limits(), &["menu", "signer-item"]);
-    signer.script(Script {
-        block: TWELVE,
-        ..Script::default()
-    });
+    signer.script(Script::default());
     let list = call(&host, "menu", "api.items", json!(null)).unwrap();
     let list = list.as_array().unwrap();
     assert_eq!(list.len(), 1, "{list:?}");
     let answer: Value = serde_json::from_str(list[0].as_str().unwrap()).unwrap();
     assert!(is_signed(&answer, "local/signer-item"), "{answer}");
-}
-
-#[test]
-fn ac2_a_spin_past_the_limit_still_fails_with_limit_time() {
-    let signer = Signer::new();
-    let (_dir, host) = open(Some(&signer), limits(), &["signer-holder"]);
-    assert_eq!(
-        call(&host, "signer-holder", "api.spin", json!({})).unwrap_err(),
-        CallCode::Limit(Limit::Time)
-    );
-    // After a long wait the clock runs again: the spin that follows the signature still fails,
-    // after the wait and about one limit of its own time.
-    signer.script(Script {
-        block: TWELVE,
-        ..Script::default()
-    });
-    let started = Instant::now();
-    assert_eq!(
-        call(&host, "signer-holder", "api.sign-spin", json!({})).unwrap_err(),
-        CallCode::Limit(Limit::Time)
-    );
-    assert!(
-        started.elapsed() < TWELVE + 3 * LIMIT,
-        "{:?}",
-        started.elapsed()
-    );
-    assert_eq!(signer.signs.load(Ordering::SeqCst), 1);
 }
 
 #[test]

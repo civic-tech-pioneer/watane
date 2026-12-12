@@ -37,7 +37,7 @@ pub(crate) mod run {
 use super::streams::{Consumer, MAX_OPEN};
 use super::{Effect, ModRef};
 use crate::runtime::call::Invocation;
-use crate::{CallError, Host};
+use crate::{CallCode, CallError, Host};
 use asks::{Asks, Decision};
 use launch::{Kind, Launch, Workspace};
 use serde_json::{Value, json};
@@ -94,6 +94,7 @@ pub(crate) struct Session {
     rx: Mutex<Option<Receiver<Out>>>,
     /// The open asks and checks (19.3, steps 4 and 5).
     asks: Mutex<Asks>,
+    pub(crate) bridge: Option<Arc<super::v2::SessionBridge>>,
 }
 impl Session {
     /// `hook_timeout`: the `pre-tool-check`'s `timeout-s`, for the hook of `initialize`.
@@ -116,6 +117,7 @@ impl Session {
             tx: Mutex::new(Some(tx)),
             rx: Mutex::new(Some(rx)),
             asks: Mutex::default(),
+            bridge: None,
         }
     }
     /// Names what the session's consent depends on (19.7).
@@ -128,6 +130,10 @@ impl Session {
         self.via = Some(via);
         self.origin_gen = origin_gen;
         self.folders = folders;
+        self
+    }
+    pub(crate) fn with_bridge(mut self, bridge: Option<Arc<super::v2::SessionBridge>>) -> Self {
+        self.bridge = bridge;
         self
     }
     fn running(&self) -> std::sync::MutexGuard<'_, Running> {
@@ -358,13 +364,57 @@ fn s110_refuses_claude_without_process_group_controls() {
 /// `claude-code.start` and `claude-code-shell.start` at the call (19.3): the checks that
 /// need nothing outside, then the request.
 pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value, CallError> {
+    match prepare_start(inv, kind, args, false)? {
+        PreparedStart::Refused(value) => Ok(value),
+        PreparedStart::Ready { id, launch, shell } => {
+            let mut log = inv.log();
+            log.push(Effect::ClaudeStart {
+                id: id.clone(),
+                consumer: inv.me(),
+                consumer_gen: inv.package_of(&inv.local),
+                origin: inv.origin.clone(),
+                origin_gen: inv.origin_gen,
+                launch,
+                shell,
+            });
+            Ok(json!({"ok": id}))
+        }
+    }
+}
+pub(crate) enum PreparedStart {
+    Refused(Value),
+    Ready {
+        id: String,
+        launch: Arc<Launch>,
+        shell: bool,
+    },
+}
+pub(crate) fn start_v2(
+    inv: &Invocation,
+    kind: Kind,
+    args: &[Val],
+) -> Result<PreparedStart, CallError> {
+    prepare_start(inv, kind, args, true)
+}
+fn prepare_start(
+    inv: &Invocation,
+    kind: Kind,
+    args: &[Val],
+    v2: bool,
+) -> Result<PreparedStart, CallError> {
+    if v2 && inv.chain.agent.is_some() {
+        return Err(CallError::new(
+            CallCode::NotGranted,
+            "claude-code.start outlives a call on borrowed authority",
+        ));
+    }
     if let Some(refusal) = platform_refusal() {
-        return Ok(refusal);
+        return Ok(PreparedStart::Refused(refusal));
     }
     let text = text_arg(args, 0, "start")?;
     let mut launch = match Launch::parse(&text, kind) {
         Ok(l) => l,
-        Err(b) => return Ok(bad_launch(&b.field, &b.reason)),
+        Err(b) => return Ok(PreparedStart::Refused(bad_launch(&b.field, &b.reason))),
     };
     let host = &inv.chain.host;
     // Picked folders: resolved now; the workspace id is the canonical path (19.3, Folders).
@@ -373,7 +423,7 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
     if let Workspace::Picked(raw) = &launch.workspace {
         match launch::resolve_picked(raw, &forbidden) {
             Ok(path) => launch.workspace = Workspace::Picked(path),
-            Err(reason) => return Ok(bad_launch("workspace", &reason)),
+            Err(reason) => return Ok(PreparedStart::Refused(bad_launch("workspace", &reason))),
         }
     }
     let mut resolved: Vec<String> = vec![];
@@ -384,23 +434,28 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
                     resolved.push(path);
                 }
             }
-            Err(reason) => return Ok(bad_launch("extra-workspaces", &reason)),
+            Err(reason) => {
+                return Ok(PreparedStart::Refused(bad_launch(
+                    "extra-workspaces",
+                    &reason,
+                )));
+            }
         }
     }
     launch.extra_picked = resolved;
     let has_glob = |path: &str| path.chars().any(|c| matches!(c, '*' | '?' | '[' | ']'));
     if kind == Kind::Shell && matches!(&launch.workspace, Workspace::Picked(path) if has_glob(path))
     {
-        return Ok(bad_launch(
+        return Ok(PreparedStart::Refused(bad_launch(
             "workspace",
             "a shell workspace path cannot contain a sandbox glob character",
-        ));
+        )));
     }
     if kind == Kind::Shell && launch.extra_picked.iter().any(|path| has_glob(path)) {
-        return Ok(bad_launch(
+        return Ok(PreparedStart::Refused(bad_launch(
             "extra-workspaces",
             "a shell workspace path cannot contain a sandbox glob character",
-        ));
+        )));
     }
     // Sessions are the origin client's (19.3): another identity's id is refused.
     if let Some(used) = &launch.session {
@@ -411,10 +466,10 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
             None => !must_hold,
         };
         if !ok {
-            return Ok(bad_launch(
+            return Ok(PreparedStart::Refused(bad_launch(
                 "session",
                 "the session is unknown, or another mod's",
-            ));
+            )));
         }
     }
     let held = |id: &str| -> Result<bool, CallError> {
@@ -423,32 +478,32 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
     if let Workspace::Scratch(id) = &launch.workspace
         && !held(id)?
     {
-        return Ok(bad_launch(
+        return Ok(PreparedStart::Refused(bad_launch(
             "workspace",
             "the scratch workspace is unknown, or another mod's",
-        ));
+        )));
     }
     for id in &launch.extra {
         if !held(id)? {
-            return Ok(bad_launch(
+            return Ok(PreparedStart::Refused(bad_launch(
                 "extra-workspaces",
                 "the scratch workspace is unknown, or another mod's",
-            ));
+            )));
         }
     }
     // A handle is the origin client's (19.5); one opened in this chain is not applied yet.
     if let Some(handle) = &launch.agent_handle
         && !host.handles.held_by(handle, &inv.origin)
     {
-        return Ok(bad_launch(
+        return Ok(PreparedStart::Refused(bad_launch(
             "agent-handle",
             "the origin client holds no such handle",
-        ));
+        )));
     }
     let me = inv.me();
     let key = Consumer::Mod(me.clone()).key().unwrap_or_default();
     let gate = inv.gate();
-    let mut log = inv.log();
+    let log = inv.log();
     let mut opened = 0;
     let mut queued = |e: &Effect| {
         if e.consumer_key().as_deref() == Some(key.as_str()) {
@@ -457,20 +512,15 @@ pub(crate) fn start(inv: &Invocation, kind: Kind, args: &[Val]) -> Result<Value,
     };
     gate.each(&mut queued);
     log.iter().for_each(&mut queued);
-    if host.hub.open_count(&key) + opened >= MAX_OPEN {
-        return Ok(json!({"err": "full"}));
+    if host.hub.open_count(&key) + host.v2_sessions.open_count(&me.identity) + opened >= MAX_OPEN {
+        return Ok(PreparedStart::Refused(json!({"err": "full"})));
     }
     let id = super::streams::random_id();
-    log.push(Effect::ClaudeStart {
-        id: id.clone(),
-        consumer: me.clone(),
-        consumer_gen: inv.package_of(&inv.local),
-        origin: inv.origin.clone(),
-        origin_gen: inv.origin_gen,
+    Ok(PreparedStart::Ready {
+        id,
         launch: Arc::new(launch),
         shell: kind == Kind::Shell,
-    });
-    Ok(json!({"ok": id}))
+    })
 }
 
 /// The functions of `claude-session` at the call (19.3, The session functions).
@@ -523,7 +573,12 @@ pub(crate) fn session_call(
             )));
         }
     };
-    log.push(Effect::ClaudeWrite { id, what, by: me });
+    if host.v2_sessions.by_id(&id).is_some() {
+        drop(log);
+        host.claude_write(&id, what, &me);
+    } else {
+        log.push(Effect::ClaudeWrite { id, what, by: me });
+    }
     Ok(json!({"ok": null}))
 }
 
@@ -533,6 +588,46 @@ fn started_session_in_chain(log: &[Effect], id: &str) -> bool {
 }
 
 impl Host {
+    pub(crate) fn apply_claude_v2(
+        &self,
+        inv: &Invocation,
+        id: String,
+        launch: Arc<Launch>,
+        shell: bool,
+        bridge: Arc<super::v2::SessionBridge>,
+    ) {
+        let consumer = inv.me();
+        let catalog = self.catalog.lock().expect("catalog lock");
+        let grant = if shell {
+            watane_pkg::Grant::ClaudeCodeShell
+        } else {
+            watane_pkg::Grant::ClaudeCode
+        };
+        let valid = super::live_mod(
+            &catalog,
+            Some(&consumer.local),
+            &consumer.identity,
+            inv.package_of(&inv.local),
+        ) && super::live_mod(&catalog, None, &inv.origin, inv.origin_gen)
+            && catalog.mods.iter().any(|m| {
+                m.local == consumer.local && m.grants.iter().any(|g| g.granted && g.grant == grant)
+            });
+        let job = self.claude_start(
+            id,
+            consumer,
+            inv.origin.clone(),
+            inv.origin_gen,
+            launch,
+            shell,
+            true,
+            Some(bridge),
+            valid,
+        );
+        drop(catalog);
+        if let Some(job) = job {
+            self.claude_run(job);
+        }
+    }
     /// Applies a `start` of a committed chain: the stream, and the thread that runs `claude`
     /// (19.6, At apply).
     #[expect(clippy::too_many_arguments, reason = "the fields of one effect")]
@@ -544,40 +639,64 @@ impl Host {
         origin_gen: Option<u64>,
         launch: Arc<Launch>,
         shell: bool,
+        v2: bool,
+        bridge: Option<Arc<super::v2::SessionBridge>>,
         valid: bool,
     ) -> Option<run::Job> {
         let session = Arc::new(
-            Session::new(id.clone(), origin.clone(), launch.check).scoped(
-                consumer.clone(),
-                origin_gen,
-                launch.picked(),
-            ),
+            Session::new(id.clone(), origin.clone(), launch.check)
+                .scoped(consumer.clone(), origin_gen, launch.picked())
+                .with_bridge(bridge.clone()),
         );
-        let hook = Arc::clone(&session);
-        self.hub.open_host(
-            id.clone(),
-            consumer,
-            (origin, origin_gen),
-            Box::new(move || hook.stop()),
-        );
+        if !v2 {
+            let hook = Arc::clone(&session);
+            self.hub.open_host(
+                id.clone(),
+                consumer,
+                (origin, origin_gen),
+                Box::new(move || hook.stop()),
+            );
+        }
+        if let Some(bridge) = bridge {
+            self.v2_sessions.insert(Arc::clone(&bridge));
+            if let Some(host) = self.weak.upgrade() {
+                bridge.drive(host);
+            }
+        }
         if !valid {
-            self.hub.end_gone(&[id]);
+            if v2 {
+                self.stop_v2_session(&id, json!("gone"));
+            } else {
+                self.hub.end_gone(&[id]);
+            }
             return None;
         }
         #[cfg(windows)]
         {
             let _ = shell;
-            self.hub.finish(
-                &id,
-                json!({"failed": "Claude sessions require Unix process-group controls"}),
-            );
+            if let Some(bridge) = &session.bridge {
+                bridge.finish(
+                    json!({"failed": "Claude sessions require Unix process-group controls"}),
+                );
+            }
+            if !v2 {
+                self.hub.finish(
+                    &id,
+                    json!({"failed": "Claude sessions require Unix process-group controls"}),
+                );
+            }
             None
         }
         #[cfg(unix)]
         {
             if self.sessions.register(&session).is_err() {
-                self.hub
-                    .finish(&id, json!({"failed": "too many claude processes"}));
+                if let Some(bridge) = &session.bridge {
+                    bridge.finish(json!({"failed": "too many claude processes"}));
+                }
+                if !v2 {
+                    self.hub
+                        .finish(&id, json!({"failed": "too many claude processes"}));
+                }
                 return None;
             }
             Some(run::Job {
@@ -615,9 +734,25 @@ impl Host {
             .name("watane-claude".into())
             .spawn(move || job.go());
         if spawned.is_err() {
+            if let Some(bridge) = self.sessions.get(&id).and_then(|s| s.bridge.clone()) {
+                bridge.finish(json!({"failed": "cannot start a thread for claude"}));
+            }
             self.sessions.remove(&id);
-            self.hub
-                .finish(&id, json!({"failed": "cannot start a thread for claude"}));
+            if self.v2_sessions.by_id(&id).is_none() {
+                self.hub
+                    .finish(&id, json!({"failed": "cannot start a thread for claude"}));
+            }
+        }
+    }
+
+    pub(crate) fn stop_v2_session(&self, id: &str, outcome: Value) {
+        if let Some(session) = self.sessions.get(id) {
+            if let Some(bridge) = &session.bridge {
+                bridge.finish(outcome);
+            }
+            session.stop();
+        } else if let Some(bridge) = self.v2_sessions.by_id(id) {
+            bridge.finish(outcome);
         }
     }
 
@@ -626,10 +761,15 @@ impl Host {
         let Some(session) = self.sessions.get(id) else {
             return;
         };
-        if self
-            .hub
-            .info(id)
-            .is_none_or(|i| i.consumer != Consumer::Mod(by.clone()))
+        if session
+            .bridge
+            .as_ref()
+            .is_some_and(|bridge| *bridge.owner.lock().expect("session owner lock") != *by)
+            || (session.bridge.is_none()
+                && self
+                    .hub
+                    .info(id)
+                    .is_none_or(|i| i.consumer != Consumer::Mod(by.clone())))
         {
             return;
         }

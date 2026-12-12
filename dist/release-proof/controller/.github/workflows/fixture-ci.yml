@@ -1,0 +1,23 @@
+name: Fixture checks
+on:
+  push: {branches: [main]}
+  pull_request: {branches: [main]}
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      WATANE_DEV_VENDOR: ${{ github.workspace }}/tools/vendor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Fetch digest-pinned release tool
+        run: python3 download_tools.py dev fetch
+      - run: rustup target add wasm32-wasip2
+      - name: Test provider and consumer from their exact inputs
+        run: |
+          set -euo pipefail
+          for mod in provider consumer; do
+            if [[ -f "$mod/watane.lock" ]]; then tools/watane-dev deps sync --dir "$mod" --json; fi
+            tools/watane-dev test --dir "$mod" --json
+          done

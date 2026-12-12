@@ -35,6 +35,7 @@ fn literal() -> Release {
         grants: vec![],
         origin: None,
         optional_grants: vec![],
+        request_scopes: Default::default(),
     }
 }
 

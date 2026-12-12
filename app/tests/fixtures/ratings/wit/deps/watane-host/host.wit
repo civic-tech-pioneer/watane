@@ -15,6 +15,14 @@ interface caller {
   /// "page", "agent:<handle-name>" or "host". A pure read, no grant.
   identity: func() -> string;
   connection: func() -> option<string>;
+  /// Scope approved for this caller's current Call, if any.
+  request-scope: func() -> option<string>;
+}
+
+/// P22: the granted prefix of the host environment.
+interface env {
+  get: func(name: string) -> option<string>;
+  names: func() -> list<string>;
 }
 
 /// P16: a granted read of followed channels' public keys and locations.
@@ -57,7 +65,7 @@ interface picked-folder {
 interface manage {
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.

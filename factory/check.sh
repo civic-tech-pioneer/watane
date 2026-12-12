@@ -7,7 +7,8 @@
 # openbox ready (as app/scripts/linux-test.sh); with no display to be had (no `xvfb-run`) only
 # `--features driver --lib`, and the log says the window tests were skipped.
 # impl.sh runs it after every Sol run; a cloud foreman runs it after the implementer agent; a
-# validator reruns it after its own fixes. Log: factory/runs/<task>.check.log of the main checkout.
+# validator reruns it after its own fixes. Dev tasks first check and fixture-test the ignored
+# allowlist vendor tree, before compiling. Log: factory/runs/<task>.check.log of the main checkout.
 # Prints `CHECK PASS <commit>` or `CHECK FAIL <commit>: <steps>`; exits 1 on a failure.
 set -u
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
@@ -30,6 +31,15 @@ step() {  # step <name> <command...>: runs it, logs it, records a failure
 # names of the tests in a file whose ignore reason starts with $2 (slow, front, ...)
 names() { awk -v r="#[ignore = \"$2:" 'index($0,r){f=1;next} f&&/fn [a-z0-9_]+/{match($0,/fn [a-z0-9_]+/);print substr($0,RSTART+3,RLENGTH-3);f=0}' "$1"; }
 CLIPPY=(cargo clippy --all-targets -- -D warnings); FEAT=(); GUI=()
+if [ "$SUB" = dev ]; then
+  step vendor-check python3 "$W/dev/scripts/check_vendor.py"
+  if [ ${#FAILED[@]} -ne 0 ]; then
+    echo "dev/allowlist/vendor is stale; run dev/scripts/vendor.sh" >&2
+    echo "CHECK FAIL $HEAD: ${FAILED[*]} (log $LOG)" | tee -a "$LOG"
+    exit 1
+  fi
+  step vendor-test python3 "$W/dev/scripts/test_check_vendor.py"
+fi
 case $SUB in
   app) CLIPPY=(cargo clippy --all-targets --features driver -- -D warnings); FEAT=(--features driver); GUI=(gui) ;;
   dev) CLIPPY=(cargo clippy --all-targets --all-features -- -D warnings)
@@ -49,6 +59,9 @@ gui() {
 }
 step build cargo build
 step test cargo test --no-fail-fast
+if [ "$SUB" = dist ]; then
+  step release-proof python3 -m unittest discover -s release-proof/tests -v
+fi
 if [ "$SUB" = app ]; then
   if [ "$(uname)" != Darwin ] && [ -z "${DISPLAY:-}" ] && ! command -v xvfb-run >/dev/null 2>&1; then
     echo "window tests skipped: no xvfb-run on this Linux, driver step runs --lib only" >> "$LOG"

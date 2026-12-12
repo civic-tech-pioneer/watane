@@ -6,12 +6,15 @@ pub(crate) mod access;
 pub(crate) mod accounts;
 pub(crate) mod claude;
 pub(crate) mod consent;
+pub(crate) mod http;
 pub(crate) mod https_stream;
 pub(crate) mod streams;
 pub(crate) mod timers;
 pub(crate) mod tools;
+pub(crate) mod v2;
+pub(crate) mod v2_accounts;
 
-use crate::runtime::call::{Chain, Invocation, Who};
+use crate::runtime::call::{Chain, Invocation, LogGuard, Who};
 use crate::runtime::json;
 use crate::{CallCode, CallError, Caller, Host, LocalName, RequestRecord};
 use serde_json::{Value, json};
@@ -252,7 +255,7 @@ struct View {
 }
 
 impl Invocation {
-    fn me(&self) -> ModRef {
+    pub(crate) fn me(&self) -> ModRef {
         ModRef {
             local: self.local.clone(),
             identity: self.identity.clone(),
@@ -351,19 +354,36 @@ impl Invocation {
             _ => None,
         });
         if view.is_none() {
-            let info = if closing {
-                self.chain.host.hub.info_closing(id)?
+            if let Some(bridge) = self.chain.host.v2_sessions.by_id(id) {
+                // Shared Claude method checks use this view. The v2 session
+                // itself stays in the direct table, never in the legacy hub.
+                view = Some(View {
+                    consumer: Consumer::Mod(
+                        bridge.owner.lock().expect("session owner lock").clone(),
+                    ),
+                    producer: Producer::Host,
+                    origin: bridge.origin.clone(),
+                    handed_off: bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
+                    handoffs: u32::from(
+                        bridge.handed_off.load(std::sync::atomic::Ordering::Acquire),
+                    ),
+                    in_chain: false,
+                });
             } else {
-                self.chain.host.hub.info(id)?
-            };
-            view = Some(View {
-                consumer: info.consumer,
-                producer: info.producer,
-                origin: info.origin,
-                handed_off: info.handed_off,
-                handoffs: info.handoffs,
-                in_chain: false,
-            });
+                let info = if closing {
+                    self.chain.host.hub.info_closing(id)?
+                } else {
+                    self.chain.host.hub.info(id)?
+                };
+                view = Some(View {
+                    consumer: info.consumer,
+                    producer: info.producer,
+                    origin: info.origin,
+                    handed_off: info.handed_off,
+                    handoffs: info.handoffs,
+                    in_chain: false,
+                });
+            }
         }
         let mut view = view?;
         for e in log {
@@ -410,11 +430,8 @@ impl Invocation {
             _chains: chains,
         }
     }
-    fn log(&self) -> std::sync::MutexGuard<'_, Vec<Effect>> {
-        self.chain
-            .log
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it")
+    fn log(&self) -> LogGuard<'_> {
+        self.chain.log_guard()
     }
 }
 
@@ -549,7 +566,7 @@ pub(crate) fn call(
         ("https-stream", "start") => https_stream::start(inv, args),
         ("claude-session", _) => claude::session_call(inv, function, args),
         ("agent-tools", _) => tools::call(inv, function, args),
-        ("agent-access", "ask") => access::ask(inv, who, args),
+        ("agent-access", "ask") => access::ask(inv, who, args, false),
         ("streams", "open") => {
             let Some(consumer) = inv.open_consumer(who) else {
                 return Ok(err(StreamError::NotYours));
@@ -740,6 +757,89 @@ pub(crate) fn call(
         _ => Err(CallError::new(
             CallCode::NoFunction,
             format!("no host function {interface}.{function}"),
+        )),
+    }
+}
+
+/// A3 timers belong to the current task's transaction, including a task that
+/// calls `state.commit` before its export returns (TECHNICAL 19.6). They are
+/// staged in that task's frame, not in the old call-chain effect log.
+pub(crate) fn stage_async_timer(
+    inv: &Invocation,
+    function: &str,
+    args: &[Val],
+    effects: &mut Vec<Effect>,
+) -> Result<Value, CallError> {
+    if function == "firing-origin" {
+        return Ok(json!(inv.firing_origin()));
+    }
+    let id = match args.first() {
+        Some(Val::String(id)) => id.clone(),
+        _ => {
+            return Err(CallError::internal(format!(
+                "timers.{function}: bad argument"
+            )));
+        }
+    };
+    let me = inv.me();
+    match function {
+        "after" => {
+            let delay = match args.get(1) {
+                Some(Val::U64(delay)) => *delay,
+                _ => return Err(CallError::internal("timers.after: bad delay")),
+            };
+            if inv.chain.agent.is_some() {
+                return Err(CallError::new(
+                    CallCode::NotGranted,
+                    "timers.after outlives a call on borrowed authority",
+                ));
+            }
+            if id.len() > MAX_ID {
+                return Ok(json!({"err":"bad-id"}));
+            }
+            if delay > MAX_DELAY_MS {
+                return Ok(json!({"err":"bad-delay"}));
+            }
+            let gate = inv.gate();
+            let mut live = inv.chain.host.state.timer_ids(&me.identity)?;
+            gate.each(|entry| {
+                if let Effect::TimerAfter { owner, id, .. } = entry
+                    && *owner == me
+                {
+                    live.insert(id.clone());
+                }
+            });
+            for entry in effects.iter() {
+                match entry {
+                    Effect::TimerAfter { owner, id, .. } if *owner == me => {
+                        live.insert(id.clone());
+                    }
+                    Effect::TimerCancel { owner, id } if *owner == me => {
+                        live.remove(id);
+                    }
+                    _ => {}
+                }
+            }
+            if !live.contains(&id) && live.len() >= MAX_LIVE {
+                return Ok(json!({"err":"too-many"}));
+            }
+            effects.push(Effect::TimerAfter {
+                owner: me,
+                id,
+                due: unix_ms().saturating_add(delay),
+                delay_ms: delay,
+                origin: inv.origin.clone(),
+                origin_gen: inv.origin_gen,
+            });
+            Ok(json!({"ok":null}))
+        }
+        "cancel" => {
+            effects.push(Effect::TimerCancel { owner: me, id });
+            Ok(Value::Null)
+        }
+        _ => Err(CallError::new(
+            CallCode::NoFunction,
+            format!("no host function timers.{function}"),
         )),
     }
 }
@@ -1085,9 +1185,9 @@ impl Host {
                                     && m.grants.iter().any(|g| g.granted && g.grant == grant)
                             })
                     };
-                    runs.extend(
-                        self.claude_start(id, consumer, origin, origin_gen, launch, shell, valid),
-                    );
+                    runs.extend(self.claude_start(
+                        id, consumer, origin, origin_gen, launch, shell, false, None, valid,
+                    ));
                     drop(catalog);
                 }
                 Effect::HttpsStart {

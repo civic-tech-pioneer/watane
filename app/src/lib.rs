@@ -2,8 +2,10 @@
 
 mod accounts;
 mod build_on;
+mod channel_handoff;
 mod chatgpt;
 mod claude_bin;
+mod controller_state;
 #[cfg(all(feature = "driver", not(debug_assertions)))]
 compile_error!("the driver feature is only for debug test builds");
 pub mod api;
@@ -19,6 +21,8 @@ mod driver;
 mod find;
 mod machines;
 mod main_mod;
+#[cfg(test)]
+mod manager_dom_test;
 pub mod mark;
 pub mod views;
 mod words;
@@ -326,6 +330,10 @@ pub fn run(config: Config) -> Result<(), AppError> {
             commands::identity_backup,
             commands::identity_restore,
             commands::identity_confirm_own,
+            commands::channel_handoff_configure,
+            commands::channel_handoff_enroll,
+            commands::channel_handoff_take,
+            commands::channel_handoff_return,
             commands::channels_list,
             commands::channel_follow,
             commands::channel_unfollow,
@@ -366,6 +374,7 @@ pub fn run(config: Config) -> Result<(), AppError> {
                 && let (Ok(host), Ok(node)) = (host, dist)
             {
                 'startup: {
+                    controller_state::install_verifier(node.dist(), &state.home);
                     let core = match core::Core::new(
                         h.clone(),
                         Arc::clone(&host),

@@ -178,8 +178,20 @@ pub(crate) fn ask(
     let deadline = hub.now() + WAIT;
     runtime.block_on(async {
         loop {
+            // A stopped request has no use for a ready approval. Check before
+            // polling the future and again after it resolves: both can become
+            // ready in the same scheduler turn.
+            if stopped() {
+                return Asked::Stopped;
+            }
+            if hub.now() >= deadline {
+                return Asked::Refused;
+            }
             tokio::select! {
                 answer = &mut future => {
+                    if stopped() {
+                        return Asked::Stopped;
+                    }
                     return match answer {
                         ConsentAnswer::Granted => Asked::Granted,
                         ConsentAnswer::Refused => Asked::Refused,
@@ -198,6 +210,41 @@ pub(crate) fn ask(
     })
 }
 
+/// Direct 0.2.0 consent wait. Its lifetime belongs to the component stream.
+pub(crate) fn ask_direct(
+    mode: &Mode,
+    stopped: impl Fn() -> bool,
+    request: ConsentRequest,
+) -> Asked {
+    let Mode::Home { app: Some(app) } = mode else {
+        return Asked::Refused;
+    };
+    let mut future = app.consent(request);
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+    else {
+        return Asked::Refused;
+    };
+    runtime.block_on(async {
+        let deadline = tokio::time::Instant::now() + WAIT;
+        loop {
+            if stopped() { return Asked::Stopped; }
+            tokio::select! {
+                answer = &mut future => {
+                    return if stopped() { Asked::Stopped } else if answer == ConsentAnswer::Granted {
+                        Asked::Granted
+                    } else { Asked::Refused };
+                }
+                () = tokio::time::sleep(POLL) => {
+                    if stopped() { return Asked::Stopped; }
+                    if tokio::time::Instant::now() >= deadline { return Asked::Refused; }
+                }
+            }
+        }
+    })
+}
+
 /// A consent was withdrawn from the origin client with this identity: ends what depends on it
 /// (19.7, Withdrawal). A workspace consent ends the `claude` streams of that origin client through
 /// that `via` whose launch names the folder, and kills their process groups. A toolset consent
@@ -210,11 +257,18 @@ pub(crate) fn withdrawn(host: &Host, consent: &Consent, origin: &str) {
         | Consent::ProfileChange { .. } => (),
         Consent::Workspace { via, folder } => {
             let ids = host.sessions.depending(origin, via, folder);
-            host.hub.end_gone(&ids);
+            for id in ids {
+                if host.v2_sessions.by_id(&id).is_some() {
+                    host.stop_v2_session(&id, serde_json::json!("gone"));
+                } else {
+                    host.hub.end_gone(&[id]);
+                }
+            }
         }
         Consent::Toolset { toolset, .. } => host.close_handles_of_toolset(origin, toolset),
         Consent::Account { via, .. } => {
             host.hub.end_gone(&host.https.of_account(origin, via));
+            host.v2_accounts.stop_consent(origin, via);
         }
     }
 }
@@ -284,13 +338,27 @@ impl Host {
         &self,
         identity: &str,
         generation: Option<u64>,
+        consent: Consent,
+        since: Option<u64>,
+    ) -> Result<(), ()> {
+        self.store_consent_while(identity, generation, consent, since, || Some(()))
+    }
+
+    /// Store while holding the request's liveness guard. The guard serializes
+    /// a stop with the catalog save: a stop that wins first leaves no grant.
+    pub(crate) fn store_consent_while<L>(
+        &self,
+        identity: &str,
+        generation: Option<u64>,
         mut consent: Consent,
         since: Option<u64>,
+        live: impl FnOnce() -> Option<L>,
     ) -> Result<(), ()> {
         let mut catalog = self
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it");
+        let liveness = live().ok_or(())?;
         if let (Some(mark), Consent::Toolset { functions, .. }) = (since, &mut consent) {
             *functions = catalog.without_dropped(mark, functions);
         }
@@ -319,6 +387,7 @@ impl Host {
         }
         next.save(self.home()).map_err(|_| ())?;
         *catalog = next;
+        drop(liveness);
         drop(catalog);
         self.catalog_written();
         Ok(())
@@ -328,6 +397,41 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct ImmediateGrant;
+    impl crate::Confirm for ImmediateGrant {
+        fn install(
+            &self,
+            _: crate::InstallRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = crate::Answer> + Send>> {
+            Box::pin(async { crate::Answer::Deny })
+        }
+        fn consent(
+            &self,
+            _: ConsentRequest,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ConsentAnswer> + Send>> {
+            Box::pin(async { ConsentAnswer::Granted })
+        }
+    }
+
+    #[test]
+    fn adv_s448_stopped_consent_must_not_accept_a_ready_grant() {
+        let mode = Mode::Home {
+            app: Some(std::sync::Arc::new(ImmediateGrant)),
+        };
+        let hub = Hub::new();
+        let request = ConsentRequest {
+            origin: LocalName::parse("client").unwrap(),
+            via: LocalName::parse("provider").unwrap(),
+            consent: Consent::Toolset {
+                toolset: "t".into(),
+                functions: vec!["p_api_call".into()],
+            },
+            profile: None,
+            functions: vec!["p_api_call".into()],
+        };
+        assert_eq!(ask(&mode, &hub, || true, request), Asked::Stopped);
+    }
 
     /// AC1 (19.7): the JSON of each consent, by literal.
     #[test]

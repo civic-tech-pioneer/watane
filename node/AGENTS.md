@@ -19,8 +19,9 @@
    in the order TECHNICAL.md 5 gives, and adds no check, cache or socket.
 2. No holder method (TECHNICAL.md 4) calls `net` or reads from a web host.
    `told` is called after dist returned, never inside a holder method.
-3. `node` never signs on its own: own statements come only from the app,
-   through dist's `Confirm`.
+3. `node` never signs on its own. App statements go through dist's
+   `Confirm`. The enrolled release workflow of dist TECHNICAL 5.2.1 is
+   the only unattended release writer and does not go through `node`.
 4. A node home holds no identity: open it with `Node::open_keyless` only.
 5. A test computes its expectation without `watane_node`. No test reaches
    the internet (TECHNICAL.md 10).

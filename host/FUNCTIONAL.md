@@ -19,10 +19,10 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 | app | The in-process party that answers a confirmation. A host has no app, or one app. |
 | manager | (step 10) A mod with the grant to manage mods. |
 | request | (step 10) An addition that a manager asks for: the app decides it, and the host acts only on the answer. |
-| stream | (step 11) Numbered items from one producer to one consumer, in order, with backpressure. |
+| stream | (step 11) Numbered items from one producer to one consumer, in order, with backpressure. 0.2.0: the component model's `stream<T>`; the host stream goes in A4. |
 | origin client | (step 11) The mod whose authority a chain carries: the mod of the page, or the owner of the agent's handle. Consents are kept per origin client. |
 | consent | (step 11) A participant's answer, kept with the grants: a workspace, the account `openai`, a toolset. |
-| host request | (step 11) A call whose outside effect the host applies only after the call's chain has committed durably. |
+| host request | (step 11) A call whose outside effect the host applies only after the call's chain has committed durably. 0.2.0: an outside effect happens when the call makes it (A3, A4). |
 
 ## 2. Requirements
 
@@ -34,8 +34,12 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-4** When the program `watane` listens, it shall print exactly one JSON line on standard output, with the port and the mode, and in a preview the toolset address and its token. Traces: F-MAKE-4, F-MAKE-5, F-AGENT-2.
 - **HOST-F-5** When a mod is installed in a preview, the host shall grant it exactly the grants that it declares, without a question. Traces: F-MAKE-4.
 - **HOST-F-6** The host shall run each call of a logic part in a new sandboxed instance, with no directory, no environment variable, no argument and no socket. Traces: F-RUN-2.
-- **HOST-F-7** If a top-level call exceeds its fuel, memory, wall-time or nested-call-depth limit, then the host shall stop it and report the limit by name. Traces: F-RUN-3.
+  > 0.2.0, implemented in S443 (A3): the host runs each mod in one long-lived sandboxed instance, started at its first call or timer firing and ended at disable, update, removal or a trap, with the same denials; a trap ends that instance and fails every task of the mod.
+  > 0.2.0 limit: a nested value whose lifted host copy passes the hostcall fuel budget ends the caller's instance with `trap` before the inbound check (host 6.2); at default limits this includes a 17 MiB byte list.
+- **HOST-F-7** If a call exceeds its memory or nested-call-depth limit, then the host shall stop it and report the limit by name. Calls have no fuel or wall-time limit. Traces: F-RUN-3.
+  > 0.2.0: built in A3; until then the code limits each call. The memory limit is 64 MiB for each mod instance; the host shall also refuse, with limit `handles`, a host import that would give it a handle past 10 000 in the instance, returning its WIT error and failing the task's call with that limit's code (host `TECHNICAL.md` 6.7); a trap by the guest's own handle past it ends the instance. The host shall also refuse, with limit `inbound`, a new nested call that would put more than 100 tasks, 1 000 handles or 16 MiB into one callee from one caller (1 000 tasks, 5 000 handles and 32 MiB from all callers), failing it in the caller before anything is lowered (6.2). The same bounds apply to what a provider lowers into its caller; past them the caller's nested call fails `limit` `inbound` and nothing is lowered. That allowance counts nested calls between mods only; a tool call into a mod (`toolset.call`, a `/mcp` `tools/call`) is not charged to it, and the host shall refuse, with limit `tool_calls`, a tool call past 32 in flight on one `/mcp` token or one `toolset` resource (6.2, 10.3; A4), beside the 32 calls in flight of a `/channel` connection. No refusal traps the task; if A3 cannot show that the instance goes on, it asks the product owner (6.7, rule 3).
 - **HOST-F-8** The host shall keep private state for each mod, and commit the writes of a call only when that call succeeds. Traces: F-RUN-8.
+  > 0.2.0, implemented in S443 (A3): the host commits the writes of a task when it returns its value, before the value is passed on; a commit that would lose another task's update fails `conflict`, and `state.commit` commits what a task wrote so far.
 - **HOST-F-9** If a mod without the storage grant reads or writes its state, then the host shall fail the call with "not granted". Traces: F-RUN-2, F-RUN-7.
 - **HOST-F-10** The host shall tell a logic part who called it (`page`, `agent:<handle>` or `mod:<local name>`), from the entry point of the call and never from the request. Traces: F-RUN-5, F-AGENT-1.
 - **HOST-F-11** The host shall serve the page of each mod only on the origin of that mod, with a content policy that allows only that origin. Traces: F-RUN-4.
@@ -62,6 +66,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 - **HOST-F-29** The host shall give each installed mod a local name that is unique in that home and follows the grammar of `TECHNICAL.md` 3.2. Traces: F-AGENT-3.
 - **HOST-F-30** The host shall link an import or a subscription only to an installed mod of the WIT package and the publisher that `deps.json` pins, at a compatible version. Traces: F-RUN-5, F-RUN-6.
 - **HOST-F-31** When a mod calls an import that is not linked or not granted, the host shall fail that call with "not granted" and still run the mod for its other calls. Traces: F-RUN-2, F-RUN-5.
+  > 0.2.0: built in A3; until then the code fails the call. A refused host-owned import shall return its WIT `not-granted` error to the mod while the host fails the task's call with `not_granted`, drops its uncommitted writes, signals cancellation, fences later imports and goes on with the mod's other calls (6.7, rules 1 and 3). An admitted async nested `mods:*` call stays pending under rule 2.
 - **HOST-F-32** When a call that emitted events succeeds, the host shall deliver each event as one call into each granted subscriber, in the order of emission. The emitter shall not learn its subscribers. Traces: F-RUN-6.
 - **HOST-F-33** If an event chain reaches 8 hops, then the host shall drop the event and log it. Traces: F-RUN-3, F-RUN-6.
 - **HOST-F-34** Where a mod has a network grant, the host shall allow its outgoing HTTPS requests only to the hosts that the grant names. Traces: F-RUN-7.
@@ -89,7 +94,7 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 ### 2.6 Step 9: Extension points
 
 - **HOST-F-46** When a mod calls a collect, the host shall call the same function in each enabled subscriber that holds the subscription grant, in local-name order, inside the collector's call, and return their lists joined in that order. The collector shall not learn who answered. Traces: F-RUN-9, J9.
-- **HOST-F-47** If an answer of a collect fails, then the host shall leave it out, drop its writes and events, log it, and go on with the next subscriber. Only a failure that ends the whole call (its time or fuel) fails the collector. Traces: F-RUN-3, F-RUN-9.
+- **HOST-F-47** If an answer of a collect fails, then the host shall leave it out, drop its writes and events, log it, and go on with the next subscriber. A subscriber that spins can keep its collector waiting. Traces: F-RUN-3, F-RUN-9.
 - **HOST-F-48** In a contract test, the host shall answer a collect with its fake, or with the empty list when the file gives none. Traces: F-MAKE-3, F-RUN-9.
 
 ### 2.7 Step 10: Own manager
@@ -106,28 +111,44 @@ scenarios (`counter`, `echo`, `hog`, `shelf`, `recs`, `net`) are defined in
 ### 2.8 Step 11: The agent layer
 
 - **HOST-F-57** The host shall number the items of each stream from 1 and deliver them to the one consumer in order, in batches of at most 256 items or 1 MiB, at least one item. Traces: F-AGENT-5, J11.
+  > 0.1.0, removed in A4 (S434 1.1): host streams go. In 0.2.0 a stream is the component model's `stream<T>`, read by its holder, with one item in flight between mods; a producer numbers its items when a consumer replays.
 - **HOST-F-58** If a batch fails, then the host shall deliver it once more with the same numbers, and shall end the stream `consumer-failed` when the second delivery fails too. Traces: F-AGENT-5.
+  > 0.1.0, removed in A4: a consumer that traps drops its end, and the producer's write returns `Dropped`.
 - **HOST-F-59** When a consumer answers `defer` to a batch, the host shall drop that call's writes, keep the batch, deliver nothing more on the stream until the consumer calls `resume`, and then deliver the same batch with the same numbers; a deferral shall not count as a failure, and a stream deferred for 5 minutes without `resume` shall end `consumer-failed`; and a stream that the producer side ends while a batch is deferred shall deliver the held and queued items after `resume` before `ended`, while an end `gone`, a page connection's `lagging`, the consumer's own `cancel` or `consumer-failed` shall drop them and end at once. Traces: F-AGENT-5.
+  > 0.1.0, removed in A4: a consumer that is not ready does not read; that is the backpressure.
 - **HOST-F-60** If a stream is full (256 items or 4 MiB in flight), then a `push` shall fail `full`, and a stream that stays full for 10 s without its consumer deferring it shall end `lagging`, both sides told. Traces: F-AGENT-5.
+  > 0.1.0, removed in A4: an awaited write completes or returns `Dropped`; there is no in-flight limit and no lag clock.
 - **HOST-F-61** The host shall refuse a `push` that would pass 128 MiB of queued items for an origin client or 512 MiB for the host with `full`, and shall end the streams of a page connection that holds more than 16 MiB `lagging`. Traces: F-AGENT-5.
+  > 0.1.0, removed in A4 (S434 1.1, C9): the byte budgets go with no aggregate replacement; each pipe and page reader holds one item.
 - **HOST-F-62** A page shall be the consumer of a stream only through the host-owned connection id of its own bidirectional `/channel`; a message cannot name another connection. The host shall keep one lossless queue for each connection and end its streams `gone` when it closes. Ordinary `/call` carries no connection id. Traces: F-AGENT-5, W8.
+  > 0.2.0: the page adapter is implemented in S443 (A3); the legacy queue goes in A4. A page reads a future or stream of a call through a page handle of its own connection, one read at a time; closing the connection closes its handles, and the host signals cancellation to the work that served them (host 6.6 step 7).
 - **HOST-F-63** The host shall apply the requests of a call chain (a stream open, a timer, a start, a session function) and its stream pushes only after the chain's top-level call has succeeded and committed durably, and a call that fails or defers, together with every call nested in it, shall send nothing to `claude`, push nothing, open no stream and leave no timer. Traces: F-AGENT-6.
+  > 0.1.0, removed in A3 (timers) and A4 (requests): an outside effect happens when the call makes it. A timer shall commit with the writes of the call that made it, also when a caller fails later; a call that fails drops its uncommitted writes and timers.
 - **HOST-F-64** The host shall keep timers for each mod in its state: ids of at most 128 bytes, at most 256 live, delays up to 30 days; a timer shall survive a restart, one due during downtime shall fire soon after start, and `after` with a live id shall replace it. Traces: F-AGENT-6.
+  > 0.2.0, implemented in S443 (A3): a timer is written in the transaction of the task that made it (HOST-F-63); `timer-sink.fired` is `async`.
 - **HOST-F-65** The host shall tell a mod the identity of its caller (`<publisher>/<slug>`, `local/<slug>`, `page`, `agent:<handle-name>`, or `host`), taken from the transport and never from a request field. Traces: F-AGENT-7.
 - **HOST-F-66** The host shall start `claude` only for a mod that holds the grant `claude-code` or `claude-code-shell`, with a launch document that parses to the closed grammar, with arguments it fixes, and with a workspace consent held; a value outside the grammar shall be refused `bad-launch` naming the field. Traces: F-AGENT-8.
 - **HOST-F-67** The host shall refuse a `say` that begins with `/`, an `answer` of `allow` to a check, and a changed input for any tool but `AskUserQuestion` and `ExitPlanMode`, and shall write nothing else to `claude`'s stdin. Traces: F-AGENT-8.
 - **HOST-F-68** The host shall keep the consents of workspace, account `openai` and toolset per origin client with the grants, shall tell the requester `consent-pending {what}` once while one waits, and shall end the dependent streams and close the dependent handles when one is withdrawn. Traces: F-AGENT-9, F-INST-5.
+  > 0.2.0: built in A4 (the id and the requirement stay). `consent-pending {what}` is sent once on the `progress` stream of a start, `accounts.send` or `agent-tools.open`, and a withdrawn consent ends the dependent work and closes the dependent resources (`session`, `toolset`) through the fences.
 - **HOST-F-69** The host shall send a mod's HTTPS stream only to a host that the mod's `Http` grants name, never with a credential header of the mod, and without redirects; the account `openai` shall go only to the two OpenAI endpoints, and the account `judge` only to the provider it was entered for, with `POST`, to its entered origin. Traces: F-AGENT-9, W9.
+  > 0.2.0: built in A4. The host shall send a request to a granted host with `wasi:http@0.3` only under the same checks (HTTPS, exact hostnames of the `Http` grants, no redirect, size bounds, body read in parts, early stop), and an account request only with `accounts.send`, which adds the credential itself; `https-stream` goes.
 - **HOST-F-70** The host shall give an agent's handle only the tools of its toolsets, with the annotations `@parallel` and `@idempotent` of the tool mod, return one stream for a live job of the same handle and key, and refuse the management functions in a toolset unless the participant named them. Traces: F-AGENT-1, F-AGENT-4.
 - **HOST-F-71** In a preview, the host shall never run the participant's `claude` and shall refuse both accounts: a Claude Code start shall run only the fake program the preview was given, else end `no-binary`. Traces: W5, AGT-F-31.
 - **HOST-F-72** When the app reports that an account changed (a sign-out, a judge key removed), the host shall end every live stream that used that account `gone`. Traces: F-AGENT-9.
+  > 0.2.0: built in A4. The host shall end every live `accounts.send` request and its response of that account at once, with `gone` as the cancellation error.
 - **HOST-F-73** The host shall run an event delivery and a collect answer with the subscriber as origin client, never the emitter or the collector, and shall check at apply and at each timer firing that the origin client is still installed and enabled with the identity it carried; removing a mod shall leave no timer carrying it, so a later install with the same identity gains no authority from one. Traces: F-RUN-6, F-AGENT-7.
+- **HOST-F-81** A mod shall read its own installed identity during an ordinary call and a timer firing through `caller.self-identity`. This read shall not reveal the origin outside a timer firing. Traces: F-RUN-16.
+- **HOST-F-82** The host shall link `watane:workflow/workflow@0.1.0` to the provider named by the caller's `Call` grant, pass its result future and failure variant between component stores, and admit only its synchronous `status` method among 0.2.0 nested Call imports and exports. Traces: F-RUN-16.
+- **HOST-F-83** A workflow timer shall preserve its origin through a host restart and fall back when that origin is removed; a maker's workflow shall not run under that fallback. The host's caller and timer context shall let the library distinguish two origins through one middle mod, including a genuine origin equal to the workflow mod after a link reversal. Traces: F-RUN-16, HOST-F-73.
 - **HOST-F-74** The host shall keep the participant's credentials (the watane home's catalog generations, configurations, account and data files, Claude's and other tools' login files) out of reach of `claude`'s file tools and sandbox, shall refuse a file-tool `allow` rule that is bare or not relative, and shall refuse an `allow` answer to a file tool whose path or pattern reaches outside the launch's workspaces. Traces: F-AGENT-5, F-AGENT-7.
 - **HOST-F-75** A toolset consent shall cover only the functions its words named; a function the toolset gains later, a function of a mod that has since gained `Manage`, and a function of a different mod installed under a removed mod's local name shall reach no agent until the participant consents again. Traces: F-AGENT-1, F-AGENT-4, F-AGENT-7.
 
 - **HOST-F-76** The host shall check that the app-supplied plan covers a mod and all its providers before consent, and reject a conflict or missing source with its cause. Traces: F-INST-12, F-INST-13.
 - **HOST-F-77** A failed install shall leave none of that plan installed; a crash shall recover the old or the complete new catalog. Traces: F-INST-12.
 - **HOST-F-78** Only a participant-started new-home import of an exact verified configuration may reuse consent. Every import into a continuing home asks for normal whole-plan consent, even for an older or exact file. Traces: F-CONF-2, F-CONF-3, F-CONF-4.
+- **HOST-F-79** Only a `mods:agent` mod shall call `agent-access.ask`; its answer is a component stream of byte lists, and a `manage` lease shall end when that stream ends or is dropped. Traces: F-AGENT-4.
+- **HOST-F-80** On 0.2.0, `identity-sign.sign` shall be an async import that suspends only its calling task while the participant decides, with the existing 600-second decision bound. The same mod instance shall serve another call while that decision waits; a cancelled or withdrawn call shall not sign. Traces: F-RUN-12.
 
 ## 3. Acceptance scenarios
 
@@ -153,13 +174,8 @@ API, the HTTP server or the program `watane`.
 - **S5 No storage grant** (HOST-F-9). Given `counter` installed with the
   storage grant withdrawn. When `api.add` is called, then it fails with
   code `not_granted` and the message names `watane:host/state`.
-- **S6 Fuel** (HOST-F-7). When `hog`'s `api.spin` is called, then it fails
-  with code `limit` and limit `fuel` within 10 seconds.
 - **S7 Memory** (HOST-F-7). When `hog`'s `api.grow(2000)` (2000 pages of
   64 KiB) is called, then it fails with limit `memory`.
-- **S8 Wall time** (HOST-F-7). Given a host with a time limit of 200 ms and
-  unlimited fuel. When `api.spin` is called, then it fails with limit
-  `time` after at least 200 ms and before 2 s.
 - **S9 No device access** (HOST-F-6). When `hog`'s `api.probe` lists `/`,
   reads `HOME` and opens a TCP socket, then it returns `["no-dir",
   "no-env", "no-socket"]`.
@@ -223,6 +239,7 @@ API, the HTTP server or the program `watane`.
 - **S25 Withdrawn grant** (HOST-F-31, 36). Given S24. When the call grant
   of `recs` on `shelf/items` is withdrawn, then `recs`'s `api.suggest` fails
   with code `not_granted`, and `recs`'s `api.ping` still succeeds.
+  > 0.2.0: built in A3. `api.suggest` fails `not_granted` under host 6.7, rule 2 when its admitted async nested import stays pending; the instance goes on and `api.ping` still succeeds. A refused host-owned import instead returns its WIT error under rule 1.
 - **S26 Hop limit** (HOST-F-33). Given two mods that each re-emit the
   event they receive. When one emits, then exactly 8 deliveries happen.
 - **S27 Network** (HOST-F-34). Given `https` granted `example.org` only.
@@ -279,8 +296,7 @@ API, the HTTP server or the program `watane`.
 - **S37 Failed answer** (HOST-F-47). Given S36 and `item-bad`, granted,
   whose answer writes to state and then traps. When `api.items` runs, then
   it returns `["a", "b"]`, the log names `item-bad`, and `item-bad`'s state
-  is unchanged. With `item-spin`, whose answer spins, the call fails with
-  `limit`/`time` or `limit`/`fuel`.
+  is unchanged. A spinning subscriber keeps the collector waiting until it returns or the host closes.
 - **S38 Collect cycle** (HOST-F-24). When `menu` and `item-back`, which
   answers `menu`'s collect and calls `menu`'s `api`, are planned, then the
   plan fails with code `cycle` and the message names both.

@@ -1,0 +1,45 @@
+{
+  "controller_repo": "civic-tech-pioneer/watane-release-proof-controller",
+  "default_branch": "main",
+  "workflow_id": 0,
+  "state_ref": "refs/heads/watane-release-state",
+  "control_ref": "refs/heads/watane-release-control",
+  "control_admit_workflow_id": 0,
+  "participant_actor_id": 0,
+  "site_repo": "civic-tech-pioneer/watane-release-proof-controller",
+  "site_ref": "refs/heads/gh-pages",
+  "site_base": "https://civic-tech-pioneer.github.io/watane-release-proof-controller/",
+  "inspect_binary": "tools/watane-release-inspect",
+  "sign_binary": "tools/watane-release-sign",
+  "fetch_binary": "tools/watane-fetch",
+  "control_binary": "tools/watane-release-control",
+  "dev_binary": "tools/watane-dev",
+  "tool_archive": {
+    "url": "https://github.com/civic-tech-pioneer/watane/releases/download/v0.1.5-rc.3/watane-0.1.5-rc.3-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "1edb244fe6e525898182ccf2fffb55cad63332558484fc2e8f83a82a81a44216",
+    "root": "watane-0.1.5-rc.3-x86_64-unknown-linux-gnu"
+  },
+  "binary_sha256": {
+    "dev": "dd846e7be1cba2d5a27721e86f9f96fa1346eb9bcfd35ce79304b44085cf2b6a",
+    "fetch": "92a6328f9283f7738de49ca8cf01b5657cbc195ed5915485a93f316cc387b47c",
+    "inspect": "SET_FROM_RELEASE_WITH_TOOL",
+    "sign": "SET_FROM_RELEASE_INDEPENDENTLY",
+    "control": "SET_FROM_RELEASE_WITH_TOOL"
+  },
+  "sources": [
+    {
+      "source_repo": "civic-tech-pioneer/watane-release-proof-controller",
+      "mod_path": "provider",
+      "protected_branch": "main",
+      "required_checks": [{"name": "test", "app_id": 0}],
+      "dispatch_actor_ids": [0]
+    },
+    {
+      "source_repo": "civic-tech-pioneer/watane-release-proof-controller",
+      "mod_path": "consumer",
+      "protected_branch": "main",
+      "required_checks": [{"name": "test", "app_id": 0}],
+      "dispatch_actor_ids": [0]
+    }
+  ]
+}

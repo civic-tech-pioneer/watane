@@ -107,7 +107,7 @@ boundary. It does if any of these holds; check all three, do not judge "it is on
 | Origin, Broker, Toolset, Local API, Manager | `host/src/server.rs`, `api.rs`, `tools.rs`, `bus.rs`, `pages.rs`, `manage.rs`, `watane.js`; `app/src/api.rs` (the app's /api/fetch and publish routes) |
 | Confirmation floor | `host/src/confirm.rs`, `pkg/src/grant.rs`, `app/src/confirm.rs`, `app/src/consent.rs`, `app/capabilities/` |
 | Builder | `dev/src/builder.rs`, `dev/src/allowlist.rs`, `dev/allowlist`, `dev/template/` |
-| Verification | `log/src/`, `dist/src/`, `pkg/src/package.rs`, `pkg/src/release.rs`, `pkg/src/folder.rs` |
+| Verification | `log/src/`, `dist/src/`, `pkg/src/package.rs`, `pkg/src/release.rs`, `pkg/src/folder.rs`, `pkg/src/inputs.rs`, `dev/src/pins.rs` (S427: which verified bytes become build inputs) |
 | Node | `net/src/` |
 | Install | `install/install.sh`, `install/package.sh`, `.github/workflows/release.yml` |
 

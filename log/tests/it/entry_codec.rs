@@ -1,5 +1,121 @@
 use crate::oracle;
-use watane_log::{DecodeError as D, Entry, KeyTextError};
+use watane_log::{
+    DecodeError as D, Entry, EntryId, Error, Head, KeyTextError, PublicKey, encode_reserved_release,
+};
+
+/// Requirements: LOG-F-28.
+#[test]
+fn s428_log_f_28_reserved_release_is_fixed_and_replayable() {
+    let key = PublicKey::from_bytes(&oracle::PUBLIC).unwrap();
+    let first = encode_reserved_release(&oracle::SEED, key, None, 0, None, 123, b"body").unwrap();
+    assert_eq!(first, oracle::entry(0, None, 123, "release", b"body"));
+    assert_eq!(
+        first,
+        encode_reserved_release(&oracle::SEED, key, None, 0, None, 123, b"body").unwrap()
+    );
+    let entry = Entry::decode(&first).unwrap();
+    assert_eq!(entry.author(), key);
+    assert_eq!(entry.seq(), 0);
+    assert_eq!(entry.time(), 123);
+    assert_eq!(entry.kind(), "release");
+    assert_eq!(entry.body(), b"body");
+    let head = Head {
+        seq: 0,
+        id: entry.id(),
+    };
+    let next = encode_reserved_release(
+        &oracle::SEED,
+        key,
+        Some(head),
+        1,
+        Some(head.id),
+        124,
+        b"next",
+    )
+    .unwrap();
+    assert_eq!(
+        next,
+        oracle::entry(1, Some(entry.id().as_bytes()), 124, "release", b"next")
+    );
+    assert_eq!(Entry::decode(&next).unwrap().prev(), Some(entry.id()));
+    for (seq, prev) in [(0, Some(head.id)), (1, None), (2, Some(head.id))] {
+        assert!(matches!(
+            encode_reserved_release(&oracle::SEED, key, Some(head), seq, prev, 124, b"next"),
+            Err(Error::ReleaseReservation)
+        ));
+    }
+    assert!(matches!(
+        encode_reserved_release(
+            &oracle::SEED,
+            key,
+            Some(head),
+            1,
+            Some(EntryId::from_bytes([0; 32])),
+            124,
+            b"next"
+        ),
+        Err(Error::ReleaseReservation)
+    ));
+    let foreign = PublicKey::from_bytes(
+        &ed25519_dalek::SigningKey::from_bytes(&[7; 32])
+            .verifying_key()
+            .to_bytes(),
+    )
+    .unwrap();
+    assert!(matches!(
+        encode_reserved_release(&oracle::SEED, foreign, None, 0, None, 123, b"body"),
+        Err(Error::ReleaseReservation)
+    ));
+    assert!(matches!(
+        encode_reserved_release(
+            &oracle::SEED,
+            key,
+            None,
+            0,
+            Some(EntryId::from_bytes([0; 32])),
+            123,
+            b"body",
+        ),
+        Err(Error::ReleaseReservation)
+    ));
+    assert!(matches!(
+        encode_reserved_release(&oracle::SEED, key, None, 0, None, 123, &vec![0; 65_537]),
+        Err(Error::BodyTooLarge(65_537))
+    ));
+}
+
+#[test]
+fn s428_reserved_release_bounds() {
+    let key = PublicKey::from_bytes(&oracle::PUBLIC).unwrap();
+    let max = watane_log::MAX_SEQ;
+    Entry::decode(
+        &encode_reserved_release(&oracle::SEED, key, None, 0, None, max, &vec![0; 65_536]).unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        encode_reserved_release(&oracle::SEED, key, None, 0, None, max + 1, b"x"),
+        Err(Error::ReleaseReservation)
+    ));
+    assert!(matches!(
+        encode_reserved_release(&oracle::SEED, key, None, max + 1, None, 1, b"x"),
+        Err(Error::ReleaseReservation)
+    ));
+    assert!(matches!(
+        encode_reserved_release(
+            &oracle::SEED,
+            key,
+            Some(Head {
+                seq: max,
+                id: EntryId::from_bytes([0; 32])
+            }),
+            max + 1,
+            Some(EntryId::from_bytes([0; 32])),
+            1,
+            b"x"
+        ),
+        Err(Error::ChannelFull)
+    ));
+}
 /// Requirements: LOG-F-11, LOG-F-12, LOG-F-13.
 #[test]
 fn ac5_golden_vectors_and_independent_signed_entry() {

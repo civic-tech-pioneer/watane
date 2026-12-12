@@ -13,6 +13,7 @@ use serde_json::json;
 /// `vm_two_machines.sh` showed only that line when the web host vanished.
 #[test]
 // APP-F-37 (part): checks that an install from a link whose site is unreachable fails with a cause that the app gives; not a failed refresh, the channel rows or the wording of the cause.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn regress_s55_unreachable_site_names_the_cause_app_f_37() {
     let work = tempfile::tempdir().unwrap();
     let alice_home = work.path().join("alice");

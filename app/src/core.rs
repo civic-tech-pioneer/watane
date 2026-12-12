@@ -286,6 +286,7 @@ fn offer_grants(
     offer: Option<&watane_dist::ReleaseRef>,
     channel: Option<&watane_dist::ChannelView>,
     installed: &[GrantState],
+    installed_scopes: &std::collections::BTreeMap<String, String>,
     parties: &Parties,
 ) -> Vec<GrantLine> {
     offer
@@ -294,8 +295,34 @@ fn offer_grants(
             r.release
                 .grants
                 .iter()
-                .filter(|grant| !installed.iter().any(|g| &g.grant == *grant))
-                .map(|grant| words::grant_line(grant, parties, false, true))
+                .filter(|grant| {
+                    !installed.iter().any(|g| {
+                        let old = installed_scopes
+                            .get(g.grant.optional_mark().trim_start_matches("call "))
+                            .map(String::as_str);
+                        let new = r
+                            .release
+                            .request_scopes
+                            .get(grant.optional_mark().trim_start_matches("call "))
+                            .map(String::as_str);
+                        watane_host::watane_pkg::same_consent((&g.grant, old), (grant, new))
+                    })
+                })
+                .map(|grant| {
+                    let mut line = words::grant_line(grant, parties, false, true);
+                    if matches!(grant, Grant::Call { .. }) {
+                        let key = grant.optional_mark();
+                        let key = key.trim_start_matches("call ");
+                        line.request_scope = r.release.request_scopes.get(key).cloned();
+                        if installed
+                            .iter()
+                            .any(|state| state.granted && state.grant.same_authority(grant))
+                        {
+                            line.approved_request_scope = installed_scopes.get(key).cloned();
+                        }
+                    }
+                    line
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -470,7 +497,13 @@ impl Core {
                 })
             });
         let offer = release_offer(m.release.as_ref(), channel);
-        let mut offer_grants = offer_grants(offer.as_ref(), channel, &m.grants, &self.parties);
+        let mut offer_grants = offer_grants(
+            offer.as_ref(),
+            channel,
+            &m.grants,
+            &m.request_scopes,
+            &self.parties,
+        );
         for line in &mut offer_grants {
             if let Some(grant) = offer
                 .as_ref()
@@ -478,6 +511,9 @@ impl Core {
                 .and_then(|r| r.release.grants.iter().find(|g| g.to_string() == line.key))
             {
                 line.short = words::grant_short_bound(grant, &m.binds, &self.parties, names);
+                if let Grant::Env { prefix } = grant {
+                    line.env_names = self.host.env_names(prefix);
+                }
             }
         }
         let offer = offer.map(|r| r.to_string());
@@ -540,6 +576,21 @@ impl Core {
                     if g.grant == Grant::PickedFolder {
                         line.picked_folder =
                             m.picked_folder.as_ref().map(|p| p.display().to_string());
+                    }
+                    if matches!(g.grant, Grant::Call { .. }) {
+                        let key = g
+                            .grant
+                            .optional_mark()
+                            .trim_start_matches("call ")
+                            .to_owned();
+                        line.request_scope = m.request_scopes.get(&key).cloned();
+                        if g.granted {
+                            line.approved_request_scope = line.request_scope.clone();
+                        }
+                    }
+                    if let Grant::Env { prefix } = &g.grant {
+                        line.env_names = self.host.env_names(prefix);
+                        words::add_env_overlap(&mut line, &self.host, &m.local, prefix);
                     }
                     line.short = if m.binds.is_empty() {
                         words::grant_short(&g.grant, &self.parties, names)
@@ -1868,6 +1919,7 @@ mod stage_d_tests {
                 grants: vec![],
                 origin: None,
                 optional_grants: vec![],
+                request_scopes: Default::default(),
             },
             reference,
             withdrawn: withdrawn.map(|reason| Withdrawal {
@@ -1955,6 +2007,7 @@ mod stage_d_more_tests {
             Some(&reference("0.3.0")),
             Some(&view),
             &installed,
+            &Default::default(),
             &Parties::new(),
         );
         assert_eq!(lines.len(), 1);
@@ -1965,9 +2018,89 @@ mod stage_d_more_tests {
         assert!(!lines[0].granted);
         assert!(lines[0].new);
         assert_eq!(lines[0].key, network.to_string());
-        assert!(offer_grants(None, Some(&view), &installed, &Parties::new()).is_empty());
         assert!(
-            offer_grants(Some(&reference("0.3.0")), None, &installed, &Parties::new()).is_empty()
+            offer_grants(
+                None,
+                Some(&view),
+                &installed,
+                &Default::default(),
+                &Parties::new()
+            )
+            .is_empty()
+        );
+        assert!(
+            offer_grants(
+                Some(&reference("0.3.0")),
+                None,
+                &installed,
+                &Default::default(),
+                &Parties::new()
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn scope_only_offer_is_new_even_for_same_call_authority() {
+        use watane_host::watane_pkg::Provider;
+        let call = Grant::Call {
+            interface: "mods:jev/judge@0.1.0".parse().unwrap(),
+            provider: Provider {
+                slug: "jev".parse().unwrap(),
+                publisher: None,
+            },
+        };
+        let key = call.optional_mark().trim_start_matches("call ").to_owned();
+        let mut view = channel();
+        let mut offered = release("0.3.0", None);
+        offered.release.grants = vec![call.clone()];
+        offered
+            .release
+            .request_scopes
+            .insert(key.clone(), "new scope".into());
+        view.releases.push(offered);
+        let installed_scopes =
+            std::collections::BTreeMap::from([(key.clone(), "old scope".into())]);
+        let installed = [GrantState {
+            grant: call,
+            granted: true,
+        }];
+        let lines = offer_grants(
+            Some(&reference("0.3.0")),
+            Some(&view),
+            &installed,
+            &installed_scopes,
+            &Parties::new(),
+        );
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].request_scope.as_deref(), Some("new scope"));
+        assert_eq!(
+            lines[0].approved_request_scope.as_deref(),
+            Some("old scope")
+        );
+        let withdrawn = [GrantState {
+            grant: installed[0].grant.clone(),
+            granted: false,
+        }];
+        let lines = offer_grants(
+            Some(&reference("0.3.0")),
+            Some(&view),
+            &withdrawn,
+            &installed_scopes,
+            &Parties::new(),
+        );
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].request_scope.as_deref(), Some("new scope"));
+        assert_eq!(lines[0].approved_request_scope, None);
+        assert!(
+            offer_grants(
+                Some(&reference("0.3.0")),
+                Some(&view),
+                &installed,
+                &std::collections::BTreeMap::from([(key, "new scope".into())]),
+                &Parties::new(),
+            )
+            .is_empty()
         );
     }
     #[test]
@@ -2418,7 +2551,10 @@ fn index_row(
 }
 // Dist does not attach the refused release to Refused. Decode it through pkg,
 // only on denial, to use the same slug and version validation as publication.
-pub(crate) fn publish_denied(bytes: Vec<u8>) -> Result<String, CmdError> {
+pub(crate) fn publish_denied(
+    bytes: Vec<u8>,
+    unanswered: Option<crate::consent::Unanswered>,
+) -> Result<String, CmdError> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|e| CmdError::new("io", e.to_string()))?;
     let suffix: String = random.iter().map(|b| format!("{b:02x}")).collect();
@@ -2441,9 +2577,10 @@ pub(crate) fn publish_denied(bytes: Vec<u8>) -> Result<String, CmdError> {
     let m = package
         .unpack(&cleanup.0.join("mod"))
         .map_err(watane_dist::DistError::from)?;
-    Ok(words::sign_denied(
+    Ok(words::sign_refusal(
         "publish",
         &format!("{} {}", m.slug(), m.version()),
+        unanswered,
     ))
 }
 

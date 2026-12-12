@@ -509,6 +509,7 @@ impl State {
             stats: Arc::clone(&self.stats),
             id: mod_id(identity),
             read: None,
+            reads: BTreeMap::new(),
             overlay: BTreeMap::new(),
             limits: limits.clone(),
             written: 0,
@@ -564,11 +565,33 @@ pub(crate) struct Transaction {
     stats: Arc<Stats>,
     id: String,
     read: Option<ReadTransaction>,
+    /// Values seen before a task wrote the same key. A concurrent commit must not
+    /// silently replace a value computed from an older read (TECHNICAL 7).
+    reads: BTreeMap<String, Option<Vec<u8>>>,
     overlay: BTreeMap<String, Option<Vec<u8>>>,
     limits: Limits,
     written: usize,
 }
+type CatalogFence<'a> = (
+    &'a Mutex<crate::catalog::Catalog>,
+    &'a dyn Fn(&crate::catalog::Catalog) -> Result<(), CallError>,
+);
+
 impl Transaction {
+    /// Begin the next segment of a task after `state.commit`; its snapshot starts
+    /// on the next read, after the previous segment's commit (TECHNICAL 7).
+    pub(crate) fn renew(&self) -> Self {
+        Self {
+            db: Arc::clone(&self.db),
+            stats: Arc::clone(&self.stats),
+            id: self.id.clone(),
+            read: None,
+            reads: BTreeMap::new(),
+            overlay: BTreeMap::new(),
+            limits: self.limits.clone(),
+            written: 0,
+        }
+    }
     pub fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, CallError> {
         if let Some(value) = self.overlay.get(key) {
             return Ok(value.clone());
@@ -584,13 +607,19 @@ impl Transaction {
             .open_table(TableDefinition::<&str, &[u8]>::new(&name))
         {
             Ok(t) => t,
-            Err(TableError::TableDoesNotExist(_)) => return Ok(None),
+            Err(TableError::TableDoesNotExist(_)) => {
+                self.reads.entry(key.to_owned()).or_insert(None);
+                return Ok(None);
+            }
             Err(e) => return Err(CallError::internal(e)),
         };
         let found = table
             .get(key)
             .map_err(CallError::internal)?
             .map(|v| v.value().to_vec());
+        self.reads
+            .entry(key.to_owned())
+            .or_insert_with(|| found.clone());
         self.stats.bytes_read.fetch_add(
             (key.len() + found.as_ref().map_or(0, Vec::len)) as u64,
             Ordering::Relaxed,
@@ -628,17 +657,62 @@ impl Transaction {
         timers: &dyn Fn() -> Vec<TimerOp>,
         has_timers: bool,
     ) -> Result<bool, CallError> {
+        self.commit_inner(&|_| timers(), has_timers, None)
+    }
+    pub(crate) fn commit_fenced(
+        self,
+        catalog: &std::sync::Mutex<crate::catalog::Catalog>,
+        fence: &dyn Fn(&crate::catalog::Catalog) -> Result<(), CallError>,
+        timers: &dyn Fn(&crate::catalog::Catalog) -> Vec<TimerOp>,
+        has_timers: bool,
+    ) -> Result<bool, CallError> {
+        self.commit_inner(
+            &|guard| timers(guard.expect("fenced catalog")),
+            has_timers,
+            Some((catalog, fence)),
+        )
+    }
+    fn commit_inner(
+        self,
+        timers: &dyn Fn(Option<&crate::catalog::Catalog>) -> Vec<TimerOp>,
+        has_timers: bool,
+        fence: Option<CatalogFence<'_>>,
+    ) -> Result<bool, CallError> {
         if self.overlay.is_empty() && !has_timers {
+            if let Some((catalog, validate)) = fence {
+                let guard = catalog.lock().expect("catalog lock poisoned");
+                validate(&guard)?;
+            }
             return Ok(false);
         }
         let mut changed = false;
         let txn = self.db.begin_write().map_err(CallError::internal)?;
-        apply_timer_ops(&txn, &timers())?;
+        let guard = fence
+            .as_ref()
+            .map(|(catalog, _)| catalog.lock().expect("catalog lock poisoned"));
+        if let (Some((_, validate)), Some(guard)) = (fence.as_ref(), guard.as_ref()) {
+            validate(guard)?;
+        }
+        apply_timer_ops(&txn, &timers(guard.as_deref()))?;
         if !self.overlay.is_empty() {
             let name = format!("s/{}", self.id);
             let mut table = txn
                 .open_table(TableDefinition::<&str, &[u8]>::new(&name))
                 .map_err(CallError::internal)?;
+            for (key, previous) in &self.reads {
+                if self.overlay.contains_key(key) {
+                    let current = table
+                        .get(key.as_str())
+                        .map_err(CallError::internal)?
+                        .map(|value| value.value().to_vec());
+                    if &current != previous {
+                        return Err(CallError::new(
+                            crate::CallCode::Conflict,
+                            format!("state key {key:?} changed after this call read it"),
+                        ));
+                    }
+                }
+            }
             let mut sizes = txn.open_table(SIZES).map_err(CallError::internal)?;
             let mut size = sizes
                 .get(self.id.as_str())
@@ -689,8 +763,42 @@ impl Transaction {
 #[cfg(test)]
 mod tests {
     use super::{State, TimerOp};
-    use crate::Limits;
+    use crate::{CallCode, Limits};
     use std::sync::atomic::Ordering::Relaxed;
+
+    // HOST-F-8: a task may retry after another task commits the value it read.
+    #[test]
+    fn s443_host_f_8_host_f_31_host_f_64_concurrent_read_write_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = State::open(dir.path()).unwrap();
+        let limits = Limits::default();
+        let mut first = state.transaction("m", &limits).unwrap();
+        let mut second = state.transaction("m", &limits).unwrap();
+        assert_eq!(first.get("counter").unwrap(), None);
+        assert_eq!(second.get("counter").unwrap(), None);
+        first.put("counter".into(), b"1".to_vec()).unwrap();
+        second.put("counter".into(), b"1".to_vec()).unwrap();
+        assert!(first.commit(&Vec::new, false).unwrap());
+        assert_eq!(
+            second.commit(&Vec::new, false).unwrap_err().code,
+            CallCode::Conflict
+        );
+        let mut retry = state.transaction("m", &limits).unwrap();
+        assert_eq!(retry.get("counter").unwrap(), Some(b"1".to_vec()));
+        retry.put("counter".into(), b"2".to_vec()).unwrap();
+        assert!(retry.commit(&Vec::new, false).unwrap());
+        let mut blind = state.transaction("m", &limits).unwrap();
+        blind.put("counter".into(), b"3".to_vec()).unwrap();
+        assert!(blind.commit(&Vec::new, false).unwrap());
+        assert_eq!(
+            state
+                .transaction("m", &limits)
+                .unwrap()
+                .get("counter")
+                .unwrap(),
+            Some(b"3".to_vec())
+        );
+    }
 
     #[cfg(unix)]
     #[test]

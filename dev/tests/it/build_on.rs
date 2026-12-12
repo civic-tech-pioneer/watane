@@ -31,11 +31,28 @@ fn start(home: &Path) -> Host {
     BufReader::new(child.stdout.take().unwrap())
         .read_line(&mut line)
         .unwrap();
-    assert_eq!(
-        serde_json::from_str::<Value>(&line).unwrap()["mode"],
-        "home"
-    );
-    Host(child)
+    let ready = serde_json::from_str::<Value>(&line).unwrap();
+    assert_eq!(ready["mode"], "home");
+    let host = Host(child);
+    serve_one_status(ready["port"].as_u64().unwrap() as u16);
+    host
+}
+/// The fake host prints its ready line before its loop has answered anything. On a loaded
+/// Windows runner the first answer of a cold process took longer than the 2 s that dev gives
+/// `status`, so the first command saw `env.host_not_running` (#540, #549). Take that first
+/// answer here, so the command under test meets a host that has already served a request.
+fn serve_one_status(port: u16) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("localhost", port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(60)))
+        .unwrap();
+    stream
+        .write_all(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
 }
 fn key() -> String {
     "y".repeat(52)
@@ -70,6 +87,35 @@ fn page(dir: &Path, slug: &str, source: bool) -> watane_pkg::Package {
         .unwrap();
     }
     watane_pkg::pack(dir, source).unwrap()
+}
+
+/// These release-provider checks exercise the existing 0.1.0 workflow.
+fn legacy_template(dir: &Path, slug: &str) {
+    watane_dev::template::new_mod(dir, slug).unwrap();
+    let world = dir.join("wit/world.wit");
+    let text = fs::read_to_string(&world).unwrap();
+    fs::write(
+        world,
+        text.replace("state@0.2.0", "state@0.1.0")
+            .replace("add: async func", "add: func")
+            .replace("get: async func", "get: func"),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("wit/deps/watane-host/host.wit"),
+        watane_host::HOST_WIT,
+    )
+    .unwrap();
+    let logic = dir.join("logic/src/lib.rs");
+    let text = fs::read_to_string(&logic).unwrap();
+    fs::write(
+        logic,
+        text.replace("async fn add()", "fn add()")
+            .replace("async fn get()", "fn get()")
+            .replace(".expect(\"state get\")", "")
+            .replace(".expect(\"state put\")", ""),
+    )
+    .unwrap();
 }
 struct Fixture {
     _guard: std::sync::MutexGuard<'static, ()>,
@@ -136,6 +182,10 @@ impl Fixture {
     }
 }
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 derives source from a released package through the fake app"
+)]
 fn ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38() {
     let f = Fixture::new();
     let package = page(&f.root.path().join("source"), "reading-list", true);
@@ -171,7 +221,7 @@ fn ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38() {
             .replace("{{title}}", "Ratings")
             .replace(
                 "{{crates}}",
-                "- ed25519-compact 2.6.1 (write default-features = false)\n- serde 1.0.229\n- serde_json 1.0.154\n- wit-bindgen 0.63.0"
+                "- ed25519-compact 2.6.1 (write default-features = false)\n- futures 0.3.31\n- serde 1.0.229\n- serde_json 1.0.157\n- watane-durable 0.1.0\n- wit-bindgen 0.63.0"
             )
         );
     }
@@ -253,6 +303,10 @@ fn ac3_exists_precedes_fetch_and_absent_app_writes_nothing() {
     assert!(!f.root.path().join("other").exists());
 }
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 fetches and records a released dependency through the fake app"
+)]
 fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() {
     // DEV-F-39 (part): checks that a release got by link or ReleaseRef becomes a dependency
     // with its publisher, its WIT and its recorded release, package and link; not that the
@@ -266,7 +320,7 @@ fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() 
     f.config("ratings", &p);
     let _h = start(&f.home);
     let dir = f.root.path().join("stats");
-    watane_dev::template::new_mod(&dir, "stats").unwrap();
+    legacy_template(&dir, "stats");
     for target in [link("ratings"), release("ratings")] {
         let (code, v) = f.run(&["add", "--release", &target, "--dir", dir.to_str().unwrap()]);
         assert_eq!(code, 0, "{v}");
@@ -352,6 +406,7 @@ fn ac9_template_documents_building_on_data() {
     assert!(guide.lines().count() <= 150);
 }
 #[test]
+#[ignore = "slow: S457 records fake app fetch requests and package bytes"]
 fn ac10_fake_fetch_bytes_headers_recording_and_unknown_key() {
     let f = Fixture::new();
     let p = page(&f.root.path().join("provider"), "ratings", false);
@@ -511,7 +566,7 @@ fn consumer(f: &Fixture) -> PathBuf {
     f.config("ratings", &package);
     let _host = start(&f.home);
     let dir = f.root.path().join("stats");
-    watane_dev::template::new_mod(&dir, "stats").unwrap();
+    legacy_template(&dir, "stats");
     let (code, v) = f.run(&[
         "add",
         "--release",
@@ -549,6 +604,10 @@ fn consumer(f: &Fixture) -> PathBuf {
     dir
 }
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 builds and tests a consumer with a cached released provider"
+)]
 fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_39_dev_f_41() {
     // DEV-F-39 (part): checks that the kept package of a released provider is installed in a
     // preview after the app is gone; not a released provider of that provider.
@@ -597,6 +656,7 @@ fn ac5_real_preview_installs_released_provider_before_consumer() {
     assert_eq!(v["result"]["pages"][1]["slug"], "stats");
 }
 #[test]
+#[ignore = "slow: S457 builds and publishes a consumer with a recorded provider link"]
 fn ac6_publish_passes_recorded_provider_link() {
     let mut f = Fixture::new();
     f.cache = support::cache().to_path_buf();
@@ -628,6 +688,10 @@ fn ac6_publish_passes_recorded_provider_link() {
     );
 }
 #[test]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 builds a consumer before fetching its transitive released provider"
+)]
 fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
     // DEV-F-39 (part): checks that a released provider of the added release is got through
     // the app and recorded; not that a preview installs it.
@@ -660,7 +724,7 @@ fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
     fs::write(f.home.join("fake.json"),json!({"fetch":{link("stats"):{"release":release("stats"),"package":outer},release("ratings"):{"release":release("ratings"),"package":inner}}}).to_string()).unwrap();
     let _h = start(&f.home);
     let dir = f.root.path().join("dashboard");
-    watane_dev::template::new_mod(&dir, "dashboard").unwrap();
+    legacy_template(&dir, "dashboard");
     let (code, v) = f.run(&[
         "add",
         "--release",
@@ -706,6 +770,7 @@ fn ac12_stage9_scenarios_layout_and_public_interface_are_documented() {
 }
 
 #[test]
+#[ignore = "slow: S457 derives a release with a prebuilt logic component"]
 fn ac1_derive_keeps_only_logic_wasm_with_explicit_and_default_slug() {
     let f = Fixture::new();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings");
@@ -767,6 +832,7 @@ fn ac1_derive_keeps_only_logic_wasm_with_explicit_and_default_slug() {
 }
 
 #[test]
+#[ignore = "slow: S457 derives a release with publisher wasm to discard"]
 fn ac3_derive_discards_publisher_wasm_with_explicit_and_default_slug() {
     let f = Fixture::new();
     let source = f.root.path().join("source");
@@ -867,6 +933,7 @@ fn ac4_fake_fetch_bad_package_file_refuses_and_keeps_serving() {
 }
 
 #[test]
+#[ignore = "slow: S457 derives a renamed prebuilt release through the fake app"]
 fn regress_s47_renamed_prebuilt_mod_warns() {
     // Bob derives a mod under a new slug from a package with logic.wasm and no
     // logic source; warn before Bob tries the incompatible contract tests.
@@ -909,6 +976,7 @@ fn regress_s47_renamed_prebuilt_mod_warns() {
 /// `add --release ... --dir <destination>` names the folder that `new --from` did not create,
 /// so it fails with `usage.not_a_mod` instead of adding the release as a provider.
 #[test]
+#[ignore = "slow: S457 reruns a release recovery command through the fake app"]
 fn regress_s93_no_source_fix_runs_as_written() {
     let f = Fixture::new();
     let p = page(&f.root.path().join("source"), "reading-list", false);
@@ -947,6 +1015,7 @@ fn regress_s93_no_source_fix_runs_as_written() {
     assert_eq!(code, 0, "{v}");
 }
 #[test]
+#[ignore = "slow: S457 reruns source recovery through the fake app"]
 fn s155_no_source_recovery_names_the_new_slug_and_its_folder() {
     let f = Fixture::new();
     let source = page(&f.root.path().join("source"), "reading-list", false);

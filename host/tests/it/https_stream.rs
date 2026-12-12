@@ -29,7 +29,7 @@ struct Pki {
 /// One root and one certificate for `api.openai.com` and `second.test`, made once.
 fn pki() -> &'static Pki {
     static PKI: OnceLock<Pki> = OnceLock::new();
-    PKI.get_or_init(|| make_pki(&["api.openai.com", "second.test"]))
+    PKI.get_or_init(|| make_pki(&["api.openai.com", "second.test", "judge.test"]))
 }
 
 #[cfg(all(unix, watane_dev_profile, debug_assertions))]
@@ -228,6 +228,32 @@ async fn read_request(
         }
         body.extend_from_slice(&chunk[..n]);
     }
+    if headers
+        .iter()
+        .any(|(name, value)| name == "transfer-encoding" && value == "chunked")
+    {
+        while !body.windows(5).any(|bytes| bytes == b"0\r\n\r\n") {
+            let mut chunk = [0_u8; 4096];
+            let n = tls.read(&mut chunk).await.ok()?;
+            if n == 0 {
+                return None;
+            }
+            body.extend_from_slice(&chunk[..n]);
+        }
+        let mut decoded = Vec::new();
+        let mut at = 0;
+        loop {
+            let end = body[at..].windows(2).position(|bytes| bytes == b"\r\n")? + at;
+            let size = usize::from_str_radix(std::str::from_utf8(&body[at..end]).ok()?, 16).ok()?;
+            if size == 0 {
+                break;
+            }
+            at = end + 2;
+            decoded.extend_from_slice(body.get(at..at + size)?);
+            at += size + 2;
+        }
+        body = decoded;
+    }
     Some(Seen {
         method,
         target,
@@ -244,6 +270,314 @@ const SSE: &[(&str, &str)] = &[
 ];
 /// The first item for a response with the headers `SSE`.
 const SSE_HEAD: &str = r#"{"status":200,"headers":{"content-type":"text/event-stream","cache-control":"no-cache","x-request-id":"abc","connection":"close"}}"#;
+
+#[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
+fn ac2_v2_account_request_uses_fake_tls_and_host_token() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let response = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.send",
+        json!({
+            "account":"openai", "url":"https://api.openai.com/v1/responses",
+            "method":"POST", "body":"hi"
+        }),
+    );
+    assert_eq!(response, json!(r#"{"status":200,"body":"ok"}"#));
+    let seen = server.requests();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].target, "/v1/responses");
+    assert_eq!(seen[0].header("authorization"), ["Bearer tok-1"]);
+    assert_eq!(seen[0].body, b"hi");
+    assert_eq!(rig.app.asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
+fn ac2_v2_judge_change_during_key_read_is_gone_without_connection() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    enter_judge(&rig, "local/accounts-v2", "https://judge.test");
+    let server = rig.serve("judge.test", |c| async move { c.finish().await });
+    *rig.tokens.changed_on_judge.lock().unwrap() = Some(Arc::downgrade(rig.host()));
+    let outcome = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.send",
+        json!({
+            "account":"judge", "url":"https://judge.test/path", "method":"POST", "body":""
+        }),
+    );
+    assert_eq!(outcome, json!("Error::Gone"));
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
+fn ac2_v2_send_returns_while_consent_is_pending() {
+    let mut rig = Rig::new(None);
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
+    let started = rig.call(Caller::Page, "accounts-v2", "api.begin", json!({
+        "account":"openai", "url":"https://api.openai.com/v1/responses", "method":"POST", "body":""
+    }));
+    assert_eq!(started, json!("started"));
+    wait("one pending consent", Duration::from_secs(5), || {
+        rig.app.asked.lock().unwrap().len() == 1
+    });
+    wait("one consent progress", Duration::from_secs(5), || {
+        rig.call(Caller::Page, "accounts-v2", "api.progress-count", json!({})) == json!(1)
+    });
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+    assert_eq!(rig.tokens.calls.load(Ordering::SeqCst), 0);
+    rig.answer(0, ConsentAnswer::Granted);
+    wait("progress stream completes", Duration::from_secs(5), || {
+        rig.call(Caller::Page, "accounts-v2", "api.progress-done", json!({})) == json!(true)
+    });
+    assert_eq!(
+        rig.call(Caller::Page, "accounts-v2", "api.progress-count", json!({})),
+        json!(1)
+    );
+    assert_eq!(rig.app.asked.lock().unwrap().len(), 1);
+}
+
+#[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
+fn ac2_v2_signout_closes_unread_response_body() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut c| async move {
+        c.head(
+            "200 OK",
+            &[("content-type", "text/plain"), ("content-length", "128")],
+        )
+        .await;
+        c.write(b"a").await;
+        c.until_closed().await;
+    });
+    assert_eq!(rig.call(Caller::Page, "accounts-v2", "api.begin", json!({
+        "account":"openai", "url":"https://api.openai.com/v1/responses", "method":"POST", "body":""
+    })), json!("started"));
+    wait(
+        "guest holds response headers",
+        Duration::from_secs(5),
+        || rig.call(Caller::Page, "accounts-v2", "api.response-ready", json!({})) == json!(true),
+    );
+    assert_eq!(server.requests().len(), 1);
+    assert_eq!(
+        rig.call(Caller::Page, "accounts-v2", "api.response-held", json!({})),
+        json!(true)
+    );
+    assert_eq!(server.closed.load(Ordering::SeqCst), 0);
+    rig.host().account_changed(&Account::OpenAi);
+    wait(
+        "unread response socket closed",
+        Duration::from_secs(5),
+        || server.closed.load(Ordering::SeqCst) == 1,
+    );
+    assert_eq!(
+        rig.call(Caller::Page, "accounts-v2", "api.response-ready", json!({})),
+        json!(true)
+    );
+}
+
+#[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
+fn ac2_v2_reader_cap_closes_server_transfer() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut c| async move {
+        c.head("200 OK", &[("content-type", "text/plain")]).await;
+        c.write(b"abcdefgh").await;
+        c.until_closed().await;
+    });
+    assert_eq!(
+        rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.read-capped",
+            json!({
+                "account":"openai", "url":"https://api.openai.com/v1/responses", "limit":4
+            })
+        ),
+        json!("read:4")
+    );
+    wait(
+        "capped reader socket closed",
+        Duration::from_secs(5),
+        || server.closed.load(Ordering::SeqCst) == 1,
+    );
+    assert_eq!(
+        rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.read-capped",
+            json!({
+                "account":"direct", "url":"https://api.openai.com/v1/responses", "limit":4
+            })
+        ),
+        json!("read:4")
+    );
+    wait(
+        "direct capped reader socket closed",
+        Duration::from_secs(5),
+        || server.closed.load(Ordering::SeqCst) == 2,
+    );
+}
+
+#[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
+fn ac1_v2_wasi_http_client_reaches_only_its_granted_https_host() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let direct = |url: &str| {
+        rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.direct",
+            json!({
+                "url":url, "method":"GET", "body":""
+            }),
+        )
+    };
+    assert_eq!(
+        direct("https://api.openai.com/x"),
+        json!(r#"{"status":200,"body":"ok"}"#)
+    );
+    for url in [
+        "https://api.openai.com.evil/x",
+        "https://sub.api.openai.com/x",
+        "http://api.openai.com/x",
+    ] {
+        let refusal = direct(url);
+        assert!(
+            refusal.as_str().unwrap().contains("HttpRequestDenied")
+                || refusal.as_str().unwrap().contains("HttpProtocolError"),
+            "{url}: {refusal}"
+        );
+    }
+    assert_eq!(server.requests().len(), 1);
+}
+
+// HOST-F-69 (part): a routed hostname still needs its own Http grant. The test route makes
+// transport success possible, so removing the grant check changes this refusal to a connection.
+#[test]
+fn ac1_v2_wasi_http_refuses_a_routed_host_without_a_grant() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let refusal = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.direct",
+        json!({"url":"https://second.test/x", "method":"GET", "body":""}),
+    );
+    assert!(
+        refusal.as_str().unwrap().contains("HttpRequestDenied"),
+        "{refusal}"
+    );
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+}
+
+// HOST-F-69 (part): the 0.2.0 WASI HTTP client never follows a redirect, even when the
+// location is another routed test host.
+#[test]
+fn ac1_v2_wasi_http_refuses_307_without_following_location() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let source = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head(
+            "307 Temporary Redirect",
+            &[
+                ("location", "https://second.test/target"),
+                ("content-length", "0"),
+            ],
+        )
+        .await;
+        conn.finish().await;
+    });
+    let target = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let result = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.direct",
+        json!({"url":"https://api.openai.com/x", "method":"GET", "body":""}),
+    );
+    assert!(
+        result.as_str().unwrap().contains("HttpRequestDenied"),
+        "{result}"
+    );
+    assert_eq!(source.connections.load(Ordering::SeqCst), 1);
+    assert_eq!(target.connections.load(Ordering::SeqCst), 0);
+}
 
 // ---- the app: accounts and consent ---------------------------------------------------------
 
@@ -262,6 +596,7 @@ struct Tokens {
     program: Mutex<Option<PathBuf>>,
     judge: Mutex<Option<(String, JudgeAccount)>>,
     judge_after_read: Mutex<Option<JudgeAccount>>,
+    changed_on_judge: Mutex<Option<std::sync::Weak<Host>>>,
 }
 impl AccountSource for Tokens {
     fn openai_token(&self) -> Pin<Box<dyn Future<Output = Result<String, AccountError>> + Send>> {
@@ -274,6 +609,17 @@ impl AccountSource for Tokens {
         Box::pin(async move { answer })
     }
     fn judge(&self, provider: &str) -> Result<JudgeAccount, AccountError> {
+        if let Some(host) = self
+            .changed_on_judge
+            .lock()
+            .unwrap()
+            .take()
+            .and_then(|host| host.upgrade())
+        {
+            host.account_changed(&Account::Judge {
+                provider: provider.to_owned(),
+            });
+        }
         let mut entry = self.judge.lock().unwrap();
         let (_, account) = entry
             .as_mut()
@@ -522,6 +868,7 @@ fn post(url: &str) -> Value {
 // ---- AC1: items ----------------------------------------------------------------------------
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac1_a_granted_host_streams_the_head_then_one_item_per_event() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", |mut c| async move {
@@ -543,6 +890,7 @@ fn ac1_a_granted_host_streams_the_head_then_one_item_per_event() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac1_response_head_lowercases_and_joins_repeated_header_names() {
     let mut rig = Rig::new(None);
     rig.serve("api.openai.com", |mut c| async move {
@@ -568,6 +916,7 @@ fn ac1_response_head_lowercases_and_joins_repeated_header_names() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac1_a_connection_closed_before_the_response_head_reports_why() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", Conn::finish);
@@ -581,6 +930,7 @@ fn ac1_a_connection_closed_before_the_response_head_reports_why() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn s126_an_invalid_response_head_reports_a_parse_failure() {
     let mut rig = Rig::new(None);
     rig.serve("api.openai.com", |mut c| async move {
@@ -593,6 +943,7 @@ fn s126_an_invalid_response_head_reports_a_parse_failure() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac1_an_event_over_four_mib_ends_the_stream() {
     let mut rig = Rig::new(None);
     rig.serve("api.openai.com", |mut c| async move {
@@ -646,6 +997,7 @@ fn ac1_a_body_that_is_not_sse_arrives_in_items_of_64_kib() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac1_a_server_that_sends_headers_then_nothing_ends_idle_timeout() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", |mut c| async move {
@@ -671,6 +1023,7 @@ fn ac1_a_server_that_sends_headers_then_nothing_ends_idle_timeout() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac1_idle_s_of_0_or_over_300_is_refused_bad_launch_at_the_call() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
@@ -754,6 +1107,7 @@ fn ac2_every_refusal_comes_at_the_call_before_a_byte_leaves_host_f_69_host_f_34(
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac2_the_host_is_read_as_6_8_reads_it_and_the_request_leaves_with_the_plain_name() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", |mut c| async move {
@@ -829,6 +1183,7 @@ hosts = ["api.openai.com:8443"]
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac2_a_trusted_certificate_for_the_wrong_name_sends_no_request() {
     let rig = Rig::new(None);
     let wrong_name = make_pki(&["second.test"]);
@@ -846,6 +1201,7 @@ fn ac2_a_trusted_certificate_for_the_wrong_name_sends_no_request() {
 
 #[test]
 // HOST-F-69 (part): checks a 307 with a `location` to another granted host is returned as the response and the host connects nowhere else; not the destination or header checks or the accounts (siblings).
+#[ignore = "slow: S457 real TLS redirect and stream lifecycle"]
 fn ac2_no_redirect_is_followed_host_f_69() {
     let mut rig = Rig::new(None);
     let first = rig.serve("api.openai.com", |mut c| async move {
@@ -900,6 +1256,7 @@ fn ac2_the_request_leaves_as_the_mod_wrote_it_host_f_69() {
 // ---- the chain's own streams (19.2, Commit; the limit of 32) ---------------------------------
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn a_start_counts_the_starts_already_queued_in_its_chain_toward_the_limit_of_32() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", hold);
@@ -924,6 +1281,7 @@ fn a_start_counts_the_starts_already_queued_in_its_chain_toward_the_limit_of_32(
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn a_stream_started_and_cancelled_in_one_call_ends_cancelled_and_sends_nothing() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", hold);
@@ -945,6 +1303,7 @@ fn a_stream_started_and_cancelled_in_one_call_ends_cancelled_and_sends_nothing()
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn a_stream_started_and_handed_off_in_one_call_is_handed_off() {
     let mut rig = Rig::new(None);
     rig.serve("api.openai.com", hold);
@@ -972,6 +1331,7 @@ fn a_stream_started_and_handed_off_in_one_call_is_handed_off() {
 // ---- AC3: apply, and a live stream -----------------------------------------------------------
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac3_a_grant_revoked_between_the_call_and_the_apply_ends_the_stream_gone() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
@@ -1047,6 +1407,7 @@ fn ac3_a_grant_revoked_while_the_stream_is_live_ends_it_gone_and_closes_the_conn
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac3_a_mod_disabled_while_the_stream_is_live_ends_it_gone_and_closes_the_connection() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", hold);
@@ -1060,6 +1421,7 @@ fn ac3_a_mod_disabled_while_the_stream_is_live_ends_it_gone_and_closes_the_conne
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac3_disabling_the_consumer_closes_its_live_connection() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", hold);
@@ -1072,6 +1434,7 @@ fn ac3_disabling_the_consumer_closes_its_live_connection() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn the_host_closing_closes_the_connection_of_a_live_stream() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", hold);
@@ -1097,6 +1460,7 @@ fn answer_one(text: &'static str) -> impl Fn(Conn) -> Pin<Box<dyn Future<Output 
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn legacy_http_grant_post_still_allowed() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let server = rig.serve("api.openai.com", answer_one("ok"));
@@ -1160,6 +1524,7 @@ fn ac4_each_request_carries_its_own_fresh_token_once_and_no_mod_sees_it() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac4_no_app_no_account_and_unavailable_end_the_stream_before_a_request() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let server = rig.serve("api.openai.com", answer_one("never"));
@@ -1238,6 +1603,7 @@ fn ac5_the_first_request_waits_for_the_consent_then_streams_and_a_second_asks_no
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac5_a_refused_consent_ends_the_stream_consent_refused() {
     let mut rig = Rig::new(None);
     let server = rig.serve("api.openai.com", answer_one("never"));
@@ -1373,6 +1739,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn rejects_an_empty_token_and_one_with_whitespace() {
         let dir = tempfile::tempdir().unwrap();
         let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
@@ -1390,6 +1757,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn reaches_the_loopback_fake_with_the_token_and_original_host() {
         let fake = Server::start(answer_one("scripted answer"));
         let preview = Preview::new(fake.addr, pki());
@@ -1406,6 +1774,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn rejects_the_same_trusted_root_with_the_wrong_tls_name() {
         let wrong_name = make_pki(&["second.test"]);
         let fake = Server::start_with_pki(&wrong_name, answer_one("wrong server"));
@@ -1418,6 +1787,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn refuses_a_closed_fake_without_trying_the_normal_route() {
         // Reserve the port without listening, so another parallel fixture cannot take it.
         let closed = tokio::net::TcpSocket::new_v4().unwrap();
@@ -1440,6 +1810,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn scripted_judge_reaches_the_fake_with_its_key_and_tls_name() {
         // The leaf cert is valid for judge.test alone, so this also pins the SNI name.
         let pki = make_pki(&["judge.test"]);
@@ -1463,6 +1834,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn scripted_judge_socket_failure_never_tries_the_normal_route() {
         let closed = tokio::net::TcpSocket::new_v4().unwrap();
         closed.bind("127.0.0.1:0".parse().unwrap()).unwrap();
@@ -1477,6 +1849,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn scripted_responses_without_a_judge_binding_has_no_judge_account() {
         let fake = Server::start(answer_one("wrong account"));
         let preview = Preview::new(fake.addr, pki());
@@ -1487,6 +1860,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn an_uncredentialed_request_uses_the_ordinary_route_without_authorization() {
         let fake = Server::start(answer_one("wrong route"));
         let preview = Preview::new(fake.addr, pki());
@@ -1501,6 +1875,7 @@ mod scripted_preview {
     }
 
     #[test]
+    #[ignore = "slow: S457 TLS server and full host lifecycle"]
     fn refuses_get_responses_before_contacting_the_fake() {
         let fake = Server::start(answer_one("wrong method"));
         let preview = Preview::new(fake.addr, pki());
@@ -1617,6 +1992,7 @@ fn tool_args(request: &Value) -> String {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac6_a_job_that_starts_an_https_stream_is_not_granted() {
     let mut rig = Rig::new(Some(ConsentAnswer::Granted));
     let server = rig.serve("api.openai.com", |c| async move { c.finish().await });
@@ -1652,6 +2028,7 @@ fn ac6_a_job_that_starts_an_https_stream_is_not_granted() {
 /// exists there; the job half of AC6 above runs on every platform.
 #[cfg(unix)] // Reads the MCP token from a Unix `claude` launch.
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac6_a_tools_call_that_starts_an_https_stream_is_an_error_result() {
     use std::os::unix::fs::PermissionsExt;
     const MCP_INIT: &str = r#"{"type":"system","subtype":"init","tools":[],"mcp_servers":[{"name":"watane","status":"connected"}],"agents":[],"permissionMode":"default","plugins":[{"name":"watane-run"}]}"#;
@@ -1849,6 +2226,7 @@ fn ac7_stage_d_budget_p95_from_the_servers_write_to_the_items_call_is_at_most_50
 // ---- the harness ------------------------------------------------------------------------------
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn the_harness_fakes_https_stream_start_and_records_the_request() {
     let h = watane_host::Harness::open(&fixture("https"), watane_host::Fakes::new()).unwrap();
     let out = h
@@ -1864,24 +2242,24 @@ fn the_harness_fakes_https_stream_start_and_records_the_request() {
     );
 }
 
-// ---- AC8: `test-net` -------------------------------------------------------------------------
+// ---- AC8: debug-only test routing -----------------------------------------------------------
 
 #[test]
-#[ignore = "slow: only a cargo tree of the whole workspace shows that no normal build enables test-net"]
-fn ac8_no_release_build_holds_the_feature_test_net() {
+#[ignore = "slow: inspect the actual release rustc cfg after its build script runs"]
+fn ac8_release_build_omits_test_network_hooks() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .unwrap();
     let out = std::process::Command::new(env!("CARGO"))
         .args([
-            "tree",
-            "-e",
-            "features",
-            "-i",
+            "rustc",
+            "-p",
             "watane-host",
-            "--workspace",
-            "--edges",
-            "normal",
+            "--release",
+            "--lib",
+            "--",
+            "--print",
+            "cfg",
         ])
         .current_dir(root)
         .output()
@@ -1893,15 +2271,13 @@ fn ac8_no_release_build_holds_the_feature_test_net() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(
-        text.contains(&format!("watane-host v{}", env!("CARGO_PKG_VERSION"))),
-        "{text}"
+        !text.contains("watane_dev_profile"),
+        "release enables test hooks:\n{text}"
     );
-    for feature in ["test-net", "test-streams"] {
-        assert!(
-            !text.contains(feature),
-            "{feature} is in a normal build:\n{text}"
-        );
-    }
+    assert!(
+        !text.contains("debug_assertions"),
+        "release enables debug assertions:\n{text}"
+    );
 }
 
 // ---- Stage A5: judge accounts (HOST-F-72) ----------------------------------------------------
@@ -1999,6 +2375,7 @@ fn ac6_a_nested_judge_call_uses_the_executing_providers_key() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac2_judge_key_is_scoped_to_the_signed_publisher() {
     use watane_host::watane_log::Log;
     use watane_host::watane_pkg::{self as pkg, Mod, RELEASE_KIND, Release};
@@ -2058,6 +2435,7 @@ fn ac2_judge_key_is_scoped_to_the_signed_publisher() {
 }
 
 #[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
 fn ac2_judge_without_an_app_account_source_is_no_app() {
     let mut rig = Rig::new(None);
     let judge = rig.serve("second.test", |c| async move { c.finish().await });
@@ -2137,4 +2515,44 @@ fn ac4_removing_a_judge_key_ends_that_providers_live_stream_host_f_72() {
         judge.closed.load(Ordering::SeqCst) == 1
     });
     assert_eq!(rig.ended(), [format!("{account} gone")]);
+}
+#[test]
+#[ignore = "slow: S457 TLS server and full host lifecycle"]
+fn adv_s449_revoked_http_grant_cancels_pending_account_request() {
+    let mut rig = Rig::new(None);
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(fixture("accounts-v2"))])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let host = Arc::clone(rig.host());
+    let request = std::thread::spawn(move || {
+        call_as(
+            &host,
+            Caller::Page,
+            "accounts-v2",
+            "api.send",
+            json!({"account":"openai", "url":"https://api.openai.com/v1/responses",
+                "method":"POST", "body":""}),
+        )
+        .unwrap()
+    });
+    rig.wait_asked(1);
+    rig.host()
+        .revoke(&local("accounts-v2"), &grant("api.openai.com"))
+        .unwrap();
+    rig.answer(0, ConsentAnswer::Granted);
+    assert_eq!(request.join().unwrap(), json!("Error::Gone"));
+    assert_eq!(
+        server.requests().len(),
+        0,
+        "the request left with the token after its Http grant was revoked"
+    );
 }

@@ -1,6 +1,12 @@
 //! host's integration tests as one test binary: each file of this folder is a module,
 //! so a change links one binary instead of one per file (factory/README.md, test kinds).
 
+mod adv_s443_nested;
+mod adv_s443_r2;
+#[cfg(unix)]
+mod adv_s448;
+#[cfg(unix)]
+mod adv_s449;
 mod adv_s96;
 mod agent_load;
 #[cfg(unix)] // Its homes launch the fake Claude, a Unix script made executable by mode bits.
@@ -14,6 +20,7 @@ mod collect;
 mod configuration;
 #[cfg(unix)] // Uses the Unix Claude rig, Unix symlinks and the fake Claude script.
 mod consent;
+mod env;
 mod follow;
 mod followed_keys;
 mod followed_read;
@@ -30,8 +37,20 @@ mod p17;
 mod preview_enable;
 mod program;
 mod r7;
+mod regress_s443;
+mod regress_s443_page;
+mod regress_s443_r2;
+mod regress_s443_r3;
+mod regress_s450;
 mod requests;
 mod runtime;
+mod s443_bad_refusal_admission;
+mod s443_nested_refusal_probe;
+mod s443_sync_provider_link;
+#[cfg(unix)]
+mod s448_session;
+mod s452;
+mod scope;
 #[cfg(unix)]
 mod scripted_preview;
 mod streams;

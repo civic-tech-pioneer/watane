@@ -1,0 +1,24 @@
+name: Watane control management
+on:
+  workflow_run:
+    workflows: [Watane control admission]
+    types: [completed]
+permissions: {}
+concurrency:
+  group: watane-release-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  manage:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    environment: watane-release
+    permissions: {contents: write, actions: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false, ref: main}
+      - name: Fetch digest-pinned release tools
+        run: python3 download_tools.py inspect sign fetch control
+      - name: Verify participant control and advance protected state
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 release_controller.py control --config config.json

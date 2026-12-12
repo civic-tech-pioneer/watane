@@ -71,7 +71,8 @@ fn ac9_fetch_limits_and_timeout_dist_f_35_dist_f_37() {
         },
     )
     .unwrap();
-    *host.mode.lock().unwrap() = Mode::Stall(std::time::Duration::from_secs(3));
+    // The host worker is joined on drop; one second stays above the 300 ms deadline.
+    *host.mode.lock().unwrap() = Mode::Stall(std::time::Duration::from_secs(1));
     assert!(
         matches!(bob.fetch(&p.info.reference), Err(DistError::Timeout {url}) if url == expected)
     );

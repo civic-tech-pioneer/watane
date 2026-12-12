@@ -99,6 +99,7 @@ pub(crate) fn grant_json(grant: &Grant) -> Value {
         Grant::ClaudeCodeShell => json!("claude-code-shell"),
         Grant::FollowedKeys => json!("followed-keys"),
         Grant::FollowedRead => json!("followed-read"),
+        Grant::Env { prefix } => json!({"env": prefix}),
         Grant::IdentitySign => json!("identity-sign"),
         Grant::PickedFolder => json!("picked-folder"),
         Grant::Http { host } => json!({"http": host.as_str()}),
@@ -151,6 +152,16 @@ fn grant_from(value: &Value) -> Result<Grant, String> {
                         .parse()
                         .map_err(|e| format!("{e}"))?,
                 }),
+                "env" => {
+                    let prefix = payload
+                        .as_str()
+                        .ok_or("env prefix is not a string")?
+                        .to_owned();
+                    if !watane_pkg::env::valid_prefix(&prefix) {
+                        return Err("invalid env prefix".into());
+                    }
+                    Ok(Grant::Env { prefix })
+                }
                 "call" => provided(payload).map(|(interface, provider)| Grant::Call {
                     interface,
                     provider,
@@ -609,6 +620,9 @@ impl Host {
     pub(crate) fn catalog_written(&self) {
         // A mod stream depends on the consumer's `Call` grant of its link (19.2, Ends).
         self.end_lost_streams();
+        // Account requests retain both the origin client's authority and the sending mod's Http grant.
+        self.v2_accounts
+            .end_lost(&self.catalog.lock().expect("catalog lock poisoned"));
         // A handle depends on its owner and its origin client (19.5).
         self.end_lost_handles();
         let managers: Vec<LocalName> = self

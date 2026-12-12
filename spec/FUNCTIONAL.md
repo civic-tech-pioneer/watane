@@ -63,13 +63,13 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 - **F-RUN-1** The host accepts as a mod only a package with at least one part, and with at most one page and one logic part.
 - **F-RUN-2** The host isolates each logic part from the device, from the host and from other mods. A logic part has only the grants that the participant approved.
-- **F-RUN-3** The host limits the time and the memory of each call and stops a call that exceeds a limit.
+- **F-RUN-3** The host limits the memory of each mod instance and stops a mod instance that exceeds the limit. The instance serves all calls of its mod until it ends. (`spec/design/S434.md` 2.1, C2; built in A3, until then the limit is for each call)
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
 - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
 - **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), (gateway) network access to any HTTPS host, which the install shows as stronger than named hosts, a per-mod host-made folder, a read of followed channels' public keys and locations, a bounded read of public files at explicitly followed locations (P21), calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
 - **F-RUN-8** Each mod has private state. A failed call changes no state.
-- **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect, unless it uses up the time or the fuel of the whole call. (step 9)
+- **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect. (step 9)
 - **F-RUN-10** A network grant permits sending data to and receiving data from its named host under the host's method and destination checks. The plan and manager say that it can send data.
 - **F-RUN-11** With its grant a mod reads and may share the public keys, optional locations and compromised flags of followed channels, including installed publishers. Withdrawal stops new reads, not retention of data already read. A preview gets fixture follows only.
 - **F-RUN-12** With the identity-sign grant, a mod reads the own public key and asks for one signature over bytes and an ASCII purpose. Every signature needs a fresh yes in the app; the private key never reaches a mod. A withheld or withdrawn grant refuses the call. A preview has no real identity.
@@ -77,6 +77,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 - **F-RUN-14** With a followed-read grant, a mod reads public bytes by GET beneath a base given by an explicit follow call for a non-compromised channel. Withdrawal always stops new reads; unfollow clears the explicit mark and stops new reads. A preview uses fixtures. File names the mod asks for can carry its data to those locations; eligibility probes reveal to the mod whom the person follows, and requests reveal that interest to those hosts.
 - **F-RUN-15** Each followed-read connect refuses local addresses, including an explicitly followed base; paths cannot escape the base, redirects and credentials are refused, and response size and chain time are bounded. Remote bytes remain untrusted.
+- **F-RUN-16** A maker can make a workflow of a mod durable and chooses which groups of calls are its steps: after watane restarts, a durable workflow goes on after its last completed step, and work that the maker did not make durable is not recorded. A mod can start another mod's durable workflow under a call grant and wait for its result. (V1, V3; designed in `spec/design/S434.md` 4; built in A6)
 
 ### 2.3 Install (step 2)
 
@@ -114,7 +115,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-AGENT-1** The participant defines toolsets. An agent reaches only the calls of its toolset.
 - **F-AGENT-2** An agent uses a toolset only with a token. The host gives a token only when the participant asks for one, or when the participant consents to a toolset for a client mod (an agent's handle; step 11, agentic-harness 6 and 8), and the participant can end it.
 - **F-AGENT-3** Each tool has a name that identifies its mod, so no mod can hide or replace a tool of another mod.
-- **F-AGENT-4** **The confirmation floor.** No agent, tool or command installs a mod, approves a grant, or signs a statement without the confirmation of the participant in the app. A configuration that the participant signed after a confirmation in the app counts as that confirmation for the installs and grants it lists (F-CONF-2).
+- **F-AGENT-4** **The confirmation floor.** No agent, tool or command installs a mod, approves a grant, or signs a statement without the confirmation of the participant in the app, except that a participant-authorized release workflow signs release statements on their own channel with their own identity (F-PUB-10). Every release made in the app and every other signature with the participant's identity requires app confirmation. A configuration that the participant signed after a confirmation in the app counts as that confirmation for the installs and grants it lists (F-CONF-2).
 - **F-AGENT-5** With the participant's consent, a mod can run agent sessions on the participant's own Claude or ChatGPT subscription. watane holds no key of its own and runs no service for it. (agent layer)
 - **F-AGENT-6** An agent session is private to the client that started it. The client may publish what it chooses.
 - **F-AGENT-7** The participant decides, for each client mod, the folders, the plan and the toolsets its agents may use, sees them, and withdraws each one.
@@ -132,6 +133,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-PUB-7** If two validly signed statements of one channel cannot both be in it (two at the same position, or two that follow the same statement), watane marks the channel as compromised and stops updates from it.
 - **F-PUB-8** The maker tools push the site to a GitHub repository of the maker and each mod to its own GitHub repository, with the maker's own git login. The link reads the site from the repository's raw URL by default; GitHub Pages or any other static host also works. (step 6)
 - **F-PUB-9** When the participant publishes a mod whose providers on this device have no release, watane publishes those providers first, each before the mods that depend on it, and the participant confirms each release as today (F-AGENT-4). One confirmation for the whole publish is for later.
+- **F-PUB-10** The participant can authorize an unattended release workflow to sign and publish a mod on their own channel with their own identity. An authorized agent or CI can dispatch it with one documented command. The workflow verifies provider releases before releasing a consumer, reports when the exact signed package is public, and resumes partial releases of the same bytes. The participant provisions and revokes workflow access. Releases made in the app and every other signature with that identity require app confirmation (F-AGENT-4, F-PUB-9, V2, V3, V4, V5).
 
 ### 2.7 Find (step 4)
 
@@ -146,6 +148,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-BUILD-2** The maker tools add a dependency on an interface of a published mod, and make that interface available to the coding agent.
 - **F-BUILD-3** When no mod of the named provider is available, watane shows other mods whose interface fits, and binds one only after the participant picks it.
 - **F-BUILD-4** watane shows the mods that derive from a mod, as far as the chosen indexes list them.
+- **F-BUILD-5** A maker can build and test against named versions of published providers and Watane. The maker tools verify those releases as the app does, can prepare them without the app and build from a verified cache offline. An explicit update changes the pins and shows what changed (F-INST-6, F-QUAL-1, V2, V3, V5).
 
 ### 2.9 Own machines (step 8)
 

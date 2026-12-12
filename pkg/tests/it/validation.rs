@@ -260,7 +260,7 @@ fn ac3_rules_wit_contracts() {
     fs::remove_file(dir.path().join("wit/world.wit")).unwrap();
     refused(dir.path(), Rule::Wit, "wit/world.wit");
     for (name, text) in [
-        ("watane-host", "package watane:host@0.2.0;"),
+        ("watane-host", "package watane:host@0.3.0;"),
         ("alien", "package alien:pkg@0.1.0;"),
         ("unversioned", "package wasi:cli;"),
         ("wrong", "package mods:tags@0.1.0; world tags {}"),
@@ -498,7 +498,18 @@ fn ac3_grants_base_wasi_and_caller() {
         "wit/world.wit",
         "package mods:reading-list@0.1.0; interface api {} world reading-list { import wasi:http/outgoing-handler@0.3.0; export api; }",
     );
-    refused(dir.path(), Rule::Import, "wit/world.wit");
+    refused(dir.path(), Rule::Http, "mod.toml");
+    put(
+        dir.path(),
+        "mod.toml",
+        "name = 'Reading list'\nsummary = 'Reads.'\n[http]\nhosts = ['a.example']\n",
+    );
+    assert_eq!(
+        Mod::read(dir.path()).unwrap().grants(),
+        vec![Grant::Http {
+            host: "a.example".parse().unwrap()
+        }]
+    );
 }
 
 #[test]

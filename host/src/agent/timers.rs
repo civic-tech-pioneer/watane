@@ -11,6 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 pub(crate) const TIMER_SINK: &str = "watane:host/timer-sink@0.1.0";
+pub(crate) const ASYNC_TIMER_SINK: &str = "watane:host/timer-sink@0.2.0";
 
 /// The timers waiting for their due time, the firings queued per mod, and the firings that are
 /// queued or running (19.6: one firing per row due; a worker per mod with due timers).
@@ -31,10 +32,28 @@ struct Queue {
 pub(crate) struct Timers {
     queue: Mutex<Queue>,
     cv: Condvar,
+    #[cfg(test)]
+    pause_firing: std::sync::atomic::AtomicBool,
+}
+#[cfg(test)]
+pub(crate) struct PauseGuard(Arc<Timers>);
+#[cfg(test)]
+impl Drop for PauseGuard {
+    fn drop(&mut self) {
+        self.0
+            .pause_firing
+            .store(false, std::sync::atomic::Ordering::Release);
+    }
 }
 impl Timers {
     pub fn new() -> Arc<Self> {
         Arc::default()
+    }
+    #[cfg(test)]
+    pub(crate) fn pause_for_test(self: &Arc<Self>) -> PauseGuard {
+        self.pause_firing
+            .store(true, std::sync::atomic::Ordering::Release);
+        PauseGuard(Arc::clone(self))
     }
     fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue
@@ -163,10 +182,18 @@ impl Timers {
 }
 
 fn has_sink(catalog: &crate::catalog::Catalog, local: &crate::LocalName) -> bool {
-    catalog
-        .components
-        .get(local)
-        .is_some_and(|c| c.host_exports().iter().any(|e| e == TIMER_SINK))
+    sink_name(catalog, local).is_some()
+}
+fn sink_name(catalog: &crate::catalog::Catalog, local: &crate::LocalName) -> Option<&'static str> {
+    catalog.components.get(local).and_then(|c| {
+        if c.host_exports().iter().any(|e| e == ASYNC_TIMER_SINK) {
+            Some(ASYNC_TIMER_SINK)
+        } else if c.host_exports().iter().any(|e| e == TIMER_SINK) {
+            Some(TIMER_SINK)
+        } else {
+            None
+        }
+    })
 }
 
 /// The delete of a row whose mod has no `timer-sink`, decided in the write transaction: none
@@ -190,6 +217,14 @@ fn no_sink_delete(
 
 /// A due timer fires as a top-level call of `timer-sink.fired` with caller `host` (19.6).
 fn fire(host: &Arc<Host>, key: &str, due: u64) {
+    #[cfg(test)]
+    while host
+        .timers
+        .pause_firing
+        .load(std::sync::atomic::Ordering::Acquire)
+    {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let Ok(Some((row_due, origin))) = host.state.timer_row(key) else {
         return;
     };
@@ -217,7 +252,7 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
         }
         (
             m.local.clone(),
-            has_sink(&catalog, &m.local),
+            sink_name(&catalog, &m.local),
             catalog.install_of(&m.local),
         )
     };
@@ -227,7 +262,7 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
             due,
         }])
     };
-    if !exports {
+    let Some(sink) = exports else {
         // The row goes only if the same install still has no `timer-sink`, checked in the
         // write transaction that deletes it (19.6).
         let _ = host.state.timer_write_with(&|| {
@@ -239,11 +274,11 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
         });
         eprintln!("watane: timer {id} of {local} dropped: no timer-sink");
         return;
-    }
+    };
     let mut start = Start::internal(
         Who::Host,
         local.clone(),
-        format!("{TIMER_SINK}.fired"),
+        format!("{sink}.fired"),
         Args::Json(json!({"id": id})),
         origin,
     );
@@ -273,10 +308,78 @@ fn fire(host: &Arc<Host>, key: &str, due: u64) {
 mod tests {
     use crate::{Host, Limits, Mode};
 
+    // HOST-F-64/HOST-F-8: the real p3 timer-sink is async, and its timer row
+    // shares the creating task's state transaction, including rollback.
+    #[test]
+    fn s443_host_f_64_host_f_8_async_timer_sink_and_task_transaction() {
+        use crate::{CallCode, Caller, LocalName};
+        use serde_json::json;
+        use std::path::Path;
+
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        let bad = host
+            .call(
+                &Caller::Page,
+                &local,
+                "api.arm-then-trap",
+                json!({"id":"bad"}),
+            )
+            .unwrap_err();
+        assert_eq!(bad.code, CallCode::Trap);
+        let bad_key = crate::state::timer_key("local/async-page", "bad");
+        assert_eq!(host.state.timer_row(&bad_key).unwrap(), None);
+        assert_eq!(
+            host.state
+                .transaction("local/async-page", &host.limits)
+                .unwrap()
+                .get("rolled-back")
+                .unwrap(),
+            None
+        );
+
+        assert_eq!(
+            host.call(&Caller::Page, &local, "api.arm-timer", json!({"id":"good"}))
+                .unwrap(),
+            json!(1)
+        );
+        let good_key = crate::state::timer_key("local/async-page", "good");
+        let (due, _) = host
+            .state
+            .timer_row(&good_key)
+            .unwrap()
+            .expect("timer committed with task");
+        assert_eq!(
+            host.state
+                .transaction("local/async-page", &host.limits)
+                .unwrap()
+                .get("armed")
+                .unwrap(),
+            Some(vec![1])
+        );
+        super::fire(&host, &good_key, due);
+        assert_eq!(host.state.timer_row(&good_key).unwrap(), None);
+        assert_eq!(
+            host.state
+                .transaction("local/async-page", &host.limits)
+                .unwrap()
+                .get("fired")
+                .unwrap(),
+            Some(b"good".to_vec())
+        );
+    }
+
     /// A firing rechecks its row after waiting for the mod's call lock (19.6).
     #[test]
     fn ac3_a_timer_cancelled_or_replaced_while_its_firing_waits_does_not_run() {
-        use super::{Arc, Duration, Mutex, TimerOp, unix_ms};
+        use super::{Arc, Duration, TimerOp, unix_ms};
         use std::time::Instant;
 
         let dir = tempfile::tempdir().unwrap();
@@ -285,7 +388,7 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods/advo");
         host.install_folders(&[advo], 0).unwrap();
 
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(crate::CallLock::default());
         host.call_locks
             .lock()
             .unwrap()
@@ -295,7 +398,7 @@ mod tests {
             let key = crate::state::timer_key("local/advo", &format!("t{trial}"));
             let due = unix_ms();
             // Arm only after taking the mod's lock, so the due timer cannot beat the cancel.
-            let held = lock.lock().unwrap();
+            let held = lock.hold();
             host.state
                 .timer_write(&[TimerOp::After {
                     key: key.clone(),

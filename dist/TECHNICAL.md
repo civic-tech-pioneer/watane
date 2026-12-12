@@ -8,7 +8,7 @@ the questions for `spec/`.
 
 | Item | Value |
 |---|---|
-| Package | `watane-dist`, lib `watane_dist`, no binary |
+| Package | `watane-dist`, lib `watane_dist`, `watane-fetch` (5.7.1) and `watane-release-sign` (5.2.1) |
 | Edition, toolchain | 2024, stable, `rust-version = "1.91"` (needs `File::try_lock`, stable since 1.89) |
 | Lints | Workspace `unsafe_code = "deny"`. Only `watane-log-windows-fs` may use `#[allow(unsafe_code)]` (spec/TECHNICAL 2). Review enforces this rule. `cargo clippy --all-targets -- -D warnings` is clean. |
 | Threads | No thread, no timer, no async runtime. Every call is blocking. The one exception is the name lookup of the guarded resolver (4.5), on the helper thread ureq spawns for every lookup with a timeout. From step 8 the holder methods (5.12) are called from `net`'s blocking threads while other calls run: none of them takes the read lock or the own-channel lock, and no lock is held across a request (5.12). |
@@ -57,11 +57,16 @@ url = "2.5"
 minicbor = { version = "2.3", default-features = false, features = ["alloc"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+base64 = "0.23"        # controller JSON and artifact transport
+ring = "0.17"          # fixed-domain app handoff proof verification
+zeroize = "1.9"       # signer seed buffers
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
+sha2 = "0.10"          # GitHub artifact digest
 tempfile = "3.27"       # the temporary unpack folder (section 5.2)
+blake3 = "1.8"         # package and reservation digests
 thiserror = "2.0"
 
 [dev-dependencies]
-blake3 = "1.8"          # test oracle only; dist hashes with watane_pkg::PackageId::of
 tiny_http = "0.12"
 ```
 
@@ -79,7 +84,13 @@ only where the own channel names its own entries.
 
 ```rust
 pub use watane_log::{DecodeError, Entry, EntryId, KeyTextError, PublicKey};
+pub use watane_log::Head as ChannelHead;
 pub use watane_pkg::{Grant, InterfaceName, Package, PackageError, PackageId, Provider, PublisherKey, Release, ReleaseError, ReleaseRef, Slug, Version};   // Grant, InterfaceName, Provider: for node (S64), which names a release's grants and offers only through dist
+
+// S428 protected writer and exact controller read (5.2.1):
+pub use writer_state::{AppSlot, ClosedAppSlot, HandoffProof, HeadRecord, PendingRelease, StateRef, TrustedControlContext, WriterMode, WriterState, WriterStateError, transition, transition_enroll};
+pub use controller_read::{ControllerReadError, read_controller_state, read_controller_state_optional};
+pub use release_sign::{ArtifactProvenance, ReleasePreflight, SignError, check_site_prefix, live_listings_for_signing, sign_reserved_release};
 
 /// One per home. Send + Sync; share it as Arc<Dist>. Every method blocks:
 /// call it from a blocking thread, never from inside an async task.
@@ -122,6 +133,12 @@ impl Dist {
     pub fn set_name(&self, name: &str) -> Result<Entry, DistError>;
     pub fn publish(&self, package: Vec<u8>) -> Result<Published, DistError>;
     pub fn withdraw(&self, release: &ReleaseRef, reason: &str) -> Result<Entry, DistError>;
+    pub fn fence_app_publication(&self) -> Result<Option<ChannelHead>, DistError>;
+    pub fn set_app_slot_verifier(&self, verify: Arc<dyn Fn(&AppSlot) -> Result<bool, DistError> + Send + Sync>);
+    pub fn grant_app_slot(&self, slot: AppSlot) -> Result<(), DistError>;
+    pub fn close_app_slot(&self) -> Result<Option<ChannelHead>, DistError>;
+    pub fn close_app_slot_with_export(&self, dir: &Path) -> Result<(Option<ChannelHead>, Exported), DistError>;
+    pub fn closed_app_slot(&self) -> Result<Option<ClosedAppSlot>, DistError>;
 
     /// P17, proposed: after app confirmation and live-grant recheck only; no channel append.
     /// Rejects a restored identity until its own head is confirmed. Never returns the seed.
@@ -153,6 +170,10 @@ impl Dist {
     /// Exact pin from a signed body, using its explicit channel base (5.7).
     pub fn fetch_pinned(&self, pin: &ConfigPin) -> Result<Fetched, PinDifference>;
     pub fn fetch(&self, release: &ReleaseRef) -> Result<Fetched, DistError>;
+    /// S425 5.7.1: exact keyless read at the supplied guarded channel link.
+    pub fn fetch_exact(&self, reference: &ReleaseRef, link: &Link, expected_entry: EntryId, expected_package: &PackageId, offline: bool) -> Result<ExactFetched, DistError>;
+    /// S425 5.7.1: verify the current site entries and package bytes with no fallback.
+    pub fn fetch_exact_live(&self, reference: &ReleaseRef, link: &Link, expected_entry: EntryId, expected_package: &PackageId) -> Result<ExactFetched, DistError>;
     pub fn open_link(&self, link: &Link) -> Result<Fetched, DistError>;  // the link must have a slug
     /// Step 5 (5.11): `fetch` of a provider; `consumer` is the publisher of the release that needs it.
     pub fn fetch_for(&self, release: &ReleaseRef, consumer: Option<&PublicKey>) -> Result<Fetched, DistError>; // fetch(r) = fetch_for(r, None)
@@ -385,6 +406,15 @@ pub struct Fetched {
     /// None for the own channel. The caller follows it after an install (5.11).
     pub link: Option<Link>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ExactFreshness { Current, Cached, Offline }
+#[derive(Debug)]
+pub struct ExactFetched {
+    pub fetched: Fetched,
+    pub head: Option<u64>,
+    pub freshness: ExactFreshness,
+    pub provider_hints: Vec<Link>,
+}
 ```
 
 ### 3.1 Errors
@@ -403,7 +433,7 @@ cause and does not expose it as a source.
 Who failed. `Io`, `Corrupt`, `Locked` and `ExportConflict` are local: a file on
 this machine (temp, cache, site, home) could not be read, written or trusted;
 their text names a local path, once, and never a web host. `BadPackage`,
-`HashMismatch`, `PackageMismatch`, `Invalid`, `Network`, `Http`, `Timeout`,
+`HashMismatch`, `PackageMismatch`, `Invalid`, `SiteEntryMismatch`, `Network`, `Http`, `Timeout`,
 `TooLarge` and `NotFound` name the web host (its URL): it sent or served
 something wrong. A local failure while a downloaded package is unpacked or
 checked (5.7 step 6) is never `BadPackage`.
@@ -421,6 +451,8 @@ pub enum DistError {
     Release(#[from] ReleaseError),                     // publish: Release::new refused (not LocalProvider)
     // Own statements
     Refused,
+    AppWriterFenced,                               // enrolled app has no verified live slot
+    WriterHandoff { cause: &'static str },         // stale or invalid local handoff
     NotGranted,                                      // P17: withdrawn or disabled after yes
     InvalidModSign,                                  // P17: asker, purpose or payload grammar
     IdentityChanged,                                 // P17: identity differs from pre-confirmation snapshot
@@ -459,6 +491,7 @@ pub enum DistError {
     WrongChannel { url: String, expected: PublicKey, found: PublicKey },
     WrongSeq { url: String, expected: u64, found: u64 },
     HeadMismatch { url: String },    // entries/<head seq> differs from head (DD-15)
+    SiteEntryMismatch { url: String }, // require-live site entry differs from the verified stored entry
     TooManyEntries { channel: PublicKey, stored: Option<u64>, served: u64 },
     HashMismatch { url: String, expected: PackageId, found: PackageId },
     BadPackage { url: String, cause: PackageError },  // from_bytes or unpack refused it
@@ -600,7 +633,7 @@ file = [body: bstr, signature: bstr .size 64]
 
 `approved` is strictly ascending by pkg `Grant` order, as release `grants` are; `bindings` are strictly ascending by interface text then provider bytes, with at most one binding per interface. Other orders or duplicates are `NotCanonical`.
 
-`grant` is pkg 7.2's encoding, with these refusals as in a release: a null publisher or an interface that is not `mods:` of another slug is `Malformed`, and at most 88 grants per entry. dist writes this encoding itself (pkg has no public grant codec). Every `base` is the `Display` text of a `Link` (`watane:<key>@<base>[#<slug>]`, as `pin_for` writes it with the entry's slug) whose key equals the entry publisher (else `Malformed`); text that does not write back byte for byte is `NotCanonical`. The 4.5 address rule applies when `fetch_pinned` reads it, not at decode. The
+`grant` is pkg 7.2's encoding, including `Env { prefix }` as `[11, prefix]`, with these refusals as in a release: a null publisher or an interface that is not `mods:` of another slug is `Malformed`, and at most 89 grants per entry. dist writes this encoding itself (pkg has no public grant codec). Every `base` is the `Display` text of a `Link` (`watane:<key>@<base>[#<slug>]`, as `pin_for` writes it with the entry's slug) whose key equals the entry publisher (else `Malformed`); text that does not write back byte for byte is `NotCanonical`. The 4.5 address rule applies when `fetch_pinned` reads it, not at decode. The
 body is signed under log 4.4's domain. All heads are shortest, lengths
 definite; decode re-encodes and byte-compares body and outer file.
 
@@ -733,6 +766,7 @@ except in `site/` (0644, 0755).
   site/            the site folder of the own channel (4.3)
   follows.json     the followed channels
   site.json        the site URL
+  app-writer.json  atomic, private app fence, live slot or closed return record (5.2.1)
 ```
 
 `follows.json` (serde, `BTreeMap` for a stable order):
@@ -929,7 +963,7 @@ and no `Confirm`. See 5.12.
 
 `Confirm` cannot call another signing method of this `Dist` during step 3 (the mutex is held), as in 5.1.1. `has_signed` is true afterwards. `verify_configuration`, `decode_configuration` and `pin_for` never ask.
 
-### 5.2 Sign and append (the only path to `Log::append`)
+### 5.2 Sign and append from the app (the only path to `Log::append`)
 
 `own.rs::sign_and_append(guard, kind, body)`, where `guard` is the
 `MutexGuard` of the own-channel mutex. The caller took it before its own
@@ -971,6 +1005,179 @@ and `check_component`. The folder is removed when the `TempDir` drops.
    file when this call created it.
 7. Return `Published`, with `link = own_link(Some(slug))` when the site
    URL is set.
+
+#### 5.2.1 Authorize and sign an unattended release (S425)
+
+S428 durable state record v1 is UTF-8 `serde_json::to_vec(WriterState)`
+in the declared field order, with no whitespace or unknown fields. Readers
+decode, re-encode and byte-compare it. The file is `state.json` at the
+state ref's exact Git commit tip. Its fields, in serialized order, are:
+`version: 1`, `controller_repo: "OWNER/REPO"`, `state_ref: "refs/heads/…"`,
+`control_ref: "refs/heads/…"` (different protected participant-only ref),
+`channel: <publisher key text>`, `site: <configured HTTPS channel base>`,
+`participant_actor_id: u64`, `handoff_key: <64 lowercase hex Ed25519 public key>`, `revision: u64`,
+`last_generation: u64`,
+`head: null | { seq: u64, id: <entry id text> }`, `mode: { kind:
+"unattended" | "paused" } | { kind: "app", holder: string, generation: u64,
+granted_head: head | null }`, and `pending: null | { request_id, source_repo,
+source_commit, mod_path, artifact_id, run_id, run_attempt, artifact_digest, package_digest,
+body_hex, seq, prev, time, site, signed_entry_hex: string | null }`.
+Null is serialized explicitly for both `head` and `pending`, and for an
+app slot's absent `granted_head`. `last_generation` is required on disk.
+`package_digest` is the package's BLAKE3 `PackageId` as 64 lowercase hex;
+`artifact_digest` is the GitHub artifact SHA-256 as `sha256:` followed by 64 lowercase hex.
+The Git commit tip SHA is returned by the authenticated ref read and is **not** embedded in
+its own record. Every mutation checks both that exact tip and `revision`,
+then writes a child commit and advances the ref without force. A stale tip
+or revision refuses the transition. The protected workflow supplies the
+initiating and triggering GitHub actor ids from trusted event context; the
+request JSON cannot supply them. Both must match `participant_actor_id`
+for enrollment, pause and app slot controls. Dispatch actors may only
+request releases and cannot enter management transitions.
+Enrollment requires a mandatory published-prefix verifier over the configured
+site and the app's signed export before it can commit state. Reservation
+requires a mandatory admission preflight over the protected source/mod
+allowlist, immutable artifact provenance, package and provider/listing checks
+before it can persist pending work. S425 slice 4 supplies the trusted GitHub
+workflow adapters for these callbacks; neither transition has a default
+approval. The signer repeats its own checks after reservation.
+
+Accepted S428 boundary limits: management authority is supplied by a trusted
+`TrustedControlContext` built from GitHub event context by the slice-4
+controller workflow. Handoff proofs bind the controller repository and
+channel but not the state and control ref names; only the participant can
+submit a proof through the protected control ref. If an artifact expires or
+a provider is withdrawn while a reservation waits, the pending entry remains
+unsignable until a repository administrator reconciles the state
+branch; a future participant-only abandon transition could provide recovery.
+
+Realises: F-PUB-10, F-AGENT-4, DIST-F-5, DIST-F-10.
+
+The S441 live proof uses one disposable controller repository for its protected
+workflow and provider and consumer source. It creates no source tag. Its only
+secret is `WATANE_RELEASE_IDENTITY_B64`; jobs use the built-in `GITHUB_TOKEN`
+with explicit per-job permissions. The state and Pages refs are in that
+repository. The state and Pages refs permit ordinary fast-forward writes by
+`contents: write`; their setup blocks force pushes and deletion where the
+job token can still advance them. The non-force child-commit update refuses
+a competing writer.
+Protected `main` and the participant-only protected control ref remain the
+authority for signing and management. A dedicated dispatch GitHub App is
+deferred until agents have their own GitHub identity.
+
+The controller supplies a verified authoritative channel head, a durable
+reservation for the next entry, the immutable staged package and the
+participant-provisioned seed to the isolated release signer. A keyless
+preparation job has a read-only token, no repository write authority and
+no cache consumed by a signing or state-writing job. A job-scoped
+`GITHUB_TOKEN` with `contents: write` advances the state ref. The signing,
+reservation, commit, management and control jobs start fresh, restore no
+cache and run only tools downloaded from a Watane release and checked against
+SHA-256 digests pinned in protected controller configuration.
+The signing job verifies `watane-release-sign` against its pinned binary
+digest before execution.
+
+Before reservation and again at signing, verify the admitted source repo,
+commit and mod against the protected allowlist and artifact provenance.
+The signer reads the GitHub Actions workflow id from `config.json` at the
+exact protected workflow SHA, and checks both the artifact-producing run and
+its own run against that id. The producing run's head commit must be on the
+protected default branch. The signer's workflow SHA must equal that branch's
+current protected tip; a tag whose name matches the branch cannot satisfy
+this check.
+Known limit: after a reservation resumes, its artifact may have been built by
+an older commit of protected main. The signer requires that producing commit
+to remain an ancestor of the protected tip, but does not require it to be the
+current tip.
+Reopen the package, compute its digest, parse its mod identity and derive
+the canonical `Release` body via 5.2. Match all of them to the reservation.
+Repeat the size, format, package, provider and version uniqueness checks
+of 5.2 at the current confirmed head. From the package requirements,
+recheck each exact public provider release and live foreign listing
+against the current state. Refuse a compromised or unconfirmed head, a
+wrong key, or any mismatch before log 4.4.1. Only the authorized reserved
+`release` uses this path in place of app confirmation. The isolated
+`watane-release-sign` binary uses log 4.4.1 for those bytes.
+
+S429 ships the disposable proof under `dist/release-proof/controller/`,
+including `provider/` and `consumer/` fixtures. Copy that tree to one proof
+repository. The protected
+controller's `config.json` fixes the repository and ref names, Pages destination,
+workflow id, app actor ids, required check names and GitHub app ids. Its
+`.github/watane-release-allowlist.json` is the signer's matching source policy.
+Both files are read from protected `main`, never from a dispatched checkout.
+The root `watane.release.toml` selects the controller workflow; the
+controller independently admits that selection. The controller's
+`release_controller.py` uses read-only admission, keyless preparation, then
+an isolated `watane-release` job with no cache or source execution. Only its
+signer step receives `WATANE_RELEASE_IDENTITY_B64`. A separate site job has
+no identity secret. Its exact record is stored under
+`requests/<request-id>.json` on the state ref with the signed entry
+and package, so a deployment retry reads committed bytes. The site job
+requests a Pages build after its job-token push, then verifies the built
+commit and public signed bytes.
+`watane-control-admit.yml` on the participant-only control ref has no
+credential. `watane-control-manage.yml` runs protected main code after that
+admission; it checks the exact control commit, its branch protection, both
+GitHub actor ids and the current state revision. The isolated
+`watane-release-control` binary applies S428's enroll, pause, take and return
+transitions, including app handoff proofs. Its output and any signed export
+entries and verified packages advance the state ref without force. The
+dispatch job's token has only job-scoped Actions permission and cannot push
+the control ref or enter this workflow. The app supplies public export files and a
+base64 handoff proof; `prepare_control.py` only converts these to request data.
+
+Accepted S429 boundary limits: a successful named check run from the
+configured GitHub App is not tied to one workflow or event; protected-tip
+ancestry and the exact source SHA supply that boundary. The dispatch job's
+Actions write permission permits cancelling runs, deleting artifacts and
+disabling workflows. Cancel plus re-dispatch under the same request id can
+decide which otherwise admissible intent is first reserved and reported to
+the maker. This may give the maker a false result for their intended release;
+it does not admit an unchecked source or give the job the signing seed. A
+dev-side intent check is upkeep. Keyless preparation uses only the controller's
+protected, digest-checked Watane release inputs, not the source checkout's files.
+The one-repository proof's releases may contain a `repository` but omit the
+general W29 source tag. `watane-dev new --from` therefore does not work on
+those proof releases. The state ref and `gh-pages` remain writable by any
+repository writer or `contents: write` workflow; without branch rules that
+block force pushes and deletion, such a writer can force-push or delete them.
+The proof setup requests those narrow rules and checks the first live reserve
+with the job token. If the rule blocks it, the deputy removes that rule and
+the force-push and deletion limit stands.
+
+The controller journals the source revision, exact package and entry body,
+fixed time, sequence, prior entry id, request id and site destination in a
+single durable reservation on the state branch. Only a verified,
+fast-forward transition from the expected prior state can reserve or commit
+the entry. Resume uses that same reservation. A committed entry needs no
+new signature. Export through 5.3 and verify the site through 5.7.1.
+A stale Pages head supplies no signing input. A conflicting or unexpectedly
+advanced site head blocks signing pending reconciliation.
+
+Only the participant may enroll, pause, take or return the app slot. The
+protected participant-only control ref is the management input, with
+protected default-branch workflow code and a `contents: write` job token.
+Authenticate the initiating participant and the actor of each retry before
+entering any state-writing job. Dispatch
+credentials cannot write the control ref or reach a management transition.
+An action toggle or run cancellation changes no writer state. Compare and
+advance the authoritative state revision for each transition.
+
+Enroll from the app's own exported state with its append fence already
+persisted. Verify the app's fence attestation against the current state
+revision and its signed history. Accept enroll only before enrollment or
+while paused with no app slot.
+The participant enrolls the app's local handoff public key. After pause,
+drain and reservation reconciliation, commit an exclusive app slot with a
+fresh generation, exact granted head and designated app holder. Appends
+use 5.2 and app 8.1.3. On return, require the app's signed proof that it
+has durably closed that slot. Verify the `return` proof with the enrolled handoff
+key in app 8.1.3's control domain and match controller, channel, holder, generation, granted head and
+final signed head to the current slot and verified continuation. Commit
+the continuation and unattended mode together. Reject a replay, a stale
+record and a continuation alone. An ambiguous handoff freezes both ways
+of appending. [S425 handoff and recovery](../spec/design/S425.md#one-writer-and-durable-resume)
 
 ### 5.3 Export
 
@@ -1110,6 +1317,61 @@ a new or unknown base as in 5.9. If the base cannot be learned, refresh
 the existing channel. A `Failed` refresh can still use the stored channel,
 and `checked_at` shows its age. Then call `latest(slug)` (`NoRelease`)
 and `fetch(&info.reference)`.
+
+#### 5.7.1 Exact keyless reads for makers (S425)
+
+Realises: F-BUILD-5, DIST-F-31, DIST-F-34, DIST-F-50.
+
+`watane-fetch` is a one-shot tool of dist for dev. It opens a dedicated
+`open_keyless` cache (5.12) with no access to the participant home, no
+listener and no signing, installation or approval operation. For each exact
+`ReleaseRef` dev gives the channel link, which has to name the same key,
+and the expected entry id and package id when already pinned. The tool
+reports the verified reference, entry, package id and cached package, the
+verified provider hints and the channel head it checked. Direct links and
+provider hints use the guarded listed read rules of 4.5 and 5.11. The helper
+shares the exact-read and package verifier with 5.7 and the app. It verifies
+the signed chain, publisher, exact release and entry, BLAKE3 package id,
+package format and release/package agreement. It refuses to give an input
+if the channel is compromised or the release is withdrawn.
+
+Offline reads perform no request and use verified stored channel evidence
+and package bytes. Cache reads recheck the selected evidence and bytes.
+Online preparation attempts to refresh the pinned base before reusing a
+package. Only an unavailable or behind web host can fall back to valid
+cached evidence, with the held head and freshness reported. A verification
+failure refuses the input in either mode.
+Offline and fallback reads cannot promise discovery of a new withdrawal.
+Release completion uses online verification at the chosen site, requiring
+that the site itself serves the signed entries and expected package bytes.
+This mode requests `entries/<release seq>` and `entries/<head seq>` from the
+site and compares them with the verified stored entries, then requests the
+package even on a cache hit; it forbids fallback.
+The helper acquires the store lock once per call, online or offline. A
+second call that finds that store locked exits immediately with `Locked`
+and leaves it unchanged. The caller can retry after the first exits or
+choose a separate cache root. It never removes another process's lock.
+The helper refuses a home with an identity; keeping the cache separate is otherwise the caller's duty.
+A redirect to another public host counts as the site; bytes and signatures are still verified.
+The executable accepts `--cache <directory> --reference <ReleaseRef> --link
+<Link> --entry <lowercase-hex-id> --package <lowercase-hex-id>` and optionally
+`--offline` or `--require-live`, in any order. Each valued flag occurs once.
+The cache root is caller selected and must be separate from the participant
+home; the helper opens `<cache>/dist` and `<cache>/log` with `open_keyless`.
+Packages are under `<cache>/dist/packages/<package-id>`, and the usual dist
+lock and verified log layout apply. On success stdout is one JSON object with
+`reference`, `entry`, `package`, absolute or caller-relative `path`, `head`
+(sequence or null), `freshness` (`current`, `cached`, `offline`), and
+`provider_hints` (eligible live `list`/`include` links in the verified channel
+for the release's direct provider grants). `--require-live` refuses all fallback
+and requests the package from the specified site even when it is cached; it
+conflicts with `--offline`. `--version` prints the helper version and exits.
+`--help` prints the usage line and exits.
+Exit 0 means verified; exit 2 means invalid argv, exit 3 means fetch or
+verification failed, and exit 4 means locked. Errors go to stderr, with no
+output path on failure. `--offline` never invokes a network read. The supplied
+link must match the pinned publisher and any link slug must match the reference.
+The entry and package pins are checked before the package is exposed.
 
 ### 5.8 Updates and withdrawals as the follower sees them
 
@@ -1544,7 +1806,7 @@ sets the site URL again.
 
 | Property | Enforcement | Test |
 |---|---|---|
-| No signature without a confirmation (F-AGENT-4, W13) | `sign_and_append` is the only caller of `append`; it calls `confirm` first | A2, `own_refuse_*` |
+| App signatures need confirmation. Unattended signing is release-only (F-AGENT-4, W13) | `sign_and_append` calls `confirm` before `append`. The enrolled release signer uses 5.2.1 and log 4.4.1 under the writer reservation | A2, `own_refuse_*`, S425 build acceptance |
 | What is shown is what is signed | the request is decoded from the body bytes that are then appended; the own lock is held from confirm to append | A3 |
 | A web host cannot forge | `log` decodes and verifies each entry; the key comes from the link; the seq must match the file name; packages by BLAKE3 against the signed release | A11, A12, A13 |
 | A web host cannot swap the channel | the link pins the key; `follows.json` is keyed by the key; a new base never changes the key | A13 |
@@ -1553,7 +1815,7 @@ sets the site URL again.
 | Bounded reads | body limits, whole-request timeouts, at most `max_entries_per_read` files per read, at most 5 redirects | A17, `http_*` |
 | No path from remote data to a local path | local paths are built from a seq (u64) and a hash that dist computed or read from a verified release; never from a URL or a name; `unpack` writes only below a new temp folder (pkg 6.4) | `site_*` review |
 | The site folder holds only public data | export writes only own entries and own packages, only under `head`, `entries/`, `packages/` | A6 |
-| Private data stays private | `<home>/dist/` is 0700; the secret key never leaves `log` except in an encrypted backup | `open_modes` |
+| Private data stays private | `<home>/dist/` is 0700; ordinary backup exports are encrypted. The participant provisions the S425 release secret directly | `open_modes` |
 | One writer per home | `File::try_lock` on `<home>/dist/lock` | `open_twice_is_locked` |
 | Untrusted text cannot steer a terminal | errors print URLs, paths, names and host causes escaped and unquoted | `error_text_escapes_controls` |
 | An index cannot vouch for bytes or versions (F-FIND-4) | a `list` names a mod, never a version or a package id; a hit's release comes only from the publisher's verified channel; a channel read through a listing is checked against the key in the listing | A23 |
@@ -1641,6 +1903,7 @@ literal values, `std::fs`, the `blake3` crate, and `watane_log` and
 | `holder_*` (S8) | A44, A45, A46, A48; `entries` byte cut; `package_file` of a withdrawn release is `None` | entries and packages of a keyed home made in the test; `blake3::hash`; `follows.json` with `serde_json` |
 | `holder_lock` (S8) | A47 | a `TestHost` in `Stall(20 s)` mode; the test's clock |
 | `config::ac1_*`, `ac2_*` (S405) | A50: one `ConfigSave` whose digest is BLAKE3 of the body bytes; pins, approved grants and bindings survive `verify_configuration`; the golden file of 4.1.1 decodes, and signing its body again gives the same file | a hand-written CBOR writer; `blake3`; `ed25519-compact`; literal golden |
+| `config::saved_configuration_env_grant_round_trip` (S432) | a signed saved file with an approved `Env { prefix }` grant reads back, verifies and decodes with the same grant | signed file bytes and literal grant |
 | `config::ac3_*`, `ac4_*`, `ac5_*` (S405) | each refusal of 4.1.1 has its own `ConfigError`; flipped bit, foreign signer and junk are separate on verify; a refused confirmation leaves `has_signed` false | hand-built bytes; `has_signed` |
 | `config::ac6_*`, `ac7_*`, `ac8_*` (S405) | A49: the exact pin from the signed base of an unfollowed home with a newer release served, no follow record; each `PinDifference`; a stale base is `Missing`; `pin_for` | `TestHost` of a publisher home and of a copy of its site; `followed()`; `follows.json` |
 | `kept_*` (S8) | kept records survive refresh, unfollow and `drop_index`; `Via::Kept` hits; `search_stored` gives no `via`; `refresh_channel` of a kept-only record makes no request and leaves its times | literal expected hits; request counts; `follows.json` with `serde_json` |
@@ -1678,6 +1941,7 @@ stub in another subsystem's folder.
 | S7 (step 5) | 5.11: provider bases, `fetch_for`, `read_link`; `Fetched.link`; `Query.origin` | nothing new | none | A36 to A41 pass; the step 3 and 4 tests still pass unchanged |
 | S8 (step 8) | 5.12: `open_keyless`, `identity()` and `fingerprint()` as `Option`, `drop_identity`, `NoIdentity` on every signing path; the holder methods, `HeadState`, `Reason`, `Ingested`; kept records (4.4), `ChannelView.kept`, `Via::Kept`, `Options.max_kept`; `keep`, `search_stored`; `confirm_own_head`; the lock rule. Changed tests: each use of `identity()` and `fingerprint()` reads the `Option` | `log` L6 (`open_keyless`, `drop_identity`, `channels`): built in the same slice, since L6 changes `Log::identity` | none | A42 to A48 pass; every step 3 to 5 test passes |
 | S6 (step 4) | `list`, `include`, `unlist` bodies and rules 9 to 14; `Statement` and `Change` additions; `follows.json` fields; the read set, `choose_index`, `drop_index`, `indexes`, three-pass `refresh`; `search`, `Query`, `Hit` and the marks | nothing new: `log` and `pkg` as for S5 | none | `body_vectors` and `derive_rules` with the step 4 rows, `index_*`, `search_*` and `j4_dist` pass; the step 3 tests still pass unchanged |
+| S425 slice 1 | `watane-fetch` and its argv, output, exit codes and cache contract (5.7.1) | log keyless verified-cache reads (5.12) and install 4.2 packaging | none | App and helper agree on the same fixtures, and the helper verifies a warm cache with zero requests. |
 
 J3 itself passes only with `host`, `app` and `dev` (spec/TECHNICAL.md
 section 8). `app` integrates `dist` after S5.
@@ -1695,6 +1959,9 @@ needs no direct `log` dependency. The uses:
 | `follow`, `refresh`, the views, `latest`, `RefreshReport` | the channel views, update and withdrawal notices |
 | `open_link`, `fetch`, `Fetched { package, entry, .. }` | through `app` to `host.plan`: "a package with its release" |
 | the link text of 4.2, the site folder of 4.3 | `watane-dev publish` prints both (through `app`'s local API) |
+
+`watane-dev` uses the shipped `watane-fetch` executable for exact keyless
+release reads (5.7.1).
 
 From step 8, `node` uses section 3 as the app did (the app then calls
 `dist` through `node`, spec T 2), and the holder of 5.12: `open_keyless`,
@@ -1794,7 +2061,7 @@ are `list` and `include` statements of 4.1.
 | Q4 | F-PUB-6 | "keeps a followed channel up to date" has no trigger: static files cannot push. | `dist` has no timer. The app calls `refresh` at start, every 10 minutes, and on request (APP-F-36). |
 | Q5 | F-PUB-2, F-PUB-5 | Whether the bytes of a withdrawn version stay published. | The statement stays forever, the built-in `site/` removes withdrawn package files (DD-12), and external exports retain them for the maker to remove from the host if needed. |
 | Q6 | W15 | The body of `profile` is not specified. | Name only (4.1). The key is the identity; the name is a claim the app shows beside the fingerprint. |
-| Q7 | F-PUB-1, F-PUB-7 | One identity on two devices forks its channel. | The first version supports one device per identity. Document it in spec §6 "Not protected". |
+| Q7 | F-PUB-1, F-PUB-7 | One identity on two devices forks its channel. | One device writes at a time. S425 adds an exclusive handoff between the app and the enrolled release workflow (5.2.1). |
 | Q8 | TECHNICAL §2 | `app` depends on `host` and `dist` only, but the backup (F-APP-6) is `log`'s. | `dist` passes `backup`, `restore` and `confirm_own` through; only `dist` opens `<home>/log/`. Say so in §2. |
 | Q9 | spec/ (none) | spec/ sets no limit on the size of a package; `pkg` drafts 64 MiB. | 64 MiB everywhere: `pkg` refuses at pack and decode, `dist` at publish and as the body limit of a fetch. Name it in spec §3. |
 | Q11 | spec TECHNICAL §9, W15 | The four open points of step 4 (S26). | Decided in 4.1, 5.9, 5.10 and DD-18 to DD-24; spec W20 to W23 name them. |

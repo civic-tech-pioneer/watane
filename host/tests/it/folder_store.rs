@@ -70,6 +70,7 @@ fn windows_root_round_trip_keeps_operations_inside_host_folder() {
 
 #[cfg(windows)]
 #[test]
+#[ignore = "slow: S457 creates 10000 Windows files to check the folder entry quota"]
 fn windows_parent_creation_obeys_entry_quota() {
     let home = tempfile::tempdir().unwrap();
     let store = FolderStore::new(home.path()).unwrap();

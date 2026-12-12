@@ -25,6 +25,8 @@ pub enum HostError {
     BadHome { path: PathBuf, reason: String },
     #[error("{0}")]
     Refused(String),
+    #[error("{0}")]
+    NoFunction(String),
     #[error("missing providers: {}", missing_message(.0))]
     MissingProviders(Vec<crate::MissingProvider>),
     #[error("call cycle: {0}")]
@@ -88,6 +90,7 @@ impl HostError {
             Self::StageFailure { .. } => "stage_failure",
             Self::NotDeclared { .. } => "not_declared",
             Self::Refused(_) => "refused",
+            Self::NoFunction(_) => "no_function",
             Self::MissingProviders(_) => "missing_providers",
             Self::Cycle(_) => "cycle",
             Self::AmbiguousProvider { .. } => "ambiguous_provider",
@@ -109,7 +112,7 @@ impl HostError {
             Self::Refused(_) => 403,
             Self::BadRequest(_) => 400,
             Self::BadName { .. } | Self::BadToolsetEntry { .. } | Self::NotDeclared { .. } => 400,
-            Self::NoSuchMod(_) | Self::NoSuchToolset(_) => 404,
+            Self::NoSuchMod(_) | Self::NoSuchToolset(_) | Self::NoFunction(_) => 404,
             Self::Busy(_)
             | Self::ModeMismatch { .. }
             | Self::StalePlan
@@ -162,6 +165,8 @@ pub enum CallCode {
     NoFunction,
     Disabled,
     NotGranted,
+    Conflict,
+    Cancelled,
     Trap,
     Limit(Limit),
     Internal,
@@ -169,12 +174,14 @@ pub enum CallCode {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Limit {
-    Fuel,
     Memory,
-    Time,
+    Handles,
+    Inbound,
     Depth,
     StateSize,
     StateQuota,
+    CallBuffer,
+    ToolCalls,
 }
 impl CallError {
     pub(crate) fn new(code: CallCode, message: impl Into<String>) -> Self {
@@ -193,8 +200,8 @@ impl CallError {
         match self.code {
             CallCode::BadRequest => 400,
             CallCode::NoMod | CallCode::NoFunction => 404,
-            CallCode::Disabled => 409,
-            CallCode::NotGranted | CallCode::Trap | CallCode::Limit(_) => 422,
+            CallCode::Disabled | CallCode::Conflict => 409,
+            CallCode::NotGranted | CallCode::Cancelled | CallCode::Trap | CallCode::Limit(_) => 422,
             CallCode::Internal => 500,
         }
     }
@@ -208,6 +215,8 @@ impl serde::Serialize for CallError {
             CallCode::NoFunction => "no_function",
             CallCode::Disabled => "disabled",
             CallCode::NotGranted => "not_granted",
+            CallCode::Conflict => "conflict",
+            CallCode::Cancelled => "cancelled",
             CallCode::Trap => "trap",
             CallCode::Limit(_) => "limit",
             CallCode::Internal => "internal",

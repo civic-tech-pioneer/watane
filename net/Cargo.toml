@@ -1,6 +1,6 @@
 [package]
 name = "watane-net"
-version = "0.1.5-rc.2"
+version = "0.1.5-rc.5"
 edition = "2024"
 publish = false
 rust-version = "1.91"

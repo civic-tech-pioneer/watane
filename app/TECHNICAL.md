@@ -170,6 +170,7 @@ section 9, step 2). `words::grant_line` renders each `Grant` of `pkg`:
 | followed read (P21) | `followed-read` | `Read public files from web locations you explicitly followed, except compromised channels. Local and private network addresses are blocked. The file names this mod requests can carry your data to those locations. Its requests tell the mod and those hosts whom you follow; the mod may share what it reads.` |
 | identity signing (P17) | `identity-sign` | `Ask you to sign bytes this mod chooses with your identity. Each signature needs a separate yes. Anyone given a signature can show that you signed those bytes, even after you remove this grant. This mod can also read your public key.` |
 | call of `{interface}` from `{provider}` | `call` | `Call {interface} of {provider}` |
+| environment prefix `{prefix}` | `env` | `Read environment variables whose names begin with {prefix}. Values may contain private data and can be kept or shared by this mod.` Add ` Also granted to {other mods}.` only when one or more other installed mods hold an overlapping granted prefix. |
 | subscription to `{interface}` of `{provider}` | `subscribe` | `Receive the {interface} events of {provider}`; from step 9 `Receive the {interface} events of {provider} and answer its requests`, because one subscription also answers its collects (W34) |
 
 Step 11 adds two rows after the manage row of 17.2, the grants to start
@@ -181,6 +182,9 @@ no interface, host or provider.
 | claude-code (step 11) | `claude-code` | `Can start Claude Code with your Claude account, to read and change files in folders you choose. Not checked by watane.` |
 | claude-code-shell (step 11) | `claude-code-shell` | `Can start Claude Code with your stored Claude login and let it run programs in the workspace folders, inside Claude's sandbox. Shell reads stay in those folders, needed system files and Claude's own folders in ~/.claude. Programs and WebFetch reach only domains you allow, and WebFetch also asks claude.ai whether a domain is safe; those domains may lead to local network addresses. WebSearch runs on Anthropic's servers. Not checked by watane.` |
 
+- P22: `GrantKind` gains `Env`; `GrantLine.key` is `env <prefix>`. A new Env consent line starts unchecked. The app calls `Host::env_names(prefix: &str) -> Vec<String>` for the sorted filtered names when install consent opens and manager details render, showing names but no values. `{other mods}` names each installed mod with a granted overlapping prefix by installed name; two prefixes overlap when either is a prefix of the other. Omit the clause when there is no other mod. `Host::env_names` uses the same source and exclusions as host 6.15.
+- For `watane:workflow/workflow` a Call line names the `provider` of its `Call` grant (host 6.4), never the interface's package `watane`; the plan and the consent show it.
+- P22: a Call line carries `request_scope: Option<String>` from the proposed pinned caller release or local checked package (unversioned key), and `approved_request_scope: Option<String>` from the installed release/package when that Call was approved. For a manager re-grant of a withheld Call, the give-back line shows the installed release's scope as its proposed text. Neither comes from request input. A scope-only difference makes `new: true` and appears in `offerGrants` through host `new_grants`; `needs_confirmation` asks. A new Call line starts unchecked if its installed grant was withdrawn, even when the scope changed. A queued manager re-grant is refused if the Call or scope differs when the participant answers. Render it in a separate labelled `dir="ltr"` block with `unicode-bidi: isolate`, escaped as text, no markup, active links, or clipping. Show C0/C1 controls and bidi formatting characters as visible Unicode code point escapes, including LF and TAB; escape literal backslashes too, distinguishing them from code point escapes in that display. State that the provider may choose whether to honour it. Manager details show exact approved and proposed text with those display escapes; the Call checkbox controls both. `pkg::same_consent` decides whether an old approval carries through plan, commit, app confirmation and configuration import. Apply `Withheld` before any carry-over. A changed scope and withheld Call remain ungranted.
 - P16 folder: `GrantKind` gains `PickedFolder` (`picked-folder`); the plan and manager show the same sentence. `GrantLine.key` is `picked-folder`. `GrantLine.picked_folder: Option<String>` (serde default null, native app only) is the resolved path returned by `InstalledMod`, including when the grant is withdrawn but kept. The app never submits a path. No path is shown for an identity without a root.
 - P21: `GrantKind` gains `FollowedRead` (`followed-read`); `GrantLine.key` is `followed-read`. A newly imported consent line begins unchecked. Manager details use the same words and permit withdrawal. App supplies only current eligible rows through `Dist::followed_explicit()`.
 - P16: `GrantKind` gains `FollowedKeys` with `#[serde(rename = "followed-keys")]`, equal to pkg text. `GrantLine.key` is `followed-keys`. The grant's short form uses the same complete sentence.
@@ -827,12 +831,15 @@ treated as absent and the file deleted.
 ### 6.1 Broker
 
 ```rust
-pub struct Broker { /* Mutex<VecDeque<(AskId, Request, oneshot::Sender<Answer>)>>, listener */ }
+pub struct Broker { /* Mutex<VecDeque<(AskId, Request, oneshot::Sender<Outcome>)>>, listener */ }
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AskId(String);             // 32 lowercase hex characters from 16 random bytes
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", rename_all = "snake_case")]
 pub enum Answer { Approve { withheld: Vec<Withheld> }, Pick { choice: String }, Deny }   // Pick: step 5
+// Internal: preserves why a request ended without a person's answer.
+pub(crate) enum Outcome { Answered(Answer), Unanswered(Unanswered) }
+pub(crate) enum Unanswered { Destroyed, NotShown, Quit, Timeout }
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Withheld { pub local: String, pub key: String }  // PlanMod.local; GrantLine.key
 #[derive(Debug, thiserror::Error)]
@@ -847,11 +854,19 @@ impl Broker {
     pub fn new() -> Arc<Broker>;
     /// Queues the request and waits for the answer. Dropping the future removes the request.
     pub async fn ask(&self, request: Request) -> Answer;
+    /// Internal variant that preserves an unanswered cause.
+    pub(crate) async fn ask_outcome(&self, request: Request) -> Outcome;
     /// The same for a blocking caller (dist). Never on the main thread or a tokio worker.
     pub fn ask_blocking(&self, request: Request) -> Answer;
+    /// Internal blocking variant that preserves an unanswered cause.
+    pub(crate) fn ask_blocking_outcome(&self, request: Request) -> Outcome;
     pub fn current(&self) -> Option<(AskId, Request)>;
-    /// Only commands::consent_answer and the Destroyed handler call this.
+    /// Only commands::consent_answer and a person-requested close call this.
     pub fn answer(&self, id: &AskId, answer: Answer) -> Result<(), ConsentError>;
+    /// A view destroyed without a person-requested close calls `end(id, Destroyed)`.
+    pub(crate) fn end(&self, id: &AskId, cause: Unanswered) -> Result<(), ConsentError>;
+    /// End every open request with the same unanswered cause.
+    pub(crate) fn end_all(&self, cause: Unanswered);
     pub fn deny_all(&self);
     /// Called with the new head after each change. One listener.
     pub fn set_listener(&self, f: Box<dyn Fn(Option<AskId>) + Send + Sync>);
@@ -866,9 +881,15 @@ of one of its candidates (`UnknownChoice`); an `Install` or `Sign` request
 takes only `Approve` or `Deny` (`WrongAnswer`). Step 8: a `Join` or
 `Reach` request takes only `Approve` with no `withheld`, or `Deny`
 (`WrongAnswer`). `deny_all` answers
-`Deny` to every open request. A request with no answer 600 s after it was
-queued is answered `Deny` and removed (W19; host refuses at the same time,
-host 12.1).
+`Deny` to every open request. A view destroyed without a person's close ends
+with `Outcome::Unanswered(Unanswered::Destroyed)` through `end`; a person's
+close is `Outcome::Answered(Answer::Deny)` through `answer`. Public `ask`
+converts an unanswered outcome to `Deny`, as `ask_blocking` does; their
+`*_outcome` variants preserve the cause. `deny_all` calls `end_all(Quit)`;
+failure to show a view calls `end_all(NotShown)`. A request with no answer
+600 s after it was queued ends with `Unanswered(Timeout)`, converts to
+`Deny` for public callers and is removed (W19; host refuses at the same
+time, host 12.1).
 
 ### 6.2 Request (the consent view model)
 
@@ -937,10 +958,13 @@ pub struct GrantLine { pub key: String, pub kind: GrantKind, pub text: String, p
                        #[serde(default)] pub affected: Vec<String>, // dependent local names if withheld
                        #[serde(default)] pub picked_folder: Option<String>, // P16: native view only; no manager WIT path
                        #[serde(default)] pub short: String,    // W37: section 4, short form
+                       #[serde(default)] pub request_scope: Option<String>, // P22: only on Call; proposed text
+                       #[serde(default)] pub approved_request_scope: Option<String>, // P22: installed approved text, if any
+                       #[serde(default)] pub env_names: Vec<String>, // P22: only on Env; filtered, no values
                        #[serde(default, skip_serializing_if = "std::ops::Not::not")] pub kept: bool } // S118: 6.3
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum GrantKind { Storage, Http, Call, Subscribe }
+pub enum GrantKind { Storage, Http, Call, Subscribe, Env }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Statement { Profile, Release, Withdraw, List, Include, Unlist }   // step 4: the last three
@@ -1073,6 +1097,8 @@ P16 folder: a newly imported `picked-folder` line (fresh install or update addin
 
 For `IdentitySign`, dist creates `SignRequest::ModSign` (dist 3); the app maps it to its own `Request::ModSign` through the existing Broker, separately on every `sign` call. The view is built in `ui/consent.js` from the request, every text through `textContent`. The title is `Sign bytes for <name>?`, `<name>` the installed local name (host 6.12). Exact body: `Asked by <name> (<origin>)` (`origin` is the publisher key or `local`), `Asker identity: <asker>` (`<publisher>/<slug>` or `local/<slug>`), `From agent tool <origin client>` only when an agent tool started the call, `Purpose: <purpose>`, `Bytes: <length>`, `BLAKE3: <lowercase hex digest>`, and `Anyone given this signature can show that you signed these bytes, even after you remove the grant.` The digest is computed by dist from the exact payload. The asker, name and origin come from host transport and catalog, never mod arguments. Deny is focused by default; Approve is disabled at load, on blur, and until the 800 ms focus gate of 6.3 passes. The 6.4 consent mark applies. W19 timeout and closing answer Deny. Only `Approve` with no withheld grants or choice, or `Deny`, is valid. No manager, page, agent, CLI or HTTP route answers. Requests queue individually. Dist calls the host-provided live-grant callback before the prompt and after yes, before signing; withdrawal during a prompt prevents signing, while the open prompt may remain until answered or timed out. The host 6.3 consent wait excludes that wait from the active call deadline. On a keyless home it returns `no-identity`; after restore with an unconfirmed own head it returns `own-head-unconfirmed`; a compromised own channel returns `compromised`. No real identity is available in preview. The public-key read requires the grant but no per-read prompt. `Status.identity.signed` includes the durable `mod-signed` marker (P17 or configuration); the join flow, the first-publish warning and restore checks treat it like an own head.
 
+> 0.2.0: built in A4; until then the code signs on the host's calling thread. `identity-sign.sign` is an `async` import (`spec/design/S434.md` 1.3): the guest's task waits for the person, and the instance serves other calls meanwhile. No guard holds the wait and no 10 s limit applies to it. The 600 s bound of this section stays.
+
 A `ConfigSave` request uses the same Broker queue, consent window, 6.4
 mark, focused Deny, 800 ms focus gate, 600 s timeout and main-window-only
 answer as `Sign`. The order is dist's: `configuration_save` builds the body and
@@ -1141,7 +1167,7 @@ An error is `CmdError { code, message }` (section 13). Each command takes
 | `release_withdraw` | main | `release` (ReleaseRef text), `reason` | null | D |
 | `identity_set_name` | main | `name` | `null` | C |
 | `site_set_url` | main | `url` | `Status` | C |
-| `configuration_save` | main | — | `{path}` or `null` on decline | S405 |
+| `configuration_save` | main | — | `{path}`, `null` on decline, or error `dist` naming why a request nobody answered ended (APP-F-18) | S405 |
 | `configuration_import` | main | `path: string \| null` (a file the participant chose; null opens the native chooser) | `{installed: [local], differences: [string], notice: null \| string}`, or `{declined: message, differences, notice}` | S405 |
 | `identity_backup` | main | `passphrase` | `{path} \| null` (cancelled) | C |
 | `identity_restore` | main | `passphrase` | `{fingerprint} \| null` | C |
@@ -1414,6 +1440,76 @@ release is signed; it is in `stopped`, not in `published`.
 A second machine that follows the channel installs the last release and gets its
 providers from the same channel, since each names the own key (dist 5.11).
 
+### 8.1.3 App publication on an enrolled channel (S425)
+
+Realises: F-PUB-10, F-AGENT-4.
+
+S428 configuration stores the controller repository, protected state ref,
+designated app holder and a read-only GitHub credential in the app home under
+`handoff/` with owner-only permissions. The app never accepts a caller's copy
+of a controller state as authority. Its guarded GitHub reader reads the exact
+ref tip and record through the authenticated API with redirects disabled. The configuration is
+bound to the own publisher key; a changed key or controller fails closed.
+The credential is used only for state reads and is never passed to a mod or
+included in a handoff export. A controller response is checked for repository,
+ref, publisher, slot holder, generation and granted head against the local
+fence, and for a signed continuation at the exact recorded head. The app
+checks before prompting and again inside the own append mutex immediately
+before signing; a read failure or mismatch refuses the append.
+Only the main Settings webview can call the four native handoff commands:
+configure, enroll, take and return. The token input is masked and cleared
+immediately after configure. The Settings result shows the export path and
+attestation for the participant to submit through the controller's protected
+control ref. Neither the consent window nor a mod webview has these commands.
+
+The app's handoff key is a separate 32-byte Ed25519 seed in an owner-only
+file. Proof bytes begin `watane/channel-handoff/1\0`, then length-prefixed
+fields. `enroll` binds controller, channel, the exact protected state revision
+or an explicit absent-state marker, and the exported own head. `return`
+binds controller, channel, holder, generation, granted head and final head.
+The proof never grants a slot by itself. Dist's persisted fence is set before
+the enrollment export. Closing a slot durably fences app publication before
+the return proof is given to the participant; a restart may re-export the same
+proof but may not reopen a closed generation.
+Taking a slot reads and verifies the own channel at the configured public site
+through the granted head, including every live release package needed for the
+app's later export, before the local slot is granted. A site that is behind or
+ahead of that exact head refuses the take. Returning first exports the signed
+continuation and required packages under the append mutex, then durably closes
+the slot; a failed export leaves the live slot intact for repair and retry.
+After a Closed slot, this home cannot enroll again until the authenticated
+return is reconciled and a later explicit reset or rotation flow exists.
+
+Enrollment and handoff are native participant actions. The app generates
+and keeps a local handoff key for the fixed `watane/channel-handoff/1`
+control domain, separate from the publisher seed. Only these native
+participant actions request a handoff attestation. To enroll, persist a
+fence under the own append mutex to disable app channel writes across
+restart. Export the actual own head and a scoped attestation marked
+`enroll` for the configured controller, channel and current state
+revision, or the absent-state value for initial enrollment. Give the export and
+attestation to the participant for submission to the control ref
+(dist 5.2.1).
+
+Read the current protected state ref through the authenticated GitHub API
+using the configured controller repository id, ref and a read-only
+credential. Fetch the record from the exact tip commit returned by that
+read. Redirects to another origin, an unavailable or stale record, a
+controller or publisher mismatch and an older state revision fail closed.
+Match app mode, holder, generation and granted head against the enrolled
+key and persisted slot. Refuse any previously closed generation. Verify
+the signed channel through that head and import it before appending. The app's local history must extend that
+head. Check the current record before prompting and again under the own
+mutex before append. Each app statement uses its usual consent.
+
+On return, under the same mutex, durably close the slot before emitting a
+handoff-key attestation marked `return`. Bind its controller, channel,
+app holder, exact generation, granted head and final head to the signed
+continuation, including an unchanged head. Give the proof and continuation
+to the participant for submission through the control ref. A restart can re-export the same proof but
+cannot reopen a closed generation. Configuration and P17 signatures
+still use their own app paths.
+
 ### 8.2 `POST /api/search` (step 4)
 
 Request: `Content-Type: application/json`,
@@ -1547,7 +1643,7 @@ pub(crate) struct DistConfirm { pub broker: Arc<Broker>, pub parties: Arc<Partie
   from `providers` (looked up in `entries`, else `host.get`). It awaits
   `broker.ask`, and maps each `{local, key}` to the `(LocalName, Grant)` of
   `Answer::Approve { withhold }`.
-- `DistConfirm` maps dist `SignRequest::ConfigSave` to `Request::ConfigSave` (6.3) and refuses it when no `configuration_save` is in progress. It maps `SignRequest::Statement` (dist 3) to `Request::Sign` with the details of section 6.2 and `signer` from its channel and fingerprint. It maps `SignRequest::ModSign` to the app-owned `Request::ModSign` of 6.2, field by field. It calls `broker.ask_blocking` for both, and maps only Approve and Deny to dist `Decision`. It never calls `set_name`, `publish` or `withdraw` (dist holds its own lock during the call). P17 `AppIdentitySigner` (over a `Weak<Dist>`) implements host 6.12 `IdentitySigner`, and `HostConfirm::identity_signer` returns it from its own `dist: OnceLock<Weak<Dist>>`, set when the node opens (before that it returns `None`, host `no-app`): `public_key` reads `Dist::identity`, and `sign` maps the host-owned ask field by field to dist 3 `ModSignRequest` and calls `Dist::sign_mod_bytes` on the host's calling thread with the live-grant callback. It returns the host-owned `IdentitySignResult` or maps dist 3.1 errors, and their log equivalents, by the table of host 6.12.
+- `DistConfirm` maps dist `SignRequest::ConfigSave` to `Request::ConfigSave` (6.3) and refuses it when no `configuration_save` is in progress. It maps `SignRequest::Statement` (dist 3) to `Request::Sign` with the details of section 6.2 and `signer` from its channel and fingerprint. It maps `SignRequest::ModSign` to the app-owned `Request::ModSign` of 6.2, field by field. It asks the broker for both and maps only Approve and Deny to dist `Decision`; for these and for `Statement`, a request nobody answered also leaves its cause on the asking thread (`consent::note_unanswered`) for the caller's message (APP-F-18). WIT `refused` carries no cause, so `AppIdentitySigner` writes it to the app's log. It never calls `set_name`, `publish` or `withdraw` (dist holds its own lock during the call). P17 `AppIdentitySigner` (over a `Weak<Dist>`) implements host 6.12 `IdentitySigner`, and `HostConfirm::identity_signer` returns it from its own `dist: OnceLock<Weak<Dist>>`, set when the node opens (before that it returns `None`, host `no-app`): `public_key` reads `Dist::identity`, and `sign` maps the host-owned ask field by field to dist 3 `ModSignRequest` and calls `Dist::sign_mod_bytes` on the host's calling thread with the live-grant callback. It returns the host-owned `IdentitySignResult` or maps dist 3.1 errors, and their log equivalents, by the table of host 6.12. In 0.2.0 (A4) `identity-sign.sign` is async (`spec/design/S434.md` 1.3) and the host runs this call off its store's thread, so the wait for the person holds no guard; the 600 s bound of 6.3.1 stays.
 
 ### 9.3 Follow
 
@@ -1687,8 +1783,7 @@ and unfollowed publishers have neither notice nor offer. Text comes from
 `words.rs`; the launcher renders it through `textContent` and offers
 `Install <version>` via `release_install` (bad ReleaseRef: `bad_input`).
 `ModView.offerGrants` contains the offered release's `ReleaseInfo.release.grants`
-from the followed `ChannelView`, excluding every `Grant` present in
-`InstalledMod.grants` (including withheld grants). Each uses
+from the followed `ChannelView`, excluding every grant with a `pkg::same_consent` match among `InstalledMod.grants` (granted or withheld) and their installed scopes: the same set as host `new_grants`. A Call with changed scope is included even when its Grant value is unchanged. Each uses
 `words::grant_line(grant, parties, false, true)`. No offer gives `[]`.
 A nonempty list adds ` — asks for: <text>, <text>` to the offer button
 (in the details; from W37 the Updates card shows the grants as chips and
@@ -2382,7 +2477,7 @@ Step 11, from **host** (`../host/TECHNICAL.md` 12.1, 19.4, 19.7), all there:
 |---|---|
 | `Confirm::accounts(&self) -> Option<Arc<dyn AccountSource>>` (default `None`), on the `Confirm` the app gives to `Host::open`; the trait `AccountSource` (`openai_token`, `judge(provider)` giving `JudgeAccount { key, origin }`, `claude_binary`) | 19.1, 19.3, 19.4 |
 | `AccountError { NoAccount, Unavailable(String) }`: `NoAccount` is no sign-in, no key, no program (the host's `no-account`); `Unavailable` is an entry that cannot be used now, such as a token whose refresh failed on the network (the stream ends `failed("account unavailable: <m>")`), never read as "not signed in" (host 19.4) | 19.1 Refresh |
-| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the live streams that used the account, outcome `gone` (host 19.4) | 19.1 Sign out, 19.4 Removing, Uninstalling |
+| `Account { OpenAi, Judge { provider } }` (`provider`: the identity, `<publisher>/<slug>`) and `Host::account_changed(&self, &Account)`, called for a sign-out, a judge key removed or replaced, and an uninstall; the host ends the 0.1.0 streams and 0.2.0 pending `accounts.send` requests of that account with `gone` (host 19.4; `spec/design/S434.md` 1.3) | 19.1 Sign out, 19.4 Removing, Uninstalling |
 | `Confirm::consent(&self, ConsentRequest) -> Pin<Box<dyn Future<Output = ConsentAnswer> + Send>>`, one method for the three consents, default `Refused`; the host may drop the future (host 12.1, 19.7) | 19.2 |
 | `ConsentRequest { origin, via, consent, profile: Option<String>, functions }` and `ConsentAnswer { Granted, Refused }` (host 19.7) | 19.2 |
 | `Consent { Workspace { via, folder }, Account { via, account }, Toolset { toolset, functions } }` with its `what` text `workspace:<via>:<folder>`, `account:<via>:openai`, `toolset:<name>` (Display and `parse`), which is `ConsentLine.key`; `InstalledMod.consents` | 19.2 |
@@ -2634,6 +2729,7 @@ Ivy's index, as `tests/it/find.rs` does.
 |---|---|---|
 | `folder_line_new_unchecked`, `folder_update_keeps_binding`, `folder_detail_path_and_keep_words`, `folder_give_reattaches` | new import unchecked; confirmed and automatic updates keep grant and path; detail shows kept path and delete-data words; give-back reattaches (F-RUN-13, F-INST-5, F-INST-11) | literal UI text and `InstalledMod` path |
 | `followed_read_words` (`tests/it/followed_read.rs`) | new line unchecked and withheld on approve | submitted decision; F-RUN-14 |
+| `scope_escaped_in_consent_and_manager` (`tests/it/scope.rs`) | new Env line unchecked, matching names and no values; isolated literal scope text appears on install and manager consent | consent and manager DOM; F-VAULT-4/5 |
 | `consent::tests` (J) | `Manage` and `Read` take `Approve` with no withheld, or `Deny`; else `WrongAnswer`; `stop` denies only requests with `asked_by`, with legacy answers unchanged | the answers that the test submitted |
 | `words::tests` (J) | the `manage` row of 17.2; the asker label for a local and a published manager | literal strings |
 | `tests/it/gui_shell.rs` (J) | through the driver's `ask`: an `install` with `asked_by`, a `manage` request of each action, and `read` show the title and lines of 17.4; hostile links and asker names show as text; requests with `asked_by` show the stop button and keep Deny focused | `eval` of the consent DOM text |
@@ -2721,6 +2817,18 @@ host's in-process trait `AccountSource` (host 19.4), the one way the host
 reaches a token, a key or the `claude` path (APP-F-87).
 
 Requirements: APP-F-80 to APP-F-87, `FUNCTIONAL.md`, Agent layer (step 11).
+
+> 0.2.0: built in A4; until then the code does what this section says in
+> 0.1.0 words. Under `watane:host@0.2.0` (`spec/design/S434.md` 1.1, 1.3) the
+> host streams, `stream-sink`, `stream-producer`, `https-stream` and the
+> chain rule of host 19.6 are gone. A start returns at once with a `progress`
+> stream and a future of its result; the stream tells `consent-pending(what)`
+> at most once. An account-bound request, the ChatGPT plan and the judge key
+> alike, goes through `accounts.send`, and the host (host 19.7, 19.4)
+> checks the account before the request leaves. The app's part does not
+> change: it answers the consent future and implements `AccountSource`. The
+> passages below keep their 0.1.0 text, because the code and its tests still
+> cite them; this note covers all of them, and the main ones carry their own.
 
 New files: `src/accounts.rs` (the account files, 0600 and atomic writes, the
 `AccountSource` implementation), `src/chatgpt.rs` (the sign-in, 19.1),
@@ -2889,10 +2997,15 @@ A mod reads `<cause>` (it is in the stream's outcome), so it names only the kind
 fixed text such as `network error`, `timeout` or `issuer status 503`): never a token, a response
 body or a header of the token endpoint (S111 adversary, RISK).
 
+> 0.2.0: built in A4; until then the code ends the stream as this section says.
+> A refresh that fails ends the pending `accounts.send` of the `openai` account
+> with its error (`failed("account unavailable: <m>")` or `no-account`, as host 19.4 and 19.8 map it); the future of that send
+> resolves with the error, and no stream remains (`spec/design/S434.md` 1.3).
+
 **Sign out** (`chatgpt_sign_out`): the app writes the file with `tokens: null`
 (and deletes `openai.json.tmp`), then tells the host that the account changed with
 `Host::account_changed(&Account::OpenAi)` (host 19.4), and the host ends every
-live stream that used it. The refresh token is not revoked at OpenAI (no endpoint
+live request that used it. The refresh token is not revoked at OpenAI (no endpoint
 is called). A sign-in over a signed-in account replaces the file after the
 checks of steps 3 to 5.
 
@@ -2976,6 +3089,18 @@ Profile questions serialize as `{"kind":"profile_manager","code":..}`,
 `consent_get` adds `title` and `question` (the words above, written once in Rust)
 to the view of an `agent` request, and the page sets both with `textContent`.
 
+> 0.2.0: built in A4; until then the code does what the next paragraph says.
+> A start that needs a consent returns at once, as every start does
+> (`spec/design/S434.md` 1.3): its `progress` stream tells `consent-pending(what)`
+> once, and its future resolves with the start's result when the person
+> answers, or with `consent-refused(what)` after a `Deny`. `HostConfirm::consent`
+> is unchanged: it posts the request and answers the future the host holds. A
+> consent wait has no 10-second limit and no call deadline; the 600 s of the
+> consent view is the only bound (APP-F-18). HOST-F-68 holds: when the consent
+> is withdrawn, the host's fences (`spec/design/S434.md`, The model, item 2)
+> end the wait, drop the future the app holds, and no item reaches a consumer
+> after the withdrawal.
+
 **No call waits.** The host asks through `Confirm::consent` (host 12.1,
 19.7; one method for the three persistent consents and the ephemeral profile
 questions), and the call that needed it has already returned (host 7: a request is applied after
@@ -2987,7 +3112,8 @@ the same one-at-a-time queue (APP-F-17); a request with no answer in 600 s,
 a closed view or a quit is `Deny` (APP-F-18). A `Deny` is `ConsentAnswer::Refused` and keeps nothing, an `Approve` is
 `ConsentAnswer::Granted`, so the same ask after a `Deny` comes again next time (the requester sees `consent-refused {what}`).
 While a request waits, the host has told its requester `consent-pending
-{what}` once (host 19.7); the app does not tell it.
+{what}` once (host 19.7; in 0.2.0 on the `progress` stream of the start, at
+most once); the app does not tell it.
 
 **Persistent consents shown and withdrawn.** `ModView` gains `consents: [ConsentLine]`, where
 `ConsentLine { key, kind, text }`; `kind` is `workspace`, `account` or
@@ -3003,6 +3129,11 @@ as an answer; the row disappears and the next ask goes to the consent view.
 ends the streams and closes the handles that depend on it
 (agentic-harness 8). The consent view of 6 keeps no copy.
 
+> 0.2.0: built in A4; until then the code ends streams. The host's fences end
+> what depends on the consent: a start waiting for it, a `session` or
+> `toolset` resource, and a pipe (`spec/design/S434.md`, The model, item 2).
+> No item reaches a consumer after the withdrawal (HOST-F-68).
+
 **Plan line.** `PlanMod` gains `agents_via: Vec<String>`: the providers (as
 section 4 names them) that a mod's call links reach when that provider holds
 `Grant::ClaudeCode` or `Grant::ClaudeCodeShell`, set by the app from the
@@ -3016,6 +3147,9 @@ adds one line per provider, after the `uses` lines: `Uses Claude Code through
 both (no interface name or provider in them). The details switch withdraws and
 gives them back like any grant (`grant_withdraw`, `grant_give`); a withdrawal
 ends the mod's agent streams (host 19.3).
+
+> 0.2.0: built in A4; until then the code ends the mod's agent streams. A
+> withdrawal ends the mod's `session` resources and pending starts by fences.
 
 ### 19.3 The `claude` binary setting
 
@@ -3147,9 +3281,15 @@ N10).
   Commands and views keep the key private.
 - **Removing.** `judge_remove({local})` deletes the file, then tells the host
   that the account changed with `Host::account_changed(&Account::Judge {
-  provider })` (host 19.4). The host ends the provider's live judge streams.
+  provider })` (host 19.4). The host ends the provider's live judge requests.
   The notice is sent also when no file existed. A replacement sends the same
   notice after publishing the new key.
+
+  > 0.2.0: built in A4; until then the code ends judge streams. The judge's
+  > request leaves through `accounts.send` with the account `judge` (until ST7b
+  > retires it, `spec/design/S434.md` 1.3, section 5); the notice ends the
+  > pending sends of that account by a fence, and the host adds the key only
+  > for the entered origin as today.
 - **Uninstalling.** `mod_remove` of a mod that has a key file deletes it before
   it calls `host.remove` (the order of APP-F-11), with the same notice; a
   later mod with the same identity starts with no key. Startup also cleans up
@@ -3257,7 +3397,8 @@ Scenarios of `tests/it/agent.rs`:
   withdrawing Claude Code, the page still shows the origin and `Remove key`.
   Removing the key then deletes the file and the section disappears.
 - **S63b Judge key for a declared judge** (APP-F-86; S241). A fixture mod
-  that imports `https-stream` but no Claude Code interface, with
+  that imports `https-stream` (> 0.1.0, removed in A4 (S434 1.1): in 0.2.0 it
+  sends with `accounts.send`) but no Claude Code interface, with
   `judge = true` and `[http] hosts = ["judge.test"]`, shows the `Judge key`
   section with empty fields. Two states without `Http` differ: with a kept
   key and `Http` withdrawn, the section stays, shows the origin and `Remove
@@ -3312,6 +3453,6 @@ Stage L is listed in section 12; its row is repeated here for reference:
 | A sign-in is the participant's own | `state`, `nonce`, PKCE; a `127.0.0.1` listener on `/auth/callback` that closes after one request; the issued client id is kept per install and a callback for another is refused; the grant of `chatgpt.tokens.use.direct` and the ID token are checked before any file is written | S54, S68, `chatgpt::tests` |
 | A refresh token is used once | one `Mutex` and a re-read of the file after taking it | S56 |
 | A judge key is for one provider and one origin | the file is named by the provider's identity, compared exactly; the origin is entered by the participant, parsed once, never prefilled, and the host adds the key only to it (host 19.4) | S63, S64, `accounts::tests` |
-| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end the judge streams; start deletes strays | S65, S66 |
-| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` | S58 |
+| A removed key or provider leaves no key | `judge_remove` and `mod_remove` delete the file, tell the host and end 0.1.0 judge streams and 0.2.0 pending `accounts.send` requests; start deletes strays | S65, S66 |
+| The app asks, the mod does not wait | the agent consents are answered on the future the host holds; denial keeps nothing; no answer in 600 s is `Deny` (0.2.0, A4: the start returns at once with `progress` and a future, and no 10 s limit applies to the wait) | S58 |
 | Files are private | accounts 0700/0600, atomic writes, mode checked at read | `accounts::tests` |

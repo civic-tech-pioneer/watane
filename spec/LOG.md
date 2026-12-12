@@ -2,6 +2,114 @@
 
 A record, newest first: never cite it as a rule.
 
+## 2026-12-09: parked nested refusal device-use limit
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7569788659): a parked refused nested call holds its lifted arguments on the host until its task ends, many times over, until the person disables the mod.
+
+- TECHNICAL section 6 Not protected changed (decided): this host memory use is an accepted device-use limit.
+
+## 2026-12-09: review round 1 accepted async limits
+
+Deputy ruling in [PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7555409106):
+
+> A stream end is closed; a future end stays pending. The sync gate does not hold async commits. An inbound allowance can remain held by a callee that ignores cancellation. Pipe payloads are `u8` or `list<u8>` until A4.
+
+- TECHNICAL 4 and 6 changed (decided): a cross-store future or stream has a byte payload; a wrapped nested result is refused at admission. Cancellation leaves a returned future pending while closing streams. A callee that ignores cancellation may keep inbound allowance occupied. The review's zero-size-element cost was fixed by charging at least one byte per element.
+- TECHNICAL 4 also refuses nested-call parameters carrying a future or stream (inferred from F1.1's cross-store boundary): their ends cannot move into the provider's store.
+- Removed stale pre-A3 status markers in TECHNICAL 1 and 4 and corrected the 0.2.0 stub citation to host 6.7 rules 1 and 3.
+
+## 2026-12-09: D006 refusal ABI for A3
+
+Deputy answer to the build team's BLOCKED S443 question, recorded in
+[PR #580](https://github.com/civic-tech-pioneer/watane/pull/580#issuecomment-7549308533):
+
+> Host-owned 0.2.0 imports carry explicit WIT errors.
+>
+> Nested `mods:*` calls: 0.2.0 admits them only as async imports to async exports.
+>
+> Accepted limit: a guest that receives the error runs on; it holds only its own instance.
+
+- The security model's Not protected entry records the guest run-on limit (decided, deputy ruling).
+- The section 4 `on-cancel` comment cites host 6.7 without assigning it to the nested-call rule.
+- The Wasmtime 51.0.1 nested-call probe passed before the ABI change: refusal before provider entry and at result return propagated exact codes and cancellation; both affected instances later committed another call.
+
+## 2026-12-09: cut the live release proof ([watane#519](https://github.com/civic-tech-pioneer/watane/issues/519#issuecomment-7542773147))
+
+The human, asked to reduce the live proof's setup to one controller repository and one seed, answered:
+
+> Yes, cut it.
+
+They also said: “Yes, you can create repos and environments with my install as you have done many times before. Secrets I will set up.”
+
+- The disposable provider and consumer live inside the controller repository. There is no source tag in this proof.
+- `WATANE_RELEASE_IDENTITY_B64` is the only secret. Jobs use the built-in `GITHUB_TOKEN` with explicit permissions for state, site and dispatch work. The dispatch GitHub App returns only if agents later receive their own GitHub identity.
+- The seed remains confined to the signing step on protected `main`; the durable state record and pinned tool digests remain required.
+
+## 2026-12-08: O-1 decided, memory limit only
+
+The human, in the sync session, after seeing how the fuel, time and memory limits work, what they cost and how far they reach into the code:
+
+> Remove fuel and time, keep memory.
+
+- O-1 closed: the sandbox keeps its memory limit and drops the fuel and time limits
+- F-RUN-3 changed (decided, said): the host limits the memory of each call, no longer its time
+- F-RUN-9 changed (decided, inferred): the exception for an answer that uses up the call's time or fuel goes, as those limits go
+- TECHNICAL section 6, Sandbox row; the collect paragraph of section 4; W34: fuel and time removed (inferred from the same words)
+- Deferred: the subsystem documents (host, app, dev and others) and the code follow in one slice; until it merges they still describe fuel and time
+- Bounding execution again stays the VISION's Later line (V5)
+
+## 2026-12-08: V5 staged by risk appetite; idiomatic component-model forms first; optional durable workflows; limits open
+
+The human, in the sync session, on system-one's 24-hour retention and the per-call limits:
+
+> I would very much like to stick to an idiomatic Rust/WASI style of communication and not put something custom next to it if we don't need to.
+
+> On hindsight, this stuff was a bit premature. They are interesting features, but we may assume that the installation itself is an acceptance of risks. We can add extra protective features, but we have to consider the costs and benefits. A mod that is ill behaved can easily be killed off as a process and uninstalled. Should we complicate all mod integrations for these reasons?
+
+> Sure, but we can kill Watane, it's not like we have never had to deal with runaway processes in OSes
+
+> I don't mind to keep it, but it shouldn't complicate the overal async design. It's async design first, then safety can come after.
+
+> I would prefer it if we can disregard this even for now. Because we will keep dragging these features around. I have to understand first how they could (needlessly) complicate our code
+
+> I'm just more generally looking into keeping the host as lean as possible
+
+> we don't need durable workflow steps for everything. We should just have the option to make durable workflows.
+
+> I feel like this is a rather big re-design. And I want it to be done properly.
+
+- TC-8 added (should, said: "very much like to stick to an idiomatic Rust/WASI style ... if we don't need to")
+- O-1 added (open): the per-call limits; the human wants to see their cost first ("I have to understand first")
+- O-2 added (open): which of watane's own async mechanisms give way, settled by the async design document
+- V5 changed (vision, proposed and approved): safe for the person's data and for the data and authority of their other mods; risk appetite managed with tools, grants first; the device use of a mod outside them for now. The human, on the proposal: "That is fair. Alternatively, we can make the vision also staggered. E.g. it is our ambition to have mods be safe in use, and we will offer tools to manage risk appetite. Initially that is grants that provide a certain level of protection within the system, but leaves part of it outside. In the future that might be additional mechanisms that bound execution and/or resources." On the staggered draft: "LGTM, proceed"
+- Trade-offs section added to VISION (proposed and approved): "V3 beats V5 for protections against how much of the device a mod uses". The human: "I like it!"
+- Later line added to VISION (approved): tools that bound a mod's execution and its use of the device
+- F-RUN-16 added (decided; inferred in its detail: steps, restart, calls across mods): optional durable workflows. The human, asked where they belong: "I imagine that I will want to exchange workflows also across mods. Which options allow that possibility?"; on a library in each mod plus one shared workflow interface, with a runner mod later for handing running workflows between mods: "LGTM, proceed"
+- F-RUN-3 unchanged, under O-1
+- no change: "keeping the host as lean as possible" is already the VISION's thin layer
+
+## 2026-12-07 — unattended releases with the participant's own identity
+
+The human, on the release demo with each signature approved in the app (deputy, about 16:40 UTC):
+
+> Now, I don't mind this as part of the demo. But just as a headsup: I don't want this to be the normal release cycle :). Claude/Codex are permitted to update these mods outside of Watane.
+
+Asked whether a separate factory identity or their own key should sign:
+
+> My own key is fine. Both of these processors are under my control, so it's fine that I reuse the same key.
+
+- F-AGENT-4 and F-PUB-10 permit unattended release statements only, signed on the participant's own channel. Releases made in the app and every other kind of signature still require app confirmation.
+- This supersedes [agentic-harness #271](https://github.com/civic-tech-pioneer/agentic-harness/issues/271)'s “the signing key never leaves the human's Mac” for releases. The participant provisions one workflow secret themselves. Agents get dispatch access only.
+- Accepted risk under spec TECHNICAL 6, Not protected: whoever holds the secret store or gets a copy of the seed can sign as the participant, including outside the release workflow's allowed kind. Revoking workflow access does not revoke a copied seed.
+
+## 2026-12-07 — release pins and a maker's release command
+
+On “C. watane-dev fetches the original instead of keeping a copy”, the human said:
+
+> I'd favor pulling this forward tbh. I think we're due making the whole releasing more mature so that it becomes usable.
+
+S425 proposes exact build inputs, app-equivalent keyless verification and a resumable release command. The later answer above governs release signing. The design and build order await the human's veto opportunity before implementation. [S425](design/S425.md)
+
 ## 2026-12-07: vault and gateway mods, co-designed
 
 The human, on a vault that must hold an unlocked key between calls (each call gets a new instance, host 6.5): "Host capability to hook into encrypted/secure storage capabilities of the OS. But we can start with plain first."

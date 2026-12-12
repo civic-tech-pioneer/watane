@@ -611,7 +611,7 @@ chmod 755 "$HOME/.cargo/bin/rustup" "$HOME/.cargo/bin/rustc"
 
     /// All the files of INST-S-1 exist, and the programs run.
     pub fn assert_installed(&self, version: &str) {
-        for n in ["watane", "watane-dev", "watane-node"] {
+        for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
             let p = self.bin(n);
             let mode = fs::metadata(&p)
                 .unwrap_or_else(|_| panic!("{} missing", p.display()))
@@ -771,7 +771,7 @@ pub fn build_archive_with(version: &str, vendor: &[&str], tweak: &dyn Fn(&Path))
         fs::set_permissions(&p, fs::Permissions::from_mode(mode)).expect("chmod");
     };
     w("VERSION", &format!("{version}\n"), 0o644);
-    for n in ["watane", "watane-dev", "watane-node"] {
+    for n in ["watane", "watane-dev", "watane-node", "watane-fetch"] {
         w(
             &format!("bin/{n}"),
             &format!("#!{}\necho \"{n} {version}\"\n", fake_shell()),
@@ -1133,7 +1133,15 @@ impl Checkout {
             &fs::read_to_string(checkout_script()).expect("install.sh"),
             0o644,
         );
-        for n in ["watane", "watane-dev", "watane-node"] {
+        for n in [
+            "watane",
+            "watane-dev",
+            "watane-node",
+            "watane-fetch",
+            "watane-release-inspect",
+            "watane-release-sign",
+            "watane-release-control",
+        ] {
             w(
                 &format!("target/release/{n}"),
                 &format!("#!/bin/sh\necho \"{n} {version}\"\n"),
@@ -1192,6 +1200,25 @@ pub fn listing(archive: &Path) -> Vec<String> {
         .collect();
     v.sort();
     v
+}
+
+/// The permission bits of one archive member, read from its header (`tar -tvzf`), so that the
+/// extracting user's umask has no say.
+pub fn member_mode(archive: &Path, member: &str) -> u32 {
+    let o = Command::new(which("tar"))
+        .arg("-tvzf")
+        .arg(archive)
+        .output()
+        .expect("tar");
+    assert!(o.status.success(), "tar -tv failed");
+    let text = String::from_utf8_lossy(&o.stdout);
+    let line = text
+        .lines()
+        .find(|l| l.split_whitespace().last() == Some(member))
+        .unwrap_or_else(|| panic!("no member {member} in\n{text}"));
+    line.as_bytes()[1..10]
+        .iter()
+        .fold(0, |m, &c| (m << 1) | u32::from(c != b'-'))
 }
 
 /// A `.tar.gz` of one file with exactly this member name; the ustar header is written by hand,

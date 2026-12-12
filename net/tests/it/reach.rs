@@ -137,11 +137,21 @@ fn s11_machines_on_different_networks_connect_through_the_servers_relay() {
     // all three go away and come back on new ports: what each stored of the
     // others is stale, and nothing tells them the new ones
     let homes = (closed(laptop), closed(second), closed(server));
-    let laptop = reopened(homes.0, options(Some(quick())));
+    // Keep the laptop off until its event receiver is subscribed. Opening it
+    // on starts the keeper immediately, which may report the failed redial
+    // before `events()` can subscribe (especially while the other two reopen).
+    let laptop = reopened(
+        homes.0,
+        Options {
+            on: false,
+            ..options(Some(quick()))
+        },
+    );
     let second = reopened(homes.1, options(Some(quick())));
     let server = reopened(homes.2, server_options());
     let server_net = server.net.clone();
     let (laptop_events, second_events) = (laptop.net.events(), second.net.events());
+    laptop.net.set_options(options(Some(quick()))).unwrap();
 
     // the server runs a relay for her machines
     let relay = server_net.relay_url().expect("the relay runs while on");
@@ -368,6 +378,13 @@ fn server_node(options: Options) -> Node {
 
 /// Another node on `addr`: what a machine's old address can be now.
 fn squatter(addr: std::net::SocketAddr) -> (tempfile::TempDir, watane_net::Net, Receiver<Event>) {
+    // The machine that left `addr` closes its endpoint within a bound and the
+    // rest ends on its runtime (`apply`), so the port can still be held for a
+    // moment: binding at once failed "Failed to bind sockets" on Windows (#548).
+    assert!(
+        wait_for(10, || std::net::UdpSocket::bind(addr).is_ok()),
+        "{addr} stays bound"
+    );
     let dir = tempfile::tempdir().unwrap();
     let net = open_on(
         &dir.path().join("net"),
@@ -450,7 +467,10 @@ fn ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine() {
     // or it fails as unreachable; the squatter is neither way taken for a
     let reached = match b.net.hello(&a.key) {
         Ok(_) => true,
-        Err(NetError::Unreachable { node, .. }) => {
+        // A dial that lost time to the squatter and ran out its one-second
+        // deadline after the connection was made ends `Timeout`, not
+        // `Unreachable`: the same race, one step later.
+        Err(NetError::Unreachable { node, .. } | NetError::Timeout { node }) => {
             assert_eq!(node, a.key);
             false
         }

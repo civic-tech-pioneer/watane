@@ -1,0 +1,25 @@
+package mods:s448-toolbox@0.1.0;
+interface api {
+  probe: async func() -> string;
+  probe-limit: async func() -> u32;
+  probe-progress: async func() -> string;
+  probe-withdraw: async func() -> string;
+  fail-after-open: async func() -> u32;
+  drop-pending: async func() -> string;
+  drop-progress-only: async func() -> string;
+  drop-future-only: async func() -> string;
+  release-progress: async func();
+  hold-toolset: async func() -> string;
+  post-cancel-call: async func() -> stream<list<u8>>;
+  post-cancel-describe: async func() -> stream<list<u8>>;
+  post-cancel-started: async func() -> bool;
+  post-cancel-awoke: async func() -> bool;
+  post-cancel-done: async func() -> bool;
+  post-cancel-result: async func() -> string;
+  release-toolset: async func();
+}
+world s448-toolbox {
+  import watane:host/agent-tools@0.2.0;
+  import watane:host/caller@0.2.0;
+  export api;
+}

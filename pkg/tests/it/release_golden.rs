@@ -26,6 +26,7 @@ fn literal() -> Release {
         grants: vec![],
         origin: None,
         optional_grants: vec![],
+        request_scopes: Default::default(),
     }
 }
 
@@ -41,6 +42,49 @@ fn ac1_release_golden_pkg_f_20() {
     assert_eq!(Release::decode(&hex(GOLDEN)).unwrap(), literal());
     assert_eq!(RELEASE_KIND, "release");
     assert_eq!(MAX_RELEASE_BYTES, 32768);
+}
+
+#[test]
+fn s450_workflow_offer_and_provider_bound_call_vector() {
+    let interface: InterfaceName = "watane:workflow/workflow@0.1.0".parse().unwrap();
+    let mut r = literal();
+    r.offers = vec![interface.clone()];
+    r.grants = vec![Grant::Call {
+        interface,
+        provider: Provider {
+            slug: "provider0".parse().unwrap(),
+            publisher: Some(PublisherKey::from_bytes([1; 32])),
+        },
+    }];
+    let mut expected = hex(GOLDEN);
+    // Replace the three empty offers/events/grants arrays with a literal CBOR vector.
+    expected.splice(
+        69..72,
+        hex(concat!(
+            "81781e776174616e653a776f726b666c6f772f776f726b666c6f7740302e312e30",
+            "80818402781e776174616e653a776f726b666c6f772f776f726b666c6f7740302e312e30",
+            "5820",
+            "0101010101010101010101010101010101010101010101010101010101010101",
+            "6970726f766964657230"
+        )),
+    );
+    assert_eq!(r.encode(), expected);
+    assert_eq!(Release::decode(&expected).unwrap(), r);
+
+    let grant = expected.windows(2).position(|w| w == [0x84, 0x02]).unwrap();
+    let mut wrong_tag = expected.clone();
+    wrong_tag[grant + 1] = 3; // A four-field Subscribe is never a workflow call.
+    assert!(matches!(
+        Release::decode(&wrong_tag),
+        Err(ReleaseError::Malformed(_))
+    ));
+    let mut missing_provider = expected.clone();
+    missing_provider[grant] = 0x83;
+    missing_provider.drain(grant + 68..grant + 78);
+    assert!(matches!(
+        Release::decode(&missing_provider),
+        Err(ReleaseError::Malformed(_))
+    ));
 }
 #[test]
 fn s404_v2_optional_grant_vector() {
@@ -101,7 +145,7 @@ fn s404_v2_refuses_ambiguous_and_malformed_optional_marks() {
         Release::decode(&too_many)
             .unwrap_err()
             .to_string()
-            .contains("12 or 13")
+            .contains("format")
     );
     let mut wrong_version = bytes.clone();
     wrong_version[1] = 1; // Thirteen fields, version one.
@@ -198,4 +242,97 @@ fn ac3_local_provider_names_slug_pkg_f_21() {
     let e = Release::new(&m, &p).unwrap_err();
     assert!(matches!(&e,ReleaseError::LocalProvider{slug} if slug.as_str()=="reading-list"));
     assert!(e.to_string().contains("reading-list"));
+}
+#[test]
+fn request_scope_release_v3() {
+    let mut r = literal();
+    r.grants.push(Grant::Call {
+        interface: "mods:reading-list/books@0.1.0".parse().unwrap(),
+        provider: Provider {
+            slug: "reading-list".parse().unwrap(),
+            publisher: Some(PublisherKey::from_bytes([1; 32])),
+        },
+    });
+    r.request_scopes.insert(
+        "mods:reading-list/books".into(),
+        "credential: jev.key".into(),
+    );
+    let encoded = r.encode();
+    assert_eq!(encoded[0], 0x8e); // fourteen fields, version 3
+    assert_eq!(encoded[1], 3);
+    assert_eq!(Release::decode(&encoded).unwrap(), r);
+    assert!(same_consent(
+        (&r.grants[0], Some("a")),
+        (&r.grants[0], Some("a"))
+    ));
+    assert!(!same_consent(
+        (&r.grants[0], Some("a")),
+        (&r.grants[0], Some("b"))
+    ));
+    r.request_scopes
+        .insert("mods:reading-list/books".into(), "\u{202e}hidden".into());
+    Release::decode(&r.encode()).unwrap_err();
+    r.request_scopes.clear();
+    Release::decode(&r.encode()).unwrap(); // v1 with the same Call remains canonical
+    r.grants = vec![Grant::Env {
+        prefix: "WATANE_VAULT_".into(),
+    }];
+    assert_eq!(Release::decode(&r.encode()).unwrap(), r);
+}
+
+#[test]
+fn env_grant_literal_and_v3_boundaries() {
+    let grant = Grant::Env {
+        prefix: "WATANE_VAULT_".into(),
+    };
+    assert_eq!(
+        serde_json::to_value(&grant).unwrap(),
+        serde_json::json!({"kind": "env", "prefix": "WATANE_VAULT_"})
+    );
+    assert_eq!(grant.to_string(), "env WATANE_VAULT_");
+    let mut r = literal();
+    r.grants.push(grant);
+    let encoded = r.encode();
+    let vector = b"\x82\x0b\x6dWATANE_VAULT_";
+    assert!(encoded.windows(vector.len()).any(|part| part == vector));
+    assert_eq!(Release::decode(&encoded).unwrap(), r);
+
+    let start = encoded
+        .windows(vector.len() + 1)
+        .position(|part| part[0] == 0x81 && &part[1..] == vector)
+        .unwrap();
+    let mut no_grants = encoded;
+    no_grants.splice(start..start + vector.len() + 1, [0x80]);
+    assert!(matches!(
+        Release::decode(&no_grants),
+        Err(ReleaseError::NotCanonical)
+    ));
+}
+
+#[test]
+fn request_scope_release_rejects_orphan_and_oversize() {
+    let mut r = literal();
+    r.request_scopes
+        .insert("mods:reading-list/books".into(), "x".into());
+    assert!(matches!(
+        Release::decode(&r.encode()),
+        Err(ReleaseError::Malformed(_))
+    ));
+
+    r.grants.push(Grant::Call {
+        interface: "mods:reading-list/books@0.1.0".parse().unwrap(),
+        provider: Provider {
+            slug: "reading-list".parse().unwrap(),
+            publisher: Some(PublisherKey::from_bytes([1; 32])),
+        },
+    });
+    r.request_scopes
+        .insert("mods:reading-list/books".into(), "x".repeat(4096));
+    assert_eq!(Release::decode(&r.encode()).unwrap(), r);
+    r.request_scopes
+        .insert("mods:reading-list/books".into(), "x".repeat(4097));
+    assert!(matches!(
+        Release::decode(&r.encode()),
+        Err(ReleaseError::Malformed(_))
+    ));
 }

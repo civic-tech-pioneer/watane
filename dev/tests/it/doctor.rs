@@ -94,8 +94,10 @@ fn ac1_complete_machine_reports_environment_dev_f_30() {
         r["allowlist"]["direct"],
         json!([
             "ed25519-compact 2.6.1",
+            "futures 0.3.31",
             "serde 1.0.229",
-            "serde_json 1.0.154",
+            "serde_json 1.0.157",
+            "watane-durable 0.1.0",
             "wit-bindgen 0.63.0"
         ])
     );
@@ -110,7 +112,7 @@ fn ac1_complete_machine_reports_environment_dev_f_30() {
         .iter()
         .filter(|p| p.get("checksum").is_some())
         .count();
-    assert_eq!(count, 34);
+    assert_eq!(count, 45);
     assert_eq!(r["allowlist"]["crates"], count);
     assert_eq!(
         r["watane"],

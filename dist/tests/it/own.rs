@@ -2,6 +2,75 @@ use crate::support;
 use std::sync::Arc;
 use support::{RecordingConfirm, SignRequestExt};
 use watane_dist::*;
+
+#[test]
+fn s428_enrolled_app_still_asks_for_release_listing_and_withdrawal() {
+    let home = tempfile::tempdir().unwrap();
+    let confirmations = Arc::new(RecordingConfirm::new([
+        Decision::Approve,
+        Decision::Refuse,
+        Decision::Refuse,
+    ]));
+    let dist = Dist::open(
+        home.path(),
+        Arc::clone(&confirmations) as Arc<dyn Confirm>,
+        Options::default(),
+    )
+    .unwrap();
+    dist.fence_app_publication().unwrap();
+    dist.set_app_slot_verifier(Arc::new(|_| Ok(true)));
+    dist.grant_app_slot(AppSlot {
+        controller_repo: "owner/controller".into(),
+        state_ref: "refs/heads/state".into(),
+        holder: "device".into(),
+        generation: 1,
+        granted_head: None,
+    })
+    .unwrap();
+    let published = dist.publish(support::fixture("1.0.0", false)).unwrap();
+
+    let foreign_home = tempfile::tempdir().unwrap();
+    let foreign = Dist::open(
+        foreign_home.path(),
+        Arc::new(RecordingConfirm::new([Decision::Approve])),
+        Options::default(),
+    )
+    .unwrap();
+    let foreign_release = foreign.publish(support::fixture("1.0.0", false)).unwrap();
+    let foreign_key = foreign.identity().unwrap();
+    dist.ingest(&foreign_key, vec![foreign_release.entry], Reason::Asked);
+    let slug: Slug = "reading-list".parse().unwrap();
+    let link = Link::new(foreign_key, "https://foreign.example/", Some(&slug)).unwrap();
+    assert!(matches!(dist.list(&link, "good"), Err(DistError::Refused)));
+    assert!(matches!(
+        dist.withdraw(&published.info.reference, "bad"),
+        Err(DistError::Refused)
+    ));
+    assert_eq!(dist.own().unwrap().head, Some(0));
+    let requests = confirmations.requests.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(matches!(
+        &requests[0],
+        SignRequest::Statement {
+            statement: Statement::Release { .. },
+            ..
+        }
+    ));
+    assert!(matches!(
+        &requests[1],
+        SignRequest::Statement {
+            statement: Statement::List(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        &requests[2],
+        SignRequest::Statement {
+            statement: Statement::Withdraw { .. },
+            ..
+        }
+    ));
+}
 #[test]
 fn ac6_own_refuse_set_name_dist_f_6() {
     // DIST-F-6 (part): checks no signed statement, not that no site file changed.

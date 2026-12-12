@@ -1,0 +1,5 @@
+name = "accounts-v2"
+summary = "Account-bound 0.2.0 HTTP fixture."
+
+[http]
+hosts = ["api.openai.com", "judge.test"]

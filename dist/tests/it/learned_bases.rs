@@ -43,6 +43,9 @@ struct World {
     key: PublicKey,
 }
 fn world() -> World {
+    world_with_bob_options(fast_options())
+}
+fn world_with_bob_options(options: Options) -> World {
     let a = tempfile::tempdir().unwrap();
     let alice = open(a.path());
     alice.set_name("Alice").unwrap();
@@ -53,7 +56,7 @@ fn world() -> World {
     alice.publish(fixture("1.1.0", false)).unwrap();
     let host_b = TestHost::serve(&alice.site_dir());
     let bob_home = tempfile::tempdir().unwrap();
-    let bob = open(bob_home.path());
+    let bob = open_with_options(bob_home.path(), options);
     let key = alice.identity().unwrap();
     World {
         _a: a,
@@ -213,7 +216,7 @@ fn ac5_open_link_of_a_known_channel_learns_the_link_base_dist_f_62() {
 fn ac6(drop_a: bool) {
     // DIST-F-62 (part): checks that a refresh reads every base, so one base down still
     // reads the channel; learning a base is checked by the ac5, ac7 and ac8 tests.
-    let mut w = world();
+    let mut w = world_with_bob_options(down_host_options());
     w.bob.follow(&w.link(&w.a())).unwrap();
     w.bob.follow(&w.link(&w.b())).unwrap();
     // Mirror A catches up so that either base alone is current.

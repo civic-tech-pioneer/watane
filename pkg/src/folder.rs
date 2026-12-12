@@ -493,7 +493,7 @@ impl Mod {
                     &mut violations,
                     Rule::Http,
                     "mod.toml",
-                    "import watane:host/https-stream and list http.hosts together",
+                    "import an HTTP interface and list http.hosts together",
                 );
             }
             if let Some(deps) = &deps {
@@ -504,10 +504,50 @@ impl Mod {
                     .chain(&c.world.subscriptions)
                     .map(|i| i.package())
                     .collect();
-                for (slug, _) in deps.iter() {
+                let workflow = c
+                    .world
+                    .calls
+                    .iter()
+                    .find(|i| i.to_string() == "watane:workflow/workflow@0.1.0");
+                let workflow_providers: Vec<_> = workflow
+                    .into_iter()
+                    .flat_map(|interface| {
+                        deps.iter().filter_map(|(slug, _)| {
+                            c.providers
+                                .get(slug)
+                                .filter(|p| p.exports.contains(interface))
+                                .map(|_| slug)
+                        })
+                    })
+                    .collect();
+                if workflow.is_some() && workflow_providers.len() != 1 {
+                    add(
+                        &mut violations,
+                        Rule::Provider,
+                        "deps.json",
+                        "watane:workflow/workflow@0.1.0 needs exactly one provider in deps.json whose world exports it",
+                    );
+                }
+                for slug in &workflow_providers {
+                    if c.providers.get(*slug).is_some_and(|p| !p.one_world) {
+                        add(
+                            &mut violations,
+                            Rule::Provider,
+                            "deps.json",
+                            format!("mods:{slug} must have exactly one world"),
+                        );
+                    }
+                }
+                for (slug, publisher) in deps.iter() {
                     let message = if slug == &c.slug {
                         Some(format!("deps.json lists this mod itself as mods:{slug}"))
-                    } else if !used.contains(slug.as_str()) {
+                    } else if !used.contains(slug.as_str())
+                        && !workflow_providers.contains(&slug)
+                        && !(publisher.is_none()
+                            && c.async_model
+                            && !c.nested_calls
+                            && !c.providers.contains_key(slug))
+                    {
                         Some(format!(
                             "deps.json lists mods:{slug} but wit/world.wit imports none of its interfaces"
                         ))
@@ -522,6 +562,9 @@ impl Mod {
                     [(&c.world.calls, false), (&c.world.subscriptions, true)]
                 {
                     for interface in interfaces {
+                        if interface.to_string() == "watane:workflow/workflow@0.1.0" {
+                            continue;
+                        }
                         let Ok(slug) = interface.package().parse::<Slug>() else {
                             continue;
                         };
@@ -567,6 +610,18 @@ impl Mod {
             }
         }
         if let (Some(meta), Some(deps), Some(contract)) = (&meta, &deps, &contract) {
+            if meta.env_prefix.is_some()
+                != ["watane:host/env@0.1.0", "watane:host/env@0.2.0"]
+                    .iter()
+                    .any(|name| contract.imports.contains(*name))
+            {
+                add(
+                    &mut violations,
+                    Rule::ModToml,
+                    "mod.toml",
+                    "[env] and the env import must occur together",
+                );
+            }
             let candidate = Self {
                 dir: dir.into(),
                 meta: meta.clone(),
@@ -576,6 +631,24 @@ impl Mod {
                 logic,
             };
             let grants = candidate.grants();
+            for key in meta.request_scopes.keys() {
+                if grants
+                    .iter()
+                    .filter(|grant| {
+                        matches!(grant, Grant::Call { .. })
+                            && grant.optional_mark().strip_prefix("call ") == Some(key.as_str())
+                    })
+                    .count()
+                    != 1
+                {
+                    add(
+                        &mut violations,
+                        Rule::ModToml,
+                        "mod.toml",
+                        format!("request_scopes key `{key}` must match one Call import"),
+                    );
+                }
+            }
             for (index, key) in meta.optional_grants.iter().enumerate() {
                 let matches = grants
                     .iter()
@@ -648,11 +721,20 @@ impl Mod {
     pub fn origin(&self) -> Option<&ReleaseRef> {
         self.meta.origin.as_ref()
     }
+    pub fn env_prefix(&self) -> Option<&str> {
+        self.meta.env_prefix.as_deref()
+    }
+    pub fn request_scopes(&self) -> &std::collections::BTreeMap<String, String> {
+        &self.meta.request_scopes
+    }
     pub fn deps(&self) -> &Deps {
         &self.deps
     }
     pub fn world(&self) -> &World {
         &self.contract.world
+    }
+    pub(crate) fn component_contract(&self) -> &world::Contract {
+        &self.contract
     }
     pub fn page(&self) -> Option<PathBuf> {
         self.page.then(|| self.dir.join("ui"))
@@ -691,7 +773,18 @@ impl Mod {
         );
         for (interfaces, subscribe) in [(&w.calls, false), (&w.subscriptions, true)] {
             for interface in interfaces {
-                if let Ok(slug) = interface.package().parse::<Slug>() {
+                let slug = if interface.to_string() == "watane:workflow/workflow@0.1.0" {
+                    self.deps.iter().find_map(|(slug, _)| {
+                        self.contract
+                            .providers
+                            .get(slug)
+                            .filter(|p| p.exports.contains(interface))
+                            .map(|_| slug.clone())
+                    })
+                } else {
+                    interface.package().parse::<Slug>().ok()
+                };
+                if let Some(slug) = slug {
                     let provider = Provider {
                         publisher: self.deps.get(&slug).flatten().cloned(),
                         slug,
@@ -713,47 +806,64 @@ impl Mod {
         if w.manage {
             grants.push(Grant::Manage);
         }
-        if self
-            .contract
-            .imports
-            .contains("watane:host/claude-code@0.1.0")
+        if [
+            "watane:host/claude-code@0.1.0",
+            "watane:host/claude-code@0.2.0",
+        ]
+        .iter()
+        .any(|name| self.contract.imports.contains(*name))
         {
             grants.push(Grant::ClaudeCode);
         }
-        if self
-            .contract
-            .imports
-            .contains("watane:host/claude-code-shell@0.1.0")
+        if [
+            "watane:host/claude-code-shell@0.1.0",
+            "watane:host/claude-code-shell@0.2.0",
+        ]
+        .iter()
+        .any(|name| self.contract.imports.contains(*name))
         {
             grants.push(Grant::ClaudeCodeShell);
         }
-        if self
-            .contract
-            .imports
-            .contains("watane:host/followed-keys@0.1.0")
+        if [
+            "watane:host/followed-keys@0.1.0",
+            "watane:host/followed-keys@0.2.0",
+        ]
+        .iter()
+        .any(|name| self.contract.imports.contains(*name))
         {
             grants.push(Grant::FollowedKeys);
         }
-        if self
-            .contract
-            .imports
-            .contains("watane:host/identity-sign@0.1.0")
+        if [
+            "watane:host/identity-sign@0.1.0",
+            "watane:host/identity-sign@0.2.0",
+        ]
+        .iter()
+        .any(|name| self.contract.imports.contains(*name))
         {
             grants.push(Grant::IdentitySign);
         }
-        if self
-            .contract
-            .imports
-            .contains("watane:host/picked-folder@0.1.0")
+        if [
+            "watane:host/picked-folder@0.1.0",
+            "watane:host/picked-folder@0.2.0",
+        ]
+        .iter()
+        .any(|name| self.contract.imports.contains(*name))
         {
             grants.push(Grant::PickedFolder);
         }
-        if self
-            .contract
-            .imports
-            .contains("watane:host/followed-read@0.1.0")
+        if [
+            "watane:host/followed-read@0.1.0",
+            "watane:host/followed-read@0.2.0",
+        ]
+        .iter()
+        .any(|name| self.contract.imports.contains(*name))
         {
             grants.push(Grant::FollowedRead);
+        }
+        if let Some(prefix) = self.env_prefix() {
+            grants.push(Grant::Env {
+                prefix: prefix.to_owned(),
+            });
         }
         grants.sort();
         grants.dedup();

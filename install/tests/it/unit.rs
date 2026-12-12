@@ -924,7 +924,7 @@ fn s201_moved_home_names_receipt_origin_without_changing_entries() {
             .iter()
             .filter(|line| line.starts_with("  mv "))
             .count(),
-        7,
+        8,
         "{u:?}"
     );
     assert_eq!(snapshot(&moved), before);
@@ -1452,7 +1452,7 @@ fn unit_status_and_usage() {
     assert_eq!(u.code, 0, "{u:?}");
     assert_eq!(
         u.out,
-        "watane 0.1.0 (aarch64-apple-darwin)\n~/.local/bin/watane\n~/.local/bin/watane-dev\n~/.local/bin/watane-node\n~/.local/share/watane-dev/vendor\n~/.local/share/watane/install.sh\n~/.local/share/watane/VERSION\n~/Applications/watane.app\n"
+        "watane 0.1.0 (aarch64-apple-darwin)\n~/.local/bin/watane\n~/.local/bin/watane-dev\n~/.local/bin/watane-node\n~/.local/bin/watane-fetch\n~/.local/share/watane-dev/vendor\n~/.local/share/watane/install.sh\n~/.local/share/watane/VERSION\n~/Applications/watane.app\n"
     );
     assert!(case(&units, "usage").out.starts_with("usage: install.sh"));
 }

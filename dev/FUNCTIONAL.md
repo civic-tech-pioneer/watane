@@ -10,14 +10,14 @@ test; `TECHNICAL.md` section 15 names its oracle.
 - **DEV-F-1** When a command runs with `--json`, dev shall write exactly one JSON object on standard output, which holds the result or the errors of the command. Traces: F-MAKE-5, J1.
 - **DEV-F-2** dev shall give each error a stable code, a message, the file and line where the error has one, and a fix where dev knows one. Traces: F-MAKE-5, F-QUAL-3.
 - **DEV-F-3** When a command fails, dev shall exit with the status of the class of its first error: 1 for the mod, 2 for the use of the command, 3 for the environment, 4 for a refusal by the host or the participant, 5 for an internal error. Traces: F-MAKE-5.
-- **DEV-F-4** dev shall hold no key, need no account, sign nothing and approve nothing. `publish --push` (step 6) uses the maker's own login of the GitHub CLI; dev holds no token of it. Traces: F-MAKE-6, F-AGENT-4, F-PUB-8.
-- **DEV-F-5** dev shall open no network connection, except HTTP to `localhost`, on the port that a host of watane names in its own files. In step 6, the maker's own `git` and `gh`, which dev runs, connect to the maker's code host. Traces: F-QUAL-1, F-MAKE-6, F-PUB-8.
+- **DEV-F-4** dev holds no key, has no account of its own, signs nothing and approves nothing. `publish --push` uses the maker's own `gh` login, and `release` uses the caller's authorized `gh` login or the workflow's delegated dispatch credential. `gh` handles those credentials. Traces: F-MAKE-6, F-AGENT-4, F-PUB-8, F-PUB-10.
+- **DEV-F-5** dev shall open no network connection, except HTTP to `localhost`, on the port that a host of watane names in its own files. DEV-F-56 delegates public reads to the keyless dist helper. `publish --push` runs the maker's `git` and `gh` for the code host. `release` delegates controller dispatch and status reads to `gh`. Traces: F-QUAL-1, F-MAKE-6, F-PUB-8, F-PUB-10.
 
 ## 2. Make (step 1)
 
 ### 2.1 Create
 
-- **DEV-F-6** When the maker runs `new <slug>`, dev shall create a mod folder from the template: a page, a logic part, a WIT world with one interface of calls and one interface of events, unit tests, a contract test and a guide for the coding agent. Traces: F-MAKE-1, J1.
+- **DEV-F-6** When the maker runs `new <slug>`, dev shall create a mod folder from the template: a page, a logic part, a WIT world with an interface of async calls, unit tests, a contract test and a guide for the coding agent. The world imports `watane:host@0.2.0`; an async mod may add an event or collect outlet in the S452 error-bearing form. Traces: F-MAKE-1, J1.
 - **DEV-F-7** If the slug is not valid, or the target folder exists, then dev shall create nothing and name the cause. Traces: F-MAKE-5.
 - **DEV-F-8** The template mod shall pass `test` with no change. Traces: F-MAKE-1, F-MAKE-2.
 
@@ -31,8 +31,11 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 
 ### 2.3 Build
 
-- **DEV-F-12** dev shall build the logic part with no network access and only with the crates of the allowlist that ships with dev. Traces: F-MAKE-2, F-QUAL-1.
-- **DEV-F-13** If the Rust toolchain has no `wasm32-wasip2` target, then dev shall stop before it builds and print the command that adds the target. dev shall install nothing. Traces: F-MAKE-5.
+- **DEV-F-12** dev shall build the logic part with no network access and only with the crates of the allowlist that ships with dev. The 0.2.0 allowlist holds `wit-bindgen` with `async-spawn`, `futures` and the optional `watane-durable` crate. Traces: F-MAKE-2, F-QUAL-1.
+- **DEV-F-57** A maker may register a versioned workflow and journal named steps and sleeps with `watane-durable`. A completed step returns its recorded result on replay; changed step order or version fails. A sleep replay waits until its recorded wake time. Traces: F-RUN-16, DEV-F-12.
+- **DEV-F-58** The library shall record a run head and first timer together, use timer firings to capture and compare origin before running, rejoining or cancelling, and refuse a fallback under the workflow mod's own identity. The same owner with a different origin gets `not-yours`; the ambiguous own-origin case fails before a step. Traces: F-RUN-16, HOST-F-73.
+- **DEV-F-59** An unfinished run shall retain a recovery timer across restart and each step commit. A replay trap before its next commit retries until its configured attempt count, then ends `failed("recovery")`. Two callers of one run receive the same result. Traces: F-RUN-16.
+- **DEV-F-13** If the Rust toolchain has no target that the build needs (`wasm32-wasip2` for unit tests; also `wasm32-wasip3` for a mod of `watane:host@0.2.0`), then dev shall stop before it builds and print the command that adds the target. dev shall install nothing. Traces: F-MAKE-5.
 - **DEV-F-14** If the compiler read a file outside the sources of the mod, the allowlist, the toolchain and the output of the build, then dev shall refuse the build and write no `logic.wasm`. Traces: F-MAKE-2.
 - **DEV-F-15** The build shall see no environment variable of the maker. Traces: F-MAKE-2.
 - **DEV-F-16** Two builds of the same sources, with the same toolchain and allowlist, in different folders and on different devices, shall give the same `logic.wasm` bytes. Traces: F-PUB-2, F-PUB-3.
@@ -43,14 +46,14 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 - **DEV-F-18** When the maker runs `test`, dev shall check the mod, build it, run its unit tests and run its contract tests, and report every failure. Traces: F-MAKE-2, F-MAKE-3, J1.
 - **DEV-F-19** dev shall run the unit tests of the logic part as WebAssembly, with no file, no environment variable, no network, and a limit on time and memory. Traces: F-MAKE-2, F-RUN-2.
 - **DEV-F-20** dev shall run each contract test file in a new host that holds only the mod under test, with fresh state, on the same runtime as an installed mod. Traces: F-MAKE-3, F-MAKE-4.
-- **DEV-F-21** In a contract test, the fake of its file shall answer each call to an interface of another package. A call with no fake shall fail. Traces: F-MAKE-3.
+- **DEV-F-21** In a contract test, the fake of its file shall answer each call to an interface of another package. A call with no fake shall fail. On 0.2.0 a step may call an `async func`, await a returned future and read a returned stream to its end, and a fake may return a finite byte-list future or byte or byte-list stream. A `wasi:http` body that arrives in parts and may end with a failed read waits for A4's host import. Traces: F-MAKE-3.
 - **DEV-F-22** A contract step shall pass only when the result, or the failure, and the events where the step names them, equal what the step expects. Traces: F-MAKE-3, F-RUN-6.
 - **DEV-F-23** If a mod has a logic part and no contract test file, then `test` shall fail. Traces: F-MAKE-3.
 - **DEV-F-24** If an exported function is called by no contract step, then dev shall warn. Traces: F-MAKE-3.
 
 ### 2.5 Preview
 
-- **DEV-F-25** When the maker runs `serve`, dev shall test the mod and its local providers, start the program `watane` on a preview home of its own, install them there, and report the page address of each mod, the address of the toolset and its token. Traces: F-MAKE-4, F-AGENT-1, F-AGENT-2, J1.
+- **DEV-F-25** When the maker runs `serve`, dev shall test the mod and its local providers, start the program `watane` (from 0.2.0, once A3 and A4 land, a host of `watane:host@0.2.0`; until the release R it also serves mods of `0.1.0`) on a preview home of its own, install them there, and report the page address of each mod, the address of the toolset and its token. Traces: F-MAKE-4, F-AGENT-1, F-AGENT-2, J1.
 - **DEV-F-26** The preview shall give each mod exactly the grants that the mod declares, and shall hold no identity and no data of the participant. Traces: F-MAKE-4.
 - **DEV-F-27** When the maker runs `serve` while a preview of the same folder runs, dev shall install the new revision in that preview and keep the data of the preview. Traces: J1.
 - **DEV-F-28** When the maker runs `serve --stop`, dev shall stop the preview and delete its home. Traces: F-MAKE-4.
@@ -71,6 +74,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 
 - **DEV-F-35** When the maker runs `publish`, dev shall test the mod, pack it with its source unless the maker gives `--no-source`, send it to the running home host, and report the release or the refusal. Traces: F-PUB-2, F-PUB-4, F-AGENT-4, J3.
 - **DEV-F-54** (replaces DEV-F-36) When the mod depends on a local provider with no release, `publish` shall publish that provider first, and each of its own local providers before it, in one request, confirmed as F-PUB-9 says. If a provider with no release has no folder that dev knows, then `publish` shall fail before it sends anything, and name the provider. Traces: F-PUB-2.
+- **DEV-F-55** `release` dispatches the participant-authorized release workflow for an exact source commit and mod version, reports the request and its public result, and can resume the same request. The workflow uses the release-only signer and refuses to sign a consumer until its pinned providers are public and verified. Traces: F-PUB-10, F-PUB-8, F-PUB-9, F-AGENT-4, DEV-F-4.
 
 ## 5. Find and build on (steps 4 and 5)
 
@@ -80,6 +84,8 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 - **DEV-F-40** (step 5) If the release of `new --from` holds no source, then dev shall refuse it and write nothing. Traces: F-BUILD-1, F-PUB-4.
 - **DEV-F-41** (step 5) When a mod depends on a published provider, `test` shall need no network, and `serve` shall install the kept package of that provider in the preview. Traces: F-BUILD-2, F-MAKE-4, J5.
 - **DEV-F-42** (step 5) When `publish` succeeds and the app could not list a provider of another publisher in the own index, dev shall warn and say why it matters. Traces: F-BUILD-2, W25.
+
+- **DEV-F-56** A release-managed project pins exact provider releases and its Watane distribution. The keyless dist helper verifies them without the app. Preparation, dependency verification, updates, builds and tests work offline with their verified local inputs. They report the required input when it is absent. Only an explicit online read fetches remote channel entries or packages. `deps update` changes only explicitly selected inputs and the affected graph, and reports what changed. Traces: F-BUILD-5, F-QUAL-1, DEV-F-4, DEV-F-5.
 
 ## 5a. Share on GitHub (step 6)
 
@@ -91,7 +97,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 
 ## 5b. Extension points (step 9)
 
-- **DEV-F-48** A contract test shall fake a collect of the mod under test with the whole list of answers, and use the empty list when the file gives no fake. A `deliver` step to a collect that the mod answers shall check its answer. Traces: F-MAKE-3, F-RUN-9, J9.
+- **DEV-F-48** A contract test shall fake a collect of the mod under test with the whole list of answers, and use the empty list when the file gives no fake. In an async-model world the fake remains a bare list and the guest gets `ok(list)` or `ok([])`; a refusal cannot be faked. A `deliver` step to a collect that the mod answers shall check its answer. Traces: F-MAKE-3, F-RUN-9, J9.
 
 ## 5c. Own manager (step 10)
 
@@ -117,7 +123,7 @@ The file `wit/deps/watane-host/host.wit` is managed by watane-dev: `check`, `tes
 | DEV-S-6 | the template with `rand = "0.9"` in `[dependencies]` | `check --json` | exit 1; error `mod.dependency` names `rand`; the fix lists the allowed crates. |
 | DEV-S-7 | the template with `[build-dependencies]`, or `[lib] proc-macro = true` | `check --json` | exit 1; error `mod.cargo_key` names the key. |
 | DEV-S-8 | the template with a symbolic link in `logic/src` | `check --json` | exit 1; error `mod.symlink`. |
-| DEV-S-9 | a toolchain whose sysroot has no `wasm32-wasip2` | `test --json` | exit 3; error `env.no_wasm_target`; the fix is `rustup target add wasm32-wasip2`; cargo did not run. |
+| DEV-S-9 | a toolchain whose sysroot has no `wasm32-wasip2` for unit tests or no `wasm32-wasip3` for a mod of `watane:host@0.2.0` | `test --json` | exit 3; error `env.no_wasm_target`; the fix is `rustup target add wasm32-wasip2` (or the missing target); cargo did not run. |
 | DEV-S-10 | `lib.rs` with `include_bytes!` of a file outside the mod | `test --json` | exit 1; error `build.reads_outside` names the file; no `logic.wasm`; the bytes of the file are in no file of the mod folder. |
 | DEV-S-11 | `lib.rs` uses `env!("SECRET")` and the shell sets `SECRET` | `test --json` | exit 1; error `build.compile`. |
 | DEV-S-12 | one mod folder at two paths, two caches | `test` in each | equal `logic.wasm` bytes; neither holds the home path, the cache path or the mod path. |

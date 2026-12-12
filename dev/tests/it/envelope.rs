@@ -91,24 +91,24 @@ fn ac1_new_counter_template_envelope_dev_f_1_dev_f_6() {
     }
     assert_eq!(
         fs::read_to_string(root.join(".gitignore")).unwrap(),
-        "logic.wasm\nlogic/target/\n"
+        "logic.wasm\nlogic/target/\n/.watane-dev.json\n"
     );
     assert_eq!(
         fs::read_to_string(root.join("wit/deps/watane-host/host.wit")).unwrap(),
-        watane_host::HOST_WIT
+        include_str!("../../../host/wit/v0.2.0/host.wit")
     );
     let world = fs::read_to_string(root.join("wit/world.wit")).unwrap();
     assert!(world.starts_with("package mods:hello@0.1.0;"));
-    // DEV-F-6: one interface of calls (exported) and one of events (imported to emit).
+    // DEV-F-6: the async call interface is exported; the template has no outlet.
     assert_eq!(
         world
             .lines()
             .filter(|line| line.starts_with("interface "))
             .collect::<Vec<_>>(),
-        ["interface api {", "interface changes {"]
+        ["interface api {"]
     );
     assert!(
-        world.contains("  import changes;\n  export api;\n"),
+        world.contains("  import watane:host/state@0.2.0;\n  export api;\n"),
         "{world}"
     );
     // DEV-F-6: the logic part holds unit tests.

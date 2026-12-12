@@ -630,7 +630,9 @@ fn ac14_entry_read_size_and_head_and_entry_read_times_dist_f_35() {
         },
     )
     .unwrap();
-    let stall = std::time::Duration::from_secs(2);
+    // The 300 ms deadline is the assertion; one second keeps the fake host stalled
+    // while its worker is joined on drop.
+    let stall = std::time::Duration::from_secs(1);
     *host.mode.lock().unwrap() = only_entry(Mode::Stall(stall));
     assert!(matches!(
         short.follow(&link),

@@ -5,6 +5,7 @@
 mod support;
 
 mod config;
+mod exact;
 mod fetch;
 mod follow;
 mod holder;
@@ -17,6 +18,7 @@ mod open;
 mod own;
 mod p17;
 mod provider;
+mod regress_s428;
 mod restore;
 mod retry;
 mod search;

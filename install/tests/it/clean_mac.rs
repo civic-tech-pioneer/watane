@@ -174,12 +174,20 @@ fn missing_release_build(root: &Path) -> Option<String> {
             path.display()
         ))
     };
-    for name in ["watane", "watane-dev", "watane-node"] {
+    for name in [
+        "watane",
+        "watane-dev",
+        "watane-node",
+        "watane-fetch",
+        "watane-release-inspect",
+        "watane-release-sign",
+        "watane-release-control",
+    ] {
         let path = release.join(name);
         if !is_executable_file(&path) {
             return skip(
                 &path,
-                "cargo build --release -p watane-host -p watane-dev -p watane-node",
+                "cargo build --release -p watane-host -p watane-dev -p watane-node -p watane-dist",
             );
         }
     }
@@ -195,7 +203,7 @@ fn ac3_missing_release_build_is_named_and_a_full_one_is_not() {
     let temp = tempfile::tempdir().expect("temp");
     let release = temp.path().join("target/release");
     fs::create_dir_all(&release).expect("release dir");
-    let build = "cargo build --release -p watane-host -p watane-dev -p watane-node";
+    let build = "cargo build --release -p watane-host -p watane-dev -p watane-node -p watane-dist";
     let tauri = "cargo tauri build (install/TECHNICAL.md 7.3)";
     let line = |path: std::path::PathBuf, command: &str| {
         Some(format!(
@@ -234,6 +242,24 @@ fn ac3_missing_release_build_is_named_and_a_full_one_is_not() {
         line(release.join("watane-node"), build)
     );
     make_executable("watane-node");
+    assert_eq!(
+        missing_release_build(temp.path()),
+        line(release.join("watane-fetch"), build)
+    );
+    program("watane-fetch");
+    make_executable("watane-fetch");
+    for name in [
+        "watane-release-inspect",
+        "watane-release-sign",
+        "watane-release-control",
+    ] {
+        assert_eq!(
+            missing_release_build(temp.path()),
+            line(release.join(name), build)
+        );
+        program(name);
+        make_executable(name);
+    }
     let app = release.join("bundle/macos/watane.app");
     assert_eq!(missing_release_build(temp.path()), line(app.clone(), tauri));
     fs::create_dir_all(app.join("Contents")).expect("bundle");

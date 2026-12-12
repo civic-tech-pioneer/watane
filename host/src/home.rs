@@ -87,10 +87,26 @@ pub(crate) struct Home {
     #[cfg(all(unix, watane_dev_profile, debug_assertions))]
     pub(crate) scripted_openai: std::sync::OnceLock<ScriptedOpenAi>,
     _lock: HomeLock,
+    // Test waiters run only after the lock field has finished dropping.
+    #[cfg(test)]
+    lock_released: LockReleaseSignal,
 }
 
 #[derive(Debug)]
 struct HomeLock(fs::File);
+
+#[cfg(test)]
+#[derive(Debug, Default)]
+struct LockReleaseSignal(std::sync::OnceLock<tokio::sync::oneshot::Sender<()>>);
+
+#[cfg(test)]
+impl Drop for LockReleaseSignal {
+    fn drop(&mut self) {
+        if let Some(sender) = self.0.take() {
+            let _ = sender.send(());
+        }
+    }
+}
 
 impl Drop for HomeLock {
     fn drop(&mut self) {
@@ -101,6 +117,16 @@ impl Drop for HomeLock {
 }
 
 impl Home {
+    #[cfg(test)]
+    pub(crate) fn on_lock_released(&self) -> tokio::sync::oneshot::Receiver<()> {
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        self.lock_released
+            .0
+            .set(sender)
+            .expect("one home lock release waiter");
+        receiver
+    }
+
     pub fn open(path: &Path, mode: Mode) -> Result<Self, HostError> {
         fs::create_dir_all(path).map_err(|e| HostError::BadHome {
             path: path.into(),
@@ -186,6 +212,8 @@ impl Home {
             #[cfg(all(unix, watane_dev_profile, debug_assertions))]
             scripted_openai: std::sync::OnceLock::new(),
             _lock: lock,
+            #[cfg(test)]
+            lock_released: LockReleaseSignal::default(),
         })
     }
 }

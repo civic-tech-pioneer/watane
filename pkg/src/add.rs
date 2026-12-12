@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read};
 use std::path::Path;
 
-type Files = BTreeMap<String, Vec<u8>>;
+pub(crate) type Files = BTreeMap<String, Vec<u8>>;
 const NOT_A_DIRECTORY: &str = "expected a directory without symbolic links";
 // A part that is a link or not a directory is the `path` violation at that part.
 fn refused(root: &Path, part: &str, e: std::io::Error) -> ModError {
@@ -28,14 +28,14 @@ fn failed(root: &Path, relative: &str, e: std::io::Error) -> ModError {
     }
 }
 // A vanished entry is named at the entry; any other listing error names the folder.
-fn listing(root: &Path, relative: &str, e: open::ListingError) -> ModError {
+pub(crate) fn listing(root: &Path, relative: &str, e: open::ListingError) -> ModError {
     if e.source.kind() == ErrorKind::NotFound {
         invalid(Rule::Path, &e.relative_path(relative), CHANGED)
     } else {
         failed(root, relative, e.source)
     }
 }
-fn directory(root: &Path, relative: &str) -> Result<Option<Dir>, ModError> {
+pub(crate) fn directory(root: &Path, relative: &str) -> Result<Option<Dir>, ModError> {
     match open::dir(root, relative) {
         Ok(dir) => Ok(Some(dir)),
         Err((_, e)) if e.kind() == ErrorKind::NotFound => Ok(None),
@@ -43,7 +43,12 @@ fn directory(root: &Path, relative: &str) -> Result<Option<Dir>, ModError> {
     }
 }
 // Open `name` below `parent` (reached by `relative`), creating it when absent.
-fn below(root: &Path, parent: &Dir, relative: &str, create: bool) -> Result<Option<Dir>, ModError> {
+pub(crate) fn below(
+    root: &Path,
+    parent: &Dir,
+    relative: &str,
+    create: bool,
+) -> Result<Option<Dir>, ModError> {
     let name = relative.rsplit('/').next().unwrap_or(relative);
     let opened = if create {
         open::child_or_create(parent, name)
@@ -57,14 +62,14 @@ fn below(root: &Path, parent: &Dir, relative: &str, create: bool) -> Result<Opti
     }
 }
 // Only top-level .wit files participate, just as in the mod WIT walk.
-fn files(root: &Path, relative: &str) -> Result<Files, ModError> {
+pub(crate) fn files(root: &Path, relative: &str) -> Result<Files, ModError> {
     match directory(root, relative)? {
         Some(handle) => files_in(root, relative, &handle),
         None => Ok(Files::new()),
     }
 }
 // A listed dependency folder opened again: gone or no longer a directory is CHANGED at the entry.
-fn listed_files(root: &Path, relative: &str) -> Result<Files, ModError> {
+pub(crate) fn listed_files(root: &Path, relative: &str) -> Result<Files, ModError> {
     match open::dir(root, relative) {
         Ok(handle) => files_in(root, relative, &handle),
         Err((part, e))
@@ -127,7 +132,7 @@ fn wit(root: &Path, rel: &str) -> Result<Vec<u8>, ModError> {
     Ok(bytes)
 }
 // Write below the handle of the destination directory; nothing is addressed by a path string.
-fn write_files(
+pub(crate) fn write_files(
     root: &Path,
     parent: &Dir,
     relative: &str,
@@ -169,8 +174,28 @@ fn parsed_package(files: &Files) -> Option<wit_parser::PackageName> {
 }
 
 // Whether the copy parses as one package named `mods:<name>`.
-fn is_mod_package(name: &str, files: &Files) -> bool {
+pub(crate) fn is_mod_package(name: &str, files: &Files) -> bool {
     parsed_package(files).is_some_and(|p| p.namespace == "mods" && p.name == name)
+}
+
+// Write one `wit/deps/<name>` below `handle`: a link or file at the name is replaced, never followed.
+pub(crate) fn write_slot(
+    root: &Path,
+    handle: &Dir,
+    name: &str,
+    files: &Files,
+) -> Result<(), ModError> {
+    let relative = format!("wit/deps/{name}");
+    let target = match open::child(handle, name) {
+        Ok(dir) => Some(dir),
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
+        Err(e) if open::is_link(&e) || e.kind() == ErrorKind::NotADirectory => {
+            open::remove(handle, name, false).map_err(|e| failed(root, &relative, e))?;
+            None
+        }
+        Err(e) => return Err(failed(root, &relative, e)),
+    };
+    write_files(root, handle, &relative, target, files)
 }
 
 /// The version of `<dir>/wit/deps/<slug>/` when its `.wit` files parse as the package
@@ -184,12 +209,27 @@ pub fn provider_copy_version(dir: &Path, slug: &Slug) -> Option<Version> {
     package.version?.to_string().parse().ok()
 }
 
-/// Copy a provider's WIT and record its publisher without reading the consumer world.
+/// The package, as `namespace:name`, that the top-level `.wit` files of `<dir>/<relative>` declare
+/// when they parse as one package (4.8); `None` when absent, a link, or not parseable.
+pub fn wit_package_name(dir: &Path, relative: &str) -> Option<String> {
+    let package = parsed_package(&files(dir, relative).ok()?)?;
+    Some(format!("{}:{}", package.namespace, package.name))
+}
+
+/// A local provider built against the sync host may sit beside an async preview.
+fn is_local_preview_sidecar(consumer: &Mod, provider: &Mod) -> bool {
+    !provider.component_contract().async_model
+        && consumer.component_contract().async_model
+        && !consumer.component_contract().nested_calls
+}
+
+/// Copy a linked provider's WIT, or record an async preview sidecar without linking it.
+/// Returns true when it recorded a sidecar instead of copying provider WIT.
 pub fn add_provider(
     dir: &Path,
     provider: &Mod,
     publisher: Option<PublisherKey>,
-) -> Result<(), ModError> {
+) -> Result<bool, ModError> {
     directory(dir, "wit")?;
     directory(dir, "wit/deps")?;
     let source_root = provider.dir();
@@ -197,7 +237,12 @@ pub fn add_provider(
     let main = files(source_root, "wit")?;
     let mut deps = Deps::read(dir)?;
     let mut copies = BTreeMap::new();
-    if let Some(handle) = directory(source_root, "wit/deps")? {
+    // An async preview may install a legacy provider beside the consumer. Its
+    // WIT must not enter the consumer's resolver: wit-bindgen cannot generate
+    // one guest with both versions of watane:host in its dependency graph.
+    let sidecar = publisher.is_none()
+        && Mod::read(dir).is_ok_and(|consumer| is_local_preview_sidecar(&consumer, provider));
+    if !sidecar && let Some(handle) = directory(source_root, "wit/deps")? {
         for open::Entry { name, stat, .. } in
             open::entries(&handle).map_err(|e| listing(source_root, "wit/deps", e))?
         {
@@ -253,21 +298,14 @@ pub fn add_provider(
     // Finish all conflict and input checks before the first write.
     #[cfg(all(test, unix))]
     hook::run();
-    write_files(dir, &handle, &relative, target, &main)?;
-    for (name, files) in copies {
-        let relative = format!("wit/deps/{name}");
-        let target = match open::child(&handle, &name) {
-            Ok(dir) => Some(dir),
-            Err(e) if e.kind() == ErrorKind::NotFound => None,
-            Err(e) if open::is_link(&e) || e.kind() == ErrorKind::NotADirectory => {
-                open::remove(&handle, &name, false).map_err(|e| failed(dir, &relative, e))?;
-                None
-            }
-            Err(e) => return Err(failed(dir, &relative, e)),
-        };
-        write_files(dir, &handle, &relative, target, &files)?;
+    if !sidecar {
+        write_files(dir, &handle, &relative, target, &main)?;
     }
-    deps.write(dir)
+    for (name, files) in copies {
+        write_slot(dir, &handle, &name, &files)?;
+    }
+    deps.write(dir)?;
+    Ok(sidecar)
 }
 
 #[cfg(all(test, unix))]
@@ -375,9 +413,9 @@ mod tests {
         v.sort();
         v
     }
-    fn not_outside(result: Result<(), ModError>) {
+    fn not_outside(result: Result<bool, ModError>) {
         match result {
-            Ok(()) => {}
+            Ok(_) => {}
             Err(ModError::Invalid(v)) => assert_eq!(v[0].rule, Rule::Path, "{v:?}"),
             Err(e) => panic!("{e}"),
         }
@@ -446,7 +484,7 @@ mod tests {
         assert_eq!(v[0].file, "wit/deps/E");
         assert!(!c.path().join("wit/deps/E").exists());
     }
-    fn changed(result: Result<(), ModError>, file: &str) {
+    fn changed(result: Result<bool, ModError>, file: &str) {
         let Err(ModError::Invalid(v)) = result else {
             panic!("expected invalid, got {result:?}")
         };

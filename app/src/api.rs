@@ -249,6 +249,7 @@ fn publish_one(
     bytes: Vec<u8>,
     links: &[watane_dist::Link],
 ) -> Result<serde_json::Value, Failure> {
+    crate::consent::note_unanswered(None);
     let published = dist.publish(bytes.clone()).map(|p| {
         let providers = publish_providers(dist, &p.info.release, links);
         serde_json::json!({
@@ -262,6 +263,11 @@ fn publish_one(
         Ok(body) => return Ok(body),
         Err(e) => e,
     };
+    // A refusal nobody answered keeps code `refused`; its message names the cause.
+    let unanswered = match e {
+        DistError::Refused => crate::consent::take_unanswered(),
+        _ => None,
+    };
     let (status, code) = match &e {
         DistError::NoIdentity => (StatusCode::CONFLICT, "no_identity"),
         DistError::Refused => (StatusCode::FORBIDDEN, "refused"),
@@ -271,14 +277,15 @@ fn publish_one(
         _ => (StatusCode::CONFLICT, "publish_refused"),
     };
     let message = match e {
-        DistError::Refused => match crate::core::publish_denied(bytes) {
+        DistError::Refused => match crate::core::publish_denied(bytes, unanswered) {
             Ok(message) => message,
-            Err(cause) => crate::words::sign_denied(
+            Err(cause) => crate::words::sign_refusal(
                 "publish",
                 &format!(
                     "the requested release (could not read its label: {})",
                     cause.message
                 ),
+                unanswered,
             ),
         },
         DistError::Package(watane_host::watane_pkg::PackageError::Mod(
@@ -696,6 +703,51 @@ mod tests {
         assert_eq!(body["error"]["code"], "refused");
         assert_eq!(
             body["error"]["message"],
+            "You denied publishing reading-list 0.1.0; nothing was signed."
+        );
+    }
+
+    // #484: a publish nobody answered names its cause and keeps code `refused`;
+    // a cause left on the thread by an earlier request does not reach a later denial.
+    #[test]
+    fn ac4_unanswered_publish_names_its_cause_app_f_18() {
+        struct Lost;
+        impl watane_dist::Confirm for Lost {
+            fn confirm(&self, _: &watane_dist::SignRequest) -> watane_dist::Decision {
+                crate::consent::note_unanswered(Some(crate::consent::Unanswered::Destroyed));
+                watane_dist::Decision::Refuse
+            }
+        }
+        struct Deny;
+        impl watane_dist::Confirm for Deny {
+            fn confirm(&self, _: &watane_dist::SignRequest) -> watane_dist::Decision {
+                watane_dist::Decision::Refuse
+            }
+        }
+        let home = tempfile::tempdir().unwrap();
+        let dist = Home {
+            dist: Arc::new(Dist::open(home.path(), Arc::new(Lost), Default::default()).unwrap()),
+            node: None,
+        };
+        let failure = publish_one(&dist, package(), &[]).unwrap_err();
+        assert_eq!(
+            (failure.status, failure.code),
+            (StatusCode::FORBIDDEN, "refused")
+        );
+        assert_eq!(
+            failure.message,
+            "Nothing was signed: the consent window closed before an answer \
+             (publishing reading-list 0.1.0)."
+        );
+        let home = tempfile::tempdir().unwrap();
+        let dist = Home {
+            dist: Arc::new(Dist::open(home.path(), Arc::new(Deny), Default::default()).unwrap()),
+            node: None,
+        };
+        crate::consent::note_unanswered(Some(crate::consent::Unanswered::Quit));
+        let failure = publish_one(&dist, package(), &[]).unwrap_err();
+        assert_eq!(
+            failure.message,
             "You denied publishing reading-list 0.1.0; nothing was signed."
         );
     }

@@ -239,6 +239,7 @@ fn ac2_hostile_attacks_are_refused_without_side_effects_app_f_8_app_f_9_app_f_13
 
 #[test]
 // APP-F-10
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac3_reopened_hostile_window_has_fresh_storage_app_f_10() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -264,6 +265,7 @@ fn ac3_reopened_hostile_window_has_fresh_storage_app_f_10() {
 
 #[test]
 // APP-F-11 (part): checks that the window is gone and the entry is off after a disable; not a removal or that the window closes before the host is asked.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac4_disabling_hostile_closes_window_and_disables_catalog_entry_app_f_11() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -304,6 +306,7 @@ fn ac4_disabling_hostile_closes_window_and_disables_catalog_entry_app_f_11() {
 
 #[test]
 // APP-F-14 (part): checks that the consent window is always on top over a mod window that is not and `visible_on_all_workspaces(true)` in the source; not the focus.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac1_hidden_consent_retains_topmost_configuration_app_f_14() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let views =

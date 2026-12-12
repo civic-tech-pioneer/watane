@@ -1,5 +1,5 @@
 import { call } from './ipc.js';
-import { signTitle, checkedLabel, partyLabel, askerLabel, manageTitle } from './words.js';
+import { signTitle, checkedLabel, partyLabel, askerLabel, manageTitle, visibleScope } from './words.js';
 
 const approve = document.querySelector('#approve');
 const deny = document.querySelector('#deny');
@@ -39,6 +39,19 @@ function text(parent, tag, value) {
 }
 function grantText(grant) {
   return grant.short ? `${grant.text} · ${grant.short}` : grant.text;
+}
+function grantDetails(parent, grant) {
+  if (grant.request_scope != null) {
+    text(parent, 'p', `${grant.approved_request_scope != null && grant.approved_request_scope !== grant.request_scope ? 'Proposed request scope' : 'Request scope shown to the provider'}. The provider may choose whether to honour it.`);
+    const scope = text(parent, 'pre', visibleScope(grant.request_scope));
+    scope.dir = 'ltr'; scope.className = 'request-scope';
+  }
+  if (grant.approved_request_scope != null && grant.approved_request_scope !== grant.request_scope) {
+    text(parent, 'p', 'Previously approved request scope:');
+    const scope = text(parent, 'pre', visibleScope(grant.approved_request_scope));
+    scope.dir = 'ltr'; scope.className = 'request-scope';
+  }
+  if (grant.kind === 'env') text(parent, 'p', `Matching names now: ${(grant.env_names || []).join(', ') || 'none'}. Values are not shown.`);
 }
 function party(p) {
   return partyLabel(p);
@@ -87,6 +100,7 @@ try {
       text(main, 'p', target.publisher ? `by ${party(target.publisher)}` : 'local');
       if (request.action === 'grant' && request.grant) {
         text(main, 'p', grantText(request.grant));
+        grantDetails(main, request.grant);
       }
       if (request.action === 'remove' || request.action === 'remove_data') {
         text(main, 'p', request.action === 'remove' ? 'Its data is kept. Installing it again brings it back.' : 'Its data is deleted. This cannot be undone.');
@@ -134,16 +148,18 @@ try {
         for (const grant of mod.grants) {
           if (grant.held) {
             text(section, 'p', `Current: ${grantText(grant)} — ${grant.granted ? 'granted' : 'withdrawn'}.`);
+            grantDetails(section, grant);
             continue;
           }
           const label = document.createElement('label');
           const input = document.createElement('input');
           input.type = 'checkbox';
-          input.checked = !['picked-folder', 'followed-read'].includes(grant.kind) || (!grant.new && !grant.kept);
+          input.checked = !grant.previously_withdrawn && (!['picked-folder', 'followed-read', 'env'].includes(grant.kind) || (!grant.new && !grant.kept));
           if (request.import?.withheld.some(w => w.local === mod.local && w.key === grant.key)) input.checked = false;
           label.append(input);
           text(label, 'span', `Allow: ${grantText(grant)}${grant.kept ? ' · data kept from before' : grant.new ? ' · new' : ''}`);
           section.append(label);
+          grantDetails(section, grant);
           if (grant.optional) text(section, 'p', 'Optional: this mod can install without this grant. Features that need it may be unavailable.');
           if (!grant.optional && grant.affected?.length) {
             const warning = text(section, 'p', `Without this grant, these mods may not work: ${grant.affected.join(', ')}.`);

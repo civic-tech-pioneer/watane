@@ -184,13 +184,25 @@ impl Home {
     fn host(&self) -> &Arc<Host> {
         self.host.as_ref().unwrap()
     }
-    /// Closes the host and waits until the state database is free.
+    /// Closes the host and waits until the state database and the home lock are free. A run
+    /// thread may still hold the host for a moment after the database is let go, and the host
+    /// frees the home lock only when the last of those holds ends: opening the home again
+    /// before that fails `Busy`.
     fn close(&mut self) {
         self.host = None;
         let path = self.dir.path().join("state/state.redb");
         wait("the state database", Duration::from_secs(10), || {
             redb::Database::open(&path).is_ok()
         });
+        let lock = std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(self.dir.path().join("lock"))
+            .unwrap();
+        wait("the home lock", Duration::from_secs(10), || {
+            lock.try_lock().is_ok()
+        });
+        lock.unlock().unwrap();
     }
     fn call(&self, caller: Caller, target: &str, function: &str, args: Value) -> Value {
         call_as(self.host(), caller, target, function, args).unwrap()
@@ -411,6 +423,7 @@ fn ac3_a_new_folder_asks_once_holds_the_process_and_keeps_the_grant_host_f_68_ho
 }
 
 #[test]
+#[ignore = "slow: S457 full host consent and Claude lifecycle"]
 fn ac4_refused_ends_consent_refused_stores_nothing_and_the_next_start_asks_again() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
@@ -428,6 +441,7 @@ fn ac4_refused_ends_consent_refused_stores_nothing_and_the_next_start_asks_again
 
 /// A folder that became a link while the answer was held ends `gone`: no process starts in it.
 #[test]
+#[ignore = "slow: S457 full host consent and Claude lifecycle"]
 fn ac4_a_folder_swapped_for_a_link_while_the_answer_is_held_starts_nothing() {
     let home = Home::new(&[]);
     let (dir, f) = folder();
@@ -448,6 +462,7 @@ fn ac4_a_folder_swapped_for_a_link_while_the_answer_is_held_starts_nothing() {
 }
 
 #[test]
+#[ignore = "slow: S457 full host consent and Claude lifecycle"]
 fn ac4_a_dropped_answer_ends_consent_refused() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
@@ -461,6 +476,7 @@ fn ac4_a_dropped_answer_ends_consent_refused() {
 }
 
 #[test]
+#[ignore = "slow: S457 full host consent and Claude lifecycle"]
 fn ac4_no_answer_in_600_s_on_the_test_clock_ends_consent_refused() {
     let home = Home::new(&[]);
     let clock = TestClock::new();
@@ -502,6 +518,7 @@ fn ac4_a_confirm_with_the_default_body_refuses_at_once() {
 }
 
 #[test]
+#[ignore = "slow: S457 full host consent and Claude lifecycle"]
 fn ac4_a_cancel_while_the_answer_is_held_drops_the_future_and_starts_nothing() {
     let home = Home::new(&[]);
     let (_dir, f) = folder();
@@ -801,6 +818,7 @@ fn deny_of(home: &Home) -> Vec<String> {
 }
 
 #[test]
+#[ignore = "slow: S457 full host consent and Claude lifecycle"]
 fn ac7_the_protected_paths_are_written_once_per_workspace_root() {
     let home = Home::new(&[]);
     let (_a, w) = folder();

@@ -7,7 +7,8 @@ use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use wit_parser::{
-    Resolve, SourceMap, Type, TypeDefKind, UnresolvedPackageGroup, WorldItem, WorldKey,
+    Handle, Resolve, SourceMap, Type, TypeDefKind, TypeId, TypeOwner, UnresolvedPackageGroup,
+    WorldItem, WorldKey,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -29,6 +30,10 @@ pub(crate) struct Contract {
     pub world: World,
     pub has_imports: bool,
     pub imports: BTreeSet<String>,
+    pub import_functions: BTreeMap<String, BTreeMap<String, bool>>,
+    pub export_functions: BTreeMap<String, BTreeMap<String, bool>>,
+    pub async_model: bool,
+    pub nested_calls: bool,
     pub providers: BTreeMap<Slug, ProviderWorld>,
     pub own_package_copy: bool,
 }
@@ -47,6 +52,34 @@ fn violation(v: &mut Vec<Violation>, rule: Rule, file: &str, message: impl Into<
     });
 }
 
+fn functions(
+    resolve: &Resolve,
+    world: wit_parser::WorldId,
+    import: bool,
+) -> BTreeMap<String, BTreeMap<String, bool>> {
+    let items = if import {
+        &resolve.worlds[world].imports
+    } else {
+        &resolve.worlds[world].exports
+    };
+    items
+        .iter()
+        .filter_map(|(key, item)| {
+            let WorldItem::Interface { id, .. } = item else {
+                return None;
+            };
+            Some((
+                resolve.name_world_key(key),
+                resolve.interfaces[*id]
+                    .functions
+                    .iter()
+                    .map(|(name, f)| (name.clone(), f.kind.is_async()))
+                    .collect(),
+            ))
+        })
+        .collect()
+}
+
 fn is_list(resolve: &Resolve, t: &Type) -> bool {
     let mut t = *t;
     // Follow `type x = y` aliases; the chain is finite because WIT forbids cycles.
@@ -58,6 +91,569 @@ fn is_list(resolve: &Resolve, t: &Type) -> bool {
         }
     }
     false
+}
+
+fn refusal_code(resolve: &Resolve, ty: Type) -> bool {
+    const CASES: [&str; 17] = [
+        "bad-request",
+        "no-mod",
+        "no-function",
+        "disabled",
+        "not-granted",
+        "conflict",
+        "cancelled",
+        "trap",
+        "internal",
+        "limit-memory",
+        "limit-handles",
+        "limit-inbound",
+        "limit-depth",
+        "limit-state-size",
+        "limit-state-quota",
+        "limit-call-buffer",
+        "limit-tool-calls",
+    ];
+    let Type::Id(id) = ty else { return false };
+    let def = &resolve.types[id];
+    match &def.kind {
+        TypeDefKind::Type(inner) => refusal_code(resolve, *inner),
+        TypeDefKind::Enum(enumeration) => {
+            def.name.as_deref() == Some("code")
+                && matches!(def.owner, TypeOwner::Interface(interface)
+                    if resolve.id_of(interface).as_deref()
+                        == Some("watane:host/refusal@0.2.0"))
+                && enumeration
+                    .cases
+                    .iter()
+                    .map(|case| case.name.as_str())
+                    .eq(CASES)
+        }
+        _ => false,
+    }
+}
+
+fn typed_outlet_result(resolve: &Resolve, ty: Type) -> Option<bool> {
+    let Type::Id(id) = ty else { return None };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => typed_outlet_result(resolve, *inner),
+        TypeDefKind::Result(result) if result.err.is_some_and(|err| refusal_code(resolve, err)) => {
+            match result.ok {
+                None => Some(false),
+                Some(ok) if is_list(resolve, &ok) => Some(true),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Base WASI that a 0.2 or `wasm32-wasip3` guest may import without a grant.
+/// The 0.3 list is the actual decoded import set of S443's p3 test mods.
+pub(crate) fn base_wasi(text: &str) -> bool {
+    let Ok(name) = text.parse::<InterfaceName>() else {
+        return false;
+    };
+    if name.namespace() != "wasi" || name.version().major != 0 {
+        return false;
+    }
+    match (name.version().minor, name.version().patch) {
+        (2, _) => matches!(
+            name.package(),
+            "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets"
+        ),
+        (3, 0) => matches!(
+            (name.package(), name.interface()),
+            (
+                "cli",
+                "environment"
+                    | "exit"
+                    | "stderr"
+                    | "stdin"
+                    | "stdout"
+                    | "terminal-input"
+                    | "terminal-output"
+                    | "terminal-stderr"
+                    | "terminal-stdin"
+                    | "terminal-stdout"
+                    | "types",
+            ) | ("clocks", "monotonic-clock" | "system-clock" | "types")
+        ),
+        _ => false,
+    }
+}
+
+/// A decoded import that selects the component-model async actor.
+pub(crate) fn async_model_interface(name: &str) -> bool {
+    name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+        || name == "watane:workflow/workflow@0.1.0"
+        || name.starts_with("wasi:") && name.ends_with("@0.3.0")
+        || name.starts_with("wasi:http/")
+            && name
+                .rsplit_once('@')
+                .is_some_and(|(_, version)| version.starts_with("0.3."))
+}
+
+pub(crate) fn legacy_agent_import(name: &str) -> bool {
+    name.strip_prefix("watane:host/")
+        .and_then(|name| name.strip_suffix("@0.1.0"))
+        .is_some_and(|name| {
+            matches!(
+                name,
+                "streams"
+                    | "claude-types"
+                    | "claude-code"
+                    | "claude-code-shell"
+                    | "claude-session"
+                    | "agent-tools"
+                    | "agent-access"
+                    | "https-stream"
+                    | "timers"
+                    | "host-info"
+            )
+        })
+}
+
+pub(crate) fn legacy_sink_export(name: &str) -> bool {
+    matches!(
+        name,
+        "watane:host/stream-sink@0.1.0"
+            | "watane:host/stream-producer@0.1.0"
+            | "watane:host/timer-sink@0.1.0"
+    )
+}
+
+#[derive(Default)]
+struct SignatureShape {
+    async_value: bool,
+    bad_pipe_payload: bool,
+    toolset: bool,
+    guest_resource: bool,
+    host_resource: bool,
+    overdeep: bool,
+}
+
+fn host_type(resolve: &Resolve, id: TypeId) -> bool {
+    let TypeOwner::Interface(interface) = resolve.types[id].owner else {
+        return false;
+    };
+    resolve.id_of(interface).is_some_and(|name| {
+        name.starts_with("watane:host/") && name.ends_with("@0.2.0")
+            || name.starts_with("watane:workflow/") && name.ends_with("@0.1.0")
+    })
+}
+
+fn byte_pipe_payload(resolve: &Resolve, ty: Type, stream: bool, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    match ty {
+        Type::U8 if stream => true,
+        Type::Id(id) => match &resolve.types[id].kind {
+            // A mod's copy of watane:host is not an authority for pipe formats.
+            // Until A4, the host carries only the two literal byte shapes.
+            _ if matches!(resolve.types[id].owner, TypeOwner::Interface(interface)
+                if resolve.id_of(interface).is_some_and(|name|
+                    name.starts_with("watane:host/") || name.starts_with("watane:workflow/"))) =>
+            {
+                false
+            }
+            TypeDefKind::Type(inner) => byte_pipe_payload(resolve, *inner, stream, depth + 1),
+            TypeDefKind::List(Type::U8) => true,
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
+fn top_level_pipe(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Future(_) | TypeDefKind::Stream(_) => true,
+        TypeDefKind::Type(inner) => top_level_pipe(resolve, *inner, depth + 1),
+        _ => false,
+    }
+}
+
+fn workflow_start_future(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => workflow_start_future(resolve, *inner, depth + 1),
+        TypeDefKind::Future(Some(Type::Id(result))) => {
+            match &resolve.types[*result].kind {
+                TypeDefKind::Result(result) => result
+                    .ok
+                    .is_some_and(|ok| byte_pipe_payload(resolve, ok, false, 0))
+                    && result.err.is_some_and(|err| match err {
+                        Type::Id(id) => {
+                            resolve.types[id].name.as_deref() == Some("failure")
+                                && matches!(resolve.types[id].owner, TypeOwner::Interface(interface)
+                                if resolve.id_of(interface).as_deref()
+                                    == Some("watane:workflow/workflow@0.1.0"))
+                        }
+                        _ => false,
+                    }),
+                _ => false,
+            }
+        }
+        _ => false,
+    }
+}
+
+fn workflow_interface_exact(resolve: &Resolve, id: wit_parser::InterfaceId) -> bool {
+    let interface = &resolve.interfaces[id];
+    if interface.types.len() != 2 || interface.functions.len() != 3 {
+        return false;
+    }
+    let (Some(&failure), Some(&status)) = (
+        interface.types.get("failure"),
+        interface.types.get("run-status"),
+    ) else {
+        return false;
+    };
+    let variant = |id| match &resolve.types[id].kind {
+        TypeDefKind::Variant(v) => Some(v),
+        _ => None,
+    };
+    let (Some(failure_variant), Some(status_variant)) = (variant(failure), variant(status)) else {
+        return false;
+    };
+    let cases_match = |cases: &[wit_parser::Case], names: &[&str], payloads: &[Option<Type>]| {
+        cases.len() == names.len()
+            && cases
+                .iter()
+                .zip(names)
+                .zip(payloads)
+                .all(|((case, name), payload)| case.name == *name && case.ty == *payload)
+    };
+    if !cases_match(
+        &failure_variant.cases,
+        &[
+            "unknown-workflow",
+            "bad-input",
+            "id-reused",
+            "not-yours",
+            "failed",
+            "cancelled",
+        ],
+        &[
+            None,
+            Some(Type::String),
+            None,
+            None,
+            Some(Type::String),
+            None,
+        ],
+    ) || !cases_match(
+        &status_variant.cases,
+        &[
+            "running",
+            "waiting-for-owner",
+            "done",
+            "failed",
+            "cancelled",
+        ],
+        &[Some(Type::U32), None, None, Some(Type::String), None],
+    ) {
+        return false;
+    }
+    let (Some(start), Some(read_status), Some(cancel)) = (
+        interface.functions.get("start"),
+        interface.functions.get("status"),
+        interface.functions.get("cancel"),
+    ) else {
+        return false;
+    };
+    let params = |function: &wit_parser::Function, names: &[&str]| {
+        function.params.len() == names.len()
+            && function
+                .params
+                .iter()
+                .zip(names)
+                .all(|(param, name)| param.name == *name)
+            && function
+                .params
+                .iter()
+                .take(2)
+                .all(|param| param.ty == Type::String)
+    };
+    if !start.kind.is_async()
+        || read_status.kind.is_async()
+        || !cancel.kind.is_async()
+        || !params(start, &["workflow", "id", "input"])
+        || !params(read_status, &["workflow", "id"])
+        || !params(cancel, &["workflow", "id"])
+        || !start.params.get(2).is_some_and(|param| {
+            matches!(param.ty, Type::Id(type_id)
+                if matches!(&resolve.types[type_id].kind, TypeDefKind::List(Type::U8)))
+        })
+    {
+        return false;
+    }
+    let is_failure_result = |ty: Type, has_bytes: bool| {
+        matches!(ty, Type::Id(type_id)
+            if matches!(&resolve.types[type_id].kind, TypeDefKind::Result(result)
+                if result.err == Some(Type::Id(failure))
+                    && if has_bytes { result.ok.is_some_and(|ok| byte_pipe_payload(resolve, ok, false, 0)) }
+                        else { result.ok.is_none() }))
+    };
+    start.result.is_some_and(|ty| {
+        matches!(ty, Type::Id(type_id)
+            if matches!(&resolve.types[type_id].kind, TypeDefKind::Future(Some(inner))
+                if is_failure_result(*inner, true)))
+    }) && read_status.result.is_some_and(|ty| {
+        matches!(ty, Type::Id(type_id)
+            if matches!(&resolve.types[type_id].kind, TypeDefKind::Option(inner)
+                if *inner == Type::Id(status)))
+    }) && cancel.result.is_some_and(|ty| is_failure_result(ty, false))
+}
+
+fn owned_link_session(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    let def = &resolve.types[id];
+    match &def.kind {
+        TypeDefKind::Type(inner) => owned_link_session(resolve, *inner, depth + 1),
+        TypeDefKind::Handle(Handle::Own(target)) => {
+            owned_link_session(resolve, Type::Id(*target), depth + 1)
+        }
+        TypeDefKind::Resource => {
+            def.name.as_deref() == Some("session")
+                && matches!(def.owner, TypeOwner::Interface(interface)
+                    if resolve.id_of(interface).as_deref()
+                        == Some("watane:host/claude-session@0.2.0"))
+        }
+        _ => false,
+    }
+}
+
+fn linked_session_result(resolve: &Resolve, ty: Type, depth: usize) -> bool {
+    if depth > 64 {
+        return false;
+    }
+    let Type::Id(id) = ty else { return false };
+    match &resolve.types[id].kind {
+        TypeDefKind::Type(inner) => linked_session_result(resolve, *inner, depth + 1),
+        TypeDefKind::Result(result) => {
+            result
+                .ok
+                .is_some_and(|ok| owned_link_session(resolve, ok, 0))
+                && result.err.is_none_or(|err| {
+                    let mut shape = SignatureShape::default();
+                    scan_signature(resolve, err, &mut shape, &mut Vec::new());
+                    !shape.host_resource && !shape.overdeep
+                })
+        }
+        _ => false,
+    }
+}
+
+fn scan_signature(
+    resolve: &Resolve,
+    ty: Type,
+    shape: &mut SignatureShape,
+    stack: &mut Vec<TypeId>,
+) {
+    let Type::Id(id) = ty else { return };
+    if stack.len() >= 64 {
+        shape.overdeep = true;
+        return;
+    }
+    if stack.contains(&id) {
+        return;
+    }
+    stack.push(id);
+    let def = &resolve.types[id];
+    if def.name.as_deref() == Some("toolset") && host_type(resolve, id) {
+        shape.toolset = true;
+    }
+    match &def.kind {
+        TypeDefKind::Resource => {
+            if host_type(resolve, id) {
+                shape.host_resource = true;
+            } else {
+                shape.guest_resource = true;
+            }
+        }
+        TypeDefKind::Handle(Handle::Own(target) | Handle::Borrow(target)) => {
+            scan_signature(resolve, Type::Id(*target), shape, stack);
+        }
+        TypeDefKind::Future(payload) | TypeDefKind::Stream(payload) => {
+            shape.async_value = true;
+            let stream = matches!(&def.kind, TypeDefKind::Stream(_));
+            if !payload.is_some_and(|ty| byte_pipe_payload(resolve, ty, stream, 0)) {
+                shape.bad_pipe_payload = true;
+            }
+            if let Some(ty) = payload {
+                scan_signature(resolve, *ty, shape, stack);
+            }
+        }
+        TypeDefKind::Record(record) => {
+            for field in &record.fields {
+                scan_signature(resolve, field.ty, shape, stack);
+            }
+        }
+        TypeDefKind::Tuple(tuple) => {
+            for ty in &tuple.types {
+                scan_signature(resolve, *ty, shape, stack);
+            }
+        }
+        TypeDefKind::Variant(variant) => {
+            for case in &variant.cases {
+                if let Some(ty) = case.ty {
+                    scan_signature(resolve, ty, shape, stack);
+                }
+            }
+        }
+        TypeDefKind::Option(ty) | TypeDefKind::List(ty) | TypeDefKind::Type(ty) => {
+            scan_signature(resolve, *ty, shape, stack);
+        }
+        TypeDefKind::Result(result) => {
+            for ty in [result.ok, result.err].into_iter().flatten() {
+                scan_signature(resolve, ty, shape, stack);
+            }
+        }
+        TypeDefKind::Map(key, value) => {
+            scan_signature(resolve, *key, shape, stack);
+            scan_signature(resolve, *value, shape, stack);
+        }
+        TypeDefKind::FixedLengthList(ty, _) => {
+            scan_signature(resolve, *ty, shape, stack);
+        }
+        TypeDefKind::Flags(_) | TypeDefKind::Enum(_) | TypeDefKind::Unknown => {}
+    }
+    stack.pop();
+}
+
+fn validate_mod_interface(
+    resolve: &Resolve,
+    id: wit_parser::InterfaceId,
+    rule: Rule,
+    sync_only: bool,
+    nested_result: bool,
+    workflow: bool,
+    violations: &mut Vec<Violation>,
+) {
+    let interface = &resolve.interfaces[id];
+    let short = interface.name.as_deref().unwrap_or("<anonymous>");
+    for (name, function) in &interface.functions {
+        let label = format!("{short}.{name}");
+        let mut shape = SignatureShape::default();
+        for param in &function.params {
+            scan_signature(resolve, param.ty, &mut shape, &mut Vec::new());
+        }
+        if let Some(result) = function.result {
+            scan_signature(resolve, result, &mut shape, &mut Vec::new());
+        }
+        if let Some(resource) = function.kind.resource() {
+            scan_signature(resolve, Type::Id(resource), &mut shape, &mut Vec::new());
+        }
+        if shape.overdeep {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: type aliases exceed the 64-level signature scan limit"),
+            );
+            continue;
+        }
+        if nested_result
+            && function.params.iter().any(|param| {
+                let mut parameter = SignatureShape::default();
+                scan_signature(resolve, param.ty, &mut parameter, &mut Vec::new());
+                parameter.async_value
+            })
+        {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: a nested-call parameter holds no future or stream"),
+            );
+            continue;
+        }
+        if nested_result && let Some(result) = function.result {
+            let mut result_shape = SignatureShape::default();
+            scan_signature(resolve, result, &mut result_shape, &mut Vec::new());
+            if result_shape.async_value && !top_level_pipe(resolve, result, 0) {
+                violation(
+                    violations,
+                    rule,
+                    "wit/world.wit",
+                    format!("{label}: a nested-call result holds no wrapped future or stream"),
+                );
+                continue;
+            }
+        }
+        if sync_only
+            && (function.kind.is_async()
+                || shape.async_value
+                || shape.host_resource
+                || shape.guest_resource)
+        {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!(
+                    "{label}: an event, a collect or a subscription is a sync function with no future, stream or resource"
+                ),
+            );
+            continue;
+        }
+        if shape.toolset {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: a toolset never crosses a link"),
+            );
+        } else if shape.guest_resource {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: a mod-defined resource never crosses a link"),
+            );
+        } else if shape.host_resource
+            && (function.params.iter().any(|param| {
+                let mut param_shape = SignatureShape::default();
+                scan_signature(resolve, param.ty, &mut param_shape, &mut Vec::new());
+                param_shape.host_resource
+            }) || !function
+                .result
+                .is_some_and(|result| linked_session_result(resolve, result, 0)))
+        {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!(
+                    "{label}: host resource may cross a link only as a provider result<session,E>"
+                ),
+            );
+        } else if shape.bad_pipe_payload
+            && !(workflow
+                && name == "start"
+                && function
+                    .result
+                    .is_some_and(|result| workflow_start_future(resolve, result, 0)))
+        {
+            violation(
+                violations,
+                rule,
+                "wit/world.wit",
+                format!("{label}: a future carries list<u8> and a stream carries u8 or list<u8>"),
+            );
+        }
+    }
 }
 
 // This scan runs before handing any WIT to the parser. Comments may nest.
@@ -294,10 +890,14 @@ pub(crate) fn read(
             "mods" => name.name.parse::<Slug>().is_ok(),
             "wasi" => true,
             "watane" => {
-                name.name == "host"
+                (name.name == "workflow"
                     && version
                         .as_ref()
-                        .is_some_and(|v| v.major == 0 && v.minor == 1 && v.patch == 0)
+                        .is_some_and(|v| v.major == 0 && v.minor == 1 && v.patch == 0))
+                    || name.name == "host"
+                        && version.as_ref().is_some_and(|v| {
+                            v.major == 0 && (v.minor == 1 || v.minor == 2) && v.patch == 0
+                        })
             }
             _ => false,
         };
@@ -364,7 +964,7 @@ pub(crate) fn read(
         manage: false,
         http: false,
     };
-    let mut identity_sign = false;
+    let mut identity_sign = None;
     for (import, items) in [(true, &wit_world.imports), (false, &wit_world.exports)] {
         for (key, item) in items {
             if matches!(item, WorldItem::Type { .. }) {
@@ -396,23 +996,54 @@ pub(crate) fn read(
                 }
             };
             let (ns, pkg) = (interface.namespace(), interface.package());
+            if text == "watane:workflow/workflow@0.1.0" {
+                if !workflow_interface_exact(&resolve, *id) {
+                    violation(
+                        violations,
+                        if import { Rule::Import } else { Rule::Export },
+                        "wit/world.wit",
+                        "watane:workflow/workflow@0.1.0 must match the shared workflow contract",
+                    );
+                }
+                validate_mod_interface(
+                    &resolve,
+                    *id,
+                    if import { Rule::Import } else { Rule::Export },
+                    false,
+                    import,
+                    true,
+                    violations,
+                );
+                if import {
+                    world.calls.push(interface);
+                } else {
+                    world.exports.push(interface);
+                }
+                continue;
+            }
             if ns == "mods" {
+                let sync_only = import == (pkg == slug.as_str());
+                // Own imports are outlets; exports of another mod's interface are subscriptions.
+                // Both are called by the host and stay synchronous under C10.
+                validate_mod_interface(
+                    &resolve,
+                    *id,
+                    if import { Rule::Import } else { Rule::Export },
+                    sync_only,
+                    import && pkg != slug.as_str(),
+                    false,
+                    violations,
+                );
                 match (import, pkg == slug.as_str()) {
                     (true, true) => {
                         let mut collect = false;
-                        for (fname, f) in &resolve.interfaces[*id].functions {
+                        for f in resolve.interfaces[*id].functions.values() {
                             match &f.result {
                                 None => {}
                                 Some(t) if is_list(&resolve, t) => collect = true,
-                                Some(_) => violation(
-                                    violations,
-                                    Rule::Import,
-                                    "wit/world.wit",
-                                    format!(
-                                        "{}.{fname}: a function of an own interface that the world imports returns nothing (an event) or a list (a collect)",
-                                        interface.interface()
-                                    ),
-                                ),
+                                Some(t) => {
+                                    collect |= typed_outlet_result(&resolve, *t).unwrap_or(false);
+                                }
                             }
                         }
                         if collect {
@@ -432,12 +1063,12 @@ pub(crate) fn read(
                     "watane:host/stream-sink@0.1.0"
                         | "watane:host/stream-producer@0.1.0"
                         | "watane:host/timer-sink@0.1.0"
+                        | "watane:host/timer-sink@0.2.0"
                 )
             {
                 world.host_exports.push(interface);
                 continue;
             }
-            let v = interface.version();
             let accepted = import
                 && match ns {
                     "watane" => match text.as_str() {
@@ -445,7 +1076,15 @@ pub(crate) fn read(
                             world.storage = true;
                             true
                         }
+                        "watane:host/state@0.2.0" => {
+                            world.storage = true;
+                            true
+                        }
                         "watane:host/manage@0.1.0" => {
+                            world.manage = true;
+                            true
+                        }
+                        "watane:host/manage@0.2.0" => {
                             world.manage = true;
                             true
                         }
@@ -453,16 +1092,27 @@ pub(crate) fn read(
                             world.http = true;
                             true
                         }
-                        "watane:host/identity-sign@0.1.0" => {
-                            identity_sign = true;
+                        "watane:host/accounts@0.2.0" => {
+                            world.http = true;
                             true
                         }
-                        "watane:host/agent-access@0.1.0" => slug.as_str() == "agent",
+                        "watane:host/identity-sign@0.1.0" => {
+                            identity_sign = Some(text.clone());
+                            true
+                        }
+                        "watane:host/identity-sign@0.2.0" => {
+                            identity_sign = Some(text.clone());
+                            true
+                        }
+                        "watane:host/agent-access@0.1.0" | "watane:host/agent-access@0.2.0" => {
+                            slug.as_str() == "agent"
+                        }
                         "watane:host/caller@0.1.0"
                         | "watane:host/claude-code@0.1.0"
                         | "watane:host/claude-code-shell@0.1.0"
                         | "watane:host/followed-keys@0.1.0"
                         | "watane:host/followed-read@0.1.0"
+                        | "watane:host/env@0.1.0"
                         | "watane:host/picked-folder@0.1.0"
                         | "watane:host/streams@0.1.0"
                         | "watane:host/claude-types@0.1.0"
@@ -470,12 +1120,30 @@ pub(crate) fn read(
                         | "watane:host/agent-tools@0.1.0"
                         | "watane:host/timers@0.1.0"
                         | "watane:host/host-info@0.1.0" => true,
+                        "watane:host/caller@0.2.0"
+                        | "watane:host/claude-types@0.2.0"
+                        | "watane:host/claude-code@0.2.0"
+                        | "watane:host/claude-code-shell@0.2.0"
+                        | "watane:host/claude-session@0.2.0"
+                        | "watane:host/agent-tools@0.2.0"
+                        | "watane:host/followed-keys@0.2.0"
+                        | "watane:host/followed-read@0.2.0"
+                        | "watane:host/env@0.2.0"
+                        | "watane:host/picked-folder@0.2.0"
+                        | "watane:host/timers@0.2.0"
+                        | "watane:host/host-info@0.2.0" => true,
+                        "watane:host/refusal@0.2.0" => resolve.interfaces[*id].functions.is_empty(),
                         _ => false,
                     },
-                    "wasi" if v.major == 0 && v.minor == 2 => matches!(
-                        pkg,
-                        "cli" | "clocks" | "filesystem" | "io" | "random" | "sockets"
-                    ),
+                    "wasi"
+                        if interface.package() == "http"
+                            && interface.version().major == 0
+                            && interface.version().minor == 3 =>
+                    {
+                        world.http = true;
+                        true
+                    }
+                    "wasi" => base_wasi(&text),
                     _ => false,
                 };
             if !accepted {
@@ -488,12 +1156,16 @@ pub(crate) fn read(
             }
         }
     }
-    if world.manage && identity_sign {
+    if world.manage
+        && let Some(interface) = identity_sign
+    {
         violation(
             violations,
             Rule::Import,
             "wit/world.wit",
-            "remove watane:host/identity-sign@0.1.0: a world that imports manage cannot also import identity-sign",
+            format!(
+                "remove {interface}: a world that imports manage cannot also import identity-sign"
+            ),
         );
     }
     for list in [
@@ -515,7 +1187,117 @@ pub(crate) fn read(
             );
         }
     }
+    let import_functions = functions(&resolve, world_id, true);
+    let export_functions = functions(&resolve, world_id, false);
+    let async_model = import_functions
+        .keys()
+        .chain(export_functions.keys())
+        .any(|name| async_model_interface(name))
+        || export_functions
+            .values()
+            .chain(import_functions.values())
+            .any(|functions| functions.values().any(|is_async| *is_async));
+    let nested_calls = !world.calls.is_empty();
+    if async_model {
+        for name in import_functions.keys() {
+            if legacy_agent_import(name) {
+                violation(
+                    violations,
+                    Rule::Import,
+                    "wit/world.wit",
+                    format!("{name}: a 0.1.0 agent import cannot be used in the async model"),
+                );
+            }
+        }
+        for name in export_functions.keys() {
+            if legacy_sink_export(name) {
+                violation(
+                    violations,
+                    Rule::Export,
+                    "wit/world.wit",
+                    format!("{name}: a 0.1.0 sink export cannot be used in the async model"),
+                );
+            }
+        }
+    }
+    for (key, item) in &wit_world.imports {
+        let (WorldKey::Interface(_), WorldItem::Interface { id, .. }) = (key, item) else {
+            continue;
+        };
+        let Some(name) = resolve.id_of(*id) else {
+            continue;
+        };
+        if !name.starts_with(&format!("mods:{slug}/")) {
+            continue;
+        }
+        for (function, f) in &resolve.interfaces[*id].functions {
+            let valid = if async_model {
+                f.result
+                    .and_then(|ty| typed_outlet_result(&resolve, ty))
+                    .is_some()
+            } else {
+                // Defensive for a malformed mixed world: importing the
+                // refusal enum of a typed outlet already selects async.
+                f.result.as_ref().is_none_or(|ty| is_list(&resolve, ty))
+            };
+            if !valid {
+                violation(
+                    violations,
+                    Rule::Import,
+                    "wit/world.wit",
+                    format!(
+                        "{name}.{function}: {}",
+                        if async_model {
+                            "an outlet in the async model returns result<_, code> or result<list<T>, code>"
+                        } else {
+                            "a legacy outlet returns nothing or a list"
+                        }
+                    ),
+                );
+            }
+        }
+    }
+    if async_model && nested_calls {
+        for call in &world.calls {
+            if let Some(functions) = import_functions.get(&call.to_string()) {
+                // Mod::read's provider check verifies that its world exports it;
+                // the resolved interface identity is checked below.
+                for (function, is_async) in functions {
+                    if !is_async
+                        && !(call.to_string() == "watane:workflow/workflow@0.1.0"
+                            && function == "status")
+                    {
+                        violation(
+                            violations,
+                            Rule::Import,
+                            "wit/world.wit",
+                            format!(
+                                "{call}.{function}: a nested call in the async model must import an async function targeting an async provider export"
+                            ),
+                        );
+                    }
+                }
+            }
+        }
+        for (interface, functions) in &export_functions {
+            for (function, is_async) in functions {
+                if !is_async
+                    && !(interface == "watane:workflow/workflow@0.1.0" && function == "status")
+                {
+                    violation(
+                        violations,
+                        Rule::Export,
+                        "wit/world.wit",
+                        format!(
+                            "{interface}.{function}: a nested-call caller in the async model must expose only async entry functions"
+                        ),
+                    );
+                }
+            }
+        }
+    }
     let mut providers = BTreeMap::new();
+    let mut provider_export_ids = BTreeMap::new();
     for (id, package) in resolve.packages.iter() {
         if id == main || package.name.namespace != "mods" {
             continue;
@@ -534,6 +1316,13 @@ pub(crate) fn read(
         };
         if let Some(w) = package.worlds.values().next() {
             let w = &resolve.worlds[*w];
+            for item in w.exports.values() {
+                if let WorldItem::Interface { id, .. } = item
+                    && let Some(name) = resolve.id_of(*id)
+                {
+                    provider_export_ids.insert(name, *id);
+                }
+            }
             for (set, items) in [
                 (&mut provider.exports, &w.exports),
                 (&mut provider.events, &w.imports),
@@ -553,6 +1342,23 @@ pub(crate) fn read(
         }
         providers.insert(slug, provider);
     }
+    for item in wit_world.imports.values() {
+        if let WorldItem::Interface { id, .. } = item
+            && let Some(name) = resolve.id_of(*id)
+            && world.calls.iter().any(|call| call.to_string() == name)
+            && let Some(provider_id) = provider_export_ids.get(&name)
+            && id != provider_id
+        {
+            violation(
+                violations,
+                Rule::Provider,
+                "wit/world.wit",
+                format!(
+                    "provider export {name} resolves to a different interface than the caller import"
+                ),
+            );
+        }
+    }
     Ok(Some(Contract {
         slug,
         version,
@@ -563,6 +1369,10 @@ pub(crate) fn read(
             .keys()
             .map(|key| resolve.name_world_key(key))
             .collect(),
+        import_functions,
+        export_functions,
+        async_model,
+        nested_calls,
         providers,
         own_package_copy,
     }))
@@ -599,7 +1409,7 @@ const INVISIBLE: &[(u32, u32)] = &[
     (0xe0000, 0xe0fff),
 ];
 
-fn is_invisible(c: char) -> bool {
+pub(crate) fn is_invisible(c: char) -> bool {
     let c = c as u32;
     INVISIBLE.iter().any(|&(lo, hi)| (lo..=hi).contains(&c))
 }

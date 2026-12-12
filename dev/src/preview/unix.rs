@@ -12,6 +12,7 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use watane_host::{Ready, RunInfo};
@@ -52,6 +53,66 @@ fn folder(dir: &Path, env: &Env, slug: &str) -> PathBuf {
     env.cache
         .join("previews")
         .join(format!("{slug}-{}", &hash[..8]))
+}
+/// A private, immutable copy of the validated fixture bytes. Replace a partial or unsafe
+/// cache entry without following it, so an interrupted earlier serve cannot wedge this one.
+fn snapshot_path(folder: &Path, hash: &str) -> PathBuf {
+    folder.join(format!("env-snapshot-{hash}.json"))
+}
+fn env_snapshot(folder: &Path, hash: &str, bytes: &[u8]) -> Result<PathBuf, Problem> {
+    let path = snapshot_path(folder, hash);
+    let valid = fs::symlink_metadata(&path).is_ok_and(|metadata| {
+        metadata.file_type().is_file()
+            && metadata.permissions().mode() & 0o777 == 0o600
+            && fs::read(&path).is_ok_and(|existing| existing == bytes)
+    });
+    if !valid {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let (temp, mut file) = loop {
+            let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
+            let path = folder.join(format!(".env-snapshot-{}-{sequence}", std::process::id()));
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .mode(0o600)
+                .open(&path)
+            {
+                Ok(file) => break (TempSnapshot(path), file),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => (),
+                Err(error) => return Err(Problem::internal(error)),
+            }
+        };
+        file.write_all(bytes).map_err(Problem::internal)?;
+        fs::rename(&temp.0, &path)
+            .map_err(|error| Problem::internal(format!("{}: {error}", path.display())))?;
+    }
+    Ok(path)
+}
+
+struct TempSnapshot(PathBuf);
+impl Drop for TempSnapshot {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// Reliability limit: concurrent serves of one slug can remove the other's
+/// private temporary snapshot while it is being written. That serve fails;
+/// fixture bytes are not exposed.
+fn remove_old_env_snapshots(folder: &Path, keep: Option<&Path>) -> Result<(), Problem> {
+    for entry in fs::read_dir(folder).map_err(Problem::internal)? {
+        let entry = entry.map_err(Problem::internal)?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if ((name.starts_with("env-snapshot-") && name.ends_with(".json"))
+            || name.starts_with(".env-snapshot-"))
+            && keep != Some(entry.path().as_path())
+            && !entry.file_type().map_err(Problem::internal)?.is_dir()
+        {
+            fs::remove_file(entry.path()).map_err(Problem::internal)?;
+        }
+    }
+    Ok(())
 }
 fn answers_match(folder: &Path, answers: &[Option<String>; 3]) -> bool {
     fs::read(folder.join("profile-answers.json"))
@@ -136,12 +197,12 @@ fn start(
     home: &Path,
     folder: &Path,
     log: &Path,
-    preview_inputs: (Option<&Path>, Option<&Path>, Option<&Path>),
+    preview_inputs: (Option<&Path>, Option<&Path>, Option<&Path>, Option<&Path>),
     answers: &[Option<String>; 3],
     setting: Option<(&OpenAi, Option<Refusal>)>,
     cause: Option<&str>,
 ) -> Result<Ready, StartFailure> {
-    let (fake_claude, followed_keys_fixture, followed_read_fixture) = preview_inputs;
+    let (fake_claude, followed_keys_fixture, followed_read_fixture, env_fixture) = preview_inputs;
     let binary = find_watane()?;
     fs::create_dir_all(folder).map_err(Problem::internal)?;
     let stderr = fs::OpenOptions::new()
@@ -163,6 +224,9 @@ fn start(
     }
     if let Some(file) = followed_read_fixture {
         command.arg("--followed-read").arg(file);
+    }
+    if let Some(file) = env_fixture {
+        command.arg("--env-fixture").arg(file);
     }
     let openai = setting.and_then(|(openai, refusal)| refusal.is_none().then_some(openai));
     let _snapshot = match openai {
@@ -315,7 +379,15 @@ pub(crate) fn serve_with_fixture(
     answers: [Option<String>; 3],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
-    serve_with_fixtures(dir, env, rerun, script, (fixture, None), answers, warnings)
+    serve_with_fixtures(
+        dir,
+        env,
+        rerun,
+        script,
+        (fixture, None, None),
+        answers,
+        warnings,
+    )
 }
 
 pub(crate) fn serve_with_fixtures(
@@ -323,11 +395,23 @@ pub(crate) fn serve_with_fixtures(
     env: &Env,
     rerun: &str,
     script: Option<ScriptInput>,
-    fixtures: (Option<PathBuf>, Option<PathBuf>),
+    fixtures: (Option<PathBuf>, Option<PathBuf>, Option<PathBuf>),
     answers: [Option<String>; 3],
     warnings: &mut Vec<Problem>,
 ) -> Result<Value, Vec<Problem>> {
-    let (fixture, read_fixture) = fixtures;
+    let (fixture, read_fixture, env_fixture) = fixtures;
+    let env_fixture = env_fixture.map(|file| -> Result<(PathBuf, String, Vec<u8>), Problem> {
+        let problem = |reason: String| Problem::new(Code::PreviewEnvFixture, format!("{}: {reason}", file.display()))
+            .fix(format!("Create or correct the environment fixture as a JSON object of valid names to string values without duplicates, then run: {rerun}"));
+        let path = file.canonicalize().map_err(|e| problem(e.to_string()))?;
+        let bytes = fs::read(&path).map_err(|e| problem(e.to_string()))?;
+        let mut decoder = serde_json::Deserializer::from_slice(&bytes);
+        let _: watane_host::EnvFixture = serde::Deserialize::deserialize(&mut decoder).map_err(|e| problem(e.to_string()))?;
+        decoder.end().map_err(|e| problem(e.to_string()))?;
+        Ok((path, blake3::hash(&bytes).to_hex().to_string(), bytes))
+    }).transpose().map_err(|e| vec![e])?;
+    let env_fixture_bytes = env_fixture.as_ref().map(|(_, _, bytes)| bytes.clone());
+    let env_fixture = env_fixture.map(|(path, hash, _)| (path, hash));
     let read_fixture = read_fixture
         .map(|file| -> Result<(PathBuf, String), Problem> {
             let problem = |reason: String| {
@@ -425,6 +509,16 @@ pub(crate) fn serve_with_fixtures(
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => fixture.is_none(),
                     Err(_) => false,
                 }
+                && match fs::read(folder.join("env-fixture.json")) {
+                    Ok(bytes) => {
+                        serde_json::from_slice::<Option<(PathBuf, String)>>(&bytes).ok()
+                            == Some(env_fixture.clone())
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        env_fixture.is_none()
+                    }
+                    Err(_) => false,
+                }
                 && {
                     if let Some(reason) = openai
                         .as_ref()
@@ -451,6 +545,7 @@ pub(crate) fn serve_with_fixtures(
                 "profile-answers.json",
                 "followed-keys-fixture.json",
                 "followed-read-fixture.json",
+                "env-fixture.json",
             ] {
                 match fs::remove_file(folder.join(name)) {
                     Ok(()) => (),
@@ -461,6 +556,14 @@ pub(crate) fn serve_with_fixtures(
             if running.is_some() {
                 stop_home(&home)?;
             }
+            // Pass the exact validated bytes to the host, even if the maker edits the source file now.
+            let env_snapshot =
+                if let (Some((_, hash)), Some(bytes)) = (&env_fixture, &env_fixture_bytes) {
+                    fs::create_dir_all(&folder).map_err(Problem::internal)?;
+                    Some(env_snapshot(&folder, hash, bytes)?)
+                } else {
+                    None
+                };
             let ready = match start(
                 &home,
                 &folder,
@@ -469,6 +572,7 @@ pub(crate) fn serve_with_fixtures(
                     fake_claude.as_deref(),
                     fixture.as_ref().map(|(path, _)| path.as_path()),
                     read_fixture.as_ref().map(|(path, _)| path.as_path()),
+                    env_snapshot.as_deref(),
                 ),
                 &answers,
                 openai.as_ref().map(|setting| (setting, None)),
@@ -495,6 +599,7 @@ pub(crate) fn serve_with_fixtures(
                             fake_claude.as_deref(),
                             fixture.as_ref().map(|(path, _)| path.as_path()),
                             read_fixture.as_ref().map(|(path, _)| path.as_path()),
+                            env_snapshot.as_deref(),
                         ),
                         &answers,
                         Some((setting, Some(reason))),
@@ -516,6 +621,11 @@ pub(crate) fn serve_with_fixtures(
             fs::write(
                 folder.join("followed-read-fixture.json"),
                 serde_json::to_vec(&read_fixture).map_err(Problem::internal)?,
+            )
+            .map_err(Problem::internal)?;
+            fs::write(
+                folder.join("env-fixture.json"),
+                serde_json::to_vec(&env_fixture).map_err(Problem::internal)?,
             )
             .map_err(Problem::internal)?;
             ready
@@ -542,7 +652,7 @@ pub(crate) fn serve_with_fixtures(
                     format!("the preview judge is at {origin}, but no served mod has an HTTP grant for {host}"),
                 )
                 .fix(format!(
-                    "In the mod that calls the judge, add {host} to [http].hosts in mod.toml and import watane:host/https-stream in wit/world.wit, then run: {rerun}"
+                    "In the mod that calls the judge, add {host} to [http].hosts in mod.toml and import watane:host/accounts@0.2.0 (or watane:host/https-stream@0.1.0 for a 0.1.0 mod) in wit/world.wit, then run: {rerun}"
                 )),
             );
         }
@@ -554,12 +664,19 @@ pub(crate) fn serve_with_fixtures(
             })
             .collect();
         save_ready(&folder, &ready)?;
+        remove_old_env_snapshots(
+            &folder,
+            env_fixture
+                .as_ref()
+                .map(|(_, hash)| snapshot_path(&folder, hash))
+                .as_deref(),
+        )?;
         let pages = installed
             .into_iter()
             .map(|m| json!({"slug":m.slug,"local":m.local,"url":m.page}))
             .collect::<Vec<_>>();
         // Construct loopback URLs from the host's port, never follow URLs supplied by files.
-        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log,"followed_keys_fixture":fixture.as_ref().map(|(path, _)| path),"followed_read_fixture":read_fixture.as_ref().map(|(path, _)| path)});
+        let mut result = json!({"home":home,"api":api_url(&ready),"reused":reuse,"pages":pages,"mcp":mcp(&ready),"log":log,"followed_keys_fixture":fixture.as_ref().map(|(path, _)| path),"followed_read_fixture":read_fixture.as_ref().map(|(path, _)| path),"env_fixture":env_fixture.as_ref().map(|(path, _)| path)});
         if let Some(origin) = ready.judge_origin {
             result["judge_origin"] = json!(origin);
         }
@@ -704,6 +821,77 @@ pub fn stop(dir: &Path, env: &Env) -> Result<Value, Vec<Problem>> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn damaged_env_snapshot_is_repaired_privately_and_old_copies_are_removed() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path();
+        let bytes = br#"{"WATANE_VAULT_A":"fixture"}"#;
+        let hash = blake3::hash(bytes).to_hex();
+        let path = super::snapshot_path(folder, hash.as_str());
+
+        std::fs::write(&path, &bytes[..5]).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let saved = super::env_snapshot(folder, hash.as_str(), bytes).unwrap();
+        assert_eq!(saved, path);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let kept_inode = std::fs::metadata(&path).unwrap().ino();
+        super::env_snapshot(folder, hash.as_str(), bytes).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().ino(), kept_inode);
+
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        super::env_snapshot(folder, hash.as_str(), bytes).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+
+        let outside = folder.join("outside");
+        std::fs::write(&outside, b"maker bytes").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        symlink(&outside, &path).unwrap();
+        super::env_snapshot(folder, hash.as_str(), bytes).unwrap();
+        assert_eq!(std::fs::read(&outside).unwrap(), b"maker bytes");
+        assert!(
+            std::fs::symlink_metadata(&path)
+                .unwrap()
+                .file_type()
+                .is_file()
+        );
+
+        let old = folder.join("env-snapshot-old.json");
+        std::fs::write(&old, b"old secret").unwrap();
+        let stray = folder.join(".env-snapshot-1-42");
+        std::fs::write(&stray, b"partial secret").unwrap();
+        super::remove_old_env_snapshots(folder, Some(&path)).unwrap();
+        assert!(!old.exists());
+        assert!(!stray.exists());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn snapshot_destination_directory_names_path_and_cleans_temp() {
+        let temp = tempfile::tempdir().unwrap();
+        let folder = temp.path();
+        let hash = "directory";
+        let path = super::snapshot_path(folder, hash);
+        std::fs::create_dir(&path).unwrap();
+        let error = super::env_snapshot(folder, hash, b"fixture").unwrap_err();
+        assert!(error.message.contains(path.to_str().unwrap()), "{error:?}");
+        assert!(std::fs::read_dir(folder).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".env-snapshot-")
+        }));
+    }
+
+    #[test]
     fn followed_read_fixture_refuses_invalid_input_before_serve() {
         let temp = tempfile::tempdir().unwrap();
         let env = super::Env {
@@ -727,7 +915,7 @@ mod tests {
                 &env,
                 "rerun",
                 None,
-                (None, Some(file.clone())),
+                (None, Some(file.clone()), None),
                 [None, None, None],
                 &mut Vec::new(),
             )
@@ -739,6 +927,51 @@ mod tests {
                 assert!(error[0].message.contains("duplicate key"));
             }
         }
+    }
+    #[test]
+    fn env_fixture_refuses_invalid_input_before_serve() {
+        let temp = tempfile::tempdir().unwrap();
+        let env = super::Env {
+            cache: temp.path().join("cache"),
+            unit_seconds: 30,
+        };
+        let file = temp.path().join("env.json");
+        for body in [
+            None,
+            Some("[]"),
+            Some(r#"{"lower":"x"}"#),
+            Some(r#"{"WATANE_VAULT_A":"a","WATANE_VAULT_A":"b"}"#),
+        ] {
+            let _ = std::fs::remove_file(&file);
+            if let Some(body) = body {
+                std::fs::write(&file, body).unwrap();
+            }
+            let error = super::serve_with_fixtures(
+                temp.path(),
+                &env,
+                "rerun",
+                None,
+                (None, None, Some(file.clone())),
+                [None, None, None],
+                &mut Vec::new(),
+            )
+            .unwrap_err();
+            assert_eq!(error[0].code.as_str(), "preview.env_fixture");
+            assert_eq!(error[0].code.class(), crate::outcome::Class::Usage);
+            assert!(error[0].fix.as_deref().unwrap().contains("rerun"));
+        }
+        std::fs::write(&file, r#"{"WATANE_VAULT_A":"a","WATANE_VAULT_B":"b"}"#).unwrap();
+        let error = super::serve_with_fixtures(
+            temp.path(),
+            &env,
+            "rerun",
+            None,
+            (None, None, Some(file.clone())),
+            [None, None, None],
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert_ne!(error[0].code.as_str(), "preview.env_fixture", "{error:?}");
     }
     #[test]
     fn stoppable_pid_has_a_literal_boundary() {
@@ -935,7 +1168,7 @@ mod tests {
             error["message"]
                 .as_str()
                 .unwrap()
-                .contains("watane:host/https-stream")
+                .contains("import an HTTP interface and list http.hosts together")
         );
         let rerun = format!(" --script '{}'", script.display());
         assert!(error["fix"].as_str().unwrap().ends_with(&rerun));
@@ -1026,7 +1259,8 @@ mod tests {
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().canonicalize().unwrap();
         for slug in ["a", "b", "c"] {
-            crate::template::new_mod(&root.join(slug), slug).unwrap();
+            let dir = root.join(slug);
+            crate::template::new_mod(&dir, slug).unwrap();
         }
         for (consumer, provider) in [("b", "a"), ("c", "b")] {
             let dir = root.join(consumer);

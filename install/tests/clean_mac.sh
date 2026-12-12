@@ -194,7 +194,7 @@ installed() {
     $0 == "checked: sha256 matches SHA256SUMS of release v" v { if (n == 2) n=3 }
     $0 == "watane " v " is installed." { if (n == 3) n=4 }
     END { exit n != 4 }' "$work/install.log"
-  for p in watane watane-dev watane-node; do
+  for p in watane watane-dev watane-node watane-fetch; do
     check test -x "$H/.local/bin/$p"
     version=$("$H/.local/bin/$p" --version) || fail "$p --version"
     check test "$version" = "$p $v"
@@ -208,7 +208,7 @@ installed() {
   exe=$(plutil -extract CFBundleExecutable raw -o - "$plist") || fail "plutil CFBundleExecutable $plist"
   app_exe=$H/Applications/watane.app/Contents/MacOS/$exe
   check test -x "$app_exe"
-  for p in "$H/.local/bin/watane" "$H/.local/bin/watane-dev" "$H/.local/bin/watane-node" "$app_exe"; do
+  for p in "$H/.local/bin/watane" "$H/.local/bin/watane-dev" "$H/.local/bin/watane-node" "$H/.local/bin/watane-fetch" "$app_exe"; do
     if xcode-select -p >/dev/null 2>&1; then
       check otool -L "$p" >"$work/otool"
       check awk 'NR == 1 {next} NF { if ($1 !~ /^\/usr\/lib\// && $1 !~ /^\/System\//) exit 1 }' "$work/otool"
@@ -258,7 +258,7 @@ reset_home() {
   clean
 }
 uninstalled() {
-  for p in "$H/.local/bin/watane" "$H/.local/bin/watane-dev" "$H/.local/bin/watane-node" "$H/.local/share/watane" "$H/.local/share/watane-dev" "$H/Applications/watane.app"; do
+  for p in "$H/.local/bin/watane" "$H/.local/bin/watane-dev" "$H/.local/bin/watane-node" "$H/.local/bin/watane-fetch" "$H/.local/share/watane" "$H/.local/share/watane-dev" "$H/Applications/watane.app"; do
     check test ! -e "$p"
   done
 }

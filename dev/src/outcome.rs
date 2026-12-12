@@ -13,7 +13,15 @@ pub enum Code {
     PublishForkUnavailable,
     UsageNoSource,
     ModReleaseProviderMissing,
+    DepsLockInvalid,
+    EnvDepsPlatform,
+    EnvDepsCacheLocked,
+    DepsUnavailable,
+    DepsVerificationRefused,
     PublishProviderUnlisted,
+    ReleaseTarget,
+    ReleaseDenied,
+    ReleaseIncomplete,
     UsageArgs,
     UsageNotAMod,
     UsageSlug,
@@ -54,6 +62,7 @@ pub enum Code {
     PreviewScriptedOpenaiMissing,
     PreviewFollowedKeysFixture,
     PreviewFollowedReadFixture,
+    PreviewEnvFixture,
     PreviewJudgeGrantMissing,
     EnvGitMissing,
     EnvGhMissing,
@@ -73,7 +82,15 @@ impl Code {
             Self::NewPrebuiltRenamed => "new.prebuilt_renamed",
             Self::UsageNoSource => "usage.no_source",
             Self::ModReleaseProviderMissing => "mod.release_provider_missing",
+            Self::DepsLockInvalid => "deps.lock_invalid",
+            Self::EnvDepsPlatform => "env.deps_platform",
+            Self::EnvDepsCacheLocked => "env.deps_cache_locked",
+            Self::DepsUnavailable => "deps.unavailable",
+            Self::DepsVerificationRefused => "deps.verification_refused",
             Self::PublishProviderUnlisted => "publish.provider_unlisted",
+            Self::ReleaseTarget => "release.target",
+            Self::ReleaseDenied => "release.denied",
+            Self::ReleaseIncomplete => "release.incomplete",
             Self::UsageArgs => "usage.args",
             Self::UsageNotAMod => "usage.not_a_mod",
             Self::UsageSlug => "usage.slug",
@@ -114,6 +131,7 @@ impl Code {
             Self::PreviewScriptedOpenaiMissing => "preview.scripted_openai_missing",
             Self::PreviewFollowedKeysFixture => "preview.followed_keys_fixture",
             Self::PreviewFollowedReadFixture => "preview.followed_read_fixture",
+            Self::PreviewEnvFixture => "preview.env_fixture",
             Self::PreviewJudgeGrantMissing => "preview.judge_grant_missing",
             Self::EnvGitMissing => "env.git_missing",
             Self::EnvGhMissing => "env.gh_missing",
@@ -144,14 +162,20 @@ impl Code {
             | Self::UsageExists
             | Self::UsageProvider
             | Self::PreviewFollowedKeysFixture
-            | Self::PreviewFollowedReadFixture => Class::Usage,
+            | Self::PreviewFollowedReadFixture
+            | Self::PreviewEnvFixture => Class::Usage,
             Self::EnvWataneMissing
             | Self::EnvHostNotRunning
             | Self::EnvPreviewStart
             | Self::EnvToolchain
             | Self::EnvNoWasmTarget
-            | Self::EnvAllowlist => Class::Env,
+            | Self::EnvAllowlist
+            | Self::EnvDepsPlatform
+            | Self::EnvDepsCacheLocked
+            | Self::DepsUnavailable => Class::Env,
             Self::ModReleaseProviderMissing
+            | Self::ReleaseTarget
+            | Self::DepsLockInvalid
             | Self::PublishVersionExists
             | Self::PublishProviderVersion
             | Self::ModInvalid
@@ -171,9 +195,13 @@ impl Code {
             | Self::BuildCompile
             | Self::BuildReadsOutside
             | Self::BuildImports => Class::Mod,
-            Self::HostDeclined | Self::HostRefused | Self::HostFailed | Self::HostNoAnswer => {
-                Class::Refused
-            }
+            Self::DepsVerificationRefused
+            | Self::ReleaseDenied
+            | Self::ReleaseIncomplete
+            | Self::HostDeclined
+            | Self::HostRefused
+            | Self::HostFailed
+            | Self::HostNoAnswer => Class::Refused,
             Self::EnvGitMissing | Self::EnvGhMissing | Self::EnvGhAuth | Self::EnvGitIdentity => {
                 Class::Env
             }
@@ -476,6 +504,7 @@ mod tests {
             | Code::PreviewScriptedOpenaiMissing
             | Code::PreviewFollowedKeysFixture
             | Code::PreviewFollowedReadFixture
+            | Code::PreviewEnvFixture
             | Code::PreviewJudgeGrantMissing
             | Code::EnvGitMissing
             | Code::EnvGhMissing
@@ -483,7 +512,13 @@ mod tests {
             | Code::EnvGitIdentity
             | Code::PublishOriginDiffers
             | Code::PublishRepositoryExists
-            | Code::PublishPushFailed => None,
+            | Code::PublishPushFailed
+            | Code::DepsLockInvalid
+            | Code::EnvDepsPlatform
+            | Code::EnvDepsCacheLocked
+            | Code::DepsUnavailable
+            | Code::DepsVerificationRefused => None,
+            Code::ReleaseTarget | Code::ReleaseDenied | Code::ReleaseIncomplete => None,
         }
     }
     /// Every code, listed once: the match the macro makes from the same list has no wildcard,
@@ -505,7 +540,15 @@ mod tests {
         PublishForkUnavailable,
         UsageNoSource,
         ModReleaseProviderMissing,
+        DepsLockInvalid,
+        EnvDepsPlatform,
+        EnvDepsCacheLocked,
+        DepsUnavailable,
+        DepsVerificationRefused,
         PublishProviderUnlisted,
+        ReleaseTarget,
+        ReleaseDenied,
+        ReleaseIncomplete,
         UsageArgs,
         UsageNotAMod,
         UsageSlug,
@@ -546,6 +589,7 @@ mod tests {
         PreviewScriptedOpenaiMissing,
         PreviewFollowedKeysFixture,
         PreviewFollowedReadFixture,
+        PreviewEnvFixture,
         PreviewJudgeGrantMissing,
         EnvGitMissing,
         EnvGhMissing,

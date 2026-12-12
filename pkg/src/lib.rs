@@ -2,7 +2,9 @@
 //! Re-exports only; no logic.
 
 mod add;
-pub use add::{add_provider, provider_copy_version};
+pub use add::{add_provider, provider_copy_version, wit_package_name};
+mod inputs;
+pub use inputs::materialize_inputs;
 mod component;
 mod deps;
 mod folder;
@@ -17,7 +19,8 @@ mod world;
 
 pub use deps::Deps;
 pub use folder::{Mod, ModError, Rule, Violation};
-pub use grant::{Grant, Provider, Requirement};
+pub use grant::{Grant, Provider, Requirement, same_consent};
+pub mod env;
 pub use names::{
     HttpHost, InterfaceName, NameError, PackageId, PublisherKey, ReleaseRef, Slug, Version,
     compatible,

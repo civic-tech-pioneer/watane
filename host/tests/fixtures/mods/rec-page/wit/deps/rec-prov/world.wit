@@ -1,0 +1,7 @@
+package mods:rec-prov@0.1.0;
+interface api {
+  record info { name: string, size: u32 }
+  describe: async func(n: u32) -> info;
+  take: async func(data: list<u8>) -> u32;
+}
+world rec-prov { import watane:host/caller@0.2.0; export api; }

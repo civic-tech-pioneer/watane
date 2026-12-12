@@ -6,14 +6,17 @@ mod support;
 
 mod add_provider;
 mod agent_layer_world;
+mod async_world;
 mod component;
 mod deps_json;
+mod env;
 mod folder;
 mod followed_keys_grant;
 mod followed_read_grant;
 mod grant_claude_code;
 mod grant_manage;
 mod grants;
+mod inputs;
 mod lock;
 mod mod_toml_judge;
 mod mod_toml_main;

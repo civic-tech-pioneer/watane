@@ -207,7 +207,7 @@ fn ac4_only_a_5xx_is_retried() {
         Err(DistError::Http { status: 403, .. })
     ));
     assert_eq!(host.total(), 1);
-    let host = Host::serve(&alice.site_dir(), Behaviour::Stall(Duration::from_secs(2)));
+    let host = Host::serve(&alice.site_dir(), Behaviour::Stall(Duration::from_secs(1)));
     let link = Link::new(key, &host.url, None).unwrap();
     let q = tempfile::tempdir().unwrap();
     let quick = opened(q.path(), Duration::from_millis(300));

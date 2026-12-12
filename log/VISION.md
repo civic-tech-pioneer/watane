@@ -26,10 +26,12 @@ statements. It gives every reader the one strict rule to verify them.
 - **Never a general signing oracle.** The only ways to sign are to append a
   statement to the own channel or, under the human's 2026-12-04 choice A,
   make one app-confirmed P17 signature in the fixed mod-sign domain. The key
-  stays in `log`; there is no arbitrary raw-message signer for mods. The secret key never leaves `log`, except
-  encrypted in a backup.
-- **Never the place that asks.** `log` does not ask for confirmation. Its
-  caller (`dist`) asks the app before each append (F-AGENT-4, W13).
+  stays in `log` during signing, and normal backup exports are encrypted.
+  The participant can provision their own seed in one authorized workflow
+  secret for the fixed release entry operation in S425 (F-PUB-10).
+- **Never the place that asks.** `log` does not ask for confirmation. `dist`
+  asks the app before each app append. The enrolled release-only writer
+  uses the participant's provisioned authority (F-AGENT-4, W13).
 - **Never a trust policy.** `log` says "valid", "gap" or "compromised".
   Whom to trust is the participant's choice (W11).
 - **Never more than one identity per directory**, and no key server or

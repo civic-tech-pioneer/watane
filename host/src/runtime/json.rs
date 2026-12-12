@@ -29,6 +29,61 @@ pub(super) fn callable(ty: &Type) -> bool {
         _ => true,
     }
 }
+/// A page may receive a future or stream whose payload is still plain JSON.
+/// Guest resources and nested async handles stay outside the page protocol.
+pub(super) fn page_result(ty: &Type) -> bool {
+    match ty {
+        Type::Future(future) => future.ty().is_some_and(|ty| callable(&ty)),
+        Type::Stream(stream) => stream.ty().is_some_and(|ty| callable(&ty)),
+        Type::Option(inner) => !matches!(inner.ty(), Type::Option(_)) && page_result(&inner.ty()),
+        Type::List(inner) => page_result(&inner.ty()),
+        Type::Tuple(tuple) => tuple.types().all(|ty| page_result(&ty)),
+        Type::Record(record) => record.fields().all(|field| page_result(&field.ty)),
+        Type::Variant(variant) => variant
+            .cases()
+            .all(|case| case.ty.is_none_or(|ty| page_result(&ty))),
+        Type::Result(result) => {
+            result.ok().is_none_or(|ty| page_result(&ty))
+                && result.err().is_none_or(|ty| page_result(&ty))
+        }
+        _ => callable(ty),
+    }
+}
+pub(super) fn has_async_result(ty: &Type) -> bool {
+    match ty {
+        Type::Future(_) | Type::Stream(_) => true,
+        Type::Option(inner) => has_async_result(&inner.ty()),
+        Type::List(inner) => has_async_result(&inner.ty()),
+        Type::Tuple(tuple) => tuple.types().any(|ty| has_async_result(&ty)),
+        Type::Record(record) => record.fields().any(|field| has_async_result(&field.ty)),
+        Type::Variant(variant) => variant
+            .cases()
+            .any(|case| case.ty.is_some_and(|ty| has_async_result(&ty))),
+        Type::Result(result) => {
+            result.ok().is_some_and(|ty| has_async_result(&ty))
+                || result.err().is_some_and(|ty| has_async_result(&ty))
+        }
+        _ => false,
+    }
+}
+pub(super) fn has_stream_result(ty: &Type) -> bool {
+    match ty {
+        Type::Stream(_) => true,
+        Type::Future(future) => future.ty().is_some_and(|ty| has_stream_result(&ty)),
+        Type::Option(inner) => has_stream_result(&inner.ty()),
+        Type::List(inner) => has_stream_result(&inner.ty()),
+        Type::Tuple(tuple) => tuple.types().any(|ty| has_stream_result(&ty)),
+        Type::Record(record) => record.fields().any(|field| has_stream_result(&field.ty)),
+        Type::Variant(variant) => variant
+            .cases()
+            .any(|case| case.ty.is_some_and(|ty| has_stream_result(&ty))),
+        Type::Result(result) => {
+            result.ok().is_some_and(|ty| has_stream_result(&ty))
+                || result.err().is_some_and(|ty| has_stream_result(&ty))
+        }
+        _ => false,
+    }
+}
 pub(super) fn arguments(func: &ComponentFunc, args: Value) -> Result<Vec<Val>, CallError> {
     let params: Vec<_> = func.params().collect();
     match args {
@@ -344,6 +399,18 @@ pub(super) fn type_text(ty: &Type) -> String {
         Type::Char => "char".into(),
         Type::String => "string".into(),
         Type::List(t) => format!("list<{}>", type_text(&t.ty())),
+        Type::Future(t) => format!(
+            "future<{}>",
+            t.ty().map(|ty| type_text(&ty)).unwrap_or("_".into())
+        ),
+        Type::Stream(t) => format!(
+            "stream<{}>",
+            t.ty().map(|ty| type_text(&ty)).unwrap_or("_".into())
+        ),
+        Type::Own(_) | Type::Borrow(_) => "resource".into(),
+        Type::ErrorContext => "error-context".into(),
+        Type::Map(_) => "map".into(),
+        Type::FixedLengthList(_) => "fixed-length-list".into(),
         Type::Option(t) => format!("option<{}>", type_text(&t.ty())),
         Type::Tuple(t) => format!(
             "tuple<{}>",
@@ -376,7 +443,6 @@ pub(super) fn type_text(ty: &Type) -> String {
             t.ok().map(|t| type_text(&t)).unwrap_or("_".into()),
             t.err().map(|t| type_text(&t)).unwrap_or("_".into())
         ),
-        _ => unreachable!("only callable types have text"),
     }
 }
 pub(super) fn object_schema<'a>(fields: impl Iterator<Item = (&'a str, Type)>) -> Value {
@@ -610,9 +676,8 @@ mod tests {
         }
     }
     #[test]
-    fn ac8_resource_and_async_values_are_not_callable() {
-        use wasmtime::component::types::ComponentItem;
-        use wasmtime::component::{Component, ResourceType};
+    fn ac8_resource_values_are_not_callable() {
+        use wasmtime::component::ResourceType;
         for ty in [
             Type::Own(ResourceType::host::<u32>()),
             Type::Borrow(ResourceType::host::<u32>()),
@@ -623,38 +688,6 @@ mod tests {
                 decode(&ty, &json!(null), "$.x").unwrap_err().code,
                 CallCode::NoFunction
             );
-        }
-        let engine = crate::runtime::engine().unwrap();
-        let component = Component::new(
-            &engine,
-            r#"(component
-          (type $api (instance
-            (type $future (future u32))
-            (type $stream (stream u32))
-            (export "future" (type (eq $future)))
-            (export "stream" (type (eq $stream)))
-            (export "use-future" (func (param "x" $future) (result $future)))
-            (export "use-stream" (func (param "x" $stream) (result $stream)))
-          ))
-          (import "api" (instance $api (type $api)))
-        )"#,
-        )
-        .unwrap();
-        let ty = component.component_type();
-        let ComponentItem::ComponentInstance(api) = ty.get_import(&engine, "api").unwrap().ty
-        else {
-            panic!("api");
-        };
-        for (_, item) in api.exports(&engine) {
-            if let ComponentItem::ComponentFunc(func) = item.ty {
-                for ty in func.params().map(|(_, ty)| ty).chain(func.results()) {
-                    assert!(!callable(&ty));
-                    assert_eq!(
-                        decode(&ty, &json!(null), "$.x").unwrap_err().code,
-                        CallCode::NoFunction
-                    );
-                }
-            }
         }
     }
 }

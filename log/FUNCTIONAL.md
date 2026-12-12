@@ -28,7 +28,7 @@ What `log` does, free of implementation. `TECHNICAL.md` says how. Ids in
 ### Identity
 
 - **LOG-F-1** When the caller opens a directory that holds no identity, `log` shall create a new identity on the device, with no network. Traces: F-APP-2, J3.
-- **LOG-F-2** `log` shall keep the secret key in a file that only the user can read, and it shall never give the secret key out, except encrypted in a backup. Traces: F-APP-2, F-APP-6.
+- **LOG-F-2** In an app home `log` keeps the seed in a file only the user can read. The log API exports the seed only in an encrypted backup. The participant can provision their own seed for the isolated release operation in LOG-F-28. That operation handles the supplied seed in memory and never exports it. Traces: F-APP-2, F-APP-6, F-PUB-10.
 - **LOG-F-3** If the key file or its directory is open to other users, or the key file is not a plain file of the right length, then `log` shall refuse to open, change nothing, and name the path and the cause. Traces: F-QUAL-3.
 - **LOG-F-4** `log` shall give each public key exactly one text form and one short form for display, and shall refuse every other text as a key. Traces: F-INST-1, F-APP-5, F-PUB-6.
 
@@ -42,7 +42,8 @@ What `log` does, free of implementation. `TECHNICAL.md` says how. Ids in
 ### Entries
 
 - **LOG-F-9** When the caller appends a kind and a body, `log` shall sign an entry with the identity, at the next position of the own channel, linked to the head, and store it. Traces: F-PUB-1, F-PUB-2, J3.
-- **LOG-F-10** `log` shall offer no way to sign other than an append to the own channel. Traces: F-AGENT-4.
+- **LOG-F-10** The signing operations are appending an own-channel statement, the reserved release operation in LOG-F-28, and the fixed-domain app-confirmed signing operations for mod messages and saved configurations. Traces: F-AGENT-4, F-PUB-10, F-CONF-1.
+- **LOG-F-28** The isolated release operation signs only the exact reserved `release` entry at the next position of the verified own channel, using the enrolled identity. It refuses a mismatched identity or predecessor and gives the same canonical signed bytes on retry of the same reservation. Traces: F-PUB-2, F-PUB-7, F-PUB-10.
 - **LOG-F-11** `log` shall encode each entry in exactly one way, so that each entry has one byte form and one id. Traces: F-PUB-2, F-PUB-3.
 - **LOG-F-12** When the caller gives the bytes of an entry, `log` shall accept them only if the encoding, the limits and the signature pass one strict rule. Else it shall refuse them and name the first failed check. Traces: F-INST-6, F-PUB-6, F-QUAL-3, J3.
 - **LOG-F-13** `log` shall treat the body as opaque bytes and the kind as a short name. It shall not read their meaning. Traces: F-PUB-2.
@@ -132,3 +133,7 @@ directory.
 
 - **S34** (LOG-F-27) Given the RFC 8032 seed, signing the 4.4 configuration vector gives its stated bytes; flipping one bit of body or signature refuses verification, and a foreign expected identity is named.
 - **S35** (LOG-F-27) Given an empty or over-1-MiB body or a keyless home, signing refuses. After a successful configuration signature, `drop_identity` and replacing that identity refuse `IdentityInUse` after reopen.
+
+### Reserved release (S425)
+
+- **S36** (LOG-F-28) Given a disposable seed, its expected public key and a verified predecessor, signing the same reserved `release` twice gives the same canonical bytes. The independent entry oracle verifies author, kind, sequence, predecessor, timestamp and body. A substituted key, sequence or predecessor is refused without signed bytes or a file change.

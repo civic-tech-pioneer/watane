@@ -12,7 +12,9 @@ pub mod doctor;
 pub mod env;
 pub mod json_eq;
 pub mod outcome;
+pub(crate) mod pins;
 pub mod preview;
+pub mod release;
 #[cfg(feature = "fake-claude")]
 pub mod scripted;
 pub mod scripted_format;

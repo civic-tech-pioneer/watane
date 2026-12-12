@@ -90,6 +90,13 @@ fn parsed(input: &[u8]) -> Value {
 }
 
 impl Session {
+    fn now(&self, hub: &Hub) -> Instant {
+        if self.bridge.is_some() {
+            Instant::now()
+        } else {
+            hub.now()
+        }
+    }
     fn asks(&self) -> std::sync::MutexGuard<'_, Asks> {
         self.asks
             .lock()
@@ -108,7 +115,11 @@ impl Session {
     fn flush(&self, hub: &Hub, asks: &mut Asks) -> Result<(), StreamError> {
         while let Some((id, body)) = asks.pending.front() {
             let kept = asks.kept.get(id).copied().unwrap_or(0);
-            hub.host_close_keeping(&self.id, body, kept)?;
+            if let Some(bridge) = &self.bridge {
+                bridge.push_close(body)?;
+            } else {
+                hub.host_close_keeping(&self.id, body, kept)?;
+            }
             asks.kept.remove(id);
             asks.pending.pop_front();
         }
@@ -130,6 +141,11 @@ impl Session {
     /// Pushes one item of the run's stream, behind the closes that wait. Never waits: `Full`
     /// is for the caller to retry.
     pub(crate) fn push(&self, hub: &Hub, body: &[u8]) -> Result<(), StreamError> {
+        if let Some(bridge) = &self.bridge {
+            let mut asks = self.asks();
+            self.flush(hub, &mut asks)?;
+            return bridge.push(body);
+        }
         // The chains gate comes before the asks lock, as at an apply (19.2, Commit).
         hub.with_pending(&self.id, |pending| {
             let mut asks = self.asks();
@@ -148,6 +164,9 @@ impl Session {
         fields: &Fields,
         ttl: Duration,
     ) -> Result<(), StreamError> {
+        if self.bridge.is_some() {
+            return self.open_request_in(hub, request_id, hook, fields, ttl, (0, 0));
+        }
         // The chains gate comes before the asks lock, as at an apply (19.2, Commit).
         hub.with_pending(&self.id, |pending| {
             self.open_request_in(hub, request_id, hook, fields, ttl, pending)
@@ -177,7 +196,7 @@ impl Session {
         );
         // The deadline is taken first and less the ms part `expires-at` drops, so an answer at
         // `expires-at` never finds the ask open (19.3, step 5).
-        let start = hub.now();
+        let start = self.now(hub);
         let (ms, dropped) = now_ms();
         let expires_at = ms.saturating_add(u64::try_from(ttl.as_millis()).unwrap_or(0));
         // What the host keeps of the ask counts in the budgets while it is open.
@@ -185,12 +204,12 @@ impl Session {
             .unwrap_or_default()
             .into_boxed_slice();
         let kept = request_id.len() + fields.tool.len() + input.len();
-        hub.host_open_keeping_in(
-            &self.id,
-            &control::request_item(hook, &id, fields, path.as_deref(), expires_at),
-            kept,
-            pending,
-        )?;
+        let body = control::request_item(hook, &id, fields, path.as_deref(), expires_at);
+        if let Some(bridge) = &self.bridge {
+            bridge.push(&body)?;
+        } else {
+            hub.host_open_keeping_in(&self.id, &body, kept, pending)?;
+        }
         asks.kept.insert(id.clone(), kept);
         asks.next += 1;
         asks.open.push(Open {
@@ -207,7 +226,7 @@ impl Session {
     /// The checks of an `answer`, made at the call against the asks open then (19.3, step 5).
     pub(crate) fn check_answer(&self, hub: &Hub, ask: &str, d: &Decision) -> Result<(), Refused> {
         let asks = self.asks();
-        let now = hub.now();
+        let now = self.now(hub);
         // An ask whose `expires-at` has come is closed, whether or not the sweep has run.
         let Some(open) = asks.open.iter().find(|o| o.id == ask && o.deadline > now) else {
             return Err(Refused::UnknownAsk);
@@ -323,7 +342,7 @@ impl Session {
     /// Closes what is due at the hub's now: an ask is denied, a check closes with nothing
     /// written.
     fn expire(&self, hub: &Hub, asks: &mut Asks) {
-        let now = hub.now();
+        let now = self.now(hub);
         let due: Vec<usize> = (0..asks.open.len())
             .filter(|i| asks.open[*i].deadline <= now)
             .collect();

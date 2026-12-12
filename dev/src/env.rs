@@ -45,6 +45,10 @@ pub struct Env {
     pub unit_seconds: u64,
 }
 impl Env {
+    /// The store of `watane-fetch` (TECHNICAL 10.3.1, dist 5.7.1).
+    pub fn release_inputs(&self) -> PathBuf {
+        self.cache.join("release-inputs")
+    }
     pub fn from_process() -> Result<Self, Problem> {
         let cache = if let Some(p) = var_os("WATANE_DEV_CACHE") {
             PathBuf::from(p)

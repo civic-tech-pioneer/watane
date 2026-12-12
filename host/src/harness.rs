@@ -85,6 +85,48 @@ impl Harness {
         Ok(Self { host, home, local })
     }
 
+    /// Close and reopen the same disposable home, preserving the installed mod and fakes.
+    /// A due timer resumes under the host's normal scheduler after reopening.
+    pub fn restart(self) -> Result<Self, HostError> {
+        let Self { host, home, local } = self;
+        let fakes = host
+            .fakes
+            .lock()
+            .expect("harness fakes lock poisoned")
+            .clone();
+        host.async_instances.stop_all();
+        let old = Arc::downgrade(&host);
+        drop(host);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while old.upgrade().is_some() {
+            if std::time::Instant::now() >= deadline {
+                return Err(HostError::Internal(
+                    "harness restart could not stop the previous mod actors".into(),
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        // A worker can hold the old home's lock briefly after the final Host Arc
+        // drops. Observe the actual lock before reopening; Weak alone is not a
+        // release signal, particularly on Windows.
+        let host = loop {
+            match Host::open(&home.0, crate::Mode::Preview, Limits::default()) {
+                Ok(host) => break host,
+                Err(HostError::Busy(_)) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+                Err(HostError::Busy(_)) => {
+                    return Err(HostError::Internal(
+                        "harness restart timed out waiting for the previous home lock".into(),
+                    ));
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        *host.fakes.lock().expect("harness fakes lock poisoned") = fakes;
+        Ok(Self { host, home, local })
+    }
+
     /// Calls an export as the page, with a 16 MiB stack on any calling thread.
     pub fn call(&self, function: &str, args: Value) -> Result<Outcome, CallError> {
         std::thread::scope(|scope| {

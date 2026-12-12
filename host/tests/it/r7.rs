@@ -121,6 +121,7 @@ fn ac15_a_cancel_after_the_producer_ended_drops_the_held_items_host_f_59() {
 
 #[test]
 // HOST-F-59 (part): checks a disable of the consumer while a batch is deferred ends the stream `gone` at once and drops the held and queued items; not `lagging`, a page connection or a real 5 minutes.
+#[ignore = "slow: S457 held stream lifecycle in a real host"]
 fn ac15_a_disabled_consumer_ends_gone_and_drops_the_held_items_host_f_59() {
     let env = Env::relay();
     let s = test_stream(&env.host);

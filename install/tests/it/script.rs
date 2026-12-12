@@ -66,7 +66,7 @@ fn assert_old_receipt(fx: &Fx) {
     assert!(r.contains("\nversion 0.1.0\n"), "{r}");
     assert_eq!(
         r.lines().filter(|l| l.starts_with("path ")).count(),
-        7,
+        8,
         "{r}"
     );
 }
@@ -196,6 +196,7 @@ fn inst_s1_fresh_install_inst_f_1_inst_f_3_inst_f_5_inst_f_6_inst_f_10_inst_f_14
         "  ~/.local/bin/watane",
         "  ~/.local/bin/watane-dev",
         "  ~/.local/bin/watane-node",
+        "  ~/.local/bin/watane-fetch",
         "  ~/.local/share/watane-dev/vendor",
         "  ~/Applications/watane.app",
         "no terminal to ask on: the toolchain was not installed",
@@ -283,7 +284,7 @@ fn inst_s5b_flags_status_and_help_inst_f_18() {
     assert_eq!(out.stderr, "");
     assert_eq!(
         out.stdout,
-        "watane 0.1.0 (aarch64-apple-darwin)\n~/.local/bin/watane\n~/.local/bin/watane-dev\n~/.local/bin/watane-node\n~/.local/share/watane-dev/vendor\n~/.local/share/watane/install.sh\n~/.local/share/watane/VERSION\n~/Applications/watane.app\n"
+        "watane 0.1.0 (aarch64-apple-darwin)\n~/.local/bin/watane\n~/.local/bin/watane-dev\n~/.local/bin/watane-node\n~/.local/bin/watane-fetch\n~/.local/share/watane-dev/vendor\n~/.local/share/watane/install.sh\n~/.local/share/watane/VERSION\n~/Applications/watane.app\n"
     );
 }
 
@@ -495,6 +496,7 @@ fn inst_s17_s27_an_uninstall_removes_only_what_the_install_wrote_inst_f_21() {
     for p in [
         fx.bin("watane-dev"),
         fx.bin("watane-node"),
+        fx.bin("watane-fetch"),
         fx.share("watane-dev"),
         fx.share("watane/install.sh"),
         fx.share("watane/VERSION"),
@@ -1087,6 +1089,7 @@ fn assert_uninstalled(fx: &Fx) {
         fx.bin("watane"),
         fx.bin("watane-dev"),
         fx.bin("watane-node"),
+        fx.bin("watane-fetch"),
         fx.share("watane-dev"),
         fx.share("watane"),
         fx.app(),

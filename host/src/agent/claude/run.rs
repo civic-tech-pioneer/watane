@@ -785,7 +785,11 @@ impl Job {
         let id = self.session.id.clone();
         let outcome = self.run();
         self.sessions.remove(&id);
-        self.hub.finish(&id, outcome);
+        if let Some(bridge) = &self.session.bridge {
+            bridge.finish(outcome.clone());
+        } else {
+            self.hub.finish(&id, outcome);
+        }
     }
 
     fn failed(message: impl std::fmt::Display) -> Value {
@@ -918,7 +922,10 @@ impl Job {
                 request,
             ) {
                 Asked::Granted => host
-                    .store_consent(origin, self.session.origin_gen, consent, None)
+                    .store_consent_while(origin, self.session.origin_gen, consent, None, || {
+                        let guard = self.session.running();
+                        (!guard.stopped).then_some(guard)
+                    })
                     .map_err(|()| json!("gone"))?,
                 Asked::Refused => return Err(refused()),
                 Asked::Stopped => return Err(json!("gone")),
@@ -2726,7 +2733,9 @@ mod adv_s100_p15 {
             rustix::fs::Mode::empty(),
         )
         .unwrap();
-        for _ in 0..3_000 {
+        // Just beyond the 1024 descriptor limit is enough to exercise the failure,
+        // without spending most of the suite creating and removing extra levels.
+        for _ in 0..1_200 {
             rustix::fs::mkdirat(&fd, "d", rustix::fs::Mode::from_raw_mode(0o700)).unwrap();
             fd = rustix::fs::openat(
                 &fd,

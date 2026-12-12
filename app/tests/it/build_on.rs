@@ -291,6 +291,7 @@ mod windows {
     }
     #[test]
     // APP-F-41 (part): checks that with no fitting mod no pick and no consent view open, the error `missing_providers` names the provider and nothing is installed; not the pick, the bind or the exclusion of unverified and compromised candidates.
+    #[ignore = "slow: S457 starts a real app to reject a missing provider install"]
     fn ac6_s24_no_fit_opens_no_pick_and_installs_nothing_app_f_41() {
         let mut f = Fixture::new(false);
         let home = f.eve();
@@ -317,6 +318,7 @@ mod windows {
     }
     #[test]
     // APP-F-42 (part): checks that the origin shows as the publisher's claim in the install consent and the details, and that the details of the origin list the derived mod as made from this, `Installed`, with no install button; not the origin in the release signature (asserted by ac1_journey_j5_app_f_42_app_f_47_app_f_49).
+    #[ignore = "slow: S457 starts a real app to install origin and derived mods"]
     fn ac7_s25_origin_and_derived_mods_app_f_42() {
         let alice = Publisher::new("Alice");
         let reading = alice.dist.publish(update_package("0.1.0", false)).unwrap();

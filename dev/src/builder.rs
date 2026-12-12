@@ -28,8 +28,81 @@ pub struct Built {
     pub lock_updated: bool,
     pub seconds: f64,
 }
+pub(crate) fn async_host_world(dir: &Path) -> bool {
+    let path = dir.join("wit/world.wit");
+    let Some(world) = crate::check::read_regular(&path) else {
+        return false;
+    };
+    // The WIT is not necessarily resolvable yet: check must choose which host
+    // dependency to install before parsing the whole package graph.
+    let mut clean = String::with_capacity(world.len());
+    let (mut index, mut block) = (0, false);
+    let bytes = world.as_bytes();
+    while index < bytes.len() {
+        if bytes.get(index..index + 2) == Some(b"/*") && !block {
+            block = true;
+            index += 2;
+        } else if bytes.get(index..index + 2) == Some(b"*/") && block {
+            block = false;
+            index += 2;
+        } else if !block && bytes.get(index..index + 2) == Some(b"//") {
+            while index < bytes.len() && bytes[index] != b'\n' {
+                index += 1;
+            }
+        } else {
+            clean.push(if block { ' ' } else { bytes[index] as char });
+            index += 1;
+        }
+    }
+    clean.split(';').any(|statement| {
+        statement
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .windows(2)
+            .any(|pair| {
+                (matches!(pair[0], "import" | "use" | "export")
+                    && pair[1].starts_with("watane:workflow/"))
+                    || (matches!(pair[0], "import" | "use")
+                        && pair[1].starts_with("watane:host/")
+                        && (pair[1].ends_with("@0.2.0") || pair[1].contains("@0.2.0.")))
+            })
+    })
+}
+
+pub(crate) fn host_wit(dir: &Path) -> &'static str {
+    if async_host_world(dir) {
+        watane_host::ASYNC_HOST_WIT
+    } else {
+        watane_host::HOST_WIT
+    }
+}
+
+pub const WORKFLOW_WIT: &str = include_str!("../durable/wit/workflow.wit");
+
+pub(crate) fn guest_target(dir: &Path) -> &'static str {
+    if async_host_world(dir) {
+        "wasm32-wasip3"
+    } else {
+        "wasm32-wasip2"
+    }
+}
 fn quoted(path: &Path) -> String {
     toml::Value::String(path.to_string_lossy().into_owned()).to_string()
+}
+
+fn uses_durable(copy: &Path) -> bool {
+    let Ok(manifest) = fs::read_to_string(copy.join("logic/Cargo.toml")) else {
+        return false;
+    };
+    let Ok(manifest) = toml::from_str::<toml::Table>(&manifest) else {
+        return false;
+    };
+    ["dependencies", "dev-dependencies"].iter().any(|section| {
+        manifest
+            .get(*section)
+            .and_then(toml::Value::as_table)
+            .is_some_and(|deps| deps.contains_key("watane-durable"))
+    })
 }
 #[cfg(windows)]
 fn msvc_linker() -> Option<&'static find_msvc_tools::Tool> {
@@ -128,10 +201,17 @@ pub fn cargo(ctx: &BuildCtx<'_>, copy: &Path, args: &[&str]) -> Command {
         "source.crates-io.replace-with=\"watane-allowlist\"".into(),
         format!("source.watane-allowlist.directory={}", quoted(ctx.vendor)),
         format!("target.wasm32-wasip2.rustflags={flags}"),
+        format!("target.wasm32-wasip3.rustflags={flags}"),
         "profile.release.debug=false".into(),
         "profile.release.codegen-units=1".into(),
     ] {
         command.arg("--config").arg(config);
+    }
+    if uses_durable(copy) {
+        command.arg("--config").arg(format!(
+            "patch.crates-io.watane-durable.path={}",
+            quoted(&copy.join("watane-durable"))
+        ));
     }
     command
 }
@@ -187,6 +267,11 @@ fn check_lock(text: &str, manifest: &str, allow: &Allowlist) -> Result<(), Probl
                     .get("version")
                     .and_then(toml::Value::as_str)
         {
+            continue;
+        }
+        // The only non-registry package is the embedded, reviewed durable source. Its
+        // path is set by this builder and never read from the maker's manifest.
+        if package.get("source").is_none() && name == "watane-durable" && version == "0.1.0" {
             continue;
         }
         let checksum = package
@@ -267,6 +352,7 @@ pub(crate) fn prepare(
         fs::remove_dir_all(&copy).map_err(|e| vec![Problem::internal(e)])?;
     }
     fs::create_dir_all(copy.join("logic")).map_err(|e| vec![Problem::internal(e)])?;
+    allowlist::stage_durable(&copy).map_err(|e| vec![e])?;
     copy_tree(&dir.join("wit"), &copy.join("wit"), false).map_err(|e| vec![e])?;
     copy_tree(&dir.join("logic/src"), &copy.join("logic/src"), true).map_err(|e| vec![e])?;
     fs::copy(dir.join("logic/Cargo.toml"), copy.join("logic/Cargo.toml"))
@@ -314,7 +400,11 @@ pub(crate) fn compile(
     } else {
         "release"
     };
-    let profile_dir = ctx.env.cache.join("target/wasm32-wasip2").join(profile);
+    let target = args
+        .windows(2)
+        .find(|pair| pair[0] == "--target")
+        .map_or("wasm32-wasip2", |pair| pair[1]);
+    let profile_dir = ctx.env.cache.join("target").join(target).join(profile);
     // rustc's dep-info of the mod crate: in `deps/` up to Cargo 1.99, in
     // `build/<package>/<hash>/out/` from Cargo 1.100's build-dir layout (6.4).
     let dep_files = || -> Result<Vec<PathBuf>, Vec<Problem>> {
@@ -491,7 +581,7 @@ pub fn build(dir: &Path, slug: &Slug, ctx: &BuildCtx<'_>) -> Result<Built, Vec<P
                 "--locked",
                 "--release",
                 "--target",
-                "wasm32-wasip2",
+                guest_target(dir),
                 "--message-format",
                 "json",
             ],
@@ -981,6 +1071,43 @@ mod tests {
             .contains(k)
         }));
         assert!(args.contains(&"--offline"));
+    }
+
+    #[test]
+    fn s450_durable_patch_only_for_opted_in_manifest() {
+        let root = tempfile::tempdir().unwrap();
+        let copy = root.path();
+        fs::create_dir(copy.join("logic")).unwrap();
+        let env = Env {
+            cache: copy.join("cache"),
+            unit_seconds: 60,
+        };
+        let toolchain = Toolchain {
+            cargo: "/rust/bin/cargo".into(),
+            rustc: "/rust/bin/rustc".into(),
+            sysroot: "/rust".into(),
+            version: "test".into(),
+        };
+        let allow = Allowlist::embedded();
+        let ctx = BuildCtx {
+            env: &env,
+            toolchain: &toolchain,
+            vendor: Path::new("/vendor"),
+            allow: &allow,
+        };
+        for (manifest, expected) in [
+            ("[dependencies]\nserde = \"1\"\n", false),
+            ("[dependencies]\nwatane-durable = \"=0.1.0\"\n", true),
+            ("[dev-dependencies]\nwatane-durable = \"=0.1.0\"\n", true),
+        ] {
+            fs::write(copy.join("logic/Cargo.toml"), manifest).unwrap();
+            let command = cargo(&ctx, copy, &["generate-lockfile"]);
+            let patched = command.get_args().any(|arg| {
+                arg.to_string_lossy()
+                    .starts_with("patch.crates-io.watane-durable.path=")
+            });
+            assert_eq!(patched, expected, "{manifest}");
+        }
     }
 
     #[test]

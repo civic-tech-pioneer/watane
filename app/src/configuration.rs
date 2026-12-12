@@ -280,6 +280,7 @@ struct Prepared {
 
 impl Core {
     /// `configuration_save` (9.4.1). `Ok(None)`: the participant denied; nothing was written.
+    /// A request nobody answered is an error that names its cause.
     pub(crate) fn configuration_save(&self) -> Result<Option<PathBuf>, CmdError> {
         let Some(identity) = self.dist.identity() else {
             return Err(CmdError::new(
@@ -389,6 +390,7 @@ impl Core {
                 .map(|m| save_entry(m, &mods, &self.parties))
                 .collect(),
         });
+        crate::consent::note_unanswered(None);
         let signed = self.dist.sign_configuration(ConfigBody {
             identity,
             id,
@@ -398,7 +400,16 @@ impl Core {
         let _ = self.parties.config.take_save();
         let file = match signed {
             Ok(file) => file,
-            Err(DistError::Refused) => return Ok(None),
+            // The person's no is `Ok(None)`; a request nobody answered names its cause (APP-F-18).
+            Err(DistError::Refused) => {
+                return match crate::consent::take_unanswered() {
+                    Some(cause) => Err(CmdError::new(
+                        "dist",
+                        words::sign_unanswered("configuration", "this configuration", cause),
+                    )),
+                    None => Ok(None),
+                };
+            }
             Err(e) => return Err(e.into()),
         };
         let name = format!("configuration-{created_ms}-{}.watane-config", hex(&id));
@@ -605,9 +616,25 @@ impl Core {
                 let text = || {
                     words::consent_grant_line(grant, &entry.binds, &self.parties, true, false).text
                 };
-                let held = installed
-                    .as_ref()
-                    .and_then(|m| m.grants.iter().find(|s| s.grant.same_authority(grant)));
+                let held = installed.as_ref().and_then(|m| {
+                    m.grants.iter().find(|s| {
+                        watane_host::watane_pkg::same_consent(
+                            (
+                                &s.grant,
+                                m.request_scopes
+                                    .get(s.grant.optional_mark().trim_start_matches("call "))
+                                    .map(String::as_str),
+                            ),
+                            (
+                                grant,
+                                entry
+                                    .request_scopes
+                                    .get(grant.optional_mark().trim_start_matches("call "))
+                                    .map(String::as_str),
+                            ),
+                        )
+                    })
+                });
                 match (pin.approved.contains(grant), held) {
                     (true, Some(state)) if !state.granted => view.differences.push(format!(
                         "{}: the file allowed \"{}\"; it is withdrawn here",

@@ -2,19 +2,22 @@
 //! `Host`, its modes and the crate's re-exports.
 
 pub const HOST_WIT: &str = include_str!("../wit/host.wit");
+pub const ASYNC_HOST_WIT: &str = include_str!("../wit/v0.2.0/host.wit");
 pub const WATANE_JS: &str = include_str!("watane.js");
 
 mod agent;
 pub use agent::accounts::{Account, AccountError, AccountSource, JudgeAccount, judge_origin};
 pub use agent::consent::{Consent, ConsentAnswer, ConsentRequest};
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 pub use agent::https_stream::TestNet;
-#[cfg(feature = "test-net")]
+#[cfg(all(watane_dev_profile, debug_assertions))]
 pub use followed_read::FollowedReadTestNet;
 mod api;
 mod bus;
 mod catalog;
 mod confirm;
+mod env;
+pub use env::EnvFixture;
 mod error;
 mod followed_read;
 pub use confirm::{
@@ -48,8 +51,8 @@ pub use identity_sign::{IdentitySignAsk, IdentitySignError, IdentitySignResult, 
 use serde::{Deserialize, Serialize};
 pub use server::Served;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
 pub use watane_log;
 pub use watane_pkg;
 
@@ -81,6 +84,12 @@ impl Mode {
 }
 
 #[derive(Debug)]
+pub(crate) struct PageConnection {
+    local: LocalName,
+    sender: tokio::sync::mpsc::Sender<String>,
+}
+
+#[derive(Debug)]
 pub struct Host {
     catalog: Mutex<catalog::Catalog>,
     serving: AtomicBool,
@@ -89,7 +98,29 @@ pub struct Host {
     engine: Arc<wasmtime::Engine>,
     limits: Limits,
     state: state::State,
-    call_locks: Mutex<std::collections::BTreeMap<String, Arc<Mutex<()>>>>,
+    call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
+    /// One component-model async actor and store per enabled 0.2.0 mod.
+    async_instances: runtime::async_instance::AsyncInstances,
+    inbound: Arc<runtime::limits::InboundMeter>,
+    /// Connection-owned component-model results. A channel close cancels them.
+    page_handles: Mutex<
+        std::collections::HashMap<String, std::collections::HashMap<String, Arc<CallInterrupt>>>,
+    >,
+    /// Calls launched by a page channel before they return a page handle. Closing the channel
+    /// signals these tasks as well as the handles they may later return (6.6 step 7).
+    page_calls: Mutex<std::collections::HashMap<String, Vec<Arc<CallInterrupt>>>>,
+    page_connections: Mutex<std::collections::HashMap<String, PageConnection>>,
+    /// Active byte pipes keyed by the consumer's Call link for withdrawal fences.
+    async_pipes: Mutex<
+        Vec<(
+            LocalName,
+            watane_pkg::InterfaceName,
+            std::sync::Weak<CallInterrupt>,
+        )>,
+    >,
+    /// One interruption flag per installed identity. A disable leaves the old flag set;
+    /// re-enable starts with a new flag so an old call cannot resume.
+    call_interrupts: Mutex<std::collections::BTreeMap<String, Arc<CallInterrupt>>>,
     /// The chains in flight, and the gate of 19.2 (Commit): a call checks the limits and queues
     /// its effect, and a chain takes its log to apply it, under this lock.
     chains: Mutex<Vec<std::sync::Weak<runtime::call::Chain>>>,
@@ -109,6 +140,7 @@ pub struct Host {
     /// Streams and page connections (19.2).
     hub: Arc<agent::streams::Hub>,
     access: Mutex<std::collections::HashMap<String, agent::access::Open>>,
+    v2_access: Mutex<std::collections::HashMap<String, Arc<agent::access::Direct>>>,
     fake_access: Mutex<std::collections::HashMap<&'static str, ConsentAnswer>>,
     /// Timers (19.6).
     timers: Arc<agent::timers::Timers>,
@@ -116,11 +148,15 @@ pub struct Host {
     generation: u64,
     /// The live `claude` runs (19.3).
     sessions: Arc<agent::claude::Sessions>,
+    /// Host-defined 0.2.0 session resources and their component readers.
+    v2_sessions: agent::v2::Sessions,
+    v2_toolsets: agent::v2::Toolsets,
     /// A preview only: the program run in place of `claude` (19.9).
     fake_claude: Mutex<Option<PathBuf>>,
     followed_keys_fixture: Mutex<Option<Vec<FollowedKey>>>,
     followed_read_fixture: Mutex<Option<Vec<followed_read::FixtureRow>>>,
-    #[cfg(feature = "test-net")]
+    env_fixture: Mutex<std::collections::BTreeMap<String, String>>,
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     followed_read_net: Mutex<Option<FollowedReadTestNet>>,
     /// Harness only: the asks that an `identity-sign` fake received (2.6, P17).
     fake_identity_asks: Mutex<Vec<IdentitySignAsk>>,
@@ -128,8 +164,10 @@ pub struct Host {
     handles: Arc<agent::tools::Handles>,
     /// The live streams of `https-stream` (19.4).
     https: Arc<agent::https_stream::Live>,
+    /// Live 0.2.0 account requests, stopped when an account or consent changes.
+    v2_accounts: Arc<agent::v2_accounts::Live>,
     /// Tests only: the names that `https-stream` connects to a local address (19.9).
-    #[cfg(feature = "test-net")]
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     test_net: Mutex<Option<TestNet>>,
     /// Tests only: holds the runs of agent tools just before their authority is read (19.9).
     #[cfg(feature = "test-streams")]
@@ -139,8 +177,190 @@ pub struct Host {
     home: home::Home,
 }
 
+/// One generation of a mod's calls. The watch signal also wakes a blocking WASI poll.
+#[derive(Debug)]
+struct CallInterrupt {
+    stopped: AtomicBool,
+    signal: tokio::sync::watch::Sender<bool>,
+    children: Mutex<Vec<std::sync::Weak<CallInterrupt>>>,
+}
+impl CallInterrupt {
+    fn new() -> Self {
+        let (signal, _) = tokio::sync::watch::channel(false);
+        Self {
+            stopped: AtomicBool::new(false),
+            signal,
+            children: Mutex::new(Vec::new()),
+        }
+    }
+    fn load(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+    fn stop(&self) {
+        if self.stopped.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.signal.send_replace(true);
+        let children: Vec<_> = self
+            .children
+            .lock()
+            .expect("call children lock poisoned")
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect();
+        for child in children {
+            child.stop();
+        }
+    }
+    fn add_child(&self, child: &Arc<CallInterrupt>) {
+        let mut children = self.children.lock().expect("call children lock poisoned");
+        if self.load() {
+            drop(children);
+            child.stop();
+        } else {
+            children.retain(|child| child.strong_count() > 0);
+            children.push(Arc::downgrade(child));
+        }
+    }
+    async fn cancelled(&self) {
+        let mut signal = self.signal.subscribe();
+        if *signal.borrow() {
+            return;
+        }
+        let _ = signal.changed().await;
+    }
+}
+
+/// A mod's serial call gate. A disable wakes calls queued at the gate without
+/// waiting for the call holding it to return.
+#[derive(Debug, Default)]
+struct CallLock {
+    held: Mutex<bool>,
+    wake: Condvar,
+}
+struct CallGuard<'a>(&'a CallLock);
+impl CallLock {
+    fn lock(&self, interrupt: &CallInterrupt) -> Result<CallGuard<'_>, CallError> {
+        let mut held = self.held.lock().expect("call lock poisoned");
+        while *held {
+            if interrupt.load() {
+                return Err(CallError::new(
+                    CallCode::Disabled,
+                    "mod disabled or removed while waiting",
+                ));
+            }
+            held = self.wake.wait(held).expect("call lock poisoned");
+        }
+        if interrupt.load() {
+            return Err(CallError::new(
+                CallCode::Disabled,
+                "mod disabled or removed while waiting",
+            ));
+        }
+        *held = true;
+        Ok(CallGuard(self))
+    }
+    fn hold(&self) -> CallGuard<'_> {
+        let mut held = self.held.lock().expect("call lock poisoned");
+        while *held {
+            held = self.wake.wait(held).expect("call lock poisoned");
+        }
+        *held = true;
+        CallGuard(self)
+    }
+    fn wake(&self) {
+        let _held = self.held.lock().expect("call lock poisoned");
+        self.wake.notify_all();
+    }
+}
+impl Drop for CallGuard<'_> {
+    fn drop(&mut self) {
+        *self.0.held.lock().expect("call lock poisoned") = false;
+        self.0.wake.notify_all();
+    }
+}
+
+/// A removal may fail after interrupting a call. Keep a fresh token available for
+/// later calls if the old mod is still installed.
+struct ResetCallInterrupt<'a> {
+    host: &'a Host,
+    identity: String,
+}
+impl Drop for ResetCallInterrupt<'_> {
+    fn drop(&mut self) {
+        self.host
+            .call_interrupts
+            .lock()
+            .expect("call interrupt lock poisoned")
+            .remove(&self.identity);
+    }
+}
+
 impl Host {
-    #[cfg(feature = "test-net")]
+    #[cfg(feature = "test-streams")]
+    pub fn test_legacy_page_connection_count(&self) -> usize {
+        self.hub.connection_count()
+    }
+    pub fn env_names(&self, prefix: &str) -> Vec<String> {
+        let names: Vec<String> = if self.is_preview() {
+            self.env_fixture
+                .lock()
+                .expect("env fixture lock poisoned")
+                .keys()
+                .cloned()
+                .collect()
+        } else {
+            std::env::vars_os()
+                .filter_map(|(name, _)| name.into_string().ok())
+                .collect()
+        };
+        let mut names: Vec<_> = names
+            .into_iter()
+            .filter(|name| {
+                name.starts_with(prefix)
+                    && watane_pkg::env::valid_name(name)
+                    && !watane_pkg::env::protected_name(name)
+            })
+            .collect();
+        names.sort();
+        names.dedup();
+        names
+    }
+    pub(crate) fn env_value(&self, name: &str) -> Option<String> {
+        // The linker checks the live prefix and protected-name registry before calling this.
+        if self.is_preview() {
+            self.env_fixture
+                .lock()
+                .expect("env fixture lock poisoned")
+                .get(name)
+                .cloned()
+        } else {
+            std::env::var(name).ok()
+        }
+    }
+    pub fn set_env_fixture(&self, path: &Path) -> Result<(), HostError> {
+        if !self.is_preview() {
+            return Err(HostError::BadRequest(
+                "env fixture requires preview mode".into(),
+            ));
+        }
+        if self.serving.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(HostError::BadRequest(
+                "env fixture must be set before serving".into(),
+            ));
+        }
+        let bytes =
+            std::fs::read(path).map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
+        let mut deserializer = serde_json::Deserializer::from_slice(&bytes);
+        let env::EnvFixture(values) = serde::Deserialize::deserialize(&mut deserializer)
+            .map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
+        deserializer
+            .end()
+            .map_err(|e| HostError::BadRequest(format!("env fixture: {e}")))?;
+        *self.env_fixture.lock().expect("env fixture lock poisoned") = values;
+        Ok(())
+    }
+    #[cfg(all(watane_dev_profile, debug_assertions))]
     pub fn set_followed_read_test_net(&self, net: FollowedReadTestNet) {
         *self
             .followed_read_net
@@ -216,27 +436,39 @@ impl Host {
             manage_serial: std::sync::atomic::AtomicUsize::new(0),
             fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
+            page_handles: Mutex::new(std::collections::HashMap::new()),
+            page_calls: Mutex::new(std::collections::HashMap::new()),
+            page_connections: Mutex::new(std::collections::HashMap::new()),
+            async_pipes: Mutex::new(Vec::new()),
+            inbound: Arc::default(),
             access: Mutex::new(std::collections::HashMap::new()),
+            v2_access: Mutex::new(std::collections::HashMap::new()),
             fake_access: Mutex::new(std::collections::HashMap::new()),
             timers: agent::timers::Timers::new(),
             generation,
             sessions: Arc::default(),
+            v2_sessions: agent::v2::Sessions::default(),
+            v2_toolsets: agent::v2::Toolsets::default(),
             handles: Arc::default(),
             https: Arc::default(),
-            #[cfg(feature = "test-net")]
+            v2_accounts: Arc::default(),
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             test_net: Mutex::new(None),
             #[cfg(feature = "test-streams")]
             agent_gate: agent::tools::AgentGate::default(),
             fake_claude: Mutex::new(None),
             followed_keys_fixture: Mutex::new(None),
             followed_read_fixture: Mutex::new(None),
-            #[cfg(feature = "test-net")]
+            env_fixture: Mutex::new(std::collections::BTreeMap::new()),
+            #[cfg(all(watane_dev_profile, debug_assertions))]
             followed_read_net: Mutex::new(None),
             fake_identity_asks: Mutex::new(Vec::new()),
             tools: Mutex::new(tools),
             bus: bus::PageBus::new(1024),
             state,
             call_locks: Mutex::new(std::collections::BTreeMap::new()),
+            async_instances: runtime::async_instance::AsyncInstances::new(),
+            call_interrupts: Mutex::new(std::collections::BTreeMap::new()),
             chains: Mutex::new(Vec::new()),
             removes: Mutex::new(()),
             engine,
@@ -247,18 +479,6 @@ impl Host {
             port: std::sync::atomic::AtomicU16::new(0),
             installing: tokio::sync::Mutex::new(()),
         });
-        let weak = Arc::downgrade(&host.engine);
-        std::thread::Builder::new()
-            .name("watane-epoch".into())
-            .spawn(move || {
-                loop {
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                    let Some(engine) = weak.upgrade() else {
-                        break;
-                    };
-                    engine.increment_epoch();
-                }
-            })?;
         host.hub.start(&host)?;
         host.timers.start(&host)?;
         Ok(host)
@@ -329,14 +549,27 @@ impl Host {
         args: serde_json::Value,
         connection: Option<String>,
     ) -> Result<serde_json::Value, CallError> {
+        self.call_connection_cancel(caller, local, function, args, connection, None)
+            .await
+    }
+
+    pub(crate) async fn call_connection_cancel(
+        self: &Arc<Self>,
+        caller: Caller,
+        local: LocalName,
+        function: String,
+        args: serde_json::Value,
+        connection: Option<String>,
+        cancel: Option<Arc<CallInterrupt>>,
+    ) -> Result<serde_json::Value, CallError> {
         let host = Arc::clone(self);
         let (tx, rx) = tokio::sync::oneshot::channel();
         std::thread::Builder::new()
             .name("watane-call".into())
             .stack_size(16 << 20)
             .spawn(move || {
-                let result = runtime::call::run_connection(
-                    &host, &caller, &local, &function, args, true, false, connection,
+                let result = runtime::call::run_connection_cancel(
+                    &host, &caller, &local, &function, args, true, false, connection, cancel,
                 )
                 .map(|outcome| outcome.value);
                 drop(host);
@@ -344,6 +577,40 @@ impl Host {
             })
             .map_err(CallError::internal)?;
         rx.await.map_err(CallError::internal)?
+    }
+
+    pub(crate) fn begin_page_call(&self, connection: &str) -> Arc<CallInterrupt> {
+        let cancel = Arc::new(CallInterrupt::new());
+        self.page_calls
+            .lock()
+            .expect("page calls lock poisoned")
+            .entry(connection.to_owned())
+            .or_default()
+            .push(Arc::clone(&cancel));
+        cancel
+    }
+
+    pub(crate) fn finish_page_call(&self, connection: &str, cancel: &Arc<CallInterrupt>) {
+        let mut calls = self.page_calls.lock().expect("page calls lock poisoned");
+        if let Some(active) = calls.get_mut(connection) {
+            active.retain(|entry| !Arc::ptr_eq(entry, cancel));
+            if active.is_empty() {
+                calls.remove(connection);
+            }
+        }
+    }
+
+    pub(crate) fn close_page_calls(&self, connection: &str) {
+        let calls = self
+            .page_calls
+            .lock()
+            .expect("page calls lock poisoned")
+            .remove(connection);
+        if let Some(calls) = calls {
+            for cancel in calls {
+                cancel.stop();
+            }
+        }
     }
 
     /// A preview only (else `bad_request`): the program that every `claude-code` and
@@ -595,16 +862,51 @@ impl Host {
         } else {
             vec![]
         };
-        let updated: Vec<String> = updates
-            .iter()
-            .filter_map(|l| self.get(l).map(|m| m.identity))
-            .collect();
+        let updated: Vec<(String, bool)> = {
+            let catalog = self.catalog.lock().expect("catalog lock poisoned");
+            updates
+                .iter()
+                .filter_map(|local| {
+                    let identity = catalog
+                        .mods
+                        .iter()
+                        .find(|m| &m.local == local)?
+                        .identity
+                        .clone();
+                    let async_model = catalog
+                        .components
+                        .get(local)
+                        .is_some_and(|component| component.async_model());
+                    Some((identity, async_model))
+                })
+                .collect()
+        };
+        // A persistent actor must never serve the next install with compiled code
+        // from the previous one, even when the mod identity stays the same.
+        let mut reset_updates = Vec::new();
+        for (identity, async_model) in &updated {
+            if *async_model {
+                self.interrupt_calls(identity);
+                reset_updates.push(ResetCallInterrupt {
+                    host: self,
+                    identity: identity.clone(),
+                });
+            }
+        }
         let installed = self
             .catalog
             .lock()
             .expect("lock poisoned: another thread panicked while holding it")
             .commit(self.home(), plan, withhold, self.is_preview())?;
-        for identity in updated {
+        for local in &revived {
+            if let Some(identity) = self.get(local).map(|m| m.identity) {
+                self.call_interrupts
+                    .lock()
+                    .expect("call interrupt lock poisoned")
+                    .insert(identity, Arc::new(CallInterrupt::new()));
+            }
+        }
+        for (identity, _) in updated {
             // An update of either side ends its streams (19.2, Ends).
             self.hub.end_mod(&identity);
         }
@@ -688,10 +990,17 @@ impl Host {
         })
     }
     pub fn enable(&self, local: &LocalName) -> Result<(), HostError> {
+        let identity = self.get(local).map(|m| m.identity);
         self.change_mod(local, |m| {
             m.enabled = true;
             Ok(())
         })?;
+        if let Some(identity) = identity {
+            self.call_interrupts
+                .lock()
+                .expect("call interrupt lock poisoned")
+                .insert(identity, Arc::new(CallInterrupt::new()));
+        }
         self.bus.send(local, bus::RELOAD);
         self.catalog_written();
         // A disabled mod's timers waited (19.6).
@@ -705,11 +1014,37 @@ impl Host {
             Ok(())
         })?;
         if let Some(identity) = identity {
+            self.interrupt_calls(&identity);
             self.hub.end_mod(&identity);
         }
         self.bus.send(local, bus::CLOSE);
         self.catalog_written();
         Ok(())
+    }
+    fn call_token(&self, identity: &str) -> Arc<CallInterrupt> {
+        Arc::clone(
+            self.call_interrupts
+                .lock()
+                .expect("call interrupt lock poisoned")
+                .entry(identity.to_owned())
+                .or_insert_with(|| Arc::new(CallInterrupt::new())),
+        )
+    }
+    fn interrupt_calls(&self, identity: &str) {
+        self.call_token(identity).stop();
+        self.async_instances.stop(identity);
+        let lock = self
+            .call_locks
+            .lock()
+            .expect("call lock map poisoned")
+            .get(identity)
+            .cloned();
+        if let Some(lock) = lock {
+            lock.wake();
+        }
+        // There is no ticker: an epoch advances only for a person's disable or remove.
+        // Stores of other mods continue from their deadline callback.
+        self.engine.increment_epoch();
     }
     fn set_grant(
         &self,
@@ -738,6 +1073,9 @@ impl Host {
             }
             Ok(())
         })?;
+        if !granted && let watane_pkg::Grant::Call { interface, .. } = grant {
+            self.fence_async_pipes(local, interface);
+        }
         self.catalog_written();
         Ok(())
     }
@@ -803,11 +1141,6 @@ impl Host {
         self.set_grant(local, grant, false)
     }
     pub fn remove(&self, local: &LocalName, delete_data: bool) -> Result<(), HostError> {
-        // An install waits for the whole removal (4.4).
-        let _removes = self
-            .removes
-            .lock()
-            .expect("lock poisoned: another thread panicked while holding it");
         // Lock the mod before the catalog; a running call may read the catalog.
         let removed = self.get(local);
         let mut binding = None;
@@ -815,6 +1148,11 @@ impl Host {
             .clone()
             .ok_or_else(|| HostError::NoSuchMod(local.to_string()))?
             .identity;
+        self.interrupt_calls(&identity);
+        let _reset_interrupt = ResetCallInterrupt {
+            host: self,
+            identity: identity.clone(),
+        };
         let lock = Arc::clone(
             self.call_locks
                 .lock()
@@ -822,10 +1160,12 @@ impl Host {
                 .entry(identity.clone())
                 .or_default(),
         );
-        let deadline = runtime::call::deadline(self).map_err(|e| HostError::Internal(e.message))?;
-        let _call = runtime::call::lock_until(&lock, deadline).map_err(|_| {
-            HostError::Internal(format!("timed out waiting for {local} to finish a call"))
-        })?;
+        let _call = lock.hold();
+        // Never hold the global removal gate while waiting for a call to stop.
+        let _removes = self
+            .removes
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
         // Lock order: the redb write transaction, then the catalog (a timer commit takes them in
         // this order). The catalog lock is kept until the data is deleted, so a plan that sees
         // the new generation never finds the data (4.2 step 6, 4.4).
@@ -1086,6 +1426,21 @@ impl Host {
     pub fn test_stream_deferred_and_full(&self, id: &str) -> bool {
         self.hub.test_deferred_and_full(id)
     }
+    /// Whether a live call has queued this stream's hand-off, before it applies.
+    pub fn test_pending_hand_off(&self, id: &str) -> bool {
+        let chains = self
+            .chains
+            .lock()
+            .expect("lock poisoned: another thread panicked while holding it");
+        chains.iter().filter_map(std::sync::Weak::upgrade).any(|chain| {
+            chain
+                .log
+                .lock()
+                .expect("lock poisoned: another thread panicked while holding it")
+                .iter()
+                .any(|effect| matches!(effect, agent::Effect::HandOff { id: queued, .. } if queued == id))
+        })
+    }
     pub fn set_test_clock(&self, clock: TestClock) {
         self.hub.set_clock(&clock);
     }
@@ -1143,6 +1498,18 @@ impl TestStream {
 mod tests {
     use super::*;
 
+    #[test]
+    fn s443_finished_page_call_leaves_no_entry() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let a = host.begin_page_call("c");
+        let b = host.begin_page_call("c");
+        host.finish_page_call("c", &a);
+        assert_eq!(host.page_calls.lock().unwrap()["c"].len(), 1);
+        host.finish_page_call("c", &b);
+        assert!(!host.page_calls.lock().unwrap().contains_key("c"));
+    }
+
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/mods")
@@ -1167,36 +1534,103 @@ mod tests {
     }
 
     #[test]
-    fn s126_remove_times_out_while_the_mod_call_lock_is_held() {
+    fn s126_remove_waits_for_the_mod_call_lock() {
         let dir = tempfile::tempdir().unwrap();
-        let limits = Limits {
-            time: std::time::Duration::from_millis(20),
-            ..Limits::default()
-        };
-        let host = Host::open(dir.path(), Mode::Preview, limits).unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
         host.install_folders(&[fixture("counter")], 0).unwrap();
         let local = LocalName::parse("counter").unwrap();
-        let lock = Arc::new(Mutex::new(()));
+        let lock = Arc::new(CallLock::default());
         host.call_locks
             .lock()
             .unwrap()
             .insert("local/counter".into(), Arc::clone(&lock));
-        let held = lock.lock().unwrap();
+        let held = lock.hold();
         let (tx, rx) = std::sync::mpsc::channel();
         let worker = Arc::clone(&host);
         let removing = std::thread::spawn(move || tx.send(worker.remove(&local, true)).unwrap());
-        let result = rx.recv_timeout(std::time::Duration::from_secs(10));
+        rx.recv_timeout(std::time::Duration::from_millis(100))
+            .unwrap_err();
         drop(held);
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .unwrap()
+            .unwrap();
         removing.join().unwrap();
-        let error = result.expect("remove did not return").unwrap_err();
-        assert_eq!(
-            error.to_string(),
-            "timed out waiting for counter to finish a call"
+        assert!(host.get(&LocalName::parse("counter").unwrap()).is_none());
+    }
+
+    #[test]
+    fn adv_s433_removing_a_spinning_mod_freezes_every_other_install() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+        host.install_folders(&[fixture("hog"), fixture("counter")], 0)
+            .unwrap();
+        let call_lock = Arc::new(CallLock::default());
+        host.call_locks
+            .lock()
+            .unwrap()
+            .insert("local/hog".into(), Arc::clone(&call_lock));
+        let (spin_tx, spin_rx) = std::sync::mpsc::channel();
+        let spinner = Arc::clone(&host);
+        let spin = std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(move || {
+                spin_tx
+                    .send(spinner.call(
+                        &Caller::Page,
+                        &LocalName::parse("hog").unwrap(),
+                        "api.spin",
+                        serde_json::Value::Null,
+                    ))
+                    .unwrap();
+            })
+            .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while Arc::strong_count(&call_lock) < 3 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "hog call did not start"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        let (remove_tx, remove_rx) = std::sync::mpsc::channel();
+        let remover = Arc::clone(&host);
+        let remove = std::thread::spawn(move || {
+            remove_tx
+                .send(remover.remove(&LocalName::parse("hog").unwrap(), true))
+                .unwrap();
+        });
+        let (install_tx, install_rx) = std::sync::mpsc::channel();
+        let installer = Arc::clone(&host);
+        let install = std::thread::spawn(move || {
+            install_tx
+                .send(installer.install_folders(&[fixture("echo")], 0))
+                .unwrap();
+        });
+        let concurrent_install = install_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        assert!(
+            concurrent_install.is_ok() || matches!(&concurrent_install, Err(HostError::StalePlan))
         );
-        let local = LocalName::parse("counter").unwrap();
-        assert!(host.get(&local).is_some());
-        host.remove(&local, true).unwrap();
-        assert!(host.get(&local).is_none());
+        remove_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            spin_rx
+                .recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap()
+                .unwrap_err()
+                .code,
+            CallCode::Trap
+        );
+        spin.join().unwrap();
+        remove.join().unwrap();
+        install.join().unwrap();
+        if concurrent_install.is_err() {
+            host.install_folders(&[fixture("echo")], 0).unwrap();
+        }
+        assert!(host.get(&LocalName::parse("echo").unwrap()).is_some());
     }
 
     #[test]

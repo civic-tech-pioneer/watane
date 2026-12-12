@@ -15,7 +15,9 @@
 
 1. `sign_and_append` alone calls `Log::append`, and `sign_mod_bytes` alone
    calls the fixed-domain `Log::sign_mod_message`, and `sign_configuration` alone calls log 4.4's configuration signer. Each asks `Confirm` first,
-   under the own mutex; there is no other signing path, including test helpers.
+   under the own mutex. The one confirmation exception is the isolated
+   release-only path in TECHNICAL 5.2.1 using log 4.4.1. Test helpers use
+   the same boundaries.
 2. Verify before use: `Entry::decode` for each entry file, the key of the
    link, the seq of the file name, BLAKE3 for each package. Nothing
    unverified reaches the caller, or the disk outside a temp file.

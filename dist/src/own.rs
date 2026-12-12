@@ -101,6 +101,9 @@ impl Dist {
         body: Vec<u8>,
         package: Option<&Package>,
     ) -> Result<(Entry, Exported), DistError> {
+        // The gate is persisted before any handoff proof is issued. This check is under
+        // own_mutex, so a concurrent fence or close cannot race an app append.
+        self.require_app_writer_slot()?;
         let own = self.require_identity()?;
         if let watane_log::Status::Compromised(fork) = self.log.status(&own)? {
             return Err(DistError::Compromised {
@@ -174,6 +177,7 @@ impl Dist {
         if self.confirm.confirm(&request) == Decision::Refuse {
             return Err(DistError::Refused);
         }
+        self.require_app_writer_slot()?;
         let created = match package {
             Some(p) => self.cache_write(p)?,
             None => false,

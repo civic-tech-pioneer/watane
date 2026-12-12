@@ -241,6 +241,17 @@ fn text(args: &[Val], i: usize, what: &str) -> Result<String, CallError> {
 /// `agent-tools` at the call (19.5, 19.6): `open` and `call` are requests, `describe` a read,
 /// `close` acts at once.
 pub(crate) fn call(inv: &Invocation, function: &str, args: &[Val]) -> Result<Value, CallError> {
+    call_with_mode(inv, function, args, false)
+}
+pub(crate) fn open_v2(inv: &Invocation, args: &[Val]) -> Result<Value, CallError> {
+    call_with_mode(inv, "open", args, true)
+}
+fn call_with_mode(
+    inv: &Invocation,
+    function: &str,
+    args: &[Val],
+    direct_open: bool,
+) -> Result<Value, CallError> {
     let host = &inv.chain.host;
     let me = inv.me();
     match function {
@@ -271,6 +282,29 @@ pub(crate) fn call(inv: &Invocation, function: &str, args: &[Val]) -> Result<Val
                 })
             {
                 return Ok(err("not-granted"));
+            }
+            if direct_open {
+                if host.handles.count(&me, &inv.origin) >= MAX_HANDLES {
+                    return Ok(err("not-granted"));
+                }
+                let id = super::streams::random_id();
+                let name = format!("h{}", &super::streams::random_id()[..30]);
+                let owner_gen = inv.package_of(&inv.local);
+                let catalog = host.catalog.lock().expect("catalog lock");
+                let valid = super::live_mod(&catalog, Some(&me.local), &me.identity, owner_gen)
+                    && super::live_mod(&catalog, None, &inv.origin, inv.origin_gen);
+                drop(catalog);
+                host.agent_open(
+                    id.clone(),
+                    name,
+                    me,
+                    owner_gen,
+                    inv.origin.clone(),
+                    inv.origin_gen,
+                    toolsets,
+                    valid,
+                );
+                return Ok(json!({"ok": id}));
             }
             // At most 32 live handles per (origin client, opening mod), counting those that
             // chains in flight have queued (19.5, Limits).
@@ -399,6 +433,70 @@ fn usable(host: &Host, id: &str, owner: &ModRef, origin: &str) -> Result<Vec<Str
             Err(err_with("consent-refused", &what))
         }
         Some((toolsets, Wait::Ready)) => Ok(toolsets),
+    }
+}
+
+/// A 0.2.0 call awaits its tool instead of opening a legacy job stream. The
+/// run still enters through `run_agent`, which rechecks the handle, consent,
+/// origin and tool install immediately before execution.
+pub(crate) fn direct_call(
+    host: &Arc<Host>,
+    id: &str,
+    owner: &ModRef,
+    origin: &str,
+    tool: &str,
+    args: &str,
+) -> Value {
+    let toolsets = match usable(host, id, owner, origin) {
+        Ok(toolsets) => toolsets,
+        Err(error) if error == err("unknown-handle") => return err("not-yours"),
+        Err(error) => return error,
+    };
+    let Some(found) = host.handle_tools(&toolsets, origin).remove(tool) else {
+        return err("unknown-tool");
+    };
+    let name = match host.handles.lock().get(id) {
+        Some(entry) if entry.owner == *owner && entry.origin == origin => entry.name.clone(),
+        _ => return err("not-yours"),
+    };
+    let Ok(handle) = Handle::parse(&name) else {
+        return err("not-granted");
+    };
+    let Ok(input) = serde_json::from_str::<Value>(args) else {
+        return json!({"err": {"refused": "bad-request"}});
+    };
+    let run = AgentRun {
+        handle: name,
+        tool: tool.to_owned(),
+        install: found.install,
+    };
+    match crate::runtime::call::run_agent(host, &run, handle, &found.local, &found.function, input)
+    {
+        Ok(value) => json!({"ok": value.to_string()}),
+        Err(AgentFailure::Denied(Denied::UnknownTool)) => err("unknown-tool"),
+        Err(AgentFailure::Denied(Denied::Gone)) => err("not-yours"),
+        Err(AgentFailure::Call(error)) => {
+            let code = match error.code {
+                crate::CallCode::BadRequest => "bad-request",
+                crate::CallCode::NoMod => "no-mod",
+                crate::CallCode::NoFunction => "no-function",
+                crate::CallCode::Disabled => "disabled",
+                crate::CallCode::NotGranted => "not-granted",
+                crate::CallCode::Conflict => "conflict",
+                crate::CallCode::Cancelled => "cancelled",
+                crate::CallCode::Trap => "trap",
+                crate::CallCode::Internal => "internal",
+                crate::CallCode::Limit(crate::Limit::Memory) => "limit-memory",
+                crate::CallCode::Limit(crate::Limit::Handles) => "limit-handles",
+                crate::CallCode::Limit(crate::Limit::Inbound) => "limit-inbound",
+                crate::CallCode::Limit(crate::Limit::Depth) => "limit-depth",
+                crate::CallCode::Limit(crate::Limit::StateSize) => "limit-state-size",
+                crate::CallCode::Limit(crate::Limit::StateQuota) => "limit-state-quota",
+                crate::CallCode::Limit(crate::Limit::CallBuffer) => "limit-call-buffer",
+                crate::CallCode::Limit(crate::Limit::ToolCalls) => "limit-tool-calls",
+            };
+            json!({"err": {"refused": code}, "message": error.message})
+        }
     }
 }
 
@@ -791,14 +889,14 @@ impl Question {
         };
         let first = self.waiters().into_iter().next().and_then(|id| {
             let live = self.handles.lock();
-            live.get(&id).map(|e| (e.owner.clone(), e.origin_gen))
+            live.get(&id).map(|e| (id, e.owner.clone(), e.origin_gen))
         });
         let Some(origin_local) = host.local_of(origin) else {
             self.end(&host, |host, id| host.close_handle(id));
             return;
         };
         // No live waiter: a handle that joined since goes on with a question of its own.
-        let Some((owner, origin_gen)) = first else {
+        let Some((first_id, owner, origin_gen)) = first else {
             self.end(&host, |host, id| host.advance_handle(id));
             return;
         };
@@ -821,11 +919,23 @@ impl Question {
         let Some(host) = self.weak.upgrade() else {
             return;
         };
+        // A later open may have joined this key after the request that
+        // prompted the person was dropped. Its presence must not turn the
+        // stopped request's late approval into consent for a new handle.
+        if !self.handles.live(&first_id) {
+            self.end(&host, |host, id| host.advance_handle(id));
+            return;
+        }
         match asked {
             // Every waiter had gone; one that joined since must not be lost.
             Asked::Stopped => self.end(&host, |host, id| host.advance_handle(id)),
             Asked::Refused => self.end(&host, |host, id| host.refuse_handle(id, &what)),
             Asked::Granted => {
+                let waiters = self.waiters();
+                if waiters.is_empty() {
+                    self.end(&host, |host, id| host.advance_handle(id));
+                    return;
+                }
                 // A mod of the list removed or made a manager while the question waited: the
                 // participant did not see its names as they are now. The store leaves them out
                 // under the catalog's lock, so no drop slips between a check and the write; they
@@ -835,10 +945,21 @@ impl Question {
                     functions,
                 };
                 if host
-                    .store_consent(origin, origin_gen, stored, Some(mark))
+                    .store_consent_while(origin, origin_gen, stored, Some(mark), || {
+                        let guard = self.handles.lock();
+                        (guard.contains_key(&first_id)
+                            && waiters.iter().any(|id| guard.contains_key(id)))
+                        .then_some(guard)
+                    })
                     .is_err()
                 {
-                    self.end(&host, |host, id| host.close_handle(id));
+                    if waiters.iter().any(|id| self.handles.live(id)) {
+                        self.end(&host, |host, id| host.close_handle(id));
+                    } else {
+                        // A new waiter may have joined after the stopped
+                        // question. Give it a fresh question of its own.
+                        self.end(&host, |host, id| host.advance_handle(id));
+                    }
                 } else if host.drop_mark() != mark {
                     self.end(&host, |host, id| host.advance(id, Some(toolset)));
                 } else {

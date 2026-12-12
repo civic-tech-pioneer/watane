@@ -3,7 +3,7 @@
 use crate::folder::{invalid, read_file};
 use crate::{HttpHost, ModError, ReleaseRef, Rule};
 use serde::Deserialize;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 #[derive(Clone, Debug, Deserialize)]
@@ -13,6 +13,12 @@ pub(crate) struct Meta {
     pub summary: String,
     #[serde(default)]
     pub optional_grants: Vec<String>,
+    #[serde(default)]
+    pub request_scopes: BTreeMap<String, String>,
+    #[serde(default)]
+    env: Option<Env>,
+    #[serde(skip)]
+    pub env_prefix: Option<String>,
     #[serde(default, rename = "http")]
     http: Option<Http>,
     #[serde(default, rename = "origin")]
@@ -38,6 +44,11 @@ pub(crate) struct Meta {
 #[serde(deny_unknown_fields)]
 struct Http {
     hosts: Vec<HttpHost>,
+}
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Env {
+    prefix: String,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -110,6 +121,29 @@ pub(crate) fn read(dir: &Path) -> Result<Meta, ModError> {
     let mut meta: Meta = table
         .try_into()
         .map_err(|e: toml::de::Error| bad(e.to_string()))?;
+    if let Some(env) = meta.env.take() {
+        if !crate::env::valid_prefix(&env.prefix) {
+            return Err(bad(
+                "env.prefix must be a permitted uppercase prefix ending in _".into(),
+            ));
+        }
+        meta.env_prefix = Some(env.prefix);
+    }
+    if meta.request_scopes.len() > 16 {
+        return Err(bad("request_scopes has more than 16 entries".into()));
+    }
+    for (key, scope) in &meta.request_scopes {
+        if !(key.starts_with("mods:") || key == "watane:workflow/workflow")
+            || key.contains('@')
+            || scope.is_empty()
+            || scope.len() > 4096
+            || scope.chars().any(|c| {
+                (c.is_control() && c != '\n' && c != '\t') || crate::world::is_invisible(c)
+            })
+        {
+            return Err(bad(format!("invalid request scope for `{key}`")));
+        }
+    }
     for (field, value, max) in [("name", &meta.name, 64), ("summary", &meta.summary, 280)] {
         if let Some(message) = text_violation(field, value, max) {
             return Err(bad(message));

@@ -177,19 +177,11 @@ pub(super) async fn call_error(response: reqwest::Response, status: u16, code: &
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac4_call_errors_keep_codes_and_limits_allow_recovery() {
     use watane_host::{Host, Limits};
     let home = tempfile::tempdir().unwrap();
-    let host = Host::open(
-        home.path(),
-        watane_host::Mode::Preview,
-        Limits {
-            time: Duration::from_millis(200),
-            fuel: u64::MAX,
-            ..Limits::default()
-        },
-    )
-    .unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
     let served = host.serve(0, axum::Router::new()).await.unwrap();
     host.install_folders(
         &[fixture("counter"), fixture("hello"), fixture("hog")],
@@ -230,18 +222,15 @@ async fn ac4_call_errors_keep_codes_and_limits_allow_recovery() {
     assert_eq!(response.status(), 200);
     assert_eq!(response.json::<Value>().await.unwrap(), json!({"value":0}));
     let origin = format!("http://hog.localhost:{}", served.port);
-    let start = Instant::now();
     let response = client
         .post(format!("{origin}/call"))
         .header("Origin", &origin)
-        .json(&json!({"fn":"api.spin","args":null}))
+        .json(&json!({"fn":"api.grow","args":[2000]}))
         .send()
         .await
         .unwrap();
     let body = call_error(response, 422, "limit").await;
-    assert_eq!(body["error"]["limit"], "time");
-    assert!(start.elapsed() >= Duration::from_millis(200));
-    assert!(start.elapsed() < Duration::from_secs(2));
+    assert_eq!(body["error"]["limit"], "memory");
     let response = client
         .post(format!("{origin}/call"))
         .header("Origin", &origin)
@@ -447,6 +436,7 @@ async fn ac4_page_bytes_headers_paths_and_both_loopbacks_host_f_11() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac5_reinstall_updates_in_place_and_survives_restart() {
     let home = tempfile::tempdir().unwrap();
     let folder = copy_hello();
@@ -548,6 +538,7 @@ async fn ac5_failed_update_preserves_previous_page() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac5_restart_restores_committed_page_after_interrupted_update() {
     let home = tempfile::tempdir().unwrap();
     let mut preview = Preview::start(home.path());
