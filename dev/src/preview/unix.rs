@@ -96,6 +96,9 @@ impl Drop for TempSnapshot {
     }
 }
 
+/// Reliability limit: concurrent serves of one slug can remove the other's
+/// private temporary snapshot while it is being written. That serve fails;
+/// fixture bytes are not exposed.
 fn remove_old_env_snapshots(folder: &Path, keep: Option<&Path>) -> Result<(), Problem> {
     for entry in fs::read_dir(folder).map_err(Problem::internal)? {
         let entry = entry.map_err(Problem::internal)?;
