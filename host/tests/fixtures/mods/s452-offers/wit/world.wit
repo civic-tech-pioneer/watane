@@ -9,6 +9,7 @@ interface offers {
 interface api {
   offer: async func(id: string) -> bool;
   refusal-seen: async func() -> bool;
+  bump: async func() -> u32;
   %list: async func() -> list<string>;
 }
 

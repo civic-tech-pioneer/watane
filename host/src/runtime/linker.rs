@@ -69,29 +69,6 @@ fn refusal_case(code: crate::CallCode) -> &'static str {
         CallCode::Limit(Limit::ToolCalls) => "limit-tool-calls",
     }
 }
-fn outlet_refusal_type(ty: &wasmtime::component::types::Type) -> bool {
-    const CASES: [&str; 17] = [
-        "bad-request",
-        "no-mod",
-        "no-function",
-        "disabled",
-        "not-granted",
-        "conflict",
-        "cancelled",
-        "trap",
-        "internal",
-        "limit-memory",
-        "limit-handles",
-        "limit-inbound",
-        "limit-depth",
-        "limit-state-size",
-        "limit-state-quota",
-        "limit-call-buffer",
-        "limit-tool-calls",
-    ];
-    matches!(ty, wasmtime::component::types::Type::Enum(enumeration)
-        if enumeration.names().eq(CASES))
-}
 fn refused_result(ty: &wasmtime::component::Type, error: &CallError) -> wasmtime::Result<Val> {
     use wasmtime::component::Type;
     let Type::Result(result) = ty else {
@@ -737,7 +714,7 @@ pub(super) fn linker(
                     match result_type {
                         Some(wasmtime::component::types::Type::Result(result))
                             if func.results().len() == 1
-                                && result.err().as_ref().is_some_and(outlet_refusal_type) =>
+                                && result.err().as_ref().is_some_and(super::has_refusal_code) =>
                         {
                             match result.ok() {
                                 None => false,
@@ -792,6 +769,7 @@ pub(super) fn linker(
                                 .collect::<Result<serde_json::Map<_, _>, CallError>>();
                             let collect_interface = collect_interface.clone();
                             let collect_function = collect_function.clone();
+                            let answer_type = result_type.clone();
                             Box::new(async move {
                                 let answer = match active.and(args) {
                                     Ok(args) => tokio::task::spawn_blocking(move || {
@@ -799,6 +777,7 @@ pub(super) fn linker(
                                             &collect_interface,
                                             &collect_function,
                                             args.into(),
+                                            Some(&answer_type),
                                         )
                                     })
                                     .await
@@ -841,6 +820,7 @@ pub(super) fn linker(
                                     &collect_interface,
                                     &collect_function,
                                     args.into(),
+                                    None,
                                 )?;
                                 for (ty, result) in ty.results().zip(results) {
                                     *result = super::json::decode(&ty, &value, "$").map_err(|error| {

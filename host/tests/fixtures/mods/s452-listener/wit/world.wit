@@ -2,6 +2,8 @@ package mods:s452-listener@0.1.0;
 
 interface api {
   received: async func() -> option<string>;
+  bump: async func() -> u32;
+  refuse-collect: async func(value: bool);
 }
 
 world s452-listener {

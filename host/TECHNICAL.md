@@ -485,7 +485,9 @@ recorded in `Outcome.manages`.
 
 Step 9: a collect of the mod under test returns the JSON of its fake as
 the whole joined list, converted like a call fake; with no fake it returns
-the empty list, because a home with no subscriber answers so too. `deliver`
+the empty list, because a home with no subscriber answers so too. In an
+async-model world the fake is still the bare joined list; the guest receives
+`ok(list)`, or `ok([])` when no fake is present. `deliver`
 of a collect function (a subscription export) returns the mod's own answer
 in `Outcome.value`.
 
@@ -911,6 +913,10 @@ The host checks the component itself, also when pkg did, because it is the
 security core. It reads the import and export names of the compiled
 component against `mod.world()`. Allowed imports:
 
+Pkg compares the compiled component's async flag with `wit/world.wit`, but
+does not compare compiled outlet types. The host checks the compiled outlet
+result and refusal code shape at load, even when pkg admitted the folder.
+
 - `wasi:cli`, `wasi:io`, `wasi:clocks`, `wasi:random`, `wasi:filesystem`,
   `wasi:sockets` interfaces at `0.2.x`;
 - `wasi:http/*@0.2.x` is not linked; pkg refuses the import at `Mod::read`;
@@ -1224,7 +1230,7 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
 | outlet | `func_new` for legacy sync, `func_new_async` for the async model: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
-| in a `Harness`, a collect | `func_new`: the fake, or the empty list (2.6) |
+| in a `Harness`, a collect | `func_new` in a legacy world or `func_new_async` in an async-model world: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
 For 0.2.0, the linker returns a real WIT error from every host-owned import
@@ -2218,7 +2224,9 @@ returns its result:
    pages get each event message; the subscriber's pages do not get the
    provider's event. On failure, log
    `watane: event <interface>.<function> from <emitter> to <subscriber> failed: <code>: <message>`
-   and go on. No retry.
+   and go on. An S452 subscription's `err(code)` names that code and drops
+   only that delivery's writes and events; even `err(trap)` does not end the
+   subscriber's instance. No retry.
 6. When the queue is empty, send `{"type":"changed"}` to each mod whose
    state changed in the top-level call or any delivery, in local-name
    order.
@@ -2277,7 +2285,9 @@ C's invoke, from the `func_new` of the outlet:
    - On any other error, including an S452 subscription's `err(code)`: S's
      writes and events are dropped (6.6 step 5).
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
-     <code>: <message>`, and go on. No retry.
+     <code>: <message>`, and go on. An `err(code)`, including `err(trap)`,
+     does not end S's instance. An answer whose elements do not match C's
+     compiled outlet type is likewise skipped and logged. No retry.
 3. Return the joined list to C, as `ok(list)` for an S452 outlet. Lowering it into C counts against C's
    memory limit (6.2).
 
@@ -2288,6 +2298,8 @@ hop or a delivery, and sends no page bus message. A subscriber cannot call
 C (4.2 step 8), so C's held lock is never awaited inside the collect.
 
 Known limit: a subscriber that loops can hold its collector indefinitely.
+In the async model, a slow collect subscriber holds the collector's store
+across the blocking collect and stalls its other concurrent tasks.
 
 ## 10. Tools and MCP
 

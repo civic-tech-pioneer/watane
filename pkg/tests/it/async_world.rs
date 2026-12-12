@@ -319,7 +319,7 @@ world asyncmod { import watane:host/caller@0.2.0; import events; export api; }";
         true,
         None,
         Rule::Import,
-        "mods:asyncmod/events@0.1.0.tick: an outlet in the async model returns result<_, code> or result<list<T>, code>; a legacy outlet returns nothing or a list",
+        "mods:asyncmod/events@0.1.0.tick: an outlet in the async model returns result<_, code> or result<list<T>, code>",
     );
 
     let main = "package mods:asyncmod@0.1.0;
@@ -331,7 +331,7 @@ world asyncmod { import collects; export api; }";
         false,
         None,
         Rule::Import,
-        "mods:asyncmod/collects@0.1.0.take: an outlet in the async model returns result<_, code> or result<list<T>, code>; a legacy outlet returns nothing or a list",
+        "mods:asyncmod/collects@0.1.0.take: an outlet in the async model returns result<_, code> or result<list<T>, code>",
     );
 
     let main = "package mods:asyncmod@0.1.0;
@@ -359,19 +359,45 @@ world asyncmod { import watane:host/caller@0.2.0; import offers; export api; }";
     assert_eq!(m.world().collects, m.world().events);
     assert!(m.grants().is_empty());
 
+    let alias = main.replace(
+        "proposed: func(id: string) -> result<_, code>;",
+        "type r = result<_, code>; proposed: func(id: string) -> r;",
+    );
+    read(&alias, true, None).unwrap();
+
+    let bad_ok = main.replace("result<list<string>, code>", "result<string, code>");
+    refused(
+        &bad_ok,
+        true,
+        None,
+        Rule::Import,
+        "mods:asyncmod/offers@0.1.0.collect: an outlet in the async model returns result<_, code> or result<list<T>, code>",
+    );
+
     let bad = main.replace("result<list<string>, code>", "result<list<string>, string>");
     refused(
         &bad,
         true,
         None,
         Rule::Import,
-        "offers.collect: a function of an own interface that the world imports returns nothing (an event) or a list (a collect)",
+        "mods:asyncmod/offers@0.1.0.collect: an outlet in the async model returns result<_, code> or result<list<T>, code>",
+    );
+    let local_code = main.replace(
+        "use watane:host/refusal@0.2.0.{code};",
+        "enum code { bad-request, no-mod, no-function, disabled, not-granted, conflict, cancelled, trap, internal, limit-memory, limit-handles, limit-inbound, limit-depth, limit-state-size, limit-state-quota, limit-call-buffer, limit-tool-calls }",
+    );
+    refused(
+        &local_code,
+        true,
+        None,
+        Rule::Import,
+        "mods:asyncmod/offers@0.1.0.proposed: an outlet in the async model returns result<_, code> or result<list<T>, code>",
     );
     let changed_host = HOST.replace("limit-call-buffer", "limit-other");
     let Err(ModError::Invalid(violations)) = read_with_host(main, Some(&changed_host), None) else {
         panic!("a changed refusal code must be refused")
     };
-    assert!(violations.iter().any(|v| v.rule == Rule::Import));
+    assert!(violations.iter().any(|v| v.rule == Rule::Import && v.message == "mods:asyncmod/offers@0.1.0.proposed: an outlet in the async model returns result<_, code> or result<list<T>, code>"), "{violations:?}");
 }
 
 #[test]
