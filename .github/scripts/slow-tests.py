@@ -9,7 +9,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 IGNORE = re.compile(r'^\s*#\[ignore(?:\s*=\s*"([^"]*)")?\]\s*$')
-PLATFORM_IGNORE = re.compile(r'^\s*#\[cfg_attr\(.*?,\s*ignore\s*=\s*"([^"]*)"\s*\)\]\s*$')
+PLATFORM_IGNORE = re.compile(r'^\s*#\[cfg_attr\(.*?,\s*ignore(?:\s*=\s*"([^"]*)")?\s*\)\]\s*$')
 FUNCTION = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*\(')
 
 
