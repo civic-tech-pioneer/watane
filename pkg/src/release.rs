@@ -148,6 +148,9 @@ impl Release {
                 Grant::Env { prefix } => {
                     e.array(2)?.u8(11)?.str(prefix)?;
                 }
+                Grant::HttpAny => {
+                    e.array(1)?.u8(12)?;
+                }
                 Grant::Http { host } => {
                     e.array(2)?.u8(1)?.str(host.as_str())?;
                 }
@@ -243,7 +246,7 @@ impl Release {
         let source = r.read("source", "a boolean", |d| d.bool())?;
         let offers = r.interfaces("offers", "offer", &slug, &version)?;
         let events = r.interfaces("events", "event", &slug, &version)?;
-        let count = r.array(if format == 3 { 89 } else { 88 }, "grants")?;
+        let count = r.array(if format == 3 { 90 } else { 89 }, "grants")?;
         let mut grants = Vec::new();
         for _ in 0..count {
             let len = r.array(4, "grant")?;
@@ -253,9 +256,9 @@ impl Release {
                 1 | 11 => 2,
                 2 if len == 4 => 4,
                 2 | 3 => 3,
-                4..=10 => 1,
+                4..=10 | 12 => 1,
                 _ => {
-                    return Err(expected("grant kind", "0 through 11", tag.to_string()));
+                    return Err(expected("grant kind", "0 through 12", tag.to_string()));
                 }
             };
             if len != want {
@@ -274,6 +277,7 @@ impl Release {
                 8 => Grant::IdentitySign,
                 9 => Grant::PickedFolder,
                 10 => Grant::FollowedRead,
+                12 => Grant::HttpAny,
                 11 => {
                     if format != 3 {
                         return Err(malformed("Env requires version 3"));
@@ -352,7 +356,7 @@ impl Release {
             })
         };
         let optional_grants = if format >= 2 {
-            let count = r.array(88, "optional_grants")?;
+            let count = r.array(if format == 3 { 90 } else { 89 }, "optional_grants")?;
             if count == 0 && format == 2 {
                 return Err(malformed("optional_grants must not be empty in version 2"));
             }
