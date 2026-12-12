@@ -4,8 +4,7 @@
 use serde_json::json;
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn copy_tree(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
@@ -82,7 +81,7 @@ fn dev_f_60_unfaked_reader_calls_are_deterministic() {
     );
 }
 
-// DEV-F-60 (part): a malformed fake reports the WIT decoding problem.
+// DEV-F-60 (part): a malformed write fake is refused while the file is read.
 #[test]
 fn dev_f_60_malformed_reader_fake_names_the_wit_error() {
     let temp = tempfile::tempdir().unwrap();
@@ -96,22 +95,24 @@ fn dev_f_60_malformed_reader_fake_names_the_wit_error() {
         dir.join("tests/reader.json"),
         json!({
             "fakes": {"watane:host/reader-stream": {
-                "write": {"err": "not-a-reader-error"}
+                "write": {"err": "slow"}
             }},
-            "steps": [{"call": "api.reader-write", "fails": "not-the-real-error"}]
+            "steps": [{"call": "api.reader-write"}]
         })
         .to_string(),
     )
     .unwrap();
     let slug = "async-page".parse().unwrap();
     let (report, problems) = watane_dev::contract::contract_tests(&dir, &slug).unwrap();
-    assert_eq!((report.files, report.passed, report.failed), (1, 0, 1));
-    let got = report.failures[0]
-        .got
-        .as_ref()
-        .and_then(|v| v.as_str())
-        .unwrap();
+    assert_eq!((report.files, report.passed, report.failed), (1, 0, 0));
+    let problem = problems
+        .iter()
+        .find(|problem| problem.code == watane_dev::outcome::Code::TestContractFile)
+        .expect("a malformed write fake is a contract-file error");
+    let got = problem.message.as_str();
+    assert!(got.contains("bad_request"), "{got}");
     assert!(got.contains("expected variant"), "{got}");
+    assert!(!got.contains('\n'), "one-line error: {got}");
     for case in [
         "bad-key",
         "unknown",
@@ -124,53 +125,13 @@ fn dev_f_60_malformed_reader_fake_names_the_wit_error() {
     ] {
         assert!(got.contains(case), "missing {case}: {got}");
     }
-    assert!(
-        problems
-            .iter()
-            .any(|problem| problem.code == watane_dev::outcome::Code::TestContract)
-    );
 }
 
 // DEV-F-60 (part): the Harness gives an attachment a finite, deterministic body.
 #[test]
 fn dev_f_60_synthetic_attach_has_finite_stream_and_later_reader_gone() {
-    // A red Harness regression must not leave the whole test binary stuck on
-    // an open component stream. Run the contract in a killable child process.
-    if std::env::var_os("WATANE_S460_ATTACH_CHILD").is_none() {
-        let mut child = Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "s460::dev_f_60_synthetic_attach_has_finite_stream_and_later_reader_gone",
-                "--nocapture",
-            ])
-            .env("WATANE_S460_ATTACH_CHILD", "1")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let started = Instant::now();
-        loop {
-            if let Some(status) = child.try_wait().unwrap() {
-                let output = child.wait_with_output().unwrap();
-                assert!(
-                    status.success(),
-                    "{}\n{}",
-                    String::from_utf8_lossy(&output.stdout),
-                    String::from_utf8_lossy(&output.stderr)
-                );
-                return;
-            }
-            if started.elapsed() >= Duration::from_secs(30) {
-                child.kill().unwrap();
-                let output = child.wait_with_output().unwrap();
-                panic!(
-                    "reader attachment did not finish in 30 s: {}",
-                    String::from_utf8_lossy(&output.stderr)
-                );
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        }
-    }
+    // The contract runner reads streams to their end. Keep the hang guard at
+    // this boundary while exercising it in-process, without a child binary.
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("async-page");
     copy_tree(
@@ -192,8 +153,17 @@ fn dev_f_60_synthetic_attach_has_finite_stream_and_later_reader_gone() {
         .to_string(),
     )
     .unwrap();
-    let slug = "async-page".parse().unwrap();
-    let (report, problems) = watane_dev::contract::contract_tests(&dir, &slug).unwrap();
+    let (done, wait) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let _temp = temp;
+        let slug = "async-page".parse().unwrap();
+        let _ = done.send(watane_dev::contract::contract_tests(&dir, &slug));
+    });
+    let (report, problems) = wait
+        .recv_timeout(Duration::from_secs(30))
+        .expect("reader attachment contract did not finish in 30 s")
+        .unwrap();
+    worker.join().unwrap();
     assert_eq!(
         (report.files, report.passed, report.failed),
         (1, 4, 0),
