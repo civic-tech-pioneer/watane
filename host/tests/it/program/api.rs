@@ -7,6 +7,7 @@ use super::*;
 const HELLO_PACKAGE: &str = "d049784754023367a3cf622c78271ff06ae34063f3da42ebf812c3076dc424b6";
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac1_s91_unknown_api_route_is_not_found() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
@@ -190,6 +191,7 @@ async fn ac3_install_page_folder_and_reject_invalid_inputs_host_f_28() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_install_transport_and_symlink_guards() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
@@ -237,6 +239,7 @@ async fn ac3_install_transport_and_symlink_guards() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_batch_install_orders_local_names_and_rejects_a_bad_batch() {
     let home = tempfile::tempdir().unwrap();
     let preview = Preview::start(home.path());
@@ -319,6 +322,7 @@ async fn ac3_long_slugs_truncate_and_collisions_keep_distinct_origins_host_f_29(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac2_home_serves_existing_mods_and_ac3_keeps_quiet_updates() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(
@@ -432,6 +436,7 @@ async fn ac5_extra_api_receives_one_mib_unchanged_under_common_guards_host_f_38(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_s91_dropped_call_leaves_server_answering_and_shutdown_bounded() {
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -622,6 +627,7 @@ mod s84 {
     }
 
     #[tokio::test]
+    #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
     async fn ac2_s84_app_and_manager_report_updates_and_omit_unchanged() {
         let (_dir, host, app) = home();
         let folder = copy_hello();

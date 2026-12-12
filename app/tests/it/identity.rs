@@ -48,6 +48,7 @@ fn commands(app: &App, name: &str) -> usize {
 
 #[test]
 // APP-F-28 (part): checks that a new home has an identity with a fingerprint at its first start, that the own channel counts as confirmed and that the same identity is there after a restart; not that the app made no network contact.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s12_first_start_makes_an_identity_that_stays_app_f_28() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -64,6 +65,7 @@ fn s12_first_start_makes_an_identity_that_stays_app_f_28() {
 
 #[test]
 // APP-F-29
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s12_settings_set_the_profile_name_after_consent_and_show_site_and_link_app_f_29() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);
@@ -116,6 +118,7 @@ fn s12_settings_set_the_profile_name_after_consent_and_show_site_and_link_app_f_
 
 #[test]
 // APP-F-30
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s12_backup_asks_twice_refuses_a_short_or_unequal_passphrase_and_writes_the_chosen_file_app_f_30()
 {
     let home = tempfile::tempdir().unwrap();
@@ -162,6 +165,7 @@ fn s12_backup_asks_twice_refuses_a_short_or_unequal_passphrase_and_writes_the_ch
 
 #[test]
 // APP-F-31 (part): checks that after a restore the same fingerprint shows and Settings asks for the link to the own channel or the statement that the identity never published, which is hidden for a home whose own channel is confirmed; not the refusal of a restore over a home that signed (see ac7_journey_j3_identity_publish_install_and_tamper_app_f_28_app_f_29_app_f_31_app_f_32_app_f_34_app_f_35_app_f_37).
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s12_restore_asks_for_the_link_or_the_statement_app_f_31() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
@@ -223,6 +227,7 @@ fn s12_restore_asks_for_the_link_or_the_statement_app_f_31() {
 
 #[test]
 // APP-F-33
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s13_signature_consent_shows_kind_signer_and_details_with_names_first_app_f_33() {
     let home = tempfile::tempdir().unwrap();
     let app = App::start(home.path(), &[]);

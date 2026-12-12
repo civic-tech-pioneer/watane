@@ -25,16 +25,26 @@ fn options() -> Options {
     }
 }
 
-/// The real helper, built once per run. The features of this test build and none of the
-/// variables cargo sets for a test (a build script of `ring` reruns on them) keep the shared
-/// crates fresh: building the helper rebuilds nothing that the next `cargo test` rebuilds back.
+/// The real helper, built once per run with the loopback feature used by these fixtures.
+/// CI passes the binary from its preceding workspace build to avoid a nested Cargo build.
 fn helper() -> &'static Path {
     static HELPER: OnceLock<PathBuf> = OnceLock::new();
     HELPER.get_or_init(|| {
+        if let Some(prebuilt) = std::env::var_os("WATANE_FETCH_CI_BIN") {
+            let path = PathBuf::from(prebuilt);
+            assert!(path.is_file(), "{}", path.display());
+            return path;
+        }
         let mut build = std::process::Command::new(env!("CARGO"));
-        build
-            .args(["build", "-p", "watane-dist", "--bin", "watane-fetch"])
-            .args(["-p", "watane-dev", "--test", "it"]);
+        build.args([
+            "build",
+            "-p",
+            "watane-dist",
+            "--bin",
+            "watane-fetch",
+            "--features",
+            "test-loopback",
+        ]);
         for (name, _) in std::env::vars_os() {
             let name = name.to_string_lossy();
             if [

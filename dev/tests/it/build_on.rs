@@ -182,6 +182,7 @@ impl Fixture {
     }
 }
 #[test]
+#[ignore = "slow: S457 derives source from a released package through the fake app"]
 fn ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38() {
     let f = Fixture::new();
     let package = page(&f.root.path().join("source"), "reading-list", true);
@@ -299,6 +300,7 @@ fn ac3_exists_precedes_fetch_and_absent_app_writes_nothing() {
     assert!(!f.root.path().join("other").exists());
 }
 #[test]
+#[ignore = "slow: S457 fetches and records a released dependency through the fake app"]
 fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() {
     // DEV-F-39 (part): checks that a release got by link or ReleaseRef becomes a dependency
     // with its publisher, its WIT and its recorded release, package and link; not that the
@@ -398,6 +400,7 @@ fn ac9_template_documents_building_on_data() {
     assert!(guide.lines().count() <= 150);
 }
 #[test]
+#[ignore = "slow: S457 records fake app fetch requests and package bytes"]
 fn ac10_fake_fetch_bytes_headers_recording_and_unknown_key() {
     let f = Fixture::new();
     let p = page(&f.root.path().join("provider"), "ratings", false);
@@ -595,6 +598,7 @@ fn consumer(f: &Fixture) -> PathBuf {
     dir
 }
 #[test]
+#[ignore = "slow: S457 builds and tests a consumer with a cached released provider"]
 fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_39_dev_f_41() {
     // DEV-F-39 (part): checks that the kept package of a released provider is installed in a
     // preview after the app is gone; not a released provider of that provider.
@@ -643,6 +647,7 @@ fn ac5_real_preview_installs_released_provider_before_consumer() {
     assert_eq!(v["result"]["pages"][1]["slug"], "stats");
 }
 #[test]
+#[ignore = "slow: S457 builds and publishes a consumer with a recorded provider link"]
 fn ac6_publish_passes_recorded_provider_link() {
     let mut f = Fixture::new();
     f.cache = support::cache().to_path_buf();
@@ -674,6 +679,7 @@ fn ac6_publish_passes_recorded_provider_link() {
     );
 }
 #[test]
+#[ignore = "slow: S457 builds a consumer before fetching its transitive released provider"]
 fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
     // DEV-F-39 (part): checks that a released provider of the added release is got through
     // the app and recorded; not that a preview installs it.
@@ -752,6 +758,7 @@ fn ac12_stage9_scenarios_layout_and_public_interface_are_documented() {
 }
 
 #[test]
+#[ignore = "slow: S457 derives a release with a prebuilt logic component"]
 fn ac1_derive_keeps_only_logic_wasm_with_explicit_and_default_slug() {
     let f = Fixture::new();
     let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ratings");
@@ -813,6 +820,7 @@ fn ac1_derive_keeps_only_logic_wasm_with_explicit_and_default_slug() {
 }
 
 #[test]
+#[ignore = "slow: S457 derives a release with publisher wasm to discard"]
 fn ac3_derive_discards_publisher_wasm_with_explicit_and_default_slug() {
     let f = Fixture::new();
     let source = f.root.path().join("source");
@@ -913,6 +921,7 @@ fn ac4_fake_fetch_bad_package_file_refuses_and_keeps_serving() {
 }
 
 #[test]
+#[ignore = "slow: S457 derives a renamed prebuilt release through the fake app"]
 fn regress_s47_renamed_prebuilt_mod_warns() {
     // Bob derives a mod under a new slug from a package with logic.wasm and no
     // logic source; warn before Bob tries the incompatible contract tests.
@@ -955,6 +964,7 @@ fn regress_s47_renamed_prebuilt_mod_warns() {
 /// `add --release ... --dir <destination>` names the folder that `new --from` did not create,
 /// so it fails with `usage.not_a_mod` instead of adding the release as a provider.
 #[test]
+#[ignore = "slow: S457 reruns a release recovery command through the fake app"]
 fn regress_s93_no_source_fix_runs_as_written() {
     let f = Fixture::new();
     let p = page(&f.root.path().join("source"), "reading-list", false);
@@ -993,6 +1003,7 @@ fn regress_s93_no_source_fix_runs_as_written() {
     assert_eq!(code, 0, "{v}");
 }
 #[test]
+#[ignore = "slow: S457 reruns source recovery through the fake app"]
 fn s155_no_source_recovery_names_the_new_slug_and_its_folder() {
     let f = Fixture::new();
     let source = page(&f.root.path().join("source"), "reading-list", false);

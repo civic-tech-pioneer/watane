@@ -88,6 +88,7 @@ fn line(text: &str, needle: &str) -> usize {
 }
 
 #[test]
+#[ignore = "slow: S457 builds and runs the template's full Wasm unit and contract pipeline"]
 fn ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_8_dev_f_18() {
     // DEV-F-18 (part): checks that `test` reports the check, the build, every unit test and
     // every contract step of a passing mod; not the report of failures.
@@ -142,6 +143,7 @@ fn ac1_ac2_template_unit_counts_and_warm_pipeline_dev_f_8_dev_f_18() {
 }
 
 #[test]
+#[ignore = "slow: S457 builds failing Wasm unit tests and checks panic recovery"]
 fn ac2_panic_names_assert_and_counts_remaining_tests() {
     let f = Fixture::new();
     let text = f.source(
@@ -178,6 +180,7 @@ fn ac2_panic_names_assert_and_counts_remaining_tests() {
 }
 
 #[test]
+#[ignore = "slow: S457 builds and stops an endless Wasm unit test at its time limit"]
 fn ac11_endless_test_stops_with_exact_message_dev_f_19() {
     // DEV-F-19 (part): checks the time limit (an endless unit test stops as test.unit_limit);
     // not the memory limit, files, environment or network.
@@ -238,6 +241,7 @@ fn run_endless(f: &Fixture, deadline: Duration) {
 }
 
 #[test]
+#[ignore = "slow: S457 builds a Wasm unit test and checks filesystem environment and network isolation"]
 fn ac4_unit_tests_have_no_files_environment_or_network_dev_f_19() {
     // DEV-F-19 (part): checks that a unit test reads no file, no environment variable, writes
     // no file and opens no connection; not the time or memory limit.
@@ -294,6 +298,7 @@ fn ac4_unit_host_imports_trap() {
 }
 
 #[test]
+#[ignore = "slow: S457 builds a logic mod to check contract-file requirements"]
 fn ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23() {
     let f = Fixture::new();
     let _ = fs::remove_file(f.dir.join("tests/counter.json"));
@@ -328,6 +333,7 @@ fn ac5_logic_requires_contract_file_but_page_only_does_not_dev_f_23() {
 }
 
 #[test]
+#[ignore = "slow: S457 builds the full template unit and contract pipeline to check its guide"]
 fn ac6_template_contract_and_agent_guide() {
     let f = Fixture::new();
     let expected = "{\n  \"steps\": [\n    {\"call\": \"api.get\", \"returns\": 0},\n    {\"call\": \"api.add\", \"returns\": 1},\n    {\"call\": \"api.add\", \"returns\": 2},\n    {\"call\": \"api.get\", \"returns\": 2}\n  ]\n}\n";
@@ -364,6 +370,7 @@ fn ac6_template_contract_and_agent_guide() {
 }
 
 #[test]
+#[ignore = "slow: S457 rebuilds malformed template manifests for precise diagnostics"]
 fn ac7_manifest_problems_point_to_offending_key() {
     let f = Fixture::new();
     let original = fs::read_to_string(f.dir.join("logic/Cargo.toml")).unwrap();

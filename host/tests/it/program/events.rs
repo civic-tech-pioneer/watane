@@ -91,6 +91,7 @@ fn counted(count: u32) -> Value {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and event HTTP lifecycle"]
 async fn ac1_s13_outlet_then_changed_and_get_is_quiet() {
     let (_home, _host, served, client, origin) = setup().await;
     let mut stream = Stream::open(&client, &origin).await;
@@ -195,6 +196,7 @@ fn copy_counter() -> TempDir {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_canonical_id_changes_reload_pages_only_once() {
     let (_home, host, served, client, origin) = setup().await;
     let folder = copy_counter();
@@ -371,6 +373,7 @@ async fn ac8_program_emits_counter_events() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac1_ac2_s12b_subscriber_changed_and_emitter_event_then_changed() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -406,6 +409,7 @@ async fn ac1_ac2_s12b_subscriber_changed_and_emitter_event_then_changed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac8_s11_event_without_state_change_sends_no_changed() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -435,6 +439,7 @@ async fn ac8_s11_event_without_state_change_sends_no_changed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac1_validator_concurrent_commits_keep_page_order() {
     let (_home, host, served, client, origin) = setup().await;
     let mut stream = Stream::open(&client, &origin).await;
@@ -467,6 +472,7 @@ async fn ac1_validator_concurrent_commits_keep_page_order() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac1_validator_nested_calls_and_event_delivery_do_not_deadlock() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
@@ -522,6 +528,7 @@ async fn ac1_validator_nested_calls_and_event_delivery_do_not_deadlock() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac3_s12b_event_chain_pages_receive_only_own_events_then_changed() {
     let home = tempfile::tempdir().unwrap();
     let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();

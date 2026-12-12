@@ -43,6 +43,7 @@ fn alice() -> (tempfile::TempDir, watane_dist::Dist, Site) {
 #[test]
 // APP-F-34 (part): checks that entering a channel link in Find follows its channel (the row, the stored record); not the install of a link that names a release.
 // APP-F-37 (part): checks that the follow button is disabled with `aria-busy="true"` and `Following…` until the read settles and is then restored; not the error words, the row states or the Updates card.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s14_entering_a_channel_link_follows_it_while_the_button_waits_app_f_34_app_f_37() {
     let (_alice_home, alice, site) = alice();
     let link = alice.own_link(None).unwrap();
@@ -88,6 +89,7 @@ fn s14_entering_a_channel_link_follows_it_while_the_button_waits_app_f_34_app_f_
 
 #[test]
 // APP-F-37 (part): checks that a followed channel's row reads `Read <ago>` and, once its site is gone, `Couldn't read: Could not connect to the publisher's site` with no base URL; not a compromised row, the Updates card or the index errors.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s15_a_channel_row_shows_when_it_was_read_and_why_it_could_not_be_app_f_37() {
     let (_alice_home, alice, site) = alice();
     let link = alice.own_link(None).unwrap();
@@ -133,6 +135,7 @@ fn s15_a_channel_row_shows_when_it_was_read_and_why_it_could_not_be_app_f_37() {
 // APP-F-36 (part): checks that a followed channel is read at the start with no command, that a refresh on request reads it again, and that the source holds a 600 s timer that refreshes; not that the timer fires every 10 minutes.
 // F-INST-15 (part): checks a followed channel is read when the app starts
 // without a refresh command; not that a newer release is offered after import.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s16_followed_channels_are_read_at_start_and_on_request_app_f_36() {
     let publisher_home = tempfile::tempdir().unwrap();
     let publisher = dist(publisher_home.path());

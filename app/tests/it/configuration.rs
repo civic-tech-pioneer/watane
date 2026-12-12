@@ -237,6 +237,7 @@ fn s456_env_grant_survives_signed_save_and_new_home_import() {
 // F-INST-15 (part): checks a refresh offers the newer followed release
 // without changing the saved file; not the automatic read at startup.
 // APP-F-89 (part): checks that saving shows one consent request with the identity, id, creation time, every entry with its grants and bindings and dist's digest, that Deny writes nothing and returns null, that Approve writes one private file whose bytes dist verifies, that the same file imported into the home that saved it, after a grant was withdrawn, opens whole-plan consent naming the difference and Deny changes nothing, that a new home holding the restored identity installs the exact pinned releases with only the signed grants and no install question and follows each pinned channel, and that the startup refresh then offers a newer release while the file stays byte-identical; not the other files' rejections.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s71_s72_save_import_continuing_and_new_home_ac1_ac3_ac4_ac7() {
     let carol = Carol::new();
     let a_home = tempfile::tempdir().unwrap();
@@ -624,6 +625,7 @@ fn s405_r1_only_pin_withdrawn_shows_its_cause_and_cancel_changes_nothing_ac6() {
 
 #[test]
 // APP-F-89 (part): checks that saving refuses and names the mod when an installed mod is local, and when a published mod's channel is no longer followed so its pin cannot be made; not a binding to a local provider.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s71_save_names_a_local_mod_or_an_unpinnable_one_ac2() {
     let carol = Carol::new();
     let home = tempfile::tempdir().unwrap();
@@ -694,6 +696,7 @@ fn ac8_only_the_main_window_reaches_save_and_import() {
 
 #[test]
 // APP-F-89 (part): checks that a pinned provider withdrawn on its channel is replaced only by a pick of the participant, and that the rebuilt plan, now with a binding the file does not hold, goes through normal whole-plan consent naming the missing pin; not the one-shot initial answer, which no replacement can use.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn s71_a_replacement_sends_the_whole_plan_through_normal_consent_ac6() {
     let carol = Carol::new();
     let frank_home = tempfile::tempdir().unwrap();

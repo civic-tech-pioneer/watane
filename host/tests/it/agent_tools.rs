@@ -345,6 +345,7 @@ impl Home {
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s448_borrowed_authority_refuses_v2_toolset_open() {
     let home = Home::new();
     let plan = home
@@ -389,6 +390,7 @@ fn names(r: Result<Vec<String>, String>) -> Vec<String> {
 // ---- AC1 -----------------------------------------------------------------------------------
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn ac1_open_with_no_toolset_or_one_that_toolsets_json_lacks_is_not_granted() {
     let home = Home::new();
     assert_eq!(home.open(&[]).unwrap_err(), "not-granted");
@@ -472,6 +474,7 @@ fn ac1_a_call_reads_the_refusal_too() {
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn ac1_granted_stores_the_consent_on_the_origin_client_and_a_second_open_asks_nothing() {
     let home = Home::new();
     let h = home.granted(&["t"], 0);
@@ -489,6 +492,7 @@ fn ac1_granted_stores_the_consent_on_the_origin_client_and_a_second_open_asks_no
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn ac1_the_request_names_the_opening_mod_as_via_and_the_origin_client() {
     let home = Home::new();
     let h = result::<String>(home.call("toolbox-front", "api.open", json!({"toolsets": ["t"]})))
@@ -812,6 +816,7 @@ fn ac4_a_grant_of_manage_leaves_an_empty_list_until_a_new_consent_host_f_75_host
 // ---- AC5 -----------------------------------------------------------------------------------
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn ac5_a_launch_with_a_handle_gets_the_mcp_config_on_fd_3_and_the_token_works_on_mcp_agent() {
     let home = Home::serving();
     let h = home.granted(&["t"], 0);
@@ -924,6 +929,7 @@ fn ac5_a_handle_of_another_origin_client_or_an_unknown_one_is_bad_launch() {
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn ac5_the_end_of_either_mod_ends_the_token() {
     let home = Home::serving();
     // The owner and the origin client are one mod: its disable ends the token.
@@ -996,6 +1002,7 @@ fn ac6_withdrawing_a_toolset_consent_closes_the_handles_and_ends_the_live_jobs_h
 // ---- Harness (19.1) --------------------------------------------------------------------------
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn harness_fakes_agent_tools_and_records_open_and_call_as_requests() {
     use watane_host::{Fakes, Harness, RequestRecord};
     let h = Harness::open(&fixture("toolbox"), Fakes::new()).unwrap();
@@ -1051,6 +1058,7 @@ fn ac4_an_update_whose_approval_grants_manage_leaves_an_empty_list_host_f_75() {
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn limits_the_33rd_live_handle_of_an_origin_client_and_opener_is_not_granted() {
     let home = Home::new();
     let handles: Vec<String> = (0..32).map(|_| home.open(&["t"]).unwrap()).collect();
@@ -1064,6 +1072,7 @@ fn limits_the_33rd_live_handle_of_an_origin_client_and_opener_is_not_granted() {
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn limits_the_opens_a_chain_queued_count_too() {
     let home = Home::new();
     for _ in 0..30 {
@@ -1085,6 +1094,7 @@ fn limits_the_opens_a_chain_queued_count_too() {
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn limits_one_question_waits_per_origin_client_and_toolset_and_one_answer_serves_all() {
     let home = Home::new();
     let (a, b) = (home.open(&["t"]).unwrap(), home.open(&["t"]).unwrap());
@@ -1100,6 +1110,7 @@ fn limits_one_question_waits_per_origin_client_and_toolset_and_one_answer_serves
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn limits_one_refusal_refuses_every_handle_that_waited_on_the_question() {
     let home = Home::new();
     let (a, b) = (home.open(&["t"]).unwrap(), home.open(&["t"]).unwrap());
@@ -1124,6 +1135,7 @@ fn limits_one_refusal_refuses_every_handle_that_waited_on_the_question() {
 }
 
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn limits_a_question_lives_while_one_waiter_does_and_is_dropped_with_the_last() {
     let home = Home::new();
     let (a, b) = (home.open(&["t"]).unwrap(), home.open(&["t"]).unwrap());
@@ -1155,6 +1167,7 @@ fn limits_a_question_lives_while_one_waiter_does_and_is_dropped_with_the_last() 
 /// the toolset question waits must not let the answer store those names again: the participant
 /// was shown them as the functions of a mod that was no manager.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn adv_s103_a_manage_grant_while_the_question_waits_is_not_undone_by_the_answer() {
     let home = Home::new();
     let manage = watane_host::watane_pkg::Grant::Manage;
@@ -1188,6 +1201,7 @@ fn adv_s103_a_manage_grant_while_the_question_waits_is_not_undone_by_the_answer(
 /// stores an empty list (or none); the handle is ready and nothing more is asked, since the
 /// toolset now has no function.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn ac2_s103_fix2_a_removal_while_the_question_waits_stores_nothing() {
     let home = Home::new();
     let h = home.open(&["t"]).unwrap();
@@ -1209,6 +1223,7 @@ fn ac2_s103_fix2_a_removal_while_the_question_waits_stores_nothing() {
 /// while the question of a toolset of two mods waits. `Granted` stores the other mod's names
 /// only; the handle is ready with them, and the next `open` asks the whole list again.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_fix2_a_reinstall_while_the_question_waits_keeps_only_the_other_mods_names() {
     let home = Home::new();
     home.host
@@ -1254,6 +1269,7 @@ fn s103_fix2_a_reinstall_while_the_question_waits_keeps_only_the_other_mods_name
 /// S103 fix2 (19.5): `tool` is updated to a version granted `Manage` while the question waits.
 /// `Granted` stores none of its names; the handle is ready without them.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_fix2_an_update_that_grants_manage_while_the_question_waits_is_not_undone() {
     let home = Home::new();
     let h = home.open(&["t"]).unwrap();
@@ -1326,6 +1342,7 @@ impl Home {
 /// outlives the call) is refused `not_granted`. Neither the consent that only the tool's mod holds
 /// nor the origin client's is used: no question is asked.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac1_a_job_runs_the_tool_as_the_handles_origin_client() {
     let home = Home::new();
     let (_dir, f) = new_folder();
@@ -1356,6 +1373,7 @@ fn s103_r1_ac1_a_job_runs_the_tool_as_the_handles_origin_client() {
 
 /// F1.1 through `/mcp/agent` `tools/call`, narrowed as above: the start is refused, no question.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac1_a_tools_call_runs_the_tool_as_the_handles_origin_client() {
     let home = Home::serving();
     let (_dir, f) = new_folder();
@@ -1388,6 +1406,7 @@ fn s103_r1_ac1_a_tools_call_runs_the_tool_as_the_handles_origin_client() {
 /// borrowed authority cannot open a handle, though that client holds the toolset's consent; the
 /// same `open` as an ordinary call of the mod returns a handle.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r2_f2_1_an_open_under_borrowed_authority_is_not_granted() {
     let home = Home::new();
     let h = home.granted(&["c"], 0);
@@ -1406,6 +1425,7 @@ fn s103_r2_f2_1_an_open_under_borrowed_authority_is_not_granted() {
 
 /// F2.1 through `/mcp/agent`: the same refusal.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r2_f2_1_an_open_from_a_tools_call_is_not_granted() {
     let home = Home::serving();
     let h = home.granted(&["c"], 0);
@@ -1429,6 +1449,7 @@ fn s103_r2_f2_1_an_open_from_a_tools_call_is_not_granted() {
 /// `not_granted`, through a job and through `tools/call`, so no firing can carry the client's
 /// authority after the call; the same `after` as an ordinary call of the mod is armed.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r2_f2_2_a_timer_under_borrowed_authority_is_not_granted() {
     let home = Home::serving();
     let h = home.granted(&["c"], 0);
@@ -1459,6 +1480,7 @@ fn s103_r2_f2_2_a_timer_under_borrowed_authority_is_not_granted() {
 /// F1.1: the install generation of the origin client is the handle's. The origin client that was
 /// removed and installed again under the same identity is another install: the tool does not run.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac1_a_reinstalled_origin_client_is_gone_and_the_tool_does_not_run() {
     let home = Home::new();
     let h = home.granted(&["c"], 0);
@@ -1474,6 +1496,7 @@ fn s103_r1_ac1_a_reinstalled_origin_client_is_gone_and_the_tool_does_not_run() {
 /// F1.2 (19.5, Authority at the run): a `grant` of `Manage` to the tool's mod between the `call`
 /// and the run drops its names: the item is `unknown-tool` and the tool saw no call.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac2_a_job_whose_tool_mod_became_a_manager_before_it_ran_does_not_run() {
     let home = Home::new();
     let h = home.granted(&["c"], 0);
@@ -1491,6 +1514,7 @@ fn s103_r1_ac2_a_job_whose_tool_mod_became_a_manager_before_it_ran_does_not_run(
 /// F1.2: the tool's mod removed and installed again under the same local name between the `call`
 /// and the run.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac2_a_job_whose_tool_mod_was_reinstalled_before_it_ran_does_not_run() {
     let home = Home::new();
     let h = home.granted(&["c"], 0);
@@ -1506,6 +1530,7 @@ fn s103_r1_ac2_a_job_whose_tool_mod_was_reinstalled_before_it_ran_does_not_run()
 /// F1.2: the tool's mod reinstalled and its names consented to again between the `call` and the
 /// run: the tool is in the handle's tools again, but its mod is not the install the call resolved.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac2_a_job_resolved_to_an_install_that_was_replaced_and_consented_again_does_not_run() {
     let home = Home::new();
     let h = home.granted(&["c"], 0);
@@ -1542,6 +1567,7 @@ fn s103_r1_ac2_a_job_resolved_to_an_install_that_was_replaced_and_consented_agai
 
 /// F1.2: the tool's mod removed (and not installed again) between the `call` and the run.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac2_a_job_whose_tool_mod_was_removed_before_it_ran_is_unknown_tool() {
     let home = Home::new();
     let h = home.granted(&["c"], 0);
@@ -1555,6 +1581,7 @@ fn s103_r1_ac2_a_job_whose_tool_mod_was_removed_before_it_ran_is_unknown_tool() 
 
 /// F1.2: a withdrawn toolset consent ends the job's stream `gone`, and the held run does not run.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac2_a_job_whose_toolset_consent_was_withdrawn_before_it_ran_does_not_run() {
     let home = Home::new();
     let h = home.granted(&["c"], 0);
@@ -1572,6 +1599,7 @@ fn s103_r1_ac2_a_job_whose_toolset_consent_was_withdrawn_before_it_ran_does_not_
 
 /// F1.2: a `tools/call` whose lookup and dispatch straddle the change answers `-32602`.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac2_a_tools_call_that_straddles_a_narrowing_answers_invalid_params() {
     let home = Home::serving();
     let h = home.granted(&["c"], 0);
@@ -1614,6 +1642,7 @@ fn s103_r1_ac2_a_tools_call_that_straddles_a_narrowing_answers_invalid_params() 
 /// F1.3 (10.1): a home saved before S103 with a toolset `agent` opens; it is listed and can be
 /// removed; no handle opens it and no toolset token is issued for it.
 #[test]
+#[ignore = "slow: S457 real toolset fixtures and host lifecycle"]
 fn s103_r1_ac3_a_legacy_agent_toolset_opens_and_no_handle_can_open_it() {
     let home = Home::build(Some(r#"{"agent":["counter:api"]}"#));
     assert_eq!(

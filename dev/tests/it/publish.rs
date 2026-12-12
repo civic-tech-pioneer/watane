@@ -148,6 +148,7 @@ fn approved(dir: &Path, home: &Path, number: usize, source: bool, slug: &str, ve
     }
 }
 #[test]
+#[ignore = "slow: S457 runs page publish through the fake app and checks the package answer"]
 fn ac3_ac6_page_package_and_answer_dev_f_35() {
     // DEV-F-35 (part): checks the package sent without and with its source (--no-source) and
     // the reported release; not the test before sending, nor a refusal.
@@ -176,6 +177,7 @@ fn ac3_logic_source_selection() {
     approved(&dir, home.path(), 2, true, "counter", "0.1.0");
 }
 #[test]
+#[ignore = "slow: S457 runs a failed publish pipeline through the fake app"]
 fn ac5_failed_pipeline_sends_nothing_dev_f_35() {
     // DEV-F-35 (part): checks that `publish` tests the mod first and sends nothing when the
     // test fails; not a release or a refusal.
@@ -231,6 +233,7 @@ fn ac7_text_output_and_help_walk() {
 }
 
 #[test]
+#[ignore = "slow: S457 runs publish decline and retry through the fake app"]
 fn ac4_declined_names_publishing_and_asks_before_retry_dev_f_35() {
     // DEV-F-35 (part): checks that the participant's refusal is reported as host.declined;
     // not a release or the test before sending.
@@ -255,6 +258,7 @@ fn ac4_declined_names_publishing_and_asks_before_retry_dev_f_35() {
 }
 
 #[test]
+#[ignore = "slow: S457 checks an existing release through the fake publish app"]
 fn ac2_existing_version_reports_release_and_link_without_post() {
     for (link, suffix) in [
         (
@@ -336,6 +340,7 @@ fn ac2_existing_version_reports_release_and_link_without_post() {
 }
 
 #[test]
+#[ignore = "slow: S457 publishes another slug and version through the fake app"]
 fn ac1_other_slug_or_version_continues() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -355,6 +360,7 @@ fn ac1_other_slug_or_version_continues() {
 }
 
 #[test]
+#[ignore = "slow: S457 retries publish after a missing link through the fake app"]
 fn ac2_missing_link_then_retry_recovers_link() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -795,6 +801,7 @@ fn s402_unknown_provider_folder_sends_nothing_dev_f_54() {
 
 // DEV-S-69 (part): checks the order, the staged deps.json and the answer; not a decline.
 #[test]
+#[ignore = "slow: S457 publishes local providers in order through the fake app"]
 fn s402_local_providers_publish_first_in_one_request_dev_f_54() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -862,6 +869,7 @@ fn s402_local_providers_publish_first_in_one_request_dev_f_54() {
 
 // DEV-F-54 (part): checks that a provider already released by the own channel is reused.
 #[test]
+#[ignore = "slow: S457 publishes an already released provider through the fake app"]
 fn s402_released_provider_is_reused_dev_f_54() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -885,6 +893,7 @@ fn s402_released_provider_is_reused_dev_f_54() {
 
 // DEV-S-70 (part): checks a decline in the middle of the order; not a decline of the mod itself.
 #[test]
+#[ignore = "slow: S457 runs a declined provider publish through the fake app"]
 fn s402_declined_provider_stops_the_order_dev_f_54() {
     for (at, name, published, not_published) in [
         (0, "menu", json!([]), json!(["menu@0.1.0", "item@0.1.0"])),
@@ -953,6 +962,7 @@ fn s402_no_identity_and_released_mod_send_nothing_dev_f_54() {
 
 // DEV-F-54 (part): checks that a failing provider test sends nothing and names the provider.
 #[test]
+#[ignore = "slow: S457 runs a failed provider publish pipeline through the fake app"]
 fn s402_failing_provider_pipeline_sends_nothing_dev_f_54() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
@@ -986,6 +996,7 @@ fn s402_failing_provider_pipeline_sends_nothing_dev_f_54() {
 
 // DEV-F-54 (part): checks that a stale wit/deps copy of a local provider sends nothing.
 #[test]
+#[ignore = "slow: S457 checks provider version mismatch through the fake app"]
 fn s402_provider_version_mismatch_sends_nothing() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();

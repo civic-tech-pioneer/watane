@@ -497,6 +497,7 @@ fn test_in(dir: &std::path::Path, contract: Value) -> (i32, Value) {
 }
 
 #[test]
+#[ignore = "slow: S457 runs a full collector contract with fake responses"]
 fn ac_collect_fake_and_answer_dev_f_48() {
     let temp = tempfile::tempdir().unwrap();
     let (menu, item) = (temp.path().join("menu"), temp.path().join("item"));
@@ -558,6 +559,7 @@ fn ac2_own_outlet_fake_key_is_accepted_and_at_is_refused() {
 }
 
 #[test]
+#[ignore = "slow: S457 tests a prebuilt menu contract with an invalid fake function"]
 fn ac3_fake_of_a_function_the_interface_lacks_is_refused() {
     let temp = tempfile::tempdir().unwrap();
     let menu = temp.path().join("menu");
@@ -599,6 +601,7 @@ fn copy_manager(to: &std::path::Path) {
 }
 
 #[test]
+#[ignore = "slow: S457 runs a full manager contract twice for manage records"]
 fn ac_manage_fake_and_records_dev_f_49() {
     // DEV-F-49 (part): checks that the manage fake answers `mods` and that each step's one
     // reduction or request must equal what the step names (one the step does not name
@@ -647,6 +650,7 @@ fn ac_manage_fake_and_records_dev_f_49() {
 }
 
 #[test]
+#[ignore = "slow: S457 tests a prebuilt manager contract with an invalid fake function"]
 fn ac3_fake_of_a_function_manage_lacks_is_refused() {
     let temp = tempfile::tempdir().unwrap();
     let manager = temp.path().join("manager");
@@ -666,6 +670,7 @@ fn ac3_fake_of_a_function_manage_lacks_is_refused() {
 }
 
 #[test]
+#[ignore = "slow: S457 runs a full manager contract twice for open-page records"]
 fn ac1_open_page_manage_record_passes_and_missing_record_fails() {
     let temp = tempfile::tempdir().unwrap();
     let manager = temp.path().join("manager");

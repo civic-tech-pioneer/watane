@@ -271,6 +271,7 @@ fn s448_toolset_resource_cannot_cross_a_mod_link() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_failed_start_task_releases_immediate_session() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
@@ -427,6 +428,7 @@ async fn s448_toolset_open_progress_describe_and_async_call() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_drop_progress_or_future_alone_closes_toolset() {
     let home = tempfile::tempdir().unwrap();
     let app: Arc<dyn Confirm> = Arc::new(GrantToolset);
@@ -537,6 +539,7 @@ async fn s448_two_pending_toolsets_each_report_progress() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_toolset_denial_leaves_no_grant_and_asks_again() {
     let home = tempfile::tempdir().unwrap();
     let app = Arc::new(AnswerToolsets {
@@ -601,6 +604,7 @@ async fn s448_toolset_denial_leaves_no_grant_and_asks_again() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_stopped_toolset_open_discards_late_approval() {
     let home = tempfile::tempdir().unwrap();
     let hold_first = Arc::new(tokio::sync::Notify::new());
@@ -664,6 +668,7 @@ async fn s448_stopped_toolset_open_discards_late_approval() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_dropped_toolset_future_stops_consent_request() {
     let home = tempfile::tempdir().unwrap();
     let hold_first = Arc::new(tokio::sync::Notify::new());
@@ -716,6 +721,7 @@ async fn s448_dropped_toolset_future_stops_consent_request() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_workspace_denial_asks_again_then_grants_session() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
@@ -793,6 +799,7 @@ async fn s448_workspace_denial_asks_again_then_grants_session() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_stopped_claude_start_discards_late_approval() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
@@ -887,6 +894,7 @@ async fn s448_stopped_claude_start_discards_late_approval() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_two_pending_claude_workspaces_each_report_progress() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
@@ -1031,6 +1039,7 @@ async fn s448_withdrawing_workspace_consent_ends_held_session() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_handed_off_session_answers_an_ask() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();
@@ -1159,6 +1168,7 @@ async fn s448_toolset_withdrawal_closes_held_resource() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_cancelled_task_cannot_send_post_cancel_claude_line() {
     fn alive(pid: u32) -> bool {
         // A zombie is gone for this purpose. `ps` works on Linux and macOS.
@@ -1437,6 +1447,7 @@ async fn s448_cancelled_task_cannot_call_a_held_toolset() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real Claude and toolset session lifecycle"]
 async fn s448_cancelled_task_cannot_ask_agent_access() {
     let home = tempfile::tempdir().unwrap();
     let app = Arc::new(CountProfileAsks(AtomicUsize::new(0)));

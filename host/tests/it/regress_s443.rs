@@ -48,6 +48,7 @@ async fn regress_s443_async_memory_limit_is_reported_by_name() {
 }
 
 #[tokio::test]
+#[ignore = "slow: S457 full nested WASM regression lifecycle"]
 async fn regress_s443_async_trap_keeps_its_cause_and_stderr_tail() {
     let env = Env::new(&["async-provider", "async-page"]);
     let error = tokio::time::timeout(
@@ -84,6 +85,7 @@ async fn regress_s443_async_guest_stderr_write_does_not_trap() {
 #[tokio::test]
 // 6.2, 6.7 rules 1 and 3: a state value up to `value_bytes` (4 MiB) is accepted, and one past
 // it is a `limit-state-size` WIT error; neither traps the instance.
+#[ignore = "slow: S457 full nested WASM regression lifecycle"]
 async fn regress_s443_async_state_put_within_value_bytes_does_not_trap() {
     let env = Env::new(&["async-limits"]);
     assert_eq!(

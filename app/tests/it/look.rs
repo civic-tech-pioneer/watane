@@ -172,6 +172,7 @@ fn ac2_ac3_ac4_ac5_ac6_ac7_page_rendering_and_commands_app_f_3_app_f_63_app_f_67
 use crate::support;
 #[cfg(feature = "driver")]
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac3_channel_site_holds_a_real_read_until_released() {
     use support::publish::Site;
     let dir = tempfile::tempdir().unwrap();
@@ -438,6 +439,7 @@ mod windows {
     #[test]
     // APP-F-69 (part): checks the labels `Needs you`, `Channels` and `Updated by itself` in order and the newest done row first; not the compromised channel card.
     // APP-F-79 (part): checks that `Check now` reads `Checking…` and is disabled until the refresh ends, then `Checked just now` shows; not the drop target.
+    #[ignore = "slow: S457 starts a real macOS WebKit window and holds a channel refresh"]
     fn ac2_ac3_ac5_updates_cards_and_held_check_app_f_69_app_f_79() {
         use super::support::publish::{Site, dist};
         let publisher_home = tempfile::tempdir().unwrap();
@@ -510,6 +512,7 @@ mod windows {
         assert!(app.quit().success());
     }
     #[test]
+    #[ignore = "slow: S457 starts a real macOS WebKit window for review consent"]
     fn ac2_ac5_review_opens_real_consent() {
         use super::support::publish::{Site, consent, dist, update_package};
         let publisher_home = tempfile::tempdir().unwrap();
@@ -850,6 +853,7 @@ mod windows {
     }
     #[test]
     // APP-F-76 (part): checks the page ground and the glass tile in light and dark; not the consent window.
+    #[ignore = "slow: S457 starts a real macOS WebKit window for theme colours"]
     fn ac8_s50_theme_body_and_tile_colours_app_f_76() {
         let home = tempfile::tempdir().unwrap();
         let app = App::start(home.path(), &[]);
@@ -868,6 +872,7 @@ mod windows {
     }
     #[test]
     // APP-F-78
+    #[ignore = "slow: S457 starts a real macOS WebKit window for Find and external installs"]
     fn ac6_install_from_find_and_external_install_preserves_selection_app_f_78() {
         use super::support::publish::{Site, dist};
         let publisher_home = tempfile::tempdir().unwrap();

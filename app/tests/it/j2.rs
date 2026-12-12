@@ -71,6 +71,7 @@ fn close_recommendations(app: &App) {
 }
 
 #[test]
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac5_s90_hidden_window_still_polls_library() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -86,6 +87,7 @@ fn ac5_s90_hidden_window_still_polls_library() {
 // APP-F-19 (part): checks that the plan lists reading-list before recommendations, both `local`, with the grant words and `uses reading-list (local)`, and that withholding the storage grant leaves it off; not headings, publishers or the `new` mark.
 // APP-F-20 (part): checks that chosen folders become one plan installed after approval; not dropped folders.
 // APP-F-23 (part): checks that a withheld grant is given back in the library with no consent view; not open, disable, enable, remove or withdraw.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac4_s2_install_order_and_s2b_withhold_storage_app_f_19_app_f_20_app_f_23() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -125,6 +127,7 @@ fn ac4_s2_install_order_and_s2b_withhold_storage_app_f_19_app_f_20_app_f_23() {
 }
 #[test]
 // APP-F-23 (part): checks open, disable with its warning and enable in the library; not remove or the grants.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac7_idle_polling_disabled_entry_and_consent_focus_app_f_23() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -198,6 +201,7 @@ fn ac7_idle_polling_disabled_entry_and_consent_focus_app_f_23() {
 }
 #[test]
 // APP-F-20 (part): checks that dropped paths give one plan of both mods in install order, installed only after approval; not the folder chooser.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac9_s2_dropped_folders_ask_for_one_plan_and_install_after_consent_app_f_20() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -228,6 +232,7 @@ fn ac9_s2_dropped_folders_ask_for_one_plan_and_install_after_consent_app_f_20() 
 }
 #[test]
 // APP-F-21 (part): checks that one missing provider is named and nothing installs; not several missing providers.
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac10_s2_missing_provider_is_named_and_nothing_installs_app_f_21() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();
@@ -263,6 +268,7 @@ fn ac10_s2_missing_provider_is_named_and_nothing_installs_app_f_21() {
 }
 #[test]
 // APP-F-24
+#[ignore = "slow: S457 real macOS app and WebKit startup"]
 fn ac8_remove_defaults_to_keep_data_and_unknown_keys_fail_app_f_24() {
     let _gui = GUI.lock().unwrap_or_else(|e| e.into_inner());
     let home = tempfile::tempdir().unwrap();

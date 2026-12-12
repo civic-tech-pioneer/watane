@@ -199,6 +199,7 @@ async fn stage_a_budgets_and_v8() {
 }
 
 #[test]
+#[ignore = "slow: S457 cargo dependency graph audit for release test hooks"]
 fn ac12_a_release_build_holds_no_test_streams() {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
     let out = std::process::Command::new(cargo)

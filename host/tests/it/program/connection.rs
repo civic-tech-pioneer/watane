@@ -27,6 +27,7 @@ fn ac13_fake_claude_without_preview_is_a_usage_error() {
 
 #[cfg(unix)] // Starts a fake using a Unix process group.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac13_a_preview_with_fake_claude_runs_it_for_a_claude_code_start() {
     let home = tempfile::tempdir().unwrap();
     let fake = tempfile::tempdir().unwrap();

@@ -14,7 +14,11 @@ failed() { sed -n 's/^test \(.*\) \.\.\. FAILED\r\{0,1\}$/\1/p' "$1" | sort -u; 
 
 cargo test --workspace --locked --features "$features" --no-fail-fast -- "$@" 2>&1 | tee "$dir/log"
 status=${PIPESTATUS[0]}
-[ "$status" -eq 0 ] && exit 0
+# Read the first full run, not the filtered reruns: its per-binary times are the suite cost.
+# This also writes the job summary when cargo fails before a rerun.
+python .github/scripts/test-cost.py "$dir/log"
+cost_status=$?
+[ "$status" -eq 0 ] && exit "$cost_status"
 
 failed "$dir/log" >"$dir/first"
 if [ ! -s "$dir/first" ]; then
@@ -59,4 +63,4 @@ if [ -s "$dir/still" ]; then
   sed 's/^/::error::failed on every run: /' "$dir/still"
   exit 1
 fi
-exit 0
+exit "$cost_status"

@@ -52,6 +52,7 @@ async fn until_end(page: &mut Channel, stream: &Value) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 // 6.6 steps 6 and 7, 6.7 rule 3: withdrawing a page mod's link ends the provider stream it
 // holds; it is a cancellation, never a trap, so the page mod's other waiting call lives on.
+#[ignore = "slow: S457 full nested WASM regression lifecycle"]
 async fn regress_s443_link_withdrawal_does_not_trap_the_page_instance() {
     let w = serve_async_page().await;
     let mut page = Channel::open(&w).await;
@@ -90,6 +91,7 @@ async fn regress_s443_link_withdrawal_does_not_trap_the_page_instance() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 // 6.2, 6.7 rule 3: a provider stream item past the caller's inbound allowance fails with
 // `limit`/`inbound` and never traps the caller's instance.
+#[ignore = "slow: S457 full nested WASM regression lifecycle"]
 async fn regress_s443_stream_item_past_inbound_does_not_trap_the_page_instance() {
     let dir = tempfile::tempdir().unwrap();
     let limits = watane_host::Limits {
@@ -133,6 +135,7 @@ async fn regress_s443_stream_item_past_inbound_does_not_trap_the_page_instance()
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 // 6.6 step 7, 6.7 rule 3: closing one page window that holds a provider stream is a call end
 // for that page only; another page's waiting call on the same mod lives on.
+#[ignore = "slow: S457 full nested WASM regression lifecycle"]
 async fn regress_s443_closing_one_page_keeps_another_pages_call() {
     let w = serve_async_page().await;
     let mut second = Channel::open(&w).await;

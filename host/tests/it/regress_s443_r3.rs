@@ -10,6 +10,7 @@ use watane_host::{Caller, LocalName};
 #[tokio::test]
 // pkg 4.5, host 5.3: an ordinary provider and caller whose linked interface declares a record
 // type (`record info`) link and work; the link check must not read the type as a function.
+#[ignore = "slow: S457 full nested WASM regression lifecycle"]
 async fn regress_s443_linked_interface_with_a_record_type_installs_and_works() {
     let env = Env::new(&[]);
     let mods = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");

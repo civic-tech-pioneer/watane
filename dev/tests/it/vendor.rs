@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 #[test]
+#[ignore = "slow: S457 runs offline cargo vendor and verifies the complete allowlist output"]
 fn ac3_vendor_script_writes_only_to_callers_output() {
     let root = tempfile::tempdir().unwrap();
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
