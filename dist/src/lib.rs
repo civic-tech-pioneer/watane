@@ -144,6 +144,9 @@ pub struct Dist {
     /// work the failed call left (4.4, `follow::Unsynced`). Never held while taking `follows`.
     unsynced: Mutex<follow::Unsynced>,
     read_mutex: Mutex<()>,
+    /// Serializes replacement of the package-cache name. Windows readers do not share delete
+    /// access, so concurrent checked reads and renames of that name can race.
+    cache_write_mutex: Mutex<()>,
     /// Never follows a redirect; `http::follow_hops` does, checking each target.
     agent: ureq::Agent,
     /// The agent of a listed read: the same, but a name that resolves to a local address
@@ -361,6 +364,7 @@ impl Dist {
             follows: Mutex::new(follows),
             unsynced: Mutex::new(follow::Unsynced::default()),
             read_mutex: Mutex::new(()),
+            cache_write_mutex: Mutex::new(()),
         })
     }
     pub fn identity(&self) -> Option<PublicKey> {

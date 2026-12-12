@@ -256,6 +256,13 @@ impl Dist {
         Ok(bytes)
     }
     pub(crate) fn cache_write(&self, package: &Package) -> Result<bool, DistError> {
+        // A holder store and a fetch can reach this path at the same time. On Windows,
+        // read_plain opens a checked handle without share-delete, so one writer's initial
+        // read can lose to another writer's rename before either gets to the publish retry.
+        let _guard = self
+            .cache_write_mutex
+            .lock()
+            .expect("lock poisoned: another thread panicked while writing the package cache");
         let path = self.cache_path(&package.id());
         #[cfg(unix)]
         let existed = path.try_exists();
