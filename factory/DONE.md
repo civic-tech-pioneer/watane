@@ -746,3 +746,15 @@ Sketched 2026-12-12 by Deputy Rock. Upkeep slice, exempt from the size rule. Bui
 - Constraints: no new feature; a slow test it touches gets no slower; Windows dev and host it binaries are near the 120 s budget (S457: dev 115 s, host 109 s): add no test time there. A conflict with S452 is at most a `mod` line in `dev/tests/it/main.rs` or `host/tests/it/main.rs`.
 
 Done 2026-12-12 (PR #659, 6e0b7132 rebase): the Windows dev flakes and CI sensor follow-ups of 12 issues are closed; the down-host dist tests take about 2 s each (were 10 s), Windows dist it 84 s under budget, release-proof pins hold against their mutants. Builder Codex, reviewer Claude, 2 rounds (3/7, 0/3), user-sim ACCEPTED, adversary HELD. PR open 2.5 h (02:02Z to 04:34Z). Polish: #663.
+
+### S452 watane: an outlet an async mod can use (events and collects for the A3 model)
+Sketched 2026-12-11 by Deputy Scissors. Main line (it unblocks async-first M2's offers, AGT-F-2, and any async mod that collects or emits through its own outlet). Builder Codex, reviewer Claude. Hand out once S450 merges (both touch `pkg/` and `host/`).
+0. Deputy note 2026-12-11 (Rock): agentic-harness S424 also deferred owner-present ask routing on detach and lagging close on watane#626 (reader-drop notice, bounded stream write); the foreman weighs taking #626 in this slice beside #623, as one async-ABI change.
+1. An async (A3) mod imports its own `mods:<slug>/*` outlet: it emits an event and runs a collect, each as one call that returns a typed error instead of trapping (watane#623; pkg 4.5 import row, 4.7; host 9.4, 5.3).
+2. agentic-harness's kernel, on 0.2.0, collects its `offers` through it in a contract test (a fixture mod of that shape in watane's tests; agentic-harness switches its own path on in a later slice).
+3. 0.1.0 sync mods keep their outlets unchanged.
+- Touches: `pkg/` (the import row and rule), `host/` (the outlet for the async model), the WIT of `watane:host@0.2.0` if the outlet's error type lives there, `dev/` (Harness fakes for it).
+- Interfaces: changes the A3 outlet ABI (public, hard to revert): the foreman writes the form in TECHNICAL first and the review weighs it before code.
+- Constraints: the host's admission checks and grant rules unchanged; no host streams or polling.
+
+Done 2026-12-12 (PR #648, 8455c665 rebase). Digest: an async (0.2.0) mod emits events and runs collects through its own outlet as one call with a typed error, and each answer it receives is charged at least its canonical size for its type, so no subscriber can end the collector's instance through an under-counted answer. Builder Codex, reviewer Claude; r1 3/5, r2 0/6, r3 0/8 (R3.1 not accepted -> F3.1), r4 1/1 stalled (F4.1, ruled (b) type-aware), r5 0/0 approve; user-sim ACCEPTED (r3), adversary BREACHED R3.1, F4.1, then HELD. Polish: upkeep issue (P3.4, P3.5, P3.7). About 1.5 days in flight (sketched 2026-12-11).
