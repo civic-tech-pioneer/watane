@@ -1707,15 +1707,26 @@ fn check_async_provider_links(
                 ),
             };
             if let Some(error) = error {
+                let description = match &link.kind {
+                    LinkKind::Call => format!(
+                        "linked async caller {} has {error} from {provider_local}",
+                        consumer.local
+                    ),
+                    LinkKind::Subscribe => format!(
+                        "subscription {} of {} differs from {} outlet of {}: {error}",
+                        link.interface, consumer.local, provider_interface, provider_local
+                    ),
+                };
                 if unbind_incompatible {
+                    eprintln!("watane: unbound {description}");
                     link.provider = None;
                     link.provider_interface = None;
                     continue;
                 }
-                return Err(HostError::NoFunction(format!(
-                    "linked consumer {} has {error} from provider {provider_local} interface {provider_interface}",
-                    consumer.local
-                )));
+                return Err(match &link.kind {
+                    LinkKind::Call => HostError::NoFunction(description),
+                    LinkKind::Subscribe => HostError::Refused(description),
+                });
             }
         }
     }

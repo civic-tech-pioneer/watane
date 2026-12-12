@@ -2276,6 +2276,13 @@ export may be async in 0.2.0, including collect. A mod importing an async own ou
 stream or resource: one completed value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
+At install or link, the host compares each compiled subscription function and
+resource declaration with the provider's outlet, including the async ABI, and
+refuses a mismatch naming that outlet. An outlet may add functions in a
+compatible version: an older subscriber keeps its link and an event for a
+function it does not export is undelivered and logged. A disabled subscriber
+or one without a granted subscription still vetoes an incompatible provider
+update, as a call link does.
 The host awaits the subscriber's task before a delivery or collect counts as
 done. One emitter's deliveries run one at a time in commit order, without
 polling or a timeout. A nested call does not drain deliveries of its own events;
@@ -2319,12 +2326,13 @@ C's invoke, from the `func_new` of the outlet:
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
      <code>: <message>`, and go on. For an S452 `err(code)`, `<code>` uses the
      WIT spelling; legacy failures keep their Rust Debug spelling. An
-   `err(code)`, including `err(trap)`,
-     does not end S's instance. A subscription whose compiled function types
-     differ from C's outlet is refused at install or link, naming C's interface.
-     For an S452 outlet, a malformed answer that survives that check is left
-     out and logged; S's call succeeded, so its writes and events stand. In a legacy world the wrong
-     element type fails C's call (spec 6, S433). No retry.
+     `err(code)`, including `err(trap)`, does not end S's instance. For an S452
+     outlet, a malformed answer from a link made before S466 is left out and
+     logged; S's call succeeded, so its writes and events stand. In a legacy
+     world a wrong element type on a link made before S466 fails C's call
+     (spec 6, S433). No retry. Catalog open does not re-check links made by an
+     older host; reaching this path requires a malformed subscriber installed
+     before the upgrade.
 3. Before lowering an S452 joined answer into C, charge each validated
    answer from S to C against the existing inbound allowance (6.2). If the
    pair or C's total is full, return `err(limit-inbound)` and fail C's call;

@@ -1,0 +1,6 @@
+package mods:ssrc@0.1.0;
+interface changes {
+  counted: func(n: u64);
+}
+interface api { add: func() -> u32; }
+world ssrc { import watane:host/state@0.1.0; import changes; export api; }
