@@ -40,6 +40,17 @@ Sketched 2026-12-11 by Deputy Scissors. Main line (it unblocks async-first M2's 
 - Interfaces: changes the A3 outlet ABI (public, hard to revert): the foreman writes the form in TECHNICAL first and the review weighs it before code.
 - Constraints: the host's admission checks and grant rules unchanged; no host streams or polling.
 
+### S460 watane: a provider learns that its reader left, and writes a stream with a bound (watane#626)
+Sketched 2026-12-12 by Deputy Rock. Main line: it unblocks async-first M2's answered ask (AF1, rank 1: "Alice watches an agent session live in the console and answers its ask"); agentic-harness S425 ships fail-closed until it lands (ruling on agentic-harness#293). Builder Codex, reviewer Claude. Hand out once S452 merges (both touch `host/` and the 0.2.0 WIT). Issue: watane#626 (`Fixes`).
+1. A provider mod that writes a stream to a reader across calls learns, through `watane:host@0.2.0`, that the reader has dropped or detached, within one second, even when the reader and the writer are in different per-call instances; a second attach that ends the first is seen the same way (new HOST-F id; agentic-harness AGT-F-8).
+2. A provider writes to a stream with a bound: a write that cannot complete in time returns instead of holding the writer, so the provider can end that reader `lagging` (agentic-harness TECHNICAL 9.4 and 9.6) (new HOST-F id).
+3. The signal cannot be forged: a mod learns presence only of a reader of its own stream, and a page cannot claim to be attached when it is not (host section 6 rows for the page adapter and Broker).
+4. 0.1.0 mods and 0.2.0 mods that do not use it are unchanged; watane-dev's Harness fakes a reader that drops and a write that times out, so a maker tests both offline (DEV id).
+- First task: the design, as a short section of `spec/design/S434.md` or its own design note (the shape in the WIT, how presence crosses instances, the bound's units), with the new FUNCTIONAL ids, before code depends on it. It changes `watane:host@0.2.0`, an interface other projects build on: Door C. The foreman's design goes in the PR first; the review team checks it in round 1.
+- Touches: `host/` (runtime streams, the page adapter), the WIT of `watane:host@0.2.0` in pkg and dev, `pkg/` (only if an import row changes), `dev/` (Harness fakes), `spec/design/`. Interfaces changed: `watane:host@0.2.0` (additive). Consumer: agentic-harness M2 follow-up (owner-present ask routing).
+- Constraints: additive to 0.2.0 only, no host polling and no host time limit on sessions; the adversary runs (Broker, page adapter). Windows dev and host it binaries are near the 120 s budget (S457): new tests go where they cost least, slow ones `#[ignore = "slow: ..."]`.
+- Size: about 1,500 lines with tests.
+
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
