@@ -415,6 +415,19 @@ impl Host {
         }
     }
 
+    fn accept_page_attachment(
+        &self,
+        identity: &str,
+        connection: &str,
+        reader: Option<u64>,
+        has_body: bool,
+    ) {
+        if has_body && let Some(reader) = reader {
+            self.reader_streams
+                .accept_page(identity, connection, reader);
+        }
+    }
+
     fn page_value(
         self: &Arc<Self>,
         connection: &str,
@@ -437,8 +450,8 @@ impl Host {
                     .collect::<Result<_, _>>()?,
             )),
             Val::Record(values) => {
-                // A tracked attachment becomes present only when its body is
-                // accepted as a page stream by this adapter, for this connection.
+                // A tracked attachment becomes present only when a stream-shaped
+                // body is accepted by this page adapter for this connection.
                 let reader = values
                     .iter()
                     .find_map(|(name, value)| match (name.as_str(), value) {
@@ -459,10 +472,7 @@ impl Host {
                         })
                         .collect::<Result<_, CallError>>()?,
                 );
-                if has_body && let Some(reader) = reader {
-                    self.reader_streams
-                        .accept_page(identity, connection, reader);
-                }
+                self.accept_page_attachment(identity, connection, reader, has_body);
                 Ok(answer)
             }
             Val::Option(None) => Ok(Value::Null),
@@ -2254,6 +2264,69 @@ mod tests {
     use crate::{Limits, Mode};
     use std::path::Path;
     use std::time::Duration;
+
+    // HOST-F-84 (part): page acceptance requires a stream-shaped body and the
+    // host-issued reader generation for the executing owner and connection.
+    #[tokio::test]
+    async fn s460_page_acceptance_requires_all_reader_context() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let owner = "local/provider";
+        let connection = "page-a";
+        let mut sources = Vec::new();
+        for (index, bad_owner, bad_connection, bad_generation, has_body, has_reader) in [
+            (0, false, false, false, false, true),
+            (1, false, false, false, true, false),
+            (2, true, false, false, true, true),
+            (3, false, true, false, true, true),
+            (4, false, false, true, true, true),
+        ] {
+            let key = format!("ask/{index}");
+            host.reader_streams.open(owner, &key).unwrap();
+            let (generation, source) = host.reader_streams.attach(owner, &key, connection).unwrap();
+            sources.push(source);
+            if index == 0 {
+                host.page_value(
+                    connection,
+                    owner,
+                    wasmtime::component::Val::Record(vec![
+                        ("reader".into(), wasmtime::component::Val::U64(generation)),
+                        (
+                            "body".into(),
+                            wasmtime::component::Val::String("not-a-stream".into()),
+                        ),
+                    ]),
+                    Arc::new(crate::CallInterrupt::new()),
+                )
+                .unwrap();
+            } else {
+                host.accept_page_attachment(
+                    if bad_owner { "local/other" } else { owner },
+                    if bad_connection { "page-b" } else { connection },
+                    has_reader.then_some(if bad_generation {
+                        generation + 1
+                    } else {
+                        generation
+                    }),
+                    has_body,
+                );
+            }
+            assert_eq!(
+                host.reader_streams
+                    .write(owner, &key, generation, vec![1], 0)
+                    .await,
+                Err(super::super::reader_stream::Error::ReaderGone),
+                "case {index} activated a reader"
+            );
+            host.accept_page_attachment(owner, connection, Some(generation), true);
+            assert_eq!(
+                host.reader_streams
+                    .write(owner, &key, generation, vec![1], 0)
+                    .await,
+                Ok(())
+            );
+        }
+    }
 
     // HOST-F-81: own identity is available in an ordinary call and timer firing;
     // the caller and firing origin remain separate values.

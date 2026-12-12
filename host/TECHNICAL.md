@@ -1502,6 +1502,8 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    replacement ends the old reader. A close racing an attach can briefly
    report presence and accept at most one item before the pump fails and
    closes the reader (S460 review r1, accepted race).
+
+   `accept_page` requires a stream in `body`; the host cannot prove it is the stream `attach` issued, so a mod can claim presence only for its own channel, and that claim harms only itself.
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6). A later task whose own deliveries are complete
