@@ -333,6 +333,47 @@ fn violations(text: &str) -> Vec<String> {
             }
         }
     }
+    for (name, body) in &jobs {
+        if !matches!(*name, "package-macos" | "package-linux") {
+            continue;
+        }
+        let normalized = lines(body);
+        let commands: Vec<_> = normalized.lines().collect();
+        let builds: Vec<_> = commands
+            .iter()
+            .enumerate()
+            .filter(|(_, line)| line.contains("cargo build "))
+            .collect();
+        let prefix = if *name == "package-macos" {
+            "MACOSX_DEPLOYMENT_TARGET=14.0 "
+        } else {
+            ""
+        };
+        let expected_dev = format!(
+            "{prefix}cargo build --release --locked -p watane-dev --no-default-features --features fake-claude"
+        );
+        let dev_builds: Vec<_> = builds
+            .iter()
+            .filter(|(_, line)| line.split_whitespace().any(|word| word == "watane-dev"))
+            .collect();
+        if dev_builds.len() != 1 || *dev_builds[0].1 != expected_dev {
+            errors.push(format!(
+                "{name}: exactly one canonical watane-dev build required"
+            ));
+        }
+        if let Some((last_build, _)) = builds.last() {
+            if commands.get(*last_build) != Some(&expected_dev.as_str())
+                || commands.get(last_build + 1)
+                    != Some(&"python3 .github/scripts/release-dev-features.py")
+            {
+                errors.push(format!(
+                    "{name}: watane-dev build must be last and followed by guard"
+                ));
+            }
+        } else {
+            errors.push(format!("{name}: no cargo build"));
+        }
+    }
     let mac = jobs
         .iter()
         .find(|(n, _)| *n == "package-macos")
@@ -421,6 +462,42 @@ fn ac3_short_origin_main_ref_is_rejected() {
 fn ac1_inst_s29_release_workflow_obeys_contract() {
     let errors = violations(&read(".github/workflows/release.yml"));
     assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn adv_s462_release_dev_build_cannot_bring_fake_host_back() {
+    let original = read(".github/workflows/release.yml");
+    let line =
+        "cargo build --release --locked -p watane-dev --no-default-features --features fake-claude";
+    let guard = "python3 .github/scripts/release-dev-features.py\n";
+    let cases = [
+        (
+            "fake-host added",
+            original.replace(line, &format!("{line},fake-host")),
+        ),
+        (
+            "default rebuild after guard",
+            original.replace(
+                guard,
+                &format!("{guard}          cargo build --release --locked -p watane-dev\n"),
+            ),
+        ),
+        (
+            "dev back on the first line",
+            original.replace(
+                "-p watane-host -p watane-node -p watane-dist\n",
+                "-p watane-host -p watane-node -p watane-dist -p watane-dev\n",
+            ),
+        ),
+    ];
+    let mut accepted = Vec::new();
+    for (name, broken) in cases {
+        assert_ne!(broken, original, "{name}: no change made");
+        if violations(&broken).is_empty() {
+            accepted.push(name);
+        }
+    }
+    assert!(accepted.is_empty(), "accepted {}", accepted.join(", "));
 }
 
 #[cfg(unix)] // Runs the POSIX publisher script with an executable sh fixture.
