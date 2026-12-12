@@ -2,8 +2,11 @@
 """Fixture checks for the CI test cost sensor (S457)."""
 
 import importlib.util
+import json
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("test_cost", Path(__file__).with_name("test-cost.py"))
 module = importlib.util.module_from_spec(spec)
@@ -38,6 +41,50 @@ test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
         self.assertIn("| macOS |", report)
         self.assertIn("120.01 | over 120 s", report)
         self.assertIn("119.99 | OK", report)
+
+    def test_canonical_names_and_no_label_carry_over(self):
+        log = """Running tests/it/main.rs (target/debug/build/watane-host/abc/out/it-abc)
+test result: ok. 1 passed; finished in 121.00s
+Running tests/it/main.rs (target/debug/deps/watane_host-abcdef)
+test result: ok. 1 passed; finished in 120.00s
+Running tests/other.rs (target/debug/other-abcdef)
+test result: ok. 1 passed; finished in 0.01s
+"""
+        entries = module.rows(log)
+        self.assertEqual(entries, [
+            ("watane-host / tests/it/main.rs", 121.0),
+            ("watane-host / tests/it/main.rs", 120.0),
+            ("tests/other.rs", 0.01),
+        ])
+        self.assertNotIn("abcdef", module.summary(entries, "Linux"))
+        self.assertEqual(module.issue_title(entries[0][0], "Linux", "slow"),
+                         "test-cost: slow Linux watane-host / tests/it/main.rs")
+        self.assertIn("120.00 | OK", module.summary(entries, "Linux", 600, "slow"))
+        self.assertIn("601.00 | over 600 s", module.summary([("x", 601)], "Linux", 600, "slow"))
+
+    def test_main_only_reconciles_recovery_and_over_budget(self):
+        entries = [("watane-host / tests/it/main.rs", 99.0),
+                   ("watane-dev / tests/it/main.rs", 130.0)]
+        calls = []
+        open_issues = [{"number": 638, "title": "test-cost: Linux watane-host / tests/it/main.rs"}]
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["gh", "issue", "list"]:
+                return SimpleNamespace(returncode=0, stdout=json.dumps(open_issues))
+            return SimpleNamespace(returncode=0, stdout="")
+
+        env = {"GH_TOKEN": "test", "GITHUB_REPOSITORY": "owner/repo",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": "abc", "GITHUB_RUN_ID": "42"}
+        with patch.dict(module.os.environ, env, clear=True), patch.object(module.subprocess, "run", fake_run):
+            self.assertTrue(module.on_main())
+            self.assertTrue(module.reconcile(entries, "Linux", 120, "default"))
+        self.assertTrue(any(c[:4] == ["gh", "issue", "close", "638"] for c in calls))
+        self.assertTrue(any(c[:3] == ["gh", "issue", "create"] for c in calls))
+        self.assertTrue(any(c[:4] == ["gh", "issue", "comment", "638"] and
+                            "99.00 s" in c[-1] and "abc" in c[-1] for c in calls))
+        with patch.dict(module.os.environ, {**env, "GITHUB_REF": "refs/pull/1/merge"}, clear=True):
+            self.assertFalse(module.on_main())
 
     def test_no_completed_binary(self):
         self.assertEqual(module.rows("Compiling watane-app\nerror: build failed"), [])
