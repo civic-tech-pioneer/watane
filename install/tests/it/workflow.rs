@@ -321,7 +321,11 @@ fn violations(text: &str) -> Vec<String> {
     ];
     let actions: Vec<_> = text
         .lines()
-        .filter_map(|line| line.trim().strip_prefix("- uses: "))
+        .filter_map(|line| {
+            let line = line.trim();
+            line.strip_prefix("- uses: ")
+                .or_else(|| line.strip_prefix("uses: "))
+        })
         .collect();
     if actions.len() != action_pattern.len() {
         errors.push("unexpected actions".into());
@@ -379,6 +383,20 @@ fn violations(text: &str) -> Vec<String> {
             errors.push(format!(
                 "{name}: continue-on-error is forbidden in a package job"
             ));
+        }
+        if normalized.contains("set +e") {
+            errors.push(format!("{name}: set +e is forbidden in a package job"));
+        }
+        for shell in lines(top)
+            .lines()
+            .chain(normalized.lines())
+            .filter_map(|line| line.strip_prefix("shell: "))
+        {
+            if shell != "bash" {
+                errors.push(format!(
+                    "{name}: custom shell is forbidden in a package job: {shell}"
+                ));
+            }
         }
         for variable in [
             "CARGO_TARGET_DIR",
@@ -670,6 +688,110 @@ fn regress_s468_package_jobs_refuse_continue_on_error() {
             "accepted continue-on-error in {step}"
         );
     }
+    for job in ["package-macos", "package-linux"] {
+        let needle = format!("  {job}:\n");
+        let broken = original.replacen(
+            &needle,
+            &format!("{needle}    continue-on-error: true\n"),
+            1,
+        );
+        assert_ne!(broken, original, "{job}: no mutation made");
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("continue-on-error")),
+            "accepted job-level continue-on-error in {job}"
+        );
+    }
+}
+
+#[test]
+fn adv_s468_named_uses_step_after_guard() {
+    let original = read(".github/workflows/release.yml");
+    let step = "      - name: Install pinned Tauri CLI\n";
+    for action in ["./.github/actions/build-dev", "someone/action@main"] {
+        let broken = original.replacen(
+            step,
+            &format!("      - name: Rebuild dev\n        uses: {action}\n{step}"),
+            1,
+        );
+        assert_ne!(broken, original, "{action}: no mutation made");
+        assert!(
+            violations(&broken).iter().any(|error| {
+                error.contains("unexpected actions") || error.contains("action must be SHA pinned")
+            }),
+            "accepted named uses step {action}"
+        );
+    }
+}
+
+#[test]
+fn adv_s468_set_plus_e_swallows_guard() {
+    let original = read(".github/workflows/release.yml");
+    let insert_in_job = |job: &str, needle: &str, addition: &str| {
+        let header = format!("  {job}:\n");
+        let job_start = original.find(&header).expect("package job");
+        let after =
+            job_start + original[job_start..].find(needle).expect("job step") + needle.len();
+        format!("{}{addition}{}", &original[..after], &original[after..])
+    };
+    for job in ["package-macos", "package-linux"] {
+        let broken = insert_in_job(
+            job,
+            "      - name: Build programs\n        run: |\n",
+            "          set +e\n",
+        );
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("set +e")),
+            "accepted set +e in {job}"
+        );
+    }
+}
+
+#[test]
+fn adv_s468_non_errexit_shell_swallows_guard() {
+    let original = read(".github/workflows/release.yml");
+    for job in ["package-macos", "package-linux"] {
+        let header = format!("  {job}:\n");
+        let job_start = original.find(&header).expect("package job");
+        let step = "      - name: Build programs\n";
+        let after = job_start + original[job_start..].find(step).expect("job step") + step.len();
+        let broken = format!(
+            "{}        shell: bash {{0}}\n{}",
+            &original[..after],
+            &original[after..]
+        );
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("shell")),
+            "accepted non-errexit step shell in {job}"
+        );
+        let broken = original.replacen(
+            &header,
+            &format!("{header}    defaults:\n      run:\n        shell: bash {{0}}\n"),
+            1,
+        );
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("shell")),
+            "accepted non-errexit job default shell in {job}"
+        );
+    }
+    let broken = original.replacen(
+        "permissions: {}\n",
+        "permissions: {}\ndefaults:\n  run:\n    shell: bash {0}\n",
+        1,
+    );
+    assert!(
+        violations(&broken)
+            .iter()
+            .any(|error| error.contains("shell")),
+        "accepted non-errexit workflow default shell"
+    );
 }
 
 #[cfg(unix)] // Runs the POSIX publisher script with an executable sh fixture.
