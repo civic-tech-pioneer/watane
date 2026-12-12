@@ -61,6 +61,7 @@ mod regress_s78;
 mod s446;
 mod s449;
 mod s452;
+mod s460;
 mod scripted;
 mod scripted_host;
 #[cfg(all(unix, debug_assertions, feature = "fake-claude"))]
