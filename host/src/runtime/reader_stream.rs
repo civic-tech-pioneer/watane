@@ -32,9 +32,42 @@ struct Reader {
     generation: u64,
     connection: String,
     sender: tokio::sync::mpsc::Sender<Vec<u8>>,
+    receiver: ReaderQueue,
     ended: tokio::sync::watch::Sender<Option<End>>,
     active: bool,
     waiting: Arc<AtomicBool>,
+}
+
+#[derive(Clone)]
+struct ReaderQueue(Arc<Mutex<tokio::sync::mpsc::Receiver<Vec<u8>>>>);
+
+impl ReaderQueue {
+    #[cfg(test)]
+    fn try_recv(&self) -> Result<Vec<u8>, tokio::sync::mpsc::error::TryRecvError> {
+        self.0.lock().expect("reader queue lock").try_recv()
+    }
+
+    #[cfg(test)]
+    async fn recv(&self) -> Option<Vec<u8>> {
+        std::future::poll_fn(|cx| self.poll_recv(cx)).await
+    }
+
+    fn poll_recv(&self, cx: &mut Context<'_>) -> Poll<Option<Vec<u8>>> {
+        Pin::new(&mut *self.0.lock().expect("reader queue lock")).poll_recv(cx)
+    }
+
+    fn close_and_clear(&self) {
+        let mut receiver = self.0.lock().expect("reader queue lock");
+        receiver.close();
+        while receiver.try_recv().is_ok() {}
+    }
+}
+
+impl Reader {
+    fn finish(self, why: End) {
+        self.ended.send_replace(Some(why));
+        self.receiver.close_and_clear();
+    }
 }
 
 #[derive(Default)]
@@ -101,7 +134,7 @@ impl ReaderStreams {
             .get_mut(&(owner.to_owned(), key.to_owned()))
             .ok_or(Error::Unknown)?;
         if let Some(old) = channel.reader.take() {
-            old.ended.send_replace(Some(End::Replaced));
+            old.finish(End::Replaced);
         }
         let generation = {
             let mut owners = self
@@ -114,12 +147,14 @@ impl ReaderStreams {
             *next
         };
         let (sender, receiver) = tokio::sync::mpsc::channel(1);
+        let receiver = ReaderQueue(Arc::new(Mutex::new(receiver)));
         let (ended, _) = tokio::sync::watch::channel(None);
         channel.last_generation = generation;
         channel.reader = Some(Reader {
             generation,
             connection: connection.to_owned(),
             sender,
+            receiver: receiver.clone(),
             ended,
             active: false,
             waiting: Arc::new(AtomicBool::new(false)),
@@ -185,7 +220,7 @@ impl ReaderStreams {
                 .is_some_and(|reader| reader.generation == generation)
             && let Some(reader) = channel.reader.take()
         {
-            reader.ended.send_replace(Some(why));
+            reader.finish(why);
         }
     }
 
@@ -199,7 +234,7 @@ impl ReaderStreams {
             .remove(&(owner.to_owned(), key.to_owned()))
             .ok_or(Error::Unknown)?;
         if let Some(reader) = channel.reader.take() {
-            reader.ended.send_replace(Some(End::ReaderGone));
+            reader.finish(End::ReaderGone);
         }
         Ok(())
     }
@@ -213,7 +248,7 @@ impl ReaderStreams {
                 .is_some_and(|reader| reader.connection == connection)
                 && let Some(reader) = channel.reader.take()
             {
-                reader.ended.send_replace(Some(End::ReaderGone));
+                reader.finish(End::ReaderGone);
             }
         }
     }
@@ -223,7 +258,7 @@ impl ReaderStreams {
         channels.retain(|(who, _), channel| {
             if who == owner {
                 if let Some(reader) = channel.reader.take() {
-                    reader.ended.send_replace(Some(End::ReaderGone));
+                    reader.finish(End::ReaderGone);
                 }
                 false
             } else {
@@ -261,7 +296,10 @@ impl ReaderStreams {
         let permit = match sender.clone().try_reserve_owned() {
             Ok(permit) => permit,
             Err(tokio::sync::mpsc::error::TrySendError::Closed(_)) => {
-                return Err(Error::ReaderGone);
+                return Err(match *ended.borrow() {
+                    Some(End::Replaced) => Error::Replaced,
+                    _ => Error::ReaderGone,
+                });
             }
             Err(tokio::sync::mpsc::error::TrySendError::Full(_)) => {
                 if timeout_ms == 0 || waiting.swap(true, Ordering::AcqRel) {
@@ -271,7 +309,10 @@ impl ReaderStreams {
                 let duration = std::time::Duration::from_millis(u64::from(timeout_ms));
                 tokio::select! {
                     result = tokio::time::timeout(duration, sender.reserve_owned()) => {
-                        result.map_err(|_| Error::TimedOut)?.map_err(|_| Error::ReaderGone)?
+                        result.map_err(|_| Error::TimedOut)?.map_err(|_| match *ended.borrow() {
+                            Some(End::Replaced) => Error::Replaced,
+                            _ => Error::ReaderGone,
+                        })?
                     }
                     _ = ended.changed() => {
                         return Err(match *ended.borrow() {
@@ -328,7 +369,7 @@ pub(crate) struct ReaderSource {
     owner: String,
     key: String,
     generation: u64,
-    receiver: tokio::sync::mpsc::Receiver<Vec<u8>>,
+    receiver: ReaderQueue,
 }
 
 impl Drop for ReaderSource {
@@ -343,7 +384,7 @@ impl StreamProducer<super::Ctx> for ReaderSource {
     type Buffer = Option<Vec<u8>>;
 
     fn poll_produce(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         _: StoreContextMut<'_, super::Ctx>,
         mut destination: Destination<'_, Vec<u8>, Option<Vec<u8>>>,
@@ -369,12 +410,42 @@ impl StreamProducer<super::Ctx> for ReaderSource {
 mod tests {
     use super::*;
 
+    // Sandbox: a mod keeps each real attach stream, claims presence with a stream
+    // it made (host 6.6), writes one item and attaches again; replaced readers
+    // must not keep their queued items on the host.
+    #[tokio::test]
+    async fn adv_s460_replaced_readers_retain_items() {
+        let streams = ReaderStreams::default();
+        streams.open("local/provider", "ask/1").unwrap();
+        let mut held = Vec::new();
+        for _ in 0..256 {
+            let (reader, source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+            streams.accept_page("local/provider", "page-a", reader);
+            streams
+                .write("local/provider", "ask/1", reader, vec![7; MAX_ITEM], 0)
+                .await
+                .unwrap();
+            held.push(source);
+        }
+        let mut retained = 0_usize;
+        for source in &mut held {
+            while let Ok(item) = source.receiver.try_recv() {
+                retained += item.len();
+            }
+        }
+        let bound = MAX_CHANNELS_PER_MOD * 2 * MAX_ITEM;
+        assert!(
+            retained <= bound,
+            "one mod retained {retained} host bytes; bound {bound}"
+        );
+    }
+
     // HOST-F-85 (part): one queued item and one waiting write bound retained bytes.
     #[tokio::test]
     async fn adv_s460_pending_writes_queue_unbounded() {
         let streams = ReaderStreams::default();
         streams.open("local/provider", "ask/1").unwrap();
-        let (reader, mut source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+        let (reader, source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
         streams.active("local/provider", "ask/1", reader);
         streams
             .write("local/provider", "ask/1", reader, vec![0; MAX_ITEM], 0)
@@ -431,13 +502,22 @@ mod tests {
         tokio::task::yield_now().await;
         let (second, source) = streams.attach("local/provider", "ask/1", "page-b").unwrap();
         assert_ne!(first, second);
-        assert_eq!(waiter.await.unwrap(), Ok(End::Replaced));
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(5), waiter)
+                .await
+                .expect("replacement notice must arrive")
+                .unwrap(),
+            Ok(End::Replaced)
+        );
         drop(old_source);
         streams.close_connection("page-b");
         assert_eq!(
-            streams
-                .reader_ended("local/provider", "ask/1", second)
-                .await,
+            tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                streams.reader_ended("local/provider", "ask/1", second),
+            )
+            .await
+            .expect("connection close notice must arrive"),
             Ok(End::ReaderGone)
         );
         drop(source);
@@ -467,7 +547,13 @@ mod tests {
         };
         tokio::task::yield_now().await;
         tokio::time::advance(std::time::Duration::from_millis(250)).await;
-        assert_eq!(writer.await.unwrap(), Err(Error::TimedOut));
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), writer)
+                .await
+                .expect("bounded writer must finish")
+                .unwrap(),
+            Err(Error::TimedOut)
+        );
         assert_eq!(started.elapsed(), std::time::Duration::from_millis(250));
         assert_eq!(
             streams
@@ -665,7 +751,13 @@ mod tests {
         tokio::task::yield_now().await;
         let start = tokio::time::Instant::now();
         let (second, _source) = streams.attach("local/provider", "ask/1", "page-b").unwrap();
-        assert_eq!(first_wait.await.unwrap(), Ok(End::Replaced));
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), first_wait)
+                .await
+                .expect("replacement notice must arrive")
+                .unwrap(),
+            Ok(End::Replaced)
+        );
         assert_eq!(start.elapsed(), std::time::Duration::ZERO);
 
         let second_wait = {
@@ -679,7 +771,160 @@ mod tests {
         tokio::task::yield_now().await;
         let start = tokio::time::Instant::now();
         streams.close_connection("page-b");
-        assert_eq!(second_wait.await.unwrap(), Ok(End::ReaderGone));
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), second_wait)
+                .await
+                .expect("connection close notice must arrive")
+                .unwrap(),
+            Ok(End::ReaderGone)
+        );
         assert_eq!(start.elapsed(), std::time::Duration::ZERO);
+    }
+
+    // HOST-F-84 (part): dropping the page body wakes reader-ended within one second.
+    #[tokio::test(start_paused = true)]
+    async fn s460_dropping_the_body_wakes_reader_ended() {
+        let streams = ReaderStreams::default();
+        streams.open("local/provider", "ask/1").unwrap();
+        let (reader, source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+        streams.accept_page("local/provider", "page-a", reader);
+        let ending = {
+            let streams = streams.clone();
+            tokio::spawn(async move {
+                streams
+                    .reader_ended("local/provider", "ask/1", reader)
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        drop(source);
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), ending)
+                .await
+                .expect("dropping the body must wake reader-ended")
+                .unwrap(),
+            Ok(End::ReaderGone)
+        );
+    }
+
+    // HOST-F-85 (part): one waiting writer per reader; the slot frees when it ends.
+    #[tokio::test(start_paused = true)]
+    async fn s460_one_waiting_writer_and_the_slot_frees() {
+        let streams = ReaderStreams::default();
+        streams.open("local/provider", "ask/1").unwrap();
+        let (reader, _source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+        streams.accept_page("local/provider", "page-a", reader);
+        streams
+            .write("local/provider", "ask/1", reader, vec![1], 0)
+            .await
+            .unwrap();
+        let first = {
+            let streams = streams.clone();
+            tokio::spawn(async move {
+                streams
+                    .write("local/provider", "ask/1", reader, vec![2], 100)
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            streams
+                .write("local/provider", "ask/1", reader, vec![3], 30_000)
+                .await,
+            Err(Error::TimedOut)
+        );
+        assert_eq!(started.elapsed(), std::time::Duration::ZERO);
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), first)
+                .await
+                .expect("first waiting writer must finish")
+                .unwrap(),
+            Err(Error::TimedOut)
+        );
+        let started = tokio::time::Instant::now();
+        assert_eq!(
+            streams
+                .write("local/provider", "ask/1", reader, vec![4], 100)
+                .await,
+            Err(Error::TimedOut)
+        );
+        assert_eq!(started.elapsed(), std::time::Duration::from_millis(100));
+    }
+
+    // HOST-F-84 (part): close ends the reader and removes its channel.
+    #[tokio::test(start_paused = true)]
+    async fn s460_close_wakes_and_removes_channel() {
+        let streams = ReaderStreams::default();
+        streams.open("local/provider", "ask/1").unwrap();
+        let (reader, _source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+        let ending = {
+            let streams = streams.clone();
+            tokio::spawn(async move {
+                streams
+                    .reader_ended("local/provider", "ask/1", reader)
+                    .await
+            })
+        };
+        tokio::task::yield_now().await;
+        assert_eq!(streams.close("local/provider", "ask/1"), Ok(()));
+        assert_eq!(
+            tokio::time::timeout(std::time::Duration::from_secs(1), ending)
+                .await
+                .expect("close must wake reader-ended")
+                .unwrap(),
+            Ok(End::ReaderGone)
+        );
+        assert_eq!(
+            streams
+                .write("local/provider", "ask/1", reader, vec![1], 0)
+                .await,
+            Err(Error::Unknown)
+        );
+        assert_eq!(
+            streams.close("local/provider", "ask/1"),
+            Err(Error::Unknown)
+        );
+    }
+
+    // Sandbox: closed and ended readers cannot retain their queued items in held sources.
+    #[tokio::test]
+    async fn s460_close_and_end_clear_held_sources() {
+        let streams = ReaderStreams::default();
+        streams.open("local/provider", "ask/1").unwrap();
+        for close in [true, false] {
+            let (reader, source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+            streams.accept_page("local/provider", "page-a", reader);
+            streams
+                .write("local/provider", "ask/1", reader, vec![7; MAX_ITEM], 0)
+                .await
+                .unwrap();
+            let waiting = {
+                let streams = streams.clone();
+                tokio::spawn(async move {
+                    streams
+                        .write("local/provider", "ask/1", reader, vec![8; MAX_ITEM], 30_000)
+                        .await
+                })
+            };
+            tokio::task::yield_now().await;
+            if close {
+                streams.close("local/provider", "ask/1").unwrap();
+                streams.open("local/provider", "ask/1").unwrap();
+            } else {
+                streams.end("local/provider", "ask/1", reader, End::ReaderGone);
+            }
+            assert_eq!(
+                tokio::time::timeout(std::time::Duration::from_secs(1), waiting)
+                    .await
+                    .expect("ended reader must release its waiting writer")
+                    .unwrap(),
+                Err(Error::ReaderGone)
+            );
+            assert!(
+                source.receiver.try_recv().is_err(),
+                "ended reader retained bytes"
+            );
+        }
     }
 }

@@ -1724,6 +1724,60 @@ fn s460_malformed_reader_write_fake_names_expected_variant_cases() {
     }
 }
 
+// HOST-F-85 (part): every host write error and offline fake maps to its own WIT case.
+#[cfg(test)]
+#[test]
+fn s460_reader_write_error_cases_are_exact() {
+    use super::reader_stream::Error;
+    for (name, host_error, fake_error) in [
+        ("bad-key", Some(Error::BadKey), ReaderWriteError::BadKey),
+        ("unknown", Some(Error::Unknown), ReaderWriteError::Unknown),
+        ("not-page", None, ReaderWriteError::NotPage),
+        (
+            "too-large",
+            Some(Error::TooLarge),
+            ReaderWriteError::TooLarge,
+        ),
+        (
+            "timed-out",
+            Some(Error::TimedOut),
+            ReaderWriteError::TimedOut,
+        ),
+        (
+            "reader-gone",
+            Some(Error::ReaderGone),
+            ReaderWriteError::ReaderGone,
+        ),
+        (
+            "replaced",
+            Some(Error::Replaced),
+            ReaderWriteError::Replaced,
+        ),
+    ] {
+        if let Some(host_error) = host_error {
+            assert_eq!(reader_error(host_error), name);
+        }
+        let Ok(Err(actual)) = fake_reader_write(&serde_json::json!({"err": name})) else {
+            panic!("fake must decode {name}");
+        };
+        assert_eq!(
+            std::mem::discriminant(&actual),
+            std::mem::discriminant(&fake_error),
+            "fake mapped {name} to another WIT case"
+        );
+    }
+    assert!(matches!(
+        fake_reader_write(&serde_json::json!({"err": {"refused": "cancelled"}})),
+        Ok(Err(ReaderWriteError::Refused(StateRefusalCode::Cancelled)))
+    ));
+    assert!(
+        fake_reader_write(&serde_json::json!({
+            "err": {"refused": "cancelled", "replaced": null}
+        }))
+        .is_err()
+    );
+}
+
 fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     use wasmtime::component::StreamReader;
     let mut interface = linker.instance("watane:host/reader-stream@0.2.0")?;

@@ -1503,7 +1503,14 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    report presence and accept at most one item before the pump fails and
    closes the reader (S460 review r1, accepted race).
 
-   `accept_page` requires a stream in `body`; the host cannot prove it is the stream `attach` issued, so a mod can claim presence only for its own channel, and that claim harms only itself.
+   A per-owner generation count survives removal; a later install under the
+   same identity can infer that identity's prior attach count (S460 review r2,
+   accepted within one identity's scope).
+
+   `accept_page` requires a stream in `body`; the host cannot prove it is the
+   stream `attach` issued. A self-made stream can claim presence only for the
+   mod's own channel, causing its own producer to believe a reader is present.
+   Ended and replaced readers release their queued host bytes (19.1).
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6). A later task whose own deliveries are complete
@@ -3735,8 +3742,10 @@ wait for room; zero makes one nonblocking attempt. The host imposes no
 session time limit. `reader-ended` waits on a notification, with no polling,
 and resolves to `reader-gone` or `replaced`. Closing the page connection,
 dropping the stream, closing the channel, disabling, removing or updating
-the mod ends the reader. `spec/design/S460.md` records why this host-owned
-channel was added.
+the mod ends the reader. Replacement, close and end clear a reader's queued
+item even if the mod keeps its old stream handle. All readers of one mod
+together hold at most 32 queued and 32 waiting write items, or 4 MiB.
+`spec/design/S460.md` records why this host-owned channel was added.
 
 The 0.2.0 WIT in `host/wit/v0.2.0/host.wit` adds a type-only `refusal`
 interface. Its closed code covers every current `CallCode` and each `Limit`
