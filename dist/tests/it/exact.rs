@@ -280,7 +280,7 @@ fn exact_unavailable_site_falls_back_to_verified_cache() {
     let released = publisher.publish(fixture("1.0.0", false)).unwrap();
     let host = TestHost::serve(&publisher.site_dir());
     let link = Link::new(publisher.identity().unwrap(), &host.url, None).unwrap();
-    let mut options = fast_options();
+    let mut options = down_host_options();
     options.listed_local = true;
     let reader = Dist::open_keyless(cache.path(), options).unwrap();
     let reference = &released.info.reference;

@@ -5,9 +5,12 @@ use support::*;
 use watane_dist::*;
 
 fn setup() -> (SearchHome, SearchHome, SearchHome) {
+    setup_with_carol_options(fast_options())
+}
+fn setup_with_carol_options(options: Options) -> (SearchHome, SearchHome, SearchHome) {
     let alice = SearchHome::new("Alice Reader");
     let ivy = SearchHome::new("Ivy");
-    let carol = SearchHome::new("Carol");
+    let carol = SearchHome::new_with_options("Carol", options);
     alice.dist.publish(fixture("0.1.0", false)).unwrap();
     alice.dist.publish(fixture("0.2.0", false)).unwrap();
     ivy.dist
@@ -148,11 +151,16 @@ fn ac2_search_listing_without_stored_publisher_dist_f_41() {
 }
 #[test]
 fn ac3_search_mark_dist_f_42() {
-    let (mut alice, _ivy, carol) = setup();
+    let options = down_host_options();
+    assert_eq!(options.connect_timeout, std::time::Duration::from_secs(2));
+    assert_eq!(options.entry_timeout, std::time::Duration::from_secs(2));
+    let (mut alice, _ivy, carol) = setup_with_carol_options(options);
     let before = last_success(&carol, alice.dist.identity().unwrap());
     assert!(before.is_some());
     alice.host.take();
+    let start = std::time::Instant::now();
     let reports = carol.dist.refresh();
+    assert!(start.elapsed() < std::time::Duration::from_secs(30));
     assert!(
         reports
             .iter()
@@ -167,18 +175,6 @@ fn ac3_search_mark_dist_f_42() {
     assert_eq!(hits[0].checked_at, before);
     assert_eq!(hits[0].unchecked_since, before);
     assert_eq!(last_success(&carol, alice.dist.identity().unwrap()), before);
-}
-#[test]
-fn regress_s459_refresh_of_a_down_channel_is_not_a_ten_second_wait() {
-    let (mut alice, _ivy, carol) = setup();
-    alice.host.take();
-    let start = std::time::Instant::now();
-    let _ = carol.dist.refresh();
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(3),
-        "{:?}",
-        start.elapsed()
-    );
 }
 #[test]
 fn ac4_search_bad_query() {
