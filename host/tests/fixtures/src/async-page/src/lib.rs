@@ -18,10 +18,10 @@ impl exports::mods::async_page::api::Guest for Page {
         watane::host::reader_stream::open("ask/1").is_ok()
     }
 
-    async fn reader_attach() -> StreamReader<Vec<u8>> {
+    async fn reader_attach() -> watane::host::reader_stream::Attachment {
         let attached = watane::host::reader_stream::attach("ask/1").expect("reader attach");
         READER.store(attached.reader, Ordering::SeqCst);
-        attached.body
+        attached
     }
 
     async fn reader_write() -> String {

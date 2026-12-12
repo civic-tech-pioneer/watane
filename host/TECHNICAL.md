@@ -3699,7 +3699,10 @@ in that file. Its authority and bounds are specified in `spec/design/S460.md`.
 The host keys channels by executing mod identity and provider key, and
 generates a new reader number for each attachment. `attach` requires a live
 authenticated connection of that mod's own page. A replacement ends the old
-reader. `write` waits only for room in one item of at most 64 KiB; its
+reader. The provider returns the `attachment` record to the page; the adapter
+requires a stream in `body` and checks the generation against the executing
+mod and connection before marking that reader present.
+`write` waits only for room in one item of at most 64 KiB; its
 `timeout-ms` bounds that wait. `reader-ended` awaits an event and does not poll.
 Closing the page connection or disabling the mod ends its channels.
 

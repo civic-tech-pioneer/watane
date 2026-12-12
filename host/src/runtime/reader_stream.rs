@@ -119,6 +119,21 @@ impl ReaderStreams {
         ))
     }
 
+    /// Called only by the page adapter after it accepted the attachment record.
+    pub(crate) fn accept_page(&self, owner: &str, connection: &str, generation: u64) {
+        let mut channels = self.0.channels.lock().expect("reader streams lock");
+        for ((who, _), channel) in channels.iter_mut() {
+            if who == owner
+                && let Some(reader) = channel.reader.as_mut()
+                && reader.generation == generation
+                && reader.connection == connection
+            {
+                reader.active = true;
+                break;
+            }
+        }
+    }
+
     fn status(channel: &Channel, generation: u64) -> Result<&Reader, Error> {
         if let Some(reader) = channel.reader.as_ref()
             && reader.generation == generation
@@ -132,6 +147,7 @@ impl ReaderStreams {
         }
     }
 
+    #[cfg(test)]
     fn active(&self, owner: &str, key: &str, generation: u64) {
         let mut channels = self.0.channels.lock().expect("reader streams lock");
         if let Some(reader) = channels
@@ -308,7 +324,6 @@ impl StreamProducer<super::Ctx> for ReaderSource {
                 .end(&self.owner, &self.key, self.generation, End::ReaderGone);
             return Poll::Ready(Ok(StreamResult::Cancelled));
         }
-        self.streams.active(&self.owner, &self.key, self.generation);
         match self.receiver.poll_recv(cx) {
             Poll::Ready(Some(bytes)) => {
                 destination.set_buffer(Some(bytes));
@@ -406,6 +421,29 @@ mod tests {
                 .expect("replacement must wake writer")
                 .unwrap(),
             Err(Error::Replaced)
+        );
+    }
+
+    // HOST-F-81 (part): another owner or connection cannot activate a reader.
+    #[tokio::test]
+    async fn s460_reader_activation_checks_owner_and_connection() {
+        let streams = ReaderStreams::default();
+        streams.open("local/provider", "ask/1").unwrap();
+        let (reader, _source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+        streams.accept_page("local/other", "page-a", reader);
+        streams.accept_page("local/provider", "page-b", reader);
+        assert_eq!(
+            streams
+                .write("local/provider", "ask/1", reader, vec![1], 0)
+                .await,
+            Err(Error::ReaderGone)
+        );
+        streams.accept_page("local/provider", "page-a", reader);
+        assert_eq!(
+            streams
+                .write("local/provider", "ask/1", reader, vec![1], 0)
+                .await,
+            Ok(())
         );
     }
 
