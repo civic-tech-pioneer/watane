@@ -964,28 +964,24 @@ mod tests {
         );
         let mut bad = branch.clone();
         bad["protected"] = serde_json::json!(false);
-        assert!(
-            protected_source_check_with_fetch(
-                "o/controller",
-                &"c".repeat(40),
-                "token",
-                &pending,
-                fetch(&bad, &comparison, &checks)
-            )
-            .is_err()
-        );
+        protected_source_check_with_fetch(
+            "o/controller",
+            &"c".repeat(40),
+            "token",
+            &pending,
+            fetch(&bad, &comparison, &checks),
+        )
+        .unwrap_err();
         let mut bad = checks.clone();
         bad["check_runs"][0]["head_sha"] = serde_json::json!("other");
-        assert!(
-            protected_source_check_with_fetch(
-                "o/controller",
-                &"c".repeat(40),
-                "token",
-                &pending,
-                fetch(&branch, &comparison, &bad)
-            )
-            .is_err()
-        );
+        protected_source_check_with_fetch(
+            "o/controller",
+            &"c".repeat(40),
+            "token",
+            &pending,
+            fetch(&branch, &comparison, &bad),
+        )
+        .unwrap_err();
     }
 
     #[test]
@@ -1002,12 +998,10 @@ mod tests {
         );
         let wrong = serde_json::json!({"encoding":"base64","content":
             base64::engine::general_purpose::STANDARD.encode(r#"{"workflow_id":0}"#)});
-        assert!(
-            protected_workflow_id("o/controller", &"a".repeat(40), "token", |_, _| Ok(
-                wrong.clone()
-            ))
-            .is_err()
-        );
+        protected_workflow_id("o/controller", &"a".repeat(40), "token", |_, _| {
+            Ok(wrong.clone())
+        })
+        .unwrap_err();
         let check = |protected: bool, status: &str| {
             producing_head_on_protected_main(
                 "o/controller",
