@@ -436,17 +436,35 @@ impl Host {
                     .map(|value| self.page_value(connection, identity, value, Arc::clone(&cancel)))
                     .collect::<Result<_, _>>()?,
             )),
-            Val::Record(values) => Ok(Value::Object(
-                values
-                    .into_iter()
-                    .map(|(key, value)| {
-                        Ok((
-                            key,
-                            self.page_value(connection, identity, value, Arc::clone(&cancel))?,
-                        ))
-                    })
-                    .collect::<Result<_, CallError>>()?,
-            )),
+            Val::Record(values) => {
+                // A tracked attachment becomes present only when its body is
+                // accepted as a page stream by this adapter, for this connection.
+                let reader = values
+                    .iter()
+                    .find_map(|(name, value)| match (name.as_str(), value) {
+                        ("reader", Val::U64(reader)) => Some(*reader),
+                        _ => None,
+                    });
+                let has_body = values
+                    .iter()
+                    .any(|(name, value)| name == "body" && matches!(value, Val::Stream(_)));
+                let answer = Value::Object(
+                    values
+                        .into_iter()
+                        .map(|(key, value)| {
+                            Ok((
+                                key,
+                                self.page_value(connection, identity, value, Arc::clone(&cancel))?,
+                            ))
+                        })
+                        .collect::<Result<_, CallError>>()?,
+                );
+                if has_body && let Some(reader) = reader {
+                    self.reader_streams
+                        .accept_page(identity, connection, reader);
+                }
+                Ok(answer)
+            }
             Val::Option(None) => Ok(Value::Null),
             Val::Option(Some(value)) => self.page_value(connection, identity, *value, cancel),
             Val::Variant(name, None) => Ok(serde_json::json!(name)),
@@ -3521,7 +3539,7 @@ mod tests {
             )
             .await
             .unwrap();
-        let stream = answer["stream"]
+        let stream = answer["body"]["stream"]
             .as_str()
             .expect("attached page stream")
             .to_owned();
