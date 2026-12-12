@@ -67,7 +67,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-RUN-4** The host isolates each page from the host and from other pages. A page calls only the logic part of its own mod.
 - **F-RUN-5** A mod calls an interface of another mod only if it declared the call and the participant granted it.
 - **F-RUN-6** The host delivers an event only to the mods that the participant granted the subscription. The sender does not choose or see its subscribers.
-- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), a per-mod host-made folder, a read of followed channels' public keys and locations, a bounded read of public files at explicitly followed locations (P21), calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
+- **F-RUN-7** The grant kinds are: private storage, network access to named hosts (sending and receiving data), (gateway) network access to any HTTPS host, which the install shows as stronger than named hosts, a per-mod host-made folder, a read of followed channels' public keys and locations, a bounded read of public files at explicitly followed locations (P21), calls to a named interface of a named provider, subscriptions to the events and collects of a named provider, (step 10) the management of mods, and (step 11) starting Claude Code, with or without programs and the web, (P17) asking the app to sign purpose-labelled bytes and reading the own public key, and (vault) reading the host's environment variables whose names start with a stated prefix.
 - **F-RUN-8** Each mod has private state. A failed call changes no state.
 - **F-RUN-9** A mod can collect: the host asks each mod that the participant granted the subscription and gives the asking mod all their answers in one list. The asking mod does not choose or see who answered. An answer that fails is left out and does not fail the collect. (step 9)
 - **F-RUN-10** A network grant permits sending data to and receiving data from its named host under the host's method and destination checks. The plan and manager say that it can send data.
@@ -331,4 +331,8 @@ These are not in the first version (see `VISION.md`):
 - finding mods through the search of a code host, such as a GitHub topic;
 - secrets for the programs that an agent runs in a Claude Code shell session
   (`gh`, `aws`): the agent could read any value in that session's
-  environment, so none goes there until a story needs it (vault).
+  environment, so none goes there until a story needs it (vault);
+- a host capability over the operating system's secure storage, so that a
+  vault mod keeps its values encrypted (the human, 2026-12-07); it changes
+  F-VAULT-1, so it is designed when picked up. Until then a vault keeps
+  its values in its own state.

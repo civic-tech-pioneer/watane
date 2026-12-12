@@ -110,6 +110,21 @@ On “C. watane-dev fetches the original instead of keeping a copy”, the human
 
 S425 proposes exact build inputs, app-equivalent keyless verification and a resumable release command. The later answer above governs release signing. The design and build order await the human's veto opportunity before implementation. [S425](design/S425.md)
 
+## 2026-12-07: vault and gateway mods, co-designed
+
+The human, on a vault that must hold an unlocked key between calls (each call gets a new instance, host 6.5): "Host capability to hook into encrypted/secure storage capabilities of the OS. But we can start with plain first."
+
+The human, on where a gateway may send: "A gateway can reach any destination in principle. Downstream dependent mods request grants for specific hosts with their release."
+
+The human, on a consumer's request scope for a gateway: "Just host is granular enough. No need for paths/methods at this point."
+
+The human chose: the gateway checks each request's host against its caller's scope itself (not the host, through the caller's own `[http]` grants); the vault and the gateway in two repositories (civic-tech-pioneer/vault, civic-tech-pioneer/gateway); the order host surface, vault, gateway, the Jev mod on the gateway, then the account `judge` retired.
+
+- F-RUN-7: a grant kind for a gateway, network access to any HTTPS host, shown as stronger (said; "shown as stronger" inferred from V5)
+- spec/TECHNICAL 9: "A gateway reaches only the hosts of its own `[http]`" replaced (said); the 6 row "Vault and gateway" names the stronger grant (inferred)
+- FUNCTIONAL Later: a host capability over the OS's secure storage for a vault (said); until then a vault keeps values in its own state (said: "start with plain first")
+- record: the mods' own design is in watane-mods `vault/design/VISION.md` and `gateway/design/VISION.md`; ledger collective-stack ST7a, ST7b
+
 ## 2026-12-06: plans approved whole, publishing with providers, signed configurations, audited updates
 
 The human, on a publish that needs several statements: "How it is viewed is indeed separate. My ideal would be a visualization of the graph of mods, their dependencies, and their required grants between them that you can as a batch accept. After all, it's usually not that useful if you want to install some top-level app and it has a requirement that you install a whole bunch of other apps, but ultimately fail to grant one mandatory thing that makes the whole app chain impossible. So regardless of how we provide the overview, I do think it's important to be able to understand the totality of the required change and accept that as a whole, or not."
