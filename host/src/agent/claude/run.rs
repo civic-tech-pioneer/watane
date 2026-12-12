@@ -305,6 +305,8 @@ pub(crate) fn environment(depth: u8, shell: bool) -> Vec<(String, String)> {
         "CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH".into(),
         depth.to_string(),
     ));
+    // `claude` reports itself idle (step 6) only when asked to.
+    env.push(("CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS".into(), "1".into()));
     env
 }
 
@@ -1356,6 +1358,7 @@ impl Reading<'_> {
         if (!self.answered || self.awaiting_init)
             && !matches!(line, Line::Init(..))
             && !control::is_control(&line)
+            && !control::is_state(&line)
         {
             return Err(json!({"mismatch": "init"}));
         }
