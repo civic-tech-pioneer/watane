@@ -409,6 +409,61 @@ async fn ac1_ac2_s12b_subscriber_changed_and_emitter_event_then_changed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "slow: S466 real host event streams"]
+async fn s466_async_subscription_pages_hear_commits_in_order() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), watane_host::Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[fixture("s466-source"), fixture("s466-listener")], 0)
+        .unwrap();
+    let served = host.serve(0, axum::Router::new()).await.unwrap();
+    let client = Client::builder()
+        .no_proxy()
+        .resolve(
+            "s466-source.localhost",
+            ([127, 0, 0, 1], served.port).into(),
+        )
+        .resolve(
+            "s466-listener.localhost",
+            ([127, 0, 0, 1], served.port).into(),
+        )
+        .build()
+        .unwrap();
+    let source = format!("http://s466-source.localhost:{}", served.port);
+    let listener = format!("http://s466-listener.localhost:{}", served.port);
+    // 0.2.0 pages use the ordinary bus and do not receive a legacy connection ID.
+    let mut source_events = Stream {
+        response: client.get(format!("{source}/events")).send().await.unwrap(),
+        buffered: vec![],
+    };
+    let mut listener_events = Stream {
+        response: client
+            .get(format!("{listener}/events"))
+            .send()
+            .await
+            .unwrap(),
+        buffered: vec![],
+    };
+    for n in 1..=2 {
+        let response = client
+            .post(format!("{source}/call"))
+            .header("Origin", &source)
+            .json(&json!({"fn":"api.add","args":null}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.json::<Value>().await.unwrap(), json!({"value":n}));
+        assert_eq!(
+            source_events.message().await,
+            json!({"type":"event","from":"s466-source","interface":"mods:s466-source/changes@0.1.0","function":"counted","args":{"value":n}})
+        );
+        assert_eq!(source_events.message().await, json!({"type":"changed"}));
+        assert_eq!(listener_events.message().await, json!({"type":"changed"}));
+    }
+    served.shutdown().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "slow: S457 real watane subprocess and HTTP lifecycle"]
 async fn ac8_s11_event_without_state_change_sends_no_changed() {
     let home = tempfile::tempdir().unwrap();

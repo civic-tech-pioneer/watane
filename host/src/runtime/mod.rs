@@ -669,14 +669,31 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         .collect();
     let async_model = ty.imports(engine).any(|(name, _)| async_import(name))
         || functions.values().any(|f| f.ty.async_());
-    if async_model && !m.world().calls.is_empty() {
+    let async_outlet = m.world().events.iter().any(|outlet| {
+        ty.get_import(engine, &outlet.to_string())
+            .and_then(|item| match item.ty {
+                ComponentItem::ComponentInstance(instance) => Some(instance),
+                _ => None,
+            })
+            .is_some_and(|instance| {
+                instance.exports(engine).any(|(_, item)| {
+                    matches!(item.ty, ComponentItem::ComponentFunc(function) if function.async_())
+                })
+            })
+    });
+    if async_model && (!m.world().calls.is_empty() || async_outlet) {
         if let Some((name, _)) = functions.iter().find(|(_, function)| {
             !function.ty.async_()
                 && !(function.interface == "watane:workflow/workflow@0.1.0"
                     && function.name == "status")
         }) {
             return Err(invalid(format!(
-                "0.2.0 nested-call importer has synchronous callable export {name}"
+                "0.2.0 {} has synchronous callable export {name}",
+                if m.world().calls.is_empty() {
+                    "async-outlet importer"
+                } else {
+                    "nested-call importer"
+                }
             )));
         }
         for interface in &m.world().calls {

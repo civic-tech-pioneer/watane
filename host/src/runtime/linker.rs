@@ -236,6 +236,47 @@ fn link_host_fn(
         interface.func_new(name, run)
     }
 }
+
+/// An async WIT outlet needs a concurrent import, even when its host work is immediate.
+fn link_async_outlet_fn(
+    interface: &mut LinkerInstance<'_, Ctx>,
+    name: &str,
+    run: impl Fn(StoreContextMut<'_, Ctx>, ComponentFunc, &[Val], &mut [Val]) -> wasmtime::Result<()>
+    + Send
+    + Sync
+    + 'static,
+) -> wasmtime::Result<()> {
+    interface.func_new_concurrent(name, move |accessor, ty, values, results| {
+        let answer = accessor.with(|mut store| {
+            let refusal = Arc::clone(&store.data_mut().frame().refusal);
+            let result_types: Vec<_> = ty.results().collect();
+            let outcome = store
+                .data_mut()
+                .frame()
+                .ensure_active()
+                .map_err(wasmtime::Error::from)
+                .and_then(|()| run(store.as_context_mut(), ty, values, results));
+            match outcome {
+                Ok(()) => Ok(()),
+                Err(error) => match split_host_error(error) {
+                    Ok(cause) => {
+                        super::call::abort_refused_frame(store.data_mut().frame_mut());
+                        refusal.reject(cause.clone());
+                        result_types
+                            .iter()
+                            .zip(results.iter_mut())
+                            .try_for_each(|(ty, slot)| {
+                                *slot = refused_result(ty, &cause)?;
+                                Ok(())
+                            })
+                    }
+                    Err(error) => Err(error),
+                },
+            }
+        });
+        Box::pin(async move { answer })
+    })
+}
 fn host_handle_error(error: wasmtime::Error) -> wasmtime::Error {
     if error.to_string().contains("store handle limit exceeded") {
         CallError::limit(
@@ -786,7 +827,68 @@ pub(super) fn linker(
                     }
                     let collect_interface = outlet.clone();
                     let collect_function = name.to_owned();
-                    if v2 {
+                    if func.async_() {
+                        interface.func_new_concurrent(
+                            name,
+                            move |accessor, ty, values, results| {
+                                let result_type =
+                                    ty.results().next().expect("checked collect result");
+                                let args = ty
+                                    .params()
+                                    .zip(values)
+                                    .map(|((name, _), value)| {
+                                        Ok((name.to_owned(), super::json::encode(value)?))
+                                    })
+                                    .collect::<Result<serde_json::Map<_, _>, CallError>>();
+                                let (invocation, refusal, active) = accessor.with(|mut store| {
+                                    let frame = store.data_mut().frame();
+                                    (
+                                        frame.invocation.clone(),
+                                        Arc::clone(&frame.refusal),
+                                        frame.ensure_active(),
+                                    )
+                                });
+                                let collect_interface = collect_interface.clone();
+                                let collect_function = collect_function.clone();
+                                Box::pin(async move {
+                                    let answer_type = result_type.clone();
+                                    let answer = match active.and(args) {
+                                        Ok(args) => tokio::task::spawn_blocking(move || {
+                                            invocation.collect(
+                                                &collect_interface,
+                                                &collect_function,
+                                                args.into(),
+                                                Some(&answer_type),
+                                            )
+                                        })
+                                        .await
+                                        .map_err(CallError::internal)
+                                        .and_then(std::convert::identity),
+                                        Err(error) => Err(error),
+                                    };
+                                    match answer {
+                                        Ok((value, _answer_inbound)) => {
+                                            results[0] = super::json::decode(
+                                                &result_type,
+                                                &serde_json::json!({"ok": value}),
+                                                "$",
+                                            )?;
+                                        }
+                                        Err(error) => {
+                                            accessor.with(|mut store| {
+                                                super::call::abort_refused_frame(
+                                                    store.data_mut().frame_mut(),
+                                                )
+                                            });
+                                            refusal.reject(error.clone());
+                                            results[0] = refused_result(&result_type, &error)?;
+                                        }
+                                    }
+                                    Ok(())
+                                })
+                            },
+                        )?;
+                    } else if v2 {
                         interface.func_new_async(name, move |mut cx, ty, values, results| {
                             let result_type = ty.results().next().expect("checked collect result");
                             let invocation = cx.data().frame().invocation.clone();
@@ -870,55 +972,58 @@ pub(super) fn linker(
                 }
                 let event_interface = outlet.to_string();
                 let event_function = name.to_owned();
-                link_host_fn(
-                    &mut interface,
-                    name,
-                    v2,
-                    move |mut ctx, ty, values, results| {
-                        let args = ty
-                            .params()
-                            .zip(values)
-                            .map(|((name, _), value)| {
-                                Ok((name.to_owned(), super::json::encode(value)?))
-                            })
-                            .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
-                        let args = serde_json::Value::Object(args);
-                        let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
-                            + event_interface.len()
-                            + event_function.len()
-                            + serde_json::to_vec(&args)
-                                .map_err(CallError::internal)?
-                                .len();
-                        let data = ctx.data_mut();
-                        let limits = &data.frame().invocation.chain.host.limits;
-                        if data.frame().outbox.len() >= limits.outbox_events
-                            || data.frame().outbox_bytes.saturating_add(entry_bytes)
-                                > limits.outbox_bytes
-                        {
-                            return Err(CallError::limit(
-                                crate::Limit::CallBuffer,
-                                "call event outbox limit exceeded",
-                            )
-                            .into());
+                let run = move |mut ctx: StoreContextMut<'_, Ctx>,
+                                ty: ComponentFunc,
+                                values: &[Val],
+                                results: &mut [Val]| {
+                    let args = ty
+                        .params()
+                        .zip(values)
+                        .map(|((name, _), value)| {
+                            Ok((name.to_owned(), super::json::encode(value)?))
+                        })
+                        .collect::<Result<serde_json::Map<_, _>, CallError>>()?;
+                    let args = serde_json::Value::Object(args);
+                    let entry_bytes = std::mem::size_of::<crate::bus::Emission>()
+                        + event_interface.len()
+                        + event_function.len()
+                        + serde_json::to_vec(&args)
+                            .map_err(CallError::internal)?
+                            .len();
+                    let data = ctx.data_mut();
+                    let limits = &data.frame().invocation.chain.host.limits;
+                    if data.frame().outbox.len() >= limits.outbox_events
+                        || data.frame().outbox_bytes.saturating_add(entry_bytes)
+                            > limits.outbox_bytes
+                    {
+                        return Err(CallError::limit(
+                            crate::Limit::CallBuffer,
+                            "call event outbox limit exceeded",
+                        )
+                        .into());
+                    }
+                    data.frame_mut().outbox_bytes += entry_bytes;
+                    data.frame_mut().outbox.push(crate::bus::Emission {
+                        interface: event_interface.clone(),
+                        function: event_function.clone(),
+                        args,
+                    });
+                    if v2 {
+                        for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
+                            *slot = super::json::decode(
+                                &result_ty,
+                                &serde_json::json!({"ok": null}),
+                                "$",
+                            )?;
                         }
-                        data.frame_mut().outbox_bytes += entry_bytes;
-                        data.frame_mut().outbox.push(crate::bus::Emission {
-                            interface: event_interface.clone(),
-                            function: event_function.clone(),
-                            args,
-                        });
-                        if v2 {
-                            for (result_ty, slot) in ty.results().zip(results.iter_mut()) {
-                                *slot = super::json::decode(
-                                    &result_ty,
-                                    &serde_json::json!({"ok": null}),
-                                    "$",
-                                )?;
-                            }
-                        }
-                        Ok(())
-                    },
-                )?;
+                    }
+                    Ok(())
+                };
+                if func.async_() {
+                    link_async_outlet_fn(&mut interface, name, run)?;
+                } else {
+                    link_host_fn(&mut interface, name, v2, run)?;
+                }
             }
         }
     }

@@ -527,7 +527,7 @@ world asyncmod { import events; export api; }";
         false,
         None,
         Rule::Import,
-        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+        "mods:asyncmod/events@0.1.0.tick: an outlet in the async model returns result<_, code> or result<list<T>, code>",
     );
 
     let provider = "package mods:provider@0.1.0;
@@ -541,7 +541,45 @@ world asyncmod { export api; export mods:provider/events@0.1.0; }";
         false,
         Some(provider),
         Rule::Export,
-        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+        "events.tick: a subscription has no future, stream or resource",
+    );
+}
+
+#[test]
+fn s466_async_nested_caller_with_subscription_is_admitted() {
+    let provider = "package mods:provider@0.1.0;
+interface api { read: async func() -> u32; }
+interface changes { use watane:host/refusal@0.2.0.{code};
+  added: async func(value: u32) -> result<_, code>; }
+world provider { import watane:host/state@0.2.0; export api; import changes; }";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { read: async func() -> u32; }
+world asyncmod { import watane:host/caller@0.2.0;
+import mods:provider/api@0.1.0;
+export mods:provider/changes@0.1.0; export api; }";
+    let m = read(main, true, Some(provider)).unwrap();
+    assert_eq!(
+        m.world().subscriptions[0].to_string(),
+        "mods:provider/changes@0.1.0"
+    );
+
+    let source = provider.replace("mods:provider", "mods:asyncmod");
+    let source = source.replace("world provider", "world asyncmod");
+    read(&source, true, None).unwrap();
+    refused(
+        &source.replace("read: async func", "read: func"),
+        true,
+        None,
+        Rule::Export,
+        "mods:asyncmod/api@0.1.0.read: a mod with an async outlet must expose only async entry functions",
+    );
+
+    refused(
+        &main.replace("added: async func", "added: func"),
+        true,
+        Some(&provider.replace("added: async func", "added: func")),
+        Rule::Export,
+        "mods:provider/changes@0.1.0.added: a nested-call caller in the async model must expose only async entry functions",
     );
 }
 
@@ -703,7 +741,7 @@ world asyncmod { export api; export mods:provider/events@0.1.0; }";
         false,
         Some(provider),
         Rule::Export,
-        "events.tick: an event, a collect or a subscription is a sync function with no future, stream or resource",
+        "events.tick: a subscription has no future, stream or resource",
     );
 }
 

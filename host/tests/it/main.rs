@@ -50,6 +50,7 @@ mod s443_sync_provider_link;
 #[cfg(unix)]
 mod s448_session;
 mod s452;
+mod s466;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

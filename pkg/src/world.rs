@@ -532,11 +532,17 @@ fn scan_signature(
     stack.pop();
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlainPayload {
+    Outlet,
+    Subscription,
+}
+
 fn validate_mod_interface(
     resolve: &Resolve,
     id: wit_parser::InterfaceId,
     rule: Rule,
-    sync_only: bool,
+    plain_payload: Option<PlainPayload>,
     nested_result: bool,
     workflow: bool,
     violations: &mut Vec<Violation>,
@@ -592,18 +598,20 @@ fn validate_mod_interface(
                 continue;
             }
         }
-        if sync_only
-            && (function.kind.is_async()
-                || shape.async_value
-                || shape.host_resource
-                || shape.guest_resource)
+        if plain_payload.is_some()
+            && (shape.async_value || shape.host_resource || shape.guest_resource)
         {
             violation(
                 violations,
                 rule,
                 "wit/world.wit",
                 format!(
-                    "{label}: an event, a collect or a subscription is a sync function with no future, stream or resource"
+                    "{label}: {}",
+                    if plain_payload == Some(PlainPayload::Subscription) {
+                        "a subscription has no future, stream or resource"
+                    } else {
+                        "an event or a collect has no future, stream or resource"
+                    }
                 ),
             );
             continue;
@@ -1009,7 +1017,7 @@ pub(crate) fn read(
                     &resolve,
                     *id,
                     if import { Rule::Import } else { Rule::Export },
-                    false,
+                    None,
                     import,
                     true,
                     violations,
@@ -1022,14 +1030,20 @@ pub(crate) fn read(
                 continue;
             }
             if ns == "mods" {
-                let sync_only = import == (pkg == slug.as_str());
+                let plain_payload = if import && pkg == slug.as_str() {
+                    Some(PlainPayload::Outlet)
+                } else if !import && pkg != slug.as_str() {
+                    Some(PlainPayload::Subscription)
+                } else {
+                    None
+                };
                 // Own imports are outlets; exports of another mod's interface are subscriptions.
-                // Both are called by the host and stay synchronous under C10.
+                // Outlet imports and matching subscription exports may be async.
                 validate_mod_interface(
                     &resolve,
                     *id,
                     if import { Rule::Import } else { Rule::Export },
-                    sync_only,
+                    plain_payload,
                     import && pkg != slug.as_str(),
                     false,
                     violations,
@@ -1199,6 +1213,13 @@ pub(crate) fn read(
             .chain(import_functions.values())
             .any(|functions| functions.values().any(|is_async| *is_async));
     let nested_calls = !world.calls.is_empty();
+    // An async collect outlet can wait for a subscriber's nested call. Like a
+    // direct nested import, it cannot be entered from a synchronous export.
+    let async_outlet = world.events.iter().any(|outlet| {
+        import_functions
+            .get(&outlet.to_string())
+            .is_some_and(|functions| functions.values().any(|is_async| *is_async))
+    });
     if async_model {
         for name in import_functions.keys() {
             if legacy_agent_import(name) {
@@ -1258,7 +1279,7 @@ pub(crate) fn read(
             }
         }
     }
-    if async_model && nested_calls {
+    if async_model && (nested_calls || async_outlet) {
         for call in &world.calls {
             if let Some(functions) = import_functions.get(&call.to_string()) {
                 // Mod::read's provider check verifies that its world exports it;
@@ -1290,7 +1311,12 @@ pub(crate) fn read(
                         Rule::Export,
                         "wit/world.wit",
                         format!(
-                            "{interface}.{function}: a nested-call caller in the async model must expose only async entry functions"
+                            "{interface}.{function}: {}",
+                            if nested_calls {
+                                "a nested-call caller in the async model must expose only async entry functions"
+                            } else {
+                                "a mod with an async outlet must expose only async entry functions"
+                            }
                         ),
                     );
                 }
