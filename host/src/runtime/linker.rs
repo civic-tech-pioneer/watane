@@ -1652,11 +1652,15 @@ impl From<super::reader_stream::Error> for ReaderWriteError {
     }
 }
 
+fn malformed_reader_write_fake() -> wasmtime::Error {
+    wasmtime::Error::msg(
+        "reader-stream.write fake: expected variant { bad-key, unknown, not-page, too-large, timed-out, reader-gone, replaced, refused(code) }",
+    )
+}
+
 fn fake_reader_write(value: &serde_json::Value) -> wasmtime::Result<Result<(), ReaderWriteError>> {
     let Some(object) = value.as_object().filter(|object| object.len() == 1) else {
-        return Err(wasmtime::Error::msg(
-            "reader-stream.write fake must be one WIT result",
-        ));
+        return Err(malformed_reader_write_fake());
     };
     if object.get("ok") == Some(&serde_json::Value::Null) {
         return Ok(Ok(()));
@@ -1671,31 +1675,53 @@ fn fake_reader_write(value: &serde_json::Value) -> wasmtime::Result<Result<(), R
             "reader-gone" => ReaderWriteError::ReaderGone,
             "replaced" => ReaderWriteError::Replaced,
             _ => {
-                return Err(wasmtime::Error::msg(
-                    "reader-stream.write fake has unknown error case",
-                ));
+                return Err(malformed_reader_write_fake());
             }
         },
         Some(serde_json::Value::Object(variant)) if variant.len() == 1 => {
             let Some(name) = variant.get("refused").and_then(serde_json::Value::as_str) else {
-                return Err(wasmtime::Error::msg(
-                    "reader-stream.write fake has unknown error case",
-                ));
+                return Err(malformed_reader_write_fake());
             };
             let Some(code) = refusal_code(name) else {
-                return Err(wasmtime::Error::msg(
-                    "reader-stream.write fake has unknown refusal code",
-                ));
+                return Err(malformed_reader_write_fake());
             };
             ReaderWriteError::Refused(code.into())
         }
         _ => {
-            return Err(wasmtime::Error::msg(
-                "reader-stream.write fake must be one WIT result",
-            ));
+            return Err(malformed_reader_write_fake());
         }
     };
     Ok(Err(error))
+}
+
+#[cfg(test)]
+#[test]
+fn s460_malformed_reader_write_fake_names_expected_variant_cases() {
+    for value in [
+        serde_json::json!({"err": "not-a-reader-error"}),
+        serde_json::json!({"err": {"other": "bad-key"}}),
+        serde_json::json!({"err": {"refused": "not-a-refusal"}}),
+        serde_json::json!({"ok": 3}),
+        serde_json::json!({"ok": null, "err": "bad-key"}),
+    ] {
+        let Err(error) = fake_reader_write(&value) else {
+            panic!("expected malformed fake to fail: {value}");
+        };
+        let message = error.to_string();
+        assert!(message.contains("expected variant"), "{message}");
+        for case in [
+            "bad-key",
+            "unknown",
+            "not-page",
+            "too-large",
+            "timed-out",
+            "reader-gone",
+            "replaced",
+            "refused(code)",
+        ] {
+            assert!(message.contains(case), "missing {case}: {message}");
+        }
+    }
 }
 
 fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
