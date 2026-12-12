@@ -142,10 +142,68 @@ async fn adv_s452_oversized_answer_keeps_collector_usable() {
         Ok(_) => panic!("oversized collect was not refused"),
     };
     assert_eq!(error.code, CallCode::Limit(Limit::Inbound), "{error:?}");
+    assert!(
+        error
+            .message
+            .contains("collect mods:s452-offers/offers@0.1.0.collect"),
+        "{error:?}"
+    );
     assert_eq!(
         call(&host, "api.bump", json!(null)).await.unwrap(),
         json!(2)
     );
+}
+
+#[tokio::test]
+async fn adv_s452_empty_strings_keep_collector_usable() {
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(
+        &[
+            fixture("s452-offers"),
+            fixture("adv-s452-empty"),
+            fixture("adv-s452-emptb"),
+        ],
+        0,
+    )
+    .unwrap();
+    assert_eq!(
+        call(&host, "api.bump", json!(null)).await.unwrap(),
+        json!(1)
+    );
+    let _ = call(&host, "api.list", json!(null)).await;
+    assert_eq!(
+        call(&host, "api.bump", json!(null)).await.unwrap(),
+        json!(2)
+    );
+}
+
+#[tokio::test]
+async fn adv_s452_collect_answers_hold_collector_total_until_joined() {
+    // The first answer is 20 MiB plus 332 flat-size bytes. It fits alone,
+    // while the following two short strings take C past this total allowance.
+    let big = 20 << 20;
+    let limits = Limits {
+        inbound_pair_bytes: 64 << 20,
+        inbound_total_bytes: big + 350,
+        ..Limits::default()
+    };
+    let home = tempfile::tempdir().unwrap();
+    let host = Host::open(home.path(), Mode::Preview, limits).unwrap();
+    host.install_folders(
+        &[
+            fixture("s452-offers"),
+            fixture("adv-s452-big"),
+            fixture("s452-listener"),
+        ],
+        0,
+    )
+    .unwrap();
+    let error = match call(&host, "api.list", json!(null)).await {
+        Err(error) => error,
+        Ok(_) => panic!("joined answers past C's inbound total were lowered"),
+    };
+    assert_eq!(error.code, CallCode::Limit(Limit::Inbound), "{error:?}");
 }
 
 #[test]

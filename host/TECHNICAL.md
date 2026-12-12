@@ -1015,8 +1015,11 @@ pending and the task's call fails with that code, 6.7 rules 2 and 3). A handle t
 rule applies (6.6 step 8). `inbound` is the allowance of callers into a callee: at most 100 tasks, 1 000 handles
 and 16 MiB for each (caller mod, callee mod) pair, and 1 000 tasks, 5 000 handles and
 32 MiB for each callee from all callers together. A task's lowered argument bytes and
-handles count from lowering until that task returns. A zero-size list or tuple
-element is charged at least one byte for Wasmtime's value-lifting work. A handle moved into the callee counts
+handles count from lowering until that task returns. Each value costs at least
+its canonical flat size in the receiver: a string has a conservative 16-byte
+floor, a list has an 8-byte header and each non-byte element costs at least
+8 bytes, and an option or variant includes its discriminator. The guest's
+own lift overhead is not fully metered. A handle moved into the callee counts
 until it leaves the callee's handle table, dropped or moved on. A pipe item counts until the callee reads it. A pipe item past a
 limit waits (backpressure) and fails nothing, while room can free for it. An item that
 can never fit, larger than the pair's byte or handle allowance (16 MiB, 1 000 handles), is
@@ -1037,7 +1040,8 @@ through the caller's task. When lifting reaches the inbound check, a result
 past the bounds fails the caller's nested-call import with `limit`/`inbound`
 under 6.7 rule 2, and nothing is lowered into the caller. The allowance counts nested
 calls between mods, including each validated answer to a typed collect: the host
-reserves S-to-C bytes before lowering the joined answer, and a failed reservation
+charges the (subscriber, collector) pair and the collector's total before
+converting the joined answer, and a failed reservation
 returns `limit`/`inbound` to C without ending C's instance. A tool call into a
 mod (`toolset.call`, a `/mcp` `tools/call`)
 is not a nested call and is not charged to it: tool calls are bounded by their own
