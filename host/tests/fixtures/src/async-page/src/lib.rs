@@ -49,7 +49,10 @@ impl exports::mods::async_page::api::Guest for Page {
     }
 
     async fn reader_attach_without_page() -> bool {
-        watane::host::reader_stream::attach("ask/1").is_err()
+        matches!(
+            watane::host::reader_stream::attach("ask/1"),
+            Err(watane::host::reader_stream::Error::NotPage)
+        )
     }
     async fn self_identity() -> String {
         format!(

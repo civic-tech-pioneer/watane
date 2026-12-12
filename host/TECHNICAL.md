@@ -1492,6 +1492,16 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
    array of byte numbers. These messages go to the connection that made the call;
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
+
+   For `reader-stream`, `attach` takes the live connection of the executing
+   mod's own page from the transport. The page adapter accepts an attachment
+   record only for that mod, connection and host-issued reader generation;
+   `body` must be a stream (19.1). An accepted reader is visible to
+   later calls of that mod. A page request cannot supply a connection or a
+   presence flag. Closing the connection, dropping the stream or attaching a
+   replacement ends the old reader. A close racing an attach can briefly
+   report presence and accept at most one item before the pump fails and
+   closes the reader (S460 review r1, accepted race).
 10. After the task: the manage effects (6.10) apply; committed events are delivered
     as in 9.2; then the `changed` messages. Requests and stream effects of a chain
     no longer exist (19.6). A later task whose own deliveries are complete
@@ -3689,22 +3699,47 @@ All are `watane:host/<name>@0.1.0` in `wit/host.wit`, added to the package of
 
 > 0.2.0: the WIT of the agent interfaces and the async `identity-sign.sign` are at the end of this section (A4); the async `timer-sink.fired`, `state.commit` and explicit refusal errors are A3.
 
+**S460 provider reader streams.** The additive `watane:host/reader-stream@0.2.0`
+interface has no grant. Its WIT in `host/wit/v0.2.0/host.wit` is:
+
+```wit
+interface reader-stream {
+  use refusal.{code};
+  variant error { bad-key, unknown, not-page, too-large, timed-out,
+                  reader-gone, replaced, refused(code) }
+  enum end { reader-gone, replaced }
+  record attachment { reader: u64, body: stream<list<u8>> }
+  open: func(key: string) -> result<_, error>;
+  attach: func(key: string) -> result<attachment, error>;
+  write: async func(key: string, reader: u64, bytes: list<u8>, timeout-ms: u32) -> result<_, error>;
+  reader-ended: async func(key: string, reader: u64) -> result<end, error>;
+  close: func(key: string) -> result<_, error>;
+}
+```
+
+A key is 1 to 128 ASCII bytes from letters, digits, `.`, `_`, `/` and `-`.
+`open` is idempotent and each installed mod may have 32 channels; a 33rd
+returns `too-large`. The host scopes a key to the executing mod, not an
+identity in a call argument. `attach` requires that mod's live authenticated
+page connection. Each attach takes the next generation for that owner;
+closing or reopening a channel does not reset its count. A second attach
+ends the first with `replaced`. The page adapter marks a reader present only
+after it accepts the returned `attachment` (6.6 step 9).
+
+A write item is at most 64 KiB. Each reader holds at most one queued item
+and one waiting writer; any further write waiting for room returns
+`timed-out` immediately. `timeout-ms` is wall-clock milliseconds for the
+wait for room; zero makes one nonblocking attempt. The host imposes no
+session time limit. `reader-ended` waits on a notification, with no polling,
+and resolves to `reader-gone` or `replaced`. Closing the page connection,
+dropping the stream, closing the channel, disabling, removing or updating
+the mod ends the reader. `spec/design/S460.md` records why this host-owned
+channel was added.
+
 The 0.2.0 WIT in `host/wit/v0.2.0/host.wit` adds a type-only `refusal`
 interface. Its closed code covers every current `CallCode` and each `Limit`
 name, so a host-owned import can return the same refusal the host sends to
 its task's caller (6.7):
-
-**S460 provider reader streams.** `reader-stream` is the additive WIT surface
-in that file. Its authority and bounds are specified in `spec/design/S460.md`.
-The host keys channels by executing mod identity and provider key, and
-generates a new reader number for each attachment. `attach` requires a live
-authenticated connection of that mod's own page. A replacement ends the old
-reader. The provider returns the `attachment` record to the page; the adapter
-requires a stream in `body` and checks the generation against the executing
-mod and connection before marking that reader present.
-`write` waits only for room in one item of at most 64 KiB; its
-`timeout-ms` bounds that wait. `reader-ended` awaits an event and does not poll.
-Closing the page connection or disabling the mod ends its channels.
 
 ```wit
 interface refusal {
@@ -4085,6 +4120,7 @@ outcomes (consent refused, no binary, version too old, a mismatch) arrive as
 `ended` (19.6). (agentic-harness TECHNICAL 4.)
 
 > 0.2.0: built in A4; until then the code returns a stream id as above. `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns, in its `result`, the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
+
 **The launch document.** JSON with `"version": 1`, parsed into a Rust type
 that refuses unknown fields. A value outside its grammar is `bad-launch
 {field, reason}` at the call. Each value goes out as one `--flag=value`
@@ -5264,6 +5300,9 @@ review r1 of S103 a gate in place of a sleep.
 
 - **S460 Harness reader fakes.** An offline Harness call that configures
   `watane:host/reader-stream` may attach to a synthetic page connection.
+  The synthetic reader ends before the Harness drains the returned stream;
+  the attachment has an empty finite `body` stream. An unfaked later
+  `write` returns `reader-gone`, and `reader-ended` returns `reader-gone`.
   `write` and `reader-ended` use their configured exact WIT result JSON,
   for example `{"write":{"err":"timed-out"},"reader-ended":{"ok":"reader-gone"}}`.
   Invalid result JSON fails the contract call. This synthetic connection

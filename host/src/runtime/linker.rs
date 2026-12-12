@@ -1616,6 +1616,88 @@ fn reader_error(error: super::reader_stream::Error) -> &'static str {
     }
 }
 
+/// Typed lifting keeps a byte-list write near its actual byte size (S460).
+#[derive(wasmtime::component::ComponentType, wasmtime::component::Lower)]
+#[component(variant)]
+enum ReaderWriteError {
+    #[component(name = "bad-key")]
+    BadKey,
+    #[component(name = "unknown")]
+    Unknown,
+    #[component(name = "not-page")]
+    NotPage,
+    #[component(name = "too-large")]
+    TooLarge,
+    #[component(name = "timed-out")]
+    TimedOut,
+    #[component(name = "reader-gone")]
+    ReaderGone,
+    #[component(name = "replaced")]
+    Replaced,
+    #[component(name = "refused")]
+    Refused(StateRefusalCode),
+}
+
+impl From<super::reader_stream::Error> for ReaderWriteError {
+    fn from(error: super::reader_stream::Error) -> Self {
+        use super::reader_stream::Error;
+        match error {
+            Error::BadKey => Self::BadKey,
+            Error::Unknown => Self::Unknown,
+            Error::TooLarge => Self::TooLarge,
+            Error::TimedOut => Self::TimedOut,
+            Error::ReaderGone => Self::ReaderGone,
+            Error::Replaced => Self::Replaced,
+        }
+    }
+}
+
+fn fake_reader_write(value: &serde_json::Value) -> wasmtime::Result<Result<(), ReaderWriteError>> {
+    let Some(object) = value.as_object().filter(|object| object.len() == 1) else {
+        return Err(wasmtime::Error::msg(
+            "reader-stream.write fake must be one WIT result",
+        ));
+    };
+    if object.get("ok") == Some(&serde_json::Value::Null) {
+        return Ok(Ok(()));
+    }
+    let error = match object.get("err") {
+        Some(serde_json::Value::String(name)) => match name.as_str() {
+            "bad-key" => ReaderWriteError::BadKey,
+            "unknown" => ReaderWriteError::Unknown,
+            "not-page" => ReaderWriteError::NotPage,
+            "too-large" => ReaderWriteError::TooLarge,
+            "timed-out" => ReaderWriteError::TimedOut,
+            "reader-gone" => ReaderWriteError::ReaderGone,
+            "replaced" => ReaderWriteError::Replaced,
+            _ => {
+                return Err(wasmtime::Error::msg(
+                    "reader-stream.write fake has unknown error case",
+                ));
+            }
+        },
+        Some(serde_json::Value::Object(variant)) if variant.len() == 1 => {
+            let Some(name) = variant.get("refused").and_then(serde_json::Value::as_str) else {
+                return Err(wasmtime::Error::msg(
+                    "reader-stream.write fake has unknown error case",
+                ));
+            };
+            let Some(code) = refusal_code(name) else {
+                return Err(wasmtime::Error::msg(
+                    "reader-stream.write fake has unknown refusal code",
+                ));
+            };
+            ReaderWriteError::Refused(code.into())
+        }
+        _ => {
+            return Err(wasmtime::Error::msg(
+                "reader-stream.write fake must be one WIT result",
+            ));
+        }
+    };
+    Ok(Err(error))
+}
+
 fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
     use wasmtime::component::StreamReader;
     let mut interface = linker.instance("watane:host/reader-stream@0.2.0")?;
@@ -1663,7 +1745,12 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             };
             let frame = cx.data().frame();
             let inv = frame.invocation.clone();
-            let connection = if inv.chain.fakes.is_some() {
+            let harness = inv
+                .chain
+                .fakes
+                .as_ref()
+                .is_some_and(|fakes| fakes.contains_key("watane:host/reader-stream"));
+            let connection = if harness {
                 Some("harness")
             } else if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
                 inv.chain.connection.as_deref().filter(|connection| {
@@ -1684,6 +1771,13 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                 Ok((generation, source)) => {
                     let stream =
                         StreamReader::new(&mut cx, source)?.try_into_stream_any(&mut cx)?;
+                    if harness {
+                        inv.chain.host.reader_streams.finish_harness(
+                            &inv.identity,
+                            key,
+                            generation,
+                        );
+                    }
                     results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
                         ("reader".into(), Val::U64(generation)),
                         ("body".into(), Val::Stream(stream)),
@@ -1698,17 +1792,7 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             }
         },
     )?;
-    interface.func_new_concurrent("write", |accessor, ty, values, results| {
-        let parsed = match values {
-            [Val::String(key), Val::U64(reader), Val::List(bytes), Val::U32(timeout_ms)] => {
-                let bytes = bytes.iter().map(|value| match value {
-                    Val::U8(byte) => Ok(*byte),
-                    _ => Err(wasmtime::Error::msg("reader-stream.write bytes")),
-                }).collect::<wasmtime::Result<Vec<_>>>();
-                bytes.map(|bytes| (key.clone(), *reader, bytes, *timeout_ms))
-            }
-            _ => Err(wasmtime::Error::msg("reader-stream.write arguments")),
-        };
+    interface.func_wrap_concurrent("write", |accessor, (key, reader, bytes, timeout_ms): (String, u64, Vec<u8>, u32)| {
         Box::pin(async move {
             let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
                 let frame = store.data_mut().frame_mut();
@@ -1719,20 +1803,16 @@ fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
                     .and_then(|functions| functions.get("write")).cloned())
             });
             if let Err(error) = active {
-                return write_json_result(&ty, results,
-                    &serde_json::json!({"err": {"refused": refusal_case(error.code)}}));
+                return Ok((Err(ReaderWriteError::Refused(error.code.into())),));
             }
-            let (key, reader, bytes, timeout_ms) = parsed?;
             if let Some(fake) = fake {
-                return write_json_result(&ty, results, &fake);
+                return Ok((fake_reader_write(&fake)?,));
             }
             let answer = tokio::select! {
-                result = host.reader_streams.write(&owner, &key, reader, bytes, timeout_ms) => result
-                    .map(|()| serde_json::json!({"ok": null}))
-                    .unwrap_or_else(|error| serde_json::json!({"err": reader_error(error)})),
-                _ = cancel.cancelled() => serde_json::json!({"err": {"refused": "cancelled"}}),
+                result = host.reader_streams.write(&owner, &key, reader, bytes, timeout_ms) => result.map_err(ReaderWriteError::from),
+                _ = cancel.cancelled() => Err(ReaderWriteError::Refused(StateRefusalCode::Cancelled)),
             };
-            write_json_result(&ty, results, &answer)
+            Ok((answer,))
         })
     })?;
     interface.func_new_concurrent("reader-ended", |accessor, ty, values, results| {
