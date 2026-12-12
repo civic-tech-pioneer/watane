@@ -465,7 +465,8 @@ impl Net {
             // Router::shutdown takes iroh's abort-on-drop accept-loop handle.
             // Timing out that future would abort the loop before it calls
             // endpoint.close(), leaving clones of its UDP socket alive. Keep
-            // the shutdown task on our runtime past the short close wait.
+            // the shutdown task on our runtime past the short close wait while
+            // this Net remains alive; rebuilds await its completion below.
             let runtime = self.runtime()?;
             let router = current.router.clone();
             let mut shutdown = runtime.spawn(async move { router.shutdown().await });
