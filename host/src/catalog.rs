@@ -1671,22 +1671,19 @@ fn fits(
     })
 }
 
-/// A caller's WIT copy cannot certify the installed provider's export ABI.
-/// Check the actual compiled provider before a selected Call link is committed.
+/// A consumer's WIT copy cannot certify the installed provider's ABI.
+/// Check the actual compiled components before a selected link is committed.
 fn check_async_provider_links(
     mods: &mut [InstalledMod],
     components: &BTreeMap<LocalName, std::sync::Arc<crate::runtime::Compiled>>,
     unbind_incompatible: bool,
 ) -> Result<(), HostError> {
     for consumer in mods {
-        let Some(caller) = components
-            .get(&consumer.local)
-            .filter(|component| component.async_model())
-        else {
+        let Some(caller) = components.get(&consumer.local) else {
             continue;
         };
         for link in &mut consumer.links {
-            if !matches!(&link.kind, LinkKind::Call) {
+            if matches!(&link.kind, LinkKind::Call) && !caller.async_model() {
                 continue;
             }
             let (Some(provider_local), Some(provider_interface)) =
@@ -1697,21 +1694,39 @@ fn check_async_provider_links(
             let Some(provider) = components.get(provider_local) else {
                 continue;
             };
-            let error = caller.incompatible_call_export(
-                &link.interface.to_string(),
-                provider,
-                &provider_interface.to_string(),
-            );
+            let error = match &link.kind {
+                LinkKind::Call => caller.incompatible_call_export(
+                    &link.interface.to_string(),
+                    provider,
+                    &provider_interface.to_string(),
+                ),
+                LinkKind::Subscribe => provider.incompatible_subscription_export(
+                    &provider_interface.to_string(),
+                    caller,
+                    &link.interface.to_string(),
+                ),
+            };
             if let Some(error) = error {
+                let description = match &link.kind {
+                    LinkKind::Call => format!(
+                        "linked async caller {} has {error} from {provider_local}",
+                        consumer.local
+                    ),
+                    LinkKind::Subscribe => format!(
+                        "subscription {} of {} differs from {} outlet of {}: {error}",
+                        link.interface, consumer.local, provider_interface, provider_local
+                    ),
+                };
                 if unbind_incompatible {
+                    eprintln!("watane: unbound {description}");
                     link.provider = None;
                     link.provider_interface = None;
                     continue;
                 }
-                return Err(HostError::NoFunction(format!(
-                    "linked async caller {} has {error} from {provider_local}",
-                    consumer.local
-                )));
+                return Err(match &link.kind {
+                    LinkKind::Call => HostError::NoFunction(description),
+                    LinkKind::Subscribe => HostError::Refused(description),
+                });
             }
         }
     }

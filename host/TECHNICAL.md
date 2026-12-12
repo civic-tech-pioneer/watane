@@ -1234,14 +1234,14 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | `func_new` for legacy sync, `func_new_async` for the async model: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
-| in a `Harness`, a collect | `func_new` in a legacy world or `func_new_async` in an async-model world: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
+| outlet | `func_new` for legacy sync, `func_new_async` for a sync WIT function in the async model, `func_new_concurrent` for an async WIT function: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
+| in a `Harness`, a collect | `func_new` in a legacy world, `func_new_async` for sync WIT in an async-model world, or `func_new_concurrent` for async WIT: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
 For 0.2.0, the linker returns a real WIT error from every host-owned import
 that refuses, including a stub, rather than fabricating a success value. The
 `refusal.code` of 19.1 carries the same code the host reports to the task's
-caller. Only an admitted async `mods:*` nested call uses a pending import
+caller. An admitted async `mods:*` nested call or async collect outlet may use a pending import
 (6.7). `caller.cancelled()` and `caller.on-cancel()` always answer.
 | in a `Harness`, a call import | `func_new`: the fake |
 
@@ -1256,7 +1256,8 @@ an already running chain (Q24).
 **0.2.0 linker** (S434 2.2; `spec/design/A1.md`). The engine has component-model
 async on. A host import that waits (`identity-sign.sign`, the `claude` and
 `session` methods, `accounts.send`, `toolset.call`, `agent-access.ask`, a
-nested call to an async export) is linked with `func_new_concurrent`; every other
+nested call to an async export, an async own outlet) is linked with
+`func_new_concurrent`; every other
 import with `func_wrap`. A plain sync WIT import whose host code blocks
 (a sync function that waits for the app) uses `func_wrap_async`: A1 shows that
 `func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
@@ -1267,6 +1268,7 @@ above. `wasi:http@0.3` is linked through the `p3` hook of 19.4.
 The shared workflow import has one exact synchronous exception: `status` uses
 `func_new_async` so it can wait for the provider's store. A synchronous caller
 awaiting that status still holds its own instance until the answer arrives.
+A sync `status` that waits on an async collect or nested call traps.
 `start` returns `future<result<list<u8>,failure>>`; its
 payload is piped as that fixed WIT type between stores. A future consumer waits
 when no item is available and takes the item only when the writer supplies it.
@@ -1832,7 +1834,7 @@ The host implements dist 4.5's address predicate locally, without a new crate or
 
 The single pkg 4.2/host rule refuses every prefix beginning `WATANE_` except `WATANE_VAULT_` and prefixes beneath that fixed subtree. Protected exact names are `HOME`, `USER`, `LOGNAME`, `LANG`, `TMPDIR`, `SHELL`, `PATH`, `CLAUDE_CODE_OAUTH_TOKEN`, `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY`, their lowercase proxy spellings, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `CURL_CA_BUNDLE`, and `REQUESTS_CA_BUNDLE`; protected families include `LC_*`, `XDG_*`, `GITHUB_*`, `GH_*`, and `CARGO_*`. The registry also covers every other app/host-consumed or Claude-passed name. Outside the fixed `WATANE_VAULT_` subtree, a prefix that begins a protected exact name, or overlaps a protected family in either direction, is refused at parse time. A protected name inside the fixed subtree is excluded at read time. `CLAUDE_CODE_` and `WATANE_DRIVER_` are refused at parse time; even a legacy grant cannot read `CLAUDE_CODE_OAUTH_TOKEN`. The registry is owned by pkg 4.2, shared with the app's filtered inventory and updated with new host environment consumers. Values never enter errors or logs; WASI environment remains empty (6.5).
 
-`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope.
+`watane:host/caller@0.1.0` also defines `request-scope: func() -> option<string>`. Only an inbound provider Call frame may return a scope: the broker supplies the authenticated caller, callee and interface, and rechecks that caller's currently approved Call for that provider and interface. The returned bytes are the scope from the pinned caller release, or the checked installed package `mod.toml` for a local caller, at the unversioned Call key, if that exact scope was approved; otherwise none. A bound `to` receives the scope; the pinned provider does not receive it while the bind is active. On local re-install, `same_consent` compares old and proposed checked package scopes. A provider cannot select another caller. Nested calls save and restore frames; collect subscribers use their own frame and cannot inherit an unrelated scope. The async collect refusal path aborts the current frame after awaiting a blocking task; concurrent frame changes remain an unproven limit of this pattern, also used by nested calls since A3.
 
 ## 7. State
 
@@ -2269,11 +2271,23 @@ delivery into an instance that is busy in a sync export waits in its queue
 (6.6 step 2). A later call's reply does not wait for an earlier still-active
 call's page batch once the later call's own deliveries finish. Event batches
 publish in commit order; a completed `changed`-only batch can pass an earlier
-unfinished `changed`-only batch. A
-subscription function and a collect function must be sync, and
-their types must carry no future, stream or resource: one value is copied to many
+unfinished `changed`-only batch. An own outlet import and its matching subscription
+export may be async in 0.2.0, including collect. A mod importing an async own outlet has only async exports, because a collect may wait for a subscriber (6.7). Their types must carry no future,
+stream or resource: one completed value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
+At install or link, the host compares each compiled subscription function and
+resource declaration with the provider's outlet, including the async ABI, and
+refuses a mismatch naming that outlet. An outlet may add functions in a
+compatible version: an older subscriber keeps its link and an event for a
+function it does not export is undelivered and logged. A disabled subscriber
+or one without a granted subscription still vetoes an incompatible provider
+update, as a call link does.
+The host awaits the subscriber's task before a delivery or collect counts as
+done. One emitter's deliveries run one at a time in commit order, without
+polling or a timeout. A nested call does not drain deliveries of its own events;
+this prevents a subscription that emits to the same emitter from forming a
+wait cycle (S434 2.2).
 
 ### 9.3 Page bus
 
@@ -2312,11 +2326,13 @@ C's invoke, from the `func_new` of the outlet:
      Log `watane: collect <interface>.<function> of <C> from <S> failed:
      <code>: <message>`, and go on. For an S452 `err(code)`, `<code>` uses the
      WIT spelling; legacy failures keep their Rust Debug spelling. An
-     `err(code)`, including `err(trap)`,
-     does not end S's instance. For an S452 outlet, an answer whose elements
-     do not match C's compiled outlet type is left out and logged; S's call
-     succeeded, so its writes and events stand. In a legacy world the wrong
-     element type fails C's call (spec 6, S433). No retry.
+     `err(code)`, including `err(trap)`, does not end S's instance. For an S452
+     outlet, a malformed answer from a link made before S466 is left out and
+     logged; S's call succeeded, so its writes and events stand. In a legacy
+     world a wrong element type on a link made before S466 fails C's call
+     (spec 6, S433). No retry. Catalog open does not re-check links made by an
+     older host; reaching this path requires a malformed subscriber installed
+     before the upgrade.
 3. Before lowering an S452 joined answer into C, charge each validated
    answer from S to C against the existing inbound allowance (6.2). If the
    pair or C's total is full, return `err(limit-inbound)` and fail C's call;

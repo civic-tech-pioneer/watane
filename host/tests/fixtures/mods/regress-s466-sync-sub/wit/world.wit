@@ -1,0 +1,3 @@
+package mods:rsub2@0.1.0;
+interface api { heard: func() -> list<u32>; }
+world rsub2 { import watane:host/state@0.1.0; export mods:ssrc/changes@0.1.0; export api; }

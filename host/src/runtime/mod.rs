@@ -669,14 +669,31 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
         .collect();
     let async_model = ty.imports(engine).any(|(name, _)| async_import(name))
         || functions.values().any(|f| f.ty.async_());
-    if async_model && !m.world().calls.is_empty() {
+    let async_outlet = m.world().events.iter().any(|outlet| {
+        ty.get_import(engine, &outlet.to_string())
+            .and_then(|item| match item.ty {
+                ComponentItem::ComponentInstance(instance) => Some(instance),
+                _ => None,
+            })
+            .is_some_and(|instance| {
+                instance.exports(engine).any(|(_, item)| {
+                    matches!(item.ty, ComponentItem::ComponentFunc(function) if function.async_())
+                })
+            })
+    });
+    if async_model && (!m.world().calls.is_empty() || async_outlet) {
         if let Some((name, _)) = functions.iter().find(|(_, function)| {
             !function.ty.async_()
                 && !(function.interface == "watane:workflow/workflow@0.1.0"
                     && function.name == "status")
         }) {
             return Err(invalid(format!(
-                "0.2.0 nested-call importer has synchronous callable export {name}"
+                "0.2.0 {} has synchronous callable export {name}",
+                if m.world().calls.is_empty() {
+                    "async-outlet importer"
+                } else {
+                    "nested-call importer"
+                }
             )));
         }
         for interface in &m.world().calls {
@@ -723,20 +740,48 @@ impl Compiled {
         provider: &Self,
         export: &str,
     ) -> Option<String> {
-        incompatible_call_export_components(
+        incompatible_link_export_components(
             self.pre.component(),
             import,
             provider.pre.component(),
             export,
+            true,
+        )
+    }
+
+    /// Compare the provider's compiled outlet import with the subscriber's export.
+    pub(crate) fn incompatible_subscription_export(
+        &self,
+        outlet: &str,
+        subscriber: &Self,
+        subscription: &str,
+    ) -> Option<String> {
+        incompatible_link_export_components(
+            self.pre.component(),
+            outlet,
+            subscriber.pre.component(),
+            subscription,
+            false,
         )
     }
 }
 
+#[cfg(test)]
 fn incompatible_call_export_components(
     caller_component: &Component,
     import: &str,
     provider_component: &Component,
     export: &str,
+) -> Option<String> {
+    incompatible_link_export_components(caller_component, import, provider_component, export, true)
+}
+
+fn incompatible_link_export_components(
+    caller_component: &Component,
+    import: &str,
+    provider_component: &Component,
+    export: &str,
+    require_async: bool,
 ) -> Option<String> {
     let engine = caller_component.engine();
     let Some(ComponentItem::ComponentInstance(caller_interface)) = caller_component
@@ -753,59 +798,91 @@ fn incompatible_call_export_components(
     else {
         return Some(format!("provider export {export} is not an interface"));
     };
-    for (name, item) in caller_interface.exports(engine) {
+    // Call links must satisfy the caller's imports. A subscription instead
+    // checks only the subscriber's exports: a newer outlet may add a function.
+    let (expected_interface, actual_interface, expected_component, actual_component) =
+        if require_async {
+            (
+                &caller_interface,
+                &provider_interface,
+                caller_component,
+                provider_component,
+            )
+        } else {
+            (
+                &provider_interface,
+                &caller_interface,
+                provider_component,
+                caller_component,
+            )
+        };
+    let type_mismatch = |name: &str| {
+        if require_async {
+            format!("provider export type mismatch at {export}.{name}")
+        } else {
+            format!("{export}.{name}: subscription/outlet type mismatch")
+        }
+    };
+    for (name, item) in expected_interface.exports(engine) {
         let expected = match item.ty {
             ComponentItem::ComponentFunc(expected) => expected,
             ComponentItem::Type(expected) => {
                 // A named resource alias is a type declaration, not a
                 // function. Compare it as well as uses in signatures.
                 if matches!(expected, Type::Own(_) | Type::Borrow(_)) {
-                    let Some(actual) = provider_interface
+                    let Some(actual) = actual_interface
                         .get_export(engine, name)
                         .map(|item| item.ty)
                     else {
-                        return Some(format!("provider export type mismatch at {export}.{name}"));
+                        return Some(type_mismatch(name));
                     };
                     if !linked_resource_declaration_matches(
                         &ComponentItem::Type(expected),
                         &actual,
-                        caller_component,
-                        provider_component,
+                        expected_component,
+                        actual_component,
                     ) {
-                        return Some(format!("provider export type mismatch at {export}.{name}"));
+                        return Some(type_mismatch(name));
                     }
                 }
                 continue;
             }
             ComponentItem::Resource(expected) => {
-                let Some(actual) = provider_interface
+                let Some(actual) = actual_interface
                     .get_export(engine, name)
                     .map(|item| item.ty)
                 else {
-                    return Some(format!("provider export type mismatch at {export}.{name}"));
+                    return Some(type_mismatch(name));
                 };
                 if !linked_resource_declaration_matches(
                     &ComponentItem::Resource(expected),
                     &actual,
-                    caller_component,
-                    provider_component,
+                    expected_component,
+                    actual_component,
                 ) {
-                    return Some(format!("provider export type mismatch at {export}.{name}"));
+                    return Some(type_mismatch(name));
                 }
                 continue;
             }
             _ => return Some(format!("caller import {import}.{name} is not a function")),
         };
-        let Some(ComponentItem::ComponentFunc(actual)) = provider_interface
+        let Some(ComponentItem::ComponentFunc(actual)) = actual_interface
             .get_export(engine, name)
             .map(|item| item.ty)
         else {
-            return Some(format!("missing provider export {export}.{name}"));
+            return Some(if require_async {
+                format!("missing provider export {export}.{name}")
+            } else {
+                format!("{export}.{name}: subscription has no matching outlet function")
+            });
         };
-        if !actual.async_() && !(import == "watane:workflow/workflow@0.1.0" && name == "status") {
+        if require_async
+            && !actual.async_()
+            && !(import == "watane:workflow/workflow@0.1.0" && name == "status")
+        {
             return Some(format!("synchronous provider export {export}.{name}"));
         }
-        if !linked_resource_shape_is_valid(&expected, &actual, caller_component, provider_component)
+        if !linked_resource_shape_is_valid(&expected, &actual, expected_component, actual_component)
         {
             return Some(format!(
                 "{export}.{name}: host resource may cross a link only as a provider result<session,E>"
@@ -817,7 +894,7 @@ fn incompatible_call_export_components(
                 .map(|(_, ty)| ty)
                 .zip(actual.params().map(|(_, ty)| ty))
                 .all(|(expected, actual)| {
-                    linked_type_matches(&expected, &actual, caller_component, provider_component)
+                    linked_type_matches(&expected, &actual, expected_component, actual_component)
                 })
             || expected.params().len() != actual.params().len()
             || expected.results().len() != actual.results().len()
@@ -825,10 +902,20 @@ fn incompatible_call_export_components(
                 .results()
                 .zip(actual.results())
                 .all(|(expected, actual)| {
-                    linked_type_matches(&expected, &actual, caller_component, provider_component)
+                    linked_type_matches(&expected, &actual, expected_component, actual_component)
                 })
         {
-            return Some(format!("provider export type mismatch at {export}.{name}"));
+            return Some(if require_async {
+                format!("provider export type mismatch at {export}.{name}")
+            } else if expected.async_() != actual.async_() {
+                format!(
+                    "{export}.{name}: subscription {} vs outlet {} ABI",
+                    if expected.async_() { "async" } else { "sync" },
+                    if actual.async_() { "async" } else { "sync" }
+                )
+            } else {
+                format!("{export}.{name}: subscription/outlet function type mismatch")
+            });
         }
     }
     None
@@ -915,6 +1002,52 @@ impl Compiled {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn s466_subscription_link_keeps_compatible_outlet_growth_and_refuses_async_mismatch() {
+        let engine = super::engine().unwrap();
+        let comp = |src: &str| wasmtime::component::Component::new(&engine, src).unwrap();
+        let provider = |funcs: &str| {
+            comp(&format!(
+                r#"(component (import "mods:p/changes@0.1.1" (instance {funcs})))"#
+            ))
+        };
+        let subscriber = comp(
+            r#"(component
+                (core module $m (func (export "a") (param i32)))
+                (core instance $c (instantiate $m))
+                (alias core export $c "a" (core func $a))
+                (type $f (func (param "v" u32)))
+                (func $la (type $f) (canon lift (core func $a)))
+                (instance $i (export "a" (func $la)))
+                (export "mods:p/changes@0.1.0" (instance $i)))"#,
+        );
+        let check = |p: &wasmtime::component::Component| {
+            super::incompatible_link_export_components(
+                p,
+                "mods:p/changes@0.1.1",
+                &subscriber,
+                "mods:p/changes@0.1.0",
+                false,
+            )
+        };
+        assert_eq!(
+            check(&provider(r#"(export "a" (func (param "v" u32)))"#)),
+            None
+        );
+        assert_eq!(
+            check(&provider(
+                r#"(export "a" (func (param "v" u32))) (export "b" (func (param "v" u32)))"#
+            )),
+            None,
+            "a compatible provider update that adds an event keeps its old subscribers"
+        );
+        assert_eq!(
+            check(&provider(r#"(export "a" (func async (param "v" u32)))"#)),
+            Some("mods:p/changes@0.1.0.a: subscription sync vs outlet async ABI".into()),
+            "async outlet, sync subscription"
+        );
+    }
+
     #[test]
     fn s449_async_model_matches_wasi_http_patch_versions() {
         assert!(super::async_import("wasi:http/client@0.3.0"));

@@ -354,9 +354,9 @@ or `<interface>.<function>: a legacy outlet returns nothing or a list`.
 `World::collects` lists the outlets that
 hold at least one collect; it is a subset of `World::events`. A
 subscription to an outlet takes its collects with its events: the
-subscriber exports the whole interface, so it answers both. From 0.2.0 each outlet function and
-each subscribed function is sync, and its types carry no `future`, `stream` or resource (4.7,
-Sync outlet and subscription functions).
+subscriber exports the whole interface, so it answers both. From 0.2.0 an outlet function and
+its subscribed function may be async; their types carry no `future`, `stream` or resource (4.7,
+Outlet ABI).
 
 `provider` = `Provider { slug: <other slug>, publisher: deps.json value }`.
 `Mod::grants()` returns the grants sorted by `Ord` (5.1), without
@@ -413,9 +413,10 @@ From A3, `0.2.0` is accepted beside `0.1.0` in builds of main (`spec/design/S434
 `component`, message `logic.wasm exports come from more than one instance; build one component
 with wit-bindgen`. `check_component` traces each callable export through component instances and canonical lifts to its originating core instance. Wit-bindgen's interface wrapper instances inherit the origin of the core functions passed to them. An opaque nested instance cannot prove one origin and is refused.
 
-**Outlet ABI (S452, C10).** A function of an own-package outlet and a function
-exported as a subscription is sync; its parameters and payload contain no
-`future`, `stream` or resource. In a legacy 0.1.0 sync world an event returns
+**Outlet ABI (S452, C10; S466).** A function of an own-package outlet or a
+subscription export may be async in a 0.2.0 world. The provider and subscriber
+use the same WIT interface, including its async ABI. Their parameters and payload
+contain no `future`, `stream` or resource. In a legacy 0.1.0 sync world an event returns
 nothing and a collect returns `list<T>`. In an async-model world an event
 returns `result<_, watane:host/refusal@0.2.0.code>` and a collect returns
 `result<list<T>, watane:host/refusal@0.2.0.code>`. The outlet interface imports
@@ -428,19 +429,25 @@ also records the failure on the invocation, so a guest that ignores `err`
 cannot turn a refused call into a successful commit. A successful event
 answers `ok`, and a successful collect answers `ok` with the joined list.
 A function of an outlet that breaks this is rule `import`; one of a subscription is rule `export`.
-The message is `<interface>.<function>: an event, a collect or a subscription is a sync
-function with no future, stream or resource`.
+The message for an outlet is `<interface>.<function>: an event or a collect has no
+future, stream or resource`; for a subscription it is
+`<interface>.<function>: a subscription has no future, stream or resource`.
 
 **Nested calls in the async model (D006).** A world importing or exporting
 `watane:host@0.2.0`, using `wasi:*@0.3.0` or `wasi:http/*@0.3.x`, or carrying async exports may import another
 mod's call interface only when every function in that interface is async.
 The provider's exported WIT interface is the same resolved interface.
 Because WIT cannot prove which exported entry reaches an import, such a
-caller has only async functions, including host-only exports. `Mod::read`
-refuses a sync nested function under rule `import` with
+caller has only async functions, including subscription and host-only exports. `Mod::read`
+also requires async entries when an own outlet import is async: an async collect
+can wait for a subscriber, so it has the same pending-call risk.
+`Mod::read` refuses a sync nested function under rule `import` with
 `<call>.<function>: a nested call in the async model must import an async function targeting an async provider export`.
 It refuses a sync caller entry under rule `export` with
 `<interface>.<function>: a nested-call caller in the async model must expose only async entry functions`.
+When a mod has both a nested call and an async own outlet, this nested-caller
+message applies. Otherwise an async outlet with a sync entry is refused with
+`<interface>.<function>: a mod with an async outlet must expose only async entry functions`.
 `check_component` checks the decoded import and export async ABI against the
 WIT, and also applies the rule when the component uses WASI 0.3. Existing
 0.1.0 synchronous nested calls remain accepted.
@@ -748,6 +755,9 @@ by provider.
 
 `InterfaceName::satisfied_by(&self, offered)`: same namespace, package and
 interface, and `compatible(self.version(), offered.version())`.
+An outlet may add functions in a compatible version. Existing subscribers keep
+their links and hear the functions they export; a new function they do not
+export is left undelivered and logged by the host (host 9.2).
 
 | wanted | offered | compatible |
 |---|---|---|

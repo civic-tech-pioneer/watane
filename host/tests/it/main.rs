@@ -42,6 +42,7 @@ mod regress_s443_page;
 mod regress_s443_r2;
 mod regress_s443_r3;
 mod regress_s450;
+mod regress_s466;
 mod requests;
 mod runtime;
 mod s443_bad_refusal_admission;
@@ -50,6 +51,7 @@ mod s443_sync_provider_link;
 #[cfg(unix)]
 mod s448_session;
 mod s452;
+mod s466;
 mod scope;
 #[cfg(unix)]
 mod scripted_preview;

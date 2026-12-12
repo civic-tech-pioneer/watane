@@ -292,12 +292,15 @@ the errors are in `host/TECHNICAL.md` 19.
   subscribers. A collect link is an edge from the collector to the
   subscriber, so a subscriber of a collect cannot also call its collector
   (no cycles, as for calls).
-- A subscription function and a collect function are sync, and their payloads carry no `future`,
-  `stream` or resource (C10): one value is copied to many subscribers. An async-model outlet
-  returns a typed result with the host refusal code; it remains a sync call into the host.
-  pkg refuses a function that is async or carries a future, stream or resource (pkg 4.7).
-  > 0.2.0: built in A3, where async is turned on; until then the host refuses every async
-  > function at load (A0).
+- An own outlet and its matching subscription may be async in 0.2.0 (A7,
+  S466). Their payloads carry no `future`, `stream` or resource (C10): one
+  completed value is copied to many subscribers. An async-model outlet returns
+  a typed result with the host refusal code. Provider and subscriber use the
+  same interface, async included; the host refuses a mismatched subscription
+  at link. A mod with a nested call or an
+  async own outlet exposes only async entry functions (pkg 4.7).
+  > 0.2.0: async admission was built in A3 and amended by A7 (S466); before
+  > A3 the host refused every async function at load (A0).
 - A future or stream that crosses a link or reaches a page (C8) is
   `future<list<u8>>`, `stream<u8>` or `stream<list<u8>>`. Wasmtime 51 has no public reader for a payload type
   known only at run time, so a pipe for another type is not available
@@ -441,7 +444,7 @@ Not protected in the first version:
   and page reader holds one item, or one read of at most 64 KiB of a `stream<u8>` (host 6.6 step 5), and an item is bounded by the
   memory limit of the instance that made it. The sum over all pipes of all mods has no cap: it
   is device use, which V5 leaves to quitting watane and removing the mod.
-- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log or answers a legacy collect with the wrong element type can fail the collector's whole call. A collect's answers can occupy unbounded host memory before lowering; a typed answer reaches the inbound check only after it has been built there. The inbound charge counts at least the receiver's canonical flat size, including a conservative floor for tiny elements; the guest's own lift overhead remains unmetered under V5. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
+- S433 (V5; spec/LOG O-1): a looping mod holds its call thread and lock until the person disables or removes it, or restarts watane. Calls queued behind it hold threads too; nested calls can hold multiple locks. A synchronous shared `workflow.status` import can likewise wait for its provider while holding the caller's instance (host 6.4). If disabled or removed mod A waits at, or runs inside, mod B's call, A ends when B returns or the person disables B too; A's removal waits that long. Tables and nested stores retain their size bounds but can occupy that memory for the same unbounded duration. Event outbox count and byte caps are per invoke, not per chain: sibling nested invokes can accumulate more events in one chain. Effect-log count and byte caps are per chain (host 6.2); a subscriber that overflows the log or, through a link made before S466, answers a legacy collect with the wrong element type can fail the collector's whole call. A collect's answers can occupy unbounded host memory before lowering; a typed answer reaches the inbound check only after it has been built there. The inbound charge counts at least the receiver's canonical flat size, including a conservative floor for tiny elements; the guest's own lift overhead remains unmetered under V5. These are accepted device-use limits under V5; other host allocations remain subject to their existing bounds.
 - P22: the protected environment registry lists names the host and app code read and Claude receives; a library's non-secret tuning variable is not listed. Names added after consent opens may be read under an approved prefix. A granted mod may retain or relay a returned value. Displayed control and backslash escapes still leave lookalike escape sequences, combining marks, and Unicode normalization forms that can make different scopes look alike; the provider may disregard the scope. A different folder mod installed later under the same `local/<slug>` receives that caller identity's approved scope, as with the existing local-identity limit.
 - P22 scope relay: an intermediate caller may forward an unscoped request using its own approved Call scope; the provider sees the intermediate caller and that caller's scope.
 - P22 consent races: a manager re-grant checks the displayed Call and scope before granting, but the check and grant are not atomic; an update can commit between them. A Call withdrawn while an update consent is open may be checked in that consent and granted again when the participant approves it.

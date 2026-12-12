@@ -1,0 +1,32 @@
+//! Async subscriber that awaits its event source (TECHNICAL 9.2).
+wit_bindgen::generate!({ path: "../../mods/s466-listener/wit", world: "s466-listener", generate_all });
+
+struct Guest;
+impl exports::mods::s466_listener::api::Guest for Guest {
+    async fn trigger() -> u32 {
+        mods::s466_source::api::add().await
+    }
+    async fn heard() -> Vec<u32> {
+        watane::host::state::get("heard")
+            .expect("heard get")
+            .unwrap_or_default()
+            .chunks_exact(4)
+            .map(|b| u32::from_le_bytes(b.try_into().expect("heard bytes")))
+            .collect()
+    }
+}
+impl exports::mods::s466_source::changes::Guest for Guest {
+    async fn counted(value: u32) -> Result<(), watane::host::refusal::Code> {
+        let actual = mods::s466_source::api::count().await;
+        if value <= 2 && actual != value {
+            return Err(watane::host::refusal::Code::Conflict);
+        }
+        let mut bytes = watane::host::state::get("heard")
+            .expect("heard get")
+            .unwrap_or_default();
+        bytes.extend(value.to_le_bytes());
+        watane::host::state::put("heard", &bytes).expect("heard put");
+        Ok(())
+    }
+}
+export!(Guest);
