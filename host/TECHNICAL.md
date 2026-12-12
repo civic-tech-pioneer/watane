@@ -2270,8 +2270,8 @@ delivery into an instance that is busy in a sync export waits in its queue
 call's page batch once the later call's own deliveries finish. Event batches
 publish in commit order; a completed `changed`-only batch can pass an earlier
 unfinished `changed`-only batch. A
-subscription function and a collect function must be sync, and
-their types must carry no future, stream or resource: one value is copied to many
+collect function must be sync; a 0.2.0 subscription function may be async. Their
+types must carry no future, stream or resource: one completed value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
 
