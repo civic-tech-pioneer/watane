@@ -279,6 +279,7 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | `watane:host/identity-sign@0.2.0` (P17) | read own public key; ask for an app-confirmed signature; a world that also imports `manage` is refused with rule `import` at `Mod::read`, also on update, so a manager never holds the signing grant | `IdentitySign` |
 | import | `watane:host/manage@0.2.0` (step 10) | the management of mods (W35; host 6.10); `World::manage` | `Manage` |
 | import | `watane:host/streams@0.1.0` (step 11) | 0.1.0, removed in A4 (S434 1.1): open, push, close, cancel, hand off and resume a stream (host 19.2) | none |
+| import | `watane:host/reader-stream@0.2.0` (S460) | a provider-owned channel, actual page-reader attachment and bounded writes across call instances (host 6.6, `spec/design/S460.md`) | none |
 | import | `watane:host/claude-types@0.2.0` (step 11) | the types shared by the Claude Code interfaces (host 19.3, 19.8) | none |
 | import | `watane:host/claude-code@0.2.0` (step 11) | start Claude Code, unchecked (host 19.3) | `ClaudeCode` |
 | import | `watane:host/claude-code-shell@0.2.0` (step 11) | start Claude Code with shell and web, unchecked (host 19.3) | `ClaudeCodeShell` |
