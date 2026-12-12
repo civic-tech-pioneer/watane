@@ -1155,8 +1155,11 @@ prerelease is stopped only by the tag ruleset.
    cargo does not re-hash) would enter the archive unchecked. A release
    build is slower; that is its price.
 4. `MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p
-   watane-host -p watane-dev -p watane-node`. From S425 include `-p watane-dist`
-   to build `watane-fetch` and, from S444, the three release tools for 4.2.
+   watane-host -p watane-node -p watane-dist` builds the other programs of 4.2.
+   Then build `watane-dev` separately, last, with `--no-default-features --features
+   fake-claude` (dev 1.1, 18.1), and run `.github/scripts/release-dev-features.py`
+   immediately after it to check the resolved features. The released dev binary
+   must not include `fake-host`.
 5. The app (7.3).
 6. `install/package.sh aarch64-apple-darwin <version> dist-out/`.
 7. **Smoke**: `sh install/tests/clean_mac.sh --from "$PWD/dist-out" --fresh-home`
@@ -1165,7 +1168,7 @@ prerelease is stopped only by the tag ruleset.
    `watane-dev --version`, `watane-node --version`, `otool -L`. The
    runner has no terminal, so the toolchain is not installed; the runner's own rustup is hidden by the
    `PATH` of the test.
-8. Linux: `package-linux` builds the programs of 4.2 with `--release --locked` and packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at main. On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
+8. Linux: `package-linux` builds the other programs of 4.2 with `--release --locked`, then builds `watane-dev` last with `--no-default-features --features fake-claude` and immediately runs the same feature guard as step 4 (dev 1.1, 18.1). It packages `x86_64-unknown-linux-gnu`. On pull requests and hand runs, `test-linux-archive` downloads that artifact on a fresh Ubuntu runner, verifies its checksum, installs `wasm32-wasip2` on stable, and runs its `watane-dev doctor` and `watane-dev test` on attitudes at main. On tag pushes this gate is skipped, so external repository code cannot affect release artifacts.
 9. Release (the `release` job, tag runs only): `gh release create v<version>
    --draft --title "watane <version>" --notes-file release-notes.md
    watane-<version>-aarch64-apple-darwin.tar.gz

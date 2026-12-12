@@ -70,6 +70,36 @@ fn ac5_windows_multiline() {}
             ("ac5_windows_multiline", "slow: S457 multiline Windows fixture"),
         ])
 
+    def test_platform_ignore_forms_comments_and_unclosed_attribute(self):
+        source = '''#[cfg_attr(unix, ignore = "slow: S457 Unix fixture")] // trailing note
+fn unix_reason() {}
+#[cfg_attr(
+    unix,
+    ignore = "front: Unix fixture"
+)] // trailing note
+fn unix_multiline() {}
+#[cfg_attr(unix, ignore)]
+fn unix_bare() {}
+#[cfg_attr(
+    unix,
+    ignore
+)] // trailing note
+fn unix_bare_multiline() {}
+#[cfg_attr(unix, allow(dead_code))]
+fn not_ignored() {}
+#[cfg_attr(unix, ignore = "unfinished"
+fn after_unclosed() {}
+#[ignore = "slow: S457 after unclosed"] // trailing note
+fn after_unclosed_ignore() {}
+'''
+        self.assertEqual(module.ignored_functions(source), [
+            ("unix_reason", "slow: S457 Unix fixture"),
+            ("unix_multiline", "front: Unix fixture"),
+            ("unix_bare", ""),
+            ("unix_bare_multiline", ""),
+            ("after_unclosed_ignore", "slow: S457 after unclosed"),
+        ])
+
 
 if __name__ == "__main__":
     unittest.main()

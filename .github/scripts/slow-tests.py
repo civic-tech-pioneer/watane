@@ -8,8 +8,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-IGNORE = re.compile(r'^\s*#\[ignore(?:\s*=\s*"([^"]*)")?\]\s*$')
-PLATFORM_IGNORE = re.compile(r'^\s*#\[cfg_attr\(.*?,\s*ignore(?:\s*=\s*"([^"]*)")?\s*\)\]\s*$')
+IGNORE = re.compile(r'^\s*#\[ignore(?:\s*=\s*"([^"]*)")?\]\s*(?://.*)?$')
+PLATFORM_IGNORE = re.compile(r'^\s*#\[cfg_attr\(.*?,\s*ignore(?:\s*=\s*"([^"]*)")?\s*\)\]\s*(?://.*)?$')
+ATTRIBUTE_END = re.compile(r'\)\]\s*(?://.*)?$')
 FUNCTION = re.compile(r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*\(')
 
 
@@ -19,14 +20,17 @@ def ignored_functions(source):
     platform_attribute = None
     for line in source.splitlines():
         stripped = line.strip()
+        # A malformed multiline attribute must not consume later functions or attributes.
+        if platform_attribute is not None and (FUNCTION.match(line) or stripped.startswith("#[")):
+            platform_attribute = None
         if platform_attribute is not None:
             platform_attribute += " " + stripped
-            if not stripped.endswith(")]"):
+            if not ATTRIBUTE_END.search(stripped):
                 continue
             ignore = PLATFORM_IGNORE.match(platform_attribute)
             platform_attribute = None
         elif stripped.startswith("#[cfg_attr("):
-            if not stripped.endswith(")]"):
+            if not ATTRIBUTE_END.search(stripped):
                 platform_attribute = stripped
                 continue
             ignore = PLATFORM_IGNORE.match(stripped)
