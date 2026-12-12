@@ -1161,7 +1161,9 @@ prerelease is stopped only by the tag ruleset.
    immediately after it to check the resolved features. The released dev binary
    must not include `fake-host`. INST-S-29's release-workflow line check catches
    ordinary edits to these commands and build environment, not an adversarial
-   workflow author.
+   workflow author. Not protected: `app/tauri.conf.json`'s `beforeBuildCommand`
+   could rebuild `watane-dev` after the feature check; a later slice decides how
+   to check the built binary before packaging.
 5. The app (7.3).
 6. `install/package.sh aarch64-apple-darwin <version> dist-out/`.
 7. **Smoke**: `sh install/tests/clean_mac.sh --from "$PWD/dist-out" --fresh-home`

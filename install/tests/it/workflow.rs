@@ -23,22 +23,41 @@ fn lines(text: &str) -> String {
         .join("\n")
 }
 
-// Package-job commands may start with a shell environment assignment or YAML's
-// `run:` key. Treat every other cargo invocation as a build for this line rule.
+// Package-job commands may have a YAML step prefix, shell assignments, or
+// `env`/`time`. Split command separators first: an exempt cargo command must
+// not conceal a second build on the same line.
 fn cargo_build_command(line: &str) -> bool {
-    let command = line.strip_prefix("run: ").unwrap_or(line);
-    let mut words = command.split_whitespace().peekable();
-    while words.peek().is_some_and(|word| word.contains('=')) {
-        words.next();
-    }
-    if words.next() != Some("cargo") {
-        return false;
-    }
-    let rest: Vec<_> = words.collect();
-    !matches!(
-        rest.as_slice(),
-        ["--version"] | ["install", "tauri-cli", ..] | ["tauri", "build", ..]
-    )
+    let line = line.strip_prefix("- ").unwrap_or(line);
+    let line = line.strip_prefix("run: ").unwrap_or(line);
+    line.split(['&', '|', ';', '(', ')']).any(|command| {
+        let words: Vec<_> = command.split_whitespace().collect();
+        let mut i = 0;
+        let mut wrapper = false;
+        while let Some(word) = words.get(i) {
+            if matches!(*word, "env" | "time") {
+                wrapper = true;
+                i += 1;
+            } else if wrapper && matches!(*word, "-u" | "--unset") {
+                i += 2;
+            } else if (wrapper && word.starts_with('-'))
+                || word.split_once('=').is_some_and(|(key, _)| {
+                    !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                })
+            {
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        if words.get(i) != Some(&"cargo") {
+            return false;
+        }
+        let rest = &words[i + 1..];
+        !matches!(
+            rest,
+            ["--version"] | ["install", "tauri-cli", ..] | ["tauri", "build", ..]
+        )
+    })
 }
 
 const TOP: &[&str] = &[
@@ -356,14 +375,21 @@ fn violations(text: &str) -> Vec<String> {
             continue;
         }
         let normalized = lines(body);
+        if normalized.contains("continue-on-error:") {
+            errors.push(format!(
+                "{name}: continue-on-error is forbidden in a package job"
+            ));
+        }
         for variable in [
             "CARGO_TARGET_DIR",
             "CARGO_BUILD_TARGET_DIR",
             "RUSTFLAGS",
             "CARGO_ENCODED_RUSTFLAGS",
         ] {
-            if normalized.contains(variable) {
-                errors.push(format!("{name}: {variable} is forbidden in a package job"));
+            if normalized.contains(variable) || lines(top).contains(variable) {
+                errors.push(format!(
+                    "{name}: {variable} is forbidden in a package job or workflow env"
+                ));
             }
         }
         let commands: Vec<_> = normalized.lines().collect();
@@ -565,6 +591,83 @@ fn s468_package_jobs_reject_other_cargo_commands_and_build_redirects() {
         assert!(
             errors.iter().any(|error| error.contains(variable)),
             "accepted {variable}: {errors:?}"
+        );
+    }
+}
+
+#[test]
+fn regress_s468_every_cargo_command_on_a_line_is_classified() {
+    let original = read(".github/workflows/release.yml");
+    let guard = "python3 .github/scripts/release-dev-features.py\n";
+    for command in [
+        "cd dev && cargo build --release",
+        "time cargo build --release -p watane-dev",
+        "(cargo build --release -p watane-dev)",
+        "env FOO=bar cargo build --release -p watane-dev",
+        "env -i FOO=bar cargo build --release -p watane-dev",
+        "env -u RUSTFLAGS cargo build --release -p watane-dev",
+        "time -p cargo build --release -p watane-dev",
+        "FOO=bar cargo build --release -p watane-dev",
+        "cargo install tauri-cli --version '=2.12.4' --locked && cargo build -p watane-dev",
+        "cargo --version || cargo build -p watane-dev",
+        "cargo --version; cargo build -p watane-dev",
+        "cargo --version | cargo build -p watane-dev",
+    ] {
+        let broken = original.replacen(guard, &format!("{guard}          {command}\n"), 1);
+        assert_ne!(broken, original, "{command}: no mutation made");
+        let errors = violations(&broken);
+        assert!(!errors.is_empty(), "accepted {command}");
+    }
+    let step = "      - name: Install pinned Tauri CLI\n";
+    let broken = original.replacen(
+        step,
+        &format!("      - run: cargo build --release -p watane-dev\n{step}"),
+        1,
+    );
+    assert_ne!(broken, original, "new step: no mutation made");
+    assert!(!violations(&broken).is_empty(), "accepted a new step");
+}
+
+#[test]
+fn regress_s468_workflow_env_redirect_reaches_package_jobs() {
+    let original = read(".github/workflows/release.yml");
+    for variable in [
+        "CARGO_TARGET_DIR",
+        "CARGO_BUILD_TARGET_DIR",
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+    ] {
+        let broken = original.replacen(
+            "permissions: {}\n",
+            &format!("permissions: {{}}\nenv:\n  {variable}: /tmp/other\n"),
+            1,
+        );
+        assert_ne!(broken, original, "{variable}: no mutation made");
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains(variable)),
+            "accepted workflow env {variable}"
+        );
+    }
+}
+
+#[test]
+fn regress_s468_package_jobs_refuse_continue_on_error() {
+    let original = read(".github/workflows/release.yml");
+    for step in ["Build programs", "Package", "Package Linux archive"] {
+        let needle = format!("      - name: {step}\n");
+        let broken = original.replacen(
+            &needle,
+            &format!("{needle}        continue-on-error: true\n"),
+            1,
+        );
+        assert_ne!(broken, original, "{step}: no mutation made");
+        assert!(
+            violations(&broken)
+                .iter()
+                .any(|error| error.contains("continue-on-error")),
+            "accepted continue-on-error in {step}"
         );
     }
 }
