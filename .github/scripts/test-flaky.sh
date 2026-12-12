@@ -21,7 +21,6 @@ cost_status=$?
 [ "$status" -eq 0 ] && exit "$cost_status"
 
 failed "$dir/log" >"$dir/first"
-mv "$dir/log" "$dir/first-log"
 if [ ! -s "$dir/first" ]; then
   echo "::error::cargo test failed ($status) without a failing test (a build error?): no rerun"
   exit "$status"
@@ -44,13 +43,7 @@ while read -r t; do
   echo "::warning::flaky: $t failed, then passed on a rerun"
   [ -n "${GH_TOKEN:-}" ] || continue
   title="flaky: $t"
-  excerpt=$(python .github/scripts/flaky-excerpt.py "$dir/first-log" "$t")
-  body="\`$t\` failed and then passed on a rerun of the same commit (\`${GITHUB_SHA:-?}\`, ${RUNNER_OS:-?}, ref \`${GITHUB_REF:-?}\`): $run_url
-
-First-run failure output (bounded, sensitive lines redacted):
-\`\`\`
-$excerpt
-\`\`\`"
+  body="\`$t\` failed and then passed on a rerun of the same commit (\`${GITHUB_SHA:-?}\`, ${RUNNER_OS:-?}, ref \`${GITHUB_REF:-?}\`): $run_url"
   # Filing the issue never fails the job.
   n=$(gh issue list --label flaky --state open --search "\"$title\" in:title" --json number,title \
         --jq ".[] | select(.title == \"$title\") | .number" 2>/dev/null | head -1)

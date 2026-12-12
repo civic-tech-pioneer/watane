@@ -67,7 +67,7 @@ jobs:
           set +e
           python .github/scripts/slow-tests.py "${{ matrix.features }}" 2>&1 | tee "$log"
           test_status=${PIPESTATUS[0]}
-          GH_TOKEN="${{ github.token }}" python .github/scripts/test-cost.py "$log" --suite slow --limit 600
+          python .github/scripts/test-cost.py "$log" --suite slow --limit 600
           cost_status=$?
           set -e
           [ "$test_status" -eq 0 ] && [ "$cost_status" -eq 0 ]
