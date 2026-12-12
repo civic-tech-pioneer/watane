@@ -415,6 +415,10 @@ fn moved_machine() -> (
     let b = node(MemHoldings::empty(), Some(quick()));
     pair_into(&a, &b, Role::Full);
     let old = a.net.addrs()[0];
+    // Pairing connected the two endpoints. Stop b before moving a, so b
+    // cannot learn a's new address over that link before the stale-address
+    // dial. Its book still keeps the old address for the fresh open below.
+    let b_home = closed(b);
     a.net
         .set_options(Options {
             relays: vec!["http://127.0.0.1:1/".parse().unwrap()],
@@ -422,6 +426,12 @@ fn moved_machine() -> (
         })
         .unwrap();
     let other = squatter(old);
+    let b = reopened(b_home, options(Some(quick())));
+    assert_eq!(
+        book(&b)["addrs"][a.key.to_string()][0],
+        serde_json::json!(old.to_string()),
+        "b must start with a's stale address"
+    );
     (a, b, old, other)
 }
 
