@@ -69,9 +69,18 @@ def main():
     if not slow:
         raise SystemExit("no #[ignore = \"slow: S457 ...\"] tests found")
     print(f"Running S457 ignored slow tests ({len(slow)} function names); excluding {len(skipped)} other ignored tests", flush=True)
-    command = ["cargo", "test", "--workspace", "--locked", "--no-fail-fast", "--features", sys.argv[1], "--", "--ignored", "--exact"]
-    for name in skipped:
-        command.extend(("--skip", name))
+    base = ["cargo", "test", "--workspace", "--locked", "--no-fail-fast", "--features", sys.argv[1], "--"]
+    # libtest's --exact compares --skip with the full module path, not the
+    # source function name. Ask the binaries for their actual ignored paths.
+    listing = subprocess.run(base + ["--ignored", "--list", "--format", "terse"],
+                             cwd=ROOT, env=os.environ.copy(), text=True,
+                             stdout=subprocess.PIPE, check=True)
+    skipped_names = set(skipped)
+    paths = sorted({line[:-6] for line in listing.stdout.splitlines()
+                    if line.endswith(": test") and line[:-6].rsplit("::", 1)[-1] in skipped_names})
+    command = base + ["--ignored", "--exact"]
+    for path in paths:
+        command.extend(("--skip", path))
     return subprocess.call(command, cwd=ROOT, env=os.environ.copy())
 
 

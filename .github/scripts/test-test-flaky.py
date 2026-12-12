@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class TestFlaky(unittest.TestCase):
-    def run_fixture(self, abort):
+    def run_fixture(self, abort, runner_os="Windows"):
         with tempfile.TemporaryDirectory() as directory:
             temp = Path(directory)
             cargo = temp / "cargo"
@@ -27,7 +27,7 @@ class TestFlaky(unittest.TestCase):
             )
             cargo.chmod(0o755)
             output = temp / "github-output"
-            env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", RUNNER_OS="Windows",
+            env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", RUNNER_OS=runner_os,
                        GITHUB_OUTPUT=str(output), FAKE_COUNT=str(temp / "count"), GH_TOKEN="")
             result = subprocess.run(
                 ["bash", ".github/scripts/test-flaky.sh", "test-loopback"], cwd=ROOT,
@@ -41,9 +41,19 @@ class TestFlaky(unittest.TestCase):
         self.assertIn("outputless_abort=true", self.run_fixture(abort=True))
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("steps.test.outputs.outputless_abort == 'true'", workflow)
+        diagnostic = workflow.split("- name: Diagnose Windows app lib abort", 1)[1].split("- name:", 1)[0]
+        self.assertIn("if: !cancelled()", diagnostic)
 
     def test_plain_flake_does_not_request_diagnostic(self):
         self.assertEqual(self.run_fixture(abort=False), "")
+
+    def test_abort_text_on_non_windows_does_not_request_diagnostic(self):
+        self.assertEqual(self.run_fixture(abort=True, runner_os="Linux"), "")
+
+    def test_ci_lint_runs_this_fixture(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        lint = workflow.split("- name: Test CI cost scripts", 1)[1].split("- name:", 1)[0]
+        self.assertIn("python .github/scripts/test-test-flaky.py", lint)
 
 
 if __name__ == "__main__":
