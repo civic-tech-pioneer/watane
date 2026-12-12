@@ -140,7 +140,6 @@ jobs:
           assert hashlib.sha256(open(p,'rb').read()).hexdigest()==c['binary_sha256']['sign']
           PY
           root=".release-work/$REQUEST_ID"
-          export WATANE_RELEASE_WORKFLOW_ID=$(python3 -c 'import json; print(json.load(open("config.json"))["workflow_id"])')
           state_ref=$(python3 -c 'import json; print(json.load(open("config.json"))["state_ref"])')
           tools/watane-release-sign "$GITHUB_REPOSITORY" "$state_ref" "$STATE_TIP" \
             "$root/history.json" "$root/artifact.zip" "$root/providers.json" "$root/entry.bin"

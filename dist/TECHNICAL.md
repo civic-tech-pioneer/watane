@@ -1079,10 +1079,12 @@ digest before execution.
 
 Before reservation and again at signing, verify the admitted source repo,
 commit and mod against the protected allowlist and artifact provenance.
-The signer requires the protected configuration's GitHub Actions workflow id
-(`WATANE_RELEASE_WORKFLOW_ID`) for both the artifact-producing run and its own
-run. Its workflow SHA must equal the current protected default-branch tip;
-a tag whose name matches that branch cannot satisfy this check.
+The signer reads the GitHub Actions workflow id from `config.json` at the
+exact protected workflow SHA, and checks both the artifact-producing run and
+its own run against that id. The producing run's head commit must be on the
+protected default branch. The signer's workflow SHA must equal that branch's
+current protected tip; a tag whose name matches the branch cannot satisfy
+this check.
 Reopen the package, compute its digest, parse its mod identity and derive
 the canonical `Release` body via 5.2. Match all of them to the reservation.
 Repeat the size, format, package, provider and version uniqueness checks
