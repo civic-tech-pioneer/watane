@@ -59,6 +59,16 @@ Sketched 2026-12-12 by Deputy Paper. Guards only (the human, 2026-12-05: no upke
 - Touches: `dev/Cargo.toml` and `.github/workflows/release.yml` (feature only), `.github/scripts/slow-tests.py`, `install/tests/it/`, `app/tests/it/`, `app/src/` (only test seams), `dist/src/controller_read.rs`. Interfaces: none.
 - Constraints: no behaviour change for users; if #661 needs a line in dev/TECHNICAL, it goes in after S452 merges (S452 edits that file) or in the PR body as a note. `Fixes` each issue it closes, `Refs` with what is left otherwise. Size: a guard slice, exempt.
 
+### S464 watane: a mod's own page can start its durable workflow (watane#667; unblocks deliberation M4)
+Sketched 2026-12-12 by Deputy Paper. Main line: deliberation's S463 (async-first M4, AF3 rank 3) builds on C-wf and is held at its real-stack run by this gap in A6 (S450). Builder Codex, reviewer Claude. Hand out once S452 merges (both edit `dev/TECHNICAL.md` and `host/TECHNICAL.md`). Issue: watane#667 (`Fixes`).
+1. A run that a mod's own page starts with `watane:workflow@0.1.0` `start` runs its steps, survives a quit of watane between steps, and resumes from its last finished step; the page learns the result by `start` again or `status` (F-RUN-16, C-wf).
+2. No run ever resumes under the 19.6 fallback: a run whose recorded origin was removed or disabled still waits for its owner, and the mod-to-mod ambiguous case of S434 §4.2 stays refused unless the design shows it can be told apart now.
+3. Another mod's page, and another mod, still cannot rejoin, cancel or read the steps of that run (`not-yours`), as for a mod-started run.
+4. watane-dev's Harness can start a workflow as the mod's own page, so a maker (deliberation) tests it offline.
+- First task: the design, a short amendment to `spec/design/S434.md` §4.2 (Capture and Authority) with what a page owner is, how its origin is recorded, and why no fallback can pass, put through the security test of the deputy skill (Door C: it edits the origin rule of spec 6). The review team checks it in round 1; the adversary runs (host 19.6, durable library).
+- Touches: `dev/durable/`, `dev/` (Harness), `host/src/runtime/` (only if the page origin needs a host change), `spec/design/S434.md`, `dev/TECHNICAL.md`, `host/TECHNICAL.md` 19.6 if it changes. Interfaces: none changed (C-wf and `watane:host@0.2.0` keep their shape); behaviour within C-wf's text.
+- Constraints: no new host read of an origin outside a mod's own timer firing (S434 §4.2's rejected alternative stays rejected); a release carrying the fixed `watane-durable` follows (the deputy cuts an RC). Size: a fix that unblocks a main-line slice; below 1,500 lines is fine.
+
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
