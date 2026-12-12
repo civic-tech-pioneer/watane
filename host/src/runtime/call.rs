@@ -361,6 +361,37 @@ pub(super) fn abort_refused_frame(frame: &mut super::CallFrame) {
 }
 
 impl Host {
+    fn workflow_answer_json(answer: super::async_instance::WorkflowAnswer) -> Value {
+        use super::async_instance::WorkflowFailure;
+        match answer {
+            Ok(bytes) => serde_json::json!({"ok": bytes}),
+            Err(failure) => {
+                let code = match failure {
+                    WorkflowFailure::UnknownWorkflow => serde_json::json!("unknown-workflow"),
+                    WorkflowFailure::BadInput(message) => serde_json::json!({"bad-input": message}),
+                    WorkflowFailure::IdReused => serde_json::json!("id-reused"),
+                    WorkflowFailure::NotYours => serde_json::json!("not-yours"),
+                    WorkflowFailure::Failed(message) => serde_json::json!({"failed": message}),
+                    WorkflowFailure::Cancelled => serde_json::json!("cancelled"),
+                };
+                serde_json::json!({"err": code})
+            }
+        }
+    }
+
+    fn tool_workflow_value(
+        &self,
+        identity: &str,
+        value: wasmtime::component::Val,
+    ) -> Result<Value, CallError> {
+        let future = self.async_instances.take_workflow_future(identity, value)?;
+        let answer = future
+            .receiver
+            .blocking_recv()
+            .map_err(CallError::internal)?;
+        Ok(Self::workflow_answer_json(answer))
+    }
+
     fn tool_value(
         &self,
         identity: &str,
@@ -441,7 +472,7 @@ impl Host {
                 self.page_stream_result(connection, identity, Val::Stream(value), cancel)
             }
             Val::Future(value) => {
-                self.page_future_result(connection, identity, Val::Future(value), cancel)
+                self.page_future_result(connection, identity, Val::Future(value), cancel, false)
             }
             Val::List(values) | Val::Tuple(values) => Ok(Value::Array(
                 values
@@ -603,8 +634,17 @@ impl Host {
         identity: &str,
         value: wasmtime::component::Val,
         cancel: Arc<crate::CallInterrupt>,
+        workflow_start: bool,
     ) -> Result<Value, CallError> {
-        let future = self.async_instances.take_byte_future(identity, value)?;
+        enum Future {
+            Bytes(super::async_instance::ByteFuture),
+            Workflow(super::async_instance::WorkflowFuture),
+        }
+        let future = if workflow_start {
+            Future::Workflow(self.async_instances.take_workflow_future(identity, value)?)
+        } else {
+            Future::Bytes(self.async_instances.take_byte_future(identity, value)?)
+        };
         let id = crate::agent::streams::random_id();
         self.register_page_handle(connection, &id, Arc::clone(&cancel));
         let connection = connection.to_owned();
@@ -615,7 +655,12 @@ impl Host {
             if let Ok(runtime) = runtime {
                 runtime.block_on(async {
                     let value = tokio::select! {
-                        value = future.receiver => value.ok(),
+                        value = async {
+                            match future {
+                                Future::Bytes(future) => future.receiver.await.ok().map(|bytes| serde_json::json!(bytes)),
+                                Future::Workflow(future) => future.receiver.await.ok().map(Self::workflow_answer_json),
+                            }
+                        } => value,
                         _ = cancel.cancelled() => None,
                     };
                     if let Some(host) = weak.upgrade() {
@@ -1487,10 +1532,12 @@ impl Invocation {
                         if self.chain.connection.is_none()
                             && matches!(caller, Who::Caller(Caller::Agent(_)))
                         {
-                            return self
-                                .chain
-                                .host
-                                .tool_value(&identity, wasmtime::component::Val::Future(value));
+                            let value = wasmtime::component::Val::Future(value);
+                            return if name == "workflow.start" {
+                                self.chain.host.tool_workflow_value(&identity, value)
+                            } else {
+                                self.chain.host.tool_value(&identity, value)
+                            };
                         }
                         let Some(connection) = self.chain.connection.as_deref() else {
                             cancel.stop();
@@ -1508,6 +1555,7 @@ impl Invocation {
                             &identity,
                             wasmtime::component::Val::Future(value),
                             cancel,
+                            name == "workflow.start",
                         )
                     }
                     Some(value) => match self.chain.connection.as_deref() {

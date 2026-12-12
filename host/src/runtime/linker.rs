@@ -1679,6 +1679,22 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             move |mut cx, ty, values, results| {
                 let frame = cx.data_mut().frame_mut();
                 let inv = frame.invocation.clone();
+                // A Harness does not schedule 0.2 timers without an explicit
+                // firing-origin fake. Refuse the durable library's timers at
+                // the import, before a later start can wait for an unarmed
+                // check timer forever.
+                if function == "after"
+                    && inv.chain.fakes.as_ref().is_some_and(|fakes| {
+                        !fakes
+                            .get("watane:host/timers")
+                            .is_some_and(|functions| functions.contains_key("firing-origin"))
+                    })
+                    && matches!(values.first(), Some(Val::String(id)) if id.starts_with("wf:") || id.starts_with("wc:"))
+                {
+                    return Err(wasmtime::Error::msg(
+                        "Harness workflow requires a watane:host/timers firing-origin fake",
+                    ));
+                }
                 if function == "firing-origin"
                     && let Some(fakes) = inv.chain.fakes.as_ref()
                 {
