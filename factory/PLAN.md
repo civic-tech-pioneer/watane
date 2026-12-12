@@ -41,6 +41,15 @@ Sketched 2026-12-12 by Deputy Rock. Main line: it unblocks async-first M2's answ
 - Constraints: additive to 0.2.0 only, no host polling and no host time limit on sessions; the adversary runs (Broker, page adapter). Windows dev and host it binaries are near the 120 s budget (S457): new tests go where they cost least, slow ones `#[ignore = "slow: ..."]`.
 - Size: about 1,500 lines with tests.
 
+### S468 watane: flakes and guards outside host/, pkg/ and dev/ (upkeep lane, guards only)
+Sketched 2026-12-12 by Deputy Scissors. Guards only (the human, 2026-12-05: no upkeep busywork while main-line work is open; guards still go in). Builder Codex, reviewer Claude. Runs beside S460: it edits no `host/`, `pkg/` or `dev/` file.
+1. `net` `reach::ac3_the_node_at_the_stale_address_is_never_kept_or_stored_as_the_machine` passes 20 runs in a row under the CI load that broke it, with CI's own command, or is fixed at its cause (#672, *guard*).
+2. `dist` `holder::ac5_holder_concurrent_package_writes` passes 20 runs in a row under that load with CI's own command, or is fixed at its cause (#665, *guard*).
+3. The release-workflow guard counts every `cargo`-first command in a package job as a build (but `cargo --version`, `cargo install tauri-cli`, `cargo tauri build`), refuses `CARGO_TARGET_DIR`, `CARGO_BUILD_TARGET_DIR`, `RUSTFLAGS` and `CARGO_ENCODED_RUSTFLAGS` there, and `install/TECHNICAL.md` 7.2 says the line check catches ordinary edits, not an adversarial workflow (#677, *guard*); the slow-test runner skips by exact name (#677 P2.2).
+4. `test-flaky.sh` runs the Windows diagnostic for an output-less abort even when another test failed and passed on its rerun in the same run (#675, *guard*).
+- Touches: `net/` (only what #672 needs), `dist/` (only what #665 needs), `install/tests/it/workflow.rs`, `install/TECHNICAL.md` 7.2, `.github/scripts/`, `.github/workflows/` (only the guard lines). Interfaces: none.
+- Constraints: no behaviour change for users; no retry and no longer timeout without the cause in the issue; evidence is 20 runs of CI's own command (S462 r1 F1.2), else `Refs` with what is left. Size: a guard slice, exempt.
+
 ### S464 watane: a mod's own page can start its durable workflow (watane#667; unblocks deliberation M4)
 Sketched 2026-12-12 by Deputy Paper. Main line: deliberation's S463 (async-first M4, AF3 rank 3) builds on C-wf and is held at its real-stack run by this gap in A6 (S450). Builder Codex, reviewer Claude. Hand out once S452 merges (both edit `dev/TECHNICAL.md` and `host/TECHNICAL.md`). Issue: watane#667 (`Fixes`).
 1. A run that a mod's own page starts with `watane:workflow@0.1.0` `start` runs its steps, survives a quit of watane between steps, and resumes from its last finished step; the page learns the result by `start` again or `status` (F-RUN-16, C-wf).
