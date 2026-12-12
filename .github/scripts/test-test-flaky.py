@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,7 +29,9 @@ class TestFlaky(unittest.TestCase):
             cargo.chmod(0o755)
             output = temp / "github-output"
             env = dict(os.environ, PATH=f"{temp}:{os.environ['PATH']}", RUNNER_OS=runner_os,
-                       GITHUB_OUTPUT=str(output), FAKE_COUNT=str(temp / "count"), GH_TOKEN="")
+                       GITHUB_OUTPUT=str(output), FAKE_COUNT=str(temp / "count"))
+            for key in ("GITHUB_REF", "GH_TOKEN", "GITHUB_REPOSITORY"):
+                env.pop(key, None)
             result = subprocess.run(
                 ["bash", ".github/scripts/test-flaky.sh", "test-loopback"], cwd=ROOT,
                 env=env, text=True, capture_output=True,
@@ -36,6 +39,16 @@ class TestFlaky(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertTrue((temp / "count").exists(), result.stdout)
             return output.read_text() if output.exists() else ""
+
+    def test_fixture_excludes_runner_github_context(self):
+        inherited = {"GITHUB_REF": "refs/heads/main", "GH_TOKEN": "runner-token",
+                     "GITHUB_REPOSITORY": "owner/repo"}
+        with patch.dict(os.environ, inherited), patch.object(subprocess, "run", wraps=subprocess.run) as run:
+            self.run_fixture(abort=False)
+        child_env = run.call_args.kwargs["env"]
+        for key in inherited:
+            with self.subTest(key=key):
+                self.assertNotIn(key, child_env)
 
     def test_abort_signal_survives_successful_flake_rerun(self):
         self.assertIn("outputless_abort=true", self.run_fixture(abort=True))
