@@ -498,7 +498,12 @@ fn release_poll(dir: &Path, resume: Option<&str>, poll_attempts: usize) -> Outco
             for field in &fields {
                 args.extend(["-f", field.as_str()]);
             }
-            gh(&args)?;
+            gh(&args).map_err(|mut error| {
+                if error.code == Code::ReleaseDenied {
+                    error.message = format!("release request {id}: {}", error.message);
+                }
+                error
+            })?;
             eprintln!("release request {id}: run URL pending");
         }
         stage = Some("dispatched");
@@ -983,6 +988,134 @@ mod tests {
             Some("1.2.3".into())
         );
         assert!(world_version("package mods:provider@main;").is_none());
+    }
+    #[test]
+    fn controller_target_requires_exact_repository_workflow_and_ref() {
+        let target = |repo: &str, workflow: &str, branch: &str| Target {
+            controller_repo: repo.into(),
+            workflow: workflow.into(),
+            ref_name: branch.into(),
+        };
+        assert!(valid_target(&target(
+            "o/controller",
+            "watane-release.yml",
+            "main"
+        )));
+        for candidate in [
+            target("o/controller/other", "watane-release.yml", "main"),
+            target("o/../controller", "watane-release.yml", "main"),
+            target("o/controller", "watane-release.yaml", "main"),
+            target("o/controller", "../watane-release.yml", "main"),
+            target("o/controller", "watane-release.yml", "../main"),
+        ] {
+            assert!(!valid_target(&candidate), "{:?}", candidate.controller_repo);
+        }
+    }
+    #[cfg(unix)]
+    #[test]
+    fn listed_result_run_is_bound_to_request_branch_event_and_workflow() {
+        let id = "r-0123456789abcdef01234567";
+        let base = json!({"databaseId": 1, "displayTitle": format!("release {id}"),
+            "headBranch":"main", "event":"workflow_dispatch", "workflowDatabaseId":7});
+        let mut rows = vec![base.clone()];
+        for (field, wrong) in [
+            ("displayTitle", json!("release r-other")),
+            ("headBranch", json!("other")),
+            ("event", json!("push")),
+            ("workflowDatabaseId", json!(8)),
+        ] {
+            let mut row = base.clone();
+            row["databaseId"] = json!(rows.len() + 1);
+            row[field] = wrong;
+            rows.push(row);
+        }
+        let list = serde_json::to_string(&rows).unwrap();
+        with_runner(
+            Box::new(move |_, args| {
+                Ok(answer(if args.first().is_some_and(|arg| arg == "api") {
+                    "{\"id\":7}"
+                } else {
+                    &list
+                }))
+            }),
+            || {
+                let runs = find_runs("o/controller", "watane-release.yml", "main", id).unwrap();
+                assert_eq!(runs.len(), 1);
+                assert_eq!(runs[0]["databaseId"], 1);
+            },
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn resume_refuses_a_malformed_request_id_before_github() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::write(temp.path().join("watane.release.toml"),
+            "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n").unwrap();
+        let root = temp.path().to_string_lossy().into_owned();
+        with_runner(
+            Box::new(move |program, _| {
+                assert_eq!(program, "git", "no GitHub call for invalid request id");
+                Ok(answer(&root))
+            }),
+            || {
+                for id in ["r-short", "r-0123456789abcdef0123456g", "../request"] {
+                    let out = release_poll(temp.path(), Some(id), 1);
+                    assert_eq!(out.errors[0].code, Code::ReleaseTarget, "{id}");
+                    assert!(out.errors[0].message.contains("request id"), "{id}");
+                }
+            },
+        );
+    }
+    #[cfg(unix)]
+    #[test]
+    fn refused_dispatch_names_its_request_id() {
+        use std::os::unix::process::ExitStatusExt;
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(root.join("watane.release.toml"),
+            "controller_repo = 'o/controller'\nworkflow = 'watane-release.yml'\nref_name = 'main'\n").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let posted = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let seen = std::rc::Rc::clone(&posted);
+        let run = Box::new(move |program: &str, args: &[String]| {
+            if program == "gh" && args.contains(&"POST".to_owned()) {
+                *seen.borrow_mut() = args
+                    .iter()
+                    .find_map(|arg| arg.strip_prefix("inputs[request_id]=").map(str::to_owned));
+                return Ok(Output {
+                    status: std::process::ExitStatus::from_raw(256),
+                    stdout: vec![],
+                    stderr: b"HTTP 403: denied".to_vec(),
+                });
+            }
+            let body = if program == "git" && args.contains(&"--show-toplevel".to_owned()) {
+                root_text.clone()
+            } else if program == "git" && args.contains(&"get-url".to_owned()) {
+                "https://github.com/o/source.git".into()
+            } else if program == "git" && args.contains(&"status".to_owned()) {
+                String::new()
+            } else if program == "git" && args.contains(&"show".to_owned()) {
+                "package mods:provider@1.2.3;".into()
+            } else if program == "git" {
+                "a".repeat(40)
+            } else if args.iter().any(|arg| arg.contains("/actions/workflows/")) {
+                "{\"id\":7}".into()
+            } else if args.first().is_some_and(|arg| arg == "run") {
+                "[]".into()
+            } else {
+                String::new()
+            };
+            Ok(answer(&body))
+        });
+        with_runner(run, || {
+            let out = release_poll(root, None, 1);
+            assert!(!out.ok);
+            assert_eq!(out.errors[0].code, Code::ReleaseDenied);
+            let id = posted.borrow();
+            let id = id.as_deref().unwrap();
+            assert!(out.errors[0].message.contains(id), "{:?}", out.errors);
+            assert!(out.errors[0].message.contains("HTTP 403"));
+        });
     }
     #[cfg(unix)]
     #[test]

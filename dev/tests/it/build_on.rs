@@ -182,7 +182,10 @@ impl Fixture {
     }
 }
 #[test]
-#[ignore = "slow: S457 derives source from a released package through the fake app"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 derives source from a released package through the fake app"
+)]
 fn ac1_derive_source_guides_origin_mentions_and_default_slug_dev_f_38() {
     let f = Fixture::new();
     let package = page(&f.root.path().join("source"), "reading-list", true);
@@ -300,7 +303,10 @@ fn ac3_exists_precedes_fetch_and_absent_app_writes_nothing() {
     assert!(!f.root.path().join("other").exists());
 }
 #[test]
-#[ignore = "slow: S457 fetches and records a released dependency through the fake app"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 fetches and records a released dependency through the fake app"
+)]
 fn ac4_add_release_records_publisher_wit_link_and_rejects_bad_target_dev_f_39() {
     // DEV-F-39 (part): checks that a release got by link or ReleaseRef becomes a dependency
     // with its publisher, its WIT and its recorded release, package and link; not that the
@@ -598,7 +604,10 @@ fn consumer(f: &Fixture) -> PathBuf {
     dir
 }
 #[test]
-#[ignore = "slow: S457 builds and tests a consumer with a cached released provider"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 builds and tests a consumer with a cached released provider"
+)]
 fn ac5_offline_contract_and_fake_preview_provider_order_dev_f_39_dev_f_41() {
     // DEV-F-39 (part): checks that the kept package of a released provider is installed in a
     // preview after the app is gone; not a released provider of that provider.
@@ -679,7 +688,10 @@ fn ac6_publish_passes_recorded_provider_link() {
     );
 }
 #[test]
-#[ignore = "slow: S457 builds a consumer before fetching its transitive released provider"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 builds a consumer before fetching its transitive released provider"
+)]
 fn ac4_transitive_releases_are_fetched_by_reference_and_bounded_dev_f_39() {
     // DEV-F-39 (part): checks that a released provider of the added release is got through
     // the app and recorded; not that a preview installs it.

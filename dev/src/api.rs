@@ -7,6 +7,31 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use watane_host::{InstalledMod, RunInfo};
+#[cfg(feature = "fake-host")]
+thread_local! {
+    static FAKE_HOST_STATUS_TIMEOUT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
+}
+/// A loaded test runner can delay the fake host past the real app's two-second
+/// status deadline. Scope the longer deadline to an in-process fake-host call.
+#[cfg(feature = "fake-host")]
+pub fn with_fake_host_status_timeout<T>(f: impl FnOnce() -> T) -> T {
+    struct Reset(Option<Duration>);
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            FAKE_HOST_STATUS_TIMEOUT.set(self.0);
+        }
+    }
+    let previous = FAKE_HOST_STATUS_TIMEOUT.replace(Some(Duration::from_secs(10)));
+    let _reset = Reset(previous);
+    f()
+}
+fn status_timeout() -> Duration {
+    #[cfg(feature = "fake-host")]
+    if let Some(timeout) = FAKE_HOST_STATUS_TIMEOUT.get() {
+        return timeout;
+    }
+    Duration::from_secs(2)
+}
 const FETCH_FIX: &str =
     "Pass a mod link watane:<key>@<url>#<slug> or a release <key>/<slug>@<version>";
 /// A fix that ends in the command's rerun: `<step>, then run: <rerun>`. A client
@@ -54,7 +79,7 @@ impl Client {
             longer_wait: None,
         };
         let status = client
-            .request("status", None, Duration::from_secs(2))
+            .request("status", None, status_timeout())
             .map_err(|_| absent())?;
         if run.watane != 1
             || status["watane"] != 1

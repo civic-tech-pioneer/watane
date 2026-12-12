@@ -109,7 +109,10 @@ fn ac1_template_counts_and_component_export() {
 }
 
 #[test]
-#[ignore = "slow: full pipeline repairs changed logic after unit and contract failures"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: full pipeline repairs changed logic after unit and contract failures"
+)]
 fn ac2_broken_add_reports_step_and_can_be_fixed_dev_f_18() {
     // DEV-F-18 (part): checks that one `test` run reports both the failing unit test (in
     // `next`) and the failing contract step; not the counts of a passing run.
@@ -497,7 +500,10 @@ fn test_in(dir: &std::path::Path, contract: Value) -> (i32, Value) {
 }
 
 #[test]
-#[ignore = "slow: S457 runs a full collector contract with fake responses"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 runs a full collector contract with fake responses"
+)]
 fn ac_collect_fake_and_answer_dev_f_48() {
     let temp = tempfile::tempdir().unwrap();
     let (menu, item) = (temp.path().join("menu"), temp.path().join("item"));
