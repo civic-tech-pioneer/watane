@@ -9,10 +9,48 @@ static AFTER_REFUSAL: AtomicU32 = AtomicU32::new(0);
 static ACTIVE: AtomicU32 = AtomicU32::new(0);
 static PROBE_CANCELLED: AtomicU32 = AtomicU32::new(0);
 static PROBE_AFTER: AtomicU32 = AtomicU32::new(0);
+static READER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 struct Page;
 
 impl exports::mods::async_page::api::Guest for Page {
+    async fn reader_open() -> bool {
+        watane::host::reader_stream::open("ask/1").is_ok()
+    }
+
+    async fn reader_attach() -> StreamReader<Vec<u8>> {
+        let attached = watane::host::reader_stream::attach("ask/1").expect("reader attach");
+        READER.store(attached.reader, Ordering::SeqCst);
+        attached.body
+    }
+
+    async fn reader_write() -> String {
+        format!(
+            "{:?}",
+            watane::host::reader_stream::write(
+                "ask/1".to_owned(),
+                READER.load(Ordering::SeqCst),
+                b"answer".to_vec(),
+                500
+            )
+            .await
+        )
+    }
+
+    async fn reader_ended() -> String {
+        format!(
+            "{:?}",
+            watane::host::reader_stream::reader_ended(
+                "ask/1".to_owned(),
+                READER.load(Ordering::SeqCst)
+            )
+            .await
+        )
+    }
+
+    async fn reader_attach_without_page() -> bool {
+        watane::host::reader_stream::attach("ask/1").is_err()
+    }
     async fn self_identity() -> String {
         format!(
             "{}|{}",

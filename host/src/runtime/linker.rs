@@ -1338,6 +1338,7 @@ pub(super) fn linker(
         }
     }
     link_v2_state_and_caller(&mut linker)?;
+    link_reader_stream(&mut linker)?;
     Ok(linker)
 }
 
@@ -1600,6 +1601,173 @@ fn link_v2_state_and_caller(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
             },
         )?;
     }
+    Ok(())
+}
+
+fn reader_error(error: super::reader_stream::Error) -> &'static str {
+    use super::reader_stream::Error;
+    match error {
+        Error::BadKey => "bad-key",
+        Error::Unknown => "unknown",
+        Error::TooLarge => "too-large",
+        Error::TimedOut => "timed-out",
+        Error::ReaderGone => "reader-gone",
+        Error::Replaced => "replaced",
+    }
+}
+
+fn link_reader_stream(linker: &mut Linker<Ctx>) -> wasmtime::Result<()> {
+    use wasmtime::component::StreamReader;
+    let mut interface = linker.instance("watane:host/reader-stream@0.2.0")?;
+    link_host_fn(&mut interface, "open", true, |cx, ty, values, results| {
+        let [Val::String(key)] = values else {
+            return Err(wasmtime::Error::msg("reader-stream.open argument"));
+        };
+        let frame = cx.data().frame();
+        let value = match frame
+            .invocation
+            .chain
+            .host
+            .reader_streams
+            .open(&frame.invocation.identity, key)
+        {
+            Ok(()) => serde_json::json!({"ok": null}),
+            Err(error) => serde_json::json!({"err": reader_error(error)}),
+        };
+        write_json_result(&ty, results, &value)
+    })?;
+    link_host_fn(&mut interface, "close", true, |cx, ty, values, results| {
+        let [Val::String(key)] = values else {
+            return Err(wasmtime::Error::msg("reader-stream.close argument"));
+        };
+        let frame = cx.data().frame();
+        let value = match frame
+            .invocation
+            .chain
+            .host
+            .reader_streams
+            .close(&frame.invocation.identity, key)
+        {
+            Ok(()) => serde_json::json!({"ok": null}),
+            Err(error) => serde_json::json!({"err": reader_error(error)}),
+        };
+        write_json_result(&ty, results, &value)
+    })?;
+    link_host_fn(
+        &mut interface,
+        "attach",
+        true,
+        |mut cx, ty, values, results| {
+            let [Val::String(key)] = values else {
+                return Err(wasmtime::Error::msg("reader-stream.attach argument"));
+            };
+            let frame = cx.data().frame();
+            let inv = frame.invocation.clone();
+            let connection = if inv.chain.fakes.is_some() {
+                Some("harness")
+            } else if matches!(frame.who, super::call::Who::Caller(crate::Caller::Page)) {
+                inv.chain.connection.as_deref().filter(|connection| {
+                    inv.chain.host.page_connection_live(connection, &inv.local)
+                })
+            } else {
+                None
+            };
+            let Some(connection) = connection else {
+                return write_json_result(&ty, results, &serde_json::json!({"err": "not-page"}));
+            };
+            let answer = inv
+                .chain
+                .host
+                .reader_streams
+                .attach(&inv.identity, key, connection);
+            match answer {
+                Ok((generation, source)) => {
+                    let stream =
+                        StreamReader::new(&mut cx, source)?.try_into_stream_any(&mut cx)?;
+                    results[0] = Val::Result(Ok(Some(Box::new(Val::Record(vec![
+                        ("reader".into(), Val::U64(generation)),
+                        ("body".into(), Val::Stream(stream)),
+                    ])))));
+                    Ok(())
+                }
+                Err(error) => write_json_result(
+                    &ty,
+                    results,
+                    &serde_json::json!({"err": reader_error(error)}),
+                ),
+            }
+        },
+    )?;
+    interface.func_new_concurrent("write", |accessor, ty, values, results| {
+        let parsed = match values {
+            [Val::String(key), Val::U64(reader), Val::List(bytes), Val::U32(timeout_ms)] => {
+                let bytes = bytes.iter().map(|value| match value {
+                    Val::U8(byte) => Ok(*byte),
+                    _ => Err(wasmtime::Error::msg("reader-stream.write bytes")),
+                }).collect::<wasmtime::Result<Vec<_>>>();
+                bytes.map(|bytes| (key.clone(), *reader, bytes, *timeout_ms))
+            }
+            _ => Err(wasmtime::Error::msg("reader-stream.write arguments")),
+        };
+        Box::pin(async move {
+            let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
+                let frame = store.data_mut().frame_mut();
+                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                 frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
+                 frame.invocation.chain.fakes.as_ref()
+                    .and_then(|fakes| fakes.get("watane:host/reader-stream"))
+                    .and_then(|functions| functions.get("write")).cloned())
+            });
+            if let Err(error) = active {
+                return write_json_result(&ty, results,
+                    &serde_json::json!({"err": {"refused": refusal_case(error.code)}}));
+            }
+            let (key, reader, bytes, timeout_ms) = parsed?;
+            if let Some(fake) = fake {
+                return write_json_result(&ty, results, &fake);
+            }
+            let answer = tokio::select! {
+                result = host.reader_streams.write(&owner, &key, reader, bytes, timeout_ms) => result
+                    .map(|()| serde_json::json!({"ok": null}))
+                    .unwrap_or_else(|error| serde_json::json!({"err": reader_error(error)})),
+                _ = cancel.cancelled() => serde_json::json!({"err": {"refused": "cancelled"}}),
+            };
+            write_json_result(&ty, results, &answer)
+        })
+    })?;
+    interface.func_new_concurrent("reader-ended", |accessor, ty, values, results| {
+        let parsed = match values {
+            [Val::String(key), Val::U64(reader)] => Ok((key.clone(), *reader)),
+            _ => Err(wasmtime::Error::msg("reader-stream.reader-ended arguments")),
+        };
+        Box::pin(async move {
+            let (active, host, owner, cancel, fake) = accessor.with(|mut store| {
+                let frame = store.data_mut().frame_mut();
+                (frame.ensure_active(), Arc::clone(&frame.invocation.chain.host),
+                 frame.invocation.identity.clone(), Arc::clone(&frame.cancel),
+                 frame.invocation.chain.fakes.as_ref()
+                    .and_then(|fakes| fakes.get("watane:host/reader-stream"))
+                    .and_then(|functions| functions.get("reader-ended")).cloned())
+            });
+            if let Err(error) = active {
+                return write_json_result(&ty, results,
+                    &serde_json::json!({"err": {"refused": refusal_case(error.code)}}));
+            }
+            let (key, reader) = parsed?;
+            if let Some(fake) = fake {
+                return write_json_result(&ty, results, &fake);
+            }
+            let answer = tokio::select! {
+                result = host.reader_streams.reader_ended(&owner, &key, reader) => match result {
+                    Ok(super::reader_stream::End::ReaderGone) => serde_json::json!({"ok": "reader-gone"}),
+                    Ok(super::reader_stream::End::Replaced) => serde_json::json!({"ok": "replaced"}),
+                    Err(error) => serde_json::json!({"err": reader_error(error)}),
+                },
+                _ = cancel.cancelled() => serde_json::json!({"err": {"refused": "cancelled"}}),
+            };
+            write_json_result(&ty, results, &answer)
+        })
+    })?;
     Ok(())
 }
 /// The WIT `stream-error` (19.1), for the typed `streams.push`.

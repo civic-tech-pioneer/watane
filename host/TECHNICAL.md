@@ -85,6 +85,7 @@ target `wasm32-wasip2`.
 | `src/runtime/mod.rs` | engine, registry snapshot, the import check (sections 5.3, 6) |
 | `src/runtime/call.rs` | the call algorithm (6.6), event delivery (9.2) |
 | `src/runtime/linker.rs` | host interfaces, links, stubs, outlets, fakes |
+| `src/runtime/reader_stream.rs` | S460 provider reader channels, page presence, bounded write and end notifications (6.6) |
 | `src/runtime/limits.rs` | `Limits`, limiter, error classification |
 | `src/runtime/json.rs` | JSON to WIT values, JSON Schema, WIT type text |
 | `src/state.rs` | redb store and transactions (section 7) |
@@ -3693,6 +3694,15 @@ interface. Its closed code covers every current `CallCode` and each `Limit`
 name, so a host-owned import can return the same refusal the host sends to
 its task's caller (6.7):
 
+**S460 provider reader streams.** `reader-stream` is the additive WIT surface
+in that file. Its authority and bounds are specified in `spec/design/S460.md`.
+The host keys channels by executing mod identity and provider key, and
+generates a new reader number for each attachment. `attach` requires a live
+authenticated connection of that mod's own page. A replacement ends the old
+reader. `write` waits only for room in one item of at most 64 KiB; its
+`timeout-ms` bounds that wait. `reader-ended` awaits an event and does not poll.
+Closing the page connection or disabling the mod ends its channels.
+
 ```wit
 interface refusal {
   enum code {
@@ -4072,7 +4082,6 @@ outcomes (consent refused, no binary, version too old, a mismatch) arrive as
 `ended` (19.6). (agentic-harness TECHNICAL 4.)
 
 > 0.2.0: built in A4; until then the code returns a stream id as above. `start` returns `starting {progress, session}` (19.1): the checks that need nothing outside are its immediate `result`; consent refused, no binary, version too old and a mismatch are the `result` in the `session` future; `session.events` returns, in its `result`, the events as `stream<list<u8>>` and a `future` of how they ended. `interrupt` aborts the turn, which is how dropping the caller's call cancels a `claude` turn (6.6 step 7). The limit of 4 `claude` processes per origin client and 8 in all stays, as does the launch grammar.
-
 **The launch document.** JSON with `"version": 1`, parsed into a Rust type
 that refuses unknown fields. A value outside its grammar is `bad-launch
 {field, reason}` at the call. Each value goes out as one `--flag=value`
@@ -5249,6 +5258,14 @@ a `tools/call`) waits, just before the host reads its authority (19.5, Authority
 before it takes the tool mod's call lock, until the hold is released; `AgentHold::waiting()` counts
 the runs that wait and `finished()` the runs that ended, denied or not. It gives the tests of the
 review r1 of S103 a gate in place of a sleep.
+
+- **S460 Harness reader fakes.** An offline Harness call that configures
+  `watane:host/reader-stream` may attach to a synthetic page connection.
+  `write` and `reader-ended` use their configured exact WIT result JSON,
+  for example `{"write":{"err":"timed-out"},"reader-ended":{"ok":"reader-gone"}}`.
+  Invalid result JSON fails the contract call. This synthetic connection
+  exists only when the Harness provides fakes; the production page path
+  checks the host's live connection table.
 
 - **Profile answer fakes.** `Host::set_fake_agent_access(kind, answer)` accepts
   `profile-manager`, `profile-access` and `profile-change` in a preview.

@@ -25,6 +25,11 @@ interface api {
   self-identity: async func() -> string;
   arm-self: async func() -> u32;
   timer-identity: async func() -> string;
+  reader-open: async func() -> bool;
+  reader-attach: async func() -> stream<list<u8>>;
+  reader-write: async func() -> string;
+  reader-ended: async func() -> string;
+  reader-attach-without-page: async func() -> bool;
 }
 
 world async-page {
@@ -32,6 +37,7 @@ world async-page {
   import watane:host/state@0.2.0;
   import watane:host/caller@0.2.0;
   import watane:host/timers@0.2.0;
+  import watane:host/reader-stream@0.2.0;
   export api;
   export watane:host/timer-sink@0.2.0;
 }
