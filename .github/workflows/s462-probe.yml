@@ -1,0 +1,68 @@
+name: S462 flake probe
+
+on:
+  push:
+    branches: [slice/S462]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - run: dev/scripts/vendor.sh
+      - run: cargo build --workspace --locked --features watane-app/driver,watane-dev/fake-host
+      - name: Repeat macOS flakes under load
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WATANE_BIN="$PWD/target/debug/watane"
+          export WATANE_HOME="$RUNNER_TEMP/watane-home-s462"
+          mkdir -p "$WATANE_HOME"
+          yes >/dev/null & hog1=$!
+          yes >/dev/null & hog2=$!
+          trap 'kill "$hog1" "$hog2" 2>/dev/null || true' EXIT
+          for run in $(seq 1 20); do
+            echo "S462 macOS run $run/20"
+            cargo test -p watane-app --locked --features watane-app/driver,watane-dev/fake-host --test it manage::adv_s113_unchanged_managed_install_does_not_refollow_without_install_consent -- --exact
+            cargo test -p watane-app --locked --features watane-app/driver,watane-dev/fake-host --test it gui_shell::ac2_real_catalog_opens_one_window_and_no_page_is_not_found_app_f_5_app_f_6_app_f_7 -- --exact
+            cargo test -p watane-dist --locked --lib controller_read::tests:: -- --test-threads=32
+          done
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+      - shell: bash
+        run: dev/scripts/vendor.sh
+      - shell: bash
+        run: cargo build --workspace --locked --features watane-dev/fake-host,watane-dist/test-loopback
+      - name: Repeat Windows app library under load
+        shell: bash
+        run: |
+          set -euo pipefail
+          export WATANE_BIN="$PWD/target/debug/watane.exe"
+          export WATANE_TEST_BASH="$(cygpath -m "$(command -v bash)")"
+          export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="pwsh -NoProfile -File $(cygpath -m "$PWD/.github/scripts/windows-test.ps1")"
+          export WATANE_HOME="$RUNNER_TEMP/watane-home-s462"
+          mkdir -p "$WATANE_HOME"
+          yes >/dev/null & hog1=$!
+          yes >/dev/null & hog2=$!
+          trap 'kill "$hog1" "$hog2" 2>/dev/null || true' EXIT
+          for run in $(seq 1 20); do
+            echo "S462 Windows run $run/20"
+            cargo test -p watane-app --locked --features watane-dev/fake-host,watane-dist/test-loopback --lib -- --nocapture
+          done
