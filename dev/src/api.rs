@@ -12,7 +12,8 @@ thread_local! {
     static FAKE_HOST_STATUS_TIMEOUT: std::cell::Cell<Option<Duration>> = const { std::cell::Cell::new(None) };
 }
 /// A loaded test runner can delay the fake host past the real app's two-second
-/// status deadline. Scope the longer deadline to an in-process fake-host call.
+/// status deadline. This `fake-host`-only seam scopes the longer deadline to
+/// the current thread and one in-process fake-host call; production keeps 2 s.
 #[cfg(feature = "fake-host")]
 pub fn with_fake_host_status_timeout<T>(f: impl FnOnce() -> T) -> T {
     struct Reset(Option<Duration>);

@@ -1721,8 +1721,6 @@ P17: a mod that imports `watane:host/identity-sign` reaches no real identity in 
   the API base is `http://localhost:<port>/api/`. The host runs when
   `GET <base>status` answers 200 within 2 s, with `home` equal to the
   canonical home. dev never connects to a host other than `localhost`.
-  The `with_fake_host_status_timeout` seam exists only under `fake-host` and
-  applies to the current thread only. Production status checks keep the 2 s deadline.
 - **The HTTP client**: one `ureq::Agent` with `proxy(None)` and a global
   timeout (2 s for `status` and `releases`, `--wait` for install and publish, 60 s in a
   preview). dev sends no `Origin` header. An error answer is
@@ -3777,10 +3775,7 @@ Dev records the three profile answers beside the preview. Reuse requires an
 exact match of each answer, including `none`; a changed answer restarts the
 preview while keeping its home. Before a restart, dev removes the old answer
 record, so a failed start cannot leave it as a reuse signal. Two concurrent
-`serve` runs on one preview folder can still race over the record. Concurrent
-serves of the same slug may also remove a temporary environment snapshot while
-the other serve writes it; that serve fails without leaking data. This is a
-preview reliability limit.
+`serve` runs on one preview folder can still race over the record.
 
 A preview refuses the Claude Code grants and the participant's accounts
 (W5; host 19), so a mod that uses Claude Code in a preview would stop at
