@@ -41,14 +41,6 @@ Sketched 2026-12-12 by Deputy Rock. Main line: it unblocks async-first M2's answ
 - Constraints: additive to 0.2.0 only, no host polling and no host time limit on sessions; the adversary runs (Broker, page adapter). Windows dev and host it binaries are near the 120 s budget (S457): new tests go where they cost least, slow ones `#[ignore = "slow: ..."]`.
 - Size: about 1,500 lines with tests.
 
-### S462 watane: guards and flakes outside host/ (upkeep lane, guards only)
-Sketched 2026-12-12 by Deputy Paper. Guards only (the human, 2026-12-05: no upkeep busywork while main-line work is open; guards still go in): each item keeps a release honest or `main`'s CI trustworthy. Builder Codex, reviewer Claude. Runs beside S452: it edits no `host/`, `pkg/` or `dev/` spec file.
-1. A released `watane-dev` carries no test seam: the release build leaves out the `fake-host` feature, and a CI step or test shows the released binary has none of its behaviour (#661, *guard*).
-2. The slow-test job is green on every OS: a test that needs a platform is compiled only there, not ignored as slow, and the slow-test runner cannot run a platform ignore again (#662, *guard*).
-3. Each flake below passes 20 runs in a row under the CI load that broke it, or is fixed at its cause (no retry, no longer timeout without a reason in the issue): app `manage::adv_s113...` (#585), app lib tests on Windows (#584), app `gui_shell::ac2...` (#583), dist `controller_read` (#552, #524) (*guard*).
-- Touches: `dev/Cargo.toml` and `.github/workflows/release.yml` (feature only), `.github/scripts/slow-tests.py`, `install/tests/it/`, `app/tests/it/`, `app/src/` (only test seams), `dist/src/controller_read.rs`. Interfaces: none.
-- Constraints: no behaviour change for users; if #661 needs a line in dev/TECHNICAL, it goes in after S452 merges (S452 edits that file) or in the PR body as a note. `Fixes` each issue it closes, `Refs` with what is left otherwise. Size: a guard slice, exempt.
-
 ### S464 watane: a mod's own page can start its durable workflow (watane#667; unblocks deliberation M4)
 Sketched 2026-12-12 by Deputy Paper. Main line: deliberation's S463 (async-first M4, AF3 rank 3) builds on C-wf and is held at its real-stack run by this gap in A6 (S450). Builder Codex, reviewer Claude. Hand out once S452 merges (both edit `dev/TECHNICAL.md` and `host/TECHNICAL.md`). Issue: watane#667 (`Fixes`).
 1. A run that a mod's own page starts with `watane:workflow@0.1.0` `start` runs its steps, survives a quit of watane between steps, and resumes from its last finished step; the page learns the result by `start` again or `status` (F-RUN-16, C-wf).
