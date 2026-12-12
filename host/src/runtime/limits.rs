@@ -56,7 +56,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::Waker;
 use wasmtime::ResourceLimiter;
-use wasmtime::component::Val;
+use wasmtime::component::{Type, Val};
 
 #[derive(Default, Debug)]
 pub(crate) struct InboundMeter {
@@ -216,14 +216,18 @@ impl InboundMeter {
         caller: String,
         callee: String,
         args: &[Val],
+        types: &[Type],
         limits: &Limits,
     ) -> Result<InboundGuard, CallError> {
+        if args.len() != types.len() {
+            return Err(CallError::internal("inbound argument type count mismatch"));
+        }
         let mut charge = InboundUse {
             tasks: 1,
             ..InboundUse::default()
         };
-        for value in args {
-            let (bytes, handles) = val_charge(value);
+        for (value, ty) in args.iter().zip(types) {
+            let (bytes, handles) = val_charge(value, ty);
             charge.bytes = charge.bytes.saturating_add(bytes);
             charge.handles = charge.handles.saturating_add(handles);
         }
@@ -252,9 +256,10 @@ impl InboundMeter {
         caller: String,
         callee: String,
         value: &Val,
+        ty: &Type,
         limits: &Limits,
     ) -> Result<InboundGuard, CallError> {
-        let (bytes, handles) = val_charge(value);
+        let (bytes, handles) = val_charge(value, ty);
         self.reserve_payload(caller, callee, bytes, handles, limits)
     }
     fn try_payload(
@@ -334,7 +339,132 @@ impl InboundMeter {
         })
     }
 }
-fn val_charge(value: &Val) -> (usize, usize) {
+fn val_charge(value: &Val, ty: &Type) -> (usize, usize) {
+    let (bytes, handles) = value_charge(value);
+    (bytes.max(canonical_charge(value, ty)), handles)
+}
+
+fn aligned(size: usize, alignment: usize) -> usize {
+    size.saturating_add(alignment - 1) / alignment * alignment
+}
+
+// Canonical ABI memory32 layout. Use a four-byte discriminant even when a
+// smaller one would fit: this is a conservative floor for every case.
+fn type_layout(ty: &Type) -> (usize, usize) {
+    match ty {
+        Type::Bool | Type::S8 | Type::U8 => (1, 1),
+        Type::S16 | Type::U16 => (2, 2),
+        Type::S32 | Type::U32 | Type::Float32 | Type::Char => (4, 4),
+        Type::S64 | Type::U64 | Type::Float64 => (8, 8),
+        Type::String | Type::List(_) | Type::Map(_) => (8, 4),
+        Type::Own(_) | Type::Borrow(_) | Type::Future(_) | Type::Stream(_) | Type::ErrorContext => {
+            (4, 4)
+        }
+        Type::Enum(_) => (4, 4),
+        Type::Flags(flags) => (flags.names().len().div_ceil(32).max(1) * 4, 4),
+        Type::Option(option) => case_layout(std::iter::once(option.ty())),
+        Type::Result(result) => case_layout([result.ok(), result.err()].into_iter().flatten()),
+        Type::Variant(variant) => case_layout(variant.cases().filter_map(|case| case.ty)),
+        Type::Tuple(tuple) => fields_layout(tuple.types()),
+        Type::Record(record) => fields_layout(record.fields().map(|field| field.ty)),
+        Type::FixedLengthList(list) => {
+            let (size, alignment) = type_layout(&list.ty());
+            (
+                aligned(size, alignment).saturating_mul(list.len() as usize),
+                alignment,
+            )
+        }
+    }
+}
+
+fn fields_layout(types: impl Iterator<Item = Type>) -> (usize, usize) {
+    let (mut size, mut alignment) = (0usize, 1usize);
+    for ty in types {
+        let (field_size, field_alignment) = type_layout(&ty);
+        size = aligned(size, field_alignment).saturating_add(field_size);
+        alignment = alignment.max(field_alignment);
+    }
+    (aligned(size, alignment), alignment)
+}
+
+fn case_layout(types: impl Iterator<Item = Type>) -> (usize, usize) {
+    let (mut payload_size, mut alignment) = (0usize, 4usize);
+    for ty in types {
+        let (size, align) = type_layout(&ty);
+        payload_size = payload_size.max(size);
+        alignment = alignment.max(align);
+    }
+    (
+        aligned(
+            aligned(4, alignment).saturating_add(payload_size),
+            alignment,
+        ),
+        alignment,
+    )
+}
+
+fn dynamic_excess(value: &Val, ty: &Type) -> usize {
+    canonical_charge(value, ty).saturating_sub(type_layout(ty).0)
+}
+
+fn canonical_charge(value: &Val, ty: &Type) -> usize {
+    let base = type_layout(ty).0;
+    match (value, ty) {
+        (Val::String(s), Type::String) => base.saturating_add(s.len()),
+        (Val::List(xs), Type::List(list)) => {
+            let element = list.ty();
+            let (size, alignment) = type_layout(&element);
+            xs.iter().fold(base, |bytes, value| {
+                bytes
+                    .saturating_add(canonical_charge(value, &element).max(aligned(size, alignment)))
+            })
+        }
+        (Val::Map(xs), Type::Map(map)) => {
+            let (key, value_ty) = (map.key(), map.value());
+            let (entry_size, _) = fields_layout([key.clone(), value_ty.clone()].into_iter());
+            xs.iter().fold(base, |bytes, (k, v)| {
+                bytes
+                    .saturating_add(entry_size)
+                    .saturating_add(dynamic_excess(k, &key))
+                    .saturating_add(dynamic_excess(v, &value_ty))
+            })
+        }
+        (Val::Tuple(xs), Type::Tuple(tuple)) => {
+            tuple.types().zip(xs).fold(base, |bytes, (ty, value)| {
+                bytes.saturating_add(dynamic_excess(value, &ty))
+            })
+        }
+        (Val::Record(xs), Type::Record(record)) => record.fields().fold(base, |bytes, field| {
+            bytes.saturating_add(
+                xs.iter()
+                    .find(|(name, _)| name == field.name)
+                    .map_or(0, |(_, value)| dynamic_excess(value, &field.ty)),
+            )
+        }),
+        (Val::FixedLengthList(xs), Type::FixedLengthList(list)) => {
+            xs.iter().fold(base, |bytes, value| {
+                bytes.saturating_add(dynamic_excess(value, &list.ty()))
+            })
+        }
+        (Val::Option(Some(value)), Type::Option(option)) => {
+            base.saturating_add(dynamic_excess(value, &option.ty()))
+        }
+        (Val::Result(Ok(Some(value))), Type::Result(result)) => result
+            .ok()
+            .map_or(base, |ty| base.saturating_add(dynamic_excess(value, &ty))),
+        (Val::Result(Err(Some(value))), Type::Result(result)) => result
+            .err()
+            .map_or(base, |ty| base.saturating_add(dynamic_excess(value, &ty))),
+        (Val::Variant(name, Some(value)), Type::Variant(variant)) => variant
+            .cases()
+            .find(|case| case.name == name)
+            .and_then(|case| case.ty)
+            .map_or(base, |ty| base.saturating_add(dynamic_excess(value, &ty))),
+        _ => base,
+    }
+}
+
+fn value_charge(value: &Val) -> (usize, usize) {
     match value {
         Val::Future(_) | Val::Stream(_) | Val::Resource(_) | Val::ErrorContext(_) => (4, 1),
         // The canonical string is a pointer/length pair. Reserve an extra
@@ -347,7 +477,7 @@ fn val_charge(value: &Val) -> (usize, usize) {
                 return (xs.len().saturating_add(8), 0);
             }
             xs.iter()
-                .map(val_charge)
+                .map(value_charge)
                 .fold((8usize, 0usize), |(b, h), (next_b, next_h)| {
                     // A list element needs at least one canonical flat slot.
                     (b.saturating_add(next_b.max(8)), h.saturating_add(next_h))
@@ -355,32 +485,32 @@ fn val_charge(value: &Val) -> (usize, usize) {
         }
         Val::Tuple(xs) | Val::FixedLengthList(xs) => xs
             .iter()
-            .map(val_charge)
+            .map(value_charge)
             .fold((0, 0), |(b, h), (next_b, next_h)| {
                 (b.saturating_add(next_b), h.saturating_add(next_h))
             }),
         Val::Map(xs) => xs
             .iter()
             .flat_map(|(key, value)| [key, value])
-            .map(val_charge)
+            .map(value_charge)
             .fold((8usize, 0usize), |(b, h), (next_b, next_h)| {
                 (b.saturating_add(next_b), h.saturating_add(next_h))
             }),
         Val::Record(xs) => xs
             .iter()
             .map(|(key, value)| {
-                let (bytes, handles) = val_charge(value);
+                let (bytes, handles) = value_charge(value);
                 (bytes.saturating_add(key.len()), handles)
             })
             .fold((0, 0), |(b, h), (next_b, next_h)| {
                 (b.saturating_add(next_b), h.saturating_add(next_h))
             }),
         Val::Variant(_, inner) => {
-            let (bytes, handles) = inner.as_ref().map_or((0, 0), |value| val_charge(value));
+            let (bytes, handles) = inner.as_ref().map_or((0, 0), |value| value_charge(value));
             (bytes.saturating_add(4), handles)
         }
         Val::Option(inner) => {
-            let (bytes, handles) = inner.as_ref().map_or((0, 0), |value| val_charge(value));
+            let (bytes, handles) = inner.as_ref().map_or((0, 0), |value| value_charge(value));
             (bytes.saturating_add(4), handles)
         }
         Val::Result(inner) => inner
@@ -389,7 +519,7 @@ fn val_charge(value: &Val) -> (usize, usize) {
             .and_then(Option::as_ref)
             .or_else(|| inner.as_ref().err().and_then(Option::as_ref))
             .map_or((4, 0), |value| {
-                let (bytes, handles) = val_charge(value);
+                let (bytes, handles) = value_charge(value);
                 (bytes.saturating_add(4), handles)
             }),
         Val::Flags(names) => (names.iter().map(String::len).sum::<usize>().max(4), 0),
@@ -474,9 +604,9 @@ mod s443_tests {
     #[test]
     fn s443_inbound_zero_size_list_elements_still_cost_a_val() {
         let empty = Val::List((0..4).map(|_| Val::Option(None)).collect());
-        assert_eq!(val_charge(&empty), (40, 0));
-        assert_eq!(val_charge(&Val::String(String::new())), (16, 0));
-        assert_eq!(val_charge(&Val::List(Vec::new())), (8, 0));
+        assert_eq!(value_charge(&empty), (40, 0));
+        assert_eq!(value_charge(&Val::String(String::new())), (16, 0));
+        assert_eq!(value_charge(&Val::List(Vec::new())), (8, 0));
     }
 
     // HOST-F-6/HOST-F-7: a feasible pipe item waits for released bytes;
