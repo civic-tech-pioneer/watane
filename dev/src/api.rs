@@ -540,6 +540,19 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
+    #[cfg(feature = "fake-host")]
+    #[test]
+    fn regress_s459_fake_host_status_timeout_is_scoped_and_reset() {
+        assert_eq!(status_timeout(), Duration::from_secs(2));
+        with_fake_host_status_timeout(|| {
+            assert_eq!(status_timeout(), Duration::from_secs(10));
+            std::thread::spawn(|| assert_eq!(status_timeout(), Duration::from_secs(2)))
+                .join()
+                .unwrap();
+        });
+        assert_eq!(status_timeout(), Duration::from_secs(2));
+    }
+
     fn client(port: u16) -> Client {
         Client {
             port,
