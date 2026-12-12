@@ -53,7 +53,10 @@ jobs:
           rustc --version
           cargo --version
       - name: Build programs
-        run: MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-dev -p watane-node -p watane-dist
+        run: |
+          MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-host -p watane-node -p watane-dist
+          MACOSX_DEPLOYMENT_TARGET=14.0 cargo build --release --locked -p watane-dev --no-default-features --features fake-claude
+          python3 .github/scripts/release-dev-features.py
       - name: Install pinned Tauri CLI
         run: cargo install tauri-cli --version '=2.12.4' --locked
       - name: Bundle app
@@ -87,7 +90,10 @@ jobs:
         with:
           persist-credentials: false
       - name: Build programs
-        run: cargo build --release --locked -p watane-host -p watane-dev -p watane-node -p watane-dist
+        run: |
+          cargo build --release --locked -p watane-host -p watane-node -p watane-dist
+          cargo build --release --locked -p watane-dev --no-default-features --features fake-claude
+          python3 .github/scripts/release-dev-features.py
       - name: Package Linux archive
         shell: bash
         run: |
