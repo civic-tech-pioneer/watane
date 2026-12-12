@@ -30,15 +30,6 @@ Story AF5: Alice updates to the watane release that drops `watane:host@0.1.0`, a
 Builds on: A3, A5. Consumer: deliberation M4 (waits on this part).
 Contract C-wf, verbatim: "`watane:workflow@0.1.0`, S434 section 4.3: start or rejoin a run by workflow name, id and input bytes and await its result; status; cancel; runs scoped by owner and origin". Contract tests: "A6's done-when list (S434 section 6)".
 
-### S457 watane: CI near 20 minutes: the macOS app suite and the slow host and dev tests (test-cost lane)
-Sketched 2026-12-11 by Deputy Paper, on the human's "Yes" (relayed by the sync session, 2026-12-11). Test-cost slice (README "Time and value": app, host and dev rows are over the 2-min budget). Builder Codex, reviewer Claude. Hand out when S450 (dev/tests/it/build_on.rs) has merged (S456 merged a82bcae8). Issues: #583, #584, #585 (macOS/Windows flakes in the same suites; S456 found no cause on Linux): `Fixes` each it fixes at its cause, `Refs` with the diagnosis otherwise.
-1. The macOS `app` it binary drops from 595 s to under 120 s on CI (Windows runs the same 237 tests in 12 s): the PR names the cause (serial locks, fixed waits, real processes or windows only macOS starts) and fixes it, or moves the slow tests to the ignored set that the slow/nightly job runs. No acceptance criterion loses its test: every moved test keeps a fast test of its ids, or the PR lists it with the job that still runs it.
-2. `host` it and lib, and `dev` it on Windows (338 s, the `build_on` tests), each drop under 120 s on every OS the same way; `adv_s100_p15_a_deep_tree_under_runs_is_left` no longer runs over 60 s.
-3. The suite table cannot go stale silently: CI on `main` writes each test binary's time per OS to the job summary, and a step fails or opens a `test-cost` upkeep issue when a binary passes 120 s; `factory/PLAN.md` "Suite time" says where to read it.
-4. The macOS test job on a code PR takes about 20 minutes or less (measured on the PR's own CI and one main run after merge).
-- Touches: `app/tests/it/`, `app/src/` (only test seams), `host/tests/it/`, `host/src/` (only a slow test's seam), `dev/tests/it/`, `.github/workflows/` (the summary step and the slow/nightly job), `factory/` scripts. Interfaces: none.
-- Constraints: no behaviour change; an ignored test carries `#[ignore = "slow: <why>"]` and runs in a job that exists.
-
 ### S452 watane: an outlet an async mod can use (events and collects for the A3 model)
 Sketched 2026-12-11 by Deputy Scissors. Main line (it unblocks async-first M2's offers, AGT-F-2, and any async mod that collects or emits through its own outlet). Builder Codex, reviewer Claude. Hand out once S450 merges (both touch `pkg/` and `host/`).
 0. Deputy note 2026-12-11 (Rock): agentic-harness S424 also deferred owner-present ask routing on detach and lagging close on watane#626 (reader-drop notice, bounded stream write); the foreman weighs taking #626 in this slice beside #623, as one async-ABI change.
@@ -69,21 +60,9 @@ default `cargo test` (budget 2 min) and `--include-ignored` (budget 10 min). Fro
 after each merge; under load, say so. A row over budget, or up more than 20% in one slice, makes
 that subsystem's next slice a test-cost slice.
 
-Refreshed 2026-12-11 by Deputy Paper from main CI run 48806707013 (`dda73972`), each test binary's `finished in` per OS (macOS / Windows / Linux); the old rows (main `393ae6c`) were stale, so the rule below never fired. Over budget: app (macOS), host, dev (Windows): S457.
+Since S457 (3c2a08b9), CI on `main` writes each test binary's time per OS to the job summary of the `test` jobs (`.github/scripts/test-cost.py`), and opens a `test-cost` issue for a binary over 120 s: read the latest main run's summaries there, not a table here. The slow set (`#[ignore = "slow: ..."]`, 399 tests) runs in `test-slow.yml` (first run 48911041479, dispatched at merge).
 
-| Subsystem | it binary, CI s (mac / win / linux) | Over 60 s on CI | Measured |
-|---|---|---|---|
-| app | **595** / 12 / 3 (237 run, 32 ignored) | `manage::adv_s113_...` (macOS, per #585) | main `dda73972`, CI |
-| host | **178** / **163** / 117; lib 77 on macOS | `agent::claude::run::adv_s100_p15_a_deep_tree_under_runs_is_left` (macOS) | main `dda73972`, CI |
-| dev | 105 / **338** / 58 (341 run, 69 ignored) | four `build_on::ac4..ac6_*` (Windows) | main `dda73972`, CI |
-| net | 68 / 41 / 28 | | main `dda73972`, CI |
-| install | 63 / ? / 14 | | main `dda73972`, CI |
-| dist | 33 / 91 / 23 | | main `dda73972`, CI |
-| node | 26 / 23 / 21 | | main `dda73972`, CI |
-| log | 10 / 26 / 4 | | main `dda73972`, CI |
-| pkg | under 5 | | main `dda73972`, CI |
-
-macOS test job 1614 s at `dda73972` (1530 to 2494 s over the last six main runs); its Test step is the critical path.
+At S457's head (PR run 48904345960, s, mac / win / linux): host it 94 / **109** / 94, host lib 30 / 30 / 22, dev it 23 / **115** / 13, app it 98 on macOS. Windows dev and host rows are near full: the next dev or host slice treats them as full. macOS test job 15m43s (was 26m54s).
 
 ## Waiting on the human
 - watane#598 (since 2026-12-09): the release-proof controller repo is set up; the live proof waits on the human's "seed set" (the identity seed secret). Then the deputy walks the README "Live proof after setup" and dispatches `dispatch-proof.yml`. #519 is closed.
