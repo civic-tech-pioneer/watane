@@ -191,13 +191,15 @@ impl Fixture {
         };
         let mut out = Vec::new();
         let cache = self.home.join("cache");
-        let code = watane_dev::share::with_runner(Box::new(runner), || {
-            watane_dev::cli::main_with(
-                args,
-                &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))],
-                None,
-                &mut out,
-            )
+        let code = watane_dev::api::with_fake_host_status_timeout(|| {
+            watane_dev::share::with_runner(Box::new(runner), || {
+                watane_dev::cli::main_with(
+                    args,
+                    &[("WATANE_DEV_CACHE", Some(cache.as_os_str()))],
+                    None,
+                    &mut out,
+                )
+            })
         });
         let value = serde_json::from_slice(&out)
             .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&out)));
@@ -889,7 +891,10 @@ fn clone_command() -> String {
 }
 
 #[test]
-#[ignore = "slow: S457 clones a source tag and verifies the derived mod through fake git"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 clones a source tag and verifies the derived mod through fake git"
+)]
 fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
     // DEV-F-47 (part): checks that a clone at the release tag whose source equals the package
     // is used and keeps only the package's files; not a fallback to the package.
@@ -914,7 +919,10 @@ fn ac6_new_from_clones_the_tag_and_keeps_only_package_files_dev_f_47() {
 }
 
 #[test]
-#[ignore = "slow: S457 clones and rejects a tampered upstream tag"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 clones and rejects a tampered upstream tag"
+)]
 fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
     // DEV-F-47 (part): checks that a clone whose source differs from the package is dropped
     // for the package, with a new.fork_differs warning that names the cause; not a used clone
@@ -946,7 +954,10 @@ fn ac7_tampered_tag_falls_back_to_the_package_dev_f_47() {
 }
 
 #[test]
-#[ignore = "slow: S457 clones and recovers from an unreachable upstream repository"]
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 clones and recovers from an unreachable upstream repository"
+)]
 fn ac7_unreachable_repository_falls_back_to_the_package_dev_f_47() {
     // DEV-F-47 (part): checks that an unreachable repository or a missing git gives the mod
     // from the package with a new.fork_unavailable warning that names the cause; not a used
