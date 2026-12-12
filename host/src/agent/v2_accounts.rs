@@ -151,7 +151,7 @@ pub(crate) fn start(
         Err(error) => return Err(error.into()),
     };
     let host = Arc::clone(&inv.chain.host);
-    let grants = host.http_grants(&inv.local);
+    let grants = host.named_http_grants(&inv.local);
     if let Some(name) = request
         .headers()
         .keys()

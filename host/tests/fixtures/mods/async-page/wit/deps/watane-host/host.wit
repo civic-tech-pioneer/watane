@@ -77,7 +77,7 @@ interface manage {
   use refusal.{code};
   /// A grant as pkg names it. `provider` is "<publisher key>/<slug>" or "local/<slug>".
   record provided { %interface: string, provider: string }
-  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string) }
+  variant grant { storage, http(string), call(provided), subscribe(provided), manage, claude-code, claude-code-shell, followed-keys, identity-sign, picked-folder, followed-read, env(string), http-any }
   record grant-state { grant: grant, granted: bool }
   enum link-kind { call, subscribe }
   /// `provider` is the local name of the linked mod; none while unbound.

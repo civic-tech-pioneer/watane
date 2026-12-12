@@ -507,6 +507,211 @@ fn ac1_v2_wasi_http_client_reaches_only_its_granted_https_host() {
     assert_eq!(server.requests().len(), 1);
 }
 
+fn copy_fixture_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_fixture_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+fn any_host_fixture() -> TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    copy_fixture_tree(&fixture("accounts-v2"), dir.path());
+    let file = dir.path().join("mod.toml");
+    let mut toml = std::fs::read_to_string(&file).unwrap();
+    toml.push_str("any_host = true\n");
+    std::fs::write(file, toml).unwrap();
+    dir
+}
+
+#[test]
+#[ignore = "slow: S481 TLS server and full broad-grant lifecycle"]
+fn s481_any_host_needs_install_approval_and_withdrawal_cuts_off_next_send() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let mod_dir = any_host_fixture();
+    *rig.app.install_withhold.lock().unwrap() = vec![(local("accounts-v2"), Grant::HttpAny)];
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(
+            mod_dir.path().to_path_buf(),
+        )])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    *rig.app.install_withhold.lock().unwrap() = vec![];
+    let broad = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let named = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    rig.allow_broad_test_server("second.test");
+    let direct = |url: &str| {
+        rig.call(
+            Caller::Page,
+            "accounts-v2",
+            "api.direct",
+            json!({"url": url, "method": "GET", "body": ""}),
+        )
+    };
+    assert!(
+        direct("https://second.test/x")
+            .as_str()
+            .unwrap()
+            .contains("HttpRequestDenied")
+    );
+    assert_eq!(broad.requests().len(), 0);
+    rig.host()
+        .grant(&local("accounts-v2"), &Grant::HttpAny)
+        .unwrap();
+    assert_eq!(
+        direct("https://second.test/x"),
+        json!(r#"{"status":200,"body":"ok"}"#)
+    );
+    assert_eq!(
+        direct("https://api.openai.com/x"),
+        json!(r#"{"status":200,"body":"ok"}"#)
+    );
+    assert_eq!(broad.requests().len(), 1);
+    assert_eq!(named.requests().len(), 1);
+    rig.host()
+        .revoke(&local("accounts-v2"), &Grant::HttpAny)
+        .unwrap();
+    assert!(
+        direct("https://second.test/x")
+            .as_str()
+            .unwrap()
+            .contains("HttpRequestDenied")
+    );
+    assert_eq!(
+        direct("https://api.openai.com/x"),
+        json!(r#"{"status":200,"body":"ok"}"#)
+    );
+    assert_eq!(broad.requests().len(), 1);
+}
+
+#[test]
+fn s481_any_host_refuses_a_local_dns_answer_without_a_connection() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let mod_dir = any_host_fixture();
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(
+            mod_dir.path().to_path_buf(),
+        )])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let server = rig.serve("second.test", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    let result = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.direct",
+        json!({"url":"https://second.test/x","method":"GET","body":""}),
+    );
+    assert!(
+        result.as_str().unwrap().contains("HttpRequestDenied"),
+        "{result}"
+    );
+    assert_eq!(server.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn s481_any_host_refuses_redirect_without_a_second_connection() {
+    let mut rig = Rig::new(Some(ConsentAnswer::Granted));
+    let mod_dir = any_host_fixture();
+    let plan = rig
+        .host()
+        .plan(vec![watane_host::Source::Folder(
+            mod_dir.path().to_path_buf(),
+        )])
+        .unwrap();
+    rig.rt
+        .block_on(rig.host().install(plan, watane_host::Requester::App))
+        .unwrap();
+    let source = rig.serve("second.test", |mut conn| async move {
+        conn.head(
+            "307 Temporary Redirect",
+            &[
+                ("location", "https://api.openai.com/x"),
+                ("content-length", "0"),
+            ],
+        )
+        .await;
+        conn.finish().await;
+    });
+    let target = rig.serve("api.openai.com", |mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    rig.allow_broad_test_server("second.test");
+    let result = rig.call(
+        Caller::Page,
+        "accounts-v2",
+        "api.direct",
+        json!({"url":"https://second.test/x","method":"GET","body":""}),
+    );
+    assert!(
+        result.as_str().unwrap().contains("HttpRequestDenied"),
+        "{result}"
+    );
+    assert_eq!(source.requests().len(), 1);
+    assert_eq!(target.connections.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn s481_preview_with_both_grants_cannot_reach_a_test_home() {
+    let mod_dir = any_host_fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::open(dir.path(), Mode::Preview, Limits::default()).unwrap();
+    host.install_folders(&[mod_dir.path().to_path_buf()], 0)
+        .unwrap();
+    let server = Server::start(|mut conn| async move {
+        conn.head("200 OK", &[("content-length", "2")]).await;
+        conn.write(b"ok").await;
+        conn.finish().await;
+    });
+    host.set_test_net(TestNet {
+        routes: vec![
+            ("api.openai.com".into(), server.addr),
+            ("second.test".into(), server.addr),
+            ("*broad-test-socket".into(), server.addr),
+        ],
+        root_pem: pki().root_pem.clone(),
+    });
+    for url in ["https://second.test/x", "https://api.openai.com/x"] {
+        let result = call_as(
+            &host,
+            Caller::Page,
+            "accounts-v2",
+            "api.direct",
+            json!({"url":url,"method":"GET","body":""}),
+        )
+        .unwrap();
+        assert!(
+            result.as_str().unwrap().contains("HttpRequestDenied"),
+            "{result}"
+        );
+    }
+    assert_eq!(server.stats.connections.load(Ordering::SeqCst), 0);
+}
+
 // HOST-F-69 (part): a routed hostname still needs its own Http grant. The test route makes
 // transport success possible, so removing the grant check changes this refusal to a connection.
 #[test]
@@ -649,6 +854,7 @@ struct App {
     auto: Mutex<Option<ConsentAnswer>>,
     asked: Mutex<Vec<ConsentRequest>>,
     held: Mutex<Vec<Option<Held>>>,
+    install_withhold: Mutex<Vec<(watane_host::LocalName, Grant)>>,
 }
 struct Asking(Arc<App>);
 impl Confirm for Asking {
@@ -657,12 +863,8 @@ impl Confirm for Asking {
         request: watane_host::InstallRequest,
     ) -> Pin<Box<dyn Future<Output = watane_host::Answer> + Send>> {
         let digest = request.digest;
-        Box::pin(async move {
-            watane_host::Answer::Approve {
-                digest,
-                withhold: vec![],
-            }
-        })
+        let withhold = self.0.install_withhold.lock().unwrap().clone();
+        Box::pin(async move { watane_host::Answer::Approve { digest, withhold } })
     }
     fn accounts(&self) -> Option<Arc<dyn AccountSource>> {
         let tokens = self.0.tokens.lock().unwrap().clone()?;
@@ -712,6 +914,7 @@ impl Rig {
             auto: Mutex::new(auto),
             asked: Mutex::default(),
             held: Mutex::default(),
+            install_withhold: Mutex::default(),
         });
         let dir = tempfile::tempdir().unwrap();
         let confirm: Arc<dyn Confirm> = Arc::new(Asking(Arc::clone(&app)));
@@ -762,6 +965,20 @@ impl Rig {
             root_pem: pki().root_pem.clone(),
         });
         stats
+    }
+    /// Allow one local TLS fixture socket only for the broad-grant test path.
+    fn allow_broad_test_server(&self, name: &str) {
+        let server = self.servers.iter().find(|(n, _)| n == name).unwrap();
+        let mut routes: Vec<_> = self
+            .servers
+            .iter()
+            .map(|(n, s)| (n.clone(), s.addr))
+            .collect();
+        routes.push(("*broad-test-socket".into(), server.1.addr));
+        self.host().set_test_net(TestNet {
+            routes,
+            root_pem: pki().root_pem.clone(),
+        });
     }
     fn call(&self, caller: Caller, target: &str, function: &str, args: Value) -> Value {
         call_as(self.host(), caller, target, function, args).unwrap()
