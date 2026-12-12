@@ -129,6 +129,20 @@ interface host-info {
   generation: func() -> result<u64, code>;
 }
 
+/// A provider's page reader and a bounded writer shared by its call instances.
+interface reader-stream {
+  use refusal.{code};
+  variant error { bad-key, unknown, not-page, too-large, timed-out,
+                  reader-gone, replaced, refused(code) }
+  enum end { reader-gone, replaced }
+  record attachment { reader: u64, body: stream<list<u8>> }
+  open: func(key: string) -> result<_, error>;
+  attach: func(key: string) -> result<attachment, error>;
+  write: async func(key: string, reader: u64, bytes: list<u8>, timeout-ms: u32) -> result<_, error>;
+  reader-ended: async func(key: string, reader: u64) -> result<end, error>;
+  close: func(key: string) -> result<_, error>;
+}
+
 interface timer-sink { fired: async func(id: string); }
 
 interface claude-types {

@@ -52,10 +52,8 @@ struct Inner {
 pub(crate) struct ReaderStreams(Arc<Inner>);
 
 impl std::fmt::Debug for ReaderStreams {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("ReaderStreams")
-            .finish_non_exhaustive()
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReaderStreams").finish_non_exhaustive()
     }
 }
 
@@ -258,8 +256,8 @@ impl ReaderStreams {
                 .get(&(owner.to_owned(), key.to_owned()))
                 .ok_or(Error::Unknown)?;
             Self::status(channel, generation)?;
-            permit.send(bytes);
-        }
+            permit.send(bytes)
+        };
         Ok(())
     }
 
