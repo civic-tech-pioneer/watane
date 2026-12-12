@@ -169,6 +169,18 @@ fn ac3_search_mark_dist_f_42() {
     assert_eq!(last_success(&carol, alice.dist.identity().unwrap()), before);
 }
 #[test]
+fn regress_s459_refresh_of_a_down_channel_is_not_a_ten_second_wait() {
+    let (mut alice, _ivy, carol) = setup();
+    alice.host.take();
+    let start = std::time::Instant::now();
+    let _ = carol.dist.refresh();
+    assert!(
+        start.elapsed() < std::time::Duration::from_secs(3),
+        "{:?}",
+        start.elapsed()
+    );
+}
+#[test]
 fn ac4_search_bad_query() {
     assert!(matches!(
         "x".parse::<InterfaceQuery>(),
