@@ -107,7 +107,8 @@ impl ReleasePreflight for LivePreflight {
     }
 }
 
-struct GithubProvenance {
+struct GithubProvenance<F> {
+    fetch: F,
     token: String,
     repo: String,
     run_id: u64,
@@ -180,8 +181,8 @@ fn artifact_run_matches(
     }
     Ok(())
 }
-fn signer_run_matches(
-    context: &GithubProvenance,
+fn signer_run_matches<F>(
+    context: &GithubProvenance<F>,
     run: &serde_json::Value,
 ) -> Result<(), SignError> {
     if run["id"].as_u64() != Some(context.run_id)
@@ -204,26 +205,23 @@ fn signer_run_matches(
     }
     Ok(())
 }
-impl ArtifactProvenance for GithubProvenance {
+impl<F> ArtifactProvenance for GithubProvenance<F>
+where
+    F: Fn(&str, &str) -> Result<serde_json::Value, String>,
+{
     fn verify(&self, reservation: &PendingRelease) -> Result<(), SignError> {
         let url = format!(
             "https://api.github.com/repos/{}/actions/artifacts/{}",
             self.repo, reservation.artifact_id
         );
-        let agent = github_agent();
-        let response = agent
-            .get(&url)
-            .header("Authorization", &format!("Bearer {}", self.token))
-            .header("Accept", "application/vnd.github+json")
-            .call()
+        let artifact = (self.fetch)(&url, &self.token)
             .map_err(|e| SignError::Provenance(format!("artifact API: {e}")))?;
-        let artifact = bounded_json(response).map_err(SignError::Provenance)?;
         artifact_metadata_matches(reservation, &artifact)?;
         let artifact_run_url = format!(
             "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
             self.repo, reservation.run_id, reservation.run_attempt
         );
-        let artifact_run = github_get_json(&artifact_run_url, &self.token)
+        let artifact_run = (self.fetch)(&artifact_run_url, &self.token)
             .map_err(|e| SignError::Provenance(format!("artifact run API: {e}")))?;
         artifact_run_matches(
             reservation,
@@ -237,20 +235,15 @@ impl ArtifactProvenance for GithubProvenance {
             &self.default_branch,
             artifact_run["head_sha"].as_str().unwrap_or(""),
             &self.token,
-            github_get_json,
+            &self.fetch,
         )
         .map_err(SignError::Provenance)?;
         let run_url = format!(
             "https://api.github.com/repos/{}/actions/runs/{}/attempts/{}",
             self.repo, self.run_id, self.run_attempt
         );
-        let response = agent
-            .get(&run_url)
-            .header("Authorization", &format!("Bearer {}", self.token))
-            .header("Accept", "application/vnd.github+json")
-            .call()
+        let run = (self.fetch)(&run_url, &self.token)
             .map_err(|e| SignError::Provenance(format!("run API: {e}")))?;
-        let run = bounded_json(response).map_err(SignError::Provenance)?;
         signer_run_matches(self, &run)?;
         Ok(())
     }
@@ -741,6 +734,7 @@ fn run() -> Result<(), String> {
                 .map_err(|_| "invalid own publisher key")?,
         },
         &GithubProvenance {
+            fetch: github_get_json,
             token: token.clone(),
             repo: repo.into(),
             run_id,
@@ -864,6 +858,7 @@ mod tests {
     #[test]
     fn signer_run_refuses_each_changed_protected_context() {
         let context = GithubProvenance {
+            fetch: github_get_json,
             token: String::new(),
             repo: "o/controller".into(),
             run_id: 101,
@@ -1029,6 +1024,61 @@ mod tests {
             panic!("invalid SHA must not reach network")
         })
         .unwrap_err();
+        for head in ["g".repeat(40), "a".repeat(39)] {
+            producing_head_on_protected_main("o/controller", "main", &head, "token", |_, _| {
+                panic!("invalid SHA must not reach network")
+            })
+            .unwrap_err();
+        }
+    }
+
+    #[test]
+    fn github_provenance_verify_refuses_a_diverged_producing_head() {
+        fn context(
+            reservation: &PendingRelease,
+            status: &'static str,
+        ) -> GithubProvenance<impl Fn(&str, &str) -> Result<serde_json::Value, String>> {
+            let artifact = serde_json::json!({"id":7,"expired":false,
+                "digest":reservation.artifact_digest,"name":artifact_name(reservation),
+                "workflow_run":{"id":100}});
+            let producing = serde_json::json!({"id":100,"run_attempt":1,
+                "head_sha":"a".repeat(40),"head_repository":{"full_name":"o/controller"},
+                "head_branch":"main","event":"workflow_dispatch","workflow_id":7});
+            let signing = serde_json::json!({"id":101,"run_attempt":2,
+                "head_sha":"c".repeat(40),"head_repository":{"full_name":"o/controller"},
+                "head_branch":"main","event":"workflow_dispatch","workflow_id":7,
+                "actor":{"id":42},"triggering_actor":{"id":42}});
+            GithubProvenance {
+                fetch: move |url: &str, _: &str| {
+                    if url.ends_with("/actions/artifacts/7") {
+                        Ok(artifact.clone())
+                    } else if url.ends_with("/actions/runs/100/attempts/1") {
+                        Ok(producing.clone())
+                    } else if url.ends_with("/branches/main") {
+                        Ok(serde_json::json!({"protected":true,"commit":{"sha":"b".repeat(40)}}))
+                    } else if url.contains("/compare/") {
+                        Ok(serde_json::json!({"status":status}))
+                    } else if url.ends_with("/actions/runs/101/attempts/2") {
+                        Ok(signing.clone())
+                    } else {
+                        Err(format!("unexpected URL: {url}"))
+                    }
+                },
+                token: "token".into(),
+                repo: "o/controller".into(),
+                run_id: 101,
+                run_attempt: 2,
+                workflow_sha: "c".repeat(40),
+                default_branch: "main".into(),
+                workflow_id: 7,
+                dispatch_actor_ids: vec![42],
+            }
+        }
+
+        let pending = reservation();
+        context(&pending, "ahead").verify(&pending).unwrap();
+        let error = context(&pending, "diverged").verify(&pending).unwrap_err();
+        assert!(format!("{error:?}").contains("Provenance"));
     }
 
     #[test]

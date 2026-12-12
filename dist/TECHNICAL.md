@@ -1085,6 +1085,10 @@ its own run against that id. The producing run's head commit must be on the
 protected default branch. The signer's workflow SHA must equal that branch's
 current protected tip; a tag whose name matches the branch cannot satisfy
 this check.
+Known limit: after a reservation resumes, its artifact may have been built by
+an older commit of protected main. The signer requires that producing commit
+to remain an ancestor of the protected tip, but does not require it to be the
+current tip.
 Reopen the package, compute its digest, parse its mod identity and derive
 the canonical `Release` body via 5.2. Match all of them to the reservation.
 Repeat the size, format, package, provider and version uniqueness checks
