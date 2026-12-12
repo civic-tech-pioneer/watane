@@ -4,6 +4,7 @@
 import importlib.util
 import json
 from pathlib import Path
+import sys
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -85,6 +86,52 @@ test result: ok. 1 passed; finished in 0.01s
                             "99.00 s" in c[-1] and "abc" in c[-1] for c in calls))
         with patch.dict(module.os.environ, {**env, "GITHUB_REF": "refs/pull/1/merge"}, clear=True):
             self.assertFalse(module.on_main())
+
+    def test_pull_request_main_does_not_call_github(self):
+        log = ("Running tests/it/main.rs (target/debug/build/watane-dist/abc/out/it-abc)\n"
+               "test result: ok. 1 passed; finished in 130.00s\n")
+        env = {"GH_TOKEN": "test", "GITHUB_REPOSITORY": "owner/repo",
+               "GITHUB_REF": "refs/pull/1/merge"}
+        with patch.dict(module.os.environ, env, clear=True), \
+             patch.object(sys, "argv", ["test-cost.py", "test.log"]), \
+             patch.object(Path, "read_text", return_value=log), \
+             patch.object(module.subprocess, "run", side_effect=AssertionError("gh called on PR")):
+            self.assertEqual(module.main(), 0)
+
+    def test_reconcile_uses_worst_time_for_repeated_binary(self):
+        name = "watane-dist / tests/it/main.rs"
+        calls = []
+
+        def fake_run(command, **_kwargs):
+            calls.append(command)
+            if command[:3] == ["gh", "issue", "list"]:
+                issue = {"number": 651, "title": module.issue_title(name, "Windows", "default")}
+                return SimpleNamespace(returncode=0, stdout=json.dumps([issue]))
+            return SimpleNamespace(returncode=0, stdout="")
+
+        env = {"GH_TOKEN": "test", "GITHUB_REPOSITORY": "owner/repo",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": "abc", "GITHUB_RUN_ID": "42"}
+        with patch.dict(module.os.environ, env, clear=True), patch.object(module.subprocess, "run", fake_run):
+            self.assertTrue(module.reconcile([(name, 130.0), (name, 99.0)], "Windows", 120, "default"))
+        self.assertTrue(any(c[:4] == ["gh", "issue", "comment", "651"] and "130.00 s" in c[-1]
+                            for c in calls))
+        self.assertFalse(any(c[:3] == ["gh", "issue", "close"] for c in calls))
+
+    def test_failed_issue_close_fails_reconcile(self):
+        name = "watane-dist / tests/it/main.rs"
+
+        def fake_run(command, **_kwargs):
+            if command[:3] == ["gh", "issue", "list"]:
+                issue = {"number": 651, "title": module.issue_title(name, "Windows", "default")}
+                return SimpleNamespace(returncode=0, stdout=json.dumps([issue]))
+            if command[:3] == ["gh", "issue", "close"]:
+                return SimpleNamespace(returncode=1, stdout="")
+            return SimpleNamespace(returncode=0, stdout="")
+
+        env = {"GH_TOKEN": "test", "GITHUB_REPOSITORY": "owner/repo",
+               "GITHUB_REF": "refs/heads/main", "GITHUB_SHA": "abc", "GITHUB_RUN_ID": "42"}
+        with patch.dict(module.os.environ, env, clear=True), patch.object(module.subprocess, "run", fake_run):
+            self.assertFalse(module.reconcile([(name, 99.0)], "Windows", 120, "default"))
 
     def test_no_completed_binary(self):
         self.assertEqual(module.rows("Compiling watane-app\nerror: build failed"), [])

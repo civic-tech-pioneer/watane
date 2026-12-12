@@ -133,6 +133,8 @@ it; a higher level only proves that the parts work together.
 
 Tests marked `#[ignore = "slow: S457 ..."]` are selected by
 `.github/workflows/test-slow.yml` daily on each OS where they compile.
+The `#[cfg_attr(windows, ignore = "slow: S457 ...")]` form runs by default on
+Linux and macOS and joins that daily slow set on Windows.
 
 Rules:
 - A subsystem's default `cargo test` stays under 2 minutes on a quiet machine. A test that needs
@@ -181,7 +183,8 @@ they catch an excess early, while turning back is cheap.
   down the pyramid or deletes duplicates before it adds features.
   Each CI `test (<OS>)` job summary lists every completed test binary's `finished in` time;
   `test-cost` upkeep issues record binaries over 120 seconds. Use the first completed `main` run
-  after a merge to refresh the table.
+  after a merge to refresh the table. The sensor closes an open cost issue after one run under
+  budget; a binary that swings across the threshold may reopen a new issue on a later run.
 - **Elapsed time is a signal.** A task past 3 Sol runs, a flake past one diagnosis, or a slice
   in flight for more than a working day: stop and weigh again. Is what it protects still worth
   the time? Write the answer as a decision line. Continuing is fine; continuing without asking
@@ -244,6 +247,8 @@ stays as it is, and the slow one runs while the product owner and foremen do oth
   the deputy. Before it, each cancel waited for a deputy to rerun it by hand (2026-11-30 to 12-07).
 - Code PR CI runs the default tests. The daily `test-slow.yml` job runs the `slow: S457`
   ignored set; other `slow`, journey, `front`, `timing` and `real` tests stay ignored there.
+  A `cfg_attr(windows, ignore = "slow: S457 ...")` test runs in the default Linux and macOS
+  sets and in the Windows daily slow set.
 - App window (`driver`) tests: on macOS in CI, `macos-26` (runners have a GUI session; on
   `macos-15` mod windows at `*.localhost` never loaded). On Linux they need Xvfb and a window
   manager (`app/scripts/linux-test.sh`, run by hand): a later step for CI. Windows has none.
