@@ -1,0 +1,15 @@
+package mods:s466-source@0.1.0;
+
+interface changes {
+  use watane:host/refusal@0.2.0.{code};
+  counted: async func(value: u32) -> result<_, code>;
+}
+interface api {
+  add: async func() -> u32;
+  count: async func() -> u32;
+}
+world s466-source {
+  import watane:host/state@0.2.0;
+  import changes;
+  export api;
+}

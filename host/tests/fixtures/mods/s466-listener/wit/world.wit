@@ -1,0 +1,12 @@
+package mods:s466-listener@0.1.0;
+
+interface api {
+  trigger: async func() -> u32;
+  heard: async func() -> list<u32>;
+}
+world s466-listener {
+  import watane:host/state@0.2.0;
+  import mods:s466-source/api@0.1.0;
+  export mods:s466-source/changes@0.1.0;
+  export api;
+}

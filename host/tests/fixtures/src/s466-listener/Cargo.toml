@@ -1,0 +1,12 @@
+[package]
+name = "s466-listener"
+version = "0.1.0"
+edition = "2024"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+wit-bindgen = { version = "=0.63.0", features = ["async-spawn"] }

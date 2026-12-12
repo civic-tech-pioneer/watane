@@ -1234,14 +1234,14 @@ The linker of a mod is built once per registry and kept as an
 | `watane:host/env` (P22) | `get` and `names` check the live Env grant, prefix and protected registry (6.15); process source in a home, fixture in preview, explicit fake in Harness |
 | `watane:host/followed-keys` (P16) | `list` checks `FollowedKeys` before and after the snapshot (6.11); app source in home, fixture in preview, fake in a `Harness` |
 | `watane:host/identity-sign` (P17) | `own-public-key` and `sign` check `IdentitySign`; the app `IdentitySigner` receives transport-derived asker and live-grant callback; preview refuses, Harness uses only an explicit fake (6.12) |
-| outlet | `func_new` for legacy sync, `func_new_async` for the async model: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
-| in a `Harness`, a collect | `func_new` in a legacy world or `func_new_async` in an async-model world: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
+| outlet | `func_new` for legacy sync, `func_new_async` for a sync WIT function in the async model, `func_new_concurrent` for an async WIT function: an event appends to the store's outbox (section 9); a collect runs the collect (9.4). The async-model import returns `ok` or a typed refusal, with refusal recorded on the call frame (6.7) |
+| in a `Harness`, a collect | `func_new` in a legacy world, `func_new_async` for sync WIT in an async-model world, or `func_new_concurrent` for async WIT: the bare-list fake becomes `ok(list)` for the guest; no fake becomes `ok([])` (2.6) |
 | call import | `func_new`: nested call (6.6) |
 
 For 0.2.0, the linker returns a real WIT error from every host-owned import
 that refuses, including a stub, rather than fabricating a success value. The
 `refusal.code` of 19.1 carries the same code the host reports to the task's
-caller. Only an admitted async `mods:*` nested call uses a pending import
+caller. An admitted async `mods:*` nested call or async collect outlet may use a pending import
 (6.7). `caller.cancelled()` and `caller.on-cancel()` always answer.
 | in a `Harness`, a call import | `func_new`: the fake |
 
@@ -1256,7 +1256,8 @@ an already running chain (Q24).
 **0.2.0 linker** (S434 2.2; `spec/design/A1.md`). The engine has component-model
 async on. A host import that waits (`identity-sign.sign`, the `claude` and
 `session` methods, `accounts.send`, `toolset.call`, `agent-access.ask`, a
-nested call to an async export) is linked with `func_new_concurrent`; every other
+nested call to an async export, an async own outlet) is linked with
+`func_new_concurrent`; every other
 import with `func_wrap`. A plain sync WIT import whose host code blocks
 (a sync function that waits for the app) uses `func_wrap_async`: A1 shows that
 `func_wrap_concurrent` fails to link on a plain `func`, and that a sync export
@@ -2269,9 +2270,9 @@ delivery into an instance that is busy in a sync export waits in its queue
 (6.6 step 2). A later call's reply does not wait for an earlier still-active
 call's page batch once the later call's own deliveries finish. Event batches
 publish in commit order; a completed `changed`-only batch can pass an earlier
-unfinished `changed`-only batch. A
-collect function must be sync; a 0.2.0 subscription function may be async. Their
-types must carry no future, stream or resource: one completed value is copied to many
+unfinished `changed`-only batch. An own outlet import and its matching subscription
+export may be async in 0.2.0, including collect. A mod importing an async own outlet has only async exports, because a collect may wait for a subscriber (6.7). Their types must carry no future,
+stream or resource: one completed value is copied to many
 subscribers. pkg refuses such a function at `Mod::read` (pkg 4.7). A collect (9.4)
 runs as a nested call (6.6 step 4) and keeps its rules.
 
