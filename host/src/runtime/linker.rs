@@ -1266,6 +1266,7 @@ pub(super) fn linker(
                                                     consumer_identity,
                                                     identity,
                                                     &other,
+                                                    &_ty.results().next().expect("checked result"),
                                                     &host.limits,
                                                 )?);
                                             }

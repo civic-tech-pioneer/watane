@@ -1305,6 +1305,7 @@ impl Invocation {
                                     m.identity.clone(),
                                     self.identity.clone(),
                                     &answer,
+                                    expected,
                                     &self.chain.host.limits,
                                 )
                                 .map_err(|mut error| {
@@ -1745,11 +1746,13 @@ impl Invocation {
         };
         if compiled.async_model {
             let frame_cancel = call_cancel.unwrap_or_else(|| Arc::new(crate::CallInterrupt::new()));
+            let param_types: Vec<_> = function.ty.params().map(|(_, ty)| ty).collect();
             let inbound = match caller {
                 Who::Caller(Caller::Mod(local)) => Some(host.inbound.reserve(
                     identity_of(&chain.snapshot, local),
                     m.identity.clone(),
                     &params,
+                    &param_types,
                     &host.limits,
                 )?),
                 _ => None,
