@@ -110,7 +110,7 @@ wit/world.wit                required; the package line and the one world (4.4)
 wit/*.wit                    optional; more files of the same package
 wit/deps/<slug>/*.wit        the WIT package of each mod provider, as a copy
 wit/deps/watane-host/*.wit   the WIT of watane:host (the text comes from host)
-wit/deps/<name>/*.wit        WASI packages used by the world; `wasi:http@0.3.x` needs `[http] hosts`
+wit/deps/<name>/*.wit        WASI packages used by the world; `wasi:http@0.3.x` needs `[http] hosts` or `any_host = true`
 logic/Cargo.toml             the logic crate (source; built by dev)
 logic.wasm                   the built logic part, at the folder root
 ui/index.html                the page; ui/ holds its other files
@@ -133,11 +133,12 @@ name = "Reading list"                  # required; 1..=64 chars
 summary = "Keep a list of books."      # required; 1..=280 chars
 repository = "https://github.com/alice/reading-list"   # optional (step 6)
 main = true                            # optional (W36); a boolean; only with ui/
-judge = true                           # optional (S241); a boolean; only with [http]
+judge = true                           # optional (S241); a boolean; only with named [http] hosts
 optional_grants = ["call mods:shelf/items"] # optional (F-INST-16); checked grant marks
 
 [http]                                 # optional
-hosts = ["api.openlibrary.org"]        # 1..=16 HttpHost, no duplicates
+hosts = ["api.openlibrary.org"]        # optional with any_host = true; otherwise 1..=16 HttpHost, no duplicates
+any_host = true                        # optional, default false; a separate stronger grant
 
 [env]                                  # optional; requires watane:host/env import
 prefix = "WATANE_VAULT_"
@@ -148,6 +149,8 @@ prefix = "WATANE_VAULT_"
 [origin]                               # optional (step 5); written by dev
 release = "<ReleaseRef>"               # the release this mod was made from
 ```
+
+S481: `[http]` may carry `hosts`, `any_host = true`, or both. A nonempty named-host list is still at most 16 distinct `HttpHost`s; `*` is never a host. Absent `hosts` means no named-host grants only when `any_host = true`; `hosts = []` is valid only then. `[http]` with neither a nonempty host list nor `any_host = true` is rule `http`. `any_host = false` grants nothing by itself. Only `wasi:http@0.3` uses the broad grant; `accounts` and legacy `https-stream` continue to require named hosts. `judge = true` still needs named hosts, since its account destination is unchanged.
 
 `optional_grants` is an optional root array of bytewise sorted, unique mark keys. For `Call` and `Subscribe`, the key is `call mods:<slug>/<interface>` or `subscribe mods:<slug>/<interface>`; a workflow Call uses `call watane:workflow/workflow`. It deliberately omits publisher and interface version, so `add_provider`, publish-with-providers and a provider version bump keep the maker's mark. Other kinds use the kind's `Grant` display name from 5.1 (for `Http`, `http <host>`). Each key must match exactly one grant derived from this mod; a missing, ambiguous, wrong-type or unsorted key is a `mod-toml` violation naming the key. An absent array is empty. Optionality is consent metadata, never authority. `Mod::optional_grants()` exposes the checked slice `&[String]` (8).
 
@@ -206,7 +209,7 @@ It is only a mark: it
 gives no grant, carries no origin and widens nothing by itself, since a key
 is used only after the participant enters it and its origin there. A TOML
 boolean; any other value is refused with `` `judge` must be true or false ``.
-A mod with `judge = true` and no `[http]` table is refused with
+A mod with `judge = true` and no named `[http] hosts` is refused with
 `` `judge` needs [http] hosts ``. Both are rule `mod-toml`, file `mod.toml`,
 and when both apply only the first is given. `judge = false` is the same as no key.
 `Mod::judge()` gives the value, `false` when the key is absent; absent or
@@ -294,7 +297,7 @@ rule `wit`. Type items are allowed and ignored. The accepted limit is:
 | import | other `watane:*` | — | rule `import` |
 | import | `wasi:{cli,clocks,filesystem,io,random,sockets}/*@0.2.x` | base WASI, linked to nothing | none |
 | import | `wasi:http/*@0.2.x` | not built; refused at `Mod::read` | rule `import` |
-| import | `wasi:http/*@0.3.x` (`spec/design/S434.md` 1.3) | an HTTP client; the host links `send` with its checks, to the exact hosts of the grants only (spec 6, Network grant); needs `[http] hosts` (rule `http`) | one `Http { host }` for each host of `[http] hosts` |
+| import | `wasi:http/*@0.3.x` (`spec/design/S434.md` 1.3, S481) | an HTTP client; `send` reaches exact named grants or, under separately approved `HttpAny`, any HTTPS host passing host 6.8; needs named hosts or `any_host = true` (rule `http`) | one `Http { host }` per named host and `HttpAny` when requested |
 | import | other `wasi:*` | — | rule `import` |
 | import | `mods:<own slug>/*` | an outlet: its events and collects (`World::events`; 4.7). A 0.1.0 sync world uses the legacy void/list form. An async-model world uses the error-bearing form (4.7). | none |
 | import | `mods:<other slug>/*` | a call (`World::calls`) | `Call { interface, provider }` |
@@ -700,6 +703,7 @@ pub enum Grant {
     PickedFolder,                                 // P16: import watane:host/picked-folder
     FollowedRead,                                 // P21: import watane:host/followed-read
     Env { prefix: String },                       // P22: import watane:host/env with [env]
+    HttpAny,                                      // S481: [http] any_host = true, wasi:http@0.3 only
 }
 ```
 
@@ -708,8 +712,8 @@ pub enum Grant {
   `watane:workflow/workflow@0.1.0` with any provider (4.5). `Deserialize` checks it
   (through a private `RawGrant`, whose `rename_all` is the same).
 - Order: `Storage`, `Http`, `Call`, `Subscribe`, `Manage`, `ClaudeCode`,
-  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`, `FollowedRead`, `Env`; then host or interface text; then publisher, with local
-  first. The new variants are last, in that order, so every grant list that
+  `ClaudeCodeShell`, `FollowedKeys`, `IdentitySign`, `PickedFolder`, `FollowedRead`, `Env`, `HttpAny`; then host or interface text; then publisher, with local
+  first. `HttpAny` is appended, so every grant list that
   a release of an earlier step carries keeps its order and its bytes.
 - JSON form, one per kind:
   `{"kind":"storage"}`,
@@ -725,10 +729,11 @@ pub enum Grant {
 - P17 JSON form: `{"kind":"identity-sign"}`.
 - P21 JSON form: `{"kind":"followed-read"}`; its text and `GrantLine.key` are `followed-read`.
 - P22 JSON form: `{"kind":"env","prefix":"WATANE_VAULT_"}`; its text, optional mark and `GrantLine.key` are `env WATANE_VAULT_`.
+- S481 JSON form: `{"kind":"http-any"}`; its text, optional mark and `GrantLine.key` are `http-any`. It is separate from `Http`, not a wildcard host.
 - Text form (`Display`, for logs and errors, not consent words):
   `storage`, `http <host>`, `call <interface> from <provider>`,
   `subscribe <interface> from <provider>`, `manage` (step 10), `claude-code` and
-  `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21), `env <prefix>` (P22).
+  `claude-code-shell` (step 11), `followed-keys` (P16), `identity-sign` (P17), `picked-folder` (P16), and `followed-read` (P21), `env <prefix>` (P22), and `http-any` (S481).
 - `Grant::optional_mark(&self) -> String` gives the 4.2 optional-mark key; for `Call` and `Subscribe` it drops publisher and interface version, and for other grants it uses the stable 5.1 text. Host and app call this one rule.
 - (step 4) `Grant::same_authority(&self, other) -> bool`: equal after
   removing the `@<version>` of the interface. `host` uses it for F-INST-7.
@@ -976,6 +981,7 @@ grant   = [0] / [1, host: tstr]
         / [9]                                    ; P16: PickedFolder; [8] is P17 IdentitySign
         / [10]                                   ; P21: FollowedRead
         / [11, prefix: tstr]                     ; P22: Env
+        / [12]                                   ; S481: HttpAny
 ```
 
 `Release::decode(bytes)` refuses: more than `MAX_RELEASE_BYTES`; anything
@@ -984,7 +990,7 @@ section 3 or 4.2; `offers`, `events` or `grants` not strictly ascending; an
 offer or event whose package is not `mods:<slug>@<version>` of the
 release, except the exact offer `watane:workflow/workflow@0.1.0`; a grant whose interface is not `mods:` of another slug, except a four-item Call grant for exactly `watane:workflow/workflow@0.1.0` with an explicit provider slug; a `null`
 publisher in a grant (`ReleaseError::LocalProvider`); more than 32 offers,
-32 events or 89 grants (1 storage, 16 hosts, 32 calls, 32
+32 events or 90 grants for v3 (89 for v1/v2: 1 storage, 16 named hosts, 1 any-host, 32 calls, 32
 subscriptions, 1 manage, 1 each of `ClaudeCode` and `ClaudeCodeShell`,
 1 `FollowedKeys`, 1 `IdentitySign`, 1 `PickedFolder`, 1 `FollowedRead` and 1 `Env`); bytes that differ from `encode` of the result
 (`ReleaseError::NotCanonical`, which also covers trailing bytes,
@@ -1247,7 +1253,7 @@ world recommendations {
 
 | Property | Enforced by |
 |---|---|
-| Grants come only from the world (W2) | `Mod::grants` reads only the world, `deps.json` and `[http] hosts`; no other input exists. |
+| Grants come only from the world (W2) | `Mod::grants` reads only the world, `deps.json`, named `[http] hosts` and `[http] any_host`; no other input exists. |
 | A logic part cannot use an undeclared import | `check_component` (4.9) runs in `pack` and in `unpack`, so every installed and every published logic part passed it. |
 | A provider is pinned by publisher (W14) | `Call` and `Subscribe` carry the publisher from `deps.json`; `Requirement::satisfied_by` compares it; `Release` refuses a local provider. |
 | No path traversal | path grammar (6.2) in pack and decode, before any write; `unpack` writes only below a directory it has just created, with `create_new`. |
@@ -1285,7 +1291,7 @@ expected value.
 | `followed_keys_grant`, `grant_claude_code::p16_import_requests_followed_keys_only_when_present` | FollowedKeys JSON, text, order and import-derived grant; release tag `[7]` and 88-grant limit | literal JSON, WIT and CBOR |
 | `p17_identity_sign_grant` | Import derives `IdentitySign`, JSON and text `identity-sign`, order after `FollowedKeys`, release tag `[8]`, 88 accepted and 89 refused; old goldens unchanged. A world importing both `manage` and `identity-sign` is refused at `Mod::read` with rule `import`. | literal WIT, JSON and CBOR |
 | `grant_claude_code` (step 11) | A32 (each world also with a page and an export of its own, so it has a logic part, 4.6): a world that imports `watane:host/state@0.1.0`, `claude-code@0.1.0` and `claude-session@0.1.0` gives grants exactly `[storage, claude-code]`; one that imports `state`, `claude-code-shell@0.1.0` and `claude-types@0.1.0` gives `[storage, claude-code-shell]`; one that imports `state` and both gives both; `{"kind":"claude-code"}`, `{"kind":"claude-code-shell"}` and the texts `claude-code`, `claude-code-shell` both ways; `ClaudeCode` sorts after `Manage` and before `ClaudeCodeShell`; `same_authority` of each with itself, and not with the other | the table of 4.5; literal JSON and text written by hand |
-| `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): a legacy 0.1.0 world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a legacy world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no HTTP import are refused with rule `http`; a 0.2.0 `accounts` or `wasi:http@0.3.x` import derives the listed `Http` grants, with the same pairing rule; `wasi:http@0.2.x` and `@0.4.0` are refused with rule `import`; a `wasi:http@0.3.1` import selects the async model; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
+| `agent_layer_world` (step 11) | A33 (each world with a page and an export of its own, as A32, except where noted): a legacy 0.1.0 world importing `state`, `streams`, `claude-types`, `claude-session`, `agent-tools`, `timers` and `caller` and exporting `stream-sink`, `stream-producer` and `timer-sink` has grants exactly `[storage]` and no `Call`; a legacy world importing `state` and `https-stream` with `[http] hosts = ["api.openai.com"]` has grants `[storage, http api.openai.com]`; the same with no hosts is refused with rule `http`; hosts listed and no HTTP import are refused with rule `http`; a 0.2.0 `accounts` import derives the named `Http` grants, while `wasi:http@0.3.x` derives those and `HttpAny` if declared, with the pairing rules above; `wasi:http@0.2.x` and `@0.4.0` are refused with rule `import`; a `wasi:http@0.3.1` import selects the async model; an export of `watane:host/state@0.1.0` or of `watane:host/timers@0.1.0` is refused with rule `export`; an import of `watane:host/unknown@0.1.0` is refused with rule `import`; a world with no page and no export of its own whose only exports are `stream-sink` and `timer-sink` has `World::host_exports` of those two, a logic part and no `parts` violation, and the same world with no export at all and no page is refused with rule `parts` | the table of 4.5; literal worlds |
 | `release_agent_grants` (step 11) | A34: the grants `[storage, claude-code, claude-code-shell]` encode as `83 8100 8105 8106` and decode back; `[manage, claude-code]` as `82 8104 8105`; a body with `[6]` before `[5]` or with `[5]` twice is refused as not ascending; 88 grants are accepted and 89 refused; `release_golden` and the hex of 7.3 are unchanged | hand-written hex |
 | `mod_toml_main` (W36) | A28, A29: `main = true` with a page gives `Mod::main()` true; absent gives false; `main = "yes"` and `main = true` without `ui/index.html` give the exact messages of 4.2 | literal texts |
 | `mod_toml_judge` (S241) | `judge = true` with `[http] hosts` gives `Mod::judge()` true; absent and `judge = false` give false; `judge = "yes"` and `judge = true` without `[http]` give the exact messages of 4.2, rule `mod-toml`, file `mod.toml`; `release_golden` and every existing golden fixture are unchanged (the release schema has no field for the mark) | literal texts |

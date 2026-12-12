@@ -216,7 +216,7 @@ interface manage { ... }      // step 10 (W35): reads, reductions, requests; hos
 //   agent-tools: `open` returns a `future` of a `toolset` resource (describe, async call);
 //   agent-access: `ask` is an async func that returns a stream;
 //   accounts: `send(account, request)` returns `sending`: `progress` and a `future` of the response;
-//   wasi:http@0.3 `send` to the exact hosts of the mod's `Http` grants.
+//   wasi:http@0.3 `send` to exact `Http` hosts or, under `HttpAny`, checked public addresses (S481).
 // removed: streams, https-stream, stream-sink, stream-producer.
 ```
 
@@ -366,7 +366,7 @@ the local API at all. An error is `{"error": {"code", "message"}}`.
 |---|---|---|
 | Sandbox | The device and the host from a logic part | Wasmtime; a memory limit for each mod instance (64 MiB), plus a budget of 10,000 component handles for each instance (a host import that would pass the budget is refused with `limit`, `handles` as host 6.7 says; a handle the guest itself makes past it traps); an inbound allowance for each pair of mods, at most 100 tasks, 1 000 handles and 16 MiB in flight from one caller into one callee, and 1 000 tasks, 5 000 handles and 32 MiB for each callee from all callers, checked before anything is lowered (the allowance runs both ways: a nested result charges the caller-provider pair, and a typed collect answer charges the subscriber-collector pair and the collector's total, using at least the receiver's canonical flat size), past which a new call fails in the caller with `limit`, `inbound` (host 6.2; A3 builds it); each mod has its own store, and a trap ends only that mod's instance: all its tasks fail with `trap`, its uncommitted transactions, pipes and page handles are dropped or closed, and the next call or timer firing starts a new instance (host 6.6, 6.7) |
 | Linker | The host and other mods from an ungranted import | only granted imports reach a provider; the rest are stubs |
-| Network grant (P16 words) | Other hostnames from a mod with an `Http` grant | `wasi:http@0.3` `send`, linked with the host's checks: HTTPS, the exact granted hostnames, no redirect, and size bounds on the request and the response (`spec/design/A1.md`, the `wasi:http` hook row); `https-stream` (host 19.4) is marked for removal in A4 |
+| Network grant (P16, S481) | Other hostnames from a mod with an `Http` grant; local addresses from a mod with `HttpAny` | `wasi:http@0.3` `send` reaches exact named grants or, under separately approved `HttpAny`, any HTTPS host whose resolved address is public. The broad path resolves once and dials a checked address; mixed local/public answers refuse. Both paths keep no redirect and request/response size bounds (host 6.8, 19.4; `spec/design/S481.md`). A preview has no real-network path. Legacy `https-stream` retains named-host authority only. |
 | Followed read (P21) | Other locations from a mod with a `FollowedRead` grant | the first current explicitly followed base of a followed, non-compromised record; local-address guard at every connect; bounded GET beneath its path, no redirects or credentials (host 6.14) |
 | Host-made folder (P16) | Projects, configuration, account files and other mods' roots from a granted mod | the host creates an empty root beneath its fixed private parent, outside these locations; it stores the root identity per installed identity, refuses links, hard links and escapes, and rechecks every operation (host 6.13). The app cannot submit a path. Agent protected reads also deny `folders/` (host 19.3). |
 | Followed keys (P16) | The participant's follow graph and installed publisher inventory from ungranted mods | per-mod `FollowedKeys` check on each call; app provides only `Dist::followed()` public key, optional base and compromised flag; no private identity material (host 6.11) |
@@ -704,8 +704,8 @@ granted `Http` hosts, under the same header restriction; the host still
 refuses them on a request with `account` (the human; host 19.4 and its S64
 test change in that slice). S430 resolves the provider read as `caller.request-scope()`, an unversioned Call key, exact scope-byte consent, a 4096-byte limit and inert escaped consent text (F-APP-4). `Env { prefix }` uses a WIT import and `[env]` table; the WASI context of host 6.5 remains empty. The environment is that of the
 app's process: an app started from the Finder does not see variables set
-in a shell profile. A gateway reaches only the hosts of its own `[http]`
-(pkg 4.2, at most 16), so its configuration cannot add a destination.
+in a shell profile. A gateway with only named-host grants reaches only the hosts of its own `[http] hosts`
+(pkg 4.2, at most 16), so its configuration cannot add a destination. A gateway separately approved for the S481 any-host grant can reach an HTTPS host its caller names, subject to the public-address check (host 6.8).
 Once a gateway mod serves the Jev mod, a slice retires the account
 `judge` (host 19.4, app 19.4) and the mark `judge = true` (pkg 4.2, app 16
 Q13, dev 2.2); the account `openai` stays.
