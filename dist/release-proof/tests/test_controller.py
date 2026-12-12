@@ -247,9 +247,6 @@ class ControllerProof(unittest.TestCase):
                 controller.control_context(config, Fake(), bad)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 class ReviewRoundOne(unittest.TestCase):
     def test_stale_cdn_head_is_retried(self):
         class Site:
@@ -324,6 +321,18 @@ class ReviewRoundOne(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Pages build failed'):
             controller.wait_for_public(ErroredBuild(), config, 'site-tip', record,
                 fetch=lambda command: self.fail('must not fetch failed Pages build'),
+                sleep=lambda seconds: None, attempts=1)
+
+    def test_errored_pages_build_of_older_commit_keeps_waiting(self):
+        config = {'site_repo': 'o/site', 'fetch_binary': 'fetch'}
+        record = {'reference': 'key/mod@1.0.0', 'link': 'watane:key@https://example.test/#mod',
+                  'entry': 'entry', 'package_digest': 'a'*64}
+        class OlderErroredBuild:
+            def api(self, method, path, missing_ok=False):
+                return {'status': 'errored', 'commit': 'older-tip'}
+        with self.assertRaisesRegex(ValueError, 'did not reach the pushed commit'):
+            controller.wait_for_public(OlderErroredBuild(), config, 'site-tip', record,
+                fetch=lambda command: self.fail('must not fetch an older Pages build'),
                 sleep=lambda seconds: None, attempts=1)
 
     def test_protected_admission_compares_source_tip_sha_not_branch_name(self):
@@ -492,6 +501,7 @@ class DeploymentResumeProof(unittest.TestCase):
                     self.assertEqual(site.builds, 2)
                     self.assertEqual(public.call_count, 2)
             finally: os.chdir(old)
+
 
 class StateTransitionProof(unittest.TestCase):
     def test_regress_S455_reserve_saves_github_digest_spelling(self):
@@ -724,3 +734,7 @@ class CommitProof(unittest.TestCase):
                     self.assertEqual(files['entries/1'], bytes.fromhex('beef'))
                     self.assertEqual(files['packages/'+'c'*64], b'package')
             finally: os.chdir(old)
+
+
+if __name__ == '__main__':
+    unittest.main()
