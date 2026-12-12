@@ -51,20 +51,21 @@ pub(crate) async fn request_on(
     }
 }
 
-/// The IP address `connection` runs over: the selected path when it is one,
-/// else any. A path through a relay has none.
+/// The IP address `connection` runs over. An unselected candidate may be
+/// stale and belong to another node, so it must not enter the address book.
+/// A selected path through a relay has no IP address to learn.
 pub(crate) fn ip_of(connection: &Connection) -> Option<std::net::SocketAddr> {
-    let paths = connection.paths();
-    let mut any = None;
-    for path in paths.iter() {
-        if let TransportAddr::Ip(addr) = path.remote_addr() {
-            if path.is_selected() {
-                return Some(*addr);
+    connection.paths().iter().find_map(|path| {
+        if path.is_selected() {
+            if let TransportAddr::Ip(addr) = path.remote_addr() {
+                Some(*addr)
+            } else {
+                None
             }
-            any.get_or_insert(*addr);
+        } else {
+            None
         }
-    }
-    any
+    })
 }
 
 /// A new connection to `node` on `alpn`, at the addresses `net` knows and
@@ -138,6 +139,11 @@ pub(crate) async fn call_async(
             connect_within(core, node, wire::ALPN, limits.connect_timeout.min(deadline)).await?;
         connecting.store(false, std::sync::atomic::Ordering::Relaxed);
         let result = request_on(&connection, node, &bytes, cap).await;
+        // A path may become selected only after the request begins. Learn the
+        // authenticated path that carried the answer, not an earlier candidate.
+        if result.is_ok() && let Some(addr) = ip_of(&connection) {
+            core.learn_addr(node, addr);
+        }
         connection.close(0u32.into(), b"done");
         result
     };
