@@ -42,7 +42,23 @@ class TestFlaky(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("steps.test.outputs.outputless_abort == 'true'", workflow)
         diagnostic = workflow.split("- name: Diagnose Windows app lib abort", 1)[1].split("- name:", 1)[0]
-        self.assertIn("if: !cancelled()", diagnostic)
+        self.assertIn("!cancelled()", diagnostic)
+
+    def test_windows_diagnostic_condition_is_yaml_scalar(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        diagnostic = workflow.split("- name: Diagnose Windows app lib abort", 1)[1].split("- name:", 1)[0]
+        condition = next(line.split("if:", 1)[1].strip() for line in diagnostic.splitlines()
+                         if line.strip().startswith("if:"))
+        # This assertion works on the CI runner even if PyYAML is absent.
+        self.assertTrue(condition.startswith("${{ !cancelled()") and condition.endswith("}}"), condition)
+        try:
+            import yaml
+        except ImportError:
+            return
+        parsed = yaml.safe_load(workflow)
+        steps = (step for job in parsed["jobs"].values() for step in job.get("steps", []))
+        parsed_step = next(step for step in steps if step.get("name") == "Diagnose Windows app lib abort")
+        self.assertEqual(parsed_step["if"], condition)
 
     def test_plain_flake_does_not_request_diagnostic(self):
         self.assertEqual(self.run_fixture(abort=False), "")

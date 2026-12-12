@@ -132,7 +132,7 @@ jobs:
       # also use the abort signal from the first run. A serial, uncaptured run
       # records the last test started when that failure occurs.
       - name: Diagnose Windows app lib abort
-        if: !cancelled() && runner.os == 'Windows' && (steps.test.outcome == 'failure' || steps.test.outputs.outputless_abort == 'true')
+        if: ${{ !cancelled() && runner.os == 'Windows' && (steps.test.outcome == 'failure' || steps.test.outputs.outputless_abort == 'true') }}
         shell: bash
         run: |
           export WATANE_BIN="$PWD/target/debug/watane.exe"
