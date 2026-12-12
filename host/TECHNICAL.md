@@ -1279,7 +1279,12 @@ never the interface's package. The grant check and the nested call (6.6) use it,
 and app's plan and consent show it (app 4). `caller.self-identity` is a pure read
 of the executing mod's installed identity. The durable library compares it with
 `timers.firing-origin` to refuse a firing that fell back to the workflow mod's
-own authority; no origin identity is readable outside a timer firing.
+own authority. An immediate call from that mod's own page has the host-supplied
+caller identity `page` and the mod as its origin client. For that owner alone,
+the library may capture its own identity as the resolved origin (S434 4.2);
+the host never fires a removed or disabled mod's own timer. Mod-to-mod calls
+that resolve to the workflow mod's identity remain ambiguous and refused.
+No origin identity is readable outside a timer firing.
 
 ### 6.5 Instance context
 
@@ -5161,6 +5166,14 @@ caller. A timer that Z arms in that chain can reveal X's identity when it
 fires. The returned text is data.
 The host accepts no origin override and still checks grants, consents and
 the origin client at apply.
+
+A mod's own page calls that mod with immediate caller identity `page` and the
+mod's installed identity as the origin client. A timer it arms keeps that
+origin across restart. If the mod itself is removed, its timers are deleted;
+if disabled, its timers wait. Thus a firing of its own timer cannot use the
+missing-origin fallback to impersonate a page-owned run (S434 4.2). A page
+of another mod has no route to this mod's page channel; through a Call link
+the immediate caller is a mod, whose origin can still fall back.
 
 The host adds no startup callback. A durable timer set during a call
 carrying the intended origin client can deliver work after restart through

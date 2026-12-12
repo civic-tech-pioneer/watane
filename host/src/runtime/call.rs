@@ -2415,6 +2415,145 @@ mod tests {
         assert_eq!(result, serde_json::json!("12"));
     }
 
+    // HOST-F-82 (part): the workflow mod's own page is the only page whose
+    // immediate caller is `page` in this provider. Its timer carries the
+    // provider's identity, and replay after reopening keeps that authority.
+    #[tokio::test]
+    async fn s464_page_owned_workflow_recovers_and_other_mod_cannot_read_it() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[
+                fixtures.join("wf-provider"),
+                fixtures.join("wf-middle"),
+                fixtures.join("wf-x"),
+            ],
+            0,
+        )
+        .unwrap();
+        let provider = LocalName::parse("wf-provider").unwrap();
+        let middle = LocalName::parse("wf-middle").unwrap();
+        let other_page = LocalName::parse("wf-x").unwrap();
+        let args = serde_json::json!({"id":"own-page", "input":100});
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "api.kick".into(),
+                args.clone()
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("recorded")
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let counts = host
+                .call_async(
+                    Caller::Page,
+                    provider.clone(),
+                    "api.counts".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if counts == serde_json::json!([1, 1]) {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "first run: {counts}");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let timers = host.state.timer_rows().unwrap();
+        let (key, _, origin) = timers
+            .iter()
+            .find(|(key, _, _)| key.contains("/wf:"))
+            .expect("page-owned run has a recovery timer");
+        assert_eq!(origin, "local/wf-provider");
+        let d = key.rsplit_once("/wf:").unwrap().1;
+        let head: serde_json::Value = serde_json::from_slice(
+            &host
+                .state
+                .transaction("local/wf-provider", &host.limits)
+                .unwrap()
+                .get(&format!("wf/{d}/head"))
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(head["owner"], "page");
+        assert_eq!(head["origin"], "local/wf-provider");
+
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                middle.clone(),
+                "api.status".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                other_page.clone(),
+                "api.status".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("None")
+        );
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                other_page,
+                "api.cancel".into(),
+                serde_json::json!({"id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("ERR:Failure::UnknownWorkflow")
+        );
+
+        let lock_released = host.home.on_lock_released();
+        host.async_instances.stop_all();
+        drop(host);
+        tokio::time::timeout(Duration::from_secs(3), lock_released)
+            .await
+            .expect("old host kept its home lock")
+            .expect("home lock release signal was lost");
+
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let got = tokio::time::timeout(
+            Duration::from_secs(8),
+            host.call_async(Caller::Page, provider.clone(), "api.rejoin".into(), args),
+        )
+        .await
+        .expect("page-owned workflow did not resume")
+        .unwrap();
+        assert_eq!(got, serde_json::json!("102"));
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                provider.clone(),
+                "workflow.status".into(),
+                serde_json::json!({"workflow":"review", "id":"own-page"}),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!("done")
+        );
+        assert_eq!(
+            host.call_async(Caller::Page, provider, "api.counts".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!([1, 2])
+        );
+    }
+
     #[tokio::test]
     async fn s450_origin_clients_link_through_middle() {
         let home = tempfile::tempdir().unwrap();
