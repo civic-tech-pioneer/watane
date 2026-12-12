@@ -27,7 +27,16 @@ fn ac2_front() {}
             host.write_text('''#[ignore = "slow: S457 full host fixture"]
 fn ac3_host() {}
 ''')
-            self.assertEqual(module.skip_names(root), (["ac1_app", "ac3_host"], ["ac2_front"]))
+            dev = root / "dev" / "tests" / "it.rs"
+            dev.parent.mkdir(parents=True)
+            dev.write_text('''#[cfg_attr(
+    windows,
+    ignore = "slow: S457 Windows-only fixture"
+)]
+fn ac4_windows() {}
+''')
+            self.assertEqual(module.skip_names(root),
+                             (["ac1_app", "ac3_host", "ac4_windows"], ["ac2_front"]))
             host.write_text('''#[ignore = "front: takes the screen"]
 fn ac1_app() {}
 ''')
@@ -47,12 +56,18 @@ fn ac3_manual() {}
 #[test]
 #[cfg_attr(windows, ignore = "slow: S457 Windows fixture")]
 fn ac4_windows() {}
+#[cfg_attr(
+    windows,
+    ignore = "slow: S457 multiline Windows fixture"
+)]
+fn ac5_windows_multiline() {}
 '''
         self.assertEqual(module.ignored_functions(source), [
             ("ac1_builds", "slow: S457 cold build"),
             ("ac2_focus", "front: takes the screen"),
             ("ac3_manual", ""),
             ("ac4_windows", "slow: S457 Windows fixture"),
+            ("ac5_windows_multiline", "slow: S457 multiline Windows fixture"),
         ])
 
 
