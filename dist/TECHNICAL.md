@@ -1713,8 +1713,11 @@ as today. No holder method takes it, nor the own-channel mutex. A holder
 method holds only `log`'s mutex (one SQLite statement or transaction),
 the `follows` mutex (the in-memory map and one atomic write of
 `follows.json`), or the package-cache write mutex while replacing one
-verified package name. It holds none across a request or a call to
-`Confirm`. Every
+verified package name. The package-cache mutex is taken last, with no
+other mutex held, and held only across the checked read and replacement.
+Cache readers and removal paths do not take it; a race with them can affect
+availability, but readers re-hash cached bytes before use. No mutex is held
+across a request or a call to `Confirm`. Every
 source only raises a stored head (PEERS A2), so a holder `ingest` during a
 web read needs no coordination: the web read's own `log.ingest` reports a
 gap or a duplicate as 5.4 step 5 already handles. A record that a holder
