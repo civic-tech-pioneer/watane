@@ -223,6 +223,34 @@ fn saved_configuration_env_grant_round_trip() {
 }
 
 #[test]
+fn s481_saved_configuration_keeps_any_and_named_host_grants_separate() {
+    let home = tempfile::tempdir().unwrap();
+    let (dist, _) = open_with(home.path(), [Decision::Approve]);
+    let mut entry = pin(
+        &dist,
+        "gateway",
+        "1.0.0",
+        0xaa,
+        "http://127.0.0.1:8080/mods/",
+    );
+    entry.approved = vec![
+        Grant::Http {
+            host: "api.example".parse().unwrap(),
+        },
+        Grant::HttpAny,
+    ];
+    let body = ConfigBody {
+        identity: dist.identity().unwrap(),
+        id: [12; 16],
+        created_ms: 1_700_000_000_123,
+        entries: vec![entry],
+    };
+    let signed = dist.sign_configuration(body.clone()).unwrap();
+    assert_eq!(dist.verify_configuration(&signed.file).unwrap().body, body);
+    assert_eq!(dist.decode_configuration(&signed.file).unwrap(), body);
+}
+
+#[test]
 fn ac1_sign_and_verify_one_confirmation_dist_f_63() {
     let home = tempfile::tempdir().unwrap();
     let (dist, confirm) = open_with(home.path(), [Decision::Approve]);
@@ -887,7 +915,15 @@ fn ac3_every_grant_kind_decodes_and_the_bounds_are_exact() {
     );
     env.approved = vec![arr(vec![uint(11), tstr("GITHUB_")])];
     assert_eq!(decode(&dist, ok(vec![entry(&env)])), ConfigError::Malformed);
-    // 89 grants pass, 90 do not (storage and hosts h000.., ascending).
+    let mut any = e(1, "alpha");
+    any.approved = vec![arr(vec![uint(12)])];
+    let body = dist
+        .decode_configuration(&file_of(&ok(vec![entry(&any)])))
+        .unwrap();
+    assert_eq!(body.entries[0].approved, [Grant::HttpAny]);
+    any.approved = vec![arr(vec![uint(12), tstr("extra")])];
+    assert_eq!(decode(&dist, ok(vec![entry(&any)])), ConfigError::Malformed);
+    // 90 grants pass, 91 do not (storage and hosts h000.., ascending).
     let grants = |n: usize| {
         let mut x = e(1, "alpha");
         x.approved = std::iter::once(arr(vec![uint(0)]))
@@ -895,8 +931,8 @@ fn ac3_every_grant_kind_decodes_and_the_bounds_are_exact() {
             .collect();
         ok(vec![entry(&x)])
     };
-    decode_ok(&dist, grants(89));
-    assert_eq!(decode(&dist, grants(90)), ConfigError::Malformed);
+    decode_ok(&dist, grants(90));
+    assert_eq!(decode(&dist, grants(91)), ConfigError::Malformed);
     // 256 bindings pass, 257 do not (distinct interfaces, all bound to `alpha`).
     let bindings = |n: usize| {
         let mut c = e(2, "gamma");
