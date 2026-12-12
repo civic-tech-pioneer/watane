@@ -101,6 +101,8 @@ pub struct Host {
     call_locks: Mutex<std::collections::BTreeMap<String, Arc<CallLock>>>,
     /// One component-model async actor and store per enabled 0.2.0 mod.
     async_instances: runtime::async_instance::AsyncInstances,
+    /// Transient page readers of 0.2.0 provider streams (6.6).
+    reader_streams: runtime::reader_stream::ReaderStreams,
     inbound: Arc<runtime::limits::InboundMeter>,
     /// Connection-owned component-model results. A channel close cancels them.
     page_handles: Mutex<
@@ -437,6 +439,7 @@ impl Host {
             fake_serial: std::sync::atomic::AtomicUsize::new(0),
             hub: agent::streams::Hub::new(),
             page_handles: Mutex::new(std::collections::HashMap::new()),
+            reader_streams: runtime::reader_stream::ReaderStreams::default(),
             page_calls: Mutex::new(std::collections::HashMap::new()),
             page_connections: Mutex::new(std::collections::HashMap::new()),
             async_pipes: Mutex::new(Vec::new()),
@@ -1031,6 +1034,7 @@ impl Host {
         )
     }
     fn interrupt_calls(&self, identity: &str) {
+        self.reader_streams.close_owner(identity);
         self.call_token(identity).stop();
         self.async_instances.stop(identity);
         let lock = self

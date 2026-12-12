@@ -6,6 +6,7 @@ pub(crate) mod call;
 pub(crate) mod json;
 pub(crate) mod limits;
 mod linker;
+pub(crate) mod reader_stream;
 use crate::{CallCode, CallError, HostError};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
@@ -510,6 +511,7 @@ pub(crate) fn compile(engine: &Engine, m: &Mod) -> Result<Option<Arc<Compiled>>,
                 && matches!(&item.ty, ComponentItem::ComponentInstance(instance) if instance.exports(engine).all(|(_, export)| !matches!(export.ty, ComponentItem::ComponentFunc(_)))))
             || (name == "watane:host/timers@0.2.0")
             || (name == "watane:host/host-info@0.2.0")
+            || (name == "watane:host/reader-stream@0.2.0")
             || (name == "watane:host/manage@0.2.0" && m.world().manage)
             || (name == "watane:host/state@0.2.0" && m.world().storage)
             || (matches!(
@@ -1008,6 +1010,8 @@ mod tests {
 
     // HOST-F-79 (part): the agent-access import has the async stream ABI.
     // HOST-F-80 (part): identity-sign.sign is async; behavior is checked separately.
+    // HOST-F-81 (part): reader-ended has the declared async ABI, not lifecycle behavior.
+    // HOST-F-82 (part): write has the declared async ABI, not its bound.
     #[test]
     fn s448_host_f_79_v2_agent_wit_parses() {
         let mut resolve = wit_parser::Resolve::default();
@@ -1021,13 +1025,19 @@ mod tests {
             "claude-code-shell",
             "agent-tools",
             "agent-access",
+            "reader-stream",
         ] {
             assert!(
                 resolve.packages[package].interfaces.contains_key(name),
                 "{name}"
             );
         }
-        for (interface, function) in [("identity-sign", "sign"), ("agent-access", "ask")] {
+        for (interface, function) in [
+            ("identity-sign", "sign"),
+            ("agent-access", "ask"),
+            ("reader-stream", "write"),
+            ("reader-stream", "reader-ended"),
+        ] {
             let id = resolve.packages[package].interfaces[interface];
             assert_eq!(
                 resolve.interfaces[id].functions[function].kind,

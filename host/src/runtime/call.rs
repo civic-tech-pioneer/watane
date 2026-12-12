@@ -494,6 +494,7 @@ impl Host {
     }
 
     pub(crate) fn close_page_handles(&self, connection: &str) {
+        self.reader_streams.close_connection(connection);
         if let Some(handles) = self
             .page_handles
             .lock()
@@ -3470,6 +3471,109 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("withdrawal did not signal the provider");
+    }
+
+    // HOST-F-81 (part): real page attachment, detach, and forged connection refusal.
+    // HOST-F-82 (part): a later call writes to the attached page stream; not its timeout.
+    #[tokio::test]
+    async fn s460_page_reader_across_calls_and_detach() {
+        let home = tempfile::tempdir().unwrap();
+        let host = Host::open(home.path(), Mode::Preview, Limits::default()).unwrap();
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/mods");
+        host.install_folders(
+            &[fixtures.join("async-provider"), fixtures.join("async-page")],
+            0,
+        )
+        .unwrap();
+        let local = LocalName::parse("async-page").unwrap();
+        assert_eq!(
+            host.call_async(
+                Caller::Page,
+                local.clone(),
+                "api.reader-open".into(),
+                Value::Null
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        assert_eq!(
+            host.call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach-without-page".into(),
+                Value::Null,
+                Some("forged-connection".into()),
+            )
+            .await
+            .unwrap(),
+            serde_json::json!(true)
+        );
+        let conn = host.hub.open_conn(&local);
+        let id = conn.id().to_owned();
+        let answer = host
+            .call_connection(
+                Caller::Page,
+                local.clone(),
+                "api.reader-attach".into(),
+                Value::Null,
+                Some(id.clone()),
+            )
+            .await
+            .unwrap();
+        let stream = answer["stream"]
+            .as_str()
+            .expect("attached page stream")
+            .to_owned();
+        let mut wrote = false;
+        for _ in 0..200 {
+            let result = host
+                .call_async(
+                    Caller::Page,
+                    local.clone(),
+                    "api.reader-write".into(),
+                    Value::Null,
+                )
+                .await
+                .unwrap();
+            if result == serde_json::json!("Ok(())") {
+                wrote = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(
+            wrote,
+            "the page adapter must begin reading the attached stream"
+        );
+        let mut received = false;
+        for _ in 0..200 {
+            match conn.poll(std::task::Waker::noop()) {
+                crate::agent::streams::ConnPoll::Message(text) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["type"] == "stream" && message["stream"] == stream {
+                        assert_eq!(
+                            message["value"],
+                            serde_json::json!([97, 110, 115, 119, 101, 114])
+                        );
+                        received = true;
+                        break;
+                    }
+                }
+                crate::agent::streams::ConnPoll::Pending => {
+                    tokio::time::sleep(Duration::from_millis(10)).await
+                }
+                crate::agent::streams::ConnPoll::Closed => panic!("page connection closed"),
+            }
+        }
+        assert!(received, "page must receive the later call's item");
+        host.close_page_handles(&id);
+        assert_eq!(
+            host.call_async(Caller::Page, local, "api.reader-ended".into(), Value::Null)
+                .await
+                .unwrap(),
+            serde_json::json!("Ok(End::ReaderGone)")
+        );
     }
 
     #[test]
