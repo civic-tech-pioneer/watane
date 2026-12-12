@@ -60,4 +60,6 @@ jobs:
           fi
           export WATANE_HOME="$RUNNER_TEMP/watane-home-slow"
           mkdir -p "$WATANE_HOME"
+          # A cached partial scratch copy can make install tests fail.
+          rm -rf target/tmp
           python .github/scripts/slow-tests.py "${{ matrix.features }}"

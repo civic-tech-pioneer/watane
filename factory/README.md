@@ -131,6 +131,9 @@ it; a higher level only proves that the parts work together.
 | Front | an app GUI check that needs real focus or stacking (`App::front`); waits for the human to be idle | seconds each, plus the wait | `#[ignore = "front: takes the screen"]`, once per slice |
 | User-sim | the slice's story on the real programs, by hand | an agent run | once per slice |
 
+Tests marked `#[ignore = "slow: S457 ..."]` are selected by
+`.github/workflows/test-slow.yml` daily on each OS where they compile.
+
 Rules:
 - A subsystem's default `cargo test` stays under 2 minutes on a quiet machine. A test that needs
   more is `slow`, and its reason names what no cheaper test can prove.
@@ -239,8 +242,8 @@ stays as it is, and the slow one runs while the product owner and foremen do oth
   run as failed. `.github/workflows/rerun-queue-cancels.yml` reruns such a run, at most three
   times, when every failed or cancelled job in it is such a cancel; any other failure is left for
   the deputy. Before it, each cancel waited for a deputy to rerun it by hand (2026-11-30 to 12-07).
-- CI runs the default tests only. `slow`, journey, `front`, `timing` and `real` tests stay
-  `#[ignore]`d there, as in `check.sh`.
+- Code PR CI runs the default tests. The daily `test-slow.yml` job runs the `slow: S457`
+  ignored set; other `slow`, journey, `front`, `timing` and `real` tests stay ignored there.
 - App window (`driver`) tests: on macOS in CI, `macos-26` (runners have a GUI session; on
   `macos-15` mod windows at `*.localhost` never loaded). On Linux they need Xvfb and a window
   manager (`app/scripts/linux-test.sh`, run by hand): a later step for CI. Windows has none.

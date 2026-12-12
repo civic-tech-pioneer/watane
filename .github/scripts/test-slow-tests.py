@@ -3,6 +3,7 @@
 
 import importlib.util
 from pathlib import Path
+import tempfile
 import unittest
 
 spec = importlib.util.spec_from_file_location("slow_tests", Path(__file__).with_name("slow-tests.py"))
@@ -11,6 +12,28 @@ spec.loader.exec_module(module)
 
 
 class SlowTests(unittest.TestCase):
+    def test_skip_names_splits_s457_and_rejects_ambiguous_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = root / "app" / "tests" / "it.rs"
+            app.parent.mkdir(parents=True)
+            app.write_text('''#[ignore = "slow: S457 full app fixture"]
+fn ac1_app() {}
+#[ignore = "front: takes the screen"]
+fn ac2_front() {}
+''')
+            host = root / "host" / "tests" / "it.rs"
+            host.parent.mkdir(parents=True)
+            host.write_text('''#[ignore = "slow: S457 full host fixture"]
+fn ac3_host() {}
+''')
+            self.assertEqual(module.skip_names(root), (["ac1_app", "ac3_host"], ["ac2_front"]))
+            host.write_text('''#[ignore = "front: takes the screen"]
+fn ac1_app() {}
+''')
+            with self.assertRaisesRegex(ValueError, "ac1_app"):
+                module.skip_names(root)
+
     def test_selects_slow_and_excludes_front(self):
         source = '''#[test]
 #[ignore = "slow: S457 cold build"]

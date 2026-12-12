@@ -11,6 +11,17 @@ spec.loader.exec_module(module)
 
 
 class TestCost(unittest.TestCase):
+    def test_regress_s457_nested_child_result_line(self):
+        log = """     Running tests/it/main.rs (target/debug/build/watane-pkg/3593/out/it-3593)
+running 241 tests
+running 1 test
+test unpack_umask::ac5_unpack_modes_ignore_umask ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 240 filtered out; finished in 0.00s
+test unpack_umask::ac5_unpack_modes_ignore_umask ... ok
+test result: ok. 239 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 130.39s
+"""
+        self.assertEqual([s for _, s in module.rows(log)], [130.39])
+
     def test_multiple_binaries_and_ansi(self):
         log = """Running unittests src/lib.rs (target/debug/deps/watane_host-123)
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 119.99s

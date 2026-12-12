@@ -19,12 +19,16 @@ BUILD_CRATE = re.compile(r"(?:^|/)build/(watane-[^/]+)/")
 def rows(output):
     current = None
     crate = None
+    seconds = None
     found = []
     for raw in output.splitlines():
         line = ANSI.sub("", raw)
         running = RUNNING.match(line)
         doc = DOC.match(line)
         if running:
+            if current and seconds is not None:
+                found.append((current, seconds))
+            seconds = None
             current = running.group(1).strip()
             path = current.replace("\\", "/")
             binary = BUILD_CRATE.search(path) or UNIT_CRATE.search(path)
@@ -33,12 +37,17 @@ def rows(output):
             if crate:
                 current = f"{crate} / {current}"
         elif doc:
+            if current and seconds is not None:
+                found.append((current, seconds))
+            seconds = None
             current = "Doc-tests " + doc.group(1).strip()
         else:
             finished = FINISHED.match(line)
             if finished and current:
-                found.append((current, float(finished.group(1))))
-                current = None
+                # A child can print its own result before the parent binary ends.
+                seconds = float(finished.group(1))
+    if current and seconds is not None:
+        found.append((current, seconds))
     return found
 
 
