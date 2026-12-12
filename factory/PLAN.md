@@ -51,6 +51,14 @@ Sketched 2026-12-12 by Deputy Rock. Main line: it unblocks async-first M2's answ
 - Constraints: additive to 0.2.0 only, no host polling and no host time limit on sessions; the adversary runs (Broker, page adapter). Windows dev and host it binaries are near the 120 s budget (S457): new tests go where they cost least, slow ones `#[ignore = "slow: ..."]`.
 - Size: about 1,500 lines with tests.
 
+### S462 watane: guards and flakes outside host/ (upkeep lane, guards only)
+Sketched 2026-12-12 by Deputy Paper. Guards only (the human, 2026-12-05: no upkeep busywork while main-line work is open; guards still go in): each item keeps a release honest or `main`'s CI trustworthy. Builder Codex, reviewer Claude. Runs beside S452: it edits no `host/`, `pkg/` or `dev/` spec file.
+1. A released `watane-dev` carries no test seam: the release build leaves out the `fake-host` feature, and a CI step or test shows the released binary has none of its behaviour (#661, *guard*).
+2. The slow-test job is green on every OS: a test that needs a platform is compiled only there, not ignored as slow, and the slow-test runner cannot run a platform ignore again (#662, *guard*).
+3. Each flake below passes 20 runs in a row under the CI load that broke it, or is fixed at its cause (no retry, no longer timeout without a reason in the issue): app `manage::adv_s113...` (#585), app lib tests on Windows (#584), app `gui_shell::ac2...` (#583), dist `controller_read` (#552, #524) (*guard*).
+- Touches: `dev/Cargo.toml` and `.github/workflows/release.yml` (feature only), `.github/scripts/slow-tests.py`, `install/tests/it/`, `app/tests/it/`, `app/src/` (only test seams), `dist/src/controller_read.rs`. Interfaces: none.
+- Constraints: no behaviour change for users; if #661 needs a line in dev/TECHNICAL, it goes in after S452 merges (S452 edits that file) or in the PR body as a note. `Fixes` each issue it closes, `Refs` with what is left otherwise. Size: a guard slice, exempt.
+
 ### Initiative parts: async-first / A0 to A6, R (watane's async redesign, S434)
 Ledger: https://github.com/civic-tech-pioneer/watane-mods/blob/main/initiatives/async-first.md (commit 2a0a530). Copied 2026-12-08 by Deputy Rock. Hold (ledger Decisions): no new work on host streams, `https-stream`, host durable requests or timers used to poll for an answer until A3 starts. Lines, status after the colon:
 - A0 (story all; builds on none): "component-model async refused explicitly at load, with a test (watane#513). S434 section 6": done (2026-12-09, built inside S433, watane#546 8c5f24f8).
