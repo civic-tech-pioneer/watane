@@ -94,6 +94,7 @@ fn bad(path: &str, reason: impl std::fmt::Display) -> Value {
 pub(crate) fn grant_json(grant: &Grant) -> Value {
     match grant {
         Grant::Storage => json!("storage"),
+        Grant::HttpAny => json!("http-any"),
         Grant::Manage => json!("manage"),
         Grant::ClaudeCode => json!("claude-code"),
         Grant::ClaudeCodeShell => json!("claude-code-shell"),
@@ -132,6 +133,7 @@ fn grant_from(value: &Value) -> Result<Grant, String> {
     };
     match value {
         Value::String(s) if s == "storage" => Ok(Grant::Storage),
+        Value::String(s) if s == "http-any" => Ok(Grant::HttpAny),
         Value::String(s) if s == "manage" => Ok(Grant::Manage),
         Value::String(s) if s == "claude-code" => Ok(Grant::ClaudeCode),
         Value::String(s) if s == "claude-code-shell" => Ok(Grant::ClaudeCodeShell),
@@ -666,6 +668,13 @@ mod tests {
     use super::*;
     use crate::{Limits, Mode};
     use std::path::Path;
+
+    #[test]
+    fn s481_any_host_manager_grant_json_both_ways() {
+        assert_eq!(grant_json(&Grant::HttpAny), json!("http-any"));
+        assert_eq!(grant_from(&json!("http-any")), Ok(Grant::HttpAny));
+        grant_from(&json!({"http-any": true})).unwrap_err();
+    }
 
     /// S390-2 AC5: the manage JSON of the P17 grant, both ways, by a literal.
     #[test]

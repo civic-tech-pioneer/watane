@@ -221,6 +221,69 @@ fn ac1_s40_mods_lists_every_mod_in_order_with_literal_json_host_f_49() {
 }
 
 #[test]
+fn s481_manage_withdraws_the_any_host_grant() {
+    fn copy(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let entry = entry.unwrap();
+            let target = to.join(entry.file_name());
+            if entry.file_type().unwrap().is_dir() {
+                copy(&entry.path(), &target);
+            } else {
+                fs::copy(entry.path(), target).unwrap();
+            }
+        }
+    }
+    let w = World::new(&["manager"], vec![]);
+    let mod_dir = tempfile::tempdir().unwrap();
+    copy(&fixture("accounts-v2"), mod_dir.path());
+    let file = mod_dir.path().join("mod.toml");
+    let mut toml = fs::read_to_string(&file).unwrap();
+    toml.push_str("any_host = true\n");
+    fs::write(file, toml).unwrap();
+    let plan = w
+        .host
+        .plan(vec![Source::Folder(mod_dir.path().to_path_buf())])
+        .unwrap();
+    w.runtime
+        .block_on(w.host.install(plan, Requester::App))
+        .unwrap();
+    let state = |w: &World| {
+        w.manager("api.mods", json!({}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|m| m["local"] == "accounts-v2")
+            .unwrap()["grants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|g| g["grant"] == "http-any")
+            .unwrap()["granted"]
+            .clone()
+    };
+    assert_eq!(state(&w), json!(true));
+    assert_eq!(
+        w.manager(
+            "api.withdraw",
+            json!({"local":"accounts-v2","grant":"http-any"})
+        ),
+        json!({"ok":null})
+    );
+    assert_eq!(state(&w), json!(false));
+    assert_eq!(
+        w.app.reduced.lock().unwrap().as_slice(),
+        &[(
+            local("manager"),
+            Reduction::Withdraw {
+                local: local("accounts-v2"),
+                grant: Grant::HttpAny
+            }
+        )]
+    );
+}
+
+#[test]
 // HOST-F-49 (part): checks a manager without the grant to manage fails `api.mods` with not granted; not the list itself (a sibling checks it).
 fn ac1_s40_without_the_grant_mods_fails_not_granted_host_f_49() {
     let w = World::new(

@@ -210,6 +210,7 @@ fn encode_grant(e: &mut minicbor::Encoder<Vec<u8>>, grant: &Grant) {
             .expect(OK)
             .str(prefix)
             .expect(OK),
+        Grant::HttpAny => e.array(1).expect(OK).u8(12).expect(OK),
     };
 }
 
