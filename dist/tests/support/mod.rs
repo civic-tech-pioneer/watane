@@ -71,7 +71,10 @@ pub fn copy_fixture(name: &str, dest: &std::path::Path) {
 )]
 pub fn fast_options() -> watane_dist::Options {
     watane_dist::Options {
-        entry_timeout: std::time::Duration::from_secs(10),
+        // A stopped TestHost can reuse an idle socket, so bound both connect and whole GET.
+        // Production keeps its 10 s connect and 30 s entry defaults.
+        connect_timeout: std::time::Duration::from_secs(2),
+        entry_timeout: std::time::Duration::from_secs(2),
         package_timeout: std::time::Duration::from_secs(10),
         max_package: 4096,
         ..Default::default()
