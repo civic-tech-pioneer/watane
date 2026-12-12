@@ -462,12 +462,15 @@ impl Net {
             }
             self.core.close_links();
             relay = current.relay.take();
-            // The router and the endpoint are told to stop at once; the wait for
-            // the other side's goodbyes is bounded, and what is left of it ends
-            // by itself on the runtime.
-            let _ = self.runtime()?.block_on(async {
-                tokio::time::timeout(CLOSE_WAIT, current.router.shutdown()).await
-            });
+            // Router::shutdown takes iroh's abort-on-drop accept-loop handle.
+            // Timing out that future would abort the loop before it calls
+            // endpoint.close(), leaving clones of its UDP socket alive. Keep
+            // the shutdown task on our runtime past the short close wait.
+            let runtime = self.runtime()?;
+            let router = current.router.clone();
+            let mut shutdown = runtime.spawn(async move { router.shutdown().await });
+            let closed =
+                runtime.block_on(async { tokio::time::timeout(CLOSE_WAIT, &mut shutdown).await });
             // Give the store a separate budget to release redb's exclusive lock.
             // If it runs out, the next open still reports its own result.
             let store = current.store.clone();
@@ -486,6 +489,31 @@ impl Net {
                 })
                 .await
             });
+            // A rebuild must not return with the old UDP port still held. The
+            // router shuts down its protocol handlers (including the store)
+            // before closing the endpoint, so give that close the store budget.
+            // On a timeout the spawned shutdown continues, but the rebuild
+            // reports an error instead of claiming the old port was released.
+            if options.on {
+                let result = match closed {
+                    Ok(result) => result,
+                    Err(_) => runtime
+                        .block_on(async { tokio::time::timeout(STORE_WAIT, &mut shutdown).await })
+                        .map_err(|_| NetError::Io {
+                            path: self.core.dir.clone(),
+                            cause: "previous endpoint did not close in time".to_owned(),
+                        })?,
+                };
+                result
+                    .map_err(|error| NetError::Io {
+                        path: self.core.dir.clone(),
+                        cause: format!("previous endpoint shutdown task failed: {error}"),
+                    })?
+                    .map_err(|error| NetError::Io {
+                        path: self.core.dir.clone(),
+                        cause: format!("previous endpoint shutdown failed: {error}"),
+                    })?;
+            }
         }
         // a relay server of the same address keeps running across a rebuild
         if let Some((addr, server)) = relay.take() {

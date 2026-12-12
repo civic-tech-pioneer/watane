@@ -399,6 +399,26 @@ fn squatter(addr: std::net::SocketAddr) -> (tempfile::TempDir, watane_net::Net, 
     (dir, net, events)
 }
 
+/// A rebuild must release the socket, even when a peer was connected to the
+/// old endpoint. Otherwise a moved machine can leave its address unusable.
+#[test]
+fn a_rebuild_frees_the_old_address() {
+    let a = node(
+        MemHoldings::custom(Default::default(), None, true),
+        Some(quick()),
+    );
+    let b = node(MemHoldings::empty(), Some(quick()));
+    pair_into(&a, &b, Role::Full);
+    let old = a.net.addrs()[0];
+    a.net
+        .set_options(Options {
+            relays: vec!["http://127.0.0.1:1/".parse().unwrap()],
+            ..options(Some(quick()))
+        })
+        .unwrap();
+    std::net::UdpSocket::bind(old).expect("old address still bound after set_options");
+}
+
 /// The old address of `a` is another node's now, and `b` knows only that one
 /// at pairing and the new one after `add_addrs`. Returns the nodes, the old
 /// address and the squatter.
@@ -415,9 +435,9 @@ fn moved_machine() -> (
     let b = node(MemHoldings::empty(), Some(quick()));
     pair_into(&a, &b, Role::Full);
     let old = a.net.addrs()[0];
-    // Pairing connected the two endpoints. Stop b before moving a, so b
-    // cannot learn a's new address over that link before the stale-address
-    // dial. Its book still keeps the old address for the fresh open below.
+    // Close b so the later dial starts from the stale address in its saved
+    // book. The separate rebuild test checks that a releases its old socket
+    // even while b remains connected.
     let b_home = closed(b);
     a.net
         .set_options(Options {
