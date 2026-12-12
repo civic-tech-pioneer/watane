@@ -127,12 +127,12 @@ jobs:
           # copy made 129 install tests fail. It is never worth caching.
           rm -rf target/tmp
           .github/scripts/test-flaky.sh "${{ matrix.features }}" ${{ matrix.skip }}
-      # #584: an abnormal Windows app-lib exit has no failing test name for
+      # #584: the observed 0xc0000409 Windows app-lib exit has no failing test name for
       # test-flaky.sh to rerun. #675: another flaky test can pass on rerun, so
       # also use the abort signal from the first run. A serial, uncaptured run
       # records the last test started when that failure occurs.
       - name: Diagnose Windows app lib abort
-        if: always() && runner.os == 'Windows' && (steps.test.outcome == 'failure' || steps.test.outputs.outputless_abort == 'true')
+        if: !cancelled() && runner.os == 'Windows' && (steps.test.outcome == 'failure' || steps.test.outputs.outputless_abort == 'true')
         shell: bash
         run: |
           export WATANE_BIN="$PWD/target/debug/watane.exe"
@@ -167,6 +167,7 @@ jobs:
         run: |
           python .github/scripts/test-test-cost.py
           python .github/scripts/test-slow-tests.py
+          python .github/scripts/test-test-flaky.py
           python .github/scripts/test-release-dev-features.py
       - name: fmt (nightly, as rustfmt.toml sets nightly-only options)
         run: |

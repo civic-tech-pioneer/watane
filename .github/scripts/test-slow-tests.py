@@ -6,6 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 spec = importlib.util.spec_from_file_location("slow_tests", Path(__file__).with_name("slow-tests.py"))
 module = importlib.util.module_from_spec(spec)
@@ -13,14 +14,36 @@ spec.loader.exec_module(module)
 
 
 class SlowTests(unittest.TestCase):
-    def test_skip_arguments_match_only_the_named_test(self):
+    def test_regress_s468_skip_excludes_a_test_inside_a_module(self):
+        listed = SimpleNamespace(stdout=(
+            "reach::slow_case: test\n"
+            "reach::other_case: test\n"
+            "reach::other_case_two: test\n"
+        ))
         with patch.object(module, "skip_names", return_value=(["slow_case"], ["other_case"])), \
+             patch.object(module.subprocess, "run", return_value=listed) as listing, \
+             patch.object(module.subprocess, "call", return_value=0) as call, \
+             patch.object(module.sys, "argv", ["slow-tests.py", "test-loopback"]):
+            module.main()
+        list_command = listing.call_args.args[0]
+        self.assertEqual(list_command[-4:], ["--ignored", "--list", "--format", "terse"])
+        args = call.call_args.args[0]
+        args = args[args.index("--") + 1:]
+        skips = [args[i + 1] for i, a in enumerate(args) if a == "--skip"]
+        matches = lambda name, f: name == f if "--exact" in args else f in name
+        self.assertTrue(any(matches("reach::other_case", f) for f in skips), args)
+        self.assertFalse(any(matches("reach::other_case_two", f) for f in skips), args)
+
+    def test_skip_arguments_match_only_the_named_test(self):
+        listed = SimpleNamespace(stdout="reach::other_case: test\n")
+        with patch.object(module, "skip_names", return_value=(["slow_case"], ["other_case"])), \
+             patch.object(module.subprocess, "run", return_value=listed), \
              patch.object(module.subprocess, "call", return_value=0) as call, \
              patch.object(module.sys, "argv", ["slow-tests.py", "test-loopback"]):
             self.assertEqual(module.main(), 0)
         command = call.call_args.args[0]
         self.assertIn("--exact", command)
-        self.assertEqual(command[command.index("--exact") + 1:], ["--skip", "other_case"])
+        self.assertEqual(command[command.index("--exact") + 1:], ["--skip", "reach::other_case"])
 
     def test_skip_names_splits_s457_and_rejects_ambiguous_names(self):
         with tempfile.TemporaryDirectory() as directory:
