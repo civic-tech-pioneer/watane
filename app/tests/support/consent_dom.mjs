@@ -214,6 +214,26 @@ if (process.argv[2] === 's404') {
     grants:[{kind:'call',key:'call mods:jev/judge',text:'Call judge',new:true,
       previously_withdrawn:true,request_scope:'new scope',approved_request_scope:'old scope'}]}]});
   assert.equal(all(main).find(n => n.type === 'checkbox').checked, false);
+} else if (process.argv[2] === 's481') {
+  const named = 'Send data to api.jev.ai and receive from it; requests can carry your data there';
+  const broad = 'Send data to any HTTPS host this mod chooses and receive its response. This broad access can expose your data to any site. Prefer a gateway mod that sends only to the hosts you need.';
+  await load({kind:'install',mods:[{name:'Gateway',version:'1.0.0',local:'gateway',publisher:null,uses:[],
+    grants:[{key:'http api.jev.ai',kind:'http',text:named,new:true},
+      {key:'http-any',kind:'http_any',text:broad,new:true}]}]});
+  const labels = all(main).filter(node => node.tagName === 'label');
+  assert.equal(labels.length, 2);
+  assert.equal(labels[0].textContent.trim(), `Allow: ${named} · new`);
+  assert.equal(labels[1].textContent.trim(), `Allow: ${broad} · new`);
+  const inputs = labels.map(label => all(label).find(node => node.type === 'checkbox'));
+  assert.deepEqual(inputs.map(input => input.checked), [true, true]);
+  inputs[1].checked = false;
+  expire(); await nodes['#approve'].click();
+  assert.deepEqual(calls.at(-1), {command:'consent_answer',args:{id:'request-id',approve:true,
+    withheld:[{local:'gateway',key:'http-any'}],choice:null}});
+  await load({kind:'manage',asked_by:{local:'desk',name:'Desk',publisher:null},action:'grant',
+    target:{local:'gateway',name:'Gateway',version:'1.0.0',publisher:null},users:[],
+    grant:{key:'http-any',kind:'http_any',text:broad}});
+  assert.ok(main.textContent.includes(broad));
 } else if (process.argv[2] === 's118') {
   const storage = 'Keep its own data on this device';
   await load({kind:'install',mods:[{name:'Notes',version:'1.0.0',local:'notes',publisher:null,uses:[],
