@@ -1131,6 +1131,7 @@ pub(crate) fn read(
                         | "watane:host/env@0.2.0"
                         | "watane:host/picked-folder@0.2.0"
                         | "watane:host/timers@0.2.0"
+                        | "watane:host/reader-stream@0.2.0"
                         | "watane:host/host-info@0.2.0" => true,
                         "watane:host/refusal@0.2.0" => resolve.interfaces[*id].functions.is_empty(),
                         _ => false,

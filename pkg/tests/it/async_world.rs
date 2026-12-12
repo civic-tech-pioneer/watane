@@ -197,6 +197,37 @@ export watane:host/timer-sink@0.2.0; export api; }";
 }
 
 #[test]
+fn s460_reader_stream_import_is_additive_and_grant_free_pkg_f_31() {
+    let host = "package watane:host@0.2.0;
+interface refusal { enum code { cancelled } }
+interface reader-stream {
+  use refusal.{code};
+  variant error { bad-key, unknown, not-page, too-large, timed-out, reader-gone, replaced, refused(code) }
+  enum end { reader-gone, replaced }
+  record attachment { reader: u64, body: stream<list<u8>> }
+  open: func(key: string) -> result<_, error>;
+  attach: func(key: string) -> result<attachment, error>;
+  write: async func(key: string, reader: u64, bytes: list<u8>, timeout-ms: u32) -> result<_, error>;
+  reader-ended: async func(key: string, reader: u64) -> result<end, error>;
+  close: func(key: string) -> result<_, error>;
+}";
+    let main = "package mods:asyncmod@0.1.0;
+interface api { attach: async func() -> stream<list<u8>>; }
+world asyncmod { import watane:host/reader-stream@0.2.0; export api; }";
+    let mod_ = read_with_host(main, Some(host), None).unwrap();
+    assert!(mod_.grants().is_empty());
+
+    for (version, rule) in [("0.1.0", Rule::Import), ("0.3.0", Rule::Wit)] {
+        let host = host.replace("@0.2.0", &format!("@{version}"));
+        let main = main.replace("@0.2.0", &format!("@{version}"));
+        let Err(ModError::Invalid(violations)) = read_with_host(&main, Some(&host), None) else {
+            panic!("expected import refusal for {version}")
+        };
+        assert!(violations.iter().any(|v| v.rule == rule), "{violations:?}");
+    }
+}
+
+#[test]
 fn s449_async_model_refuses_legacy_agent_imports_but_legacy_world_keeps_them() {
     for (name, body) in [
         ("streams", "open: func() -> u32;"),
