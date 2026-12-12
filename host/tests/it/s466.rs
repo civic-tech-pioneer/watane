@@ -23,7 +23,10 @@ fn s466_subscription_async_abi_must_match_provider_outlet() {
         message.contains("mods:s466-source/changes@0.1.0"),
         "{message}"
     );
-    assert!(message.contains("type mismatch"), "{message}");
+    assert!(
+        message.contains("subscription async vs outlet sync ABI"),
+        "{message}"
+    );
 }
 
 #[tokio::test]

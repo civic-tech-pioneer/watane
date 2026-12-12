@@ -354,9 +354,9 @@ or `<interface>.<function>: a legacy outlet returns nothing or a list`.
 `World::collects` lists the outlets that
 hold at least one collect; it is a subset of `World::events`. A
 subscription to an outlet takes its collects with its events: the
-subscriber exports the whole interface, so it answers both. From 0.2.0 each outlet function and
-each subscribed function is sync, and its types carry no `future`, `stream` or resource (4.7,
-Sync outlet and subscription functions).
+subscriber exports the whole interface, so it answers both. From 0.2.0 an outlet function and
+its subscribed function may be async; their types carry no `future`, `stream` or resource (4.7,
+Outlet ABI).
 
 `provider` = `Provider { slug: <other slug>, publisher: deps.json value }`.
 `Mod::grants()` returns the grants sorted by `Ord` (5.1), without
@@ -755,6 +755,9 @@ by provider.
 
 `InterfaceName::satisfied_by(&self, offered)`: same namespace, package and
 interface, and `compatible(self.version(), offered.version())`.
+An outlet may add functions in a compatible version. Existing subscribers keep
+their links and hear the functions they export; a new function they do not
+export is left undelivered and logged by the host (host 9.2).
 
 | wanted | offered | compatible |
 |---|---|---|

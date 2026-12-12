@@ -460,6 +460,7 @@ async fn s466_async_subscription_pages_hear_commits_in_order() {
         assert_eq!(source_events.message().await, json!({"type":"changed"}));
         assert_eq!(listener_events.message().await, json!({"type":"changed"}));
     }
+    // Concurrent requests pin observed delivery order, not overlap of commits.
     let emit = |value| {
         client
             .post(format!("{source}/call"))
