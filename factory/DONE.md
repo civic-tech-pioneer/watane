@@ -805,3 +805,13 @@ Sketched 2026-12-12 by Deputy Scissors. Main line: async-first A7 (ledger D-AFs)
 - Size: an admission rule, its delivery and Harness, with tests: about 1,000 to 1,500 lines; smaller is fine (it unblocks a parked main-line slice).
 
 Done 2026-12-12 (PR #686, f17b1f2a rebase; Fixes #670). Digest: a 0.2.0 mod that calls other mods can still hear changes: async subscription and collect functions are admitted, each matched to the provider's outlet function by type and async ABI; an outlet may grow in a compatible version and older subscribers keep hearing it; relink logs every unbind; D006 holds (adversary HELD). Builder Codex, reviewer Claude: r1 3/9, r2 2/8 (narrowed ruling), r3 0/8 approve. Accepted: AR1.1, AR1.2, AR2.1, AR2.2, AR3.1. Follow-ups #690 (core), #691 (polish). In flight 2026-12-12 ~13:00Z to 20:25Z.
+
+### S479 watane: main's lint job green again (guard)
+Sketched 2026-12-12 by Deputy Paper. Fix lane (*guard*: main's `lint` has failed on every push since f5651246, S468; PRs pass). Size exempt: a fix that guards main. Builder Codex, reviewer Claude.
+1. `lint` passes on a push to main as on a PR: the flaky-script self-tests (`.github/scripts/test-test-flaky.py`, about line 30) run with an environment that cannot reach `test-cost.py`'s main-only issue reconcile (`on_main()` reads `GITHUB_REF`); today they inherit `GITHUB_REF=refs/heads/main` and fail with "could not reconcile test-cost issues" (run 49024092024, job 150792409782).
+2. A regression test fails if a CI-script self-test inherits the runner's `GITHUB_REF`, `GH_TOKEN` or `GITHUB_REPOSITORY` again.
+3. On main, `test-cost.py` still reconciles test-cost issues as before; only the self-tests are isolated.
+- Touches: `.github/scripts/` only. Interfaces: none.
+- Constraints: no weakening of the test-cost or flaky guards; no change to which jobs run on main. Root cause, not symptom: no `continue-on-error`, no skip on main.
+
+Done 2026-12-12 (PR #695, 9463e838 rebase). Digest: guard: main's lint is green again; the flaky-script self-tests no longer inherit the runner's GITHUB_REF, GH_TOKEN or GITHUB_REPOSITORY, a test fails if they do, and test-cost still reconciles on main. Main had been red 9 h across 4 merges, unseen (friction: nothing watches main CI). Builder Codex, reviewer Claude: r1 0/2 approve. In flight 2026-12-12 20:55Z to 21:32Z.
