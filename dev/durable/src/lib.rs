@@ -1388,22 +1388,25 @@ mod tests {
     }
 
     #[test]
-    // DEV-F-58 (part): own-identity fallback is refused before a step.
+    // DEV-F-58 (part): every non-page owner rejects an own-identity capture.
     fn dev_f_58_fallback_is_refused() {
         let io = Rc::new(Fake::default());
         let engine = Durable::new(
             Rc::clone(&io) as Rc<dyn Backend>,
             registry(Rc::new(RefCell::new(0))),
         );
-        drop(block_on(engine.start("review", "one", b"1", "owner")).unwrap());
-        let key = run_key("review", "owner", "one");
-        *io.origin.borrow_mut() = Some("workflow-mod".into());
-        assert_eq!(
-            engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
-            Fire::Ended
-        );
-        assert_eq!(engine.status("review", "one", "owner").unwrap(), None);
-        drop(block_on(engine.start("review", "one", b"2", "owner")).unwrap());
+        for owner in ["local/w", "host", "agent:h", "workflow-mod"] {
+            drop(block_on(engine.start("review", "one", b"1", owner)).unwrap());
+            let key = run_key("review", owner, "one");
+            *io.origin.borrow_mut() = Some("workflow-mod".into());
+            assert_eq!(
+                engine.fired(&timer_key(&key), "workflow-mod").unwrap(),
+                Fire::Ended,
+                "owner {owner}"
+            );
+            assert_eq!(engine.status("review", "one", owner).unwrap(), None);
+            drop(block_on(engine.start("review", "one", b"2", owner)).unwrap());
+        }
     }
 
     #[test]

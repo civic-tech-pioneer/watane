@@ -151,7 +151,8 @@ fn regress_s450_harness_reads_the_start_future() {
         "workflow.start",
         json!({"workflow":"review","id":"h2","input":[49]}),
     );
-    assert!(started.is_ok(), "{started:?}");
+    let error = started.unwrap_err();
+    assert!(error.message.contains("firing-origin fake"), "{error:?}");
 
     let fakes = serde_json::from_value(json!({"watane:workflow/workflow": {
         "start": {"future":{"ok":[56]}}

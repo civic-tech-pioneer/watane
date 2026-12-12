@@ -463,6 +463,11 @@ P21: a `watane:host/followed-read` Harness fake supplies `get` as `{"ok":{"statu
 P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
 P17: a `watane:host/identity-sign` fake maps `own-public-key` to `{"ok":"<key>"}` and `sign` to `{"ok":{"asker":"<transport identity>","signature":[<64 u8 values>]}}`; either function may also give `{"err":"<e>"}` for any value of the 6.12 `error` enum. No fake means `no-identity` for both. The fake receives the transport-derived asker, exact purpose and bytes; it never opens app or log.
 
+The 0.2.0 Harness runs a durable library timer only with an explicit
+`watane:host/timers.firing-origin` fake. An attempted `wf:` or `wc:` timer
+without it traps promptly with a message naming that fake, so a later rejoin
+cannot wait forever on a check timer that the Harness never scheduled.
+
 `Harness` is `Send`; `call` can run on any thread. Each `open` creates a
 directory with a random name under `std::env::temp_dir()` using `getrandom`,
 then uses the preview `Host::open` and `install_folders` path. State starts
@@ -1273,6 +1278,9 @@ A sync `status` that waits on an async collect or nested call traps.
 payload is piped as that fixed WIT type between stores. A future consumer waits
 when no item is available and takes the item only when the writer supplies it.
 The ordinary byte-future pipe remains available for other linked interfaces.
+The page adapter and agent tool path attach this fixed workflow future with
+the same typed reader and encode its answer as `{"ok":[<bytes>]}` or
+`{"err":<failure>}`. A page sees that answer in its `future` channel message.
 
 The provider of a `watane:workflow` import is the `provider` of its `Call` grant,
 never the interface's package. The grant check and the nested call (6.6) use it,
