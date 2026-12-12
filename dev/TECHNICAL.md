@@ -1596,13 +1596,17 @@ Each is one JSON object. Unknown fields are errors.
 
 For `watane:host/reader-stream` (S460), `fakes` may give `write` a WIT
 result such as `{"err":"timed-out"}` and `reader-ended` a result such as
-`{"ok":"reader-gone"}`. The key omits `@0.2.0` as every fake key does. The
-host Harness supplies a synthetic connection for `attach`; the maker can
-exercise a reader drop or a stalled write without opening a page. An absent
-fake uses the Harness's transient channel and returns its real error, such as
-`unknown` for a write before `open`. A malformed result fails the contract
-with the expected WIT type named. Contract fakes have no effect on a normal
-preview.
+`{"ok":"reader-gone"}`. The key omits `@0.2.0` as every fake key does.
+Only `write` and `reader-ended` are fakeable; naming `open`, `attach`, `close`
+or another function in that key is `test.contract_file` and lists the two
+fakeable names. With that key, even an empty object, the host Harness gives
+`attach` a synthetic reader number 1 and a finite empty body, written in a
+contract `returns` as `{"reader":1,"body":{"stream":[]}}`. Once the step
+has read that body, an unfaked `reader-ended` returns `reader-gone`, and an
+unfaked `write` returns `reader-gone`. Without the key there is no synthetic
+page: `attach` returns `not-page`. An absent fake for a write before `open`
+returns `unknown`. A malformed result fails the contract and lists the
+possible WIT variant cases. Contract fakes have no effect on a normal preview.
 
 Exactly one of `call` and `deliver`; at most one of `returns` and `fails`.
 Values use the JSON encoding of host `TECHNICAL.md` 6.9.
@@ -3145,7 +3149,7 @@ rules belong to 15.1.
 | DEV-S-64 | `preview::unix::tests::ac7_link_writes_default_script_once_and_keeps_the_makers_dev_f_52`, `preview::unix::tests::ac7_link_is_replaced_and_copied_where_linking_fails`, `preview::unix::tests::ac7_find_fake_claude_reads_the_variable`, `preview::unix::tests::ac7_spawn_arguments_with_and_without_the_fake`, `doctor::tests::ac7_fake_claude_field_and_warning_dev_f_52`; `fake_claude::ac7_serve_passes_the_flag_to_the_host_dev_f_52` (slow) | unit: temp folder, literal script and argument vector; slow: the full `serve` against `fake-watane` |
 | DEV-S-67 | `scripted_preview::*`, `preview::unix::tests::s114_restart_*` | CLI diagnostics, loopback scripted preview, and the home lock across shutdown |
 | DEV-S-65 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix), `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`, `preview::openai::tests::ac2_read_script_names_an_unknown_field_the_file_and_the_fix` (Unix) | child process and script validation |
-| DEV-S-71 | `s460::dev_f_60_reader_drop_and_write_timeout_are_offline_contract_fakes`, `s460::dev_f_60_unfaked_reader_calls_are_deterministic`, `s460::dev_f_60_malformed_reader_fake_names_the_wit_error` | integration: committed 0.2.0 Wasm fixture and the real Harness; no network |
+| DEV-S-71 | `s460::dev_f_60_reader_drop_and_write_timeout_are_offline_contract_fakes`, `s460::dev_f_60_unfaked_reader_calls_are_deterministic`, `s460::dev_f_60_malformed_reader_fake_names_the_wit_error`, `s460::dev_f_60_synthetic_attach_has_finite_stream_and_later_reader_gone`, `s460::dev_f_60_no_fake_cannot_attach_without_a_page`, `s460::dev_f_60_reader_stream_rejects_non_fakeable_functions_at_file_read` | integration: committed 0.2.0 Wasm fixture and the real Harness; no network |
 | J1 | `journey::ac1_j1_reading_list_on_real_programs` | journey: slow, needs WATANE_BIN |
 | S11 | `journey_s11::ac4_s11_call_and_event_across_two_served_mods` | journey: slow, needs WATANE_BIN |
 
