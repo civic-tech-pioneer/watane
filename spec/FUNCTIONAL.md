@@ -91,7 +91,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-INST-8** When a publisher withdraws an installed version, watane tells the participant and offers the newest version that is not withdrawn. (step 4)
 - **F-INST-9** A mod manages mods only with the grant to manage them. With it, the mod sees the installed mods, their grants and how they connect. (step 10)
 - **F-INST-10** A managing mod can make things do less on its own: disable a mod, withdraw a grant, close a page. (step 10)
-- **F-INST-11** A managing mod only asks for anything more: an install, an update, a grant, a pick of a provider, or a removal that deletes data. The participant decides each request in the consent view, as if they had started it in the app. A managing mod never signs, never answers a consent and never reaches the identity. (step 10)
+- **F-INST-11** A managing mod only asks for anything more: an install, an update, an enable, a grant, a pick of a provider, or a removal, with or without its data. The participant decides each request in the consent view, as if they had started it in the app. A managing mod never signs, never answers a consent and never reaches the identity. (step 10)
 - **F-INST-12** watane should install the mods of one plan together or not at all: when one of them cannot be installed, it installs none of them and names the cause. A half-installed chain of mods is what the participant decided against (F-INST-13). (inferred)
 - **F-INST-13** The plan shows the whole change before the participant decides: each mod, the providers it needs, and each grant between them. The participant decides the plan as one: approving it installs every mod in it, with each grant that the participant did not withhold (F-INST-2, F-INST-16). The participant can only judge a chain of mods from the whole of it. The app may show the plan as a graph of the mods and the grants between them.
 - **F-INST-14** A change to how an update that asks for no new grant arrives should come as a setting that the participant makes, for each mod or each publisher (assumed), not as a new default: installing such an update without a question (F-INST-7) suits many mods. One choice of that setting can be to install without a question only when an auditor of the participant signed the release as safe. Until the setting exists, F-INST-7 stays as it is. (V5, V6)
@@ -127,11 +127,11 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 - **F-PUB-1** Each participant has one channel.
 - **F-PUB-2** When the participant publishes a mod, watane adds a release with the name, the version and the digest of the package. A published version never changes.
 - **F-PUB-3** watane writes the channel and the packages as plain files. The maker puts them on any static web host. That host is not trusted.
-- **F-PUB-4** Where the maker agrees, the package includes the source of the mod, and the mod has its own repository with that source, tagged for each release. (repository: step 6)
+- **F-PUB-4** Where the maker agrees, the package includes the source of the mod, and the mod has its own repository with that source, tagged for each release. (repository: build step 6, `TECHNICAL.md` 8)
 - **F-PUB-5** The participant can withdraw a version, with a reason.
 - **F-PUB-6** The participant can follow a channel from a link. watane keeps a followed channel up to date and verifies each statement.
 - **F-PUB-7** If two validly signed statements of one channel cannot both be in it (two at the same position, or two that follow the same statement), watane marks the channel as compromised and stops updates from it.
-- **F-PUB-8** The maker tools push the site to a GitHub repository of the maker and each mod to its own GitHub repository, with the maker's own git login. The link reads the site from the repository's raw URL by default; GitHub Pages or any other static host also works. (step 6)
+- **F-PUB-8** The maker tools push the site to a GitHub repository of the maker and each mod to its own GitHub repository, with the maker's own git login. The link reads the site from the repository's raw URL by default; GitHub Pages or any other static host also works. (build step 6, `TECHNICAL.md` 8)
 - **F-PUB-9** When the participant publishes a mod whose providers on this device have no release, watane publishes those providers first, each before the mods that depend on it, and the participant confirms each release as today (F-AGENT-4). One confirmation for the whole publish is for later.
 - **F-PUB-10** The participant can authorize an unattended release workflow to sign and publish a mod on their own channel with their own identity. An authorized agent or CI can dispatch it with one documented command. The workflow verifies provider releases before releasing a consumer, reports when the exact signed package is public, and resumes partial releases of the same bytes. The participant provisions and revokes workflow access. Releases made in the app and every other signature with that identity require app confirmation (F-AGENT-4, F-PUB-9, V2, V3, V4, V5).
 
@@ -144,7 +144,7 @@ order of work in `VISION.md`. `TECHNICAL.md` says how.
 
 ### 2.8 Build on (step 5)
 
-- **F-BUILD-1** The maker tools make a new mod from the source of a published mod. Where the mod has a repository, the new mod is a fork of it (step 6). The new mod records the release it came from, and watane shows this origin.
+- **F-BUILD-1** The maker tools make a new mod from the source of a published mod. Where the mod has a repository, the new mod is a fork of it (build step 6, `TECHNICAL.md` 8). The new mod records the release it came from, and watane shows this origin.
 - **F-BUILD-2** The maker tools add a dependency on an interface of a published mod, and make that interface available to the coding agent.
 - **F-BUILD-3** When no mod of the named provider is available, watane shows other mods whose interface fits, and binds one only after the participant picks it.
 - **F-BUILD-4** watane shows the mods that derive from a mod, as far as the chosen indexes list them.
