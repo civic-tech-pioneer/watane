@@ -1594,6 +1594,16 @@ Each is one JSON object. Unknown fields are errors.
 | `emits` | Optional. The call must send exactly these events, in this order. `event` is `<iface>.<fn>` for an interface of the own package, or `mods:<slug>/<iface>.<fn>`. `args` is an object by parameter name. A failed call sends none. |
 | `manages` | Optional (step 10). The call must make exactly these reductions, `open-page` calls and requests of `watane:host/manage`, in this order: `[{"fn": "disable", "args": {"local": "weather"}}]`, with `fn` the WIT function name and `args` by parameter name; reads are not listed. A failed call makes none. It is `watane_host::Outcome.manages` (host 2.6), each `ManageRecord { function, args }` written `{"fn": function, "args": args}`, compared with `json_eq`. |
 
+For `watane:host/reader-stream` (S460), `fakes` may give `write` a WIT
+result such as `{"err":"timed-out"}` and `reader-ended` a result such as
+`{"ok":"reader-gone"}`. The key omits `@0.2.0` as every fake key does. The
+host Harness supplies a synthetic connection for `attach`; the maker can
+exercise a reader drop or a stalled write without opening a page. An absent
+fake uses the Harness's transient channel and returns its real error, such as
+`unknown` for a write before `open`. A malformed result fails the contract
+with the expected WIT type named. Contract fakes have no effect on a normal
+preview.
+
 Exactly one of `call` and `deliver`; at most one of `returns` and `fails`.
 Values use the JSON encoding of host `TECHNICAL.md` 6.9.
 
@@ -3135,6 +3145,7 @@ rules belong to 15.1.
 | DEV-S-64 | `preview::unix::tests::ac7_link_writes_default_script_once_and_keeps_the_makers_dev_f_52`, `preview::unix::tests::ac7_link_is_replaced_and_copied_where_linking_fails`, `preview::unix::tests::ac7_find_fake_claude_reads_the_variable`, `preview::unix::tests::ac7_spawn_arguments_with_and_without_the_fake`, `doctor::tests::ac7_fake_claude_field_and_warning_dev_f_52`; `fake_claude::ac7_serve_passes_the_flag_to_the_host_dev_f_52` (slow) | unit: temp folder, literal script and argument vector; slow: the full `serve` against `fake-watane` |
 | DEV-S-67 | `scripted_preview::*`, `preview::unix::tests::s114_restart_*` | CLI diagnostics, loopback scripted preview, and the home lock across shutdown |
 | DEV-S-65 | `scripted::ac6_program_default_and_log_dev_f_51`, `scripted::ac6_program_script_file`, `scripted::ac6_program_refuses_unknown_script_fields`, `scripted::ac6_program_ends_on_sigterm` (Unix), `scripted_format::tests::ac3_unknown_fields_are_refused_at_every_level`, `preview::openai::tests::ac2_read_script_names_an_unknown_field_the_file_and_the_fix` (Unix) | child process and script validation |
+| DEV-S-71 | `s460::dev_f_60_reader_drop_and_write_timeout_are_offline_contract_fakes`, `s460::dev_f_60_unfaked_reader_calls_are_deterministic`, `s460::dev_f_60_malformed_reader_fake_names_the_wit_error` | integration: committed 0.2.0 Wasm fixture and the real Harness; no network |
 | J1 | `journey::ac1_j1_reading_list_on_real_programs` | journey: slow, needs WATANE_BIN |
 | S11 | `journey_s11::ac4_s11_call_and_event_across_two_served_mods` | journey: slow, needs WATANE_BIN |
 
