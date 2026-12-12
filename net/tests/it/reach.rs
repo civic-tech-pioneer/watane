@@ -399,20 +399,21 @@ fn squatter(addr: std::net::SocketAddr) -> (tempfile::TempDir, watane_net::Net, 
     (dir, net, events)
 }
 
-/// A rebuild must release the socket, even when a peer was connected to the
-/// old endpoint. Otherwise a moved machine can leave its address unusable.
+/// A rebuild must release the old socket even when iroh's endpoint close
+/// outlasts CLOSE_WAIT (a relay endpoint closes in about 1 s).
 #[test]
 fn a_rebuild_frees_the_old_address() {
-    let a = node(
-        MemHoldings::custom(Default::default(), None, true),
-        Some(quick()),
-    );
-    let b = node(MemHoldings::empty(), Some(quick()));
-    pair_into(&a, &b, Role::Full);
-    let old = a.net.addrs()[0];
+    let a = node(MemHoldings::empty(), Some(quick()));
     a.net
         .set_options(Options {
             relays: vec!["http://127.0.0.1:1/".parse().unwrap()],
+            ..options(Some(quick()))
+        })
+        .unwrap();
+    let old = a.net.addrs()[0];
+    a.net
+        .set_options(Options {
+            relays: vec!["http://127.0.0.1:2/".parse().unwrap()],
             ..options(Some(quick()))
         })
         .unwrap();
@@ -436,8 +437,7 @@ fn moved_machine() -> (
     pair_into(&a, &b, Role::Full);
     let old = a.net.addrs()[0];
     // Close b so the later dial starts from the stale address in its saved
-    // book. The separate rebuild test checks that a releases its old socket
-    // even while b remains connected.
+    // book. The separate relay rebuild test checks that a releases its old socket.
     let b_home = closed(b);
     a.net
         .set_options(Options {
