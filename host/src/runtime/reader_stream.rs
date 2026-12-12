@@ -386,7 +386,7 @@ impl StreamProducer<super::Ctx> for ReaderSource {
     fn poll_produce(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        _: StoreContextMut<'_, super::Ctx>,
+        store: StoreContextMut<'_, super::Ctx>,
         mut destination: Destination<'_, Vec<u8>, Option<Vec<u8>>>,
         finish: bool,
     ) -> Poll<wasmtime::Result<StreamResult>> {
@@ -394,6 +394,9 @@ impl StreamProducer<super::Ctx> for ReaderSource {
             self.streams
                 .end(&self.owner, &self.key, self.generation, End::ReaderGone);
             return Poll::Ready(Ok(StreamResult::Cancelled));
+        }
+        if destination.remaining(store)? == Some(0) {
+            return Poll::Ready(Ok(StreamResult::Completed));
         }
         match self.receiver.poll_recv(cx) {
             Poll::Ready(Some(bytes)) => {
@@ -409,6 +412,97 @@ impl StreamProducer<super::Ctx> for ReaderSource {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Sandbox (F2.1, host 19.1): a zero-length read on each kept attach `body` moves the
+    // queued item into Wasmtime's stream buffer, out of the ReaderQueue replacement drains.
+    #[tokio::test]
+    async fn adv_s460_zero_read_buffers_escape_drain() {
+        use wasmtime::component::{Component, Linker, StreamReader};
+        const WAT: &str = r#"(component
+          (type $s (stream (list u8)))
+          (core module $mem (memory (export "mem") 4)
+            (func (export "realloc") (param i32 i32 i32 i32) (result i32) i32.const 4096))
+          (core instance $mem (instantiate $mem))
+          (alias core export $mem "mem" (core memory $m))
+          (alias core export $mem "realloc" (core func $realloc))
+          (core func $read (canon stream.read $s async (memory $m) (realloc $realloc)))
+          (core module $main
+            (import "" "read" (func $read (param i32 i32 i32) (result i32)))
+            (import "" "mem" (memory 1))
+            (func (export "keep") (param i32) (result i32)
+              (i32.or (i32.shl (local.get 0) (i32.const 4))
+                (call $read (local.get 0) (i32.const 16) (i32.const 0))))
+            (func (export "drain") (param i32 i32) (result i32)
+              (call $read (local.get 0) (local.get 1) (i32.const 1)))
+            (func (export "sum") (param i32) (result i32)
+              (local $i i32) (local $t i32)
+              (block $out (loop $l
+                (br_if $out (i32.ge_u (local.get $i) (local.get 0)))
+                (local.set $t (i32.add (local.get $t)
+                  (i32.load (i32.add (i32.const 1028) (i32.mul (local.get $i) (i32.const 8))))))
+                (local.set $i (i32.add (local.get $i) (i32.const 1)))
+                (br $l)))
+              local.get $t))
+          (core instance $main (instantiate $main (with "" (instance
+            (export "read" (func $read)) (export "mem" (memory $m))))))
+          (func (export "keep") (param "s" $s) (result u32) (canon lift (core func $main "keep")))
+          (func (export "drain") (param "h" u32) (param "at" u32) (result u32)
+            (canon lift (core func $main "drain")))
+          (func (export "sum") (param "n" u32) (result u32) (canon lift (core func $main "sum"))))"#;
+        let engine = super::super::engine().unwrap();
+        let component = Component::new(&engine, WAT).unwrap();
+        let mut store = super::super::linker::async_store(
+            &engine,
+            &super::super::limits::Limits::default(),
+            Arc::new(crate::CallInterrupt::new()),
+        );
+        let linker = Linker::<super::super::Ctx>::new(&engine);
+        let instance = linker
+            .instantiate_async(&mut store, &component)
+            .await
+            .unwrap();
+        let keep = instance
+            .get_typed_func::<(StreamReader<Vec<u8>>,), (u32,)>(&mut store, "keep")
+            .unwrap();
+        let drain = instance
+            .get_typed_func::<(u32, u32), (u32,)>(&mut store, "drain")
+            .unwrap();
+        let sum = instance
+            .get_typed_func::<(u32,), (u32,)>(&mut store, "sum")
+            .unwrap();
+        let streams = ReaderStreams::default();
+        streams.open("local/provider", "ask/1").unwrap();
+        let mut handles = Vec::new();
+        for _ in 0..96 {
+            let (reader, source) = streams.attach("local/provider", "ask/1", "page-a").unwrap();
+            streams.accept_page("local/provider", "page-a", reader);
+            streams
+                .write("local/provider", "ask/1", reader, vec![7; MAX_ITEM], 0)
+                .await
+                .unwrap();
+            let body = StreamReader::new(&mut store, source).unwrap();
+            let (kept,) = keep.call_async(&mut store, (body,)).await.unwrap();
+            assert_eq!(kept & 0xf, 0, "zero-length read must complete");
+            handles.push(kept >> 4);
+        }
+        let n = handles.len() as u32;
+        for (slot, &handle) in handles.iter().enumerate() {
+            drain
+                .call_async(&mut store, (handle, 1024 + 8 * slot as u32))
+                .await
+                .unwrap();
+        }
+        let mut retained = 0;
+        for _ in 0..20 {
+            tokio::task::yield_now().await;
+            retained = sum.call_async(&mut store, (n,)).await.unwrap().0 as usize;
+        }
+        let bound = MAX_CHANNELS_PER_MOD * 2 * MAX_ITEM;
+        assert!(
+            retained <= bound,
+            "replaced readers handed back {retained} host-held bytes; bound {bound}"
+        );
+    }
 
     // Sandbox: a mod keeps each real attach stream, claims presence with a stream
     // it made (host 6.6), writes one item and attaches again; replaced readers
