@@ -27,7 +27,6 @@ pub(super) fn read(
 ) -> Result<Value, CallError> {
     Ok(match value {
         Val::Future(value) if workflow_start => {
-            use super::super::async_instance::WorkflowFailure;
             let mut future = host
                 .async_instances
                 .take_workflow_future(identity, Val::Future(value))?;
@@ -48,20 +47,7 @@ pub(super) fn read(
                     .blocking_recv()
                     .map_err(CallError::internal)?
             };
-            let value = match answer {
-                Ok(bytes) => json!({"ok": bytes}),
-                Err(failure) => {
-                    let code = match failure {
-                        WorkflowFailure::UnknownWorkflow => json!("unknown-workflow"),
-                        WorkflowFailure::BadInput(message) => json!({"bad-input": message}),
-                        WorkflowFailure::IdReused => json!("id-reused"),
-                        WorkflowFailure::NotYours => json!("not-yours"),
-                        WorkflowFailure::Failed(message) => json!({"failed": message}),
-                        WorkflowFailure::Cancelled => json!("cancelled"),
-                    };
-                    json!({"err": code})
-                }
-            };
+            let value = Host::workflow_answer_json(answer);
             json!({"future": value})
         }
         Val::Future(value) => {

@@ -372,6 +372,57 @@ fn dev_f_59_s450_contract_restart_keeps_committed_state() {
 }
 
 #[test]
+fn dev_f_58_s464_harness_runs_page_owned_workflow_offline() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../host/tests/fixtures/mods/wf-provider");
+    let fakes = std::collections::BTreeMap::from([(
+        "watane:host/timers".into(),
+        std::collections::BTreeMap::from([(
+            "firing-origin".into(),
+            json!({"ok": "local/wf-provider"}),
+        )]),
+    )]);
+    let harness = watane_host::Harness::open(&fixture, fakes).unwrap();
+    let kick = harness
+        .call("api.kick", json!({"id":"page-owned", "input":1}))
+        .unwrap();
+    assert_eq!(kick.value, json!("recorded"));
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let counts = harness.call("api.counts", json!({})).unwrap().value;
+        if counts == json!([1, 1]) {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "workflow did not finish: {counts}"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(
+        harness
+            .call(
+                "workflow.start",
+                json!({"workflow":"review", "id":"page-owned", "input":[49]})
+            )
+            .unwrap()
+            .value,
+        json!({"future":{"ok":[51]}})
+    );
+    assert_eq!(
+        harness
+            .call(
+                "workflow.status",
+                json!({"workflow":"review", "id":"page-owned"})
+            )
+            .unwrap()
+            .value,
+        json!("done")
+    );
+}
+
+#[test]
 fn dev_f_12_s450_check_installs_shared_workflow_wit() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path().join("workflow-mod");

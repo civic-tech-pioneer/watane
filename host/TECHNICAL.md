@@ -463,6 +463,11 @@ P21: a `watane:host/followed-read` Harness fake supplies `get` as `{"ok":{"statu
 P16: a `watane:host/followed-keys` fake may supply `list` as `{"ok":[{key,location,compromised},...]}` or `{"err":"no-app"|"unavailable"}`. With no fake the preview Harness returns `{"ok":[]}`; it never opens app or dist.
 P17: a `watane:host/identity-sign` fake maps `own-public-key` to `{"ok":"<key>"}` and `sign` to `{"ok":{"asker":"<transport identity>","signature":[<64 u8 values>]}}`; either function may also give `{"err":"<e>"}` for any value of the 6.12 `error` enum. No fake means `no-identity` for both. The fake receives the transport-derived asker, exact purpose and bytes; it never opens app or log.
 
+The 0.2.0 Harness runs a durable library timer only with an explicit
+`watane:host/timers.firing-origin` fake. An attempted `wf:` or `wc:` timer
+without it traps promptly with a message naming that fake, so a later rejoin
+cannot wait forever on a check timer that the Harness never scheduled.
+
 `Harness` is `Send`; `call` can run on any thread. Each `open` creates a
 directory with a random name under `std::env::temp_dir()` using `getrandom`,
 then uses the preview `Host::open` and `install_folders` path. State starts
@@ -1273,13 +1278,21 @@ A sync `status` that waits on an async collect or nested call traps.
 payload is piped as that fixed WIT type between stores. A future consumer waits
 when no item is available and takes the item only when the writer supplies it.
 The ordinary byte-future pipe remains available for other linked interfaces.
+The page adapter and agent tool path attach this fixed workflow future with
+the same typed reader and encode its answer as `{"ok":[<bytes>]}` or
+`{"err":<failure>}`. A page sees that answer in its `future` channel message.
 
 The provider of a `watane:workflow` import is the `provider` of its `Call` grant,
 never the interface's package. The grant check and the nested call (6.6) use it,
 and app's plan and consent show it (app 4). `caller.self-identity` is a pure read
 of the executing mod's installed identity. The durable library compares it with
 `timers.firing-origin` to refuse a firing that fell back to the workflow mod's
-own authority; no origin identity is readable outside a timer firing.
+own authority. An immediate call from that mod's own page has the host-supplied
+caller identity `page` and the mod as its origin client. For that owner alone,
+the library may capture its own identity as the resolved origin (S434 4.2);
+the host never fires a removed or disabled mod's own timer. Mod-to-mod calls
+that resolve to the workflow mod's identity remain ambiguous and refused.
+No origin identity is readable outside a timer firing.
 
 ### 6.5 Instance context
 
@@ -1492,7 +1505,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
    `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
    `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
-   array of byte numbers. These messages go to the connection that made the call;
+   array of byte numbers. The `/channel` reply naming a future handle reaches the
+   page before any `future` message for that handle, including on a completed run's
+   rejoin. These messages go to the connection that made the call;
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
 
    For `reader-stream`, `attach` takes the live connection of the executing
@@ -1593,7 +1608,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. An agent tool call waiting on a future has no deadline; an export that never resolves can hold that caller's tool call and thread. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -3971,10 +3986,12 @@ in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
 When a Harness supplies a `firing-origin` fake, its 0.2 timer writes commit
 with the task and its scheduler fires them, so a durable workflow can advance.
-Without that fake, timer effects are only recorded as requests. A pending top-level workflow `start`
-future is returned as `{"future":null}`; tests can inspect `status` and restart
-the home while the run remains pending. A ready future contains the typed
-`{"future":{"ok":[...]}}` or failure result.
+Without that fake, a durable workflow's `wf:` or `wc:` timer traps promptly with
+`Harness workflow requires a watane:host/timers firing-origin fake`.
+Other timer effects are recorded as requests. With the fake, a pending top-level
+workflow `start` future is returned as `{"future":null}`; tests can inspect
+`status` and restart the home while the run remains pending. A ready future
+contains the typed `{"future":{"ok":[...]}}` or failure result.
 
 **0.2.0 interfaces** (6.4, S434 1.3). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`
@@ -5164,6 +5181,14 @@ caller. A timer that Z arms in that chain can reveal X's identity when it
 fires. The returned text is data.
 The host accepts no origin override and still checks grants, consents and
 the origin client at apply.
+
+A mod's own page calls that mod with immediate caller identity `page` and the
+mod's installed identity as the origin client. A timer it arms keeps that
+origin across restart. If the mod itself is removed, its timers are deleted;
+if disabled, its timers wait. Thus a firing of its own timer cannot use the
+missing-origin fallback to impersonate a page-owned run (S434 4.2). A page
+of another mod has no route to this mod's page channel; through a Call link
+the immediate caller is a mod, whose origin can still fall back.
 
 The host adds no startup callback. A durable timer set during a call
 carrying the intended origin client can deliver work after restart through

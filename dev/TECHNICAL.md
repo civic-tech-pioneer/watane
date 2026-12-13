@@ -1340,6 +1340,14 @@ The allowlist is the closed set of crates that a logic part may use.
   sleepers in an instance-global `OnceLock<Shared>` with short Mutex guards.
   WASI guest `thread_local!` storage is task scoped here, so separate start
   and timer exports cannot share those tables through a thread local.
+  On first capture, the library accepts its own resolved origin only for the
+  host-supplied immediate caller `page` (S434 4.2). It records the executing
+  mod's identity as the origin. Every other immediate owner, including a mod,
+  `host` or `agent:*`, still gets `failed("origin ambiguous")` before a step;
+  later firing, rejoin and cancel compare the resolved origin with the journaled
+  one. A maker calling the public `Durable::start` method passes
+  `caller::identity()` as its owner, as `export_workflows!` does; an owner
+  built from call arguments would share another caller's run namespace.
 - `allowlist/Cargo.lock` is made once with `cargo generate-lockfile` and
   kept in git. It is the full closure, with checksums.
 - Both files enter the binary with `include_str!` (`allowlist::MANIFEST`,
@@ -1593,6 +1601,23 @@ Each is one JSON object. Unknown fields are errors.
 | neither | The call must succeed; any value. |
 | `emits` | Optional. The call must send exactly these events, in this order. `event` is `<iface>.<fn>` for an interface of the own package, or `mods:<slug>/<iface>.<fn>`. `args` is an object by parameter name. A failed call sends none. |
 | `manages` | Optional (step 10). The call must make exactly these reductions, `open-page` calls and requests of `watane:host/manage`, in this order: `[{"fn": "disable", "args": {"local": "weather"}}]`, with `fn` the WIT function name and `args` by parameter name; reads are not listed. A failed call makes none. It is `watane_host::Outcome.manages` (host 2.6), each `ManageRecord { function, args }` written `{"fn": function, "args": args}`, compared with `json_eq`. |
+
+For a workflow contract run through the Harness, a maker must set
+`fakes["watane:host/timers"]["firing-origin"]` to
+`{"ok":"local/<own slug>"}`. This opts the Harness into firing the mod's
+timers and gives the workflow's first capture the same identity as a call
+from its own page. The fake is local to the test; the real host supplies the
+resolved identity from the timer row (host 19.6). Without this fake, a
+workflow timer request fails promptly and names the missing fake; ordinary
+Harness timer requests remain recorded without firing. The fake answers in
+ordinary and nested calls too, unlike the real host's top-level firing-only
+read, and accepts any WIT-shaped value, even `{"ok":"local/other"}`. A
+page-owned `start` may first return `{"future":null}` while the run is
+pending; the live page receives a future handle id instead. To assert a
+finished result in a JSON contract, expose a mod function that awaits the
+`start` future and call that function in a later step. A Rust Harness test
+may poll `status` until it is `done` and then rejoin. JSON contracts have no
+wait step.
 
 For `watane:host/reader-stream` (S460), `fakes` may give `write` a WIT
 result such as `{"err":"timed-out"}` and `reader-ended` a result such as
