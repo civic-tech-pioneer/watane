@@ -95,6 +95,28 @@ if (which === 'main') {
   assert.equal(tile('b').querySelector('.main-mark'),null);
   render([mod('a'),mod('b')]); assert.equal(launcher.querySelectorAll('.main-mark').length,0);
 }
+if (which === 's481') {
+  const named = 'Send data to api.jev.ai and receive from it; requests can carry your data there';
+  const broad = 'Send data to any HTTPS host this mod chooses and receive its response. This broad access can expose your data to any site. Prefer a gateway mod that sends only to the hosts you need.';
+  const states = (anyGranted) => [
+    {key:'http api.jev.ai',kind:'http',text:named,short:'',granted:true},
+    {key:'http-any',kind:'http_any',text:broad,short:'',granted:anyGranted}
+  ];
+  render([mod('gateway',{grants:states(true)})]);
+  const details = entry('gateway');
+  const rows = details.querySelectorAll('.grant-row');
+  assert.deepEqual(rows.map(row => row.dataset.key), ['http api.jev.ai','http-any']);
+  assert.deepEqual(rows.map(row => row.querySelector('.grant-text').textContent), [named,broad]);
+  assert.deepEqual(rows.map(row => row.querySelector('.sw').getAttribute('aria-checked')), ['true','true']);
+  assert.ok(rows.every(row => row.querySelector('.grant-icon svg.icon')));
+  rows[1].querySelector('.withdraw').click(); await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),{cmd:'grant_withdraw',args:{local:'gateway',key:'http-any'}});
+  render([mod('gateway',{grants:states(false)})]);
+  const updated = entry('gateway').querySelectorAll('.grant-row');
+  assert.deepEqual(updated.map(row => row.querySelector('.sw').getAttribute('aria-checked')), ['true','false']);
+  updated[1].querySelector('.give').click(); await tick();
+  assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))),{cmd:'grant_give',args:{local:'gateway',key:'http-any'}});
+}
 if (which === 'focus') {
   render([mod('a'),mod('b',{links:[{kind:'call',provider:'a',granted:true}]})]);
   const chip=entry('a').querySelector('.chip'); assert.equal(chip.children.at(-1).textContent,'B');

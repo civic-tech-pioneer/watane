@@ -41,7 +41,8 @@ The main mod and the manager (stage I, W36) are designed and not built.
 - **APP-F-20** When the participant chooses one or more mod folders, or drops them on the manager, the app shall ask the host for a plan of all of them and install the plan after consent. Traces: F-INST-1, F-INST-2, F-INST-4, J2.
 - **APP-F-21** If a plan needs a provider that is not installed and not supplied, then the app shall name each missing provider and install nothing. Traces: F-INST-4, F-QUAL-3.
 - **APP-F-22** The app shall show, for each mod, its name and installed version next to each other outside Details, publisher or "local", grants in words, page origin and package id. Traces: F-APP-5.
-- **APP-F-23** The participant shall be able to open, disable, enable and remove each mod, withdraw each grant, and give back a withdrawn or withheld grant. A page whose call is not granted shows `not granted` with the host's message. Traces: F-INST-5, J2.
+- **APP-F-93** An any-host grant shall appear at install and in mod details in words distinct from a named-host grant. Its text shall warn that it can send data to any HTTPS host and point to a gateway mod as the safer route. When both grants are declared, both appear. Traces: F-RUN-10, APP-F-19, APP-F-22.
+- **APP-F-23** The participant shall be able to open, disable, enable and remove each mod, withdraw each grant, including the any-host grant, and give back a withdrawn or withheld grant. A page whose call is not granted shows `not granted` with the host's message. Traces: F-INST-5, J2.
 - **APP-F-24** When the participant removes a mod, the app shall ask whether to delete its data, with "keep data" as the default. Traces: F-INST-5.
 
 ### Main mod and manager (stage I)

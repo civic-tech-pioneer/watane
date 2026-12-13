@@ -486,15 +486,24 @@ impl Mod {
                     "provide a page or a logic part",
                 );
             }
-            if let Some(meta) = &meta
-                && c.world.http == meta.http_hosts.is_empty()
-            {
-                add(
-                    &mut violations,
-                    Rule::Http,
-                    "mod.toml",
-                    "import an HTTP interface and list http.hosts together",
-                );
+            if let Some(meta) = &meta {
+                let named = !meta.http_hosts.is_empty();
+                let broad = meta.http_any;
+                let wasi_http = c.imports.iter().any(|name| name.starts_with("wasi:http/"));
+                let named_only_import = c.imports.contains("watane:host/accounts@0.2.0")
+                    || c.imports.contains("watane:host/https-stream@0.1.0");
+                if c.world.http != (named || broad)
+                    || (meta.http_declared && !named && !broad)
+                    || (broad && !wasi_http)
+                    || (named_only_import && !named)
+                {
+                    add(
+                        &mut violations,
+                        Rule::Http,
+                        "mod.toml",
+                        "import an HTTP interface and list http.hosts together for named access; for broad access set http.any_host = true with a wasi:http import; accounts and https-stream need named hosts",
+                    );
+                }
             }
             if let Some(deps) = &deps {
                 let used: BTreeSet<_> = c
@@ -864,6 +873,9 @@ impl Mod {
             grants.push(Grant::Env {
                 prefix: prefix.to_owned(),
             });
+        }
+        if self.meta.http_any {
+            grants.push(Grant::HttpAny);
         }
         grants.sort();
         grants.dedup();

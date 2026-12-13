@@ -77,15 +77,17 @@ fn ac3_judge_must_be_boolean() {
 
 #[test]
 fn ac4_judge_needs_http() {
-    let dir = build("judge = true\n");
-    assert_eq!(
-        violations(dir.path()),
-        [(
-            Rule::ModToml,
-            "mod.toml".to_string(),
-            "`judge` needs [http] hosts".to_string()
-        )]
-    );
+    for form in ["judge = true\n", "judge = true\n[http]\nany_host = true\n"] {
+        let dir = build(form);
+        assert_eq!(
+            violations(dir.path()),
+            [(
+                Rule::ModToml,
+                "mod.toml".to_string(),
+                "`judge` needs [http] hosts".to_string()
+            )]
+        );
+    }
 }
 
 #[test]

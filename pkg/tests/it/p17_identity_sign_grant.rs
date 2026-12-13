@@ -97,8 +97,8 @@ fn ac3_release_tag_eight_and_limit() {
         }
         with_grants(&body)
     };
-    assert_eq!(Release::decode(&list(88)).unwrap().grants.len(), 88);
-    let _ = Release::decode(&list(89)).unwrap_err();
+    assert_eq!(Release::decode(&list(89)).unwrap().grants.len(), 89);
+    let _ = Release::decode(&list(90)).unwrap_err();
     assert_eq!(Release::decode(&hex(GOLDEN)).unwrap().encode(), hex(GOLDEN));
 }
 

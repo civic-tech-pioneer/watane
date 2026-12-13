@@ -149,6 +149,90 @@ fn ac2_http_v2_imports_and_hosts_must_pair_and_old_http_is_refused() {
 }
 
 #[test]
+fn s481_any_host_is_separate_and_only_wasi_http_can_request_it() {
+    let wasi = "wasi:http/outgoing-handler@0.3.0";
+    let any = build_http_v2(wasi, "0.3.0", "[http]\nany_host = true\n");
+    assert_eq!(
+        Mod::read(any.path()).unwrap().grants(),
+        vec![Grant::HttpAny]
+    );
+    let empty_named = build_http_v2(wasi, "0.3.0", "[http]\nhosts = []\nany_host = true\n");
+    assert_eq!(
+        Mod::read(empty_named.path()).unwrap().grants(),
+        vec![Grant::HttpAny]
+    );
+    let optional = build_http_v2(
+        wasi,
+        "0.3.0",
+        "optional_grants = ['http-any']\n[http]\nany_host = true\n",
+    );
+    assert_eq!(
+        Mod::read(optional.path()).unwrap().optional_grants(),
+        &["http-any"]
+    );
+
+    let both = build_http_v2(
+        wasi,
+        "0.3.0",
+        "[http]\nhosts = ['b.example', 'a.example']\nany_host = true\n",
+    );
+    assert_eq!(
+        Mod::read(both.path()).unwrap().grants(),
+        vec![
+            Grant::Http {
+                host: "a.example".parse().unwrap()
+            },
+            Grant::Http {
+                host: "b.example".parse().unwrap()
+            },
+            Grant::HttpAny,
+        ]
+    );
+    let named_only = build_http_v2(
+        wasi,
+        "0.3.0",
+        "[http]\nhosts = ['a.example']\nany_host = false\n",
+    );
+    assert_eq!(
+        Mod::read(named_only.path()).unwrap().grants(),
+        vec![Grant::Http {
+            host: "a.example".parse().unwrap()
+        }]
+    );
+    for form in [
+        "[http]\nany_host = false\n",
+        "[http]\nhosts = []\n",
+        "[http]\nhosts = []\nany_host = false\n",
+    ] {
+        assert!(rules(build_http_v2(wasi, "0.3.0", form).path()).contains(&Rule::Http));
+    }
+    for import in [
+        "watane:host/accounts@0.2.0",
+        "watane:host/https-stream@0.1.0",
+    ] {
+        let version = if import.contains("accounts") {
+            "0.2.0"
+        } else {
+            "0.1.0"
+        };
+        assert!(
+            rules(build_http_v2(import, version, "[http]\nany_host = true\n").path())
+                .contains(&Rule::Http)
+        );
+    }
+    let no_import = build("", "[http]\nany_host = true\n", true, true);
+    assert!(rules(no_import.path()).contains(&Rule::Http));
+    let wildcard = build_http_v2(wasi, "0.3.0", "[http]\nhosts = ['*']\n");
+    assert!(!rules(wildcard.path()).is_empty());
+    for form in [
+        "[http]\nany_host = 'yes'\n",
+        "[http]\nany_host = true\nunknown = 1\n",
+    ] {
+        assert!(rules(build_http_v2(wasi, "0.3.0", form).path()).contains(&Rule::ModToml));
+    }
+}
+
+#[test]
 fn s449_wasi_http_patch_version_selects_async_model() {
     let dir = build_http_v2(
         "wasi:http/outgoing-handler@0.3.1",

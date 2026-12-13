@@ -52,7 +52,7 @@ function icon(kind, size, className = '') {
   return svg;
 }
 function grantIcon(grant, parent, size) {
-  if (['network','http'].includes(grant.kind)) parent.append(icon('globe', size));
+  if (['network','http','http_any'].includes(grant.kind)) parent.append(icon('globe', size));
   else element('span', {storage:'▤',call:'→',subscribe:'⇄',manage:'⚙'}[grant.kind] || '→', parent).setAttribute('aria-hidden','true');
 }
 async function runAction(work) {
