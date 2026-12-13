@@ -1505,7 +1505,9 @@ top-level call stay (a host-only export is now `timer-sink` alone). Then:
    On `/channel`, the messages for these handles are `{"type":"future","future":"<id>","value":<JSON>}`,
    `{"type":"stream","stream":"<id>","seq":<u64>,"value":<JSON>}` and
    `{"type":"stream-end","stream":"<id>"}`. The `value` of a byte list is a JSON
-   array of byte numbers. These messages go to the connection that made the call;
+   array of byte numbers. The `/channel` reply naming a future handle reaches the
+   page before any `future` message for that handle, including on a completed run's
+   rejoin. These messages go to the connection that made the call;
    the adapter bounds its queued messages to 16 MiB and closes a lagging connection.
 
    For `reader-stream`, `attach` takes the live connection of the executing
@@ -1606,7 +1608,7 @@ One encoding for `/call`, MCP, fakes and `Harness`:
 | `result<T, E>` | `{"ok": value}` or `{"err": value}`; `null` for no payload |
 | resource, future, stream, error-context | not callable (`no_function`) |
 
-The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
+The 0.2.0 page adapter is implemented in S443 (A3). A future or stream in a result, at any depth, becomes a page handle, `{"future": <id>}` or `{"stream": <id>}`. A resource stays not callable, and so does a function with a future or stream parameter. The host excludes a function whose result holds a host resource at any depth, future and stream payloads included, from page and tool callable lists and answers `no_function` before invoking it from a page (6.6 step 9). `/call` answers `no_function` for a function whose result holds a future or stream: it runs only on `/channel`. A tool call awaits each future (`spec/design/S434.md` 1.4) and never carries a resource. An agent tool call waiting on a future has no deadline; an export that never resolves can hold that caller's tool call and thread. A function whose result holds a stream at any depth, the payloads of its futures included, is not tool-callable: the host decides it from the signature before any call, and the tool list shows it as `no_function`, as `/call` does.
 
 Arguments: an object by parameter name (a missing `option` parameter is
 none; an unknown name is refused), an array in order (exact length), or
@@ -3983,10 +3985,12 @@ in call order; a failed call records none. A `Fakes` entry under
 `watane:host/<interface>` overrides a result.
 When a Harness supplies a `firing-origin` fake, its 0.2 timer writes commit
 with the task and its scheduler fires them, so a durable workflow can advance.
-Without that fake, timer effects are only recorded as requests. A pending top-level workflow `start`
-future is returned as `{"future":null}`; tests can inspect `status` and restart
-the home while the run remains pending. A ready future contains the typed
-`{"future":{"ok":[...]}}` or failure result.
+Without that fake, a durable workflow's `wf:` or `wc:` timer traps promptly with
+`Harness workflow requires a watane:host/timers firing-origin fake`.
+Other timer effects are recorded as requests. With the fake, a pending top-level
+workflow `start` future is returned as `{"future":null}`; tests can inspect
+`status` and restart the home while the run remains pending. A ready future
+contains the typed `{"future":{"ok":[...]}}` or failure result.
 
 **0.2.0 interfaces** (6.4, S434 1.3). All are `watane:host/<name>@0.2.0`, in
 `watane:host@0.2.0`. The WIT below is the target; the types of `wasi:http@0.3`

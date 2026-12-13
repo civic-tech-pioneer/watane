@@ -184,15 +184,30 @@ pub struct Host {
 struct CallInterrupt {
     stopped: AtomicBool,
     signal: tokio::sync::watch::Sender<bool>,
+    reply: tokio::sync::watch::Sender<bool>,
     children: Mutex<Vec<std::sync::Weak<CallInterrupt>>>,
 }
 impl CallInterrupt {
     fn new() -> Self {
         let (signal, _) = tokio::sync::watch::channel(false);
+        let (reply, _) = tokio::sync::watch::channel(true);
         Self {
             stopped: AtomicBool::new(false),
             signal,
+            reply,
             children: Mutex::new(Vec::new()),
+        }
+    }
+    fn reply_pending(&self) {
+        self.reply.send_replace(false);
+    }
+    fn reply_sent(&self) {
+        self.reply.send_replace(true);
+    }
+    async fn wait_for_reply(&self) {
+        let mut reply = self.reply.subscribe();
+        if !*reply.borrow() {
+            let _ = reply.changed().await;
         }
     }
     fn load(&self) -> bool {
@@ -584,6 +599,7 @@ impl Host {
 
     pub(crate) fn begin_page_call(&self, connection: &str) -> Arc<CallInterrupt> {
         let cancel = Arc::new(CallInterrupt::new());
+        cancel.reply_pending();
         self.page_calls
             .lock()
             .expect("page calls lock poisoned")

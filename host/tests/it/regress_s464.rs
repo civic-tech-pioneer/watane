@@ -65,6 +65,45 @@ async fn page_start_on_channel_returns_a_workflow_future_handle() {
     assert_eq!(result["value"], json!({"ok":[51]}), "{result}");
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn r2_rejoin_reply_names_the_handle_before_its_future_message() {
+    let env = Env::new(&["wf-provider"]);
+    let served = env.host.serve(0, axum::Router::new()).await.unwrap();
+    let client = Client::builder()
+        .no_proxy()
+        .resolve(
+            "wf-provider.localhost",
+            ([127, 0, 0, 1], served.port).into(),
+        )
+        .build()
+        .unwrap();
+    let origin = format!("http://wf-provider.localhost:{}", served.port);
+    let w = Served {
+        _env: env,
+        served,
+        client,
+        origin,
+    };
+    let mut page = Channel::open(&w).await;
+    let args = json!({"workflow":"review", "id":"order", "input":[49]});
+    start_and_result(&mut page, args.clone()).await;
+    let mut early = 0;
+    for _ in 0..20 {
+        page.send_call("workflow.start", args.clone()).await;
+        let first = tokio::time::timeout(Duration::from_secs(5), page.next())
+            .await
+            .unwrap();
+        if first["type"] == "future" {
+            early += 1;
+        }
+        let _ = tokio::time::timeout(Duration::from_secs(5), page.next()).await;
+    }
+    assert_eq!(
+        early, 0,
+        "future message came before the reply naming its handle in {early} of 20 rejoins"
+    );
+}
+
 #[test]
 fn harness_without_firing_origin_fake_reports_the_requirement() {
     let fixture =

@@ -654,7 +654,7 @@ impl Host {
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build();
             if let Ok(runtime) = runtime {
                 runtime.block_on(async {
-                    let value = tokio::select! {
+                    let mut value = tokio::select! {
                         value = async {
                             match future {
                                 Future::Bytes(future) => future.receiver.await.ok().map(|bytes| serde_json::json!(bytes)),
@@ -663,6 +663,12 @@ impl Host {
                         } => value,
                         _ = cancel.cancelled() => None,
                     };
+                    if value.is_some() {
+                        tokio::select! {
+                            _ = cancel.wait_for_reply() => {},
+                            _ = cancel.cancelled() => value = None,
+                        }
+                    }
                     if let Some(host) = weak.upgrade() {
                         if let Some(value) = value {
                             let message = serde_json::json!({"type":"future","future":handle_id,"value":value}).to_string();
